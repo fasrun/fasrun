@@ -1,5 +1,5 @@
 # Merge gate of the monorepo (SF-1 D-16, R-platform-012). Each job name is a required check on main.
-# Later tasks add their own jobs: migration-check (T013), trivy (T018).
+# Later tasks add their own jobs: migration-check (T013).
 name: CI
 
 on:
@@ -214,3 +214,45 @@ jobs:
           echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
           tar -xzf "$archive" gitleaks
       - run: ./gitleaks git --redact --no-banner .
+
+  trivy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TRIVY_VERSION: 0.77.0
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Trivy
+        run: |
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
+          echo "${TRIVY_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" trivy
+          rm -f "$archive"
+      - name: Scan repository dependencies and generate CycloneDX SBOM
+        run: |
+          mkdir -p sbom
+          ./trivy fs --format cyclonedx --output sbom/repo.cdx.json .
+          ./trivy fs --scanners vuln --severity CRITICAL --exit-code 1 --ignore-unfixed .
+      - name: Build container images
+        run: deploy/docker/build.sh | tee images.env
+      - name: Verify non-root container images (TC-PLATFORM-041)
+        run: deploy/docker/verify-nonroot.sh
+      - name: Scan container images and generate CycloneDX SBOMs
+        run: |
+          while IFS='=' read -r svc image; do
+            [ -n "$svc" ] || continue
+            ./trivy image --format cyclonedx --output "sbom/${svc}.cdx.json" "$image"
+            ./trivy image --scanners vuln --severity CRITICAL --exit-code 1 --ignore-unfixed "$image"
+          done < images.env
+      - name: Upload CycloneDX SBOMs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom/*.cdx.json
+          retention-days: 30
+          if-no-files-found: warn
