@@ -1,6 +1,7 @@
 // Shared contracts and pure spec validation functions of the spec plugin (tech plan 2.1, SF-1 D-11).
 export const PLUGIN_ID = 'spec' as const;
 
+export { archiveSpecs, type ArchiveSpecOptions, type ArchiveSpecResult } from './archive.js';
 export {
   DESIGN_ITEM_ID_RE,
   parseDesignDoc,
