@@ -11,10 +11,10 @@ import {
   type ServiceFactory,
 } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import type { FastifyPluginAsync } from 'fastify';
 import pg from 'pg';
 import type { Logger } from 'pino';
+import { createDatabaseService } from './database.js';
 
 export function createRootConfig(
   component: string,
@@ -100,7 +100,7 @@ export function defaultServiceFactories(options: {
     createServiceFactory({
       service: coreServices.database,
       deps: { pool: rootDatabasePoolRef },
-      factory: ({ pool }, { pluginId = '' }) => ({ schema: pluginId.replaceAll('-', '_'), db: drizzle(pool) }),
+      factory: ({ pool }, { pluginId = '' }) => createDatabaseService(pool, pluginId.replaceAll('-', '_')),
     }),
     createServiceFactory({
       service: httpRoutesRef,
