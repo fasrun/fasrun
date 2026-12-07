@@ -15,7 +15,7 @@ RUN pnpm --filter @fasrun/fasrun-portal-web... build
 RUN pnpm --filter @fasrun/fasrun-portal-web deploy --prod --legacy /out
 RUN cp -r apps/fasrun-portal-web/dist /out/dist
 
-FROM gcr.io/distroless/nodejs24-debian12:nonroot
+FROM gcr.io/distroless/nodejs24-debian13:nonroot
 
 WORKDIR /app
 ENV NODE_ENV=production
