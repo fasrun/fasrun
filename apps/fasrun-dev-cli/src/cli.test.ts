@@ -247,11 +247,21 @@ describe('agent interface rules (R-platform-015)', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
-  it('exits with 5 and names the task for commands delivered later', async () => {
-    const run = await cli(['seed', '--json']);
-    expect(run.code).toBe(5);
-    expect(JSON.parse(run.stdout)).toMatchObject({
-      error: { code: 'FASRUN_NOT_IMPLEMENTED', message: expect.stringContaining('T017') as string },
+  it('rejects unknown datasets with exit 2 and production environment with exit 3 before connecting', async () => {
+    const badDataset = await cli(['seed', '--dataset', 'unknown', '--json']);
+    expect(badDataset.code).toBe(2);
+    expect(JSON.parse(badDataset.stdout)).toMatchObject({
+      ok: false,
+      error: { code: 'FASRUN_USAGE' },
+    });
+
+    const prod = await cli(['seed', '--dataset', 'xinghe', '--json'], {
+      env: { FASRUN_ENVIRONMENT: 'production' },
+    });
+    expect(prod.code).toBe(3);
+    expect(JSON.parse(prod.stdout)).toMatchObject({
+      ok: false,
+      error: { code: 'FASRUN_CONFIG_INVALID' },
     });
   });
 });
