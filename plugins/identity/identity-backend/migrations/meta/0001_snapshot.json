@@ -1,0 +1,151 @@
+{
+  "id": "57ebc737-7551-4c26-8fb7-2ab1dd6776f0",
+  "prevId": "564e51f5-2593-49ea-8639-f71dc4270d54",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "identity.organization": {
+      "name": "organization",
+      "schema": "identity",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deactivated_at": {
+          "name": "deactivated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "ix_organization_org_created_id": {
+          "name": "ix_organization_org_created_id",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "pk_organization": {
+          "name": "pk_organization",
+          "columns": ["id"]
+        }
+      },
+      "uniqueConstraints": {
+        "uq_organization_slug": {
+          "name": "uq_organization_slug",
+          "columns": ["slug"],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "ck_organization_id": {
+          "name": "ck_organization_id",
+          "value": "\"identity\".\"organization\".\"id\" ~ '^org_[0-9A-HJKMNP-TV-Z]{26}$'"
+        },
+        "ck_organization_org_id_self": {
+          "name": "ck_organization_org_id_self",
+          "value": "\"identity\".\"organization\".\"org_id\" = \"identity\".\"organization\".\"id\""
+        },
+        "ck_organization_name_length": {
+          "name": "ck_organization_name_length",
+          "value": "char_length(\"identity\".\"organization\".\"name\") >= 1 and char_length(\"identity\".\"organization\".\"name\") <= 200"
+        },
+        "ck_organization_slug_length": {
+          "name": "ck_organization_slug_length",
+          "value": "char_length(\"identity\".\"organization\".\"slug\") >= 1 and char_length(\"identity\".\"organization\".\"slug\") <= 100"
+        },
+        "ck_organization_version_positive": {
+          "name": "ck_organization_version_positive",
+          "value": "\"identity\".\"organization\".\"version\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "identity": "identity"
+  },
+  "views": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
