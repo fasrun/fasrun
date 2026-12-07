@@ -20,7 +20,7 @@ RUN mkdir -p /out/plugins && \
       fi; \
     done
 
-FROM gcr.io/distroless/nodejs24-debian12:nonroot
+FROM gcr.io/distroless/nodejs24-debian13:nonroot
 
 WORKDIR /app
 ENV NODE_ENV=production
