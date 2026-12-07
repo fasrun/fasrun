@@ -8,22 +8,13 @@ function notImplemented(command: string, task: string): never {
   throw new CliError(CliErrorCodes.NOT_IMPLEMENTED, `fasrun ${command} is delivered by SF-1 ${task}`);
 }
 
-export class SpecValidate extends BaseCommand {
-  static override summary = 'Validate the specs and change directories';
-  static override args = { root: Args.string({ description: 'Spec root (default: fasrun/)' }) };
-  async run(): Promise<never> {
-    await this.parse(SpecValidate);
-    return notImplemented('spec validate', 'T014');
-  }
-}
-
 export class SpecArchive extends BaseCommand {
   static override summary = 'Merge a delivered change into the current specs and archive it';
   static override args = { change: Args.string({ description: 'Change directory', required: true }) };
   static override flags = { date: Flags.string({ description: 'Archive date YYYY-MM-DD (default: today, UTC)' }) };
   async run(): Promise<never> {
     await this.parse(SpecArchive);
-    return notImplemented('spec archive', 'T015');
+    return notImplemented('spec archive', 'T016');
   }
 }
 
@@ -40,13 +31,5 @@ export class Seed extends BaseCommand {
   async run(): Promise<never> {
     await this.parse(Seed);
     return notImplemented('seed', 'T017');
-  }
-}
-
-export class Check extends BaseCommand {
-  static override summary = 'Run spec validation and the fasrun.yaml and Fasfile schema checks';
-  async run(): Promise<never> {
-    await this.parse(Check);
-    return notImplemented('check', 'T014');
   }
 }

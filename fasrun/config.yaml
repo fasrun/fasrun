@@ -1,0 +1,30 @@
+# Spec directory validation configuration (SF-1 D-11, R-spec-002).
+version: 1
+allowedPaths:
+  - apps/
+  - packages/
+  - plugins/
+  - tools/
+  - deploy/
+  - docs/
+  - fasrun/
+  - .github/
+  - .changeset/
+  - package.json
+  - pnpm-workspace.yaml
+  - pnpm-lock.yaml
+  - turbo.json
+  - tsconfig.json
+  - eslint.config.js
+  - prettier.config.js
+  - commitlint.config.js
+  - .npmrc
+  - .nvmrc
+  - .gitignore
+  - .squawk.toml
+  - CLAUDE.md
+  - LICENSE
+  - CONTRIBUTING.md
+  - README.md
+  - fasrun.yaml
+  - Fasfile

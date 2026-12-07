@@ -1,8 +1,40 @@
-/** Plugin identifier of spec; also its database schema and route prefix (tech plan 2.1). */
-export const SPEC_PLUGIN_ID = 'spec';
+// Shared contracts and pure spec validation functions of the spec plugin (tech plan 2.1, SF-1 D-11).
+export const PLUGIN_ID = 'spec' as const;
 
-/** Status reported by the spec plugin at /api/spec/v1/status. */
-export interface SpecStatus {
-  plugin: typeof SPEC_PLUGIN_ID;
-  status: 'ok';
-}
+export {
+  DESIGN_ITEM_ID_RE,
+  parseDesignDoc,
+  parseRequirementsDoc,
+  parseSpecConfig,
+  parseSpecFile,
+  parseTasksDoc,
+  REQUIREMENT_ID_RE,
+  SCENARIO_ID_RE,
+  TASK_ID_RE,
+  USER_STORY_ID_RE,
+} from './parser.js';
+export {
+  readSpecRootFromConfig,
+  SUPPORTED_REPO_CONFIG_VERSION,
+  validateRepoConfig,
+  type RepoConfigKind,
+} from './repo-config.js';
+export {
+  SpecErrorCodes,
+  type ParsedDesignDoc,
+  type ParsedDesignItem,
+  type ParsedRename,
+  type ParsedRequirement,
+  type ParsedRequirementsDoc,
+  type ParsedScenario,
+  type ParsedSpecFile,
+  type ParsedTask,
+  type ParsedTasksDoc,
+  type ParsedUserStory,
+  type SpecConfig,
+  type SpecErrorCode,
+  type SpecSection,
+  type SpecValidationError,
+  type SpecValidationResult,
+} from './types.js';
+export { validateSpecs } from './validate.js';
