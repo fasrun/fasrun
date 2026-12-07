@@ -1,0 +1,81 @@
+import { xingheId } from './ids.js';
+import { XINGHE_MACHINE_IDS } from './machines.js';
+import { XINGHE_ORG_ID } from './organizations.js';
+import { XINGHE_WORK_IDS } from './works.js';
+import type { XingheExecution } from './types.js';
+
+export const XINGHE_EXECUTIONS: readonly XingheExecution[] = [
+  {
+    id: xingheId('exe', '0000000000000001'),
+    orgId: XINGHE_ORG_ID,
+    workId: XINGHE_WORK_IDS.sf1048,
+    workKey: 'SF-1048',
+    attempt: 1,
+    machineId: XINGHE_MACHINE_IDS.macbookLu,
+    status: 'succeeded',
+    durationSeconds: 420,
+    tokenUsage: 28_400,
+    summary: '完成幂等键校验与单元测试，PR 经风险分级合并规则放行',
+  },
+  {
+    id: xingheId('exe', '0000000000000002'),
+    orgId: XINGHE_ORG_ID,
+    workId: XINGHE_WORK_IDS.sf1049,
+    workKey: 'SF-1049',
+    attempt: 1,
+    machineId: XINGHE_MACHINE_IDS.runner02,
+    status: 'succeeded',
+    durationSeconds: 615,
+    tokenUsage: 41_200,
+    summary: '实现脱敏字段白名单并提交 PR，等待独立评审人评审',
+  },
+  {
+    id: xingheId('exe', '0000000000000003'),
+    orgId: XINGHE_ORG_ID,
+    workId: XINGHE_WORK_IDS.sf1050,
+    workKey: 'SF-1050',
+    attempt: 1,
+    machineId: XINGHE_MACHINE_IDS.runner01,
+    status: 'running',
+    durationSeconds: 185,
+    tokenUsage: 15_900,
+    summary: '正在编写组织隔离查询集成测试',
+  },
+  // SF-1051 has exactly three executions (R-platform-011.S3, 3.8).
+  {
+    id: xingheId('exe', '0000000000000004'),
+    orgId: XINGHE_ORG_ID,
+    workId: XINGHE_WORK_IDS.sf1051,
+    workKey: 'SF-1051',
+    attempt: 1,
+    machineId: XINGHE_MACHINE_IDS.runner01,
+    status: 'failed',
+    durationSeconds: 510,
+    tokenUsage: 36_800,
+    summary: '第 1 次执行：回调超时测试断言失败，触发自动续修',
+  },
+  {
+    id: xingheId('exe', '0000000000000005'),
+    orgId: XINGHE_ORG_ID,
+    workId: XINGHE_WORK_IDS.sf1051,
+    workKey: 'SF-1051',
+    attempt: 2,
+    machineId: XINGHE_MACHINE_IDS.runner01,
+    status: 'failed',
+    durationSeconds: 470,
+    tokenUsage: 33_500,
+    summary: '第 2 次执行：补偿状态机存在未决边界（部分退款是否允许自动重试）',
+  },
+  {
+    id: xingheId('exe', '0000000000000006'),
+    orgId: XINGHE_ORG_ID,
+    workId: XINGHE_WORK_IDS.sf1051,
+    workKey: 'SF-1051',
+    attempt: 3,
+    machineId: XINGHE_MACHINE_IDS.macbookLu,
+    status: 'awaiting_input',
+    durationSeconds: 295,
+    tokenUsage: 19_600,
+    summary: '第 3 次执行：已在工单与工作台提出澄清问题，等待需求评审人确认部分退款补偿规则',
+  },
+];

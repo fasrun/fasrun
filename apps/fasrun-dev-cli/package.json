@@ -32,16 +32,17 @@
     "@fasrun/backend-defaults": "workspace:*",
     "@fasrun/cli-templates": "workspace:*",
     "@fasrun/plugin-spec-common": "workspace:*",
+    "@fasrun/test-utils": "workspace:*",
     "@oclif/core": "5.1.11",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
     "prettier": "3.9.10",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@fasrun/fasrun-portal-web": "workspace:*",
-    "@fasrun/test-utils": "workspace:*",
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",
-    "pg": "8.23.1",
     "tsdown": "0.23.5",
     "vitest": "4.1.12"
   }

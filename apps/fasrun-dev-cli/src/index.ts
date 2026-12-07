@@ -6,7 +6,7 @@ import Check from './commands/check.js';
 import Init from './commands/init.js';
 import Login from './commands/login.js';
 import Migrate from './commands/migrate.js';
-import { Seed } from './commands/placeholder.js';
+import Seed from './commands/seed.js';
 import PluginNew from './commands/plugin-new.js';
 import SpecArchive from './commands/spec-archive.js';
 import SpecValidate from './commands/spec-validate.js';
