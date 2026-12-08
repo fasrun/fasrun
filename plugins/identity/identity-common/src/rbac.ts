@@ -407,6 +407,8 @@ export interface AuthzCheckRequest {
     readonly projectId?: string;
   };
   readonly resource?: AuthzResourceContext;
+  /** Optional authorization record checked live against append-only revocations (D-5, R-identity-004). */
+  readonly authorizationRecordId?: string;
   readonly requestId: string;
 }
 

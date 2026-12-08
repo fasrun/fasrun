@@ -1,14 +1,20 @@
 // Assembly only (tech plan 2.1): wires the services the plugin needs to its application layer.
 import { authProviderRegistryRef } from '@fasrun/backend-defaults';
-import { coreServices, createBackendPlugin, type RootConfigService } from '@fasrun/backend-plugin-api';
+import {
+  coreServices,
+  createBackendPlugin,
+  type AuthService,
+  type RootConfigService,
+} from '@fasrun/backend-plugin-api';
 import {
   buildOAuthServerMetadata,
   type OAuthAuthorizationServerMetadata,
   type RoleScopeType,
 } from '@fasrun/plugin-identity-common';
-import type { AuthzService } from '@fasrun/plugin-identity-node';
+import type { AgentIdentityService, AuthorizationService, AuthzService } from '@fasrun/plugin-identity-node';
 import type { FastifyInstance } from 'fastify';
-import { createOidcVerifier } from '../application/oidc-verifier.js';
+import { decodeJwt } from 'jose';
+import { createOidcVerifier, type OidcVerifier } from '../application/oidc-verifier.js';
 import { getStatus } from '../application/status.js';
 
 export const DEFAULT_OIDC_ISSUER = 'https://auth.fasrun.dev/realms/fasrun';
@@ -84,6 +90,117 @@ export function registerEffectivePermissionsRoute(server: FastifyInstance, authz
       return reply.send(result);
     },
   );
+}
+
+/** Registers `POST /authorizations/:id/revoke` for instant authorization revocation (R-identity-004.S2). */
+export function registerAuthorizationRevocationRoute(
+  server: FastifyInstance,
+  authorizationService: AuthorizationService,
+): void {
+  server.post(
+    '/authorizations/:id/revoke',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.intervene',
+          risk: { readOnly: false, destructive: true, idempotent: true },
+          summary: 'Appends an immutable revocation entry for an authorization record',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) {
+        return reply.status(401).send({ status: 401, code: 'identity.unauthorized', detail: 'Missing principal' });
+      }
+      const params = request.params as { id: string };
+      const body = (request.body ?? {}) as { reason?: string };
+      const revocation = await authorizationService.revokeRecord({
+        orgId: principal.orgId,
+        authorizationRecordId: params.id,
+        reason: body.reason ?? '',
+        actorId: principal.principalId,
+        requestId: request.id,
+      });
+      return reply.status(200).send(revocation);
+    },
+  );
+}
+
+/**
+ * Builds an AuthService provider combining OIDC member verification, short-lived agent JWT verification,
+ * and unified AuthzService enforcement for HTTP route protection (D-2, D-4, D-5, D-6).
+ */
+export function createIdentityAuthProvider(options: {
+  readonly oidcVerifier?: OidcVerifier;
+  readonly agentIdentityService?: AgentIdentityService;
+  readonly authzService?: AuthzService;
+}): AuthService {
+  return {
+    async authenticate(credential, authOptions) {
+      let decodedKind: unknown;
+      try {
+        decodedKind = decodeJwt(credential).kind;
+      } catch {
+        decodedKind = undefined;
+      }
+
+      if (decodedKind === 'agent' && options.agentIdentityService) {
+        const verified = await options.agentIdentityService.verifyToken(credential);
+        return {
+          principalId: verified.agentId,
+          orgId: verified.orgId,
+          kind: 'agent',
+          agentIdentityId: verified.agentId,
+          authorizationRecordId: verified.authorizationRecordId,
+          scopes: verified.grantedPermissions,
+        };
+      }
+
+      if (options.oidcVerifier) {
+        return options.oidcVerifier.verifyToken(credential, {
+          ...(authOptions?.audience ? { expectedAudience: authOptions.audience } : {}),
+        });
+      }
+
+      if (options.agentIdentityService) {
+        const verified = await options.agentIdentityService.verifyToken(credential);
+        return {
+          principalId: verified.agentId,
+          orgId: verified.orgId,
+          kind: 'agent',
+          agentIdentityId: verified.agentId,
+          authorizationRecordId: verified.authorizationRecordId,
+          scopes: verified.grantedPermissions,
+        };
+      }
+
+      throw new Error('No authenticator configured');
+    },
+
+    async authorize(input) {
+      if (!options.authzService) {
+        return { allowed: false, reason: 'Authorization service is not configured' };
+      }
+      const decision = await options.authzService.check({
+        orgId: input.principal.orgId,
+        principalId: input.principal.principalId,
+        ...(input.principal.kind ? { principalKind: input.principal.kind } : {}),
+        ...(input.principal.authorizationRecordId
+          ? { authorizationRecordId: input.principal.authorizationRecordId }
+          : {}),
+        permission: input.permission,
+        scope: { orgId: input.principal.orgId },
+        ...(input.resource ? { resource: input.resource } : {}),
+        requestId: 'http-authz',
+      });
+      return {
+        allowed: decision.allowed,
+        ...(decision.matchedRule ? { matchedRule: decision.matchedRule } : {}),
+        ...(decision.reason ? { reason: decision.reason } : {}),
+      };
+    },
+  };
 }
 
 export const identityPlugin = createBackendPlugin({
