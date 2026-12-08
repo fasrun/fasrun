@@ -15,6 +15,7 @@
     "@fasrun/backend-plugin-api": "workspace:*",
     "@fasrun/contracts-core": "workspace:*",
     "@fasrun/plugin-connect-backend": "workspace:*",
+    "@fasrun/plugin-connect-backend-module-github": "workspace:*",
     "fastify": "5.12.8",
     "pino": "10.4.0"
   },

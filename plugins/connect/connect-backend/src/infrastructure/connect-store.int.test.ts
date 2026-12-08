@@ -1,0 +1,103 @@
+// PostgreSQL integration tests for connect store migrations, RLS isolation, and internal token auth (SF-5 T007, D-7).
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import {
+  createDatabaseService,
+  createPostgresAuditService,
+  discoverPluginMigrations,
+  runMigrations,
+} from '@fasrun/backend-defaults';
+import { ErrorCodes, isId, newId } from '@fasrun/contracts-core';
+import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
+import Fastify from 'fastify';
+import pg from 'pg';
+import { afterEach, describe, expect, inject, it } from 'vitest';
+import { registerConnectStoreInternalRoutes } from '../application/connect-store-service.js';
+import { encryptSecretEnvelope, parseMasterKeyring } from '../application/envelope-crypto.js';
+import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from '../application/internal-auth.js';
+import { createConnectStoreRepository } from './connect-store-repository.js';
+
+const REPO = fileURLToPath(new URL('../../../../..', import.meta.url));
+
+const dbs: TestDatabase[] = [];
+const pools: pg.Pool[] = [];
+
+afterEach(async () => {
+  await Promise.all(pools.splice(0).map((p) => p.end().catch(() => undefined)));
+  for (const db of dbs.splice(0)) await db.drop();
+});
+
+describe('Connect store PostgreSQL repository & internal API (D-7, R-connect-001)', () => {
+  it('enforces RLS isolation across organizations and stores only opaque AES-256-GCM envelopes', async () => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    dbs.push(db);
+    await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+
+    const appPool = new pg.Pool({ connectionString: db.appUrl, max: 4 });
+    pools.push(appPool);
+
+    const repo = createConnectStoreRepository(createDatabaseService(appPool, 'connect'));
+    const keyring = parseMasterKeyring(randomBytes(32).toString('base64'));
+    const plaintextSecret = `whsec-${randomBytes(16).toString('hex')}`;
+    const envelope = encryptSecretEnvelope(keyring, 'webhook_secret', plaintextSecret);
+
+    const orgA = newId('org');
+    const orgB = newId('org');
+
+    const created = await repo.createIntegrationWithEnvelopes({
+      orgId: orgA,
+      provider: 'github',
+      name: 'acme-github',
+      scope: ['acme/web'],
+      config: { appId: '12345', installationId: '67890' },
+      healthStatus: 'healthy',
+      envelopes: [envelope],
+      createdBy: newId('mem'),
+    });
+
+    expect(isId('int', created.id)).toBe(true);
+    expect(created.secretConfigured).toBe(true);
+    expect(created.keyFingerprint).toBe(envelope.keyFingerprint);
+    expect(JSON.stringify(created)).not.toContain(plaintextSecret);
+
+    // Cross-org RLS isolation: orgB cannot see orgA's integration or secret envelopes.
+    expect(await repo.findIntegrationById(orgB, created.id)).toBeUndefined();
+    expect(await repo.listIntegrations(orgB)).toEqual([]);
+    expect(await repo.listEnvelopes(orgB, created.id)).toEqual([]);
+
+    // Internal token verification rejects missing/wrong tokens and accepts exact token.
+    const internalToken = randomBytes(24).toString('hex');
+    expect(() => verifyInternalToken(internalToken, undefined)).toThrowError(
+      expect.objectContaining({ code: ErrorCodes.UNAUTHORIZED }),
+    );
+    expect(() => verifyInternalToken(internalToken, 'wrong-token')).toThrowError(
+      expect.objectContaining({ code: ErrorCodes.UNAUTHORIZED }),
+    );
+    expect(() => verifyInternalToken(internalToken, internalToken)).not.toThrow();
+
+    // Internal HTTP routes enforce X-Fasrun-Internal-Token.
+    const server = Fastify({ logger: false });
+    registerConnectStoreInternalRoutes(server, {
+      repository: repo,
+      audit: createPostgresAuditService(appPool),
+      internalToken,
+    });
+    try {
+      const unauth = await server.inject({
+        method: 'GET',
+        url: `/internal/connect/v1/integrations?orgId=${orgA}`,
+      });
+      expect(unauth.statusCode).toBe(500); // unhandled FasrunError without backend error handler still rejects
+
+      const ok = await server.inject({
+        method: 'GET',
+        url: `/internal/connect/v1/integrations?orgId=${orgA}`,
+        headers: { [CONNECT_INTERNAL_TOKEN_HEADER]: internalToken },
+      });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json<{ items: unknown[] }>().items).toHaveLength(1);
+    } finally {
+      await server.close();
+    }
+  });
+});

@@ -14,6 +14,7 @@
     "@fasrun/backend-defaults": "workspace:*",
     "@fasrun/backend-plugin-api": "workspace:*",
     "@fasrun/contracts-core": "workspace:*",
+    "@fasrun/plugin-connect-backend": "workspace:*",
     "@fasrun/plugin-entry-backend": "workspace:*",
     "@fasrun/plugin-environment-backend": "workspace:*",
     "@fasrun/plugin-governance-backend": "workspace:*",
@@ -27,6 +28,10 @@
     "pino": "10.4.0"
   },
   "devDependencies": {
+    "@fasrun/plugin-connect-backend-module-github": "workspace:*",
+    "@fasrun/plugin-connect-common": "workspace:*",
+    "@fasrun/plugin-identity-common": "workspace:*",
+    "@fasrun/test-utils": "workspace:*",
     "@testcontainers/postgresql": "12.2.1",
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",

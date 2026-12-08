@@ -117,6 +117,12 @@
     },
     {
       "path": "plugins/identity/identity-node"
+    },
+    {
+      "path": "plugins/connect/connect-node"
+    },
+    {
+      "path": "plugins/connect/connect-backend-module-github"
     }
   ]
 }

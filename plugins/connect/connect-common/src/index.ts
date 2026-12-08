@@ -1,3 +1,16 @@
+export {
+  INTEGRATION_PROVIDERS,
+  INTEGRATION_SECRET_KINDS,
+  type EncryptedSecretEnvelope,
+  type EncryptedSecretEnvelopePayload,
+  type ExternalIntegration,
+  type IntegrationHealthStatus,
+  type IntegrationProvider,
+  type IntegrationSecretKind,
+  type InternalCreateIntegrationRequest,
+  type RegisterExternalIntegrationInput,
+} from './integrations.js';
+
 /** Plugin identifier of connect; also its database schema and route prefix (tech plan 2.1). */
 export const CONNECT_PLUGIN_ID = 'connect';
 
