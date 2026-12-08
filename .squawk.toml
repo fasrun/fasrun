@@ -1,0 +1,15 @@
+# Squawk PostgreSQL migration linter configuration (SF-1 T013, D-9, R-platform-009).
+# Every migration file is executed inside a single transaction by `fasrun migrate` (D-8).
+pg_version = "17.0"
+assume_in_transaction = true
+
+# Excluded rules with rationale (SF-1 D-9, design.md Risk):
+# - prefer-bigint-over-int: Primary keys use prefixed ULID text (D-7); table template defines `version integer NOT NULL DEFAULT 1` (tech plan 2.4).
+# - require-lock-timeout / require-statement-timeout: Drizzle-generated SQL files do not emit session SET statements; timeouts are managed at the session/runner level.
+# - prefer-robust-stmts: `fasrun migrate` executes each migration inside a transaction and records applied files in `<schema>.schema_migration` (D-8); Drizzle DDL does not emit IF NOT EXISTS.
+excluded_rules = [
+  "prefer-bigint-over-int",
+  "prefer-robust-stmts",
+  "require-lock-timeout",
+  "require-statement-timeout",
+]

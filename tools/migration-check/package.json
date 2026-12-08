@@ -1,0 +1,27 @@
+{
+  "name": "@fasrun/migration-check",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Database migration checker: squawk SQL lint, Drizzle schema diff, and pg_catalog convention checks (SF-1 D-9)",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "check": "tsx src/cli.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fasrun/backend-defaults": "workspace:*",
+    "@fasrun/test-utils": "workspace:*",
+    "@testcontainers/postgresql": "12.2.1",
+    "drizzle-kit": "0.31.11",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "squawk-cli": "2.74.0",
+    "tsx": "4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
+    "vitest": "4.1.12"
+  }
+}
