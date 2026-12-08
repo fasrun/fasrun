@@ -4,6 +4,28 @@ export {
   type NodeRegistryServiceDeps,
 } from './application/node-registry-service.js';
 export {
+  assertNoLocalCredentialFields,
+  canNodeServeRequest,
+  DEFAULT_CONCURRENCY_LIMITS,
+  matchesRequiredLabels,
+  orderQueuedRequestsRoundRobin,
+  resolveCallModeForNode,
+  selectNodeForExecution,
+  type ActiveConcurrencySnapshot,
+  type CallModeResolution,
+  type ConcurrencyLimits,
+  type ExecutionDispatchRequest,
+  type NodeSelectionResult,
+  type QueuedOrderResult,
+} from './application/scheduler-policy.js';
+export {
+  createExecutionScheduler,
+  type DispatchExecutionInput,
+  type DispatchExecutionOutcome,
+  type ExecutionSchedulerDeps,
+  type ExecutionSchedulerService,
+} from './application/scheduler.js';
+export {
   SequenceStreamBuffer,
   type InboundAcceptResult,
   type OutboundFrameInput,
@@ -44,4 +66,11 @@ export {
   type NodeGrpcServerOptions,
   type NodeGrpcServerTlsConfig,
 } from './infrastructure/node-grpc-server.js';
+export {
+  createSchedulerRepository,
+  type ClaimAndUpsertRunInput,
+  type SchedulerRepository,
+  type SchedulerTxRepository,
+  type UpsertQueuedRunInput,
+} from './infrastructure/scheduler-repository.js';
 export { environmentPlugin as default, environmentPlugin } from './starter/plugin.js';

@@ -10,6 +10,7 @@ import {
 } from '@fasrun/plugin-environment-common';
 import type { NodeRegistryService } from '@fasrun/plugin-environment-node';
 import type { EnvironmentRepository } from '../infrastructure/environment-repository.js';
+import { assertNoLocalCredentialFields } from './scheduler-policy.js';
 
 export interface NodeRegistryServiceDeps {
   readonly repository: EnvironmentRepository;
@@ -73,6 +74,7 @@ export function createNodeRegistryService(deps: NodeRegistryServiceDeps): NodeRe
     },
 
     async registerOrUpdateNode(input) {
+      assertNoLocalCredentialFields(input.declaration, 'declaration');
       const parsed = ExecutionNodeDeclarationSchema.safeParse(input.declaration);
       if (!parsed.success) {
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Invalid execution node declaration', {
