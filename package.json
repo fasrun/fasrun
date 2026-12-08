@@ -10,6 +10,7 @@
   "scripts": {
     "build": "turbo run build",
     "test": "turbo run test",
+    "test:coverage": "pnpm --filter @fasrun/plugin-orchestration-common exec vitest run --coverage && pnpm --filter @fasrun/plugin-orchestration-backend exec vitest run --coverage",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "format": "prettier --check \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore --ignore-path deploy/helm/.prettierignore",
@@ -23,6 +24,7 @@
     "@fasrun/commitlint-config": "workspace:*",
     "@fasrun/eslint-config": "workspace:*",
     "@fasrun/prettier-config": "workspace:*",
+    "@vitest/coverage-v8": "4.1.12",
     "eslint": "10.13.0",
     "prettier": "3.9.10",
     "turbo": "2.11.10",

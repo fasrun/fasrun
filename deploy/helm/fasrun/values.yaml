@@ -24,6 +24,15 @@ images:
 core:
   replicas: 1
   port: 7010
+  # Optional M1 control-plane settings (all optional so M0 k3d deploy works unchanged).
+  storageDir: ''
+  oidc:
+    issuer: ''
+    audience: 'fasrun-core'
+    mcpAudience: 'fasrun-mcp'
+  # Optional Kubernetes Secret name containing keys `agent-token-secret` and/or `internal-token`.
+  # Secrets are never committed to Git.
+  secretsName: ''
   resources:
     requests:
       cpu: 50m
@@ -34,6 +43,10 @@ core:
 connect:
   replicas: 1
   port: 7011
+  # Optional M1 connect settings (connect-svc never holds database credentials).
+  reconcileIntervalMs: 300000
+  # Optional Kubernetes Secret name containing keys `master-key` and/or `internal-token`.
+  secretsName: ''
   resources:
     requests:
       cpu: 50m
@@ -69,9 +82,16 @@ migrate:
 # Disabled by default; templates are delivered by their respective milestones.
 # ---------------------------------------------------------------------------
 
-# M1: Identity provider (Keycloak) for OIDC / OAuth 2.0 device authorization.
+# M1: Identity provider (Keycloak) placeholder for OIDC / OAuth 2.0 device authorization.
+# Disabled by default so M0 k3d one-command deploy remains unaffected.
 keycloak:
   enabled: false
+  realm: fasrun
+  issuerUrl: ''
+  port: 8080
+  image:
+    repository: quay.io/keycloak/keycloak
+    tag: '26.0'
 
 # M2: Observability backend (OpenTelemetry collector, traces, metrics, logs).
 observability:

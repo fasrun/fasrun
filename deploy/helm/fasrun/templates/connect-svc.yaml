@@ -36,6 +36,24 @@ spec:
               value: {{ .Values.connect.port | quote }}
             - name: FASRUN_CONNECT_CORE_URL
               value: "http://{{ include "fasrun.fullname" . }}-core-svc:{{ .Values.core.port }}"
+            {{- if .Values.connect.reconcileIntervalMs }}
+            - name: FASRUN_CONNECT_RECONCILE_INTERVAL_MS
+              value: {{ .Values.connect.reconcileIntervalMs | quote }}
+            {{- end }}
+            {{- if .Values.connect.secretsName }}
+            - name: FASRUN_CONNECT_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.connect.secretsName }}
+                  key: master-key
+                  optional: true
+            - name: FASRUN_CONNECT_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.connect.secretsName }}
+                  key: internal-token
+                  optional: true
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
