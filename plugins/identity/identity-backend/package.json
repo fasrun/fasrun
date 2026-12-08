@@ -23,6 +23,8 @@
     "@fasrun/backend-plugin-api": "workspace:*",
     "@fasrun/contracts-core": "workspace:*",
     "@fasrun/plugin-identity-common": "workspace:*",
+    "@fasrun/plugin-identity-node": "workspace:*",
+    "@fasrun/plugin-orchestration-common": "workspace:*",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "jose": "6.2.18"

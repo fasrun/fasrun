@@ -13,6 +13,8 @@
     { "path": "../../../packages/backend-plugin-api" },
     { "path": "../../../packages/contracts-core" },
     { "path": "../../../packages/test-utils" },
-    { "path": "../identity-common" }
+    { "path": "../identity-common" },
+    { "path": "../identity-node" },
+    { "path": "../../orchestration/orchestration-common" }
   ]
 }

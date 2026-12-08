@@ -1,7 +1,12 @@
 // Assembly only (tech plan 2.1): wires the services the plugin needs to its application layer.
 import { authProviderRegistryRef } from '@fasrun/backend-defaults';
 import { coreServices, createBackendPlugin, type RootConfigService } from '@fasrun/backend-plugin-api';
-import { buildOAuthServerMetadata, type OAuthAuthorizationServerMetadata } from '@fasrun/plugin-identity-common';
+import {
+  buildOAuthServerMetadata,
+  type OAuthAuthorizationServerMetadata,
+  type RoleScopeType,
+} from '@fasrun/plugin-identity-common';
+import type { AuthzService } from '@fasrun/plugin-identity-node';
 import type { FastifyInstance } from 'fastify';
 import { createOidcVerifier } from '../application/oidc-verifier.js';
 import { getStatus } from '../application/status.js';
@@ -38,6 +43,46 @@ export function registerOAuthWellKnownRoute(server: FastifyInstance, config: Roo
       },
     },
     (_request, reply) => reply.send(metadata),
+  );
+}
+
+/** Registers `GET /api/identity/v1/effective-permissions` backed by `authzService` (R-identity-003.S3). */
+export function registerEffectivePermissionsRoute(server: FastifyInstance, authzService: AuthzService): void {
+  server.get(
+    '/effective-permissions',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Returns caller effective permissions and pending object-level checks for a scope',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) {
+        return reply.status(401).send({ status: 401, code: 'identity.unauthorized', detail: 'Missing principal' });
+      }
+      const query = request.query as {
+        scopeType?: RoleScopeType;
+        scopeRefId?: string;
+        teamId?: string;
+        projectId?: string;
+      };
+      const scopeType: RoleScopeType = query.scopeType ?? 'organization';
+      const scopeRefId = query.scopeRefId ?? principal.orgId;
+      const result = await authzService.getEffectivePermissions({
+        orgId: principal.orgId,
+        principalId: principal.principalId,
+        ...(principal.kind ? { principalKind: principal.kind } : {}),
+        scopeType,
+        scopeRefId,
+        ...(query.teamId ? { teamId: query.teamId } : {}),
+        ...(query.projectId ? { projectId: query.projectId } : {}),
+      });
+      return reply.send(result);
+    },
   );
 }
 
