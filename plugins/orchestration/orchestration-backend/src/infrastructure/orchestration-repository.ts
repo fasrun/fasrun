@@ -7,6 +7,7 @@ import type {
   DiscussionLinkRole,
   OrchestrationDataObject,
   PendingHumanItem,
+  PlanCacheEntry,
   PlanDocument,
   PlanPhase,
   PlanStepKind,
@@ -17,7 +18,7 @@ import type {
   WorkStatus,
 } from '@fasrun/plugin-orchestration-common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import { controlFlowVersion, dataObject, stepRun, work, workDiscussionLink } from './schema/index.js';
+import { controlFlowVersion, dataObject, planCache, stepRun, work, workDiscussionLink } from './schema/index.js';
 
 function toWork(row: typeof work.$inferSelect): WorkRecord {
   return {
@@ -116,6 +117,25 @@ function toDataObject(row: typeof dataObject.$inferSelect): OrchestrationDataObj
   };
 }
 
+function toPlanCacheEntry(row: typeof planCache.$inferSelect): PlanCacheEntry {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    workflowVersion: row.workflowVersion,
+    specStructureHash: row.specStructureHash,
+    envTemplateVersion: row.envTemplateVersion,
+    policyVersion: row.policyVersion,
+    structureSignature: row.structureSignature,
+    planTemplate: row.planTemplate,
+    hitCount: row.hitCount,
+    lastHitAt: row.lastHitAt ? row.lastHitAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
 export interface OrchestrationRepository {
   findWorkBySourceEventKey(orgId: string, sourceEventKey: string): Promise<WorkRecord | undefined>;
   findWorkById(orgId: string, workId: string): Promise<WorkRecord | undefined>;
@@ -198,6 +218,24 @@ export interface OrchestrationRepository {
     readonly createdBy: string;
   }): Promise<OrchestrationDataObject>;
   findDataObjectByRef(orgId: string, dataRef: string): Promise<OrchestrationDataObject | undefined>;
+  findPlanCache(key: {
+    readonly orgId: string;
+    readonly workflowVersion: string;
+    readonly specStructureHash: string;
+    readonly envTemplateVersion: string;
+    readonly policyVersion: string;
+  }): Promise<PlanCacheEntry | undefined>;
+  upsertPlanCache(input: {
+    readonly orgId: string;
+    readonly workflowVersion: string;
+    readonly specStructureHash: string;
+    readonly envTemplateVersion: string;
+    readonly policyVersion: string;
+    readonly structureSignature: string;
+    readonly planTemplate: PlanDocument;
+    readonly createdBy: string;
+  }): Promise<PlanCacheEntry>;
+  recordPlanCacheHit(orgId: string, cacheId: string): Promise<PlanCacheEntry | undefined>;
 }
 
 export function createOrchestrationRepository(database: OrgScopedDatabaseService): OrchestrationRepository {
@@ -483,6 +521,86 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .from(dataObject)
           .where(and(eq(dataObject.orgId, orgId), eq(dataObject.dataRef, dataRef)));
         return row ? toDataObject(row) : undefined;
+      });
+    },
+
+    async findPlanCache(key) {
+      return database.withOrg(key.orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(planCache)
+          .where(
+            and(
+              eq(planCache.orgId, key.orgId),
+              eq(planCache.workflowVersion, key.workflowVersion),
+              eq(planCache.specStructureHash, key.specStructureHash),
+              eq(planCache.envTemplateVersion, key.envTemplateVersion),
+              eq(planCache.policyVersion, key.policyVersion),
+            ),
+          );
+        return row ? toPlanCacheEntry(row) : undefined;
+      });
+    },
+
+    async upsertPlanCache(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(planCache)
+          .where(
+            and(
+              eq(planCache.orgId, input.orgId),
+              eq(planCache.workflowVersion, input.workflowVersion),
+              eq(planCache.specStructureHash, input.specStructureHash),
+              eq(planCache.envTemplateVersion, input.envTemplateVersion),
+              eq(planCache.policyVersion, input.policyVersion),
+            ),
+          );
+        if (existing) {
+          const [updated] = await tx
+            .update(planCache)
+            .set({
+              structureSignature: input.structureSignature,
+              planTemplate: input.planTemplate,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(eq(planCache.id, existing.id))
+            .returning();
+          return toPlanCacheEntry(updated!);
+        }
+
+        const [created] = await tx
+          .insert(planCache)
+          .values({
+            id: newId('plc'),
+            orgId: input.orgId,
+            workflowVersion: input.workflowVersion,
+            specStructureHash: input.specStructureHash,
+            envTemplateVersion: input.envTemplateVersion,
+            policyVersion: input.policyVersion,
+            structureSignature: input.structureSignature,
+            planTemplate: input.planTemplate,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toPlanCacheEntry(created!);
+      });
+    },
+
+    async recordPlanCacheHit(orgId, cacheId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(planCache)
+          .set({
+            hitCount: sql`${planCache.hitCount} + 1`,
+            lastHitAt: new Date(),
+            updatedAt: new Date(),
+            version: sql`${planCache.version} + 1`,
+          })
+          .where(and(eq(planCache.orgId, orgId), eq(planCache.id, cacheId)))
+          .returning();
+        return updated ? toPlanCacheEntry(updated) : undefined;
       });
     },
   };

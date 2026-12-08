@@ -49,6 +49,24 @@ export {
   findReusableStepRun,
 } from './application/step-idempotency.js';
 export {
+  computeSpecStructureHash,
+  createPlanCacheService,
+  type PlanCacheService,
+  type PlanWithCacheInput,
+  type PlanWithCacheResult,
+  type SpecTaskStructureNode,
+} from './application/plan-cache.js';
+export {
+  createReplayEngine,
+  verifyCatalogSystemStepDeterminism,
+  verifySystemStepDeterminism,
+  type ReplayEngine,
+  type ReplayMismatch,
+  type SystemStepDeterminismCheckResult,
+  type WorkReplayResult,
+} from './application/replay-engine.js';
+export { createVersionedStepExecutor, resolveLatestCatalogVersion } from './application/versioned-step-executor.js';
+export {
   createOrchestrationRepository,
   type OrchestrationRepository,
 } from './infrastructure/orchestration-repository.js';

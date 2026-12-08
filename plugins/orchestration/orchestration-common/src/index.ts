@@ -5,6 +5,7 @@ export {
   type LateMessageDisposition,
   type OrchestrationDataObject,
   type PendingHumanItem,
+  type PlanCacheEntry,
   type StepRunRecord,
   type StepRunStatus,
   type TrustedPlannerContext,
