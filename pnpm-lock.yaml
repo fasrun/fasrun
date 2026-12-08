@@ -783,16 +783,53 @@ importers:
 
   plugins/environment/environment-backend:
     dependencies:
+      '@fasrun/backend-defaults':
+        specifier: workspace:*
+        version: link:../../../packages/backend-defaults
       '@fasrun/backend-plugin-api':
         specifier: workspace:*
         version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../environment-common
+      '@fasrun/plugin-environment-node':
+        specifier: workspace:*
+        version: link:../environment-node
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@fasrun/test-utils':
         specifier: workspace:*
         version: link:../../../packages/test-utils
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/environment/environment-common:
+    dependencies:
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
+    devDependencies:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -803,7 +840,14 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  plugins/environment/environment-common:
+  plugins/environment/environment-node:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../environment-common
     devDependencies:
       '@types/node':
         specifier: 24.19.2

@@ -1,0 +1,233 @@
+// Environment domain shared contracts: env templates, node declarations, execution runs, queue reasons, and node stream frames (SF-6 T001, D-1, R-environment-001).
+import { z } from 'zod';
+
+export const EXECUTOR_KEYS = ['claude-code', 'codex', 'agy'] as const;
+export const ExecutorKeySchema = z.enum(EXECUTOR_KEYS);
+export type ExecutorKey = z.infer<typeof ExecutorKeySchema>;
+
+export const CALL_MODES = ['personal_subscription', 'team_api'] as const;
+export const CallModeSchema = z.enum(CALL_MODES);
+export type CallMode = z.infer<typeof CallModeSchema>;
+
+export const CALL_MODE_PREFERENCES = ['personal_first', 'api_only'] as const;
+export const CallModePreferenceSchema = z.enum(CALL_MODE_PREFERENCES);
+export type CallModePreference = z.infer<typeof CallModePreferenceSchema>;
+
+export const NODE_STATUSES = ['online', 'offline', 'incompatible', 'revoked'] as const;
+export const NodeStatusSchema = z.enum(NODE_STATUSES);
+export type NodeStatus = z.infer<typeof NodeStatusSchema>;
+
+export const EXECUTION_RUN_STATUSES = [
+  'queued',
+  'preparing',
+  'running',
+  'waiting_input',
+  'completed',
+  'failed',
+  'cancelled',
+  'taken_over',
+] as const;
+export const ExecutionRunStatusSchema = z.enum(EXECUTION_RUN_STATUSES);
+export type ExecutionRunStatus = z.infer<typeof ExecutionRunStatusSchema>;
+
+export const QUEUE_REASONS = [
+  'no_online_node',
+  'concurrency_full',
+  'quota_exhausted',
+  'budget_hold',
+  'no_matching_labels',
+] as const;
+export const QueueReasonSchema = z.enum(QUEUE_REASONS);
+export type QueueReason = z.infer<typeof QueueReasonSchema>;
+
+export const ExecutorChainEntrySchema = z
+  .object({
+    executor: ExecutorKeySchema,
+    maxAttempts: z.number().int().min(1).max(10).default(2),
+    model: z.string().min(1).optional(),
+  })
+  .strict();
+export type ExecutorChainEntry = z.infer<typeof ExecutorChainEntrySchema>;
+
+export const ExecutionHookConfigSchema = z
+  .object({
+    name: z.string().min(1),
+    command: z.string().min(1),
+    timeoutSeconds: z.number().int().min(1).max(1800).default(120),
+  })
+  .strict();
+export type ExecutionHookConfig = z.infer<typeof ExecutionHookConfigSchema>;
+
+export const E2eVerificationConfigSchema = z
+  .object({
+    command: z.string().min(1),
+    testAccountRef: z.string().min(1).optional(),
+    timeoutSeconds: z.number().int().min(1).max(1800).default(300),
+    captureEvidence: z.boolean().default(true),
+  })
+  .strict();
+export type E2eVerificationConfig = z.infer<typeof E2eVerificationConfigSchema>;
+
+export const ExecutionEnvTemplateInputSchema = z
+  .object({
+    name: z.string().min(1).max(120),
+    templateVersion: z.string().min(1).max(40).default('1.0.0'),
+    executorChain: z.array(ExecutorChainEntrySchema).min(1),
+    callModePreference: CallModePreferenceSchema.default('personal_first'),
+    allowApiFallback: z.boolean().default(true),
+    requiredLabels: z.record(z.string(), z.string()).default({}),
+    allowedDomains: z.array(z.string().min(1)).default([]),
+    allowedTools: z.array(z.string().min(1)).default([]),
+    allowedModels: z.array(z.string().min(1)).default([]),
+    preHooks: z.array(ExecutionHookConfigSchema).default([]),
+    postHooks: z.array(ExecutionHookConfigSchema).default([]),
+    e2eConfig: E2eVerificationConfigSchema.nullable().optional(),
+    timeoutSeconds: z.number().int().min(10).max(14400).default(3600),
+  })
+  .strict();
+export type ExecutionEnvTemplateInput = z.infer<typeof ExecutionEnvTemplateInputSchema>;
+
+export interface ExecutionEnvTemplateRecord {
+  readonly id: string;
+  readonly orgId: string;
+  readonly name: string;
+  readonly templateVersion: string;
+  readonly executorChain: readonly ExecutorChainEntry[];
+  readonly callModePreference: CallModePreference;
+  readonly allowApiFallback: boolean;
+  readonly requiredLabels: Readonly<Record<string, string>>;
+  readonly allowedDomains: readonly string[];
+  readonly allowedTools: readonly string[];
+  readonly allowedModels: readonly string[];
+  readonly preHooks: readonly ExecutionHookConfig[];
+  readonly postHooks: readonly ExecutionHookConfig[];
+  readonly e2eConfig: E2eVerificationConfig | null;
+  readonly timeoutSeconds: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+export const InstalledExecutorSchema = z
+  .object({
+    executor: ExecutorKeySchema,
+    version: z.string().min(1),
+    personalSubscriptionLoggedIn: z.boolean().default(false),
+  })
+  .strict();
+export type InstalledExecutor = z.infer<typeof InstalledExecutorSchema>;
+
+export const ExecutionNodeDeclarationSchema = z
+  .object({
+    name: z.string().min(1).max(120),
+    ownerMemberId: z.string().min(1),
+    teamIds: z.array(z.string().min(1)).default([]),
+    nodeVersion: z.string().min(1).max(40),
+    executors: z.array(InstalledExecutorSchema).min(1),
+    enabledCallModes: z.array(CallModeSchema).min(1),
+    labels: z.record(z.string(), z.string()).default({}),
+    cachedRepos: z.array(z.string().min(1)).default([]),
+    maxConcurrency: z.number().int().min(1).max(64).default(2),
+    certFingerprint: z.string().min(16).max(128),
+  })
+  .strict();
+export type ExecutionNodeDeclaration = z.infer<typeof ExecutionNodeDeclarationSchema>;
+
+export interface ExecutionNodeRecord {
+  readonly id: string;
+  readonly orgId: string;
+  readonly ownerMemberId: string;
+  readonly teamIds: readonly string[];
+  readonly name: string;
+  readonly nodeVersion: string;
+  readonly status: NodeStatus;
+  readonly executors: readonly InstalledExecutor[];
+  readonly enabledCallModes: readonly CallMode[];
+  readonly personalQuotaCooldownUntil: string | null;
+  readonly labels: Readonly<Record<string, string>>;
+  readonly cachedRepos: readonly string[];
+  readonly maxConcurrency: number;
+  readonly activeRuns: number;
+  readonly certFingerprint: string;
+  readonly certRevokedAt: string | null;
+  readonly lastSeenAt: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+export interface ExecutionUsageSummary {
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly totalTokens: number;
+  readonly estimatedCostCents?: number;
+}
+
+export interface ExecutionRunRecord {
+  readonly id: string;
+  readonly orgId: string;
+  readonly workId: string;
+  readonly stepRunId: string;
+  readonly teamId: string | null;
+  readonly attemptNumber: number;
+  readonly executorKey: ExecutorKey;
+  readonly callMode: CallMode;
+  readonly nodeId: string | null;
+  readonly branchName: string;
+  readonly status: ExecutionRunStatus;
+  readonly queueReason: QueueReason | null;
+  readonly infraRetryCount: number;
+  readonly activeElapsedMs: number;
+  readonly lastSeqAcked: number;
+  readonly agentIdentityId: string | null;
+  readonly modelKeyId: string | null;
+  readonly usageSummary: ExecutionUsageSummary | null;
+  readonly outputDataRef: string | null;
+  readonly evidenceRefs: readonly string[];
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+export interface NodeCertificateRevocationRecord {
+  readonly id: string;
+  readonly orgId: string;
+  readonly nodeId: string;
+  readonly certFingerprint: string;
+  readonly reason: string;
+  readonly revokedBy: string;
+  readonly createdAt: string;
+  readonly createdBy: string;
+}
+
+export const NodeStreamFrameKindSchema = z.enum([
+  'hello',
+  'dispatch',
+  'cancel',
+  'input_answer',
+  'takeover',
+  'status',
+  'log',
+  'telemetry',
+  'heartbeat',
+  'ack',
+]);
+export type NodeStreamFrameKind = z.infer<typeof NodeStreamFrameKindSchema>;
+
+export const NodeStreamFrameSchema = z
+  .object({
+    seq: z.number().int().min(0),
+    ackSeq: z.number().int().min(0).optional(),
+    kind: NodeStreamFrameKindSchema,
+    nodeId: z.string().min(1),
+    runId: z.string().min(1).optional(),
+    timestamp: z.string().min(1),
+    payload: z.record(z.string(), z.unknown()).default({}),
+  })
+  .strict();
+export type NodeStreamFrame = z.infer<typeof NodeStreamFrameSchema>;

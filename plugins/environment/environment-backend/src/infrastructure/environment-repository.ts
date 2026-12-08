@@ -1,0 +1,476 @@
+// PostgreSQL repository for environment.* tables (SF-6 T001, D-1, R-environment-001).
+// Runs ONLY on fasrun-core-svc; all queries execute inside `database.withOrg(orgId, ...)` and zero row types leave this layer.
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { newId } from '@fasrun/contracts-core';
+import type {
+  CallMode,
+  CallModePreference,
+  ExecutionEnvTemplateInput,
+  ExecutionEnvTemplateRecord,
+  ExecutionNodeDeclaration,
+  ExecutionNodeRecord,
+  ExecutionRunRecord,
+  ExecutionRunStatus,
+  ExecutorKey,
+  NodeCertificateRevocationRecord,
+  NodeStatus,
+  QueueReason,
+} from '@fasrun/plugin-environment-common';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { executionEnvTemplate, executionNode, executionRun, nodeCertificateRevocation } from './schema/index.js';
+
+function toEnvTemplateRecord(row: typeof executionEnvTemplate.$inferSelect): ExecutionEnvTemplateRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    name: row.name,
+    templateVersion: row.templateVersion,
+    executorChain: [...row.executorChain],
+    callModePreference: row.callModePreference as CallModePreference,
+    allowApiFallback: row.allowApiFallback,
+    requiredLabels: { ...row.requiredLabels },
+    allowedDomains: [...row.allowedDomains],
+    allowedTools: [...row.allowedTools],
+    allowedModels: [...row.allowedModels],
+    preHooks: [...row.preHooks],
+    postHooks: [...row.postHooks],
+    e2eConfig: row.e2eConfig ? { ...row.e2eConfig } : null,
+    timeoutSeconds: row.timeoutSeconds,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toNodeRecord(row: typeof executionNode.$inferSelect): ExecutionNodeRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    ownerMemberId: row.ownerMemberId,
+    teamIds: [...row.teamIds],
+    name: row.name,
+    nodeVersion: row.nodeVersion,
+    status: row.status as NodeStatus,
+    executors: row.executors.map((e) => ({ ...e })),
+    enabledCallModes: [...row.enabledCallModes],
+    personalQuotaCooldownUntil: row.personalQuotaCooldownUntil ? row.personalQuotaCooldownUntil.toISOString() : null,
+    labels: { ...row.labels },
+    cachedRepos: [...row.cachedRepos],
+    maxConcurrency: row.maxConcurrency,
+    activeRuns: row.activeRuns,
+    certFingerprint: row.certFingerprint,
+    certRevokedAt: row.certRevokedAt ? row.certRevokedAt.toISOString() : null,
+    lastSeenAt: row.lastSeenAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toExecutionRunRecord(row: typeof executionRun.$inferSelect): ExecutionRunRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    workId: row.workId,
+    stepRunId: row.stepRunId,
+    teamId: row.teamId,
+    attemptNumber: row.attemptNumber,
+    executorKey: row.executorKey as ExecutorKey,
+    callMode: row.callMode as CallMode,
+    nodeId: row.nodeId,
+    branchName: row.branchName,
+    status: row.status as ExecutionRunStatus,
+    queueReason: (row.queueReason as QueueReason | null) ?? null,
+    infraRetryCount: row.infraRetryCount,
+    activeElapsedMs: row.activeElapsedMs,
+    lastSeqAcked: row.lastSeqAcked,
+    agentIdentityId: row.agentIdentityId,
+    modelKeyId: row.modelKeyId,
+    usageSummary: row.usageSummary ? { ...row.usageSummary } : null,
+    outputDataRef: row.outputDataRef,
+    evidenceRefs: [...row.evidenceRefs],
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+    finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toCertRevocationRecord(row: typeof nodeCertificateRevocation.$inferSelect): NodeCertificateRevocationRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    nodeId: row.nodeId,
+    certFingerprint: row.certFingerprint,
+    reason: row.reason,
+    revokedBy: row.revokedBy,
+    createdAt: row.createdAt.toISOString(),
+    createdBy: row.createdBy,
+  };
+}
+
+export interface CreateExecutionRunInput {
+  readonly orgId: string;
+  readonly workId: string;
+  readonly stepRunId: string;
+  readonly teamId?: string | null;
+  readonly attemptNumber: number;
+  readonly executorKey: ExecutorKey;
+  readonly callMode: CallMode;
+  readonly nodeId?: string | null;
+  readonly branchName: string;
+  readonly status?: ExecutionRunStatus;
+  readonly queueReason?: QueueReason | null;
+  readonly createdBy: string;
+}
+
+export interface EnvironmentRepository {
+  createEnvTemplate(input: {
+    readonly orgId: string;
+    readonly template: ExecutionEnvTemplateInput;
+    readonly createdBy: string;
+  }): Promise<ExecutionEnvTemplateRecord>;
+  findEnvTemplateById(orgId: string, templateId: string): Promise<ExecutionEnvTemplateRecord | undefined>;
+  listEnvTemplates(orgId: string): Promise<readonly ExecutionEnvTemplateRecord[]>;
+
+  upsertNodeByCertFingerprint(input: {
+    readonly orgId: string;
+    readonly declaration: ExecutionNodeDeclaration;
+    readonly status: NodeStatus;
+    readonly createdBy: string;
+    readonly now?: Date;
+  }): Promise<ExecutionNodeRecord>;
+  findNodeById(orgId: string, nodeId: string): Promise<ExecutionNodeRecord | undefined>;
+  findNodeByCertFingerprint(orgId: string, certFingerprint: string): Promise<ExecutionNodeRecord | undefined>;
+  listNodes(orgId: string, filter?: { readonly status?: NodeStatus }): Promise<readonly ExecutionNodeRecord[]>;
+  listEligibleOnlineNodes(orgId: string): Promise<readonly ExecutionNodeRecord[]>;
+  updateNodeStatus(
+    orgId: string,
+    nodeId: string,
+    status: NodeStatus,
+    now?: Date,
+  ): Promise<ExecutionNodeRecord | undefined>;
+  touchNodeHeartbeat(orgId: string, nodeId: string, now?: Date): Promise<ExecutionNodeRecord | undefined>;
+
+  revokeNodeCertificate(input: {
+    readonly orgId: string;
+    readonly nodeId: string;
+    readonly certFingerprint: string;
+    readonly reason: string;
+    readonly revokedBy: string;
+    readonly now?: Date;
+  }): Promise<NodeCertificateRevocationRecord>;
+  isCertificateRevoked(orgId: string, certFingerprint: string): Promise<boolean>;
+  listCertificateRevocations(orgId: string, nodeId?: string): Promise<readonly NodeCertificateRevocationRecord[]>;
+
+  createRun(input: CreateExecutionRunInput): Promise<ExecutionRunRecord>;
+  findRunById(orgId: string, runId: string): Promise<ExecutionRunRecord | undefined>;
+  listRunsByWork(orgId: string, workId: string): Promise<readonly ExecutionRunRecord[]>;
+}
+
+export function createEnvironmentRepository(database: OrgScopedDatabaseService): EnvironmentRepository {
+  return {
+    async createEnvTemplate(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [created] = await tx
+          .insert(executionEnvTemplate)
+          .values({
+            id: newId('env'),
+            orgId: input.orgId,
+            name: input.template.name,
+            templateVersion: input.template.templateVersion,
+            executorChain: [...input.template.executorChain],
+            callModePreference: input.template.callModePreference,
+            allowApiFallback: input.template.allowApiFallback,
+            requiredLabels: { ...input.template.requiredLabels },
+            allowedDomains: [...input.template.allowedDomains],
+            allowedTools: [...input.template.allowedTools],
+            allowedModels: [...input.template.allowedModels],
+            preHooks: [...input.template.preHooks],
+            postHooks: [...input.template.postHooks],
+            e2eConfig: input.template.e2eConfig ? { ...input.template.e2eConfig } : null,
+            timeoutSeconds: input.template.timeoutSeconds,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toEnvTemplateRecord(created!);
+      });
+    },
+
+    async findEnvTemplateById(orgId, templateId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(executionEnvTemplate)
+          .where(and(eq(executionEnvTemplate.orgId, orgId), eq(executionEnvTemplate.id, templateId)));
+        return row ? toEnvTemplateRecord(row) : undefined;
+      });
+    },
+
+    async listEnvTemplates(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(executionEnvTemplate)
+          .where(eq(executionEnvTemplate.orgId, orgId))
+          .orderBy(asc(executionEnvTemplate.createdAt), asc(executionEnvTemplate.id));
+        return rows.map(toEnvTemplateRecord);
+      });
+    },
+
+    async upsertNodeByCertFingerprint(input) {
+      const now = input.now ?? new Date();
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(executionNode)
+          .where(
+            and(
+              eq(executionNode.orgId, input.orgId),
+              eq(executionNode.certFingerprint, input.declaration.certFingerprint),
+            ),
+          );
+
+        if (existing) {
+          const nextStatus: NodeStatus = existing.certRevokedAt ? 'revoked' : input.status;
+          const [updated] = await tx
+            .update(executionNode)
+            .set({
+              ownerMemberId: input.declaration.ownerMemberId,
+              teamIds: [...input.declaration.teamIds],
+              name: input.declaration.name,
+              nodeVersion: input.declaration.nodeVersion,
+              status: nextStatus,
+              executors: input.declaration.executors.map((e) => ({ ...e })),
+              enabledCallModes: [...input.declaration.enabledCallModes],
+              labels: { ...input.declaration.labels },
+              cachedRepos: [...input.declaration.cachedRepos],
+              maxConcurrency: input.declaration.maxConcurrency,
+              lastSeenAt: now,
+              updatedAt: now,
+              version: sql`${executionNode.version} + 1`,
+            })
+            .where(and(eq(executionNode.orgId, input.orgId), eq(executionNode.id, existing.id)))
+            .returning();
+          return toNodeRecord(updated!);
+        }
+
+        const [created] = await tx
+          .insert(executionNode)
+          .values({
+            id: newId('nod'),
+            orgId: input.orgId,
+            ownerMemberId: input.declaration.ownerMemberId,
+            teamIds: [...input.declaration.teamIds],
+            name: input.declaration.name,
+            nodeVersion: input.declaration.nodeVersion,
+            status: input.status,
+            executors: input.declaration.executors.map((e) => ({ ...e })),
+            enabledCallModes: [...input.declaration.enabledCallModes],
+            labels: { ...input.declaration.labels },
+            cachedRepos: [...input.declaration.cachedRepos],
+            maxConcurrency: input.declaration.maxConcurrency,
+            certFingerprint: input.declaration.certFingerprint,
+            lastSeenAt: now,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toNodeRecord(created!);
+      });
+    },
+
+    async findNodeById(orgId, nodeId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(executionNode)
+          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId)));
+        return row ? toNodeRecord(row) : undefined;
+      });
+    },
+
+    async findNodeByCertFingerprint(orgId, certFingerprint) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(executionNode)
+          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.certFingerprint, certFingerprint)));
+        return row ? toNodeRecord(row) : undefined;
+      });
+    },
+
+    async listNodes(orgId, filter) {
+      return database.withOrg(orgId, async (tx) => {
+        const conditions = [eq(executionNode.orgId, orgId)];
+        if (filter?.status) {
+          conditions.push(eq(executionNode.status, filter.status));
+        }
+        const rows = await tx
+          .select()
+          .from(executionNode)
+          .where(and(...conditions))
+          .orderBy(asc(executionNode.createdAt), asc(executionNode.id));
+        return rows.map(toNodeRecord);
+      });
+    },
+
+    async listEligibleOnlineNodes(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(executionNode)
+          .where(
+            and(
+              eq(executionNode.orgId, orgId),
+              eq(executionNode.status, 'online'),
+              isNull(executionNode.certRevokedAt),
+            ),
+          )
+          .orderBy(asc(executionNode.createdAt), asc(executionNode.id));
+        return rows.map(toNodeRecord);
+      });
+    },
+
+    async updateNodeStatus(orgId, nodeId, status, now = new Date()) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(executionNode)
+          .set({
+            status,
+            updatedAt: now,
+            version: sql`${executionNode.version} + 1`,
+          })
+          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId)))
+          .returning();
+        return updated ? toNodeRecord(updated) : undefined;
+      });
+    },
+
+    async touchNodeHeartbeat(orgId, nodeId, now = new Date()) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(executionNode)
+          .set({
+            lastSeenAt: now,
+            updatedAt: now,
+            version: sql`${executionNode.version} + 1`,
+          })
+          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId)))
+          .returning();
+        return updated ? toNodeRecord(updated) : undefined;
+      });
+    },
+
+    async revokeNodeCertificate(input) {
+      const now = input.now ?? new Date();
+      return database.withOrg(input.orgId, async (tx) => {
+        const [revocation] = await tx
+          .insert(nodeCertificateRevocation)
+          .values({
+            id: newId('ncr'),
+            orgId: input.orgId,
+            nodeId: input.nodeId,
+            certFingerprint: input.certFingerprint,
+            reason: input.reason,
+            revokedBy: input.revokedBy,
+            createdAt: now,
+            createdBy: input.revokedBy,
+          })
+          .returning();
+
+        await tx
+          .update(executionNode)
+          .set({
+            status: 'revoked',
+            certRevokedAt: now,
+            updatedAt: now,
+            version: sql`${executionNode.version} + 1`,
+          })
+          .where(and(eq(executionNode.orgId, input.orgId), eq(executionNode.id, input.nodeId)));
+
+        return toCertRevocationRecord(revocation!);
+      });
+    },
+
+    async isCertificateRevoked(orgId, certFingerprint) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select({ id: nodeCertificateRevocation.id })
+          .from(nodeCertificateRevocation)
+          .where(
+            and(
+              eq(nodeCertificateRevocation.orgId, orgId),
+              eq(nodeCertificateRevocation.certFingerprint, certFingerprint),
+            ),
+          );
+        return row !== undefined;
+      });
+    },
+
+    async listCertificateRevocations(orgId, nodeId) {
+      return database.withOrg(orgId, async (tx) => {
+        const conditions = [eq(nodeCertificateRevocation.orgId, orgId)];
+        if (nodeId) {
+          conditions.push(eq(nodeCertificateRevocation.nodeId, nodeId));
+        }
+        const rows = await tx
+          .select()
+          .from(nodeCertificateRevocation)
+          .where(and(...conditions))
+          .orderBy(asc(nodeCertificateRevocation.createdAt), asc(nodeCertificateRevocation.id));
+        return rows.map(toCertRevocationRecord);
+      });
+    },
+
+    async createRun(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [created] = await tx
+          .insert(executionRun)
+          .values({
+            id: newId('run'),
+            orgId: input.orgId,
+            workId: input.workId,
+            stepRunId: input.stepRunId,
+            teamId: input.teamId ?? null,
+            attemptNumber: input.attemptNumber,
+            executorKey: input.executorKey,
+            callMode: input.callMode,
+            nodeId: input.nodeId ?? null,
+            branchName: input.branchName,
+            status: input.status ?? 'queued',
+            queueReason: input.queueReason ?? null,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toExecutionRunRecord(created!);
+      });
+    },
+
+    async findRunById(orgId, runId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(executionRun)
+          .where(and(eq(executionRun.orgId, orgId), eq(executionRun.id, runId)));
+        return row ? toExecutionRunRecord(row) : undefined;
+      });
+    },
+
+    async listRunsByWork(orgId, workId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(executionRun)
+          .where(and(eq(executionRun.orgId, orgId), eq(executionRun.workId, workId)))
+          .orderBy(asc(executionRun.attemptNumber), asc(executionRun.createdAt));
+        return rows.map(toExecutionRunRecord);
+      });
+    },
+  };
+}
