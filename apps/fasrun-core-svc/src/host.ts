@@ -1,6 +1,7 @@
 // FASRUN-CORE-SVC host (SF-1 D-5): the only backend host with a database; /readyz runs `select 1`.
 import type { BackendFeature } from '@fasrun/backend-plugin-api';
 import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-defaults';
+import { registerOAuthWellKnownRoute } from '@fasrun/plugin-identity-backend';
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
 import { registerHostRoutes, withTimeout } from './http.js';
@@ -44,6 +45,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       await withTimeout(pool.query('select 1'), 2000, 'database check');
     },
   });
+  registerOAuthWellKnownRoute(backend.server, config);
   return {
     backend,
     logger,

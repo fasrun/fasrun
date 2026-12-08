@@ -1,0 +1,331 @@
+// Infrastructure repository for identity directory and local admin tables (SF-5 T003, D-2, D-3).
+// Row types stay strictly inside infrastructure/; methods map to @fasrun/plugin-identity-common contracts.
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import type {
+  ExternalAccountLink,
+  ExternalAccountLinkStatus,
+  Member,
+  MemberSource,
+  Team,
+  TeamMembership,
+  TeamSyncSource,
+} from '@fasrun/plugin-identity-common';
+import { and, eq } from 'drizzle-orm';
+import type { LocalAdminRecord, LocalAdminRepository } from '../application/local-admin.js';
+import { externalAccountLink, localAdminAccount, member, team, teamMember } from './schema/index.js';
+
+function toTeam(row: typeof team.$inferSelect): Team {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    name: row.name,
+    slug: row.slug,
+    syncSource: row.syncSource as TeamSyncSource,
+    deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toMember(row: typeof member.$inferSelect): Member {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    name: row.name,
+    email: row.email,
+    source: row.source as MemberSource,
+    externalSubject: row.externalSubject,
+    deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toLink(row: typeof externalAccountLink.$inferSelect): ExternalAccountLink {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    memberId: row.memberId,
+    provider: row.provider,
+    externalUserId: row.externalUserId,
+    externalUsername: row.externalUsername,
+    status: row.status as ExternalAccountLinkStatus,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    version: row.version,
+  };
+}
+
+export interface IdentityDirectoryRepository extends LocalAdminRepository {
+  createTeam(input: {
+    orgId: string;
+    name: string;
+    slug: string;
+    syncSource?: TeamSyncSource;
+    createdBy: string;
+  }): Promise<Team>;
+  listTeams(orgId: string): Promise<readonly Team[]>;
+
+  createMember(input: {
+    orgId: string;
+    name: string;
+    email: string;
+    source?: MemberSource;
+    externalSubject?: string | null;
+    createdBy: string;
+  }): Promise<Member>;
+  getMemberById(orgId: string, memberId: string): Promise<Member | undefined>;
+  findMemberBySubject(orgId: string, externalSubject: string): Promise<Member | undefined>;
+  listMembers(orgId: string): Promise<readonly Member[]>;
+  deactivateMember(orgId: string, memberId: string): Promise<Member | undefined>;
+
+  addMemberToTeam(input: {
+    orgId: string;
+    teamId: string;
+    memberId: string;
+    createdBy: string;
+  }): Promise<TeamMembership>;
+  listTeamsForMember(orgId: string, memberId: string): Promise<readonly Team[]>;
+
+  upsertExternalAccountLink(input: {
+    orgId: string;
+    provider: string;
+    externalUserId: string;
+    externalUsername?: string | null;
+    memberId: string | null;
+    status: ExternalAccountLinkStatus;
+    createdBy: string;
+  }): Promise<ExternalAccountLink>;
+  findExternalAccountLink(
+    orgId: string,
+    provider: string,
+    externalUserId: string,
+  ): Promise<ExternalAccountLink | undefined>;
+
+  createLocalAdmin(input: {
+    username: string;
+    passwordHash: string;
+    totpSecretEncrypted: string;
+    createdBy: string;
+  }): Promise<LocalAdminRecord>;
+}
+
+/** PostgreSQL repository operating strictly through `database.withOrg(...)` so RLS is enforced on every query. */
+export function createIdentityDirectoryRepository(database: OrgScopedDatabaseService): IdentityDirectoryRepository {
+  return {
+    async createTeam(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(team)
+          .values({
+            id: newId('tem'),
+            orgId: input.orgId,
+            name: input.name,
+            slug: input.slug,
+            syncSource: input.syncSource ?? 'manual',
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toTeam(inserted!);
+      });
+    },
+
+    async listTeams(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx.select().from(team);
+        return rows.map(toTeam);
+      });
+    },
+
+    async createMember(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(member)
+          .values({
+            id: newId('mem'),
+            orgId: input.orgId,
+            name: input.name,
+            email: input.email,
+            source: input.source ?? 'idp',
+            externalSubject: input.externalSubject ?? null,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toMember(inserted!);
+      });
+    },
+
+    async getMemberById(orgId, memberId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx.select().from(member).where(eq(member.id, memberId));
+        return row ? toMember(row) : undefined;
+      });
+    },
+
+    async findMemberBySubject(orgId, externalSubject) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(member)
+          .where(and(eq(member.orgId, orgId), eq(member.externalSubject, externalSubject)));
+        return row ? toMember(row) : undefined;
+      });
+    },
+
+    async listMembers(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx.select().from(member);
+        return rows.map(toMember);
+      });
+    },
+
+    async deactivateMember(orgId, memberId) {
+      return database.withOrg(orgId, async (tx) => {
+        const now = new Date();
+        const [updated] = await tx
+          .update(member)
+          .set({ deactivatedAt: now, updatedAt: now })
+          .where(and(eq(member.orgId, orgId), eq(member.id, memberId)))
+          .returning();
+        return updated ? toMember(updated) : undefined;
+      });
+    },
+
+    async addMemberToTeam(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(teamMember)
+          .values({
+            id: newId('tmb'),
+            orgId: input.orgId,
+            teamId: input.teamId,
+            memberId: input.memberId,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return {
+          id: inserted!.id,
+          orgId: inserted!.orgId,
+          teamId: inserted!.teamId,
+          memberId: inserted!.memberId,
+          createdAt: inserted!.createdAt.toISOString(),
+        };
+      });
+    },
+
+    async listTeamsForMember(orgId, memberId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({ team })
+          .from(teamMember)
+          .innerJoin(team, eq(teamMember.teamId, team.id))
+          .where(and(eq(teamMember.orgId, orgId), eq(teamMember.memberId, memberId)));
+        return rows.map((r) => toTeam(r.team));
+      });
+    },
+
+    async upsertExternalAccountLink(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(externalAccountLink)
+          .where(
+            and(
+              eq(externalAccountLink.orgId, input.orgId),
+              eq(externalAccountLink.provider, input.provider),
+              eq(externalAccountLink.externalUserId, input.externalUserId),
+            ),
+          );
+        if (existing) {
+          const [updated] = await tx
+            .update(externalAccountLink)
+            .set({
+              memberId: input.memberId,
+              externalUsername: input.externalUsername ?? existing.externalUsername,
+              status: input.status,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(eq(externalAccountLink.id, existing.id))
+            .returning();
+          return toLink(updated!);
+        }
+        const [inserted] = await tx
+          .insert(externalAccountLink)
+          .values({
+            id: newId('eal'),
+            orgId: input.orgId,
+            memberId: input.memberId,
+            provider: input.provider,
+            externalUserId: input.externalUserId,
+            externalUsername: input.externalUsername ?? null,
+            status: input.status,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toLink(inserted!);
+      });
+    },
+
+    async findExternalAccountLink(orgId, provider, externalUserId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(externalAccountLink)
+          .where(
+            and(
+              eq(externalAccountLink.orgId, orgId),
+              eq(externalAccountLink.provider, provider),
+              eq(externalAccountLink.externalUserId, externalUserId),
+            ),
+          );
+        return row ? toLink(row) : undefined;
+      });
+    },
+
+    async createLocalAdmin(input) {
+      return database.withOrg(PLATFORM_ORG_ID, async (tx) => {
+        const [inserted] = await tx
+          .insert(localAdminAccount)
+          .values({
+            id: newId('lad'),
+            orgId: PLATFORM_ORG_ID,
+            username: input.username,
+            passwordHash: input.passwordHash,
+            totpSecretEncrypted: input.totpSecretEncrypted,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return {
+          id: inserted!.id,
+          username: inserted!.username,
+          passwordHash: inserted!.passwordHash,
+          totpSecretEncrypted: inserted!.totpSecretEncrypted,
+          deactivatedAt: inserted!.deactivatedAt ? inserted!.deactivatedAt.toISOString() : null,
+        };
+      });
+    },
+
+    async findByUsername(username) {
+      return database.withOrg(PLATFORM_ORG_ID, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(localAdminAccount)
+          .where(and(eq(localAdminAccount.orgId, PLATFORM_ORG_ID), eq(localAdminAccount.username, username)));
+        if (!row) return undefined;
+        return {
+          id: row.id,
+          username: row.username,
+          passwordHash: row.passwordHash,
+          totpSecretEncrypted: row.totpSecretEncrypted,
+          deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
+        };
+      });
+    },
+  };
+}

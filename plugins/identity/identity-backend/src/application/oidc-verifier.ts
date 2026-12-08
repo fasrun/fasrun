@@ -1,0 +1,119 @@
+// Keycloak OIDC/JWT verifier using jose (SF-5 T003, D-2, R-identity-001.S1).
+import type { AuditService, AuthenticatedPrincipal } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import { createLocalJWKSet, createRemoteJWKSet, jwtVerify, type JSONWebKeySet, type JWTPayload } from 'jose';
+
+export interface MemberLookup {
+  findBySubject(
+    orgId: string,
+    subject: string,
+  ): Promise<{ id: string; name: string; deactivatedAt: string | null } | undefined>;
+}
+
+export interface OidcVerifierOptions {
+  readonly issuer: string;
+  readonly audience: string;
+  readonly mcpAudience?: string;
+  readonly jwksUri?: string;
+  readonly localJwks?: JSONWebKeySet;
+  readonly audit: AuditService;
+  readonly memberLookup?: MemberLookup;
+}
+
+export interface OidcVerifier {
+  verifyToken(
+    token: string,
+    options?: { expectedAudience?: string; requestId?: string },
+  ): Promise<AuthenticatedPrincipal>;
+}
+
+interface FasrunJwtPayload extends JWTPayload {
+  org_id?: string;
+  member_id?: string;
+  azp?: string;
+  client_name?: string;
+  scope?: string;
+  name?: string;
+}
+
+/** Creates a strict OIDC/JWT verifier validating signature, issuer, exp, audience, and active member status. */
+export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
+  const issuer = options.issuer.replace(/\/+$/, '');
+  const keySet = options.localJwks
+    ? createLocalJWKSet(options.localJwks)
+    : createRemoteJWKSet(new URL(options.jwksUri ?? `${issuer}/protocol/openid-connect/certs`));
+
+  async function reject(reason: string, requestId: string, orgId = PLATFORM_ORG_ID): Promise<never> {
+    await options.audit.record({ orgId, actorId: 'anonymous', requestId }, 'auth.oidc_token_rejected', { reason });
+    throw new FasrunError(ErrorCodes.UNAUTHORIZED, `OIDC token rejected: ${reason}`, {
+      problemCode: 'identity.invalid_token',
+    });
+  }
+
+  return {
+    async verifyToken(token, verifyOptions = {}): Promise<AuthenticatedPrincipal> {
+      const requestId = verifyOptions.requestId ?? 'oidc-verify';
+      const expectedAudience = verifyOptions.expectedAudience ?? options.audience;
+      if (!token || !token.includes('.')) {
+        return reject('malformed_jwt', requestId);
+      }
+
+      let payload: FasrunJwtPayload;
+      try {
+        const verified = await jwtVerify<FasrunJwtPayload>(token, keySet, {
+          issuer,
+          audience: expectedAudience,
+        });
+        payload = verified.payload;
+      } catch (error) {
+        const reason = error instanceof Error ? error.name : 'verification_failed';
+        return reject(reason, requestId);
+      }
+
+      if (!payload.sub) {
+        return reject('missing_sub', requestId);
+      }
+      const orgId = typeof payload.org_id === 'string' ? payload.org_id : undefined;
+      if (!orgId) {
+        return reject('missing_org_id', requestId);
+      }
+
+      let memberId = typeof payload.member_id === 'string' ? payload.member_id : undefined;
+      let memberName = typeof payload.name === 'string' ? payload.name : undefined;
+
+      if (options.memberLookup) {
+        const member = await options.memberLookup.findBySubject(orgId, payload.sub);
+        if (member) {
+          if (member.deactivatedAt !== null) {
+            return reject('member_deactivated', requestId, orgId);
+          }
+          memberId = member.id;
+          memberName = member.name;
+        }
+      }
+
+      const clientName =
+        typeof payload.client_name === 'string'
+          ? payload.client_name
+          : typeof payload.azp === 'string' && payload.azp !== 'fasrun-web'
+            ? payload.azp
+            : undefined;
+      const actorDisplay =
+        clientName && (memberName ?? memberId ?? payload.sub)
+          ? `${memberName ?? memberId ?? payload.sub} 经 ${clientName}`
+          : undefined;
+      const scopes = typeof payload.scope === 'string' ? payload.scope.split(/\s+/).filter(Boolean) : undefined;
+
+      return {
+        principalId: memberId ?? payload.sub,
+        orgId,
+        kind: 'member',
+        ...(memberId ? { memberId } : {}),
+        ...(clientName ? { clientName } : {}),
+        ...(actorDisplay ? { actorDisplay } : {}),
+        audience: expectedAudience,
+        ...(scopes ? { scopes } : {}),
+      };
+    },
+  };
+}

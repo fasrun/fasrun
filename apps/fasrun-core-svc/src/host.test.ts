@@ -104,4 +104,31 @@ describe('fasrun-core-svc without a database (R-platform-004)', () => {
     expect(a).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(a.slice(0, 10) < b.slice(0, 10)).toBe(true);
   });
+
+  it('TC-IDENTITY-002 serves RFC 8414 /.well-known/oauth-authorization-server metadata for device authorization', async () => {
+    const host = createCoreHost({
+      env: {
+        FASRUN_CORE_DATABASE_URL: 'postgres://fasrun@127.0.0.1:1/fasrun',
+        FASRUN_CORE_OIDC_ISSUER: 'https://auth.example.test/realms/fasrun',
+      },
+      logger: captureLogger().logger,
+    });
+    hosts.push(host);
+    await host.backend.start();
+
+    const response = await host.backend.server.inject({
+      method: 'GET',
+      url: '/.well-known/oauth-authorization-server',
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      issuer: 'https://auth.example.test/realms/fasrun',
+      device_authorization_endpoint: 'https://auth.example.test/realms/fasrun/protocol/openid-connect/auth/device',
+      token_endpoint: 'https://auth.example.test/realms/fasrun/protocol/openid-connect/token',
+      jwks_uri: 'https://auth.example.test/realms/fasrun/protocol/openid-connect/certs',
+      grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code', 'authorization_code', 'refresh_token'],
+      token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+      response_types_supported: ['code'],
+    });
+  });
 });
