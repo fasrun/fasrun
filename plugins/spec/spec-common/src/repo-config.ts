@@ -8,7 +8,17 @@ export const SUPPORTED_REPO_CONFIG_VERSION = 1;
 
 const KNOWN_KEYS: Record<RepoConfigKind, readonly string[]> = {
   'fasrun.yaml': ['version', 'project', 'spec_root', 'spec_template', 'shared_files'],
-  Fasfile: ['version', 'principles', 'stack', 'quality_gates', 'protected_paths', 'high_risk_paths', 'agent'],
+  Fasfile: [
+    'version',
+    'principles',
+    'stack',
+    'quality_gates',
+    'protected_paths',
+    'high_risk_paths',
+    'agent',
+    'pre_confirm_domains',
+    'security_overrides',
+  ],
 };
 
 /** Validates one repository configuration file and returns any errors found. */

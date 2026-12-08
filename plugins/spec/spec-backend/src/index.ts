@@ -1,4 +1,10 @@
 export {
+  createFasfileBaselineService,
+  type FasfileBaselineService,
+  type FasfileBaselineSnapshot,
+  type SnapshotBaselineFasfileInput,
+} from './application/fasfile-service.js';
+export {
   buildValidationFileMap,
   createSpecWorkflowService,
   registerSpecCatalogSteps,
