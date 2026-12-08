@@ -19,3 +19,18 @@ export {
   type OpenApi31Document,
   type RiskAttributes,
 } from './contracts.js';
+export {
+  formatDelegatedActorDisplay,
+  HumanConfirmationRequiredSchema,
+  mapWorkStatusToMcpTaskStatus,
+  MCP_PROTOCOL_VERSION_TARGET,
+  MCP_TOOL_GROUPS,
+  McpTaskHandleSchema,
+  McpTaskStatusSchema,
+  tagUntrustedField,
+  UntrustedTaggedValueSchema,
+  type HumanConfirmationRequired,
+  type McpTaskHandle,
+  type McpTaskStatus,
+  type UntrustedTaggedValue,
+} from './mcp.js';

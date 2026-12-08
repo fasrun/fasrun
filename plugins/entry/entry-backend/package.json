@@ -24,6 +24,7 @@
     "@fasrun/contracts-core": "workspace:*",
     "@fasrun/plugin-entry-common": "workspace:*",
     "@fasrun/plugin-entry-node": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "zod": "4.3.6"
