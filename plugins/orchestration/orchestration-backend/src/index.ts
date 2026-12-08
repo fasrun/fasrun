@@ -43,7 +43,29 @@ export {
   type TwoPhaseController,
 } from './application/two-phase-controller.js';
 export {
+  buildStepIdempotencyKey,
+  computePlanTopologicalWaves,
+  computeStepDefinitionHash,
+  findReusableStepRun,
+} from './application/step-idempotency.js';
+export {
   createOrchestrationRepository,
   type OrchestrationRepository,
 } from './infrastructure/orchestration-repository.js';
+export {
+  createDbosDurableRuntime,
+  INTERPRETER_PROTOCOL_VERSION,
+  type DbosDurableRuntimeOptions,
+  type DurableRuntime,
+  type DurableRuntimeStepExecutor,
+  type DurableStepExecutionContext,
+  type DurableStepExecutionResult,
+  type DurableWorkExecutionInput,
+  type DurableWorkExecutionResult,
+  type DurableWorkflowHandle,
+  type GateDecisionPayload,
+  type GateLifecycleEvent,
+  type HumanMessageDispatchInput,
+  type HumanMessageDispatchResult,
+} from './infrastructure/runtime/index.js';
 export { orchestrationPlugin as default, orchestrationPlugin } from './starter/plugin.js';
