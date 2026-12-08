@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "format": "prettier --check \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore --ignore-path deploy/helm/.prettierignore",
     "format:write": "prettier --write \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore --ignore-path deploy/helm/.prettierignore",
+    "migration-check": "pnpm --filter @fasrun/migration-check check",
     "commitlint": "commitlint"
   },
   "devDependencies": {

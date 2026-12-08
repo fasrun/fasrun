@@ -8,5 +8,5 @@ packages:
 # and dependency build scripts run only when listed in allowBuilds.
 minimumReleaseAge: 10080
 strictDepBuilds: true
-# Explicitly denied: optional native add-ons and a notice script pulled in by testcontainers; none is needed.
-allowBuilds: { cpu-features: false, protobufjs: false, ssh2: false }
+# Explicitly denied: optional native add-ons, a notice script pulled in by testcontainers, and esbuild's fallback postinstall (platform binaries are installed as optional deps).
+allowBuilds: { cpu-features: false, esbuild: false, protobufjs: false, ssh2: false }

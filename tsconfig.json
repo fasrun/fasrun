@@ -17,6 +17,9 @@
       "path": "tools/scripts"
     },
     {
+      "path": "tools/migration-check"
+    },
+    {
       "path": "packages/contracts-core"
     },
     {
