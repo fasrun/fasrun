@@ -1,0 +1,32 @@
+# Default values for fasrun-database (SF-1 T019, D-18, R-platform-014).
+# Role passwords are never committed; provide existing Kubernetes Secrets at deploy time.
+
+clusterName: fasrun-db
+instances: 1
+
+database: fasrun
+
+roles:
+  owner:
+    name: fasrun_owner
+    secretName: fasrun-db-owner
+  app:
+    name: fasrun_app
+    secretName: fasrun-db-app
+
+storage:
+  size: 1Gi
+  storageClass: ''
+
+postgresql:
+  # Optional override; leave empty to use the CloudNativePG operator default PostgreSQL image.
+  imageName: ''
+  parameters:
+    max_connections: '100'
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi

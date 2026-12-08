@@ -1,0 +1,58 @@
+# Daily full integration & k3d deployment smoke suite (SF-1 T019, D-16, D-18, R-platform-012, R-platform-014).
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  k3d-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      K3D_VERSION: 5.9.0
+      K3D_SHA256: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install k3d
+        run: |
+          curl -sSfL -o k3d "https://github.com/k3d-io/k3d/releases/download/v${K3D_VERSION}/k3d-linux-amd64"
+          echo "${K3D_SHA256}  k3d" | sha256sum -c -
+          chmod +x k3d
+          sudo mv k3d /usr/local/bin/k3d
+          k3d version
+          helm version
+          kubectl version --client
+      - name: Deploy and verify on k3d (TC-PLATFORM-042, TC-PLATFORM-043, TC-PLATFORM-044)
+        run: deploy/k3d/verify.sh
+      - name: Collect cluster diagnostics on failure
+        if: failure()
+        run: |
+          mkdir -p k3d-logs
+          kubectl --context k3d-fasrun-dev get all,cluster,events -A > k3d-logs/resources.txt 2>&1 || true
+          kubectl --context k3d-fasrun-dev -n fasrun describe pods > k3d-logs/pods-describe.txt 2>&1 || true
+          kubectl --context k3d-fasrun-dev -n fasrun logs job/fasrun-migrate --all-containers=true > k3d-logs/migrate.log 2>&1 || true
+          for app in fasrun-core-svc fasrun-connect-svc fasrun-portal-web; do
+            kubectl --context k3d-fasrun-dev -n fasrun logs -l "app.kubernetes.io/name=${app}" --tail=200 > "k3d-logs/${app}.log" 2>&1 || true
+          done
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: k3d-nightly-logs
+          path: k3d-logs/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Tear down k3d cluster
+        if: always()
+        run: k3d cluster delete fasrun-dev || true

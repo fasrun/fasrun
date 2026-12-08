@@ -12,8 +12,8 @@
     "test": "turbo run test",
     "typecheck": "tsc -b",
     "lint": "eslint .",
-    "format": "prettier --check \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore",
-    "format:write": "prettier --write \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore",
+    "format": "prettier --check \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore --ignore-path deploy/helm/.prettierignore",
+    "format:write": "prettier --write \"**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,yml,yaml}\" --ignore-path .gitignore --ignore-path tools/prettier-config/.prettierignore --ignore-path deploy/helm/.prettierignore",
     "commitlint": "commitlint"
   },
   "devDependencies": {
