@@ -21,6 +21,7 @@ import {
   type ConditionExpression,
   type ConditionResolver,
 } from '@fasrun/plugin-orchestration-common';
+import type { AuthorizationRepository } from '../infrastructure/authorization-repository.js';
 import type { RbacRepository } from '../infrastructure/rbac-repository.js';
 
 export interface EvaluableRule {
@@ -271,12 +272,15 @@ export function evaluateAuthz(input: {
   };
 }
 
-/** Creates the live PostgreSQL-backed AuthzService with SoD enforcement and denial auditing. */
+/** Creates the live PostgreSQL-backed AuthzService with SoD enforcement, live revocation checks, and denial auditing. */
 export function createAuthzService(options: {
   readonly repository: RbacRepository;
   readonly audit: AuditService;
+  readonly authorizationRepository?: AuthorizationRepository;
   readonly conditionResolver?: ConditionResolver;
+  readonly clock?: () => Date;
 }): AuthzService {
+  const clock = options.clock ?? (() => new Date());
   return {
     async assignRole(input) {
       const active = await options.repository.listActiveRoleAssignments(input.orgId, input.memberId);
@@ -351,6 +355,151 @@ export function createAuthzService(options: {
     },
 
     async check(request) {
+      // Short-lived Agent identities never receive role grants; they are strictly bounded by their persisted intersection & live revocation state (D-6, R-identity-005).
+      if (request.principalKind === 'agent') {
+        if (APPROVAL_PERMISSIONS.has(request.permission)) {
+          const decision: AuthzDecision = {
+            allowed: false,
+            permission: request.permission,
+            matchedRule: 'sod.agent_cannot_approve',
+            reason: `Agent identities are forbidden from holding approval permission "${request.permission}"`,
+          };
+          await options.audit.record(
+            { orgId: request.orgId, actorId: request.principalId, requestId: request.requestId },
+            'authz.denied',
+            { permission: request.permission, matchedRule: decision.matchedRule, reason: decision.reason },
+          );
+          return decision;
+        }
+        if (options.authorizationRepository) {
+          const agent = await options.authorizationRepository.findAgentIdentityById(request.orgId, request.principalId);
+          const now = clock();
+          if (!agent || agent.revokedAt !== null || new Date(agent.expiresAt).getTime() <= now.getTime()) {
+            const decision: AuthzDecision = {
+              allowed: false,
+              permission: request.permission,
+              matchedRule: 'agent.identity_revoked_or_expired',
+              reason: `Agent identity "${request.principalId}" is missing, revoked, or expired`,
+            };
+            await options.audit.record(
+              { orgId: request.orgId, actorId: request.principalId, requestId: request.requestId },
+              'authz.denied',
+              { permission: request.permission, matchedRule: decision.matchedRule, reason: decision.reason },
+            );
+            return decision;
+          }
+          const revocation = await options.authorizationRepository.findRevocationByRecordId(
+            request.orgId,
+            agent.authorizationRecordId,
+          );
+          if (revocation) {
+            const decision: AuthzDecision = {
+              allowed: false,
+              permission: request.permission,
+              matchedRule: 'authorization.revoked',
+              reason: `Authorization record "${agent.authorizationRecordId}" has been revoked`,
+            };
+            await options.audit.record(
+              { orgId: request.orgId, actorId: request.principalId, requestId: request.requestId },
+              'authz.denied',
+              {
+                permission: request.permission,
+                authorizationRecordId: agent.authorizationRecordId,
+                revocationId: revocation.id,
+                matchedRule: decision.matchedRule,
+                reason: decision.reason,
+              },
+            );
+            return decision;
+          }
+          if (!agent.grantedPermissions.includes(request.permission)) {
+            const decision: AuthzDecision = {
+              allowed: false,
+              permission: request.permission,
+              matchedRule: 'agent.permission_out_of_scope',
+              reason: `Agent identity "${request.principalId}" lacks permission "${request.permission}"`,
+            };
+            await options.audit.record(
+              { orgId: request.orgId, actorId: request.principalId, requestId: request.requestId },
+              'authz.denied',
+              { permission: request.permission, matchedRule: decision.matchedRule, reason: decision.reason },
+            );
+            return decision;
+          }
+          return {
+            allowed: true,
+            permission: request.permission,
+            matchedRule: 'agent.granted_intersection',
+          };
+        }
+      }
+
+      // Live check on immutable authorization record revocation before evaluating member roles (D-5, R-identity-004).
+      if (request.authorizationRecordId && options.authorizationRepository) {
+        const [record, revocation] = await Promise.all([
+          options.authorizationRepository.findAuthorizationRecordById(request.orgId, request.authorizationRecordId),
+          options.authorizationRepository.findRevocationByRecordId(request.orgId, request.authorizationRecordId),
+        ]);
+        if (!record) {
+          const decision: AuthzDecision = {
+            allowed: false,
+            permission: request.permission,
+            matchedRule: 'authorization.record_not_found',
+            reason: `Authorization record "${request.authorizationRecordId}" not found`,
+          };
+          await options.audit.record(
+            { orgId: request.orgId, actorId: request.principalId, requestId: request.requestId },
+            'authz.denied',
+            {
+              permission: request.permission,
+              authorizationRecordId: request.authorizationRecordId,
+              matchedRule: decision.matchedRule,
+              reason: decision.reason,
+            },
+          );
+          return decision;
+        }
+        if (revocation) {
+          const decision: AuthzDecision = {
+            allowed: false,
+            permission: request.permission,
+            matchedRule: 'authorization.revoked',
+            reason: `Authorization record "${record.id}" was revoked: ${revocation.reason}`,
+          };
+          await options.audit.record(
+            { orgId: request.orgId, actorId: request.principalId, requestId: request.requestId },
+            'authz.denied',
+            {
+              permission: request.permission,
+              authorizationRecordId: record.id,
+              revocationId: revocation.id,
+              matchedRule: decision.matchedRule,
+              reason: decision.reason,
+            },
+          );
+          return decision;
+        }
+        if (!record.grantedPermissions.includes(request.permission)) {
+          const decision: AuthzDecision = {
+            allowed: false,
+            permission: request.permission,
+            matchedRule: 'authorization.permission_not_granted',
+            reason: `Authorization record "${record.id}" does not grant "${request.permission}"`,
+          };
+          await options.audit.record(
+            { orgId: request.orgId, actorId: request.principalId, requestId: request.requestId },
+            'authz.denied',
+            {
+              permission: request.permission,
+              authorizationRecordId: record.id,
+              matchedRule: decision.matchedRule,
+              reason: decision.reason,
+            },
+          );
+          return decision;
+        }
+      }
+
       const [assignments, orgRules] = await Promise.all([
         options.repository.listActiveRoleAssignments(request.orgId, request.principalId),
         options.repository.listOrgPermissionRules(request.orgId),
