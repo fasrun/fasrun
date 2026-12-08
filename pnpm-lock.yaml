@@ -294,6 +294,12 @@ importers:
       '@fasrun/plugin-entry-node':
         specifier: workspace:*
         version: link:../../plugins/entry/entry-node
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-common
+      '@fasrun/plugin-environment-node':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-node
       '@fasrun/plugin-identity-common':
         specifier: workspace:*
         version: link:../../plugins/identity/identity-common
@@ -385,6 +391,15 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../../packages/contracts-core
+      '@fasrun/plugin-environment-backend':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-backend
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-common
+      '@fasrun/plugin-environment-node':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-node
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -798,6 +813,9 @@ importers:
       '@fasrun/plugin-environment-node':
         specifier: workspace:*
         version: link:../environment-node
+      '@grpc/grpc-js':
+        specifier: 1.14.7
+        version: 1.14.7
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)

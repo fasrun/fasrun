@@ -1,4 +1,5 @@
-// FASRUN-CORE-SVC host (SF-1 D-5): the only backend host with a database; /readyz runs `select 1`.
+// FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BackendFeature, DataRefService, EventsService } from '@fasrun/backend-plugin-api';
@@ -18,6 +19,15 @@ import {
   createConnectWritebackRepository,
   registerConnectStoreInternalRoutes,
 } from '@fasrun/plugin-connect-backend';
+import {
+  createEnvironmentRepository,
+  createNodeGrpcServer,
+  createNodeRegistryService,
+  resolveNodeVersionPolicy,
+  type NodeGrpcServer,
+  type NodeGrpcServerOptions,
+  type NodeGrpcServerTlsConfig,
+} from '@fasrun/plugin-environment-backend';
 import { registerOAuthWellKnownRoute } from '@fasrun/plugin-identity-backend';
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
@@ -28,6 +38,21 @@ export const COMPONENT = 'core';
 /** Loopback by default; container images and the Helm chart set 0.0.0.0 (SF-1 T018, T019). */
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 7010;
+export const DEFAULT_GRPC_PORT = 7015;
+
+export interface CoreHostNodeGrpcConfig {
+  readonly host?: string;
+  readonly port?: number;
+  readonly tls: NodeGrpcServerTlsConfig;
+  readonly heartbeatTimeoutMs?: number;
+  readonly heartbeatScanIntervalMs?: number;
+  readonly maxInfraRetries?: number;
+  readonly clock?: () => Date;
+  readonly onFrameReceived?: NodeGrpcServerOptions['onFrameReceived'];
+  readonly onNodeConnected?: NodeGrpcServerOptions['onNodeConnected'];
+  readonly onNodeDisconnected?: NodeGrpcServerOptions['onNodeDisconnected'];
+  readonly onInfraRetryScheduled?: NodeGrpcServerOptions['onInfraRetryScheduled'];
+}
 
 export interface CoreHostOptions {
   env?: Readonly<Record<string, string | undefined>>;
@@ -35,6 +60,7 @@ export interface CoreHostOptions {
   plugins?: readonly BackendFeature[];
   connectDataRef?: DataRefService;
   connectEvents?: EventsService;
+  nodeGrpc?: CoreHostNodeGrpcConfig;
 }
 
 export interface CoreHost {
@@ -45,7 +71,24 @@ export interface CoreHost {
   readonly hostname: string;
   readonly connectDataRef?: DataRefService;
   readonly connectEvents?: EventsService;
+  readonly nodeGrpcServer?: NodeGrpcServer;
   stop(): Promise<void>;
+}
+
+function resolveNodeGrpcFromEnv(config: ReturnType<typeof createRootConfig>): CoreHostNodeGrpcConfig | undefined {
+  const caPath = config.get('GRPC_CA_CERT_PATH');
+  const certPath = config.get('GRPC_CERT_PATH');
+  const keyPath = config.get('GRPC_KEY_PATH');
+  if (!caPath || !certPath || !keyPath) return undefined;
+  return {
+    host: config.get('GRPC_HOST') ?? config.get('HOST') ?? DEFAULT_HOST,
+    port: Number(config.get('GRPC_PORT') ?? DEFAULT_GRPC_PORT),
+    tls: {
+      caCertPem: readFileSync(caPath),
+      serverCertPem: readFileSync(certPath),
+      serverKeyPem: readFileSync(keyPath),
+    },
+  };
 }
 
 export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
@@ -55,18 +98,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const pool = new pg.Pool({
     connectionString: config.getRequired('DATABASE_URL'),
     connectionTimeoutMillis: 2000,
-    max: 2,
+    max: 4,
   });
   // A failed idle connection must not crash the process; readiness reports it instead.
   pool.on('error', (error) => logger.warn({ err: error }, 'database connection error'));
-  const backend = createBackend({ component: COMPONENT, env, logger });
-  for (const plugin of options.plugins ?? defaultPlugins) backend.add(plugin);
-  registerHostRoutes(backend.server, logger, {
+  const assembled = createBackend({ component: COMPONENT, env, logger });
+  for (const plugin of options.plugins ?? defaultPlugins) assembled.add(plugin);
+  registerHostRoutes(assembled.server, logger, {
     ready: async () => {
       await withTimeout(pool.query('select 1'), 2000, 'database check');
     },
   });
-  registerOAuthWellKnownRoute(backend.server, config);
+  registerOAuthWellKnownRoute(assembled.server, config);
+
+  const audit = createPostgresAuditService(pool);
   const internalToken = config.get('INTERNAL_TOKEN');
   let connectDataRef: DataRefService | undefined;
   let connectEvents: EventsService | undefined;
@@ -75,12 +120,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const connectRepo = createConnectStoreRepository(connectDb);
     const inboxRepo = createConnectInboxRepository(connectDb);
     const writebackRepo = createConnectWritebackRepository(connectDb);
-    const audit = createPostgresAuditService(pool);
     const storageDir = config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-core-storage');
     connectDataRef =
       options.connectDataRef ?? createDataRefService({ fileStorage: createLocalFileStorage(storageDir), audit });
     connectEvents = options.connectEvents ?? createEventsService();
-    registerConnectStoreInternalRoutes(backend.server, {
+    registerConnectStoreInternalRoutes(assembled.server, {
       repository: connectRepo,
       inboxRepository: inboxRepo,
       writebackRepository: writebackRepo,
@@ -90,6 +134,56 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       internalToken,
     });
   }
+
+  const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
+  let nodeGrpcServer: NodeGrpcServer | undefined;
+  if (nodeGrpcCfg) {
+    const envDb = createDatabaseService(pool, 'environment');
+    const envRepo = createEnvironmentRepository(envDb);
+    const registry = createNodeRegistryService({
+      repository: envRepo,
+      audit,
+      versionPolicy: resolveNodeVersionPolicy(config),
+      ...(nodeGrpcCfg.clock ? { clock: nodeGrpcCfg.clock } : {}),
+    });
+    nodeGrpcServer = createNodeGrpcServer({
+      host: nodeGrpcCfg.host ?? DEFAULT_HOST,
+      port: nodeGrpcCfg.port ?? DEFAULT_GRPC_PORT,
+      tls: nodeGrpcCfg.tls,
+      repository: envRepo,
+      registry,
+      audit,
+      ...(nodeGrpcCfg.heartbeatTimeoutMs !== undefined ? { heartbeatTimeoutMs: nodeGrpcCfg.heartbeatTimeoutMs } : {}),
+      ...(nodeGrpcCfg.heartbeatScanIntervalMs !== undefined
+        ? { heartbeatScanIntervalMs: nodeGrpcCfg.heartbeatScanIntervalMs }
+        : {}),
+      ...(nodeGrpcCfg.maxInfraRetries !== undefined ? { maxInfraRetries: nodeGrpcCfg.maxInfraRetries } : {}),
+      ...(nodeGrpcCfg.clock ? { clock: nodeGrpcCfg.clock } : {}),
+      ...(nodeGrpcCfg.onFrameReceived ? { onFrameReceived: nodeGrpcCfg.onFrameReceived } : {}),
+      ...(nodeGrpcCfg.onNodeConnected ? { onNodeConnected: nodeGrpcCfg.onNodeConnected } : {}),
+      ...(nodeGrpcCfg.onNodeDisconnected ? { onNodeDisconnected: nodeGrpcCfg.onNodeDisconnected } : {}),
+      ...(nodeGrpcCfg.onInfraRetryScheduled ? { onInfraRetryScheduled: nodeGrpcCfg.onInfraRetryScheduled } : {}),
+    });
+  }
+
+  const backend: Backend = {
+    server: assembled.server,
+    add: (feature) => assembled.add(feature),
+    start: async () => {
+      await assembled.start();
+      if (nodeGrpcServer) {
+        const bound = await nodeGrpcServer.start();
+        logger.info({ grpcHost: bound.host, grpcPort: bound.port }, 'fasrun-core-svc mTLS gRPC server listening');
+      }
+    },
+    stop: async () => {
+      if (nodeGrpcServer) {
+        await nodeGrpcServer.stop();
+      }
+      await assembled.stop();
+    },
+  };
+
   return {
     backend,
     logger,
@@ -97,6 +191,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     hostname: config.get('HOST') ?? DEFAULT_HOST,
     ...(connectDataRef ? { connectDataRef } : {}),
     ...(connectEvents ? { connectEvents } : {}),
+    ...(nodeGrpcServer ? { nodeGrpcServer } : {}),
     async stop() {
       await backend.stop();
       await pool.end();

@@ -4,8 +4,44 @@ export {
   type NodeRegistryServiceDeps,
 } from './application/node-registry-service.js';
 export {
+  SequenceStreamBuffer,
+  type InboundAcceptResult,
+  type OutboundFrameInput,
+  type SequenceBufferState,
+} from './application/stream-sequence.js';
+export {
   createEnvironmentRepository,
   type CreateExecutionRunInput,
   type EnvironmentRepository,
 } from './infrastructure/environment-repository.js';
+export {
+  computePemCertFingerprint256,
+  deserializeNodeStreamFrame,
+  GRPC_ORG_ID_METADATA_KEY,
+  NODE_CONTROL_SERVICE_PATH,
+  nodeControlServiceDefinition,
+  normalizeCertFingerprint256,
+  serializeNodeStreamFrame,
+} from './infrastructure/grpc-protocol.js';
+export {
+  createNodeGrpcClient,
+  DEFAULT_HEARTBEAT_INTERVAL_MS,
+  DEFAULT_RECONNECT_INITIAL_DELAY_MS,
+  DEFAULT_RECONNECT_MAX_DELAY_MS,
+  type NodeGrpcClient,
+  type NodeGrpcClientOptions,
+  type NodeGrpcClientTlsConfig,
+} from './infrastructure/node-grpc-client.js';
+export {
+  createNodeGrpcServer,
+  DEFAULT_HEARTBEAT_SCAN_INTERVAL_MS,
+  DEFAULT_HEARTBEAT_TIMEOUT_MS,
+  DEFAULT_MAX_INFRA_RETRIES,
+  type HeartbeatScanResult,
+  type InfraRetryEvent,
+  type NodeFrameEvent,
+  type NodeGrpcServer,
+  type NodeGrpcServerOptions,
+  type NodeGrpcServerTlsConfig,
+} from './infrastructure/node-grpc-server.js';
 export { environmentPlugin as default, environmentPlugin } from './starter/plugin.js';
