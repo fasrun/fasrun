@@ -1,21 +1,30 @@
 // Edge gateway service for fasrun-connect-svc: ZERO database access, local AES-256-GCM envelope crypto (SF-5 T007, D-7, R-connect-001).
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  DEFAULT_RECONCILE_INTERVAL_MS,
   INTEGRATION_SECRET_KINDS,
   type EncryptedSecretEnvelope,
   type EncryptedSecretEnvelopePayload,
+  type ExecuteWritebackRequest,
+  type ExecuteWritebackResult,
   type ExternalIntegration,
   type IntegrationProvider,
   type IntegrationSecretKind,
   type InternalCreateIntegrationRequest,
   type InternalInboxSubmitRequest,
   type InternalInboxSubmitResult,
+  type ReconcileRepositoryRequest,
+  type ReconcileRepositoryResult,
+  type ReconciliationCursor,
+  type ReconciliationRunStatus,
   type RegisterExternalIntegrationInput,
+  type WritebackActionKind,
+  type WritebackReceipt,
 } from '@fasrun/plugin-connect-common';
 import type { ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { decryptSecretEnvelope, encryptSecretEnvelope, type MasterKeyring } from './envelope-crypto.js';
-import { CONNECT_INTERNAL_TOKEN_HEADER } from './internal-auth.js';
+import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-auth.js';
 
 /** Transport interface used by connectPlugin to persist opaque ciphertext envelopes in fasrun-core-svc. */
 export interface ConnectStoreClient {
@@ -25,6 +34,32 @@ export interface ConnectStoreClient {
   disableIntegration(orgId: string, integrationId: string, actorId: string): Promise<ExternalIntegration>;
   listEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]>;
   submitInbox(input: InternalInboxSubmitRequest): Promise<InternalInboxSubmitResult>;
+  findWritebackReceipt(orgId: string, idempotencyKey: string): Promise<WritebackReceipt | undefined>;
+  recordWritebackReceipt(input: {
+    readonly orgId: string;
+    readonly integrationId: string;
+    readonly idempotencyKey: string;
+    readonly actionKind: WritebackActionKind;
+    readonly repo: string;
+    readonly externalObjectId: string;
+    readonly externalNumber?: number | null;
+    readonly responseSummary: Readonly<Record<string, unknown>>;
+    readonly actorId: string;
+  }): Promise<WritebackReceipt>;
+  getReconciliationCursor(
+    orgId: string,
+    integrationId: string,
+    repo: string,
+  ): Promise<ReconciliationCursor | undefined>;
+  upsertReconciliationCursor(input: {
+    readonly orgId: string;
+    readonly integrationId: string;
+    readonly repo: string;
+    readonly lastSyncedAt: string;
+    readonly lastRunStatus: ReconciliationRunStatus;
+    readonly lastRunEventsEmitted: number;
+    readonly actorId?: string;
+  }): Promise<ReconciliationCursor>;
 }
 
 /** HTTP client calling fasrun-core-svc `/internal/connect/v1/*` with `X-Fasrun-Internal-Token`. */
@@ -110,6 +145,42 @@ export function createHttpConnectStoreClient(options: {
         body: JSON.stringify(input),
       });
     },
+
+    async findWritebackReceipt(orgId, idempotencyKey) {
+      try {
+        return await requestJson<WritebackReceipt>(
+          `/internal/connect/v1/writebacks/by-key?orgId=${encodeURIComponent(orgId)}&idempotencyKey=${encodeURIComponent(idempotencyKey)}`,
+        );
+      } catch (err) {
+        if (err instanceof FasrunError && err.code === ErrorCodes.NOT_FOUND) return undefined;
+        throw err;
+      }
+    },
+
+    recordWritebackReceipt(input) {
+      return requestJson<WritebackReceipt>('/internal/connect/v1/writebacks', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
+
+    async getReconciliationCursor(orgId, integrationId, repo) {
+      try {
+        return await requestJson<ReconciliationCursor>(
+          `/internal/connect/v1/reconciliation/cursor?orgId=${encodeURIComponent(orgId)}&integrationId=${encodeURIComponent(integrationId)}&repo=${encodeURIComponent(repo)}`,
+        );
+      } catch (err) {
+        if (err instanceof FasrunError && err.code === ErrorCodes.NOT_FOUND) return undefined;
+        throw err;
+      }
+    },
+
+    upsertReconciliationCursor(input) {
+      return requestJson<ReconciliationCursor>('/internal/connect/v1/reconciliation/cursor', {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      });
+    },
   };
 }
 
@@ -137,6 +208,10 @@ export interface ConnectGatewayService {
     readonly signatureHeader: string | undefined;
     readonly rawBody: Buffer;
   }): Promise<InternalInboxSubmitResult>;
+  /** Executes an idempotent outbound writeback with receipt lookup + query-before-write fallback (D-9, R-connect-003). */
+  executeWriteback(request: ExecuteWritebackRequest): Promise<ExecuteWritebackResult>;
+  /** Runs reconciliation for a repository since cursor, feeding missed objects through the inbox dedup pipeline (D-9, R-connect-004). */
+  reconcileRepository(request: ReconcileRepositoryRequest): Promise<ReconcileRepositoryResult>;
 }
 
 const DEFAULT_ENVELOPE_CACHE_TTL_MS = 60_000;
@@ -312,6 +387,178 @@ export function createConnectGatewayService(options: {
         ...(normalized.message ? { message: normalized.message } : {}),
       });
     },
+
+    async executeWriteback(request) {
+      // 1) Local receipt lookup via core store: hit returns recorded external ID with zero external calls.
+      const existingReceipt = await options.storeClient.findWritebackReceipt(request.orgId, request.idempotencyKey);
+      if (existingReceipt) {
+        return {
+          receiptId: existingReceipt.id,
+          idempotencyKey: existingReceipt.idempotencyKey,
+          actionKind: existingReceipt.actionKind,
+          externalObjectId: existingReceipt.externalObjectId,
+          externalNumber: existingReceipt.externalNumber,
+          deduplicated: true,
+          recoveredViaFallbackQuery: false,
+          responseSummary: existingReceipt.responseSummary,
+        };
+      }
+
+      const integration = await options.storeClient.getIntegration(request.orgId, request.integrationId);
+      if (!integration) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `External integration "${request.integrationId}" not found`, {
+          problemCode: 'connect.integration_not_found',
+        });
+      }
+      const adapter = options.providers.get(integration.provider);
+      if (!adapter?.executeWriteback) {
+        throw new FasrunError(
+          ErrorCodes.SERVICE_NOT_IMPLEMENTED,
+          `Provider "${integration.provider}" does not implement outbound writeback`,
+          { problemCode: 'connect.writeback_not_supported' },
+        );
+      }
+
+      // 2) Decrypt credential strictly locally inside fasrun-connect-svc before calling external API.
+      const envelopes = await getCachedEnvelopes(request.orgId, request.integrationId);
+      const tokenEnvelope =
+        envelopes.find((e) => e.secretKind === 'access_token') ?? envelopes.find((e) => e.secretKind === 'private_key');
+      const credential = tokenEnvelope ? decryptSecretEnvelope(options.keyring, tokenEnvelope) : undefined;
+
+      const outcome = await adapter.executeWriteback({
+        config: integration.config,
+        idempotencyKey: request.idempotencyKey,
+        payload: request.payload,
+        ...(credential ? { credential } : {}),
+      });
+
+      // 3) Persist writeback receipt in core store.
+      const receipt = await options.storeClient.recordWritebackReceipt({
+        orgId: request.orgId,
+        integrationId: request.integrationId,
+        idempotencyKey: request.idempotencyKey,
+        actionKind: request.payload.actionKind,
+        repo: request.payload.repo,
+        externalObjectId: outcome.externalObjectId,
+        externalNumber: outcome.externalNumber ?? null,
+        responseSummary: outcome.responseSummary,
+        actorId: request.actorId,
+      });
+
+      return {
+        receiptId: receipt.id,
+        idempotencyKey: receipt.idempotencyKey,
+        actionKind: receipt.actionKind,
+        externalObjectId: receipt.externalObjectId,
+        externalNumber: receipt.externalNumber,
+        deduplicated: false,
+        recoveredViaFallbackQuery: outcome.recoveredViaFallbackQuery,
+        responseSummary: receipt.responseSummary,
+      };
+    },
+
+    async reconcileRepository(request) {
+      const integration = await options.storeClient.getIntegration(request.orgId, request.integrationId);
+      if (!integration) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `External integration "${request.integrationId}" not found`, {
+          problemCode: 'connect.integration_not_found',
+        });
+      }
+      const adapter = options.providers.get(integration.provider);
+      if (!adapter?.fetchReconciliationItems) {
+        throw new FasrunError(
+          ErrorCodes.SERVICE_NOT_IMPLEMENTED,
+          `Provider "${integration.provider}" does not implement reconciliation`,
+          { problemCode: 'connect.reconcile_not_supported' },
+        );
+      }
+
+      const existingCursor = await options.storeClient.getReconciliationCursor(
+        request.orgId,
+        request.integrationId,
+        request.repo,
+      );
+      const cursorBefore = request.sinceIso ?? existingCursor?.lastSyncedAt ?? new Date(0).toISOString();
+
+      const envelopes = await getCachedEnvelopes(request.orgId, request.integrationId);
+      const tokenEnvelope =
+        envelopes.find((e) => e.secretKind === 'access_token') ?? envelopes.find((e) => e.secretKind === 'private_key');
+      const credential = tokenEnvelope ? decryptSecretEnvelope(options.keyring, tokenEnvelope) : undefined;
+
+      const items = await adapter.fetchReconciliationItems({
+        config: integration.config,
+        repo: request.repo,
+        sinceIso: cursorBefore,
+        ...(credential ? { credential } : {}),
+      });
+
+      let emittedCount = 0;
+      let deduplicatedCount = 0;
+      let maxUpdatedMs = Date.parse(cursorBefore);
+
+      for (const item of items) {
+        const ts = Date.parse(item.updatedAt);
+        if (Number.isFinite(ts) && ts > maxUpdatedMs) maxUpdatedMs = ts;
+
+        // Feed every reconciled object into the exact same inbox deduplication pipeline as webhooks (D-9).
+        const inboxRes = await options.storeClient.submitInbox({
+          orgId: request.orgId,
+          integrationId: request.integrationId,
+          provider: integration.provider,
+          deliveryId: item.deliveryId,
+          eventType: item.eventType,
+          ...(item.action ? { action: item.action } : {}),
+          payloadSummary: item.payloadSummary,
+          ...(item.workItem ? { workItem: item.workItem } : {}),
+          ...(item.message ? { message: item.message } : {}),
+        });
+        if (inboxRes.inserted) {
+          emittedCount += inboxRes.eventsEmitted;
+        } else {
+          deduplicatedCount += 1;
+        }
+      }
+
+      const cursorAfter = new Date(Math.max(maxUpdatedMs, Date.now())).toISOString();
+      await options.storeClient.upsertReconciliationCursor({
+        orgId: request.orgId,
+        integrationId: request.integrationId,
+        repo: request.repo,
+        lastSyncedAt: cursorAfter,
+        lastRunStatus: 'ok',
+        lastRunEventsEmitted: emittedCount,
+        actorId: 'connect-reconciler',
+      });
+
+      return {
+        integrationId: request.integrationId,
+        provider: integration.provider,
+        repo: request.repo,
+        cursorBefore,
+        cursorAfter,
+        inspectedCount: items.length,
+        emittedCount,
+        deduplicatedCount,
+      };
+    },
+  };
+}
+
+/** Starts periodic reconciliation loop on fasrun-connect-svc (default every 15 minutes, D-9). */
+export function startPeriodicReconciliation(options: {
+  readonly intervalMs?: number;
+  readonly runOnce: () => Promise<void>;
+  readonly onError?: (err: unknown) => void;
+}): { stop(): void } {
+  const intervalMs = options.intervalMs ?? DEFAULT_RECONCILE_INTERVAL_MS;
+  const timer = setInterval(() => {
+    void options.runOnce().catch((err: unknown) => options.onError?.(err));
+  }, intervalMs);
+  timer.unref();
+  return {
+    stop() {
+      clearInterval(timer);
+    },
   };
 }
 
@@ -414,6 +661,40 @@ export function registerConnectGatewayRoutes(app: FastifyInstance, resolveGatewa
     },
   );
 
+  // Manual / post-recovery reconciliation trigger on fasrun-connect-svc (R-connect-004, D-9).
+  app.post(
+    '/integrations/:id/reconcile',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'integration.manage',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Triggers on-demand reconciliation for a repository against the external provider',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) {
+        return reply.status(401).send({ status: 401, code: 'identity.unauthorized', detail: 'Missing principal' });
+      }
+      const params = request.params as { id: string };
+      const body = (request.body ?? {}) as { repo?: string; sinceIso?: string };
+      if (!body.repo) {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Request body field "repo" is required', {
+          problemCode: 'connect.repo_required',
+        });
+      }
+      const result = await resolveGateway().reconcileRepository({
+        orgId: principal.orgId,
+        integrationId: params.id,
+        repo: body.repo,
+        ...(body.sinceIso ? { sinceIso: body.sinceIso } : {}),
+      });
+      return reply.status(200).send(result);
+    },
+  );
+
   // Encapsulated raw-body plugin so HMAC verification hashes the exact wire bytes without touching other routes (D-8).
   void app.register((webhookApp) => {
     webhookApp.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => {
@@ -457,5 +738,41 @@ export function registerConnectGatewayRoutes(app: FastifyInstance, resolveGatewa
       },
     );
     return Promise.resolve();
+  });
+}
+
+function readGatewayInternalHeader(request: FastifyRequest): string | undefined {
+  const value = request.headers[CONNECT_INTERNAL_TOKEN_HEADER];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/** Registers internal `/internal/connect/v1/*` writeback & reconcile routes on fasrun-connect-svc (D-9). */
+export function registerConnectGatewayInternalRoutes(
+  server: FastifyInstance,
+  options: {
+    readonly resolveGateway: () => ConnectGatewayService;
+    readonly internalToken: string;
+  },
+): void {
+  const internalConfig = {
+    fasrunAuth: {
+      permission: 'public',
+      risk: { readOnly: false, destructive: false, idempotent: true },
+      summary: 'Internal gateway endpoint protected by X-Fasrun-Internal-Token',
+    },
+  } as const;
+
+  server.post('/internal/connect/v1/writebacks/execute', { config: internalConfig }, async (request, reply) => {
+    verifyInternalToken(options.internalToken, readGatewayInternalHeader(request));
+    const body = request.body as ExecuteWritebackRequest;
+    const result = await options.resolveGateway().executeWriteback(body);
+    return reply.status(200).send(result);
+  });
+
+  server.post('/internal/connect/v1/reconcile/execute', { config: internalConfig }, async (request, reply) => {
+    verifyInternalToken(options.internalToken, readGatewayInternalHeader(request));
+    const body = request.body as ReconcileRepositoryRequest;
+    const result = await options.resolveGateway().reconcileRepository(body);
+    return reply.status(200).send(result);
   });
 }

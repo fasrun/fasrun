@@ -1,13 +1,35 @@
 // Cross-plugin contracts and extension points exported by connect-node (SF-5 T007, D-7, R-connect-001).
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
+  ExecuteWritebackRequest,
+  ExecuteWritebackResult,
   ExternalIntegration,
   IntegrationHealthStatus,
   IntegrationProvider,
   IntegrationSecretKind,
   NormalizedWebhookMessageInput,
   NormalizedWebhookWorkItemInput,
+  ReconcileRepositoryRequest,
+  ReconcileRepositoryResult,
+  WritebackActionPayload,
 } from '@fasrun/plugin-connect-common';
+
+export interface ProviderWritebackOutcome {
+  readonly externalObjectId: string;
+  readonly externalNumber?: number | null;
+  readonly recoveredViaFallbackQuery: boolean;
+  readonly responseSummary: Readonly<Record<string, unknown>>;
+}
+
+export interface ProviderReconcileItem {
+  readonly deliveryId: string;
+  readonly eventType: string;
+  readonly action?: string;
+  readonly updatedAt: string;
+  readonly payloadSummary: Readonly<Record<string, unknown>>;
+  readonly workItem?: NormalizedWebhookWorkItemInput;
+  readonly message?: NormalizedWebhookMessageInput;
+}
 
 export interface NormalizedProviderWebhook {
   readonly eventType: string;
@@ -36,6 +58,22 @@ export interface ConnectProviderAdapter {
   ): boolean;
   /** Normalizes a verified provider webhook payload into unified work-item & discussion inputs. */
   normalizeWebhook?(eventType: string, payload: Record<string, unknown>): NormalizedProviderWebhook;
+  /** Executes an idempotent outbound writeback with query-before-write fallback on external provider. */
+  executeWriteback?(input: {
+    readonly config: Readonly<Record<string, unknown>>;
+    readonly idempotencyKey: string;
+    readonly payload: WritebackActionPayload;
+    readonly credential?: string;
+    readonly fetchFn?: typeof fetch;
+  }): Promise<ProviderWritebackOutcome>;
+  /** Pulls objects updated since `sinceIso` for reconciliation and converts them into inbox-ready items. */
+  fetchReconciliationItems?(input: {
+    readonly config: Readonly<Record<string, unknown>>;
+    readonly repo: string;
+    readonly sinceIso: string;
+    readonly credential?: string;
+    readonly fetchFn?: typeof fetch;
+  }): Promise<readonly ProviderReconcileItem[]>;
 }
 
 /** Extension point allowing provider modules (e.g. GitHub) to register into connectPlugin on fasrun-connect-svc. */
@@ -61,5 +99,16 @@ export interface ConnectIntegrationService {
 
 export const connectIntegrationServiceRef = createServiceRef<ConnectIntegrationService>({
   id: 'connect.integrationService',
+  scope: 'root',
+});
+
+/** Cross-plugin service enabling orchestration & spec on fasrun-core-svc to execute idempotent writebacks and reconciliation via fasrun-connect-svc. */
+export interface ConnectWritebackService {
+  executeWriteback(request: ExecuteWritebackRequest): Promise<ExecuteWritebackResult>;
+  reconcileRepository(request: ReconcileRepositoryRequest): Promise<ReconcileRepositoryResult>;
+}
+
+export const connectWritebackServiceRef = createServiceRef<ConnectWritebackService>({
+  id: 'connect.writebackService',
   scope: 'root',
 });

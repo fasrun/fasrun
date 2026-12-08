@@ -1,8 +1,10 @@
 // GitHub App provider module for connectPlugin on fasrun-connect-svc (SF-5 T007, D-7, R-connect-001).
 import { coreServices, createBackendModule } from '@fasrun/backend-plugin-api';
 import { connectProviderExtensionPoint, type ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
+import { executeGitHubWriteback, fetchGitHubReconciliationItems } from './github-client.js';
 import { normalizeGitHubWebhookPayload, verifyGitHubWebhookSignature } from './webhook.js';
 
+export { executeGitHubWriteback, fetchGitHubReconciliationItems } from './github-client.js';
 export {
   normalizeGitHubWebhookPayload,
   verifyGitHubWebhookSignature,
@@ -55,6 +57,14 @@ export const GITHUB_PROVIDER_ADAPTER: ConnectProviderAdapter = {
 
   normalizeWebhook(eventType, payload) {
     return normalizeGitHubWebhookPayload(eventType, payload);
+  },
+
+  executeWriteback(input) {
+    return executeGitHubWriteback(input);
+  },
+
+  fetchReconciliationItems(input) {
+    return fetchGitHubReconciliationItems(input);
   },
 };
 
