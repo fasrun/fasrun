@@ -1,5 +1,7 @@
-// Default service factories: configuration, logging, database and HTTP routing (SF-1 D-4).
-// Other core services have no default factory; depending on them fails at startup.
+// Default service factories: config, logger, database, HTTP router, auth, audit, fileStorage, dataRef, events (SF-1 D-4, SF-5 D-1).
+// Remaining services (secrets, telemetry, outbound) stay unimplemented until their target milestones.
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   coreServices,
   createServiceFactory,
@@ -14,7 +16,12 @@ import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { FastifyPluginAsync } from 'fastify';
 import pg from 'pg';
 import type { Logger } from 'pino';
+import { createInMemoryAuditService, createPostgresAuditService } from './audit.js';
+import { authProviderRegistryRef, createAuthProviderRegistry, createDefaultAuthService } from './auth.js';
 import { createDatabaseService } from './database.js';
+import { createDataRefService } from './data-ref.js';
+import { createEventsService } from './events.js';
+import { createLocalFileStorage } from './file-storage.js';
 
 export function createRootConfig(
   component: string,
@@ -72,6 +79,12 @@ export function wrapPino(logger: Logger): LoggerService {
   };
 }
 
+/** Optional connection pool: present when DATABASE_URL is configured, undefined on DB-less hosts like fasrun-connect-svc. */
+export const optionalDatabasePoolRef = createServiceRef<pg.Pool | undefined>({
+  id: 'defaults.optionalDatabasePool',
+  scope: 'root',
+});
+
 /** One connection pool per backend; connections open on the first query. */
 export const rootDatabasePoolRef = createServiceRef<pg.Pool>({ id: 'defaults.rootDatabasePool', scope: 'root' });
 
@@ -93,9 +106,20 @@ export function defaultServiceFactories(options: {
       factory: ({ rootLogger }, { pluginId }) => rootLogger.child({ plugin: pluginId }),
     }),
     createServiceFactory({
-      service: rootDatabasePoolRef,
+      service: optionalDatabasePoolRef,
       deps: { config: coreServices.rootConfig },
-      factory: ({ config }) => new pg.Pool({ connectionString: config.getRequired('DATABASE_URL') }),
+      factory: ({ config }) => {
+        const url = config.get('DATABASE_URL');
+        return url ? new pg.Pool({ connectionString: url }) : undefined;
+      },
+    }),
+    createServiceFactory({
+      service: rootDatabasePoolRef,
+      deps: { config: coreServices.rootConfig, optionalPool: optionalDatabasePoolRef },
+      factory: ({ config, optionalPool }) => {
+        if (optionalPool) return optionalPool;
+        return new pg.Pool({ connectionString: config.getRequired('DATABASE_URL') });
+      },
     }),
     createServiceFactory({
       service: coreServices.database,
@@ -111,6 +135,39 @@ export function defaultServiceFactories(options: {
       service: coreServices.httpRouter,
       deps: { collected: httpRoutesRef },
       factory: ({ collected }): HttpRouterService => ({ use: (routes) => void collected.routes.push(routes) }),
+    }),
+    createServiceFactory({
+      service: authProviderRegistryRef,
+      deps: {},
+      factory: () => createAuthProviderRegistry(),
+    }),
+    createServiceFactory({
+      service: coreServices.auth,
+      deps: { registry: authProviderRegistryRef },
+      factory: ({ registry }) => createDefaultAuthService(registry),
+    }),
+    createServiceFactory({
+      service: coreServices.audit,
+      deps: { pool: optionalDatabasePoolRef },
+      factory: ({ pool }) => (pool ? createPostgresAuditService(pool) : createInMemoryAuditService()),
+    }),
+    createServiceFactory({
+      service: coreServices.fileStorage,
+      deps: { config: coreServices.rootConfig },
+      factory: ({ config }) => {
+        const dir = config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-storage', config.component.toLowerCase());
+        return createLocalFileStorage(dir);
+      },
+    }),
+    createServiceFactory({
+      service: coreServices.dataRef,
+      deps: { fileStorage: coreServices.fileStorage, audit: coreServices.audit },
+      factory: ({ fileStorage, audit }) => createDataRefService({ fileStorage, audit }),
+    }),
+    createServiceFactory({
+      service: coreServices.events,
+      deps: {},
+      factory: () => createEventsService(),
     }),
   ] as ServiceFactory[];
 }
