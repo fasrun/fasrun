@@ -28,12 +28,24 @@ function workspace(): string {
   dirs.push(root);
   writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n  - plugins/*/*\n');
   writeFileSync(join(root, 'tsconfig.json'), '{\n  "files": [],\n  "references": []\n}\n');
+  const emptyPluginsList = [
+    "import type { BackendFeature } from '@fasrun/backend-plugin-api';",
+    '// The two marked blocks are maintained by `fasrun plugin new` (SF-1 D-6); keep other code outside them.',
+    '// fasrun:plugins:begin',
+    '// fasrun:plugins:end',
+    '',
+    '/** Backend plugins and modules this host assembles. */',
+    'export const plugins: readonly BackendFeature[] = [',
+    '  // fasrun:plugin-list:begin',
+    '  // fasrun:plugin-list:end',
+    '];',
+    '',
+  ].join('\n');
   for (const host of ['fasrun-core-svc', 'fasrun-connect-svc']) {
     mkdirSync(join(root, 'apps', host, 'src'), { recursive: true });
     cpSync(join(REPO, 'apps', host, 'package.json'), join(root, 'apps', host, 'package.json'));
     cpSync(join(REPO, 'apps', host, 'tsconfig.json'), join(root, 'apps', host, 'tsconfig.json'));
-    // fasrun-node-svc registers no plugins yet, so its list shows the empty marker blocks.
-    cpSync(join(REPO, 'apps/fasrun-node-svc/src/plugins.ts'), join(root, 'apps', host, 'src', 'plugins.ts'));
+    writeFileSync(join(root, 'apps', host, 'src', 'plugins.ts'), emptyPluginsList);
   }
   return root;
 }
