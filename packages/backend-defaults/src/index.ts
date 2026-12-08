@@ -1,3 +1,10 @@
+export { createInMemoryAuditService, createPostgresAuditService, verifyAuditRecords } from './audit.js';
+export {
+  authProviderRegistryRef,
+  createAuthProviderRegistry,
+  createDefaultAuthService,
+  type AuthProviderRegistry,
+} from './auth.js';
 export { createBackend, type Backend, type CreateBackendOptions } from './backend.js';
 export {
   createDatabaseService,
@@ -7,6 +14,18 @@ export {
   type DatabaseTransaction,
   type OrgScopedDatabaseService,
 } from './database.js';
+export { createDataRefService, type CreateDataRefServiceOptions } from './data-ref.js';
+export { createEventsService, type CreateEventsServiceOptions, type DefaultEventsService } from './events.js';
+export { createLocalFileStorage } from './file-storage.js';
+export {
+  assertIfMatch,
+  assertRoutesDeclarePermissions,
+  computeEtag,
+  installIdempotencyHook,
+  installProblemErrorHandler,
+  installRouteAuthGuard,
+  type RecordedRouteMetadata,
+} from './http-protection.js';
 export {
   DEFAULT_PLUGIN_ORDER,
   discoverPluginMigrations,
@@ -23,4 +42,4 @@ export {
   type RunMigrationsOptions,
 } from './migrate.js';
 export { runBackend } from './run.js';
-export { createRootConfig, wrapPino } from './services.js';
+export { createRootConfig, optionalDatabasePoolRef, rootDatabasePoolRef, wrapPino } from './services.js';

@@ -6,6 +6,20 @@ export const ErrorCodes = {
   CONFIG_INVALID: 'FASRUN_CONFIG_INVALID',
   /** Two features register the same plugin, module or extension point. */
   FEATURE_CONFLICT: 'FASRUN_FEATURE_CONFLICT',
+  /** Request has missing, expired, or invalid authentication credentials. */
+  UNAUTHORIZED: 'FASRUN_UNAUTHORIZED',
+  /** Authenticated principal lacks permission or cross-organization access was attempted. */
+  FORBIDDEN: 'FASRUN_FORBIDDEN',
+  /** Target resource does not exist or is outside the caller's organization scope. */
+  NOT_FOUND: 'FASRUN_NOT_FOUND',
+  /** Request conflicts with current state or reuses an Idempotency-Key with a different payload. */
+  CONFLICT: 'FASRUN_CONFLICT',
+  /** Optimistic concurrency check (If-Match / ETag) failed. */
+  PRECONDITION_FAILED: 'FASRUN_PRECONDITION_FAILED',
+  /** Input payload, cursor, or data reference failed validation. */
+  VALIDATION_FAILED: 'FASRUN_VALIDATION_FAILED',
+  /** A business HTTP route or MCP tool failed to declare required permission metadata. */
+  ROUTE_PERMISSION_MISSING: 'FASRUN_ROUTE_PERMISSION_MISSING',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

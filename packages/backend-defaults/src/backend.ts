@@ -1,20 +1,36 @@
-// Backend assembly (SF-1 D-4): a Fastify 5 server, an Awilix root container for root services and one
-// child scope per plugin, so plugin-scoped services are created and cached separately for each plugin.
-import type {
-  AnyServiceRef,
-  BackendFeature,
-  BackendModule,
-  BackendPlugin,
-  ExtensionPoint,
-  InitRegistration,
-  ServiceFactory,
+// Backend assembly (SF-1 D-4, SF-5 D-1): a Fastify 5 server, an Awilix root container for root services and one
+// child scope per plugin, plus RFC 9457 error handling, Idempotency-Key caching, and route permission enforcement.
+import {
+  coreServices,
+  type AnyServiceRef,
+  type AuthService,
+  type BackendFeature,
+  type BackendModule,
+  type BackendPlugin,
+  type ExtensionPoint,
+  type InitRegistration,
+  type ServiceFactory,
 } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import { asValue, createContainer, InjectionMode, type AwilixContainer } from 'awilix';
 import Fastify, { type FastifyInstance, type FastifyPluginAsync } from 'fastify';
 import type pg from 'pg';
 import { pino, type Logger } from 'pino';
-import { createRootConfig, defaultServiceFactories, httpRoutesRef, rootDatabasePoolRef, wrapPino } from './services.js';
+import {
+  assertRoutesDeclarePermissions,
+  installIdempotencyHook,
+  installProblemErrorHandler,
+  installRouteAuthGuard,
+  type RecordedRouteMetadata,
+} from './http-protection.js';
+import {
+  createRootConfig,
+  defaultServiceFactories,
+  httpRoutesRef,
+  optionalDatabasePoolRef,
+  rootDatabasePoolRef,
+  wrapPino,
+} from './services.js';
 
 export interface CreateBackendOptions {
   /** Component name, e.g. "core"; configuration is read from FASRUN_<COMPONENT>_* variables. */
@@ -25,10 +41,15 @@ export interface CreateBackendOptions {
   logger?: Logger;
   /** Additional or replacement service factories (later ones win over the defaults). */
   services?: readonly ServiceFactory[];
+  /** When true, startup fails if any `/api/<plugin>/v1/*` business route lacks `config.fasrunAuth`. */
+  enforceRoutePermissions?: boolean;
+  /** Optional allowlist of paths exempt from `enforceRoutePermissions`. */
+  allowUndeclaredPaths?: ReadonlySet<string>;
 }
 
 export interface Backend {
   readonly server: FastifyInstance;
+  readonly routes?: readonly RecordedRouteMetadata[];
   add(feature: BackendFeature): void;
   /** Validates dependencies, initialises every module and plugin, and mounts their routes. */
   start(): Promise<void>;
@@ -46,6 +67,19 @@ export function createBackend(options: CreateBackendOptions): Backend {
     factories.set(factory.service.id, factory);
   }
   const server = Fastify({ logger: false });
+  const recordedRoutes: RecordedRouteMetadata[] = [];
+  server.addHook('onRoute', (routeOptions) => {
+    const methods = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method];
+    for (const method of methods) {
+      recordedRoutes.push({
+        method,
+        url: routeOptions.url,
+        ...(routeOptions.config?.fasrunAuth ? { auth: routeOptions.config.fasrunAuth } : {}),
+      });
+    }
+  });
+  installProblemErrorHandler(server);
+
   const root = createContainer({ injectionMode: InjectionMode.PROXY, strict: true });
   const scopes = new Map<string, AwilixContainer>();
   const plugins = new Map<string, BackendPlugin>();
@@ -95,6 +129,7 @@ export function createBackend(options: CreateBackendOptions): Backend {
 
   return {
     server,
+    routes: recordedRoutes,
     add(feature) {
       if (started) throw new Error('Features must be added before start()');
       if (feature.kind === 'plugin') {
@@ -183,6 +218,12 @@ export function createBackend(options: CreateBackendOptions): Backend {
         if (registration) await registration.init(await resolveAll(registration.deps, pluginId));
       }
 
+      if (factories.has(coreServices.auth.id)) {
+        const auth = (await resolve(coreServices.auth, '__host__')) as AuthService;
+        installRouteAuthGuard(server, auth);
+      }
+      installIdempotencyHook(server);
+
       for (const [pluginId, scope] of scopes) {
         const collected = scope.registrations[httpRoutesRef.id]
           ? scope.resolve<{ routes: FastifyPluginAsync[] }>(httpRoutesRef.id)
@@ -196,12 +237,26 @@ export function createBackend(options: CreateBackendOptions): Backend {
         );
       }
       await server.ready();
+      if (options.enforceRoutePermissions) {
+        assertRoutesDeclarePermissions(recordedRoutes, {
+          ...(options.allowUndeclaredPaths ? { allowUndeclaredPaths: options.allowUndeclaredPaths } : {}),
+        });
+      }
       wrapPino(rootLogger).info('Backend started', { plugins: [...plugins.keys()], modules: modules.length });
     },
 
     async stop() {
       await server.close();
-      if (root.registrations[rootDatabasePoolRef.id]) await root.resolve<pg.Pool>(rootDatabasePoolRef.id).end();
+      const closedPools = new Set<pg.Pool>();
+      if (root.registrations[rootDatabasePoolRef.id]) {
+        const pool = root.resolve<pg.Pool>(rootDatabasePoolRef.id);
+        closedPools.add(pool);
+        await pool.end();
+      }
+      if (root.registrations[optionalDatabasePoolRef.id]) {
+        const pool = root.resolve<pg.Pool | undefined>(optionalDatabasePoolRef.id);
+        if (pool && !closedPools.has(pool)) await pool.end();
+      }
       await root.dispose();
     },
   };

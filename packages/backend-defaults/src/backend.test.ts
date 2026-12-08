@@ -114,7 +114,7 @@ describe('backend plugin framework (R-platform-005)', () => {
     backend.add(
       createBackendPlugin({
         pluginId: 'knowledge',
-        register: (env) => env.registerInit({ deps: { audit: coreServices.audit }, init: () => undefined }),
+        register: (env) => env.registerInit({ deps: { telemetry: coreServices.telemetry }, init: () => undefined }),
       }),
     );
     const previous = process.exitCode;
@@ -128,7 +128,7 @@ describe('backend plugin framework (R-platform-005)', () => {
       expect.objectContaining({
         code: 'FASRUN_SERVICE_NOT_IMPLEMENTED',
         pluginId: 'knowledge',
-        serviceId: 'core.audit',
+        serviceId: 'core.telemetry',
       }),
     );
   });
@@ -139,7 +139,7 @@ describe('backend plugin framework (R-platform-005)', () => {
       services: [
         createServiceFactory({
           service: report,
-          deps: { events: coreServices.events },
+          deps: { outbound: coreServices.outbound },
           factory: () => ({ send() {} }),
         }),
       ],
@@ -152,7 +152,7 @@ describe('backend plugin framework (R-platform-005)', () => {
     );
     await expect(backend.start()).rejects.toMatchObject({
       code: ErrorCodes.SERVICE_NOT_IMPLEMENTED,
-      details: { pluginId: 'insight', serviceId: 'core.events', via: ['test.report'] },
+      details: { pluginId: 'insight', serviceId: 'core.outbound', via: ['test.report'] },
     });
   });
 
