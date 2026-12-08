@@ -9,4 +9,7 @@ layers:
     status: approved
     pr: 141
   design:
+    status: approved
+    pr: 142
+  tasks:
     status: in_review
