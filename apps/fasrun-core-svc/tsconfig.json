@@ -31,7 +31,13 @@
       "path": "../../plugins/connect/connect-common"
     },
     {
+      "path": "../../plugins/connect/connect-node"
+    },
+    {
       "path": "../../plugins/identity/identity-common"
+    },
+    {
+      "path": "../../plugins/orchestration/orchestration-common"
     },
     {
       "path": "../../plugins/entry/entry-backend"

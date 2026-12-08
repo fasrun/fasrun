@@ -19,16 +19,24 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fasrun/backend-defaults": "workspace:*",
     "@fasrun/backend-plugin-api": "workspace:*",
     "@fasrun/contracts-core": "workspace:*",
+    "@fasrun/plugin-connect-common": "workspace:*",
+    "@fasrun/plugin-connect-node": "workspace:*",
+    "@fasrun/plugin-identity-common": "workspace:*",
+    "@fasrun/plugin-identity-node": "workspace:*",
     "@fasrun/plugin-orchestration-common": "workspace:*",
     "@fasrun/plugin-orchestration-node": "workspace:*",
-    "drizzle-orm": "0.45.4"
+    "drizzle-orm": "0.45.4",
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@fasrun/test-utils": "workspace:*",
     "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
     "fast-check": "4.11.0",
+    "pg": "8.23.1",
     "tsdown": "0.23.5",
     "vitest": "4.1.12"
   }
