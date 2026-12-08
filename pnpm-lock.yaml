@@ -208,6 +208,9 @@ importers:
       '@fasrun/plugin-connect-backend':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend
+      '@fasrun/plugin-connect-backend-module-github':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-backend-module-github
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -236,6 +239,9 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../../packages/contracts-core
+      '@fasrun/plugin-connect-backend':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-backend
       '@fasrun/plugin-entry-backend':
         specifier: workspace:*
         version: link:../../plugins/entry/entry-backend
@@ -270,6 +276,18 @@ importers:
         specifier: 10.4.0
         version: 10.4.0
     devDependencies:
+      '@fasrun/plugin-connect-backend-module-github':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-backend-module-github
+      '@fasrun/plugin-connect-common':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-common
+      '@fasrun/plugin-identity-common':
+        specifier: workspace:*
+        version: link:../../plugins/identity/identity-common
+      '@fasrun/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
       '@testcontainers/postgresql':
         specifier: 12.2.1
         version: 12.2.1(supports-color@8.1.1)
@@ -564,16 +582,62 @@ importers:
 
   plugins/connect/connect-backend:
     dependencies:
+      '@fasrun/backend-defaults':
+        specifier: workspace:*
+        version: link:../../../packages/backend-defaults
       '@fasrun/backend-plugin-api':
         specifier: workspace:*
         version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-connect-common':
+        specifier: workspace:*
+        version: link:../connect-common
+      '@fasrun/plugin-connect-node':
+        specifier: workspace:*
+        version: link:../connect-node
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
     devDependencies:
       '@fasrun/test-utils':
         specifier: workspace:*
         version: link:../../../packages/test-utils
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.19.2)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/connect/connect-backend-module-github:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-connect-common':
+        specifier: workspace:*
+        version: link:../connect-common
+      '@fasrun/plugin-connect-node':
+        specifier: workspace:*
+        version: link:../connect-node
+    devDependencies:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -585,6 +649,25 @@ importers:
         version: 4.1.12(@types/node@24.19.2)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   plugins/connect/connect-common:
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.19.2)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/connect/connect-node:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/plugin-connect-common':
+        specifier: workspace:*
+        version: link:../connect-common
     devDependencies:
       '@types/node':
         specifier: 24.19.2

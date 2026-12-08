@@ -2,12 +2,12 @@
   "extends": "../../tools/tsconfig/tsconfig.base.json",
   "compilerOptions": {
     "outDir": "dist/tsc",
-    "rootDir": "src",
+    "rootDir": ".",
     "emitDeclarationOnly": true,
     "types": ["node"],
     "customConditions": ["@fasrun/source"]
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "vitest.config.ts"],
   "references": [
     {
       "path": "../../packages/backend-defaults"
@@ -17,6 +17,21 @@
     },
     {
       "path": "../../packages/contracts-core"
+    },
+    {
+      "path": "../../packages/test-utils"
+    },
+    {
+      "path": "../../plugins/connect/connect-backend"
+    },
+    {
+      "path": "../../plugins/connect/connect-backend-module-github"
+    },
+    {
+      "path": "../../plugins/connect/connect-common"
+    },
+    {
+      "path": "../../plugins/identity/identity-common"
     },
     {
       "path": "../../plugins/entry/entry-backend"

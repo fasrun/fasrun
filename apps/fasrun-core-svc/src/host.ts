@@ -1,6 +1,13 @@
 // FASRUN-CORE-SVC host (SF-1 D-5): the only backend host with a database; /readyz runs `select 1`.
 import type { BackendFeature } from '@fasrun/backend-plugin-api';
-import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-defaults';
+import {
+  createBackend,
+  createDatabaseService,
+  createPostgresAuditService,
+  createRootConfig,
+  type Backend,
+} from '@fasrun/backend-defaults';
+import { createConnectStoreRepository, registerConnectStoreInternalRoutes } from '@fasrun/plugin-connect-backend';
 import { registerOAuthWellKnownRoute } from '@fasrun/plugin-identity-backend';
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
@@ -46,6 +53,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
   registerOAuthWellKnownRoute(backend.server, config);
+  const internalToken = config.get('INTERNAL_TOKEN');
+  if (internalToken) {
+    const connectDb = createDatabaseService(pool, 'connect');
+    const connectRepo = createConnectStoreRepository(connectDb);
+    const audit = createPostgresAuditService(pool);
+    registerConnectStoreInternalRoutes(backend.server, {
+      repository: connectRepo,
+      audit,
+      internalToken,
+    });
+  }
   return {
     backend,
     logger,

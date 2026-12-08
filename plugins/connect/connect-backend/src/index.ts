@@ -1,1 +1,24 @@
-export { connectPlugin as default } from './starter/plugin.js';
+export {
+  createConnectGatewayService,
+  createHttpConnectStoreClient,
+  registerConnectGatewayRoutes,
+  type ConnectGatewayService,
+  type ConnectStoreClient,
+} from './application/connect-gateway-service.js';
+export {
+  createConnectIntegrationService,
+  registerConnectStoreInternalRoutes,
+} from './application/connect-store-service.js';
+export {
+  computeSecretFingerprint,
+  decryptSecretEnvelope,
+  encryptSecretEnvelope,
+  parseMasterKeyring,
+  type MasterKeyring,
+} from './application/envelope-crypto.js';
+export { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './application/internal-auth.js';
+export {
+  createConnectStoreRepository,
+  type ConnectStoreRepository,
+} from './infrastructure/connect-store-repository.js';
+export { connectPlugin as default, connectPlugin, connectStorePlugin } from './starter/plugin.js';
