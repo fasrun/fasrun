@@ -20,6 +20,9 @@
   },
   "dependencies": {
     "@fasrun/backend-plugin-api": "workspace:*",
+    "@fasrun/contracts-core": "workspace:*",
+    "@fasrun/plugin-orchestration-common": "workspace:*",
+    "@fasrun/plugin-orchestration-node": "workspace:*",
     "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
