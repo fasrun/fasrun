@@ -6,8 +6,9 @@ size: large
 template_version: 1
 layers:
   requirements:
-    status: in_review
+    status: approved
+    pr: 118
   design:
-    status: pending
+    status: in_review
   tasks:
     status: pending
