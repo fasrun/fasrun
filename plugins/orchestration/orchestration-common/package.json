@@ -15,7 +15,12 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsdown"
+    "build": "tsdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fasrun/contracts-core": "workspace:*",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

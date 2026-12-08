@@ -8,5 +8,11 @@
     "customConditions": ["@fasrun/source"]
   },
   "include": ["src/**/*.ts", "drizzle.config.ts"],
-  "references": [{ "path": "../../../packages/backend-plugin-api" }, { "path": "../../../packages/test-utils" }]
+  "references": [
+    { "path": "../../../packages/backend-plugin-api" },
+    { "path": "../../../packages/contracts-core" },
+    { "path": "../../../packages/test-utils" },
+    { "path": "../orchestration-common" },
+    { "path": "../orchestration-node" }
+  ]
 }

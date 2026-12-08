@@ -6,3 +6,37 @@ export interface OrchestrationStatus {
   plugin: typeof ORCHESTRATION_PLUGIN_ID;
   status: 'ok';
 }
+
+export {
+  ConditionExpressionSchema,
+  ConditionLeafSchema,
+  evaluateConditionExpression,
+  MAX_CONDITION_DEPTH,
+  validateConditionExpression,
+  type ConditionExpression,
+  type ConditionGroup,
+  type ConditionLeaf,
+  type ConditionNode,
+  type ConditionResolver,
+} from './condition.js';
+export {
+  computeStructureSignature,
+  DataTypeNameSchema,
+  PlanDocumentSchema,
+  PlanGateConfigSchema,
+  PlanInputSourceSchema,
+  PlanPhaseSchema,
+  PlanStepDataScopeSchema,
+  PlanStepKindSchema,
+  PlanStepRetrySchema,
+  PlanStepSchema,
+  type DataTypeName,
+  type PlanDocument,
+  type PlanGateConfig,
+  type PlanInputSource,
+  type PlanPhase,
+  type PlanStep,
+  type PlanStepDataScope,
+  type PlanStepKind,
+  type PlanStepRetry,
+} from './plan.js';
