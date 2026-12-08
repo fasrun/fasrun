@@ -18,6 +18,10 @@ export {
 } from './application/envelope-crypto.js';
 export { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './application/internal-auth.js';
 export {
+  createConnectInboxRepository,
+  type ConnectInboxRepository,
+} from './infrastructure/connect-inbox-repository.js';
+export {
   createConnectStoreRepository,
   type ConnectStoreRepository,
 } from './infrastructure/connect-store-repository.js';

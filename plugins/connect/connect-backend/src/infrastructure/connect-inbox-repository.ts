@@ -1,0 +1,341 @@
+// PostgreSQL repository for atomic webhook inbox deduplication, work_item, discussion, and discussion_message (SF-5 T008, D-8).
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { newId } from '@fasrun/contracts-core';
+import type {
+  DiscussionMessageKind,
+  IntegrationProvider,
+  PullRequestReviewState,
+  UnifiedDiscussion,
+  UnifiedDiscussionMessage,
+  UnifiedWorkItem,
+  WorkItemKind,
+  WorkItemState,
+} from '@fasrun/plugin-connect-common';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { discussion, discussionMessage, webhookInbox, workItem } from './schema/index.js';
+
+function toWorkItem(row: typeof workItem.$inferSelect): UnifiedWorkItem {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    integrationId: row.integrationId,
+    provider: row.provider as IntegrationProvider,
+    repo: row.repo,
+    externalId: row.externalId,
+    externalNumber: row.externalNumber,
+    kind: row.kind as WorkItemKind,
+    title: row.title,
+    bodyDataRef: row.bodyDataRef,
+    authorExternalId: row.authorExternalId,
+    state: row.state as WorkItemState,
+    assignees: [...row.assignees],
+    labels: [...row.labels],
+    headBranch: row.headBranch,
+    baseBranch: row.baseBranch,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toDiscussion(row: typeof discussion.$inferSelect): UnifiedDiscussion {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    integrationId: row.integrationId,
+    workItemId: row.workItemId,
+    externalThreadId: row.externalThreadId,
+    topic: row.topic,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toDiscussionMessage(row: typeof discussionMessage.$inferSelect): UnifiedDiscussionMessage {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    discussionId: row.discussionId,
+    externalMessageId: row.externalMessageId,
+    authorExternalId: row.authorExternalId,
+    messageKind: row.messageKind as DiscussionMessageKind,
+    reviewState: (row.reviewState as PullRequestReviewState | null) ?? null,
+    bodyDataRef: row.bodyDataRef,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+export interface ConnectInboxRepository {
+  /** Atomically inserts a delivery into webhook_inbox (`ON CONFLICT DO NOTHING`); returns `{ inserted: false }` on duplicate. */
+  tryInsertInboxDelivery(input: {
+    readonly orgId: string;
+    readonly integrationId: string;
+    readonly provider: IntegrationProvider;
+    readonly deliveryId: string;
+    readonly eventType: string;
+    readonly payloadSummary: Readonly<Record<string, unknown>>;
+    readonly createdBy: string;
+  }): Promise<{ readonly inserted: true; readonly inboxId: string } | { readonly inserted: false }>;
+
+  markInboxProcessed(orgId: string, inboxId: string, processedAt: Date): Promise<void>;
+
+  upsertWorkItem(input: {
+    readonly orgId: string;
+    readonly integrationId: string;
+    readonly provider: IntegrationProvider;
+    readonly repo: string;
+    readonly externalId: string;
+    readonly externalNumber: number;
+    readonly kind: WorkItemKind;
+    readonly title: string;
+    readonly bodyDataRef: string;
+    readonly authorExternalId: string;
+    readonly state: WorkItemState;
+    readonly assignees: readonly string[];
+    readonly labels: readonly string[];
+    readonly headBranch?: string | null;
+    readonly baseBranch?: string | null;
+    readonly createdBy: string;
+  }): Promise<UnifiedWorkItem>;
+
+  upsertDiscussion(input: {
+    readonly orgId: string;
+    readonly integrationId: string;
+    readonly workItemId: string;
+    readonly externalThreadId: string;
+    readonly topic: string;
+    readonly createdBy: string;
+  }): Promise<UnifiedDiscussion>;
+
+  upsertDiscussionMessage(input: {
+    readonly orgId: string;
+    readonly discussionId: string;
+    readonly externalMessageId: string;
+    readonly authorExternalId: string;
+    readonly messageKind: DiscussionMessageKind;
+    readonly reviewState?: PullRequestReviewState | null;
+    readonly bodyDataRef: string;
+    readonly createdBy: string;
+  }): Promise<UnifiedDiscussionMessage>;
+
+  listWorkItems(orgId: string): Promise<readonly UnifiedWorkItem[]>;
+  listDiscussionMessages(orgId: string, discussionId: string): Promise<readonly UnifiedDiscussionMessage[]>;
+}
+
+export function createConnectInboxRepository(database: OrgScopedDatabaseService): ConnectInboxRepository {
+  return {
+    async tryInsertInboxDelivery(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const inboxId = newId('ibx');
+        const inserted = await tx
+          .insert(webhookInbox)
+          .values({
+            id: inboxId,
+            orgId: input.orgId,
+            integrationId: input.integrationId,
+            provider: input.provider,
+            deliveryId: input.deliveryId,
+            eventType: input.eventType,
+            status: 'received',
+            payloadSummary: { ...input.payloadSummary },
+            createdBy: input.createdBy,
+          })
+          .onConflictDoNothing({
+            target: [webhookInbox.orgId, webhookInbox.integrationId, webhookInbox.deliveryId],
+          })
+          .returning({ id: webhookInbox.id });
+
+        if (inserted.length === 0) {
+          return { inserted: false };
+        }
+        return { inserted: true, inboxId: inserted[0]!.id };
+      });
+    },
+
+    async markInboxProcessed(orgId, inboxId, processedAt) {
+      await database.withOrg(orgId, async (tx) => {
+        await tx
+          .update(webhookInbox)
+          .set({
+            status: 'processed',
+            processedAt,
+            updatedAt: processedAt,
+            version: sql`${webhookInbox.version} + 1`,
+          })
+          .where(and(eq(webhookInbox.orgId, orgId), eq(webhookInbox.id, inboxId)));
+      });
+    },
+
+    async upsertWorkItem(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(workItem)
+          .where(
+            and(
+              eq(workItem.orgId, input.orgId),
+              eq(workItem.integrationId, input.integrationId),
+              eq(workItem.repo, input.repo),
+              eq(workItem.kind, input.kind),
+              eq(workItem.externalId, input.externalId),
+            ),
+          );
+        if (existing) {
+          const [updated] = await tx
+            .update(workItem)
+            .set({
+              title: input.title,
+              bodyDataRef: input.bodyDataRef,
+              state: input.state,
+              assignees: [...input.assignees],
+              labels: [...input.labels],
+              headBranch: input.headBranch ?? existing.headBranch,
+              baseBranch: input.baseBranch ?? existing.baseBranch,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(eq(workItem.id, existing.id))
+            .returning();
+          return toWorkItem(updated!);
+        }
+
+        const [created] = await tx
+          .insert(workItem)
+          .values({
+            id: newId('itm'),
+            orgId: input.orgId,
+            integrationId: input.integrationId,
+            provider: input.provider,
+            repo: input.repo,
+            externalId: input.externalId,
+            externalNumber: input.externalNumber,
+            kind: input.kind,
+            title: input.title,
+            bodyDataRef: input.bodyDataRef,
+            authorExternalId: input.authorExternalId,
+            state: input.state,
+            assignees: [...input.assignees],
+            labels: [...input.labels],
+            headBranch: input.headBranch ?? null,
+            baseBranch: input.baseBranch ?? null,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toWorkItem(created!);
+      });
+    },
+
+    async upsertDiscussion(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(discussion)
+          .where(
+            and(
+              eq(discussion.orgId, input.orgId),
+              eq(discussion.workItemId, input.workItemId),
+              eq(discussion.externalThreadId, input.externalThreadId),
+            ),
+          );
+        if (existing) {
+          const [updated] = await tx
+            .update(discussion)
+            .set({
+              topic: input.topic,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(eq(discussion.id, existing.id))
+            .returning();
+          return toDiscussion(updated!);
+        }
+
+        const [created] = await tx
+          .insert(discussion)
+          .values({
+            id: newId('dsc'),
+            orgId: input.orgId,
+            integrationId: input.integrationId,
+            workItemId: input.workItemId,
+            externalThreadId: input.externalThreadId,
+            topic: input.topic,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toDiscussion(created!);
+      });
+    },
+
+    async upsertDiscussionMessage(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(discussionMessage)
+          .where(
+            and(
+              eq(discussionMessage.orgId, input.orgId),
+              eq(discussionMessage.discussionId, input.discussionId),
+              eq(discussionMessage.externalMessageId, input.externalMessageId),
+            ),
+          );
+        if (existing) {
+          const [updated] = await tx
+            .update(discussionMessage)
+            .set({
+              bodyDataRef: input.bodyDataRef,
+              reviewState: input.reviewState ?? existing.reviewState,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(eq(discussionMessage.id, existing.id))
+            .returning();
+          return toDiscussionMessage(updated!);
+        }
+
+        const [created] = await tx
+          .insert(discussionMessage)
+          .values({
+            id: newId('msg'),
+            orgId: input.orgId,
+            discussionId: input.discussionId,
+            externalMessageId: input.externalMessageId,
+            authorExternalId: input.authorExternalId,
+            messageKind: input.messageKind,
+            reviewState: input.reviewState ?? null,
+            bodyDataRef: input.bodyDataRef,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toDiscussionMessage(created!);
+      });
+    },
+
+    async listWorkItems(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(workItem)
+          .where(eq(workItem.orgId, orgId))
+          .orderBy(asc(workItem.createdAt), asc(workItem.id));
+        return rows.map(toWorkItem);
+      });
+    },
+
+    async listDiscussionMessages(orgId, discussionId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(discussionMessage)
+          .where(and(eq(discussionMessage.orgId, orgId), eq(discussionMessage.discussionId, discussionId)))
+          .orderBy(asc(discussionMessage.createdAt), asc(discussionMessage.id));
+        return rows.map(toDiscussionMessage);
+      });
+    },
+  };
+}

@@ -1,0 +1,233 @@
+// GitHub webhook HMAC-SHA256 verification and payload normalization (SF-5 T008, D-8, R-connect-002).
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import type {
+  NormalizedWebhookMessageInput,
+  NormalizedWebhookWorkItemInput,
+  PullRequestReviewState,
+  WorkItemState,
+} from '@fasrun/plugin-connect-common';
+
+/** Verifies GitHub's `X-Hub-Signature-256` HMAC-SHA256 header against exact raw request bytes using `timingSafeEqual`. */
+export function verifyGitHubWebhookSignature(
+  rawBody: Buffer | string,
+  signatureHeader: string | undefined,
+  webhookSecret: string,
+): boolean {
+  if (!signatureHeader || !webhookSecret || !signatureHeader.startsWith('sha256=')) {
+    return false;
+  }
+  const providedHex = signatureHeader.slice('sha256='.length);
+  if (!/^[a-f0-9]{64}$/i.test(providedHex)) {
+    return false;
+  }
+  const expectedHex = createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+  const providedBuf = Buffer.from(providedHex, 'hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  if (providedBuf.byteLength !== expectedBuf.byteLength) return false;
+  return timingSafeEqual(providedBuf, expectedBuf);
+}
+
+export interface NormalizedGitHubWebhook {
+  readonly eventType: string;
+  readonly action?: string;
+  readonly payloadSummary: Readonly<Record<string, unknown>>;
+  readonly workItem?: NormalizedWebhookWorkItemInput;
+  readonly message?: NormalizedWebhookMessageInput;
+}
+
+function asRecord(val: unknown): Record<string, unknown> {
+  return val && typeof val === 'object' ? (val as Record<string, unknown>) : {};
+}
+
+function asString(val: unknown, fallback = ''): string {
+  return typeof val === 'string' ? val : fallback;
+}
+
+function asNumber(val: unknown, fallback = 0): number {
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+}
+
+function asIdString(val: unknown, fallback: string): string {
+  if (typeof val === 'string' && val.length > 0) return val;
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  return fallback;
+}
+
+function extractRepo(payload: Record<string, unknown>): string {
+  const repository = asRecord(payload.repository);
+  const fullName = asString(repository.full_name);
+  if (fullName) return fullName;
+  const repoDirect = asString(payload.repo);
+  return repoDirect || 'unknown/repo';
+}
+
+function extractLogin(obj: unknown, fallback = 'unknown'): string {
+  if (typeof obj === 'string' && obj.length > 0) return obj;
+  const rec = asRecord(obj);
+  return asString(rec.login) || asString(rec.id) || fallback;
+}
+
+function extractStringArray(val: unknown, key?: string): string[] {
+  if (!Array.isArray(val)) return [];
+  const out: string[] = [];
+  for (const item of val) {
+    if (typeof item === 'string') {
+      out.push(item);
+    } else if (key && item && typeof item === 'object') {
+      const extracted = asString((item as Record<string, unknown>)[key]);
+      if (extracted) out.push(extracted);
+    }
+  }
+  return out;
+}
+
+function normalizeState(raw: string, merged?: boolean): WorkItemState {
+  if (merged) return 'merged';
+  if (raw === 'closed' || raw === 'merged') return raw;
+  return 'open';
+}
+
+/** Normalizes GitHub webhook events (`issues`, `issue_comment`, `pull_request`, `pull_request_review`) into unified connect inputs. */
+export function normalizeGitHubWebhookPayload(
+  eventType: string,
+  rawPayload: Record<string, unknown>,
+): NormalizedGitHubWebhook {
+  const action = asString(rawPayload.action) || undefined;
+  const repo = extractRepo(rawPayload);
+
+  if (eventType === 'issues') {
+    const issue = asRecord(rawPayload.issue);
+    const number = asNumber(issue.number, 1);
+    const externalId = asIdString(issue.id, `${repo}#${String(number)}`);
+    const workItem: NormalizedWebhookWorkItemInput = {
+      repo,
+      externalId,
+      externalNumber: number,
+      kind: 'issue',
+      title: asString(issue.title, `Issue #${String(number)}`),
+      bodyText: asString(issue.body, ''),
+      authorExternalId: extractLogin(issue.user ?? issue.authorLogin),
+      state: normalizeState(asString(issue.state, 'open')),
+      assignees: extractStringArray(issue.assignees, 'login'),
+      labels: extractStringArray(issue.labels, 'name'),
+    };
+    return {
+      eventType,
+      ...(action ? { action } : {}),
+      payloadSummary: { repo, number, kind: 'issue', action: action ?? 'unknown' },
+      workItem,
+    };
+  }
+
+  if (eventType === 'issue_comment') {
+    const issue = asRecord(rawPayload.issue);
+    const comment = asRecord(rawPayload.comment);
+    const number = asNumber(issue.number, 1);
+    const externalId = asIdString(issue.id, `${repo}#${String(number)}`);
+    const workItem: NormalizedWebhookWorkItemInput = {
+      repo,
+      externalId,
+      externalNumber: number,
+      kind: issue.pull_request ? 'pull_request' : 'issue',
+      title: asString(issue.title, `Issue #${String(number)}`),
+      bodyText: asString(issue.body, ''),
+      authorExternalId: extractLogin(issue.user ?? issue.authorLogin),
+      state: normalizeState(asString(issue.state, 'open')),
+      assignees: extractStringArray(issue.assignees, 'login'),
+      labels: extractStringArray(issue.labels, 'name'),
+    };
+    const commentId = asIdString(comment.id, `comment-${String(Date.now())}`);
+    const message: NormalizedWebhookMessageInput = {
+      externalThreadId: `${repo}#${String(number)}`,
+      topic: workItem.title,
+      externalMessageId: commentId,
+      authorExternalId: extractLogin(comment.user ?? comment.authorLogin),
+      messageKind: 'comment',
+      bodyText: asString(comment.body, ''),
+    };
+    return {
+      eventType,
+      ...(action ? { action } : {}),
+      payloadSummary: { repo, number, commentId, action: action ?? 'created' },
+      workItem,
+      message,
+    };
+  }
+
+  if (eventType === 'pull_request') {
+    const pr = asRecord(rawPayload.pull_request);
+    const number = asNumber(pr.number, 1);
+    const externalId = asIdString(pr.id, `${repo}!${String(number)}`);
+    const head = asRecord(pr.head);
+    const base = asRecord(pr.base);
+    const workItem: NormalizedWebhookWorkItemInput = {
+      repo,
+      externalId,
+      externalNumber: number,
+      kind: 'pull_request',
+      title: asString(pr.title, `PR #${String(number)}`),
+      bodyText: asString(pr.body, ''),
+      authorExternalId: extractLogin(pr.user ?? pr.authorLogin),
+      state: normalizeState(asString(pr.state, 'open'), Boolean(pr.merged)),
+      assignees: extractStringArray(pr.assignees, 'login'),
+      labels: extractStringArray(pr.labels, 'name'),
+      headBranch: asString(head.ref) || asString(pr.headBranch) || null,
+      baseBranch: asString(base.ref) || asString(pr.baseBranch) || null,
+    };
+    return {
+      eventType,
+      ...(action ? { action } : {}),
+      payloadSummary: { repo, number, kind: 'pull_request', action: action ?? 'unknown' },
+      workItem,
+    };
+  }
+
+  if (eventType === 'pull_request_review') {
+    const pr = asRecord(rawPayload.pull_request);
+    const review = asRecord(rawPayload.review);
+    const number = asNumber(pr.number, 1);
+    const externalId = asIdString(pr.id, `${repo}!${String(number)}`);
+    const head = asRecord(pr.head);
+    const base = asRecord(pr.base);
+    const rawReviewState = asString(review.state, 'COMMENTED').toUpperCase();
+    const reviewState: PullRequestReviewState =
+      rawReviewState === 'APPROVED' || rawReviewState === 'CHANGES_REQUESTED' ? rawReviewState : 'COMMENTED';
+    const workItem: NormalizedWebhookWorkItemInput = {
+      repo,
+      externalId,
+      externalNumber: number,
+      kind: 'pull_request',
+      title: asString(pr.title, `PR #${String(number)}`),
+      bodyText: asString(pr.body, ''),
+      authorExternalId: extractLogin(pr.user ?? pr.authorLogin),
+      state: normalizeState(asString(pr.state, 'open'), Boolean(pr.merged)),
+      assignees: extractStringArray(pr.assignees, 'login'),
+      labels: extractStringArray(pr.labels, 'name'),
+      headBranch: asString(head.ref) || asString(pr.headBranch) || null,
+      baseBranch: asString(base.ref) || asString(pr.baseBranch) || null,
+    };
+    const reviewId = asIdString(review.id, `review-${String(Date.now())}`);
+    const message: NormalizedWebhookMessageInput = {
+      externalThreadId: `${repo}!${String(number)}`,
+      topic: workItem.title,
+      externalMessageId: reviewId,
+      authorExternalId: extractLogin(review.user ?? review.authorLogin),
+      messageKind: 'review',
+      reviewState,
+      bodyText: asString(review.body, ''),
+    };
+    return {
+      eventType,
+      ...(action ? { action } : {}),
+      payloadSummary: { repo, number, reviewId, reviewState, action: action ?? 'submitted' },
+      workItem,
+      message,
+    };
+  }
+
+  return {
+    eventType,
+    ...(action ? { action } : {}),
+    payloadSummary: { repo, eventType, action: action ?? 'unknown' },
+  };
+}
