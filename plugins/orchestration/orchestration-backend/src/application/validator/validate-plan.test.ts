@@ -6,7 +6,12 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createConditionCatalogRegistry, createStepCatalogRegistry } from '../catalog-registry.js';
 import { executeValidatedPlan } from './interpreter.js';
-import { computeStepBudgetCostCents, validatePlan, type PlanValidationContext } from './validate-plan.js';
+import {
+  computeStepBudgetCostCents,
+  matchesExcludedPath,
+  validatePlan,
+  type PlanValidationContext,
+} from './validate-plan.js';
 
 function createDefaultCatalogs() {
   const stepCatalog = createStepCatalogRegistry();
@@ -585,5 +590,229 @@ describe('fast-check property tests for validator/interpreter soundness (R-orche
       }),
       { numRuns: 150 },
     );
+  });
+
+  it('covers edge branches in validator, matchesExcludedPath, and interpreter (SF-5 T018)', () => {
+    // matchesExcludedPath edge cases
+    expect(matchesExcludedPath('a/b.ts', '')).toBe(false);
+    expect(matchesExcludedPath('/a/secrets/key.txt', 'secrets/')).toBe(true);
+    expect(matchesExcludedPath('sub/.env', '.env')).toBe(true);
+
+    const ctx = makeBaseContext();
+
+    // Non-object rawPlan -> schema_invalid
+    const nullRes = validatePlan(null, ctx);
+    expect(nullRes.valid).toBe(false);
+    expect(nullRes.issues[0]?.code).toBe('structure.schema_invalid');
+
+    // Schema-invalid gate config (timeoutSeconds <= 0) -> gate.invalid_config
+    const badGateSchemaPlan = {
+      ...makeValidExecutionPlan(),
+      steps: [
+        ...makeValidExecutionPlan().steps,
+        {
+          id: 'bad_gate',
+          kind: 'human_gate',
+          catalogKey: 'gate.review',
+          catalogVersion: '1.0.0',
+          dependsOn: [],
+          inputs: {},
+          outputs: {},
+          requiredPermissions: ['work.view'],
+          gate: { requiredRoles: ['requirement_reviewer'], timeoutSeconds: 0 },
+        },
+      ],
+    };
+    const badGateSchemaRes = validatePlan(badGateSchemaPlan, ctx);
+    expect(badGateSchemaRes.valid).toBe(false);
+    expect(badGateSchemaRes.issues.some((i) => i.code === 'gate.invalid_config')).toBe(true);
+
+    // Duplicate stepId, catalog kind mismatch, unknown condition inside must/should/must_not, self & missing dependency
+    const edgePlan: PlanDocument = {
+      schemaVersion: 1,
+      phase: 'execution',
+      workflowVersion: 'wf-1.0.0',
+      initialInputs: { workRef: 'data_ref', count: 'number' },
+      steps: [
+        {
+          id: 'dup_step',
+          kind: 'agent',
+          catalogKey: 'spec.load', // kind mismatch: catalog is system
+          catalogVersion: '1.0.0',
+          dependsOn: ['dup_step', 'ghost_dep'],
+          inputs: {
+            missingInit: { from: 'initial', key: 'nope', type: 'string' },
+            wrongInitType: { from: 'initial', key: 'count', type: 'string' },
+            ghostStep: { from: 'step', stepId: 'ghost_step', outputKey: 'out', type: 'string' },
+          },
+          outputs: { out: 'string' },
+          requiredPermissions: ['work.view'],
+          dataScope: { allowExcluded: false },
+          condition: {
+            must: [
+              { condition: 'spec.ready', version: '1.0.0' },
+              { should: [{ condition: 'missing.cond' }] },
+              { must_not: [{ condition: 'spec.ready' }] },
+            ],
+          },
+        },
+        {
+          id: 'dup_step',
+          kind: 'system',
+          catalogKey: 'spec.load',
+          catalogVersion: '1.0.0',
+          dependsOn: [],
+          inputs: {},
+          outputs: { out: 'string' },
+          requiredPermissions: ['work.view'],
+        },
+        {
+          id: 'consumer_missing_output',
+          kind: 'system',
+          catalogKey: 'spec.load',
+          catalogVersion: '1.0.0',
+          dependsOn: ['dup_step'],
+          inputs: {
+            badOut: { from: 'step', stepId: 'dup_step', outputKey: 'no_such_key', type: 'string' },
+          },
+          outputs: {},
+          requiredPermissions: ['work.view'],
+        },
+        {
+          id: 'gate_unknown_role',
+          kind: 'human_gate',
+          catalogKey: 'gate.review',
+          catalogVersion: '1.0.0',
+          dependsOn: [],
+          inputs: {},
+          outputs: {},
+          requiredPermissions: ['work.view'],
+          gate: { requiredRoles: ['alien_role'], timeoutSeconds: 60 },
+        },
+      ],
+    };
+    const { stepCatalog, conditionCatalog } = createDefaultCatalogs();
+    const edgeRes = validatePlan(edgePlan, {
+      stepCatalog,
+      conditionCatalog,
+      grantedPermissions: ['work.view'],
+      budget: { remainingCents: 1000, hardCapCents: 2000 },
+      validGateRoles: ['requirement_reviewer'],
+    });
+    expect(edgeRes.valid).toBe(false);
+    const codes = new Set(edgeRes.issues.map((i) => i.code));
+    expect(codes.has('structure.duplicate_step_id')).toBe(true);
+    expect(codes.has('structure.catalog_kind_mismatch')).toBe(true);
+    expect(codes.has('structure.unknown_condition')).toBe(true);
+    expect(codes.has('structure.self_dependency')).toBe(true);
+    expect(codes.has('structure.missing_dependency')).toBe(true);
+    expect(codes.has('gate.unknown_role')).toBe(true);
+    expect(codes.has('spec_coverage.missing_task_ref')).toBe(true);
+
+    // Acyclic plan exercising missing_initial_input, input_type_mismatch, input_step_missing, input_output_missing
+    const acyclicBadInputs: PlanDocument = {
+      schemaVersion: 1,
+      phase: 'front',
+      workflowVersion: 'wf-1.0.0',
+      initialInputs: { count: 'number' },
+      steps: [
+        {
+          id: 's1',
+          kind: 'system',
+          catalogKey: 'spec.load',
+          catalogVersion: '1.0.0',
+          dependsOn: [],
+          inputs: {
+            a: { from: 'initial', key: 'missing_key', type: 'string' },
+            b: { from: 'initial', key: 'count', type: 'boolean' },
+          },
+          outputs: { doc: 'string' },
+          requiredPermissions: ['work.view'],
+        },
+        {
+          id: 's2',
+          kind: 'system',
+          catalogKey: 'spec.load',
+          catalogVersion: '1.0.0',
+          dependsOn: ['s1'],
+          inputs: {
+            c: { from: 'step', stepId: 'no_step', outputKey: 'x', type: 'string' },
+            d: { from: 'step', stepId: 's1', outputKey: 'no_key', type: 'string' },
+          },
+          outputs: {},
+          requiredPermissions: ['work.view'],
+        },
+      ],
+    };
+    const acyclicRes = validatePlan(acyclicBadInputs, makeBaseContext({ requiredGateRoles: [] }));
+    expect(acyclicRes.valid).toBe(false);
+    const acyclicCodes = new Set(acyclicRes.issues.map((i) => i.code));
+    expect(acyclicCodes.has('structure.missing_initial_input')).toBe(true);
+    expect(acyclicCodes.has('structure.input_type_mismatch')).toBe(true);
+    expect(acyclicCodes.has('structure.input_step_missing')).toBe(true);
+    expect(acyclicCodes.has('structure.input_output_missing')).toBe(true);
+
+    // Interpreter with provided initialValues, gateDecisions, onStepExecute, and all DataTypeName outputs
+    const fullPlan: PlanDocument = {
+      schemaVersion: 1,
+      phase: 'front',
+      workflowVersion: 'wf-1.0.0',
+      initialInputs: { workRef: 'data_ref' },
+      steps: [
+        {
+          id: 's_types',
+          kind: 'system',
+          catalogKey: 'spec.load',
+          catalogVersion: '1.0.0',
+          dependsOn: [],
+          inputs: { ref: { from: 'initial', key: 'workRef', type: 'data_ref' } },
+          outputs: { s: 'string', n: 'number', b: 'boolean', j: 'json', d: 'data_ref', sp: 'spec_layer' },
+          requiredPermissions: ['work.view'],
+        },
+        {
+          id: 's_gate',
+          kind: 'human_gate',
+          catalogKey: 'gate.review',
+          catalogVersion: '1.0.0',
+          dependsOn: ['s_types'],
+          inputs: {},
+          outputs: { approved: 'boolean' },
+          requiredPermissions: ['work.view'],
+          gate: { requiredRoles: ['requirement_reviewer'], timeoutSeconds: 60 },
+        },
+        {
+          id: 's_cb',
+          kind: 'system',
+          catalogKey: 'spec.load',
+          catalogVersion: '1.0.0',
+          dependsOn: ['s_gate'],
+          inputs: { ok: { from: 'step', stepId: 's_gate', outputKey: 'approved', type: 'boolean' } },
+          outputs: { done: 'boolean' },
+          requiredPermissions: ['work.view'],
+        },
+      ],
+    };
+    const execNoCb = executeValidatedPlan({
+      plan: fullPlan,
+      validationContext: makeBaseContext(),
+      initialValues: { workRef: 'ref://custom/work/1@v1' },
+      gateDecisions: { s_gate: { approved: true } },
+    });
+    expect(execNoCb.status).toBe('completed');
+    if (execNoCb.status === 'completed') {
+      expect(execNoCb.outputs['s_types']?.['j']).toEqual({ kind: 'json', producedBy: 's_types.j' });
+    }
+
+    const execWithCb = executeValidatedPlan({
+      plan: fullPlan,
+      validationContext: makeBaseContext(),
+      initialValues: { workRef: 'ref://custom/work/1@v1' },
+      gateDecisions: { s_gate: { approved: true } },
+      onStepExecute: (step) => ({ fromCb: step.id }),
+    });
+    expect(execWithCb.status).toBe('completed');
+    if (execWithCb.status === 'completed') {
+      expect(execWithCb.outputs['s_cb']).toEqual({ fromCb: 's_cb' });
+    }
   });
 });

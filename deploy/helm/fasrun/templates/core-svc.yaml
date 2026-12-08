@@ -39,6 +39,38 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.database.urlsSecretName }}
                   key: app-url
+            - name: FASRUN_CORE_CONNECT_URL
+              value: "http://{{ include "fasrun.fullname" . }}-connect-svc:{{ .Values.connect.port }}"
+            {{- if .Values.core.storageDir }}
+            - name: FASRUN_CORE_STORAGE_DIR
+              value: {{ .Values.core.storageDir | quote }}
+            {{- end }}
+            {{- $oidcIssuer := .Values.core.oidc.issuer }}
+            {{- if and (not $oidcIssuer) .Values.keycloak.enabled }}
+            {{- $oidcIssuer = default (printf "http://%s-keycloak:%v/realms/%s" (include "fasrun.fullname" .) .Values.keycloak.port .Values.keycloak.realm) .Values.keycloak.issuerUrl }}
+            {{- end }}
+            {{- if $oidcIssuer }}
+            - name: FASRUN_CORE_OIDC_ISSUER
+              value: {{ $oidcIssuer | quote }}
+            - name: FASRUN_CORE_OIDC_AUDIENCE
+              value: {{ .Values.core.oidc.audience | quote }}
+            - name: FASRUN_CORE_MCP_AUDIENCE
+              value: {{ .Values.core.oidc.mcpAudience | quote }}
+            {{- end }}
+            {{- if .Values.core.secretsName }}
+            - name: FASRUN_CORE_AGENT_TOKEN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.core.secretsName }}
+                  key: agent-token-secret
+                  optional: true
+            - name: FASRUN_CORE_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.core.secretsName }}
+                  key: internal-token
+                  optional: true
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
