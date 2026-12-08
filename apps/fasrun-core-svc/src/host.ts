@@ -21,9 +21,13 @@ import {
 } from '@fasrun/plugin-connect-backend';
 import {
   createEnvironmentRepository,
+  createExecutionScheduler,
   createNodeGrpcServer,
   createNodeRegistryService,
+  createSchedulerRepository,
+  DEFAULT_CONCURRENCY_LIMITS,
   resolveNodeVersionPolicy,
+  type ExecutionSchedulerService,
   type NodeGrpcServer,
   type NodeGrpcServerOptions,
   type NodeGrpcServerTlsConfig,
@@ -72,6 +76,7 @@ export interface CoreHost {
   readonly connectDataRef?: DataRefService;
   readonly connectEvents?: EventsService;
   readonly nodeGrpcServer?: NodeGrpcServer;
+  readonly executionScheduler: ExecutionSchedulerService;
   stop(): Promise<void>;
 }
 
@@ -135,15 +140,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     });
   }
 
+  const envDb = createDatabaseService(pool, 'environment');
+  const versionPolicy = resolveNodeVersionPolicy(config);
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
   let nodeGrpcServer: NodeGrpcServer | undefined;
   if (nodeGrpcCfg) {
-    const envDb = createDatabaseService(pool, 'environment');
     const envRepo = createEnvironmentRepository(envDb);
     const registry = createNodeRegistryService({
       repository: envRepo,
       audit,
-      versionPolicy: resolveNodeVersionPolicy(config),
+      versionPolicy,
       ...(nodeGrpcCfg.clock ? { clock: nodeGrpcCfg.clock } : {}),
     });
     nodeGrpcServer = createNodeGrpcServer({
@@ -165,6 +171,35 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ...(nodeGrpcCfg.onInfraRetryScheduled ? { onInfraRetryScheduled: nodeGrpcCfg.onInfraRetryScheduled } : {}),
     });
   }
+
+  const teamMaxConcurrency = Number(
+    config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency,
+  );
+  const orgMaxConcurrency = Number(config.get('ORG_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.orgMaxConcurrency);
+  const executionScheduler = createExecutionScheduler({
+    repository: createSchedulerRepository(envDb),
+    audit,
+    limits: { teamMaxConcurrency, orgMaxConcurrency },
+    versionPolicy,
+    ...(nodeGrpcCfg?.clock ? { clock: nodeGrpcCfg.clock } : {}),
+    onDispatch: ({ nodeId, run, callMode }) => {
+      if (nodeGrpcServer?.isNodeConnected(nodeId)) {
+        nodeGrpcServer.sendToNode(nodeId, {
+          kind: 'dispatch',
+          runId: run.id,
+          payload: {
+            runId: run.id,
+            workId: run.workId,
+            stepRunId: run.stepRunId,
+            attemptNumber: run.attemptNumber,
+            executorKey: run.executorKey,
+            callMode,
+            branchName: run.branchName,
+          },
+        });
+      }
+    },
+  });
 
   const backend: Backend = {
     server: assembled.server,
@@ -192,6 +227,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(connectDataRef ? { connectDataRef } : {}),
     ...(connectEvents ? { connectEvents } : {}),
     ...(nodeGrpcServer ? { nodeGrpcServer } : {}),
+    executionScheduler,
     async stop() {
       await backend.stop();
       await pool.end();
