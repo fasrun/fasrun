@@ -394,6 +394,15 @@ importers:
       '@fasrun/plugin-environment-backend':
         specifier: workspace:*
         version: link:../../plugins/environment/environment-backend
+      '@fasrun/plugin-environment-backend-module-agy':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-backend-module-agy
+      '@fasrun/plugin-environment-backend-module-claude-code':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-backend-module-claude-code
+      '@fasrun/plugin-environment-backend-module-codex':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-backend-module-codex
       '@fasrun/plugin-environment-common':
         specifier: workspace:*
         version: link:../../plugins/environment/environment-common
@@ -835,6 +844,72 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/environment/environment-backend-module-agy:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../environment-common
+      '@fasrun/plugin-environment-node':
+        specifier: workspace:*
+        version: link:../environment-node
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/environment/environment-backend-module-claude-code:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../environment-common
+      '@fasrun/plugin-environment-node':
+        specifier: workspace:*
+        version: link:../environment-node
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/environment/environment-backend-module-codex:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../environment-common
+      '@fasrun/plugin-environment-node':
+        specifier: workspace:*
+        version: link:../environment-node
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
       tsdown:
         specifier: 0.23.5
         version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)

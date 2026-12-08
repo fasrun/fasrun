@@ -14,6 +14,20 @@ export {
   type PendingHumanEscalation,
 } from './application/execution-chain.js';
 export {
+  ALLOWED_ENV_KEYS,
+  buildEphemeralMcpConfig,
+  buildSandboxedEnv,
+  buildSeatbeltProfile,
+  DEFAULT_SENSITIVE_READ_SUBPATHS,
+  detectSandboxViolation,
+  executeSandboxedAdapter,
+  resolveDeniedReadPaths,
+  wrapCommandWithSandbox,
+  type SandboxedCommandSpec,
+  type SandboxedExecutionResult,
+  type SandboxPolicyOptions,
+} from './application/sandbox-policy.js';
+export {
   createNodeRegistryService,
   resolveNodeVersionPolicy,
   type NodeRegistryServiceDeps,

@@ -1,0 +1,53 @@
+// Standalone unit tests for Codex executor adapter (SF-6 T005, D-5, TC-DSP-006).
+import type { ExecutorInvocationContext } from '@fasrun/plugin-environment-node';
+import { describe, expect, it } from 'vitest';
+import { createCodexAdapter } from './index.js';
+
+const CTX: ExecutorInvocationContext = {
+  runId: 'run_01J00000000000000000000002',
+  workId: 'wrk_01J00000000000000000000002',
+  orgId: 'org_01J00000000000000000000001',
+  executorKey: 'codex',
+  callMode: 'team_api',
+  worktreeDir: '/tmp/wt',
+  tmpDir: '/tmp/run-tmp',
+  prompt: 'Fix unit test',
+  fasfileConstraintsSummary: 'Forbidden: secrets/**',
+  mcpEndpointUrl: 'http://127.0.0.1:7010/mcp',
+  agentToken: 'jwt-agent-codex',
+  model: 'gpt-5-codex',
+  allowedTools: [],
+  allowedDomains: [],
+  signal: new AbortController().signal,
+};
+
+describe('Codex adapter (TC-DSP-006)', () => {
+  it('builds codex exec --json --sandbox workspace-write args without leaking token in argv and parses JSONL events', () => {
+    const adapter = createCodexAdapter();
+    const cmd = adapter.buildCommand(CTX);
+    expect(cmd.command).toBe('codex');
+    expect(cmd.args.slice(0, 6)).toEqual(['exec', '--json', '--sandbox', 'workspace-write', '-C', '/tmp/wt']);
+    expect(cmd.args.join(' ')).toContain('FASRUN_AGENT_TOKEN');
+    expect(cmd.args.join(' ')).not.toContain('jwt-agent-codex');
+
+    expect(adapter.parseStreamLine(JSON.stringify({ type: 'turn.started' }))).toEqual([
+      { type: 'status', status: 'turn.started' },
+    ]);
+    expect(
+      adapter.parseStreamLine(
+        JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Patched test' } }),
+      ),
+    ).toEqual([{ type: 'log', stream: 'stdout', text: 'Patched test' }]);
+    expect(
+      adapter.parseStreamLine(
+        JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 200, output_tokens: 80 } }),
+      ),
+    ).toMatchObject([
+      { type: 'usage', usage: { promptTokens: 200, completionTokens: 80, totalTokens: 280 } },
+      { type: 'result', exitCode: 0 },
+    ]);
+    expect(
+      adapter.parseStreamLine(JSON.stringify({ type: 'turn.failed', error: { message: 'quota exceeded' } })),
+    ).toEqual([{ type: 'quota_exhausted', message: 'quota exceeded' }]);
+  });
+});
