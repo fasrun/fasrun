@@ -7,6 +7,17 @@
     "types": ["node"],
     "customConditions": ["@fasrun/source"]
   },
-  "include": ["src/**/*.ts", "drizzle.config.ts"],
-  "references": [{ "path": "../../../packages/backend-plugin-api" }, { "path": "../../../packages/test-utils" }]
+  "include": ["src/**/*.ts", "drizzle.config.ts", "vitest.config.ts"],
+  "references": [
+    { "path": "../../../packages/backend-defaults" },
+    { "path": "../../../packages/backend-plugin-api" },
+    { "path": "../../../packages/contracts-core" },
+    { "path": "../../../packages/test-utils" },
+    { "path": "../../connect/connect-common" },
+    { "path": "../../connect/connect-node" },
+    { "path": "../../identity/identity-node" },
+    { "path": "../../orchestration/orchestration-node" },
+    { "path": "../spec-common" },
+    { "path": "../spec-node" }
+  ]
 }

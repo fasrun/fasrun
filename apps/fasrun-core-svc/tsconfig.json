@@ -40,6 +40,15 @@
       "path": "../../plugins/orchestration/orchestration-common"
     },
     {
+      "path": "../../plugins/orchestration/orchestration-node"
+    },
+    {
+      "path": "../../plugins/spec/spec-common"
+    },
+    {
+      "path": "../../plugins/spec/spec-node"
+    },
+    {
       "path": "../../plugins/entry/entry-backend"
     },
     {

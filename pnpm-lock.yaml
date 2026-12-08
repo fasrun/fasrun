@@ -291,6 +291,15 @@ importers:
       '@fasrun/plugin-orchestration-common':
         specifier: workspace:*
         version: link:../../plugins/orchestration/orchestration-common
+      '@fasrun/plugin-orchestration-node':
+        specifier: workspace:*
+        version: link:../../plugins/orchestration/orchestration-node
+      '@fasrun/plugin-spec-common':
+        specifier: workspace:*
+        version: link:../../plugins/spec/spec-common
+      '@fasrun/plugin-spec-node':
+        specifier: workspace:*
+        version: link:../../plugins/spec/spec-node
       '@fasrun/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
@@ -1055,12 +1064,39 @@ importers:
 
   plugins/spec/spec-backend:
     dependencies:
+      '@fasrun/backend-defaults':
+        specifier: workspace:*
+        version: link:../../../packages/backend-defaults
       '@fasrun/backend-plugin-api':
         specifier: workspace:*
         version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-connect-common':
+        specifier: workspace:*
+        version: link:../../connect/connect-common
+      '@fasrun/plugin-connect-node':
+        specifier: workspace:*
+        version: link:../../connect/connect-node
+      '@fasrun/plugin-identity-node':
+        specifier: workspace:*
+        version: link:../../identity/identity-node
+      '@fasrun/plugin-orchestration-node':
+        specifier: workspace:*
+        version: link:../../orchestration/orchestration-node
+      '@fasrun/plugin-spec-common':
+        specifier: workspace:*
+        version: link:../spec-common
+      '@fasrun/plugin-spec-node':
+        specifier: workspace:*
+        version: link:../spec-node
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@fasrun/test-utils':
         specifier: workspace:*
@@ -1068,6 +1104,12 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       tsdown:
         specifier: 0.23.5
         version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
@@ -1080,6 +1122,28 @@ importers:
       yaml:
         specifier: 2.9.1
         version: 2.9.1
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.19.2)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/spec/spec-node:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/plugin-spec-common':
+        specifier: workspace:*
+        version: link:../spec-common
     devDependencies:
       '@types/node':
         specifier: 24.19.2
