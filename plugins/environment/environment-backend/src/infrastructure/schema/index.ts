@@ -1,4 +1,8 @@
 // Tables of the environment plugin live only in its own schema (tech plan 2.1); row types stay in this layer.
-import { pgSchema } from 'drizzle-orm/pg-core';
+export { executionEnvTemplate, executionNode, executionRun, nodeCertificateRevocation } from './core.js';
+export { environmentSchema } from './schema.js';
 
-export const environmentSchema = pgSchema('environment');
+/** Migration-check table exceptions: node_certificate_revocation is append-only (SF-6 D-1). */
+export const tableExceptions = {
+  node_certificate_revocation: { appendOnly: true },
+} as const;

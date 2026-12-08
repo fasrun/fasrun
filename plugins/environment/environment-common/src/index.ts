@@ -1,8 +1,51 @@
-/** Plugin identifier of environment; also its database schema and route prefix (tech plan 2.1). */
-export const ENVIRONMENT_PLUGIN_ID = 'environment';
+export const PLUGIN_ID = 'environment' as const;
 
-/** Status reported by the environment plugin at /api/environment/v1/status. */
-export interface EnvironmentStatus {
-  plugin: typeof ENVIRONMENT_PLUGIN_ID;
-  status: 'ok';
-}
+export {
+  CALL_MODE_PREFERENCES,
+  CALL_MODES,
+  E2eVerificationConfigSchema,
+  EXECUTION_RUN_STATUSES,
+  ExecutionEnvTemplateInputSchema,
+  ExecutionHookConfigSchema,
+  ExecutionNodeDeclarationSchema,
+  ExecutionRunStatusSchema,
+  EXECUTOR_KEYS,
+  ExecutorChainEntrySchema,
+  ExecutorKeySchema,
+  InstalledExecutorSchema,
+  NODE_STATUSES,
+  NodeStatusSchema,
+  NodeStreamFrameKindSchema,
+  NodeStreamFrameSchema,
+  QUEUE_REASONS,
+  QueueReasonSchema,
+  CallModePreferenceSchema,
+  CallModeSchema,
+  type CallMode,
+  type CallModePreference,
+  type E2eVerificationConfig,
+  type ExecutionEnvTemplateInput,
+  type ExecutionEnvTemplateRecord,
+  type ExecutionHookConfig,
+  type ExecutionNodeDeclaration,
+  type ExecutionNodeRecord,
+  type ExecutionRunRecord,
+  type ExecutionRunStatus,
+  type ExecutionUsageSummary,
+  type ExecutorChainEntry,
+  type ExecutorKey,
+  type InstalledExecutor,
+  type NodeCertificateRevocationRecord,
+  type NodeStatus,
+  type NodeStreamFrame,
+  type NodeStreamFrameKind,
+  type QueueReason,
+} from './contracts.js';
+export {
+  compareSemver,
+  DEFAULT_NODE_VERSION_POLICY,
+  evaluateNodeVersionPolicy,
+  parseSemver,
+  type NodeVersionCheckResult,
+  type NodeVersionPolicy,
+} from './version.js';
