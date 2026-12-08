@@ -1,0 +1,86 @@
+# Default values for fasrun (SF-1 T019, D-18, R-platform-014).
+
+imagePullPolicy: IfNotPresent
+
+database:
+  # Existing Kubernetes Secret created at deploy time with keys `migrate-url` (fasrun_owner)
+  # and `app-url` (fasrun_app). Passwords are never committed to Git.
+  urlsSecretName: fasrun-db-urls
+
+images:
+  core:
+    repository: fasrun/fasrun-core-svc
+    tag: latest
+  connect:
+    repository: fasrun/fasrun-connect-svc
+    tag: latest
+  portal:
+    repository: fasrun/fasrun-portal-web
+    tag: latest
+  cli:
+    repository: fasrun/fasrun-dev-cli
+    tag: latest
+
+core:
+  replicas: 1
+  port: 7010
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+connect:
+  replicas: 1
+  port: 7011
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+portal:
+  replicas: 1
+  port: 7013
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+migrate:
+  # Executed as a Helm pre-install,pre-upgrade hook before any Deployment updates.
+  args:
+    - bin/run.js
+    - migrate
+  activeDeadlineSeconds: 300
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+# ---------------------------------------------------------------------------
+# Reserved component sections for upcoming milestones (SF-1 D-18).
+# Disabled by default; templates are delivered by their respective milestones.
+# ---------------------------------------------------------------------------
+
+# M1: Identity provider (Keycloak) for OIDC / OAuth 2.0 device authorization.
+keycloak:
+  enabled: false
+
+# M2: Observability backend (OpenTelemetry collector, traces, metrics, logs).
+observability:
+  enabled: false
+
+# M4: TokenHub model gateway and team API budget enforcement.
+tokenhub:
+  enabled: false
+
+# M4: Scheduled CloudNativePG backups and object storage destination.
+backup:
+  enabled: false

@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" . }}-core-svc
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-core-svc
+spec:
+  replicas: {{ .Values.core.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fasrun-core-svc
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fasrun.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: fasrun-core-svc
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: fasrun-core-svc
+          image: "{{ .Values.images.core.repository }}:{{ .Values.images.core.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.core.port }}
+          env:
+            - name: FASRUN_CORE_HOST
+              value: "0.0.0.0"
+            - name: FASRUN_CORE_PORT
+              value: {{ .Values.core.port | quote }}
+            - name: FASRUN_CORE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.urlsSecretName }}
+                  key: app-url
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          securityContext:
+            {{- include "fasrun.nonRootSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.core.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" . }}-core-svc
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-core-svc
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fasrun-core-svc
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.core.port }}
+      targetPort: http

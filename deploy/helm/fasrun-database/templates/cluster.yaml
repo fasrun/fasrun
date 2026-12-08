@@ -1,0 +1,55 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Values.clusterName }}
+  labels:
+    app.kubernetes.io/name: fasrun-database
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  instances: {{ .Values.instances }}
+  {{- if .Values.postgresql.imageName }}
+  imageName: {{ .Values.postgresql.imageName | quote }}
+  {{- end }}
+  bootstrap:
+    initdb:
+      database: {{ .Values.database }}
+      owner: {{ .Values.roles.owner.name }}
+      secret:
+        name: {{ .Values.roles.owner.secretName }}
+  managed:
+    roles:
+      - name: {{ .Values.roles.owner.name }}
+        ensure: present
+        comment: "Migration and base-data sync owner role (BYPASSRLS, non-superuser)"
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        inherit: true
+        replication: false
+        bypassrls: true
+        passwordSecret:
+          name: {{ .Values.roles.owner.secretName }}
+      - name: {{ .Values.roles.app.name }}
+        ensure: present
+        comment: "Runtime service and seed role (NOBYPASSRLS, subject to RLS)"
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        inherit: true
+        replication: false
+        bypassrls: false
+        passwordSecret:
+          name: {{ .Values.roles.app.secretName }}
+  postgresql:
+    parameters:
+      {{- toYaml .Values.postgresql.parameters | nindent 6 }}
+  storage:
+    size: {{ .Values.storage.size }}
+    {{- if .Values.storage.storageClass }}
+    storageClass: {{ .Values.storage.storageClass | quote }}
+    {{- end }}
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}

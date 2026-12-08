@@ -1,0 +1,2 @@
+# Helm templates use Go template directives ({{ ... }}) rather than plain YAML.
+*/templates/

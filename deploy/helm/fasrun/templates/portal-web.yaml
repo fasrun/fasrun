@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" . }}-portal-web
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-portal-web
+spec:
+  replicas: {{ .Values.portal.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fasrun-portal-web
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fasrun.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: fasrun-portal-web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: fasrun-portal-web
+          image: "{{ .Values.images.portal.repository }}:{{ .Values.images.portal.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.portal.port }}
+          env:
+            - name: FASRUN_PORTAL_HOST
+              value: "0.0.0.0"
+            - name: FASRUN_PORTAL_PORT
+              value: {{ .Values.portal.port | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          securityContext:
+            {{- include "fasrun.nonRootSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.portal.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" . }}-portal-web
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-portal-web
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fasrun-portal-web
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.portal.port }}
+      targetPort: http

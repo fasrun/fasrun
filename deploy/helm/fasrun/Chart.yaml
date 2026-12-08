@@ -1,0 +1,6 @@
+apiVersion: v2
+name: fasrun
+description: Fasrun control plane services, web portal, and pre-upgrade migration hook (SF-1 T019, D-18)
+type: application
+version: 0.1.0
+appVersion: '0.0.0'

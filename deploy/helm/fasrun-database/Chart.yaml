@@ -1,0 +1,6 @@
+apiVersion: v2
+name: fasrun-database
+description: Single-instance CloudNativePG PostgreSQL cluster and managed roles for Fasrun (SF-1 T019, D-18)
+type: application
+version: 0.1.0
+appVersion: '17'
