@@ -1,3 +1,18 @@
+export {
+  type ControlFlowSource,
+  type ControlFlowVersion,
+  type DiscussionLinkRole,
+  type LateMessageDisposition,
+  type OrchestrationDataObject,
+  type PendingHumanItem,
+  type StepRunRecord,
+  type StepRunStatus,
+  type TrustedPlannerContext,
+  type WorkDiscussionLink,
+  type WorkRecord,
+  type WorkStatus,
+} from './work.js';
+
 /** Plugin identifier of orchestration; also its database schema and route prefix (tech plan 2.1). */
 export const ORCHESTRATION_PLUGIN_ID = 'orchestration';
 

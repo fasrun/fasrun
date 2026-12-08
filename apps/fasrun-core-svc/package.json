@@ -30,7 +30,9 @@
   "devDependencies": {
     "@fasrun/plugin-connect-backend-module-github": "workspace:*",
     "@fasrun/plugin-connect-common": "workspace:*",
+    "@fasrun/plugin-connect-node": "workspace:*",
     "@fasrun/plugin-identity-common": "workspace:*",
+    "@fasrun/plugin-orchestration-common": "workspace:*",
     "@fasrun/test-utils": "workspace:*",
     "@testcontainers/postgresql": "12.2.1",
     "@types/node": "24.19.2",
