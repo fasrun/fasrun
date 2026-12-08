@@ -28,6 +28,27 @@ export {
   type WorkItemState,
 } from './work-items.js';
 
+export {
+  appendIdempotencyMarker,
+  buildReconcileDeliveryId,
+  DEFAULT_RECONCILE_INTERVAL_MS,
+  extractIdempotencyMarker,
+  formatIdempotencyMarker,
+  IDEMPOTENCY_MARKER_REGEX,
+  type ExecuteWritebackRequest,
+  type ExecuteWritebackResult,
+  type ReconcileRepositoryRequest,
+  type ReconcileRepositoryResult,
+  type ReconciliationCursor,
+  type ReconciliationRunStatus,
+  type WritebackActionKind,
+  type WritebackActionPayload,
+  type WritebackCommentPayload,
+  type WritebackCreatePullRequestPayload,
+  type WritebackReceipt,
+  type WritebackRequestReviewersPayload,
+} from './writeback.js';
+
 /** Plugin identifier of connect; also its database schema and route prefix (tech plan 2.1). */
 export const CONNECT_PLUGIN_ID = 'connect';
 

@@ -15,6 +15,7 @@ import {
 import {
   createConnectInboxRepository,
   createConnectStoreRepository,
+  createConnectWritebackRepository,
   registerConnectStoreInternalRoutes,
 } from '@fasrun/plugin-connect-backend';
 import { registerOAuthWellKnownRoute } from '@fasrun/plugin-identity-backend';
@@ -73,6 +74,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const connectDb = createDatabaseService(pool, 'connect');
     const connectRepo = createConnectStoreRepository(connectDb);
     const inboxRepo = createConnectInboxRepository(connectDb);
+    const writebackRepo = createConnectWritebackRepository(connectDb);
     const audit = createPostgresAuditService(pool);
     const storageDir = config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-core-storage');
     connectDataRef =
@@ -81,6 +83,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     registerConnectStoreInternalRoutes(backend.server, {
       repository: connectRepo,
       inboxRepository: inboxRepo,
+      writebackRepository: writebackRepo,
       dataRef: connectDataRef,
       events: connectEvents,
       audit,

@@ -4,15 +4,22 @@ import type { AuditService, DataRefService, EventsService } from '@fasrun/backen
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   CONNECT_EVENT_TOPICS,
+  type ExecuteWritebackRequest,
+  type ExecuteWritebackResult,
   type InternalCreateIntegrationRequest,
   type InternalInboxSubmitRequest,
   type InternalInboxSubmitResult,
   type NormalizedConnectDomainEvent,
+  type ReconcileRepositoryRequest,
+  type ReconcileRepositoryResult,
+  type ReconciliationRunStatus,
+  type WritebackActionKind,
 } from '@fasrun/plugin-connect-common';
-import type { ConnectIntegrationService } from '@fasrun/plugin-connect-node';
+import type { ConnectIntegrationService, ConnectWritebackService } from '@fasrun/plugin-connect-node';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ConnectInboxRepository } from '../infrastructure/connect-inbox-repository.js';
 import type { ConnectStoreRepository } from '../infrastructure/connect-store-repository.js';
+import type { ConnectWritebackRepository } from '../infrastructure/connect-writeback-repository.js';
 import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-auth.js';
 
 export function createConnectIntegrationService(options: {
@@ -63,12 +70,13 @@ const INTERNAL_ROUTE_AUTH_CONFIG = {
   },
 } as const;
 
-/** Registers `/internal/connect/v1/*` routes on fasrun-core-svc's Fastify instance (D-7, D-8). */
+/** Registers `/internal/connect/v1/*` routes on fasrun-core-svc's Fastify instance (D-7, D-8, D-9). */
 export function registerConnectStoreInternalRoutes(
   server: FastifyInstance,
   options: {
     readonly repository: ConnectStoreRepository;
     readonly inboxRepository?: ConnectInboxRepository;
+    readonly writebackRepository?: ConnectWritebackRepository;
     readonly dataRef?: DataRefService;
     readonly events?: EventsService;
     readonly audit: AuditService;
@@ -361,4 +369,168 @@ export function registerConnectStoreInternalRoutes(
     };
     return reply.status(200).send(result);
   });
+
+  // Outbound writeback receipt persistence & lookup (D-9, R-connect-003).
+  server.get(
+    '/internal/connect/v1/writebacks/by-key',
+    { config: INTERNAL_ROUTE_AUTH_CONFIG },
+    async (request, reply) => {
+      verifyInternalToken(options.internalToken, readInternalHeader(request));
+      if (!options.writebackRepository) {
+        throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Writeback repository not configured');
+      }
+      const query = request.query as { orgId?: string; idempotencyKey?: string };
+      if (!query.orgId || !query.idempotencyKey) {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'orgId and idempotencyKey are required');
+      }
+      const receipt = await options.writebackRepository.findWritebackByIdempotencyKey(
+        query.orgId,
+        query.idempotencyKey,
+      );
+      if (!receipt) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, 'Writeback receipt not found', {
+          problemCode: 'connect.writeback_not_found',
+        });
+      }
+      return reply.send(receipt);
+    },
+  );
+
+  server.post('/internal/connect/v1/writebacks', { config: INTERNAL_ROUTE_AUTH_CONFIG }, async (request, reply) => {
+    verifyInternalToken(options.internalToken, readInternalHeader(request));
+    if (!options.writebackRepository) {
+      throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Writeback repository not configured');
+    }
+    const body = request.body as {
+      orgId: string;
+      integrationId: string;
+      idempotencyKey: string;
+      actionKind: WritebackActionKind;
+      repo: string;
+      externalObjectId: string;
+      externalNumber?: number | null;
+      responseSummary: Record<string, unknown>;
+      actorId: string;
+    };
+    const receipt = await options.writebackRepository.insertWritebackReceipt({
+      orgId: body.orgId,
+      integrationId: body.integrationId,
+      idempotencyKey: body.idempotencyKey,
+      actionKind: body.actionKind,
+      repo: body.repo,
+      externalObjectId: body.externalObjectId,
+      externalNumber: body.externalNumber ?? null,
+      responseSummary: body.responseSummary,
+      createdBy: body.actorId,
+    });
+    await options.audit.record(
+      { orgId: body.orgId, actorId: body.actorId, requestId: request.id },
+      'connect.writeback_recorded',
+      {
+        receiptId: receipt.id,
+        integrationId: receipt.integrationId,
+        idempotencyKey: receipt.idempotencyKey,
+        actionKind: receipt.actionKind,
+        repo: receipt.repo,
+        externalObjectId: receipt.externalObjectId,
+      },
+    );
+    return reply.status(201).send(receipt);
+  });
+
+  // Reconciliation cursor lookup & update (D-9, R-connect-004).
+  server.get(
+    '/internal/connect/v1/reconciliation/cursor',
+    { config: INTERNAL_ROUTE_AUTH_CONFIG },
+    async (request, reply) => {
+      verifyInternalToken(options.internalToken, readInternalHeader(request));
+      if (!options.writebackRepository) {
+        throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Writeback repository not configured');
+      }
+      const query = request.query as { orgId?: string; integrationId?: string; repo?: string };
+      if (!query.orgId || !query.integrationId || !query.repo) {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'orgId, integrationId, and repo are required');
+      }
+      const cursor = await options.writebackRepository.getReconciliationCursor(
+        query.orgId,
+        query.integrationId,
+        query.repo,
+      );
+      if (!cursor) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, 'Reconciliation cursor not found', {
+          problemCode: 'connect.cursor_not_found',
+        });
+      }
+      return reply.send(cursor);
+    },
+  );
+
+  server.put(
+    '/internal/connect/v1/reconciliation/cursor',
+    { config: INTERNAL_ROUTE_AUTH_CONFIG },
+    async (request, reply) => {
+      verifyInternalToken(options.internalToken, readInternalHeader(request));
+      if (!options.writebackRepository) {
+        throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Writeback repository not configured');
+      }
+      const body = request.body as {
+        orgId: string;
+        integrationId: string;
+        repo: string;
+        lastSyncedAt: string;
+        lastRunStatus: ReconciliationRunStatus;
+        lastRunEventsEmitted: number;
+        actorId?: string;
+      };
+      const updated = await options.writebackRepository.upsertReconciliationCursor({
+        orgId: body.orgId,
+        integrationId: body.integrationId,
+        repo: body.repo,
+        lastSyncedAt: new Date(body.lastSyncedAt),
+        lastRunStatus: body.lastRunStatus,
+        lastRunEventsEmitted: body.lastRunEventsEmitted,
+        createdBy: body.actorId ?? 'connect-reconciler',
+      });
+      return reply.send(updated);
+    },
+  );
+}
+
+/** Control-plane HTTP client forwarding ConnectWritebackService calls from fasrun-core-svc to fasrun-connect-svc (D-9). */
+export function createCoreConnectWritebackService(options: {
+  readonly connectGatewayUrl: string;
+  readonly internalToken: string;
+  readonly fetchFn?: typeof fetch;
+}): ConnectWritebackService {
+  const baseUrl = options.connectGatewayUrl.replace(/\/+$/, '');
+  const fetchImpl = options.fetchFn ?? fetch;
+
+  async function postGateway<T>(path: string, body: unknown): Promise<T> {
+    const res = await fetchImpl(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [CONNECT_INTERNAL_TOKEN_HEADER]: options.internalToken,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new FasrunError(
+        res.status === 401 ? ErrorCodes.UNAUTHORIZED : ErrorCodes.VALIDATION_FAILED,
+        `Connect gateway returned HTTP ${String(res.status)}: ${text}`,
+        { problemCode: 'connect.gateway_writeback_failed', status: res.status },
+      );
+    }
+    return (await res.json()) as T;
+  }
+
+  return {
+    executeWriteback(request: ExecuteWritebackRequest) {
+      return postGateway<ExecuteWritebackResult>('/internal/connect/v1/writebacks/execute', request);
+    },
+    reconcileRepository(request: ReconcileRepositoryRequest) {
+      return postGateway<ReconcileRepositoryResult>('/internal/connect/v1/reconcile/execute', request);
+    },
+  };
 }
