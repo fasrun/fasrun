@@ -15,6 +15,7 @@ import {
 } from '@fasrun/plugin-spec-common';
 import type { SpecDrafter } from '@fasrun/plugin-spec-node';
 import type { SpecRepository } from '../infrastructure/spec-repository.js';
+import type { FasfileBaselineService } from './fasfile-service.js';
 
 const APPROVAL_PERMISSION_BY_LAYER: Readonly<Record<SpecLayerKind, string>> = {
   requirements: 'spec.approve_requirements',
@@ -66,6 +67,9 @@ export interface OpenSpecPrInput {
   readonly body: string;
   readonly reviewers?: readonly string[];
   readonly requiredApprovers?: readonly string[];
+  /** Optional changed file paths & domain tags used to match Fasfile `pre_confirm_domains` rules (R-spec-007.S1). */
+  readonly changedPaths?: readonly string[];
+  readonly domainTags?: readonly string[];
   readonly actorId: string;
   readonly requestId: string;
   readonly replayMode?: boolean;
@@ -150,6 +154,7 @@ export function createSpecWorkflowService(options: {
   readonly drafter: () => SpecDrafter | undefined;
   readonly writeback?: ConnectWritebackService;
   readonly authz?: AuthzService;
+  readonly fasfileService?: FasfileBaselineService;
   readonly onSpecLayerApproved?: (event: {
     readonly orgId: string;
     readonly workId: string;
@@ -322,7 +327,17 @@ export function createSpecWorkflowService(options: {
         throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'ConnectWritebackService is not configured');
       }
 
-      const reviewers = input.reviewers ? [...new Set(input.reviewers)] : [];
+      // Match work's pinned baseline Fasfile `pre_confirm_domains` and auto-add domain confirmers to PR reviewers & required approvers (R-spec-007.S1).
+      const combinedSpecText = Object.values(input.files).join('\n');
+      const domainRouting = options.fasfileService
+        ? await options.fasfileService.resolvePreConfirmRouting(input.orgId, input.workId, {
+            ...(input.changedPaths ? { changedPaths: input.changedPaths } : {}),
+            ...(input.domainTags ? { tags: input.domainTags } : {}),
+            specText: combinedSpecText,
+          })
+        : { matchedDomains: [], requiredReviewers: [], requiredRoles: [] };
+
+      const reviewers = [...new Set([...(input.reviewers ?? []), ...domainRouting.requiredReviewers])];
 
       const prReceipt = await options.writeback.executeWriteback({
         orgId: input.orgId,
@@ -363,7 +378,11 @@ export function createSpecWorkflowService(options: {
       }
 
       const mergedRequiredApprovers = [
-        ...new Set([...existingLayer.requiredApprovers, ...(input.requiredApprovers ?? [])]),
+        ...new Set([
+          ...existingLayer.requiredApprovers,
+          ...(input.requiredApprovers ?? []),
+          ...domainRouting.requiredReviewers,
+        ]),
       ];
 
       const updatedLayer =

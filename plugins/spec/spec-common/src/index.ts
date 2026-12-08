@@ -3,6 +3,22 @@ export const PLUGIN_ID = 'spec' as const;
 
 export { archiveSpecs, type ArchiveSpecOptions, type ArchiveSpecResult } from './archive.js';
 export {
+  AutonomyLevelSchema,
+  FasfileSchema,
+  FasfileSecurityOverridesSchema,
+  matchPreConfirmDomains,
+  parseAndValidateFasfile,
+  PreConfirmDomainRuleSchema,
+  type AutonomyLevel,
+  type FasfileDocument,
+  type FasfileSecurityOverrides,
+  type FasfileValidationIssue,
+  type FasfileValidationResult,
+  type OrgSecurityPolicyBaseline,
+  type PreConfirmDomainMatchResult,
+  type PreConfirmDomainRule,
+} from './fasfile.js';
+export {
   DESIGN_ITEM_ID_RE,
   parseDesignDoc,
   parseRequirementsDoc,
