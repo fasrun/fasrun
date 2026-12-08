@@ -3,7 +3,17 @@
   "compilerOptions": {
     "types": ["node"],
     "outDir": "dist",
-    "rootDir": "."
+    "rootDir": ".",
+    "emitDeclarationOnly": true,
+    "customConditions": ["@fasrun/source"]
   },
-  "include": ["src/**/*.ts", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "vitest.config.ts"],
+  "references": [
+    {
+      "path": "../../packages/backend-defaults"
+    },
+    {
+      "path": "../../packages/test-utils"
+    }
+  ]
 }
