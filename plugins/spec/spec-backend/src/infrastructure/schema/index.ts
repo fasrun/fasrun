@@ -1,4 +1,3 @@
 // Tables of the spec plugin live only in its own schema (tech plan 2.1); row types stay in this layer.
-import { pgSchema } from 'drizzle-orm/pg-core';
-
-export const specSchema = pgSchema('spec');
+export { changeProposal, currentSpecIndex, specLayer } from './core.js';
+export { specSchema } from './schema.js';

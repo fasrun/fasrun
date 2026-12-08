@@ -38,4 +38,19 @@ export {
   type SpecValidationError,
   type SpecValidationResult,
 } from './types.js';
+export {
+  ChangeProposalStatusSchema,
+  SpecDrafterInputSchema,
+  SpecDrafterOutputSchema,
+  SpecLayerKindSchema,
+  SpecLayerStatusSchema,
+  type ChangeProposalRecord,
+  type ChangeProposalStatus,
+  type CurrentSpecIndexRecord,
+  type SpecDrafterInput,
+  type SpecDrafterOutput,
+  type SpecLayerKind,
+  type SpecLayerRecord,
+  type SpecLayerStatus,
+} from './models.js';
 export { validateSpecs } from './validate.js';

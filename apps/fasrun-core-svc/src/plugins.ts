@@ -1,5 +1,6 @@
 import type { BackendFeature } from '@fasrun/backend-plugin-api';
 import { connectStorePlugin } from '@fasrun/plugin-connect-backend';
+import { specOrchestrationStepsModule } from '@fasrun/plugin-spec-backend';
 // The two marked blocks are maintained by `fasrun plugin new` (SF-1 D-6); keep other code outside them.
 // fasrun:plugins:begin
 import entryPlugin from '@fasrun/plugin-entry-backend';
@@ -25,4 +26,5 @@ export const plugins: readonly BackendFeature[] = [
   specPlugin,
   // fasrun:plugin-list:end
   connectStorePlugin,
+  specOrchestrationStepsModule,
 ];
