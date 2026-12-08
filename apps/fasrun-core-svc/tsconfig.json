@@ -40,6 +40,12 @@
       "path": "../../plugins/entry/entry-node"
     },
     {
+      "path": "../../plugins/environment/environment-common"
+    },
+    {
+      "path": "../../plugins/environment/environment-node"
+    },
+    {
       "path": "../../plugins/identity/identity-common"
     },
     {

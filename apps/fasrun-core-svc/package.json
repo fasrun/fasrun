@@ -33,6 +33,8 @@
     "@fasrun/plugin-connect-node": "workspace:*",
     "@fasrun/plugin-entry-common": "workspace:*",
     "@fasrun/plugin-entry-node": "workspace:*",
+    "@fasrun/plugin-environment-common": "workspace:*",
+    "@fasrun/plugin-environment-node": "workspace:*",
     "@fasrun/plugin-identity-common": "workspace:*",
     "@fasrun/plugin-orchestration-common": "workspace:*",
     "@fasrun/plugin-orchestration-node": "workspace:*",

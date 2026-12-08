@@ -17,6 +17,15 @@
     },
     {
       "path": "../../packages/contracts-core"
+    },
+    {
+      "path": "../../plugins/environment/environment-backend"
+    },
+    {
+      "path": "../../plugins/environment/environment-common"
+    },
+    {
+      "path": "../../plugins/environment/environment-node"
     }
   ]
 }

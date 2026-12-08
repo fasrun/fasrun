@@ -16,7 +16,7 @@ import type {
   NodeStatus,
   QueueReason,
 } from '@fasrun/plugin-environment-common';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { executionEnvTemplate, executionNode, executionRun, nodeCertificateRevocation } from './schema/index.js';
 
 function toEnvTemplateRecord(row: typeof executionEnvTemplate.$inferSelect): ExecutionEnvTemplateRecord {
@@ -170,6 +170,14 @@ export interface EnvironmentRepository {
   createRun(input: CreateExecutionRunInput): Promise<ExecutionRunRecord>;
   findRunById(orgId: string, runId: string): Promise<ExecutionRunRecord | undefined>;
   listRunsByWork(orgId: string, workId: string): Promise<readonly ExecutionRunRecord[]>;
+  listActiveRunsForNode(orgId: string, nodeId: string): Promise<readonly ExecutionRunRecord[]>;
+  updateRunAckSeq(orgId: string, runId: string, lastSeqAcked: number, now?: Date): Promise<void>;
+  markRunInfraRetry(input: {
+    readonly orgId: string;
+    readonly runId: string;
+    readonly maxInfraRetries?: number;
+    readonly now?: Date;
+  }): Promise<{ readonly run: ExecutionRunRecord; readonly exhausted: boolean } | undefined>;
 }
 
 export function createEnvironmentRepository(database: OrgScopedDatabaseService): EnvironmentRepository {
@@ -470,6 +478,81 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
           .where(and(eq(executionRun.orgId, orgId), eq(executionRun.workId, workId)))
           .orderBy(asc(executionRun.attemptNumber), asc(executionRun.createdAt));
         return rows.map(toExecutionRunRecord);
+      });
+    },
+
+    async listActiveRunsForNode(orgId, nodeId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(executionRun)
+          .where(
+            and(
+              eq(executionRun.orgId, orgId),
+              eq(executionRun.nodeId, nodeId),
+              inArray(executionRun.status, ['preparing', 'running']),
+            ),
+          )
+          .orderBy(asc(executionRun.createdAt), asc(executionRun.id));
+        return rows.map(toExecutionRunRecord);
+      });
+    },
+
+    async updateRunAckSeq(orgId, runId, lastSeqAcked, now = new Date()) {
+      await database.withOrg(orgId, async (tx) => {
+        await tx
+          .update(executionRun)
+          .set({
+            lastSeqAcked: sql`GREATEST(${executionRun.lastSeqAcked}, ${lastSeqAcked})`,
+            updatedAt: now,
+          })
+          .where(and(eq(executionRun.orgId, orgId), eq(executionRun.id, runId)));
+      });
+    },
+
+    async markRunInfraRetry(input) {
+      const now = input.now ?? new Date();
+      const maxInfraRetries = input.maxInfraRetries ?? 3;
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(executionRun)
+          .where(and(eq(executionRun.orgId, input.orgId), eq(executionRun.id, input.runId)));
+        if (!existing) return undefined;
+
+        const nextInfraRetryCount = existing.infraRetryCount + 1;
+        const exhausted = nextInfraRetryCount > maxInfraRetries;
+        const nextStatus: ExecutionRunStatus = exhausted ? 'failed' : 'queued';
+
+        const [updated] = await tx
+          .update(executionRun)
+          .set({
+            infraRetryCount: nextInfraRetryCount,
+            status: nextStatus,
+            nodeId: null,
+            queueReason: null,
+            ...(exhausted ? { finishedAt: now } : {}),
+            updatedAt: now,
+            version: sql`${executionRun.version} + 1`,
+          })
+          .where(and(eq(executionRun.orgId, input.orgId), eq(executionRun.id, input.runId)))
+          .returning();
+
+        if (existing.nodeId) {
+          await tx
+            .update(executionNode)
+            .set({
+              activeRuns: sql`GREATEST(${executionNode.activeRuns} - 1, 0)`,
+              updatedAt: now,
+              version: sql`${executionNode.version} + 1`,
+            })
+            .where(and(eq(executionNode.orgId, input.orgId), eq(executionNode.id, existing.nodeId)));
+        }
+
+        return {
+          run: toExecutionRunRecord(updated!),
+          exhausted,
+        };
       });
     },
   };
