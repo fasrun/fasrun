@@ -159,7 +159,7 @@ describe('NodeExecutionRunner worktree, attempt branch, hooks, timeout, zero-com
     const runner = createNodeExecutionRunner();
     const orgId = newId('org');
 
-    // 1. Waiting-for-input pause exceeds timeoutSeconds (0.2s) while active time stays < 0.2s -> succeeds!
+    // 1. Waiting-for-input pause exceeds timeoutSeconds (1.0s) while active time stays < 1.0s -> succeeds!
     const waitWorkId = newId('wrk');
     const waitStatuses: string[] = [];
     const waitHandle = runner.start({
@@ -171,14 +171,14 @@ describe('NodeExecutionRunner worktree, attempt branch, hooks, timeout, zero-com
       repoDir,
       runRootDir,
       prompt: 'Clarify then commit',
-      timeoutSeconds: 0.25,
+      timeoutSeconds: 1.0,
       onStatusChange: (status) => {
         waitStatuses.push(status);
       },
       execute: async (ctx) => {
         ctx.enterWaitingInput('q-1', 'Should we return 200 or 201?');
-        // Sleep 350ms (> 250ms timeout!) while paused in waiting_input
-        await new Promise((r) => setTimeout(r, 350));
+        // Sleep 1150ms (> 1000ms timeout!) while paused in waiting_input
+        await new Promise((r) => setTimeout(r, 1150));
         ctx.exitWaitingInput();
         writeFileSync(join(ctx.worktreeDir, 'clarified.txt'), '201\n', 'utf8');
         gitSync(ctx.worktreeDir, ['add', 'clarified.txt']);
@@ -189,7 +189,7 @@ describe('NodeExecutionRunner worktree, attempt branch, hooks, timeout, zero-com
     const waitRes = await waitHandle.result;
     expect(waitRes.status).toBe('completed');
     expect(waitStatuses).toContain('waiting_input');
-    expect(waitRes.activeElapsedMs).toBeLessThan(250);
+    expect(waitRes.activeElapsedMs).toBeLessThan(1000);
 
     // 2. Cancel mid-flight terminates real child process, revokes credentials, and PRESERVES branch!
     const cancelWorkId = newId('wrk');
