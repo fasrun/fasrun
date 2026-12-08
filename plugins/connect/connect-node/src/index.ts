@@ -5,7 +5,17 @@ import type {
   IntegrationHealthStatus,
   IntegrationProvider,
   IntegrationSecretKind,
+  NormalizedWebhookMessageInput,
+  NormalizedWebhookWorkItemInput,
 } from '@fasrun/plugin-connect-common';
+
+export interface NormalizedProviderWebhook {
+  readonly eventType: string;
+  readonly action?: string;
+  readonly payloadSummary: Readonly<Record<string, unknown>>;
+  readonly workItem?: NormalizedWebhookWorkItemInput;
+  readonly message?: NormalizedWebhookMessageInput;
+}
 
 /** Provider-specific validation and integration adapter implemented by connect-backend-module-* packages. */
 export interface ConnectProviderAdapter {
@@ -18,6 +28,14 @@ export interface ConnectProviderAdapter {
   }): { readonly valid: true } | { readonly valid: false; readonly errors: readonly string[] };
   /** Computes initial health status from sanitized config (never logs or inspects secret plaintext). */
   initialHealthStatus?(config: Readonly<Record<string, unknown>>): IntegrationHealthStatus;
+  /** Verifies incoming webhook signature against exact raw request bytes (constant-time). */
+  verifyWebhookSignature?(
+    rawBody: Buffer | string,
+    signatureHeader: string | undefined,
+    webhookSecret: string,
+  ): boolean;
+  /** Normalizes a verified provider webhook payload into unified work-item & discussion inputs. */
+  normalizeWebhook?(eventType: string, payload: Record<string, unknown>): NormalizedProviderWebhook;
 }
 
 /** Extension point allowing provider modules (e.g. GitHub) to register into connectPlugin on fasrun-connect-svc. */

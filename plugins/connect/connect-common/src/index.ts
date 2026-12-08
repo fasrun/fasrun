@@ -10,6 +10,23 @@ export {
   type InternalCreateIntegrationRequest,
   type RegisterExternalIntegrationInput,
 } from './integrations.js';
+export {
+  CONNECT_EVENT_TOPICS,
+  type DiscussionMessageKind,
+  type InternalInboxSubmitRequest,
+  type InternalInboxSubmitResult,
+  type NormalizedConnectDomainEvent,
+  type NormalizedWebhookMessageInput,
+  type NormalizedWebhookWorkItemInput,
+  type PullRequestReviewState,
+  type UnifiedDiscussion,
+  type UnifiedDiscussionMessage,
+  type UnifiedWorkItem,
+  type WebhookInboxEntry,
+  type WebhookInboxStatus,
+  type WorkItemKind,
+  type WorkItemState,
+} from './work-items.js';
 
 /** Plugin identifier of connect; also its database schema and route prefix (tech plan 2.1). */
 export const CONNECT_PLUGIN_ID = 'connect';

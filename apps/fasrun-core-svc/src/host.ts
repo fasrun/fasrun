@@ -1,13 +1,22 @@
 // FASRUN-CORE-SVC host (SF-1 D-5): the only backend host with a database; /readyz runs `select 1`.
-import type { BackendFeature } from '@fasrun/backend-plugin-api';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { BackendFeature, DataRefService, EventsService } from '@fasrun/backend-plugin-api';
 import {
   createBackend,
   createDatabaseService,
+  createDataRefService,
+  createEventsService,
+  createLocalFileStorage,
   createPostgresAuditService,
   createRootConfig,
   type Backend,
 } from '@fasrun/backend-defaults';
-import { createConnectStoreRepository, registerConnectStoreInternalRoutes } from '@fasrun/plugin-connect-backend';
+import {
+  createConnectInboxRepository,
+  createConnectStoreRepository,
+  registerConnectStoreInternalRoutes,
+} from '@fasrun/plugin-connect-backend';
 import { registerOAuthWellKnownRoute } from '@fasrun/plugin-identity-backend';
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
@@ -23,6 +32,8 @@ export interface CoreHostOptions {
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
   plugins?: readonly BackendFeature[];
+  connectDataRef?: DataRefService;
+  connectEvents?: EventsService;
 }
 
 export interface CoreHost {
@@ -31,6 +42,8 @@ export interface CoreHost {
   readonly port: number;
   /** Listen address from FASRUN_CORE_HOST. */
   readonly hostname: string;
+  readonly connectDataRef?: DataRefService;
+  readonly connectEvents?: EventsService;
   stop(): Promise<void>;
 }
 
@@ -54,12 +67,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   registerOAuthWellKnownRoute(backend.server, config);
   const internalToken = config.get('INTERNAL_TOKEN');
+  let connectDataRef: DataRefService | undefined;
+  let connectEvents: EventsService | undefined;
   if (internalToken) {
     const connectDb = createDatabaseService(pool, 'connect');
     const connectRepo = createConnectStoreRepository(connectDb);
+    const inboxRepo = createConnectInboxRepository(connectDb);
     const audit = createPostgresAuditService(pool);
+    const storageDir = config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-core-storage');
+    connectDataRef =
+      options.connectDataRef ?? createDataRefService({ fileStorage: createLocalFileStorage(storageDir), audit });
+    connectEvents = options.connectEvents ?? createEventsService();
     registerConnectStoreInternalRoutes(backend.server, {
       repository: connectRepo,
+      inboxRepository: inboxRepo,
+      dataRef: connectDataRef,
+      events: connectEvents,
       audit,
       internalToken,
     });
@@ -69,6 +92,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     logger,
     port: Number(config.get('PORT') ?? DEFAULT_PORT),
     hostname: config.get('HOST') ?? DEFAULT_HOST,
+    ...(connectDataRef ? { connectDataRef } : {}),
+    ...(connectEvents ? { connectEvents } : {}),
     async stop() {
       await backend.stop();
       await pool.end();

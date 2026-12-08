@@ -8,6 +8,8 @@ import {
   type IntegrationProvider,
   type IntegrationSecretKind,
   type InternalCreateIntegrationRequest,
+  type InternalInboxSubmitRequest,
+  type InternalInboxSubmitResult,
   type RegisterExternalIntegrationInput,
 } from '@fasrun/plugin-connect-common';
 import type { ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
@@ -22,6 +24,7 @@ export interface ConnectStoreClient {
   getIntegration(orgId: string, integrationId: string): Promise<ExternalIntegration | undefined>;
   disableIntegration(orgId: string, integrationId: string, actorId: string): Promise<ExternalIntegration>;
   listEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]>;
+  submitInbox(input: InternalInboxSubmitRequest): Promise<InternalInboxSubmitResult>;
 }
 
 /** HTTP client calling fasrun-core-svc `/internal/connect/v1/*` with `X-Fasrun-Internal-Token`. */
@@ -100,6 +103,13 @@ export function createHttpConnectStoreClient(options: {
       );
       return res.envelopes;
     },
+
+    submitInbox(input) {
+      return requestJson<InternalInboxSubmitResult>('/internal/connect/v1/inbox', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    },
   };
 }
 
@@ -118,13 +128,44 @@ export interface ConnectGatewayService {
     integrationId: string,
     secretKind: IntegrationSecretKind,
   ): Promise<string | undefined>;
+  /** Verifies GitHub HMAC-SHA256 signature on exact raw bytes locally and forwards normalized event to core inbox. */
+  receiveGitHubWebhook(input: {
+    readonly integrationId: string;
+    readonly orgId?: string;
+    readonly deliveryId: string | undefined;
+    readonly eventType: string | undefined;
+    readonly signatureHeader: string | undefined;
+    readonly rawBody: Buffer;
+  }): Promise<InternalInboxSubmitResult>;
 }
+
+const DEFAULT_ENVELOPE_CACHE_TTL_MS = 60_000;
 
 export function createConnectGatewayService(options: {
   readonly keyring: MasterKeyring;
   readonly storeClient: ConnectStoreClient;
   readonly providers: ReadonlyMap<IntegrationProvider, ConnectProviderAdapter>;
+  readonly envelopeCacheTtlMs?: number;
 }): ConnectGatewayService {
+  const cacheTtlMs = options.envelopeCacheTtlMs ?? DEFAULT_ENVELOPE_CACHE_TTL_MS;
+  const integrationOrgCache = new Map<string, string>();
+  const envelopeCache = new Map<
+    string,
+    { readonly expiresAt: number; readonly envelopes: readonly EncryptedSecretEnvelope[] }
+  >();
+
+  async function getCachedEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]> {
+    const key = `${orgId}:${integrationId}`;
+    const now = Date.now();
+    const cached = envelopeCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      return cached.envelopes;
+    }
+    const envelopes = await options.storeClient.listEnvelopes(orgId, integrationId);
+    envelopeCache.set(key, { expiresAt: now + cacheTtlMs, envelopes });
+    return envelopes;
+  }
+
   return {
     async registerIntegration({ orgId, actorId, payload }) {
       const name = payload.name.trim();
@@ -170,7 +211,7 @@ export function createConnectGatewayService(options: {
 
       const healthStatus = adapter.initialHealthStatus ? adapter.initialHealthStatus(payload.config) : 'unknown';
 
-      return options.storeClient.createIntegration({
+      const created = await options.storeClient.createIntegration({
         orgId,
         provider: payload.provider,
         name,
@@ -180,25 +221,96 @@ export function createConnectGatewayService(options: {
         envelopes,
         actorId,
       });
+      integrationOrgCache.set(created.id, created.orgId);
+      envelopeCache.delete(`${created.orgId}:${created.id}`);
+      return created;
     },
 
     listIntegrations(orgId) {
       return options.storeClient.listIntegrations(orgId);
     },
 
-    getIntegration(orgId, integrationId) {
-      return options.storeClient.getIntegration(orgId, integrationId);
+    async getIntegration(orgId, integrationId) {
+      const item = await options.storeClient.getIntegration(orgId, integrationId);
+      if (item) integrationOrgCache.set(item.id, item.orgId);
+      return item;
     },
 
     disableIntegration(orgId, integrationId, actorId) {
+      envelopeCache.delete(`${orgId}:${integrationId}`);
       return options.storeClient.disableIntegration(orgId, integrationId, actorId);
     },
 
     async resolveDecryptedSecret(orgId, integrationId, secretKind) {
-      const envelopes = await options.storeClient.listEnvelopes(orgId, integrationId);
+      const envelopes = await getCachedEnvelopes(orgId, integrationId);
       const target = envelopes.find((e) => e.secretKind === secretKind);
       if (!target) return undefined;
       return decryptSecretEnvelope(options.keyring, target);
+    },
+
+    async receiveGitHubWebhook(input) {
+      const adapter = options.providers.get('github');
+      if (!adapter?.verifyWebhookSignature || !adapter.normalizeWebhook) {
+        throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'GitHub webhook adapter is not registered', {
+          problemCode: 'connect.github_adapter_missing',
+        });
+      }
+
+      const orgId = input.orgId ?? integrationOrgCache.get(input.integrationId);
+      if (!orgId) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Unknown integration or missing organization context', {
+          problemCode: 'connect.webhook_unknown_integration',
+        });
+      }
+
+      const envelopes = await getCachedEnvelopes(orgId, input.integrationId);
+      const webhookEnvelope = envelopes.find((e) => e.secretKind === 'webhook_secret');
+      if (!webhookEnvelope) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Webhook secret is not configured for this integration', {
+          problemCode: 'connect.webhook_secret_missing',
+        });
+      }
+
+      const webhookSecret = decryptSecretEnvelope(options.keyring, webhookEnvelope);
+      const signatureOk = adapter.verifyWebhookSignature(input.rawBody, input.signatureHeader, webhookSecret);
+      if (!signatureOk) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Invalid GitHub webhook HMAC signature', {
+          problemCode: 'connect.webhook_signature_invalid',
+        });
+      }
+
+      const deliveryId = input.deliveryId?.trim();
+      const eventType = input.eventType?.trim();
+      if (!deliveryId || !eventType) {
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          'Missing required X-GitHub-Delivery or X-GitHub-Event header',
+          { problemCode: 'connect.webhook_headers_missing' },
+        );
+      }
+
+      let parsedPayload: Record<string, unknown>;
+      try {
+        parsedPayload = JSON.parse(input.rawBody.toString('utf8')) as Record<string, unknown>;
+      } catch (err) {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Webhook body is not valid JSON', {
+          problemCode: 'connect.webhook_invalid_json',
+          cause: err,
+        });
+      }
+
+      const normalized = adapter.normalizeWebhook(eventType, parsedPayload);
+      return options.storeClient.submitInbox({
+        orgId,
+        integrationId: input.integrationId,
+        provider: 'github',
+        deliveryId,
+        eventType: normalized.eventType,
+        ...(normalized.action ? { action: normalized.action } : {}),
+        payloadSummary: normalized.payloadSummary,
+        ...(normalized.workItem ? { workItem: normalized.workItem } : {}),
+        ...(normalized.message ? { message: normalized.message } : {}),
+      });
     },
   };
 }
@@ -301,4 +413,49 @@ export function registerConnectGatewayRoutes(app: FastifyInstance, resolveGatewa
       return reply.send(disabled);
     },
   );
+
+  // Encapsulated raw-body plugin so HMAC verification hashes the exact wire bytes without touching other routes (D-8).
+  void app.register((webhookApp) => {
+    webhookApp.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => {
+      done(null, body);
+    });
+
+    webhookApp.post(
+      '/webhooks/github/:integrationId',
+      {
+        config: {
+          fasrunAuth: {
+            // GitHub authenticates webhook requests via X-Hub-Signature-256 HMAC-SHA256 verified inside the handler.
+            permission: 'public',
+            risk: { readOnly: false, destructive: false, idempotent: true },
+            summary: 'Receives and HMAC-verifies GitHub webhooks before forwarding to core inbox deduplication',
+          },
+        },
+      },
+      async (request, reply) => {
+        const params = request.params as { integrationId: string };
+        const query = request.query as { orgId?: string };
+        const rawBody = Buffer.isBuffer(request.body)
+          ? request.body
+          : Buffer.from(typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? {}), 'utf8');
+
+        const headerStr = (name: string): string | undefined => {
+          const val = request.headers[name];
+          return Array.isArray(val) ? val[0] : val;
+        };
+
+        const orgId = query.orgId ?? headerStr('x-fasrun-org-id');
+        const result = await resolveGateway().receiveGitHubWebhook({
+          integrationId: params.integrationId,
+          ...(orgId ? { orgId } : {}),
+          deliveryId: headerStr('x-github-delivery'),
+          eventType: headerStr('x-github-event'),
+          signatureHeader: headerStr('x-hub-signature-256'),
+          rawBody,
+        });
+        return reply.status(200).send(result);
+      },
+    );
+    return Promise.resolve();
+  });
 }
