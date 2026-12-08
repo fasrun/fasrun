@@ -1,0 +1,572 @@
+// Node-side isolated git worktree, attempt branch, pre/post hooks, active-elapsed timeout, zero-commit check, cancel & takeover lifecycle manager (SF-6 T004, D-4, R-environment-004).
+import { execFile as execFileCb, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import {
+  ActiveExecutionTimer,
+  formatAttemptBranchName,
+  type ExecutionFailureKind,
+} from '@fasrun/plugin-environment-backend';
+import type { ExecutionHookConfig, ExecutionRunStatus, ExecutorKey } from '@fasrun/plugin-environment-common';
+import type { ExecutionHook } from '@fasrun/plugin-environment-node';
+
+const execFile = promisify(execFileCb);
+
+export interface HookExecutionResult {
+  readonly name: string;
+  readonly phase: 'pre' | 'post';
+  readonly exitCode: number;
+  readonly timedOut: boolean;
+  readonly output: string;
+}
+
+export interface NodeExecutorOutcome {
+  readonly exitCode: number;
+  readonly summary?: Record<string, unknown>;
+  readonly errorMessage?: string;
+}
+
+export interface TakeoverMetadata {
+  readonly workId: string;
+  readonly runId: string;
+  readonly branchName: string;
+  readonly headCommitSha: string;
+  readonly worktreeDir: string;
+  readonly takenOverBy: string;
+  readonly takenOverAt: string;
+  readonly reason?: string;
+  readonly autoRetryLocked: true;
+}
+
+export interface NodeExecutionRuntimeContext {
+  readonly runId: string;
+  readonly workId: string;
+  readonly orgId: string;
+  readonly worktreeDir: string;
+  readonly tmpDir: string;
+  readonly branchName: string;
+  readonly baseCommitSha: string;
+  readonly signal: AbortSignal;
+  readonly enterWaitingInput: (questionId: string, prompt: string) => void;
+  readonly exitWaitingInput: () => void;
+  readonly registerChildProcess: (child: ChildProcess) => void;
+}
+
+export interface NodeExecutionJob {
+  readonly runId: string;
+  readonly workId: string;
+  readonly orgId: string;
+  readonly attemptNumber: number;
+  readonly executorKey: ExecutorKey;
+  readonly repoDir: string;
+  readonly runRootDir: string;
+  readonly baseBranch?: string;
+  readonly resumeFromBranch?: string;
+  readonly prompt: string;
+  readonly fasfileConstraintsSummary?: string;
+  readonly requireCommits?: boolean;
+  readonly timeoutSeconds?: number;
+  readonly killGraceMs?: number;
+  readonly preHooks?: readonly ExecutionHookConfig[];
+  readonly postHooks?: readonly ExecutionHookConfig[];
+  readonly extensionHooks?: readonly ExecutionHook[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly execute: (ctx: NodeExecutionRuntimeContext) => Promise<NodeExecutorOutcome>;
+  readonly onStatusChange?: (status: ExecutionRunStatus, detail?: string) => void | Promise<void>;
+  readonly onQuestion?: (question: { readonly questionId: string; readonly prompt: string }) => void;
+  readonly onUploadOutput?: (payload: {
+    readonly runId: string;
+    readonly summary: Record<string, unknown>;
+  }) => Promise<string>;
+  readonly onRevokeCredentials?: (runId: string) => Promise<void>;
+  readonly clock?: () => number;
+}
+
+export interface NodeExecutionResult {
+  readonly runId: string;
+  readonly workId: string;
+  readonly attemptNumber: number;
+  readonly branchName: string;
+  readonly baseCommitSha: string;
+  readonly headCommitSha: string;
+  readonly newCommitCount: number;
+  readonly status: 'completed' | 'failed' | 'cancelled' | 'taken_over';
+  readonly failureKind?: ExecutionFailureKind;
+  readonly failureDetail?: string;
+  readonly activeElapsedMs: number;
+  readonly hookResults: readonly HookExecutionResult[];
+  readonly outputDataRef?: string;
+  readonly credentialsRevoked: boolean;
+  readonly tmpCleaned: boolean;
+  readonly takeover?: TakeoverMetadata;
+}
+
+export interface NodeExecutionHandle {
+  readonly runId: string;
+  readonly branchName: string;
+  readonly result: Promise<NodeExecutionResult>;
+  getStatus(): ExecutionRunStatus;
+  cancel(reason?: string): Promise<void>;
+  takeover(input: { readonly actorId: string; readonly reason?: string }): Promise<TakeoverMetadata>;
+  answerQuestion(questionId: string, answer: string): void;
+}
+
+export interface NodeExecutionRunner {
+  start(job: NodeExecutionJob): NodeExecutionHandle;
+  getActiveRunIds(): readonly string[];
+}
+
+async function git(cwd: string, args: readonly string[]): Promise<string> {
+  const { stdout } = await execFile('git', [...args], {
+    cwd,
+    env: {
+      PATH: process.env['PATH'] ?? '/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin',
+      GIT_TERMINAL_PROMPT: '0',
+    },
+  });
+  return stdout.trim();
+}
+
+async function terminateProcessTree(child: ChildProcess, graceMs: number): Promise<void> {
+  if (child.exitCode !== null || child.killed) return;
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      if (child.exitCode === null) {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }
+      resolve();
+    }, graceMs);
+    timer.unref();
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+async function runShellHook(
+  hook: ExecutionHookConfig,
+  phase: 'pre' | 'post',
+  cwd: string,
+  tmpDir: string,
+  extraEnv: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+  killGraceMs: number,
+): Promise<HookExecutionResult> {
+  return new Promise<HookExecutionResult>((resolve) => {
+    const child = spawn('/bin/sh', ['-c', hook.command], {
+      cwd,
+      env: {
+        PATH: process.env['PATH'] ?? '/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin',
+        TMPDIR: tmpDir,
+        ...extraEnv,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let output = '';
+    let timedOut = false;
+    let settled = false;
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      output += chunk.toString('utf8');
+    });
+
+    const onAbort = () => {
+      void terminateProcessTree(child, killGraceMs);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      void terminateProcessTree(child, killGraceMs);
+    }, hook.timeoutSeconds * 1000);
+    timeoutTimer.unref();
+
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutTimer);
+      signal.removeEventListener('abort', onAbort);
+      resolve({
+        name: hook.name,
+        phase,
+        exitCode: timedOut ? 124 : (code ?? 1),
+        timedOut,
+        output: output.trim(),
+      });
+    };
+
+    child.once('error', (err) => {
+      output += err.message;
+      finish(1);
+    });
+    child.once('close', (code) => {
+      finish(code);
+    });
+  });
+}
+
+export function createNodeExecutionRunner(): NodeExecutionRunner {
+  const activeHandles = new Map<string, NodeExecutionHandle>();
+
+  return {
+    getActiveRunIds() {
+      return [...activeHandles.keys()];
+    },
+
+    start(job) {
+      const branchName = formatAttemptBranchName(job.workId, job.attemptNumber);
+      const runDir = join(job.runRootDir, job.runId);
+      const worktreeDir = join(runDir, 'worktree');
+      const tmpDir = join(runDir, 'tmp');
+      const requireCommits = job.requireCommits ?? true;
+      const timeoutMs = (job.timeoutSeconds ?? 3600) * 1000;
+      const killGraceMs = job.killGraceMs ?? 250;
+      const clock = job.clock ?? (() => Date.now());
+
+      const abortController = new AbortController();
+      const childProcesses = new Set<ChildProcess>();
+      const hookResults: HookExecutionResult[] = [];
+
+      let currentStatus: ExecutionRunStatus = 'preparing';
+      let cancelRequested = false;
+      let cancelReason: string | undefined;
+      let takeoverInfo: { readonly actorId: string; readonly reason?: string; readonly at: string } | undefined;
+      let timedOut = false;
+      let baseCommitSha = '';
+      let worktreeCreated = false;
+
+      const setStatus = async (next: ExecutionRunStatus, detail?: string): Promise<void> => {
+        currentStatus = next;
+        if (job.onStatusChange) {
+          await job.onStatusChange(next, detail);
+        }
+      };
+
+      const killAllChildren = async (): Promise<void> => {
+        await Promise.all([...childProcesses].map((child) => terminateProcessTree(child, killGraceMs)));
+      };
+
+      const timer = new ActiveExecutionTimer({
+        timeoutMs,
+        clock,
+        onTimeout: () => {
+          timedOut = true;
+          abortController.abort(new Error(`Execution exceeded active timeout of ${timeoutMs}ms`));
+          void killAllChildren();
+        },
+      });
+
+      const runHooksForPhase = async (phase: 'pre' | 'post'): Promise<boolean> => {
+        const shellHooks = phase === 'pre' ? (job.preHooks ?? []) : (job.postHooks ?? []);
+        for (const hook of shellHooks) {
+          const res = await runShellHook(
+            hook,
+            phase,
+            worktreeDir,
+            tmpDir,
+            job.env ?? {},
+            abortController.signal,
+            killGraceMs,
+          );
+          hookResults.push(res);
+          if (res.exitCode !== 0) {
+            return false;
+          }
+        }
+
+        const extHooks = (job.extensionHooks ?? []).filter((h) => h.phase === phase);
+        for (const hook of extHooks) {
+          const res = await hook.run({
+            runId: job.runId,
+            workId: job.workId,
+            orgId: job.orgId,
+            phase,
+            worktreeDir,
+            tmpDir,
+            env: { TMPDIR: tmpDir, ...(job.env ?? {}) },
+            signal: abortController.signal,
+          });
+          hookResults.push({
+            name: hook.name,
+            phase,
+            exitCode: res.exitCode,
+            timedOut: false,
+            output: res.output ?? '',
+          });
+          if (res.exitCode !== 0) {
+            return false;
+          }
+        }
+
+        return true;
+      };
+
+      const executeLifecycle = async (): Promise<NodeExecutionResult> => {
+        let finalStatus: 'completed' | 'failed' | 'cancelled' | 'taken_over' = 'failed';
+        let failureKind: ExecutionFailureKind | undefined;
+        let failureDetail: string | undefined;
+        let headCommitSha: string | undefined;
+        let newCommitCount = 0;
+        let outputDataRef: string | undefined;
+        let credentialsRevoked = false;
+        let tmpCleaned: boolean;
+        let takeoverResult: TakeoverMetadata | undefined;
+        let executorSummary: Record<string, unknown> = {};
+
+        try {
+          await setStatus('preparing');
+          mkdirSync(tmpDir, { recursive: true });
+          mkdirSync(runDir, { recursive: true });
+
+          // Create isolated git worktree checked out on fasrun/<workId>/attempt-<n>
+          // Resumes from prior attempt branch HEAD when repairing or retrying.
+          const startRef = job.resumeFromBranch ?? job.baseBranch ?? 'HEAD';
+          await git(job.repoDir, ['worktree', 'add', '-B', branchName, worktreeDir, startRef]);
+          worktreeCreated = true;
+          baseCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
+          headCommitSha = baseCommitSha;
+
+          // Write ephemeral context & Fasfile constraints into runTmp (never dirtying the git worktree).
+          writeFileSync(
+            join(tmpDir, 'execution-context.json'),
+            JSON.stringify(
+              {
+                runId: job.runId,
+                workId: job.workId,
+                attemptNumber: job.attemptNumber,
+                executorKey: job.executorKey,
+                branchName,
+                prompt: job.prompt,
+                fasfileConstraintsSummary: job.fasfileConstraintsSummary ?? '',
+              },
+              null,
+              2,
+            ),
+            'utf8',
+          );
+
+          // Pre-execution hooks
+          const preOk = await runHooksForPhase('pre');
+          if (!preOk) {
+            finalStatus = cancelRequested ? 'cancelled' : takeoverInfo ? 'taken_over' : 'failed';
+            failureKind = 'hook_failed';
+            failureDetail = 'Pre-execution hook exited with non-zero status or timed out';
+          } else if (cancelRequested) {
+            finalStatus = 'cancelled';
+            failureDetail = cancelReason ?? 'Cancelled before executor start';
+          } else if (takeoverInfo) {
+            finalStatus = 'taken_over';
+          } else {
+            await setStatus('running');
+            timer.start();
+
+            const runtimeCtx: NodeExecutionRuntimeContext = {
+              runId: job.runId,
+              workId: job.workId,
+              orgId: job.orgId,
+              worktreeDir,
+              tmpDir,
+              branchName,
+              baseCommitSha,
+              signal: abortController.signal,
+              enterWaitingInput: (questionId, prompt) => {
+                timer.pauseForInput();
+                void setStatus('waiting_input', prompt);
+                job.onQuestion?.({ questionId, prompt });
+              },
+              exitWaitingInput: () => {
+                timer.resumeFromInput();
+                void setStatus('running');
+              },
+              registerChildProcess: (child) => {
+                childProcesses.add(child);
+                child.once('exit', () => {
+                  childProcesses.delete(child);
+                });
+              },
+            };
+
+            let outcome: NodeExecutorOutcome;
+            try {
+              outcome = await job.execute(runtimeCtx);
+            } catch (err) {
+              outcome = {
+                exitCode: 1,
+                errorMessage: err instanceof Error ? err.message : String(err),
+              };
+            }
+
+            timer.stop();
+            headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
+            newCommitCount = Number(await git(worktreeDir, ['rev-list', '--count', `${baseCommitSha}..HEAD`]));
+            executorSummary = outcome.summary ?? {};
+
+            if (takeoverInfo) {
+              finalStatus = 'taken_over';
+            } else if (cancelRequested) {
+              finalStatus = 'cancelled';
+              failureDetail = cancelReason ?? 'Execution cancelled';
+            } else if (timedOut) {
+              finalStatus = 'failed';
+              failureKind = 'timeout';
+              failureDetail = `Execution exceeded active timeout of ${timeoutMs}ms`;
+            } else if (outcome.exitCode !== 0) {
+              finalStatus = 'failed';
+              failureKind = 'executor_error';
+              failureDetail = outcome.errorMessage ?? `Executor exited with code ${outcome.exitCode}`;
+            } else {
+              // Post-execution hooks
+              const postOk = await runHooksForPhase('post');
+              headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
+              newCommitCount = Number(await git(worktreeDir, ['rev-list', '--count', `${baseCommitSha}..HEAD`]));
+
+              if (!postOk) {
+                finalStatus = 'failed';
+                failureKind = 'hook_failed';
+                failureDetail = 'Post-execution hook exited with non-zero status or timed out';
+              } else if (requireCommits && newCommitCount === 0) {
+                // D-4 / R-environment-004.S2: coding steps with zero new commits MUST be marked failed.
+                finalStatus = 'failed';
+                failureKind = 'zero_commits';
+                failureDetail = `Coding step produced zero new commits on branch "${branchName}"`;
+              } else {
+                finalStatus = 'completed';
+              }
+            }
+          }
+
+          if (takeoverInfo) {
+            takeoverResult = {
+              workId: job.workId,
+              runId: job.runId,
+              branchName,
+              headCommitSha: headCommitSha ?? baseCommitSha,
+              worktreeDir,
+              takenOverBy: takeoverInfo.actorId,
+              takenOverAt: takeoverInfo.at,
+              ...(takeoverInfo.reason !== undefined ? { reason: takeoverInfo.reason } : {}),
+              autoRetryLocked: true,
+            };
+          }
+
+          if (job.onUploadOutput) {
+            outputDataRef = await job.onUploadOutput({
+              runId: job.runId,
+              summary: {
+                status: finalStatus,
+                branchName,
+                baseCommitSha,
+                headCommitSha,
+                newCommitCount,
+                activeElapsedMs: timer.getActiveElapsedMs(),
+                hookResults,
+                executorSummary,
+                ...(failureKind ? { failureKind } : {}),
+                ...(failureDetail ? { failureDetail } : {}),
+              },
+            });
+          }
+        } finally {
+          timer.stop();
+          await killAllChildren();
+
+          // Always revoke short-lived tokens/keys on exit or cancellation.
+          if (job.onRevokeCredentials) {
+            await job.onRevokeCredentials(job.runId);
+            credentialsRevoked = true;
+          }
+
+          // Always destroy temporary run directory (<runTmp>).
+          if (existsSync(tmpDir)) {
+            rmSync(tmpDir, { recursive: true, force: true });
+          }
+          tmpCleaned = !existsSync(tmpDir);
+
+          // Remove temporary worktree checkout while PRESERVING the git branch (keep worktree on takeover for human handoff).
+          if (worktreeCreated && !takeoverInfo) {
+            try {
+              await git(job.repoDir, ['worktree', 'remove', '--force', worktreeDir]);
+            } catch {
+              rmSync(worktreeDir, { recursive: true, force: true });
+              await git(job.repoDir, ['worktree', 'prune']).catch(() => undefined);
+            }
+          }
+
+          await setStatus(finalStatus, failureDetail);
+          activeHandles.delete(job.runId);
+        }
+
+        return {
+          runId: job.runId,
+          workId: job.workId,
+          attemptNumber: job.attemptNumber,
+          branchName,
+          baseCommitSha,
+          headCommitSha: headCommitSha ?? baseCommitSha,
+          newCommitCount,
+          status: finalStatus,
+          ...(failureKind !== undefined ? { failureKind } : {}),
+          ...(failureDetail !== undefined ? { failureDetail } : {}),
+          activeElapsedMs: timer.getActiveElapsedMs(),
+          hookResults,
+          ...(outputDataRef !== undefined ? { outputDataRef } : {}),
+          credentialsRevoked,
+          tmpCleaned,
+          ...(takeoverResult !== undefined ? { takeover: takeoverResult } : {}),
+        };
+      };
+
+      const resultPromise = executeLifecycle();
+
+      const handle: NodeExecutionHandle = {
+        runId: job.runId,
+        branchName,
+        result: resultPromise,
+        getStatus: () => currentStatus,
+        async cancel(reason) {
+          cancelRequested = true;
+          cancelReason = reason;
+          abortController.abort(new Error(reason ?? 'Cancelled'));
+          await killAllChildren();
+          await resultPromise.catch(() => undefined);
+        },
+        async takeover(input) {
+          takeoverInfo = {
+            actorId: input.actorId,
+            ...(input.reason !== undefined ? { reason: input.reason } : {}),
+            at: new Date(clock()).toISOString(),
+          };
+          abortController.abort(new Error(input.reason ?? 'Taken over by human'));
+          await killAllChildren();
+          const res = await resultPromise;
+          if (!res.takeover) {
+            throw new Error('Takeover metadata missing after run termination');
+          }
+          return res.takeover;
+        },
+        answerQuestion() {
+          timer.resumeFromInput();
+          void setStatus('running');
+        },
+      };
+
+      activeHandles.set(job.runId, handle);
+      return handle;
+    },
+  };
+}
