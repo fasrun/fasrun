@@ -132,6 +132,15 @@
     },
     {
       "path": "plugins/environment/environment-node"
+    },
+    {
+      "path": "plugins/environment/environment-backend-module-claude-code"
+    },
+    {
+      "path": "plugins/environment/environment-backend-module-codex"
+    },
+    {
+      "path": "plugins/environment/environment-backend-module-agy"
     }
   ]
 }

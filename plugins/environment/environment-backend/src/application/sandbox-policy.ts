@@ -1,0 +1,514 @@
+// Shared SandboxPolicyEnforcer and streaming adapter executor for Claude Code, Codex, and Agy (SF-6 T005, D-5, R-environment-005, TC-DSP-006, TC-SEC-007).
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import type { AuditService } from '@fasrun/backend-plugin-api';
+import type { ExecutionUsageSummary, ExecutorKey } from '@fasrun/plugin-environment-common';
+import type { ExecutorAdapter, ExecutorInvocationContext, ExecutorStreamEvent } from '@fasrun/plugin-environment-node';
+
+export const DEFAULT_SENSITIVE_READ_SUBPATHS = ['.ssh', '.aws', '.config/gh', '.fasrun'] as const;
+
+export const ALLOWED_ENV_KEYS = new Set<string>([
+  'PATH',
+  'TMPDIR',
+  'HOME',
+  'LANG',
+  'LC_ALL',
+  'TERM',
+  'FASRUN_AGENT_TOKEN',
+  'FASRUN_MCP_ENDPOINT',
+  'FASRUN_WORK_ID',
+  'FASRUN_RUN_ID',
+  'FASRUN_EXECUTOR',
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_BASE_URL',
+  'OPENAI_API_KEY',
+  'OPENAI_BASE_URL',
+  'GEMINI_API_KEY',
+  'GEMINI_API_BASE',
+]);
+
+export interface SandboxPolicyOptions {
+  readonly worktreeDir: string;
+  readonly tmpDir: string;
+  readonly allowedDomains?: readonly string[];
+  readonly deniedReadPaths?: readonly string[];
+  readonly platform?: NodeJS.Platform;
+  readonly seatbeltBinary?: string;
+}
+
+export interface SandboxedCommandSpec {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly mode: 'macos_seatbelt' | 'node_permission' | 'restricted_env';
+  readonly profilePath?: string;
+  readonly sandboxHomeDir: string;
+}
+
+function safeRealpath(target: string): string {
+  try {
+    return realpathSync(target);
+  } catch {
+    return resolve(target);
+  }
+}
+
+function escapeSeatbeltString(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+/**
+ * Builds the minimal allowlisted environment map for an executor process (D-5, TC-SEC-007).
+ * Strictly excludes host database URLs, GitHub App private keys, master keys, and ambient secrets.
+ */
+export function buildSandboxedEnv(
+  ctx: ExecutorInvocationContext,
+  options: {
+    readonly sandboxHomeDir: string;
+    readonly basePath?: string;
+    readonly extraAllowedEnv?: Readonly<Record<string, string>>;
+  },
+): Readonly<Record<string, string>> {
+  const env: Record<string, string> = {
+    PATH: options.basePath ?? '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
+    TMPDIR: ctx.tmpDir,
+    HOME: ctx.callMode === 'personal_subscription' ? homedir() : options.sandboxHomeDir,
+    LANG: 'en_US.UTF-8',
+    FASRUN_AGENT_TOKEN: ctx.agentToken,
+    FASRUN_MCP_ENDPOINT: ctx.mcpEndpointUrl,
+    FASRUN_WORK_ID: ctx.workId,
+    FASRUN_RUN_ID: ctx.runId,
+    FASRUN_EXECUTOR: ctx.executorKey,
+  };
+
+  if (ctx.callMode === 'team_api' && ctx.modelScopedApiKey) {
+    if (ctx.executorKey === 'claude-code') {
+      env['ANTHROPIC_API_KEY'] = ctx.modelScopedApiKey;
+      if (ctx.modelGatewayUrl) env['ANTHROPIC_BASE_URL'] = ctx.modelGatewayUrl;
+    } else if (ctx.executorKey === 'codex') {
+      env['OPENAI_API_KEY'] = ctx.modelScopedApiKey;
+      if (ctx.modelGatewayUrl) env['OPENAI_BASE_URL'] = ctx.modelGatewayUrl;
+    } else if (ctx.executorKey === 'agy') {
+      env['GEMINI_API_KEY'] = ctx.modelScopedApiKey;
+      if (ctx.modelGatewayUrl) env['GEMINI_API_BASE'] = ctx.modelGatewayUrl;
+    }
+  }
+
+  if (options.extraAllowedEnv) {
+    for (const [key, value] of Object.entries(options.extraAllowedEnv)) {
+      if (ALLOWED_ENV_KEYS.has(key)) {
+        env[key] = value;
+      }
+    }
+  }
+
+  return env;
+}
+
+/** Builds an ephemeral per-run MCP client configuration pointing to FASRUN-CORE-SVC stateless MCP endpoint with short-lived agent JWT. */
+export function buildEphemeralMcpConfig(ctx: Pick<ExecutorInvocationContext, 'mcpEndpointUrl' | 'agentToken'>): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        fasrun: {
+          type: 'http',
+          url: ctx.mcpEndpointUrl,
+          headers: {
+            Authorization: `Bearer ${ctx.agentToken}`,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+/** Resolves all sensitive host directories/files denied for reading inside the sandbox. */
+export function resolveDeniedReadPaths(extraDeniedPaths: readonly string[] = []): readonly string[] {
+  const home = homedir();
+  const combined = new Set<string>();
+  for (const rel of DEFAULT_SENSITIVE_READ_SUBPATHS) {
+    combined.add(safeRealpath(join(home, rel)));
+  }
+  for (const custom of extraDeniedPaths) {
+    combined.add(safeRealpath(custom));
+  }
+  return [...combined];
+}
+
+/** Generates a macOS Seatbelt (.sb) sandbox profile allowing writes ONLY in worktreeDir & tmpDir and denying sensitive credential reads. */
+export function buildSeatbeltProfile(options: {
+  readonly worktreeDir: string;
+  readonly tmpDir: string;
+  readonly deniedReadPaths: readonly string[];
+}): string {
+  const worktreeReal = escapeSeatbeltString(safeRealpath(options.worktreeDir));
+  const tmpReal = escapeSeatbeltString(safeRealpath(options.tmpDir));
+  const denyRules = options.deniedReadPaths
+    .map((p) => `(deny file-read* (subpath "${escapeSeatbeltString(safeRealpath(p))}"))`)
+    .join('\n');
+
+  return [
+    '(version 1)',
+    '(allow default)',
+    '(deny file-write*)',
+    `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null"))`,
+    denyRules,
+  ]
+    .filter((line) => line.length > 0)
+    .join('\n');
+}
+
+function isNodeExecutable(command: string): boolean {
+  const base = command.split('/').pop() ?? command;
+  return base === 'node' || command === process.execPath;
+}
+
+const seatbeltProbeCache = new Map<string, boolean>();
+
+function canExecuteSeatbelt(seatbeltBin: string): boolean {
+  const cached = seatbeltProbeCache.get(seatbeltBin);
+  if (cached !== undefined) return cached;
+  if (!existsSync(seatbeltBin)) {
+    seatbeltProbeCache.set(seatbeltBin, false);
+    return false;
+  }
+  const probe = spawnSync(seatbeltBin, ['-p', '(version 1)(allow default)', '/usr/bin/true'], { stdio: 'ignore' });
+  const ok = probe.status === 0;
+  seatbeltProbeCache.set(seatbeltBin, ok);
+  return ok;
+}
+
+/**
+ * Wraps an adapter's command with OS/runtime sandbox enforcement (D-5, TC-SEC-007):
+ * - On macOS with `/usr/bin/sandbox-exec`: wraps command in a kernel-level Seatbelt profile restricting
+ *   writes strictly to `worktreeDir`/`tmpDir` and denying reads to sensitive host credential paths.
+ * - On Linux (or when Seatbelt is unavailable) for Node binaries: injects Node 24's native `--permission`
+ *   filesystem sandbox restricting writes to `worktreeDir`/`tmpDir` and reads to allowed paths only.
+ */
+export function wrapCommandWithSandbox(
+  adapterCmd: {
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly env: Readonly<Record<string, string>>;
+  },
+  ctx: ExecutorInvocationContext,
+  options: SandboxPolicyOptions,
+): SandboxedCommandSpec {
+  const platform = options.platform ?? process.platform;
+  const seatbeltBin = options.seatbeltBinary ?? '/usr/bin/sandbox-exec';
+  const sandboxHomeDir = join(options.tmpDir, 'sandbox-home');
+  mkdirSync(sandboxHomeDir, { recursive: true });
+
+  const env = buildSandboxedEnv(ctx, {
+    sandboxHomeDir,
+    basePath: process.env['PATH'] ?? '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
+    extraAllowedEnv: adapterCmd.env,
+  });
+
+  const deniedReadPaths = resolveDeniedReadPaths(options.deniedReadPaths);
+
+  if (platform === 'darwin' && canExecuteSeatbelt(seatbeltBin)) {
+    const profilePath = join(options.tmpDir, `sandbox-${ctx.runId}.sb`);
+    const profileContent = buildSeatbeltProfile({
+      worktreeDir: options.worktreeDir,
+      tmpDir: options.tmpDir,
+      deniedReadPaths,
+    });
+    writeFileSync(profilePath, profileContent, 'utf8');
+    return {
+      command: seatbeltBin,
+      args: ['-f', profilePath, adapterCmd.command, ...adapterCmd.args],
+      env,
+      mode: 'macos_seatbelt',
+      profilePath,
+      sandboxHomeDir,
+    };
+  }
+
+  if (isNodeExecutable(adapterCmd.command)) {
+    const writeAllowList = new Set<string>([
+      resolve(options.worktreeDir),
+      safeRealpath(options.worktreeDir),
+      resolve(options.tmpDir),
+      safeRealpath(options.tmpDir),
+    ]);
+    const readAllowList = new Set<string>([...writeAllowList]);
+    const nextArgs = [...adapterCmd.args];
+    const scriptArg = nextArgs[0];
+    if (scriptArg && existsSync(scriptArg)) {
+      const canonicalScript = safeRealpath(scriptArg);
+      nextArgs[0] = canonicalScript;
+      readAllowList.add(dirname(canonicalScript));
+    }
+
+    const permFlags = [
+      '--permission',
+      ...[...writeAllowList].map((p) => `--allow-fs-write=${p}`),
+      ...[...readAllowList].map((p) => `--allow-fs-read=${p}`),
+    ];
+
+    return {
+      command: adapterCmd.command,
+      args: [...permFlags, ...nextArgs],
+      env,
+      mode: 'node_permission',
+      sandboxHomeDir,
+    };
+  }
+
+  return {
+    command: adapterCmd.command,
+    args: adapterCmd.args,
+    env,
+    mode: 'restricted_env',
+    sandboxHomeDir,
+  };
+}
+
+const SANDBOX_DENIAL_PATTERNS = [
+  /ERR_ACCESS_DENIED/i,
+  /Access to this API has been restricted/i,
+  /Operation not permitted/i,
+  /EPERM/i,
+  /EACCES/i,
+  /Permission denied/i,
+  /sandbox-exec/i,
+];
+
+export function detectSandboxViolation(
+  stderr: string,
+  stdout = '',
+): {
+  readonly violated: boolean;
+  readonly evidence?: string;
+} {
+  const combined = `${stderr}\n${stdout}`;
+  for (const pattern of SANDBOX_DENIAL_PATTERNS) {
+    const match = pattern.exec(combined);
+    if (match) {
+      const line = combined.split('\n').find((l) => pattern.test(l)) ?? match[0];
+      return { violated: true, evidence: line.trim() };
+    }
+  }
+  return { violated: false };
+}
+
+export interface SandboxedExecutionResult {
+  readonly executorKey: ExecutorKey;
+  readonly exitCode: number;
+  readonly cancelled: boolean;
+  readonly sandboxMode: SandboxedCommandSpec['mode'];
+  readonly sandboxViolation: boolean;
+  readonly sandboxViolationEvidence?: string;
+  readonly events: readonly ExecutorStreamEvent[];
+  readonly usage: ExecutionUsageSummary;
+  readonly quotaExhausted: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly tempFilesCleaned: boolean;
+}
+
+/**
+ * Runs an `ExecutorAdapter` inside `SandboxPolicyEnforcer`, streaming NDJSON/JSONL lines into
+ * `adapter.parseStreamLine`, collecting token usage, handling AbortSignal cancellation, auditing
+ * OS sandbox violations, and cleaning up ephemeral MCP/settings/profile files on exit.
+ */
+export async function executeSandboxedAdapter(input: {
+  readonly adapter: ExecutorAdapter;
+  readonly ctx: ExecutorInvocationContext;
+  readonly deniedReadPaths?: readonly string[];
+  readonly audit?: AuditService;
+  readonly actorId?: string;
+  readonly requestId?: string;
+  readonly platform?: NodeJS.Platform;
+  readonly killGraceMs?: number;
+  readonly onEvent?: (event: ExecutorStreamEvent) => void;
+  readonly onChildProcess?: (child: ChildProcess) => void;
+}): Promise<SandboxedExecutionResult> {
+  const { adapter, ctx } = input;
+  const killGraceMs = input.killGraceMs ?? 200;
+  mkdirSync(ctx.tmpDir, { recursive: true });
+
+  const built = adapter.buildCommand(ctx);
+  const createdTempPaths: string[] = [];
+
+  if (built.tempFiles) {
+    for (const file of built.tempFiles) {
+      mkdirSync(dirname(file.path), { recursive: true });
+      writeFileSync(file.path, file.content, 'utf8');
+      createdTempPaths.push(file.path);
+    }
+  }
+
+  const wrapped = wrapCommandWithSandbox(built, ctx, {
+    worktreeDir: ctx.worktreeDir,
+    tmpDir: ctx.tmpDir,
+    allowedDomains: ctx.allowedDomains,
+    ...(input.deniedReadPaths ? { deniedReadPaths: input.deniedReadPaths } : {}),
+    ...(input.platform ? { platform: input.platform } : {}),
+  });
+  if (wrapped.profilePath) {
+    createdTempPaths.push(wrapped.profilePath);
+  }
+
+  const events: ExecutorStreamEvent[] = [];
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let totalTokens = 0;
+  let estimatedCostCents = 0;
+  let hasCost = false;
+  let quotaExhausted = false;
+  let cancelled = false;
+  let stdout = '';
+  let stderr = '';
+  let lineBuffer = '';
+  let exitCode: number;
+
+  const consumeLine = (rawLine: string): void => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return;
+    const parsed = adapter.parseStreamLine(trimmed);
+    for (const evt of parsed) {
+      events.push(evt);
+      if (evt.type === 'usage') {
+        promptTokens += evt.usage.promptTokens;
+        completionTokens += evt.usage.completionTokens;
+        totalTokens += evt.usage.totalTokens;
+        if (evt.usage.estimatedCostCents !== undefined) {
+          estimatedCostCents += evt.usage.estimatedCostCents;
+          hasCost = true;
+        }
+      } else if (evt.type === 'quota_exhausted') {
+        quotaExhausted = true;
+      }
+      input.onEvent?.(evt);
+    }
+  };
+
+  try {
+    exitCode = await new Promise<number>((resolveCode) => {
+      const child = spawn(wrapped.command, [...wrapped.args], {
+        cwd: ctx.worktreeDir,
+        env: { ...wrapped.env },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      input.onChildProcess?.(child);
+
+      let settled = false;
+      const done = (code: number) => {
+        if (settled) return;
+        settled = true;
+        ctx.signal.removeEventListener('abort', onAbort);
+        resolveCode(code);
+      };
+
+      const onAbort = () => {
+        cancelled = true;
+        if (child.exitCode === null) {
+          try {
+            child.kill('SIGTERM');
+          } catch {
+            // ignore
+          }
+          const forceTimer = setTimeout(() => {
+            if (child.exitCode === null) {
+              try {
+                child.kill('SIGKILL');
+              } catch {
+                // ignore
+              }
+            }
+          }, killGraceMs);
+          forceTimer.unref();
+        }
+      };
+
+      if (ctx.signal.aborted) {
+        onAbort();
+      } else {
+        ctx.signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      child.stdout.on('data', (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        stdout += text;
+        lineBuffer += text;
+        let idx = lineBuffer.indexOf('\n');
+        while (idx >= 0) {
+          const line = lineBuffer.slice(0, idx);
+          lineBuffer = lineBuffer.slice(idx + 1);
+          consumeLine(line);
+          idx = lineBuffer.indexOf('\n');
+        }
+      });
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString('utf8');
+      });
+
+      child.once('error', (err) => {
+        stderr += err.message;
+        done(1);
+      });
+
+      child.once('close', (code) => {
+        if (lineBuffer.trim().length > 0) {
+          consumeLine(lineBuffer);
+          lineBuffer = '';
+        }
+        done(code ?? 1);
+      });
+    });
+  } finally {
+    for (const tempPath of createdTempPaths) {
+      if (existsSync(tempPath)) {
+        rmSync(tempPath, { force: true });
+      }
+    }
+  }
+
+  const tempFilesCleaned = createdTempPaths.every((p) => !existsSync(p));
+  const violation = exitCode !== 0 && !cancelled ? detectSandboxViolation(stderr, stdout) : { violated: false };
+
+  if (violation.violated && input.audit) {
+    await input.audit.record(
+      {
+        orgId: ctx.orgId,
+        actorId: input.actorId ?? `executor:${adapter.executorKey}`,
+        requestId: input.requestId ?? `sandbox-${ctx.runId}`,
+      },
+      'environment.sandbox.violation_blocked',
+      {
+        runId: ctx.runId,
+        workId: ctx.workId,
+        executorKey: adapter.executorKey,
+        sandboxMode: wrapped.mode,
+        evidence: violation.evidence ?? 'Access denied by sandbox policy',
+      },
+    );
+  }
+
+  return {
+    executorKey: adapter.executorKey,
+    exitCode,
+    cancelled,
+    sandboxMode: wrapped.mode,
+    sandboxViolation: violation.violated,
+    ...(violation.evidence !== undefined ? { sandboxViolationEvidence: violation.evidence } : {}),
+    events,
+    usage: {
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      ...(hasCost ? { estimatedCostCents } : {}),
+    },
+    quotaExhausted,
+    stdout,
+    stderr,
+    tempFilesCleaned,
+  };
+}
