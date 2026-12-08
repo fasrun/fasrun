@@ -9,6 +9,7 @@ import {
   type NodeGrpcClientOptions,
 } from '@fasrun/plugin-environment-backend';
 import { pino, type Logger } from 'pino';
+import { createNodeExecutionRunner, type NodeExecutionRunner } from './execution-runner.js';
 import { registerHostRoutes } from './http.js';
 import { plugins as defaultPlugins } from './plugins.js';
 
@@ -31,6 +32,7 @@ export interface NodeHost {
   /** Listen address from FASRUN_NODE_HOST. */
   readonly hostname: string;
   readonly nodeGrpcClient?: NodeGrpcClient;
+  readonly executionRunner: NodeExecutionRunner;
   stop(): Promise<void>;
 }
 
@@ -78,6 +80,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const assembled = createBackend({ component: COMPONENT, env, logger });
   const grpcClientOptions = options.grpcClient ?? resolveGrpcClientFromEnv(config);
   const nodeGrpcClient = grpcClientOptions ? createNodeGrpcClient(grpcClientOptions) : undefined;
+  const executionRunner = createNodeExecutionRunner();
   let initialised = false;
 
   // /readyz answers 200 only after the plugins are assembled.
@@ -109,6 +112,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     port: Number(config.get('PORT') ?? DEFAULT_PORT),
     hostname: config.get('HOST') ?? DEFAULT_HOST,
     ...(nodeGrpcClient ? { nodeGrpcClient } : {}),
+    executionRunner,
     stop: () => backend.stop(),
   };
 }

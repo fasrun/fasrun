@@ -1,4 +1,19 @@
 export {
+  ActiveExecutionTimer,
+  advanceExecutionChain,
+  calculateTotalChainAttempts,
+  createExecutionChainController,
+  DEFAULT_CHAIN_MAX_INFRA_RETRIES,
+  formatAttemptBranchName,
+  isInfrastructureFailure,
+  planInitialExecutionAttempt,
+  type ExecutionChainController,
+  type ExecutionChainDecision,
+  type ExecutionChainState,
+  type ExecutionFailureKind,
+  type PendingHumanEscalation,
+} from './application/execution-chain.js';
+export {
   createNodeRegistryService,
   resolveNodeVersionPolicy,
   type NodeRegistryServiceDeps,
