@@ -15,6 +15,20 @@
       "when": 1796740001000,
       "tag": "0001_orchestration_core_triggers_rls_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796740002000,
+      "tag": "0002_create_plan_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796740003000,
+      "tag": "0003_plan_cache_rls_comments",
+      "breakpoints": true
     }
   ]
 }

@@ -149,3 +149,20 @@ export type LateMessageDisposition =
       readonly itemId: string;
       readonly dataRef: string;
     };
+
+export interface PlanCacheEntry {
+  readonly id: string;
+  readonly orgId: string;
+  readonly workflowVersion: string;
+  readonly specStructureHash: string;
+  readonly envTemplateVersion: string;
+  readonly policyVersion: string;
+  readonly structureSignature: string;
+  readonly planTemplate: PlanDocument;
+  readonly hitCount: number;
+  readonly lastHitAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
