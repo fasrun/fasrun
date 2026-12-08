@@ -1,0 +1,199 @@
+// Infrastructure repository for identity.role_assignment and identity.permission_rule (SF-5 T005, D-4).
+// Row types stay strictly inside infrastructure/; methods return @fasrun/plugin-identity-common contracts.
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { newId } from '@fasrun/contracts-core';
+import type {
+  BuiltInRoleCode,
+  DynamicPrincipalDomain,
+  PermissionRule,
+  RoleAssignment,
+  RoleScopeType,
+} from '@fasrun/plugin-identity-common';
+import type { ConditionExpression } from '@fasrun/plugin-orchestration-common';
+import { and, eq, isNull } from 'drizzle-orm';
+import { permissionRule, roleAssignment } from './schema/index.js';
+
+function toRoleAssignment(row: typeof roleAssignment.$inferSelect): RoleAssignment {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    memberId: row.memberId,
+    roleCode: row.roleCode as BuiltInRoleCode,
+    scopeType: row.scopeType as RoleScopeType,
+    scopeRefId: row.scopeRefId,
+    revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toPermissionRule(row: typeof permissionRule.$inferSelect): PermissionRule {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    ruleKey: row.ruleKey,
+    permission: row.permission,
+    grantedRoles: row.grantedRoles,
+    dynamicDomains: row.dynamicDomains,
+    additionalCheck: row.additionalCheck,
+    additionalCheckNote: row.additionalCheckNote,
+    isBuiltin: row.isBuiltin,
+    enabled: row.enabled,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    version: row.version,
+  };
+}
+
+export interface RbacRepository {
+  listActiveRoleAssignments(orgId: string, memberId: string): Promise<readonly RoleAssignment[]>;
+  insertRoleAssignment(input: {
+    orgId: string;
+    memberId: string;
+    roleCode: BuiltInRoleCode;
+    scopeType: RoleScopeType;
+    scopeRefId: string;
+    createdBy: string;
+  }): Promise<RoleAssignment>;
+  revokeRoleAssignment(orgId: string, assignmentId: string): Promise<RoleAssignment | undefined>;
+  listOrgPermissionRules(orgId: string): Promise<readonly PermissionRule[]>;
+  upsertPermissionRule(input: {
+    orgId: string;
+    ruleKey: string;
+    permission: string;
+    grantedRoles: readonly BuiltInRoleCode[];
+    dynamicDomains: readonly DynamicPrincipalDomain[];
+    additionalCheck?: ConditionExpression | null;
+    additionalCheckNote?: string | null;
+    enabled?: boolean;
+    createdBy: string;
+  }): Promise<PermissionRule>;
+}
+
+export function createRbacRepository(database: OrgScopedDatabaseService): RbacRepository {
+  return {
+    async listActiveRoleAssignments(orgId, memberId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(roleAssignment)
+          .where(
+            and(
+              eq(roleAssignment.orgId, orgId),
+              eq(roleAssignment.memberId, memberId),
+              isNull(roleAssignment.revokedAt),
+            ),
+          );
+        return rows.map(toRoleAssignment);
+      });
+    },
+
+    async insertRoleAssignment(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        // Reactivate if a revoked assignment exists for the exact tuple; otherwise insert fresh row.
+        const [existing] = await tx
+          .select()
+          .from(roleAssignment)
+          .where(
+            and(
+              eq(roleAssignment.orgId, input.orgId),
+              eq(roleAssignment.memberId, input.memberId),
+              eq(roleAssignment.roleCode, input.roleCode),
+              eq(roleAssignment.scopeType, input.scopeType),
+              eq(roleAssignment.scopeRefId, input.scopeRefId),
+            ),
+          );
+        if (existing) {
+          const [updated] = await tx
+            .update(roleAssignment)
+            .set({ revokedAt: null, updatedAt: new Date(), version: existing.version + 1 })
+            .where(eq(roleAssignment.id, existing.id))
+            .returning();
+          return toRoleAssignment(updated!);
+        }
+        const [inserted] = await tx
+          .insert(roleAssignment)
+          .values({
+            id: newId('ras'),
+            orgId: input.orgId,
+            memberId: input.memberId,
+            roleCode: input.roleCode,
+            scopeType: input.scopeType,
+            scopeRefId: input.scopeRefId,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toRoleAssignment(inserted!);
+      });
+    },
+
+    async revokeRoleAssignment(orgId, assignmentId) {
+      return database.withOrg(orgId, async (tx) => {
+        const now = new Date();
+        const [existing] = await tx
+          .select()
+          .from(roleAssignment)
+          .where(and(eq(roleAssignment.orgId, orgId), eq(roleAssignment.id, assignmentId)));
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(roleAssignment)
+          .set({ revokedAt: now, updatedAt: now, version: existing.version + 1 })
+          .where(eq(roleAssignment.id, assignmentId))
+          .returning();
+        return updated ? toRoleAssignment(updated) : undefined;
+      });
+    },
+
+    async listOrgPermissionRules(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx.select().from(permissionRule).where(eq(permissionRule.orgId, orgId));
+        return rows.map(toPermissionRule);
+      });
+    },
+
+    async upsertPermissionRule(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(permissionRule)
+          .where(and(eq(permissionRule.orgId, input.orgId), eq(permissionRule.ruleKey, input.ruleKey)));
+        if (existing) {
+          const [updated] = await tx
+            .update(permissionRule)
+            .set({
+              permission: input.permission,
+              grantedRoles: [...input.grantedRoles],
+              dynamicDomains: [...input.dynamicDomains],
+              additionalCheck: input.additionalCheck ?? null,
+              additionalCheckNote: input.additionalCheckNote ?? null,
+              enabled: input.enabled ?? true,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(eq(permissionRule.id, existing.id))
+            .returning();
+          return toPermissionRule(updated!);
+        }
+        const [inserted] = await tx
+          .insert(permissionRule)
+          .values({
+            id: newId('prm'),
+            orgId: input.orgId,
+            ruleKey: input.ruleKey,
+            permission: input.permission,
+            grantedRoles: [...input.grantedRoles],
+            dynamicDomains: [...input.dynamicDomains],
+            additionalCheck: input.additionalCheck ?? null,
+            additionalCheckNote: input.additionalCheckNote ?? null,
+            isBuiltin: false,
+            enabled: input.enabled ?? true,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toPermissionRule(inserted!);
+      });
+    },
+  };
+}

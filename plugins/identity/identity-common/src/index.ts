@@ -1,3 +1,24 @@
+export {
+  APPROVAL_PERMISSIONS,
+  BUILT_IN_PERMISSION_MATRIX,
+  BUILT_IN_ROLE_CODES,
+  DYNAMIC_PRINCIPAL_DOMAINS,
+  PERMISSION_MATRIX_VERSION,
+  PERMISSION_POINTS,
+  type AuthzCheckRequest,
+  type AuthzDecision,
+  type AuthzResourceContext,
+  type BuiltInPermissionRuleDefinition,
+  type BuiltInRoleCode,
+  type DynamicPrincipalDomain,
+  type EffectivePermissionEntry,
+  type EffectivePermissionsResponse,
+  type PermissionPoint,
+  type PermissionRule,
+  type RoleAssignment,
+  type RoleScopeType,
+} from './rbac.js';
+
 /** Plugin identifier of identity; also its database schema and route prefix (tech plan 2.1). */
 export const IDENTITY_PLUGIN_ID = 'identity';
 

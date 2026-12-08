@@ -114,6 +114,9 @@
     },
     {
       "path": "plugins/orchestration/orchestration-node"
+    },
+    {
+      "path": "plugins/identity/identity-node"
     }
   ]
 }

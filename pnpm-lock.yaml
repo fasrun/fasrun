@@ -724,6 +724,12 @@ importers:
       '@fasrun/plugin-identity-common':
         specifier: workspace:*
         version: link:../identity-common
+      '@fasrun/plugin-identity-node':
+        specifier: workspace:*
+        version: link:../identity-node
+      '@fasrun/plugin-orchestration-common':
+        specifier: workspace:*
+        version: link:../../orchestration/orchestration-common
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -754,6 +760,29 @@ importers:
         version: 4.1.12(@types/node@24.19.2)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   plugins/identity/identity-common:
+    dependencies:
+      '@fasrun/plugin-orchestration-common':
+        specifier: workspace:*
+        version: link:../../orchestration/orchestration-common
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@24.19.2)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/identity/identity-node:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/plugin-identity-common':
+        specifier: workspace:*
+        version: link:../identity-common
     devDependencies:
       '@types/node':
         specifier: 24.19.2
