@@ -1,1 +1,16 @@
-export { entryPlugin as default } from './starter/plugin.js';
+export {
+  createHttpContractRegistry,
+  createMcpToolRegistry,
+  type HttpContractRegistry,
+  type McpToolRegistry,
+} from './application/contract-registry.js';
+export {
+  mountUnifiedResourceRoutes,
+  paginateByCursor,
+  type MountUnifiedRoutesOptions,
+  type UnifiedRouteHandler,
+  type UnifiedRouteHandlerContext,
+} from './application/http-router-adapter.js';
+export { M1_RESOURCE_HTTP_CONTRACTS } from './application/m1-contracts.js';
+export { generateOpenApi31Document } from './application/openapi-generator.js';
+export { entryPlugin as default, entryPlugin } from './starter/plugin.js';

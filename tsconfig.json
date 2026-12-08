@@ -126,6 +126,9 @@
     },
     {
       "path": "plugins/spec/spec-node"
+    },
+    {
+      "path": "plugins/entry/entry-node"
     }
   ]
 }
