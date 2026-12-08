@@ -34,22 +34,22 @@
 - THEN 团队一超限步骤记录等待原因「并发已满」，团队二的步骤立即获得空闲机器派发而不被团队一阻塞
 
 ### Requirement: R-environment-004 有序执行链、基础设施重派与单次执行生命周期
-执行环境模板必须定义有序执行链（如 Claude Code → Codex）及各执行器尝试上限（默认 2 次）；检查未通过时先用同一执行器续修，达到上限后切换链上下一个执行器，整条链耗尽后工作转为「需人处理」；心跳丢失、节点离线或模型供应商持续报错等基础设施失败自动重新派发且不扣减执行器尝试次数（同一步骤最多自动重派 3 次）；每次执行在独立工作树中运行并检出分支 `fasrun/<工作编号>/attempt-<执行号>`（续修与重派从上次尝试分支继续），支持执行前后生命周期钩子（隔离且有超时）、默认 60 分钟步骤执行超时（不计入等待输入时长）、取消（停止执行器并保留分支与记录）与接管（移交人工会话），没有产出提交的编码步骤判为失败。
+执行环境模板必须定义有序执行链（如 Claude Code → Codex → Agy）及各执行器尝试上限（默认 2 次）；检查未通过时先用同一执行器续修，达到上限后切换链上下一个执行器，整条链耗尽后工作转为「需人处理」；心跳丢失、节点离线或模型供应商持续报错等基础设施失败自动重新派发且不扣减执行器尝试次数（同一步骤最多自动重派 3 次）；每次执行在独立工作树中运行并检出分支 `fasrun/<工作编号>/attempt-<执行号>`（续修与重派从上次尝试分支继续），支持执行前后生命周期钩子（隔离且有超时）、默认 60 分钟步骤执行超时（不计入等待输入时长）、取消（停止执行器并保留分支与记录）与接管（移交人工会话），没有产出提交的编码步骤判为失败。
 #### Scenario: R-environment-004.S1 执行链按尝试上限切换与耗尽转人工，基础设施故障自动重派不扣次数
-- GIVEN 环境模板配置执行链 `[claude-code(max=2), codex(max=2)]`
-- WHEN 步骤首次因节点心跳丢失失败，随后在 Claude Code 连续两次检查不通过、再在 Codex 连续两次检查不通过
-- THEN 心跳丢失触发自动重派且不消耗 Claude Code 尝试次数；Claude Code 两次未通过后自动切换至 Codex 并沿上次分支续修；Codex 两次也未通过后整链耗尽、工作转为 `needs_human`
+- GIVEN 环境模板配置执行链 `[claude-code(max=2), codex(max=2), agy(max=2)]`
+- WHEN 步骤首次因节点心跳丢失失败，随后在 Claude Code、Codex 与 Agy 上各自连续两次检查不通过
+- THEN 心跳丢失触发自动重派且不消耗 Claude Code 尝试次数；各执行器两次未通过后依次切换至下一个执行器并沿上次分支续修；整链耗尽后工作转为 `needs_human`
 #### Scenario: R-environment-004.S2 执行超时扣除等待输入时长且无代码提交的编码步骤判失败
 - GIVEN 编码步骤在执行中发起澄清提问等待输入，随后恢复执行
 - WHEN 步骤运行累计超出有效执行超时阈值，或执行器正常退出但在 agent 分支未产生任何新提交
 - THEN 等待输入时长不计入超时窗口；超时或无产出提交均判定该次执行失败并按执行链处理
 
-### Requirement: R-environment-005 Claude Code 与 Codex 执行器适配模块与沙箱隔离
-`environment` 插件必须以独立后端适配模块（`environment-backend-module-claude-code`、`environment-backend-module-codex`）装配于 `FASRUN-NODE-SVC`，将步骤翻译为对应执行器的非交互模式参数（如 `claude -p --output-format stream-json`、`codex exec --json`），实时解析带序号的状态、日志、提问与 token 用量并支持取消；启动时必须传入任务说明、`Fasfile` 约束说明与仅含短期 agent 身份令牌的 MCP 配置，并开启沙箱隔离：仅允许写入本次独立工作树与专用 `TMPDIR`，禁止写入工作树外路径与读取本机长期凭据，网络访问仅允许通向模型网关（或个人订阅对应厂商）、代码托管与环境模板白名单域名，工具权限按模板逐项受控。
+### Requirement: R-environment-005 Claude Code、Codex 与 Agy 执行器适配模块与沙箱隔离
+`environment` 插件必须以独立后端适配模块（`environment-backend-module-claude-code`、`environment-backend-module-codex`、`environment-backend-module-agy`）装配于 `FASRUN-NODE-SVC`，将步骤翻译为对应执行器的非交互模式参数（如 `claude -p --output-format stream-json`、`codex exec --json`、`agy -p --output-format stream-json --sandbox --settings <临时会话配置>`），实时解析带序号的状态、日志、提问与 token 用量并支持取消；启动时必须传入任务说明、`Fasfile` 约束说明与仅含短期 agent 身份令牌的 MCP 配置，并开启沙箱隔离：仅允许写入本次独立工作树与专用 `TMPDIR`，禁止写入工作树外路径与读取本机长期凭据，网络访问仅允许通向模型网关（或个人订阅对应厂商）、代码托管与环境模板白名单域名，工具权限按模板逐项受控。
 #### Scenario: R-environment-005.S1 执行器适配解析流式输出、用量与取消并注入短期 agent 身份
-- GIVEN `FASRUN-NODE-SVC` 装配了 Claude Code 与 Codex 适配模块
-- WHEN 分别以两个适配器启动非交互编码步骤并在执行中触发取消或正常完成
-- THEN 两个适配器均将流式输出规范为带序号的状态/日志/用量事件上报，传入的 MCP 凭据仅为本次短期 agent 令牌且取消后进程干净终止、令牌失效
+- GIVEN `FASRUN-NODE-SVC` 装配了 Claude Code、Codex 与 Agy 三个适配模块
+- WHEN 分别以三个适配器启动非交互编码步骤并在执行中触发取消或正常完成
+- THEN 三个适配器均将流式输出规范为带序号的状态/日志/用量事件上报，传入的 MCP 凭据仅为本次短期 agent 令牌且取消后进程干净终止、令牌失效
 #### Scenario: R-environment-005.S2 沙箱阻断工作树外写入与本机凭据读取
 - GIVEN 执行器在沙箱隔离环境中运行本次独立工作树任务
 - WHEN 执行过程尝试向工作树与专用 `TMPDIR` 之外的路径写入文件，或尝试读取宿主机用户主目录下的敏感凭据文件
