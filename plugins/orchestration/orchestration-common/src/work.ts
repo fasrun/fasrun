@@ -20,7 +20,7 @@ export type DiscussionLinkRole = 'primary' | 'context';
 
 export interface PendingHumanItem {
   readonly id: string;
-  readonly kind: 'late_message' | 'replan_limit' | 'agent_replan_request';
+  readonly kind: 'late_message' | 'replan_limit' | 'agent_replan_request' | 'gate_escalation';
   readonly assigneeMemberId: string;
   readonly summary: string;
   readonly dataRef?: string;

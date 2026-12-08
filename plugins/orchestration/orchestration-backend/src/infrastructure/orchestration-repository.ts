@@ -183,6 +183,8 @@ export interface OrchestrationRepository {
     readonly createdBy: string;
   }): Promise<StepRunRecord>;
   listStepRunsByCfv(orgId: string, cfvId: string): Promise<readonly StepRunRecord[]>;
+  findStepRun(orgId: string, cfvId: string, stepId: string): Promise<StepRunRecord | undefined>;
+  listStepRunsByWork(orgId: string, workId: string): Promise<readonly StepRunRecord[]>;
   insertDataObject(input: {
     readonly orgId: string;
     readonly workId?: string | null;
@@ -420,6 +422,27 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .select()
           .from(stepRun)
           .where(and(eq(stepRun.orgId, orgId), eq(stepRun.cfvId, cfvId)))
+          .orderBy(asc(stepRun.createdAt), asc(stepRun.id));
+        return rows.map(toStepRun);
+      });
+    },
+
+    async findStepRun(orgId, cfvId, stepId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(stepRun)
+          .where(and(eq(stepRun.orgId, orgId), eq(stepRun.cfvId, cfvId), eq(stepRun.stepId, stepId)));
+        return row ? toStepRun(row) : undefined;
+      });
+    },
+
+    async listStepRunsByWork(orgId, workId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(stepRun)
+          .where(and(eq(stepRun.orgId, orgId), eq(stepRun.workId, workId)))
           .orderBy(asc(stepRun.createdAt), asc(stepRun.id));
         return rows.map(toStepRun);
       });
