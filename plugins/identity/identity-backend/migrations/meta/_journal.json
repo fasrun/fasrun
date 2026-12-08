@@ -15,6 +15,20 @@
       "when": 1796650912921,
       "tag": "0001_organization_rls_and_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796705000000,
+      "tag": "0002_create_identity_directory",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796705001000,
+      "tag": "0003_identity_directory_rls_and_comments",
+      "breakpoints": true
     }
   ]
 }

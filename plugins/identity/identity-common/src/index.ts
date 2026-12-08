@@ -6,3 +6,97 @@ export interface IdentityStatus {
   plugin: typeof IDENTITY_PLUGIN_ID;
   status: 'ok';
 }
+
+/** RFC 8414 OAuth 2.0 Authorization Server Metadata advertised at /.well-known/oauth-authorization-server (R-identity-001). */
+export interface OAuthAuthorizationServerMetadata {
+  readonly issuer: string;
+  readonly device_authorization_endpoint: string;
+  readonly token_endpoint: string;
+  readonly jwks_uri: string;
+  readonly grant_types_supported: readonly string[];
+  readonly token_endpoint_auth_methods_supported: readonly string[];
+  readonly response_types_supported: readonly string[];
+}
+
+export type TeamSyncSource = 'manual' | 'idp' | 'scim';
+
+export interface Team {
+  readonly id: string;
+  readonly orgId: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly syncSource: TeamSyncSource;
+  readonly deactivatedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+export type MemberSource = 'idp' | 'invite' | 'local';
+
+export interface Member {
+  readonly id: string;
+  readonly orgId: string;
+  readonly name: string;
+  readonly email: string;
+  readonly source: MemberSource;
+  readonly externalSubject: string | null;
+  readonly deactivatedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+export interface TeamMembership {
+  readonly id: string;
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly memberId: string;
+  readonly createdAt: string;
+}
+
+export type ExternalAccountLinkStatus = 'linked' | 'pending_confirmation';
+
+export interface ExternalAccountLink {
+  readonly id: string;
+  readonly orgId: string;
+  readonly memberId: string | null;
+  readonly provider: string;
+  readonly externalUserId: string;
+  readonly externalUsername: string | null;
+  readonly status: ExternalAccountLinkStatus;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly version: number;
+}
+
+export type ResolveExternalAccountResult =
+  | { readonly resolved: true; readonly member: Member; readonly link: ExternalAccountLink }
+  | { readonly resolved: false; readonly reason: 'pending_confirmation'; readonly link: ExternalAccountLink }
+  | {
+      readonly resolved: false;
+      readonly reason: 'member_deactivated';
+      readonly memberId: string;
+      readonly link: ExternalAccountLink;
+    };
+
+/** Builds RFC 8414 OAuth Authorization Server Metadata from an OIDC issuer URL (SF-5 D-2). */
+export function buildOAuthServerMetadata(options: {
+  issuer: string;
+  deviceAuthorizationEndpoint?: string;
+  tokenEndpoint?: string;
+  jwksUri?: string;
+}): OAuthAuthorizationServerMetadata {
+  const base = options.issuer.replace(/\/+$/, '');
+  return {
+    issuer: base,
+    device_authorization_endpoint: options.deviceAuthorizationEndpoint ?? `${base}/protocol/openid-connect/auth/device`,
+    token_endpoint: options.tokenEndpoint ?? `${base}/protocol/openid-connect/token`,
+    jwks_uri: options.jwksUri ?? `${base}/protocol/openid-connect/certs`,
+    grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code', 'authorization_code', 'refresh_token'],
+    token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+    response_types_supported: ['code'],
+  };
+}

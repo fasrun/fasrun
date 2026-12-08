@@ -721,9 +721,18 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../../../packages/contracts-core
+      '@fasrun/plugin-identity-common':
+        specifier: workspace:*
+        version: link:../identity-common
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+      jose:
+        specifier: 6.2.18
+        version: 6.2.18
     devDependencies:
       '@fasrun/test-utils':
         specifier: workspace:*
@@ -3127,6 +3136,9 @@ packages:
 
   jju@1.4.0:
     resolution: {integrity: sha512-8wb9Yw966OSxApiCt0K3yNJL8pnNeIv+OEq2YMidz4FKP6nonSRoOXc80iXY4JaN2FC11B9qsNmDsm+ZOfMROA==}
+
+  jose@6.2.18:
+    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
 
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
@@ -5932,6 +5944,8 @@ snapshots:
   jiti@2.7.0: {}
 
   jju@1.4.0: {}
+
+  jose@6.2.18: {}
 
   js-tokens@4.0.0: {}
 

@@ -3,6 +3,7 @@
 // TC-PLATFORM-025 — R-platform-008.S2: two concurrent runs serialize via advisory lock; only one applies migrations.
 // TC-PLATFORM-026 — R-platform-008.S3: failing migration in plugin B stops immediately; A applied, B rolled back, C skipped.
 // TC-PLATFORM-027 — R-platform-008.S4: base-data sync updates Fasrun columns without overwriting customized org columns.
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   createTestDatabase,
@@ -77,10 +78,15 @@ describe('migration runner and base-data sync (R-platform-008)', () => {
       const { rows } = await client.query<{ filename: string }>(
         'select filename from identity.schema_migration order by filename',
       );
-      expect(rows.map((r) => r.filename)).toEqual([
-        '0000_create_organization.sql',
-        '0001_organization_rls_and_comments.sql',
-      ]);
+      const journal = JSON.parse(
+        readFileSync(
+          new URL('../../../plugins/identity/identity-backend/migrations/meta/_journal.json', import.meta.url),
+          'utf8',
+        ),
+      ) as { entries: Array<{ tag: string }> };
+      const expectedFiles = journal.entries.map((e) => `${e.tag}.sql`).sort();
+      expect(expectedFiles).toContain('0000_create_organization.sql');
+      expect(rows.map((r) => r.filename)).toEqual(expectedFiles);
     } finally {
       await client.end();
     }

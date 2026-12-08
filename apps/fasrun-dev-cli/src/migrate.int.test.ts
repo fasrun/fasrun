@@ -2,6 +2,7 @@
 // TC-PLATFORM-024 — R-platform-008.S1: two sequential `fasrun migrate` runs; second reports no pending migrations.
 // TC-PLATFORM-025 — R-platform-008.S2: two concurrent `fasrun migrate` processes serialize via advisory lock.
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { NO_PENDING_MIGRATIONS_MESSAGE } from '@fasrun/backend-defaults';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
@@ -80,10 +81,15 @@ describe('fasrun migrate CLI (R-platform-008)', () => {
       const { rows } = await client.query<{ filename: string }>(
         'select filename from identity.schema_migration order by filename',
       );
-      expect(rows.map((r) => r.filename)).toEqual([
-        '0000_create_organization.sql',
-        '0001_organization_rls_and_comments.sql',
-      ]);
+      const journal = JSON.parse(
+        readFileSync(
+          new URL('../../../plugins/identity/identity-backend/migrations/meta/_journal.json', import.meta.url),
+          'utf8',
+        ),
+      ) as { entries: Array<{ tag: string }> };
+      const expectedFiles = journal.entries.map((e) => `${e.tag}.sql`).sort();
+      expect(expectedFiles).toContain('0000_create_organization.sql');
+      expect(rows.map((r) => r.filename)).toEqual(expectedFiles);
     } finally {
       await client.end();
     }

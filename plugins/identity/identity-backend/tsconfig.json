@@ -12,6 +12,7 @@
     { "path": "../../../packages/backend-defaults" },
     { "path": "../../../packages/backend-plugin-api" },
     { "path": "../../../packages/contracts-core" },
-    { "path": "../../../packages/test-utils" }
+    { "path": "../../../packages/test-utils" },
+    { "path": "../identity-common" }
   ]
 }
