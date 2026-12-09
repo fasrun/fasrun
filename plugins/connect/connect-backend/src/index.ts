@@ -21,6 +21,11 @@ export {
 } from './application/envelope-crypto.js';
 export { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './application/internal-auth.js';
 export {
+  createMultiRepoMergeCoordinator,
+  topologicalSortPullRequests,
+  type MultiRepoMergeCoordinatorDeps,
+} from './application/multi-repo-merge.js';
+export {
   createEphemeralTestAccountService,
   createHttpTestAccountClient,
   DEFAULT_TEST_ACCOUNT_TTL_SECONDS,

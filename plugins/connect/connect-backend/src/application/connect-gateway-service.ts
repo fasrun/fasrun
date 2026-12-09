@@ -228,6 +228,28 @@ export function createConnectGatewayService(options: {
     string,
     { readonly expiresAt: number; readonly envelopes: readonly EncryptedSecretEnvelope[] }
   >();
+  // Per-repository async serial lock on fasrun-connect-svc so serial rebase+merge never overlaps on the same repo (D-8).
+  const repoMergeTails = new Map<string, Promise<void>>();
+
+  async function withRepoSerialLock<T>(orgId: string, repo: string, fn: () => Promise<T>): Promise<T> {
+    const lockKey = `${orgId}:${repo}`;
+    const prev = repoMergeTails.get(lockKey) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => next);
+    repoMergeTails.set(lockKey, tail);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (repoMergeTails.get(lockKey) === tail) {
+        repoMergeTails.delete(lockKey);
+      }
+    }
+  }
 
   async function getCachedEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]> {
     const key = `${orgId}:${integrationId}`;
@@ -425,12 +447,37 @@ export function createConnectGatewayService(options: {
         envelopes.find((e) => e.secretKind === 'access_token') ?? envelopes.find((e) => e.secretKind === 'private_key');
       const credential = tokenEnvelope ? decryptSecretEnvelope(options.keyring, tokenEnvelope) : undefined;
 
-      const outcome = await adapter.executeWriteback({
-        config: integration.config,
-        idempotencyKey: request.idempotencyKey,
-        payload: request.payload,
-        ...(credential ? { credential } : {}),
-      });
+      const runProviderWriteback = () =>
+        adapter.executeWriteback!({
+          config: integration.config,
+          idempotencyKey: request.idempotencyKey,
+          payload: request.payload,
+          ...(credential ? { credential } : {}),
+        });
+
+      const outcome =
+        request.payload.actionKind === 'pull_request_serial_rebase_merge'
+          ? await withRepoSerialLock(request.orgId, request.payload.repo, runProviderWriteback)
+          : await runProviderWriteback();
+
+      // Do not freeze an idempotency receipt on non-terminal rebase conflict / CI pending / merge failure so repair-loop retries can re-execute cleanly.
+      const outcomeStatus = outcome.responseSummary['status'];
+      const isNonTerminalMergeFailure =
+        request.payload.actionKind === 'pull_request_serial_rebase_merge' &&
+        (outcomeStatus === 'rebase_conflict' || outcomeStatus === 'ci_not_passed' || outcomeStatus === 'merge_failed');
+
+      if (isNonTerminalMergeFailure) {
+        return {
+          receiptId: '',
+          idempotencyKey: request.idempotencyKey,
+          actionKind: request.payload.actionKind,
+          externalObjectId: outcome.externalObjectId,
+          externalNumber: outcome.externalNumber ?? null,
+          deduplicated: false,
+          recoveredViaFallbackQuery: outcome.recoveredViaFallbackQuery,
+          responseSummary: outcome.responseSummary,
+        };
+      }
 
       // 3) Persist writeback receipt in core store.
       const receipt = await options.storeClient.recordWritebackReceipt({

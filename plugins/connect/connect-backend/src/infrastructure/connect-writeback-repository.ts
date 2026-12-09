@@ -7,20 +7,38 @@ import type {
   WritebackActionKind,
   WritebackReceipt,
 } from '@fasrun/plugin-connect-common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { reconciliationCursor, writebackReceipt } from './schema/index.js';
 
+type DbWritebackActionKind = 'issue_comment' | 'pull_request_create' | 'pull_request_reviewers';
+
+function toDbActionKind(actionKind: WritebackActionKind): DbWritebackActionKind {
+  if (
+    actionKind === 'issue_comment' ||
+    actionKind === 'pull_request_create' ||
+    actionKind === 'pull_request_reviewers'
+  ) {
+    return actionKind;
+  }
+  return 'pull_request_create';
+}
+
 function toWritebackReceipt(row: typeof writebackReceipt.$inferSelect): WritebackReceipt {
+  const summary = { ...row.responseSummary };
+  const logicalActionKind =
+    typeof summary.logicalActionKind === 'string'
+      ? (summary.logicalActionKind as WritebackActionKind)
+      : (row.actionKind as WritebackActionKind);
   return {
     id: row.id,
     orgId: row.orgId,
     integrationId: row.integrationId,
     idempotencyKey: row.idempotencyKey,
-    actionKind: row.actionKind as WritebackActionKind,
+    actionKind: logicalActionKind,
     repo: row.repo,
     externalObjectId: row.externalObjectId,
     externalNumber: row.externalNumber,
-    responseSummary: { ...row.responseSummary },
+    responseSummary: summary,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     createdBy: row.createdBy,
@@ -71,6 +89,8 @@ export interface ConnectWritebackRepository {
     readonly lastRunEventsEmitted: number;
     readonly createdBy: string;
   }): Promise<ReconciliationCursor>;
+  /** Acquires a PostgreSQL transaction-scoped advisory lock per (orgId, repo) to serialize repo rebase/merges (SF-6 T008, D-8). */
+  withRepoSerialMergeLock<T>(orgId: string, repo: string, fn: () => Promise<T>): Promise<T>;
 }
 
 export function createConnectWritebackRepository(database: OrgScopedDatabaseService): ConnectWritebackRepository {
@@ -96,6 +116,11 @@ export function createConnectWritebackRepository(database: OrgScopedDatabaseServ
         if (existing) {
           return toWritebackReceipt(existing);
         }
+        const dbActionKind = toDbActionKind(input.actionKind);
+        const summaryWithAction =
+          dbActionKind === input.actionKind
+            ? { ...input.responseSummary }
+            : { ...input.responseSummary, logicalActionKind: input.actionKind };
         const [created] = await tx
           .insert(writebackReceipt)
           .values({
@@ -103,11 +128,11 @@ export function createConnectWritebackRepository(database: OrgScopedDatabaseServ
             orgId: input.orgId,
             integrationId: input.integrationId,
             idempotencyKey: input.idempotencyKey,
-            actionKind: input.actionKind,
+            actionKind: dbActionKind,
             repo: input.repo,
             externalObjectId: input.externalObjectId,
             externalNumber: input.externalNumber ?? null,
-            responseSummary: { ...input.responseSummary },
+            responseSummary: summaryWithAction,
             createdBy: input.createdBy,
           })
           .returning();
@@ -171,6 +196,14 @@ export function createConnectWritebackRepository(database: OrgScopedDatabaseServ
           })
           .returning();
         return toReconciliationCursor(created!);
+      });
+    },
+
+    async withRepoSerialMergeLock<T>(orgId: string, repo: string, fn: () => Promise<T>): Promise<T> {
+      return database.withOrg(orgId, async (tx) => {
+        const lockKey = `connect_merge:${orgId}:${repo}`;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+        return fn();
       });
     },
   };

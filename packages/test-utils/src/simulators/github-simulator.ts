@@ -35,6 +35,15 @@ export interface SimulatedBranch {
   readonly files: Record<string, string>;
 }
 
+export type SimulatedCiStatus = 'pending' | 'success' | 'failure';
+
+export interface SimulatedRepoConfig {
+  readonly repo: string;
+  mergeQueueEnabled: boolean;
+  baseSha: string;
+  readonly mergeQueue: number[];
+}
+
 export interface SimulatedPullRequest {
   readonly number: number;
   readonly repo: string;
@@ -43,11 +52,27 @@ export interface SimulatedPullRequest {
   readonly headBranch: string;
   readonly baseBranch: string;
   readonly authorLogin: string;
-  readonly state: 'open' | 'closed' | 'merged';
+  state: 'open' | 'closed' | 'merged';
+  merged: boolean;
+  mergedAt?: string;
+  mergeCommitSha?: string;
+  mergeQueueEnqueued: boolean;
+  ciStatus: SimulatedCiStatus;
+  rebasedOntoSha?: string;
+  rebaseConflictFiles?: string[];
+  mergeFailureReason?: string;
   readonly requestedReviewers: string[];
   readonly idempotencyKey?: string;
   readonly createdAt: string;
   updatedAt: string;
+}
+
+export interface SimulatedMergeRecord {
+  readonly repo: string;
+  readonly pullNumber: number;
+  readonly mode: 'merge_queue' | 'serial_rebase_merge';
+  readonly mergeCommitSha?: string;
+  readonly timestamp: string;
 }
 
 export interface SimulatedReview {
@@ -170,7 +195,52 @@ export interface GitHubSimulator {
   listUpdatedSince(repo: string, sinceIso: string): GitHubReconciliationSnapshot;
   getIssueComments(repo: string, issueNumber: number): readonly SimulatedComment[];
   getPullRequests(repo: string): readonly SimulatedPullRequest[];
+  getPullRequest(repo: string, pullNumber: number): SimulatedPullRequest | undefined;
   getReviews(repo: string, pullNumber: number): readonly SimulatedReview[];
+
+  /** Configures repository-level merge settings (platform merge queue & base branch SHA) (SF-6 T008, D-8). */
+  configureRepo(repo: string, config: { mergeQueueEnabled?: boolean; baseSha?: string }): SimulatedRepoConfig;
+  getRepoConfig(repo: string): SimulatedRepoConfig;
+  setPullRequestCiStatus(repo: string, pullNumber: number, status: SimulatedCiStatus): SimulatedPullRequest;
+  injectRebaseConflict(repo: string, pullNumber: number, conflictFiles: readonly string[]): SimulatedPullRequest;
+  clearRebaseConflict(repo: string, pullNumber: number): SimulatedPullRequest;
+  injectMergeFailure(repo: string, pullNumber: number, reason: string): SimulatedPullRequest;
+  enqueueMergeQueue(
+    repo: string,
+    pullNumber: number,
+  ): {
+    readonly enqueued: boolean;
+    readonly alreadyEnqueued: boolean;
+    readonly queuePosition: number;
+    readonly pullRequest: SimulatedPullRequest;
+  };
+  rebasePullRequest(
+    repo: string,
+    pullNumber: number,
+  ):
+    | {
+        readonly status: 'rebased';
+        readonly baseSha: string;
+        readonly ciStatus: SimulatedCiStatus;
+        readonly pullRequest: SimulatedPullRequest;
+      }
+    | {
+        readonly status: 'rebase_conflict';
+        readonly conflictFiles: readonly string[];
+        readonly pullRequest: SimulatedPullRequest;
+      };
+  mergePullRequest(
+    repo: string,
+    pullNumber: number,
+  ):
+    | { readonly status: 'merged'; readonly mergeCommitSha: string; readonly pullRequest: SimulatedPullRequest }
+    | {
+        readonly status: 'ci_not_passed' | 'merge_failed';
+        readonly reason: string;
+        readonly pullRequest: SimulatedPullRequest;
+      };
+  getMergeQueue(repo: string): readonly number[];
+  getMergedOrder(): readonly SimulatedMergeRecord[];
 
   /** Starts a local HTTP server bound strictly to 127.0.0.1 for live connect-svc integration tests. */
   startHttpServer(): Promise<GitHubSimulatorHttpServer>;
@@ -189,6 +259,28 @@ export function createGitHubSimulator(options: GitHubSimulatorOptions = {}): Git
   const branches: SimulatedBranch[] = [];
   const pullRequests: SimulatedPullRequest[] = [];
   const reviews: SimulatedReview[] = [];
+  const repoConfigs = new Map<string, SimulatedRepoConfig>();
+  const mergedOrder: SimulatedMergeRecord[] = [];
+
+  function ensureRepoConfig(repo: string): SimulatedRepoConfig {
+    let cfg = repoConfigs.get(repo);
+    if (!cfg) {
+      cfg = {
+        repo,
+        mergeQueueEnabled: false,
+        baseSha: randomUUID().replaceAll('-', '').slice(0, 40),
+        mergeQueue: [],
+      };
+      repoConfigs.set(repo, cfg);
+    }
+    return cfg;
+  }
+
+  function requirePullRequest(repo: string, pullNumber: number): SimulatedPullRequest {
+    const pr = pullRequests.find((p) => p.repo === repo && p.number === pullNumber);
+    if (!pr) throw new Error(`Pull request #${String(pullNumber)} not found in ${repo}`);
+    return pr;
+  }
 
   let nextNumber = 1;
   let nextCommentId = 1000;
@@ -351,6 +443,9 @@ export function createGitHubSimulator(options: GitHubSimulatorOptions = {}): Git
         baseBranch: input.baseBranch,
         authorLogin: input.authorLogin,
         state: 'open',
+        merged: false,
+        mergeQueueEnqueued: false,
+        ciStatus: 'success',
         requestedReviewers: [...(input.requestedReviewers ?? [])],
         ...(key ? { idempotencyKey: key } : {}),
         createdAt: now,
@@ -411,7 +506,144 @@ export function createGitHubSimulator(options: GitHubSimulatorOptions = {}): Git
 
     getIssueComments: (repo, issueNumber) => comments.filter((c) => c.repo === repo && c.issueNumber === issueNumber),
     getPullRequests: (repo) => pullRequests.filter((p) => p.repo === repo),
+    getPullRequest: (repo, pullNumber) => pullRequests.find((p) => p.repo === repo && p.number === pullNumber),
     getReviews: (repo, pullNumber) => reviews.filter((r) => r.repo === repo && r.pullNumber === pullNumber),
+
+    configureRepo(repo, config) {
+      const cfg = ensureRepoConfig(repo);
+      if (config.mergeQueueEnabled !== undefined) cfg.mergeQueueEnabled = config.mergeQueueEnabled;
+      if (config.baseSha !== undefined) cfg.baseSha = config.baseSha;
+      return cfg;
+    },
+
+    getRepoConfig: (repo) => ensureRepoConfig(repo),
+
+    setPullRequestCiStatus(repo, pullNumber, status) {
+      const pr = requirePullRequest(repo, pullNumber);
+      pr.ciStatus = status;
+      pr.updatedAt = new Date().toISOString();
+      return pr;
+    },
+
+    injectRebaseConflict(repo, pullNumber, conflictFiles) {
+      const pr = requirePullRequest(repo, pullNumber);
+      pr.rebaseConflictFiles = [...conflictFiles];
+      pr.updatedAt = new Date().toISOString();
+      return pr;
+    },
+
+    clearRebaseConflict(repo, pullNumber) {
+      const pr = requirePullRequest(repo, pullNumber);
+      delete pr.rebaseConflictFiles;
+      pr.updatedAt = new Date().toISOString();
+      return pr;
+    },
+
+    injectMergeFailure(repo, pullNumber, reason) {
+      const pr = requirePullRequest(repo, pullNumber);
+      pr.mergeFailureReason = reason;
+      pr.updatedAt = new Date().toISOString();
+      return pr;
+    },
+
+    enqueueMergeQueue(repo, pullNumber) {
+      const cfg = ensureRepoConfig(repo);
+      const pr = requirePullRequest(repo, pullNumber);
+      if (!cfg.mergeQueueEnabled) {
+        throw new Error(`Platform merge queue is not enabled for ${repo}`);
+      }
+      const existingIdx = cfg.mergeQueue.indexOf(pullNumber);
+      if (existingIdx !== -1 || pr.mergeQueueEnqueued) {
+        record('POST', `/repos/${repo}/pulls/${String(pullNumber)}/merge-queue`, { alreadyEnqueued: true });
+        return {
+          enqueued: true,
+          alreadyEnqueued: true,
+          queuePosition: existingIdx !== -1 ? existingIdx + 1 : cfg.mergeQueue.length,
+          pullRequest: pr,
+        };
+      }
+      cfg.mergeQueue.push(pullNumber);
+      pr.mergeQueueEnqueued = true;
+      const now = new Date().toISOString();
+      pr.updatedAt = now;
+      mergedOrder.push({ repo, pullNumber, mode: 'merge_queue', timestamp: now });
+      record('POST', `/repos/${repo}/pulls/${String(pullNumber)}/merge-queue`, {
+        queuePosition: cfg.mergeQueue.length,
+      });
+      maybeThrowAfterCommit();
+      return {
+        enqueued: true,
+        alreadyEnqueued: false,
+        queuePosition: cfg.mergeQueue.length,
+        pullRequest: pr,
+      };
+    },
+
+    rebasePullRequest(repo, pullNumber) {
+      const cfg = ensureRepoConfig(repo);
+      const pr = requirePullRequest(repo, pullNumber);
+      record('POST', `/repos/${repo}/pulls/${String(pullNumber)}/rebase`, { baseSha: cfg.baseSha });
+      if (pr.rebaseConflictFiles && pr.rebaseConflictFiles.length > 0) {
+        return {
+          status: 'rebase_conflict',
+          conflictFiles: [...pr.rebaseConflictFiles],
+          pullRequest: pr,
+        };
+      }
+      pr.rebasedOntoSha = cfg.baseSha;
+      pr.updatedAt = new Date().toISOString();
+      return {
+        status: 'rebased',
+        baseSha: cfg.baseSha,
+        ciStatus: pr.ciStatus,
+        pullRequest: pr,
+      };
+    },
+
+    mergePullRequest(repo, pullNumber) {
+      const cfg = ensureRepoConfig(repo);
+      const pr = requirePullRequest(repo, pullNumber);
+      record('PUT', `/repos/${repo}/pulls/${String(pullNumber)}/merge`, { rebasedOntoSha: pr.rebasedOntoSha });
+      if (pr.merged && pr.mergeCommitSha) {
+        return {
+          status: 'merged',
+          mergeCommitSha: pr.mergeCommitSha,
+          pullRequest: pr,
+        };
+      }
+      if (pr.ciStatus !== 'success') {
+        return {
+          status: 'ci_not_passed',
+          reason: `CI status is "${pr.ciStatus}" on ${repo}#${String(pullNumber)}`,
+          pullRequest: pr,
+        };
+      }
+      if (pr.mergeFailureReason) {
+        return {
+          status: 'merge_failed',
+          reason: pr.mergeFailureReason,
+          pullRequest: pr,
+        };
+      }
+      const mergeCommitSha = randomUUID().replaceAll('-', '').slice(0, 40);
+      const now = new Date().toISOString();
+      pr.merged = true;
+      pr.state = 'merged';
+      pr.mergedAt = now;
+      pr.mergeCommitSha = mergeCommitSha;
+      pr.updatedAt = now;
+      cfg.baseSha = mergeCommitSha;
+      mergedOrder.push({ repo, pullNumber, mode: 'serial_rebase_merge', mergeCommitSha, timestamp: now });
+      maybeThrowAfterCommit();
+      return {
+        status: 'merged',
+        mergeCommitSha,
+        pullRequest: pr,
+      };
+    },
+
+    getMergeQueue: (repo) => [...ensureRepoConfig(repo).mergeQueue],
+    getMergedOrder: () => [...mergedOrder],
 
     async startHttpServer(): Promise<GitHubSimulatorHttpServer> {
       const server: FastifyInstance = Fastify({ logger: false });
@@ -466,6 +698,61 @@ export function createGitHubSimulator(options: GitHubSimulatorOptions = {}): Git
         const body = req.body as { reviewers: string[] };
         const pr = sim.requestReviewers(`${params.owner}/${params.repo}`, Number(params.number), body.reviewers);
         return reply.status(201).send(pr);
+      });
+
+      server.get('/repos/:owner/:repo/pulls/:number', (req, reply) => {
+        const params = req.params as { owner: string; repo: string; number: string };
+        const pr = sim.getPullRequest(`${params.owner}/${params.repo}`, Number(params.number));
+        if (!pr) return reply.status(404).send({ message: 'Not Found' });
+        return pr;
+      });
+
+      server.get('/repos/:owner/:repo/merge-queue', (req) => {
+        const params = req.params as { owner: string; repo: string };
+        const cfg = sim.getRepoConfig(`${params.owner}/${params.repo}`);
+        return { enabled: cfg.mergeQueueEnabled, entries: [...cfg.mergeQueue] };
+      });
+
+      server.post('/repos/:owner/:repo/pulls/:number/merge-queue', (req, reply) => {
+        const params = req.params as { owner: string; repo: string; number: string };
+        const repo = `${params.owner}/${params.repo}`;
+        const cfg = sim.getRepoConfig(repo);
+        if (!cfg.mergeQueueEnabled) {
+          return reply.status(409).send({ status: 'merge_queue_disabled', message: `Merge queue disabled on ${repo}` });
+        }
+        const res = sim.enqueueMergeQueue(repo, Number(params.number));
+        return reply.status(res.alreadyEnqueued ? 200 : 201).send({
+          enqueued: res.enqueued,
+          alreadyEnqueued: res.alreadyEnqueued,
+          queuePosition: res.queuePosition,
+          pullNumber: Number(params.number),
+        });
+      });
+
+      server.post('/repos/:owner/:repo/pulls/:number/rebase', (req, reply) => {
+        const params = req.params as { owner: string; repo: string; number: string };
+        const res = sim.rebasePullRequest(`${params.owner}/${params.repo}`, Number(params.number));
+        if (res.status === 'rebase_conflict') {
+          return reply.status(409).send({ status: 'rebase_conflict', conflictFiles: res.conflictFiles });
+        }
+        return reply.status(200).send({
+          status: 'rebased',
+          baseSha: res.baseSha,
+          ciStatus: res.ciStatus,
+        });
+      });
+
+      server.put('/repos/:owner/:repo/pulls/:number/merge', (req, reply) => {
+        const params = req.params as { owner: string; repo: string; number: string };
+        const res = sim.mergePullRequest(`${params.owner}/${params.repo}`, Number(params.number));
+        if (res.status !== 'merged') {
+          return reply.status(409).send({ status: res.status, reason: res.reason });
+        }
+        return reply.status(200).send({
+          status: 'merged',
+          sha: res.mergeCommitSha,
+          pullNumber: Number(params.number),
+        });
       });
 
       server.get('/repos/:owner/:repo/reconcile', (req) => {

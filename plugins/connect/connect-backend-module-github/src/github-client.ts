@@ -3,6 +3,7 @@ import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   appendIdempotencyMarker,
   buildReconcileDeliveryId,
+  composeCodePullRequestBody,
   extractIdempotencyMarker,
   type PullRequestReviewState,
   type WorkItemState,
@@ -28,6 +29,10 @@ interface GitHubPullRequestResponse {
   readonly head?: { readonly ref?: string };
   readonly base?: { readonly ref?: string };
   readonly state?: string;
+  readonly merged?: boolean;
+  readonly mergeCommitSha?: string;
+  readonly mergeQueueEnqueued?: boolean;
+  readonly ciStatus?: 'pending' | 'success' | 'failure';
   readonly authorLogin?: string;
   readonly user?: { readonly login?: string };
   readonly requestedReviewers?: readonly string[];
@@ -107,6 +112,31 @@ async function githubJson<T>(
   return (await res.json()) as T;
 }
 
+async function githubJsonAllowConflict<T>(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit = {},
+  credential?: string,
+): Promise<{ readonly status: number; readonly ok: boolean; readonly data: T }> {
+  const safeBearer = credential && !/[\r\n]/.test(credential) ? credential : undefined;
+  const headers: Record<string, string> = {
+    accept: 'application/vnd.github+json',
+    'content-type': 'application/json',
+    ...(safeBearer ? { authorization: `Bearer ${safeBearer}` } : {}),
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  const res = await fetchImpl(url, { ...init, headers });
+  if (!res.ok && res.status !== 409) {
+    const body = await res.text().catch(() => '');
+    throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `GitHub API returned HTTP ${String(res.status)}: ${body}`, {
+      problemCode: 'connect.github_api_error',
+      status: res.status,
+    });
+  }
+  const data = (await res.json()) as T;
+  return { status: res.status, ok: res.ok, data };
+}
+
 /**
  * Executes a GitHub writeback with mandatory query-before-write fallback so mid-crash retries
  * (where GitHub committed the write before local receipt persistence) reuse the existing external object (R-connect-003.S2).
@@ -156,7 +186,7 @@ export async function executeGitHubWriteback(input: {
     };
   }
 
-  if (payload.actionKind === 'pull_request_create') {
+  if (payload.actionKind === 'pull_request_create' || payload.actionKind === 'code_pull_request_create') {
     const listUrl = `${baseUrl}/repos/${payload.repo}/pulls?head=${encodeURIComponent(payload.headBranch)}`;
     // Query-before-write fallback: reuse existing PR for the deterministic head branch or idempotency marker.
     const existingPrs = await githubJson<GitHubPullRequestResponse[]>(
@@ -180,11 +210,21 @@ export async function executeGitHubWriteback(input: {
           headBranch: payload.headBranch,
           baseBranch: payload.baseBranch,
           requestedReviewers: matched.requestedReviewers ?? [],
+          ...(payload.actionKind === 'code_pull_request_create' ? { prKind: 'code' } : {}),
         },
       };
     }
 
-    const markedBody = appendIdempotencyMarker(payload.body, idempotencyKey);
+    const composedBody =
+      payload.actionKind === 'code_pull_request_create'
+        ? composeCodePullRequestBody({
+            body: payload.body,
+            ...(payload.e2eEvidenceMarkdown ? { e2eEvidenceMarkdown: payload.e2eEvidenceMarkdown } : {}),
+            ...(payload.dependsOn ? { dependsOn: payload.dependsOn } : {}),
+            ...(payload.linkedPullRequests ? { linkedPullRequests: payload.linkedPullRequests } : {}),
+          })
+        : payload.body;
+    const markedBody = appendIdempotencyMarker(composedBody, idempotencyKey);
     const created = await githubJson<GitHubPullRequestResponse>(
       fetchImpl,
       `${baseUrl}/repos/${payload.repo}/pulls`,
@@ -221,6 +261,161 @@ export async function executeGitHubWriteback(input: {
         headBranch: payload.headBranch,
         baseBranch: payload.baseBranch,
         requestedReviewers: reviewers,
+        ...(payload.actionKind === 'code_pull_request_create' ? { prKind: 'code' } : {}),
+      },
+    };
+  }
+
+  if (payload.actionKind === 'pull_request_enqueue_merge_queue') {
+    const prUrl = `${baseUrl}/repos/${payload.repo}/pulls/${String(payload.pullNumber)}`;
+    const existingPr = await githubJson<GitHubPullRequestResponse>(fetchImpl, prUrl, { method: 'GET' }, credential);
+    if (existingPr.mergeQueueEnqueued || existingPr.merged) {
+      return {
+        externalObjectId: String(payload.pullNumber),
+        externalNumber: payload.pullNumber,
+        recoveredViaFallbackQuery: true,
+        responseSummary: {
+          status: existingPr.merged ? 'merged' : 'enqueued',
+          mode: 'merge_queue',
+          repo: payload.repo,
+          pullNumber: payload.pullNumber,
+          alreadyEnqueued: true,
+        },
+      };
+    }
+
+    const enqueueRes = await githubJson<{
+      enqueued: boolean;
+      alreadyEnqueued: boolean;
+      queuePosition: number;
+      pullNumber: number;
+    }>(
+      fetchImpl,
+      `${baseUrl}/repos/${payload.repo}/pulls/${String(payload.pullNumber)}/merge-queue`,
+      { method: 'POST', body: JSON.stringify({ idempotencyKey }) },
+      credential,
+    );
+    return {
+      externalObjectId: String(payload.pullNumber),
+      externalNumber: payload.pullNumber,
+      recoveredViaFallbackQuery: enqueueRes.alreadyEnqueued,
+      responseSummary: {
+        status: 'enqueued',
+        mode: 'merge_queue',
+        repo: payload.repo,
+        pullNumber: payload.pullNumber,
+        queuePosition: enqueueRes.queuePosition,
+        alreadyEnqueued: enqueueRes.alreadyEnqueued,
+      },
+    };
+  }
+
+  if (payload.actionKind === 'pull_request_serial_rebase_merge') {
+    const prUrl = `${baseUrl}/repos/${payload.repo}/pulls/${String(payload.pullNumber)}`;
+    const existingPr = await githubJson<GitHubPullRequestResponse>(fetchImpl, prUrl, { method: 'GET' }, credential);
+    if (existingPr.merged) {
+      return {
+        externalObjectId: String(payload.pullNumber),
+        externalNumber: payload.pullNumber,
+        recoveredViaFallbackQuery: true,
+        responseSummary: {
+          status: 'merged',
+          mode: 'serial_rebase_merge',
+          repo: payload.repo,
+          pullNumber: payload.pullNumber,
+          ...(existingPr.mergeCommitSha ? { mergeCommitSha: existingPr.mergeCommitSha } : {}),
+        },
+      };
+    }
+
+    // 1. Rebase onto latest main; return conflict cleanly for repair loop handoff without merging.
+    const rebaseRes = await githubJsonAllowConflict<{
+      status: 'rebased' | 'rebase_conflict';
+      baseSha?: string;
+      ciStatus?: 'pending' | 'success' | 'failure';
+      conflictFiles?: string[];
+    }>(
+      fetchImpl,
+      `${baseUrl}/repos/${payload.repo}/pulls/${String(payload.pullNumber)}/rebase`,
+      { method: 'POST', body: JSON.stringify({ idempotencyKey }) },
+      credential,
+    );
+    if (!rebaseRes.ok || rebaseRes.data.status === 'rebase_conflict') {
+      return {
+        externalObjectId: String(payload.pullNumber),
+        externalNumber: payload.pullNumber,
+        recoveredViaFallbackQuery: false,
+        responseSummary: {
+          status: 'rebase_conflict',
+          mode: 'serial_rebase_merge',
+          repo: payload.repo,
+          pullNumber: payload.pullNumber,
+          conflictFiles: rebaseRes.data.conflictFiles ?? [],
+          handoffToRepairLoop: true,
+        },
+      };
+    }
+
+    // 2. Verify latest main CI passed before executing merge.
+    if (rebaseRes.data.ciStatus && rebaseRes.data.ciStatus !== 'success') {
+      return {
+        externalObjectId: String(payload.pullNumber),
+        externalNumber: payload.pullNumber,
+        recoveredViaFallbackQuery: false,
+        responseSummary: {
+          status: 'ci_not_passed',
+          mode: 'serial_rebase_merge',
+          repo: payload.repo,
+          pullNumber: payload.pullNumber,
+          reason: `CI status is "${rebaseRes.data.ciStatus}" after rebase onto ${rebaseRes.data.baseSha ?? 'main'}`,
+        },
+      };
+    }
+
+    // 3. Merge rebased PR.
+    const mergeRes = await githubJsonAllowConflict<{
+      status: 'merged' | 'ci_not_passed' | 'merge_failed';
+      sha?: string;
+      reason?: string;
+    }>(
+      fetchImpl,
+      `${baseUrl}/repos/${payload.repo}/pulls/${String(payload.pullNumber)}/merge`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          idempotencyKey,
+          mergeMethod: 'rebase',
+          ...(payload.expectedHeadSha ? { expectedHeadSha: payload.expectedHeadSha } : {}),
+        }),
+      },
+      credential,
+    );
+    if (!mergeRes.ok || mergeRes.data.status !== 'merged') {
+      return {
+        externalObjectId: String(payload.pullNumber),
+        externalNumber: payload.pullNumber,
+        recoveredViaFallbackQuery: false,
+        responseSummary: {
+          status: mergeRes.data.status === 'ci_not_passed' ? 'ci_not_passed' : 'merge_failed',
+          mode: 'serial_rebase_merge',
+          repo: payload.repo,
+          pullNumber: payload.pullNumber,
+          reason: mergeRes.data.reason ?? `Merge failed on ${payload.repo}#${String(payload.pullNumber)}`,
+        },
+      };
+    }
+
+    return {
+      externalObjectId: String(payload.pullNumber),
+      externalNumber: payload.pullNumber,
+      recoveredViaFallbackQuery: false,
+      responseSummary: {
+        status: 'merged',
+        mode: 'serial_rebase_merge',
+        repo: payload.repo,
+        pullNumber: payload.pullNumber,
+        ...(mergeRes.data.sha ? { mergeCommitSha: mergeRes.data.sha } : {}),
+        ...(rebaseRes.data.baseSha ? { rebasedOntoSha: rebaseRes.data.baseSha } : {}),
       },
     };
   }

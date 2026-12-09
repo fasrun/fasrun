@@ -12,6 +12,8 @@ import type {
   IssueScopedModelKeyInput,
   IssueTestAccountCredentialInput,
   ModelCallRecord,
+  MultiRepoMergePlan,
+  MultiRepoMergeResult,
   NormalizedWebhookMessageInput,
   NormalizedWebhookWorkItemInput,
   ReconcileRepositoryRequest,
@@ -142,5 +144,15 @@ export interface TestAccountCredentialService {
 
 export const testAccountCredentialServiceRef = createServiceRef<TestAccountCredentialService>({
   id: 'connect.testAccountCredentialService',
+  scope: 'root',
+});
+
+/** Cross-plugin service orchestrating topological multi-repo PR merging without rollback on partial failure (SF-6 T008, D-8, R-connect-006). */
+export interface MultiRepoMergeCoordinator {
+  executeMultiRepoMerge(plan: MultiRepoMergePlan): Promise<MultiRepoMergeResult>;
+}
+
+export const multiRepoMergeCoordinatorRef = createServiceRef<MultiRepoMergeCoordinator>({
+  id: 'connect.multiRepoMergeCoordinator',
   scope: 'root',
 });
