@@ -9,9 +9,12 @@ export {
   type GitHubSimulatorOptions,
   type GitHubWebhookTarget,
   type SimulatedBranch,
+  type SimulatedCiStatus,
   type SimulatedComment,
   type SimulatedIssue,
+  type SimulatedMergeRecord,
   type SimulatedPullRequest,
+  type SimulatedRepoConfig,
   type SimulatedReview,
   type SimulatedWebhookDelivery,
 } from './github-simulator.js';

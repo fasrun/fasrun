@@ -51,14 +51,28 @@ export {
 } from './work-items.js';
 
 export {
+  type MultiRepoMergeFailureSummary,
+  type MultiRepoMergePlan,
+  type MultiRepoMergeResult,
+  type MultiRepoPullRequestSpec,
+  type RepoMergeMode,
+  type SingleRepoMergeOutcome,
+  type SingleRepoMergeStatus,
+} from './merge.js';
+export {
   appendIdempotencyMarker,
   buildReconcileDeliveryId,
+  composeCodePullRequestBody,
   DEFAULT_RECONCILE_INTERVAL_MS,
   extractIdempotencyMarker,
   formatIdempotencyMarker,
   IDEMPOTENCY_MARKER_REGEX,
+  MULTI_REPO_MERGE_SECTION_HEADER,
+  renderMultiRepoDependenciesMarkdown,
   type ExecuteWritebackRequest,
   type ExecuteWritebackResult,
+  type MultiRepoDependencyLink,
+  type MultiRepoLinkedPrEntry,
   type ReconcileRepositoryRequest,
   type ReconcileRepositoryResult,
   type ReconciliationCursor,
@@ -66,9 +80,12 @@ export {
   type WritebackActionKind,
   type WritebackActionPayload,
   type WritebackCommentPayload,
+  type WritebackCreateCodePullRequestPayload,
   type WritebackCreatePullRequestPayload,
+  type WritebackEnqueueMergeQueuePayload,
   type WritebackReceipt,
   type WritebackRequestReviewersPayload,
+  type WritebackSerialRebaseMergePayload,
 } from './writeback.js';
 
 /** Plugin identifier of connect; also its database schema and route prefix (tech plan 2.1). */
