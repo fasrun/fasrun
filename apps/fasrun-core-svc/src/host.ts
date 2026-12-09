@@ -17,6 +17,7 @@ import {
   createConnectInboxRepository,
   createConnectStoreRepository,
   createConnectWritebackRepository,
+  createModelCallRepository,
   registerConnectStoreInternalRoutes,
 } from '@fasrun/plugin-connect-backend';
 import {
@@ -125,6 +126,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const connectRepo = createConnectStoreRepository(connectDb);
     const inboxRepo = createConnectInboxRepository(connectDb);
     const writebackRepo = createConnectWritebackRepository(connectDb);
+    const modelCallRepo = createModelCallRepository(connectDb);
     const storageDir = config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-core-storage');
     connectDataRef =
       options.connectDataRef ?? createDataRefService({ fileStorage: createLocalFileStorage(storageDir), audit });
@@ -133,6 +135,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       repository: connectRepo,
       inboxRepository: inboxRepo,
       writebackRepository: writebackRepo,
+      modelCallRepository: modelCallRepo,
       dataRef: connectDataRef,
       events: connectEvents,
       audit,

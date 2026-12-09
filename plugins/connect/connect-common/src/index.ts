@@ -1,4 +1,17 @@
 export {
+  MODEL_CALL_MODES,
+  MODEL_CALL_STATUSES,
+  type IssuedScopedModelKey,
+  type IssueScopedModelKeyInput,
+  type ModelCallMode,
+  type ModelCallRecord,
+  type ModelCallStatus,
+  type ModelGatewayCompliancePolicy,
+  type ModelInputDataLabel,
+  type RevokedScopedModelKeyResult,
+  type RevokeScopedModelKeyInput,
+} from './model-gateway.js';
+export {
   INTEGRATION_PROVIDERS,
   INTEGRATION_SECRET_KINDS,
   type EncryptedSecretEnvelope,

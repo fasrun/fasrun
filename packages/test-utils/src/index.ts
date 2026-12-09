@@ -62,6 +62,7 @@ export {
 } from './postgres.js';
 export {
   createGitHubSimulator,
+  createModelGatewayHttpStub,
   createModelGatewayStub,
   createPlannerStub,
   createSpecDrafterStub,
@@ -73,6 +74,9 @@ export {
   type GitHubSimulatorHttpServer,
   type GitHubSimulatorOptions,
   type GitHubWebhookTarget,
+  type IssuedStubKeyState,
+  type ModelGatewayHttpStub,
+  type ModelGatewayHttpStubOptions,
   type ModelGatewayRecordedRequest,
   type ModelGatewayRequest,
   type ModelGatewayResponse,

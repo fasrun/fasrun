@@ -20,6 +20,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ConnectInboxRepository } from '../infrastructure/connect-inbox-repository.js';
 import type { ConnectStoreRepository } from '../infrastructure/connect-store-repository.js';
 import type { ConnectWritebackRepository } from '../infrastructure/connect-writeback-repository.js';
+import type { ModelCallRepository } from '../infrastructure/model-call-repository.js';
 import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-auth.js';
 
 export function createConnectIntegrationService(options: {
@@ -77,6 +78,7 @@ export function registerConnectStoreInternalRoutes(
     readonly repository: ConnectStoreRepository;
     readonly inboxRepository?: ConnectInboxRepository;
     readonly writebackRepository?: ConnectWritebackRepository;
+    readonly modelCallRepository?: ModelCallRepository;
     readonly dataRef?: DataRefService;
     readonly events?: EventsService;
     readonly audit: AuditService;
@@ -494,6 +496,83 @@ export function registerConnectStoreInternalRoutes(
       return reply.send(updated);
     },
   );
+
+  // Model call record persistence routes for fasrun-connect-svc TokenHub adapter (SF-6 T006, D-7).
+  server.post('/internal/connect/v1/model-calls', { config: INTERNAL_ROUTE_AUTH_CONFIG }, async (request, reply) => {
+    verifyInternalToken(options.internalToken, readInternalHeader(request));
+    if (!options.modelCallRepository) {
+      throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Model call repository not configured');
+    }
+    const body = request.body as {
+      orgId: string;
+      workId: string;
+      executionRunId: string;
+      provider: string;
+      model: string;
+      scopedKeyId: string | null;
+      status: 'active' | 'rejected';
+      actorId: string;
+    };
+    const created = await options.modelCallRepository.createRecord({
+      orgId: body.orgId,
+      workId: body.workId,
+      executionRunId: body.executionRunId,
+      provider: body.provider,
+      model: body.model,
+      scopedKeyId: body.scopedKeyId,
+      status: body.status,
+      createdBy: body.actorId,
+      now: clock(),
+    });
+    return reply.status(201).send(created);
+  });
+
+  server.patch(
+    '/internal/connect/v1/model-calls/:id/finalize',
+    { config: INTERNAL_ROUTE_AUTH_CONFIG },
+    async (request, reply) => {
+      verifyInternalToken(options.internalToken, readInternalHeader(request));
+      if (!options.modelCallRepository) {
+        throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Model call repository not configured');
+      }
+      const params = request.params as { id: string };
+      const body = request.body as {
+        orgId: string;
+        status: 'completed' | 'revoked';
+        revokedAt: string;
+        promptTokens: number;
+        completionTokens: number;
+        estimatedCostCents: number;
+      };
+      const updated = await options.modelCallRepository.finalizeRecord({
+        orgId: body.orgId,
+        recordId: params.id,
+        status: body.status,
+        revokedAt: new Date(body.revokedAt),
+        promptTokens: body.promptTokens,
+        completionTokens: body.completionTokens,
+        estimatedCostCents: body.estimatedCostCents,
+        now: clock(),
+      });
+      if (!updated) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Model call record "${params.id}" not found`);
+      }
+      return reply.send(updated);
+    },
+  );
+
+  server.get('/internal/connect/v1/model-calls', { config: INTERNAL_ROUTE_AUTH_CONFIG }, async (request, reply) => {
+    verifyInternalToken(options.internalToken, readInternalHeader(request));
+    if (!options.modelCallRepository) {
+      throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Model call repository not configured');
+    }
+    const query = request.query as { orgId?: string; workId?: string };
+    if (!query.orgId) {
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'orgId query parameter is required');
+    }
+    const items = await options.modelCallRepository.listRecords(query.orgId, query.workId);
+    return reply.send({ items });
+  });
 }
 
 /** Control-plane HTTP client forwarding ConnectWritebackService calls from fasrun-core-svc to fasrun-connect-svc (D-9). */
