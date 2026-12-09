@@ -1,6 +1,12 @@
 // FASRUN-CONNECT-SVC host (SF-1 D-5): no database; /readyz checks that fasrun-core-svc answers /healthz.
 import type { BackendFeature } from '@fasrun/backend-plugin-api';
 import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-defaults';
+import {
+  createEphemeralTestAccountService,
+  parseMasterKeyring,
+  registerTestAccountInternalRoutes,
+  type EphemeralTestAccountService,
+} from '@fasrun/plugin-connect-backend';
 import { pino, type Logger } from 'pino';
 import { registerHostRoutes } from './http.js';
 import { plugins as defaultPlugins } from './plugins.js';
@@ -14,6 +20,7 @@ export interface ConnectHostOptions {
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
   plugins?: readonly BackendFeature[];
+  testAccountService?: EphemeralTestAccountService;
 }
 
 export interface ConnectHost {
@@ -22,6 +29,7 @@ export interface ConnectHost {
   readonly port: number;
   /** Listen address from FASRUN_CONNECT_HOST. */
   readonly hostname: string;
+  readonly testAccountService?: EphemeralTestAccountService;
   stop(): Promise<void>;
 }
 
@@ -38,11 +46,25 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       if (!response.ok) throw new Error(`fasrun-core-svc /healthz returned ${response.status}`);
     },
   });
+
+  const internalToken = config.get('INTERNAL_TOKEN');
+  const rawMasterKey = config.get('MASTER_KEY');
+  const testAccountService =
+    options.testAccountService ??
+    (rawMasterKey ? createEphemeralTestAccountService({ keyring: parseMasterKeyring(rawMasterKey) }) : undefined);
+  if (internalToken && testAccountService) {
+    registerTestAccountInternalRoutes(backend.server, {
+      service: testAccountService,
+      internalToken,
+    });
+  }
+
   return {
     backend,
     logger,
     port: Number(config.get('PORT') ?? DEFAULT_PORT),
     hostname: config.get('HOST') ?? DEFAULT_HOST,
+    ...(testAccountService ? { testAccountService } : {}),
     stop: () => backend.stop(),
   };
 }

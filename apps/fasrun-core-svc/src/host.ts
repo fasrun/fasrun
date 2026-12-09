@@ -28,6 +28,7 @@ import {
   createSchedulerRepository,
   DEFAULT_CONCURRENCY_LIMITS,
   resolveNodeVersionPolicy,
+  type EnvironmentRepository,
   type ExecutionSchedulerService,
   type NodeGrpcServer,
   type NodeGrpcServerOptions,
@@ -77,6 +78,7 @@ export interface CoreHost {
   readonly connectDataRef?: DataRefService;
   readonly connectEvents?: EventsService;
   readonly nodeGrpcServer?: NodeGrpcServer;
+  readonly environmentRepository: EnvironmentRepository;
   readonly executionScheduler: ExecutionSchedulerService;
   stop(): Promise<void>;
 }
@@ -144,13 +146,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
 
   const envDb = createDatabaseService(pool, 'environment');
+  const environmentRepository = createEnvironmentRepository(envDb);
   const versionPolicy = resolveNodeVersionPolicy(config);
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
   let nodeGrpcServer: NodeGrpcServer | undefined;
   if (nodeGrpcCfg) {
-    const envRepo = createEnvironmentRepository(envDb);
     const registry = createNodeRegistryService({
-      repository: envRepo,
+      repository: environmentRepository,
       audit,
       versionPolicy,
       ...(nodeGrpcCfg.clock ? { clock: nodeGrpcCfg.clock } : {}),
@@ -159,7 +161,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       host: nodeGrpcCfg.host ?? DEFAULT_HOST,
       port: nodeGrpcCfg.port ?? DEFAULT_GRPC_PORT,
       tls: nodeGrpcCfg.tls,
-      repository: envRepo,
+      repository: environmentRepository,
       registry,
       audit,
       ...(nodeGrpcCfg.heartbeatTimeoutMs !== undefined ? { heartbeatTimeoutMs: nodeGrpcCfg.heartbeatTimeoutMs } : {}),
@@ -230,6 +232,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(connectDataRef ? { connectDataRef } : {}),
     ...(connectEvents ? { connectEvents } : {}),
     ...(nodeGrpcServer ? { nodeGrpcServer } : {}),
+    environmentRepository,
     executionScheduler,
     async stop() {
       await backend.stop();

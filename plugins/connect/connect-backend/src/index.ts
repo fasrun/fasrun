@@ -21,6 +21,16 @@ export {
 } from './application/envelope-crypto.js';
 export { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './application/internal-auth.js';
 export {
+  createEphemeralTestAccountService,
+  createHttpTestAccountClient,
+  DEFAULT_TEST_ACCOUNT_TTL_SECONDS,
+  registerTestAccountInternalRoutes,
+  type EphemeralTestAccountService,
+  type EphemeralTestAccountServiceDeps,
+  type StoredTestAccountEnvelope,
+  type TestAccountSessionRecord,
+} from './application/test-account-service.js';
+export {
   createHttpModelCallStoreClient,
   createTokenHubAdapter,
   DEFAULT_SCOPED_KEY_TTL_SECONDS,

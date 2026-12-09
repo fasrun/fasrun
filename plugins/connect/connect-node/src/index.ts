@@ -8,14 +8,18 @@ import type {
   IntegrationProvider,
   IntegrationSecretKind,
   IssuedScopedModelKey,
+  IssuedTestAccountCredential,
   IssueScopedModelKeyInput,
+  IssueTestAccountCredentialInput,
   ModelCallRecord,
   NormalizedWebhookMessageInput,
   NormalizedWebhookWorkItemInput,
   ReconcileRepositoryRequest,
   ReconcileRepositoryResult,
   RevokedScopedModelKeyResult,
+  RevokedTestAccountCredentialResult,
   RevokeScopedModelKeyInput,
+  RevokeTestAccountCredentialInput,
   WritebackActionPayload,
 } from '@fasrun/plugin-connect-common';
 
@@ -127,5 +131,16 @@ export interface ModelGatewayService {
 
 export const modelGatewayServiceRef = createServiceRef<ModelGatewayService>({
   id: 'connect.modelGateway',
+  scope: 'root',
+});
+
+/** Cross-plugin service issuing and revoking short-lived per-run E2E test account credentials (SF-6 T007, D-6, R-environment-006). */
+export interface TestAccountCredentialService {
+  issuePerRunCredential(input: IssueTestAccountCredentialInput): Promise<IssuedTestAccountCredential>;
+  revokePerRunCredential(input: RevokeTestAccountCredentialInput): Promise<RevokedTestAccountCredentialResult>;
+}
+
+export const testAccountCredentialServiceRef = createServiceRef<TestAccountCredentialService>({
+  id: 'connect.testAccountCredentialService',
   scope: 'root',
 });
