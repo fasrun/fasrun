@@ -21,6 +21,14 @@ export {
 } from './application/envelope-crypto.js';
 export { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './application/internal-auth.js';
 export {
+  createHttpModelCallStoreClient,
+  createTokenHubAdapter,
+  DEFAULT_SCOPED_KEY_TTL_SECONDS,
+  type ModelCallStoreClient,
+  type TokenHubAdapterDeps,
+  type TokenHubModelGatewayService,
+} from './application/tokenhub-adapter.js';
+export {
   createConnectInboxRepository,
   type ConnectInboxRepository,
 } from './infrastructure/connect-inbox-repository.js';
@@ -32,4 +40,10 @@ export {
   createConnectWritebackRepository,
   type ConnectWritebackRepository,
 } from './infrastructure/connect-writeback-repository.js';
+export {
+  createModelCallRepository,
+  type CreateModelCallRecordInput,
+  type FinalizeModelCallRecordInput,
+  type ModelCallRepository,
+} from './infrastructure/model-call-repository.js';
 export { connectPlugin as default, connectPlugin, connectStorePlugin } from './starter/plugin.js';

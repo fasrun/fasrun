@@ -7,10 +7,15 @@ import type {
   IntegrationHealthStatus,
   IntegrationProvider,
   IntegrationSecretKind,
+  IssuedScopedModelKey,
+  IssueScopedModelKeyInput,
+  ModelCallRecord,
   NormalizedWebhookMessageInput,
   NormalizedWebhookWorkItemInput,
   ReconcileRepositoryRequest,
   ReconcileRepositoryResult,
+  RevokedScopedModelKeyResult,
+  RevokeScopedModelKeyInput,
   WritebackActionPayload,
 } from '@fasrun/plugin-connect-common';
 
@@ -110,5 +115,17 @@ export interface ConnectWritebackService {
 
 export const connectWritebackServiceRef = createServiceRef<ConnectWritebackService>({
   id: 'connect.writebackService',
+  scope: 'root',
+});
+
+/** Cross-plugin model gateway service issuing and revoking short-lived scoped project keys (SF-6 T006, D-7, R-connect-005). */
+export interface ModelGatewayService {
+  issueScopedKey(input: IssueScopedModelKeyInput): Promise<IssuedScopedModelKey>;
+  revokeScopedKey(input: RevokeScopedModelKeyInput): Promise<RevokedScopedModelKeyResult>;
+  listModelCallRecords(orgId: string, workId?: string): Promise<readonly ModelCallRecord[]>;
+}
+
+export const modelGatewayServiceRef = createServiceRef<ModelGatewayService>({
+  id: 'connect.modelGateway',
   scope: 'root',
 });

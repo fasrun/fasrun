@@ -16,6 +16,12 @@ export {
   type SimulatedWebhookDelivery,
 } from './github-simulator.js';
 export {
+  createModelGatewayHttpStub,
+  type IssuedStubKeyState,
+  type ModelGatewayHttpStub,
+  type ModelGatewayHttpStubOptions,
+} from './model-gateway-http-stub.js';
+export {
   createModelGatewayStub,
   type ModelGatewayRecordedRequest,
   type ModelGatewayRequest,
