@@ -1,4 +1,13 @@
 export {
+  E2E_TEST_ACCOUNT_ENV_KEYS,
+  type IssuedTestAccountCredential,
+  type IssueTestAccountCredentialInput,
+  type RegisteredTestAccountSummary,
+  type RegisterTestAccountInput,
+  type RevokedTestAccountCredentialResult,
+  type RevokeTestAccountCredentialInput,
+} from './test-accounts.js';
+export {
   MODEL_CALL_MODES,
   MODEL_CALL_STATUSES,
   type IssuedScopedModelKey,

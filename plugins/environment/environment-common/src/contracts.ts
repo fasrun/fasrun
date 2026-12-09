@@ -205,6 +205,23 @@ export interface NodeCertificateRevocationRecord {
   readonly createdBy: string;
 }
 
+export const E2E_EVIDENCE_KINDS = ['screenshot', 'recording'] as const;
+export const E2eEvidenceKindSchema = z.enum(E2E_EVIDENCE_KINDS);
+export type E2eEvidenceKind = z.infer<typeof E2eEvidenceKindSchema>;
+
+export interface E2eEvidenceArtifact {
+  readonly ref: string;
+  readonly storageKey: string;
+  readonly fileName: string;
+  readonly kind: E2eEvidenceKind;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly stepId: string;
+  readonly attemptNumber: number;
+  readonly capturedAt: string;
+}
+
 export const NodeStreamFrameKindSchema = z.enum([
   'hello',
   'dispatch',

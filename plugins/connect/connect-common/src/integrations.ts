@@ -4,13 +4,14 @@ export type IntegrationProvider = 'github' | 'gitlab' | 'jira';
 
 export type IntegrationHealthStatus = 'healthy' | 'degraded' | 'disabled' | 'unknown';
 
-export type IntegrationSecretKind = 'private_key' | 'webhook_secret' | 'access_token';
+export type IntegrationSecretKind = 'private_key' | 'webhook_secret' | 'access_token' | 'test_account';
 
 export const INTEGRATION_PROVIDERS: readonly IntegrationProvider[] = ['github', 'gitlab', 'jira'];
 export const INTEGRATION_SECRET_KINDS: readonly IntegrationSecretKind[] = [
   'private_key',
   'webhook_secret',
   'access_token',
+  'test_account',
 ];
 
 /** Sanitized view of an external integration returned by HTTP APIs (never includes secret plaintext). */

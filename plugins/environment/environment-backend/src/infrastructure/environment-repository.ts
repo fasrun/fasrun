@@ -172,6 +172,12 @@ export interface EnvironmentRepository {
   listRunsByWork(orgId: string, workId: string): Promise<readonly ExecutionRunRecord[]>;
   listActiveRunsForNode(orgId: string, nodeId: string): Promise<readonly ExecutionRunRecord[]>;
   updateRunAckSeq(orgId: string, runId: string, lastSeqAcked: number, now?: Date): Promise<void>;
+  updateRunEvidenceRefs(
+    orgId: string,
+    runId: string,
+    evidenceRefs: readonly string[],
+    now?: Date,
+  ): Promise<ExecutionRunRecord | undefined>;
   markRunInfraRetry(input: {
     readonly orgId: string;
     readonly runId: string;
@@ -507,6 +513,21 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
             updatedAt: now,
           })
           .where(and(eq(executionRun.orgId, orgId), eq(executionRun.id, runId)));
+      });
+    },
+
+    async updateRunEvidenceRefs(orgId, runId, evidenceRefs, now = new Date()) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(executionRun)
+          .set({
+            evidenceRefs: [...evidenceRefs],
+            updatedAt: now,
+            version: sql`${executionRun.version} + 1`,
+          })
+          .where(and(eq(executionRun.orgId, orgId), eq(executionRun.id, runId)))
+          .returning();
+        return updated ? toExecutionRunRecord(updated) : undefined;
       });
     },
 

@@ -6,9 +6,18 @@ import { promisify } from 'node:util';
 import {
   ActiveExecutionTimer,
   formatAttemptBranchName,
+  runE2eVerificationStep,
+  type E2eTestAccountClient,
   type ExecutionFailureKind,
+  type RunE2eVerificationResult,
 } from '@fasrun/plugin-environment-backend';
-import type { ExecutionHookConfig, ExecutionRunStatus, ExecutorKey } from '@fasrun/plugin-environment-common';
+import type { AuditService, FileStorageService } from '@fasrun/backend-plugin-api';
+import type {
+  E2eVerificationConfig,
+  ExecutionHookConfig,
+  ExecutionRunStatus,
+  ExecutorKey,
+} from '@fasrun/plugin-environment-common';
 import type { ExecutionHook } from '@fasrun/plugin-environment-node';
 
 const execFile = promisify(execFileCb);
@@ -71,6 +80,16 @@ export interface NodeExecutionJob {
   readonly preHooks?: readonly ExecutionHookConfig[];
   readonly postHooks?: readonly ExecutionHookConfig[];
   readonly extensionHooks?: readonly ExecutionHook[];
+  readonly e2eVerification?: {
+    readonly stepId: string;
+    readonly config: E2eVerificationConfig;
+    readonly fileStorage: FileStorageService;
+    readonly testAccountClient?: E2eTestAccountClient;
+    readonly audit?: AuditService;
+    readonly actorId: string;
+    readonly requestId: string;
+    readonly onEvidencePersisted?: (evidenceRefs: readonly string[]) => Promise<void>;
+  };
   readonly env?: Readonly<Record<string, string>>;
   readonly execute: (ctx: NodeExecutionRuntimeContext) => Promise<NodeExecutorOutcome>;
   readonly onStatusChange?: (status: ExecutionRunStatus, detail?: string) => void | Promise<void>;
@@ -96,6 +115,7 @@ export interface NodeExecutionResult {
   readonly failureDetail?: string;
   readonly activeElapsedMs: number;
   readonly hookResults: readonly HookExecutionResult[];
+  readonly e2eVerificationResult?: RunE2eVerificationResult;
   readonly outputDataRef?: string;
   readonly credentialsRevoked: boolean;
   readonly tmpCleaned: boolean;
@@ -326,6 +346,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
         let credentialsRevoked = false;
         let tmpCleaned: boolean;
         let takeoverResult: TakeoverMetadata | undefined;
+        let e2eVerificationResult: RunE2eVerificationResult | undefined;
         let executorSummary: Record<string, unknown> = {};
 
         try {
@@ -444,6 +465,47 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
                 finalStatus = 'failed';
                 failureKind = 'zero_commits';
                 failureDetail = `Coding step produced zero new commits on branch "${branchName}"`;
+              } else if (job.e2eVerification) {
+                // D-6 / R-environment-006: run E2E verification with ephemeral test account & collect immutable evidence BEFORE tmpDir cleanup.
+                try {
+                  e2eVerificationResult = await runE2eVerificationStep({
+                    orgId: job.orgId,
+                    workId: job.workId,
+                    runId: job.runId,
+                    stepId: job.e2eVerification.stepId,
+                    attemptNumber: job.attemptNumber,
+                    worktreeDir,
+                    tmpDir,
+                    baseCommitSha,
+                    e2eConfig: job.e2eVerification.config,
+                    fileStorage: job.e2eVerification.fileStorage,
+                    ...(job.e2eVerification.testAccountClient
+                      ? { testAccountClient: job.e2eVerification.testAccountClient }
+                      : {}),
+                    ...(job.e2eVerification.audit ? { audit: job.e2eVerification.audit } : {}),
+                    actorId: job.e2eVerification.actorId,
+                    requestId: job.e2eVerification.requestId,
+                    ...(job.env ? { extraEnv: job.env } : {}),
+                    signal: abortController.signal,
+                    now: () => new Date(clock()),
+                    ...(job.e2eVerification.onEvidencePersisted
+                      ? { onEvidencePersisted: job.e2eVerification.onEvidencePersisted }
+                      : {}),
+                  });
+                  if (e2eVerificationResult.exitCode !== 0) {
+                    finalStatus = 'failed';
+                    failureKind = 'check_failed';
+                    failureDetail = e2eVerificationResult.timedOut
+                      ? `E2E verification timed out after ${String(job.e2eVerification.config.timeoutSeconds)}s`
+                      : `E2E verification exited with code ${String(e2eVerificationResult.exitCode)}`;
+                  } else {
+                    finalStatus = 'completed';
+                  }
+                } catch (e2eErr) {
+                  finalStatus = 'failed';
+                  failureKind = 'check_failed';
+                  failureDetail = e2eErr instanceof Error ? e2eErr.message : String(e2eErr);
+                }
               } else {
                 finalStatus = 'completed';
               }
@@ -524,6 +586,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
           ...(failureDetail !== undefined ? { failureDetail } : {}),
           activeElapsedMs: timer.getActiveElapsedMs(),
           hookResults,
+          ...(e2eVerificationResult !== undefined ? { e2eVerificationResult } : {}),
           ...(outputDataRef !== undefined ? { outputDataRef } : {}),
           credentialsRevoked,
           tmpCleaned,

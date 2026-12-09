@@ -3,6 +3,8 @@ export const PLUGIN_ID = 'environment' as const;
 export {
   CALL_MODE_PREFERENCES,
   CALL_MODES,
+  E2E_EVIDENCE_KINDS,
+  E2eEvidenceKindSchema,
   E2eVerificationConfigSchema,
   EXECUTION_RUN_STATUSES,
   ExecutionEnvTemplateInputSchema,
@@ -23,6 +25,8 @@ export {
   CallModeSchema,
   type CallMode,
   type CallModePreference,
+  type E2eEvidenceArtifact,
+  type E2eEvidenceKind,
   type E2eVerificationConfig,
   type ExecutionEnvTemplateInput,
   type ExecutionEnvTemplateRecord,

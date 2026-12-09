@@ -1,4 +1,21 @@
 export {
+  appendE2eEvidenceToPrBody,
+  collectE2eVisualEvidence,
+  E2E_EVIDENCE_DIR_ENV_KEY,
+  E2E_EVIDENCE_MIME_MAP,
+  E2E_EVIDENCE_SECTION_HEADER,
+  redactSecrets,
+  renderE2eEvidenceMarkdown,
+  runE2eVerificationStep,
+  scanWorktreeAndGitForSecretLeaks,
+  type E2eTestAccountClient,
+  type RunE2eVerificationInput,
+  type RunE2eVerificationResult,
+  type SecretDescriptor,
+  type SecretLeakFinding,
+  type SecretLeakScanResult,
+} from './application/e2e-evidence.js';
+export {
   ActiveExecutionTimer,
   advanceExecutionChain,
   calculateTotalChainAttempts,
