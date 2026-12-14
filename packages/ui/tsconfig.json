@@ -5,7 +5,9 @@
     "rootDir": "src",
     "emitDeclarationOnly": true,
     "types": ["node"],
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
     "customConditions": ["@fasrun/source"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

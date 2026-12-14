@@ -8,5 +8,10 @@
     "lib": ["es2024", "dom", "dom.iterable"],
     "jsx": "react-jsx"
   },
+  "references": [
+    { "path": "../../packages/frontend-app" },
+    { "path": "../../packages/frontend-plugin-api" },
+    { "path": "../../packages/ui" }
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "rsbuild.config.ts"]
 }

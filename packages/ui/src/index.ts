@@ -1,4 +1,42 @@
-/** Placeholder of @fasrun/ui; implemented in M3. */
-export const PACKAGE_STATUS = 'placeholder' as const;
-
-export type PackageStatus = typeof PACKAGE_STATUS;
+export {
+  Button,
+  Card,
+  CostDisplay,
+  FasrunThemeProvider,
+  TabBar,
+  TabularNumber,
+  type ButtonProps,
+  type CardProps,
+  type CostDisplayProps,
+  type FasrunThemeProviderProps,
+  type TabBarProps,
+  type TabItem,
+  type TabularNumberProps,
+} from './components.js';
+export { formatCostDisplay, formatDurationChinese, type CostDisplayModel } from './formatters.js';
+export * from './icons.js';
+export { UiSpecimenPage, type UiSpecimenPageProps } from './specimen.js';
+export {
+  EXECUTION_STATUS_CODES,
+  EXECUTION_STATUS_META,
+  ExecutionStatusBadge,
+  WORK_STATUS_CODES,
+  WORK_STATUS_META,
+  WorkStatusBadge,
+  type ExecutionStatusBadgeProps,
+  type ExecutionStatusCode,
+  type StatusSemanticTone,
+  type StatusVisualMeta,
+  type WorkStatusBadgeProps,
+  type WorkStatusCode,
+} from './status.js';
+export {
+  FASRUN_DARK_TOKENS,
+  FASRUN_FONT_MONO,
+  FASRUN_FONT_SANS,
+  FASRUN_LIGHT_TOKENS,
+  FASRUN_TOKENS_CSS,
+  resolveThemeMode,
+  type ResolvedTheme,
+  type ThemePreference,
+} from './tokens.js';

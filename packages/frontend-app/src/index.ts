@@ -1,4 +1,9 @@
-/** Placeholder of @fasrun/frontend-app; implemented in M3. */
-export const PACKAGE_STATUS = 'placeholder' as const;
-
-export type PackageStatus = typeof PACKAGE_STATUS;
+export { buildPortalCspHeader, isOriginAllowedByCsp, normalizeDeclaredOrigin } from './csp.js';
+export {
+  BUILT_IN_PROTECTED_IDS,
+  BUILT_IN_RESERVED_PATHS,
+  createFrontendAppRegistry,
+  type FrontendAppRegistry,
+  type PageResolution,
+} from './registry.js';
+export { FasrunPortalShell, type FasrunPortalShellProps } from './shell.js';

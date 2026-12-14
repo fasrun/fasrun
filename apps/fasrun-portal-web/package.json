@@ -11,6 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fasrun/frontend-app": "workspace:*",
+    "@fasrun/frontend-plugin-api": "workspace:*",
+    "@fasrun/ui": "workspace:*",
     "fastify": "5.12.8",
     "pino": "10.4.0",
     "react": "19.3.1",

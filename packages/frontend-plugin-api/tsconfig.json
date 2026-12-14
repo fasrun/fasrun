@@ -5,7 +5,10 @@
     "rootDir": "src",
     "emitDeclarationOnly": true,
     "types": ["node"],
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
     "customConditions": ["@fasrun/source"]
   },
-  "include": ["src/**/*.ts"]
+  "references": [{ "path": "../contracts-core" }],
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }
