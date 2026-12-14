@@ -1,17 +1,20 @@
 // Two-phase control-flow controller: physical isolation of untrusted inputs from planner, trusted instruction replanning, replan limit -> needs_human, and late-message routing (SF-5 T011, D-12, R-orchestration-004, TC-CF-009..012, TC-SEC-001).
-import type { AuditService } from '@fasrun/backend-plugin-api';
+import type { AuditService, EventsService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import type { AuthorizationService, AuthzService } from '@fasrun/plugin-identity-node';
 import {
   computeStructureSignature,
+  WORK_COST_ESTIMATED_TOPIC,
   type ControlFlowVersion,
   type LateMessageDisposition,
   type PendingHumanItem,
   type PlanDocument,
   type TrustedPlannerContext,
+  type WorkCostEstimateReminder,
   type WorkRecord,
 } from '@fasrun/plugin-orchestration-common';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
+import { buildWorkCostEstimateReminder } from './cost-reminder.js';
 import type { DataFlowEngine } from './data-flow-engine.js';
 import { validatePlan, type PlanValidationContext } from './validator/validate-plan.js';
 
@@ -78,10 +81,11 @@ export interface TwoPhaseController {
     }[];
   }): Promise<TrustedPlannerContext>;
 
-  /** Transitions from front phase to execution phase ONLY after spec confirmation; invokes planner with zero untrusted data. */
+  /** Transitions from front phase to execution phase ONLY after spec confirmation; invokes planner with zero untrusted data and emits a non-blocking cost estimate reminder (D-10, R-orchestration-008.S1). */
   confirmSpecAndPlanExecution(input: ConfirmSpecAndPlanInput): Promise<{
     readonly work: WorkRecord;
     readonly executionCfv: ControlFlowVersion;
+    readonly costEstimateReminder: WorkCostEstimateReminder;
   }>;
 
   /** Handles an incoming runtime message: authorized instruction replans (up to maxReplans -> needs_human); unauthorized stays untrusted data. */
@@ -106,6 +110,8 @@ export function createTwoPhaseController(options: {
   readonly authorizationService: AuthorizationService;
   readonly planner: PlannerAdapter;
   readonly audit: AuditService;
+  readonly events?: EventsService;
+  readonly onCostEstimated?: (reminder: WorkCostEstimateReminder) => void | Promise<void>;
   readonly clock?: () => Date;
 }): TwoPhaseController {
   const clock = options.clock ?? (() => new Date());
@@ -243,13 +249,45 @@ export function createTwoPhaseController(options: {
           currentCfvId: executionCfv.id,
         })) ?? work;
 
+      const costEstimateReminder = buildWorkCostEstimateReminder({
+        orgId: input.orgId,
+        workId: work.id,
+        triggerMemberId: work.triggerMemberId,
+        cfvId: executionCfv.id,
+        plan: generatedPlan,
+        now: clock(),
+      });
+
+      // Emit non-blocking pre-execution estimated cost reminder to the trigger member (D-10, R-orchestration-008.S1).
+      if (options.events) {
+        await options.events.publish(WORK_COST_ESTIMATED_TOPIC, costEstimateReminder, {
+          orgId: input.orgId,
+        });
+      }
+      if (options.onCostEstimated) {
+        await options.onCostEstimated(costEstimateReminder);
+      }
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        WORK_COST_ESTIMATED_TOPIC,
+        {
+          workId: work.id,
+          triggerMemberId: work.triggerMemberId,
+          cfvId: executionCfv.id,
+          estimatedTotalCostCents: costEstimateReminder.estimatedTotalCostCents,
+          stepCount: costEstimateReminder.stepBreakdown.length,
+          nonBlocking: true,
+        },
+      );
+
       await options.audit.record(
         { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
         'orchestration.execution_plan_created',
         { workId: work.id, cfvId: executionCfv.id, versionNumber: executionCfv.versionNumber },
       );
 
-      return { work: updatedWork, executionCfv };
+      return { work: updatedWork, executionCfv, costEstimateReminder };
     },
 
     async handleRuntimeMessage(input) {

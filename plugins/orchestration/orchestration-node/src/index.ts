@@ -1,7 +1,12 @@
 // Extension points for registering versioned steps and condition evaluators into orchestration (SF-5 T004, D-10, R-orchestration-002).
 import { createExtensionPoint } from '@fasrun/backend-plugin-api';
 import type { DataLabels } from '@fasrun/contracts-core';
-import type { DataTypeName, PlanStepKind } from '@fasrun/plugin-orchestration-common';
+import type {
+  AiReviewFinding,
+  AiReviewRuleInput,
+  DataTypeName,
+  PlanStepKind,
+} from '@fasrun/plugin-orchestration-common';
 
 export interface StepExecutionContext {
   readonly orgId: string;
@@ -66,4 +71,32 @@ export const stepCatalogExtensionPoint = createExtensionPoint<StepCatalogExtensi
 /** Extension point allowing plugins to register deterministic condition evaluators for plans and RBAC rules. */
 export const conditionCatalogExtensionPoint = createExtensionPoint<ConditionCatalogExtensionPoint>({
   id: 'orchestration.conditionCatalog',
+});
+
+export interface AiReviewAdapterInput {
+  readonly orgId: string;
+  readonly workId: string;
+  readonly repo: string;
+  readonly pullNumber?: number;
+  readonly diff: string;
+  readonly changedFiles: readonly string[];
+  readonly matchedReviewRules: readonly AiReviewRuleInput[];
+  readonly fasfileConstraintsSummary?: string;
+}
+
+export interface AiReviewerAdapter {
+  review(input: AiReviewAdapterInput): Promise<{
+    readonly findings: readonly AiReviewFinding[];
+    readonly summary?: string;
+  }>;
+}
+
+export interface AiReviewerExtensionPoint {
+  setReviewer(adapter: AiReviewerAdapter): void;
+  getReviewer(): AiReviewerAdapter | undefined;
+}
+
+/** Extension point allowing a replaceable AI reviewer implementation to power `review.ai_review@1.0.0` (D-10, R-orchestration-008). */
+export const aiReviewerExtensionPoint = createExtensionPoint<AiReviewerExtensionPoint>({
+  id: 'orchestration.aiReviewer',
 });

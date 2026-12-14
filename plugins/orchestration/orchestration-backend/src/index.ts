@@ -1,4 +1,20 @@
 export {
+  AI_REVIEW_STEP_KEY,
+  AI_REVIEW_STEP_VERSION,
+  assertHumanApprovalActor,
+  createAiReviewStepEntry,
+  createCheckPipelineService,
+  matchReviewRulesForPaths,
+  renderAiReviewMarkdown,
+  type CheckPipelineService,
+  type ExecutorChainSlot,
+  type RepairLoopAttemptOutput,
+  type RunCheckPipelineInput,
+  type RunRepairLoopInput,
+  type RunRepairLoopResult,
+} from './application/check-pipeline.js';
+export { buildWorkCostEstimateReminder } from './application/cost-reminder.js';
+export {
   createConditionCatalogRegistry,
   createStepCatalogRegistry,
   type ConditionCatalogRegistry,
