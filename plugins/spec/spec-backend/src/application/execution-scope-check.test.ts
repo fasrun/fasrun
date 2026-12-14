@@ -192,5 +192,64 @@ describe('TC-SPC-002 spec.check_execution_scope@1.0.0 & baseline Fasfile constra
     expect(stepRes.metadata?.['violationCount']).toBe(1);
     expect(isTestFilePath('plugins/spec/src/__tests__/scope.ts')).toBe(true);
     expect(isTestFilePath('plugins/spec/src/scope.ts')).toBe(false);
+
+    // Single-category failure summaries & step input edge cases (non-array, non-record, explicit forbidden/shared/changedFileContents)
+    const outOfScopeOnly = evaluateExecutionScope({
+      changedFiles: ['apps/other/src/index.ts'],
+      allowedPaths: ['plugins/spec/'],
+    });
+    expect(outOfScopeOnly.ok).toBe(false);
+    expect(outOfScopeOnly.summary).toContain('Out-of-scope files');
+    expect(outOfScopeOnly.summary).not.toContain('Forbidden');
+    expect(outOfScopeOnly.summary).not.toContain('Missing test cases');
+
+    const missingTcOnly = evaluateExecutionScope({
+      changedFiles: ['plugins/spec/src/a.test.ts'],
+      allowedPaths: ['plugins/spec/'],
+      expectedTestCases: ['TC-SPC-055'],
+      testFiles: { 'plugins/spec/src/a.test.ts': '// no match' },
+      changedFileContents: {
+        'plugins/spec/src/a.test.ts': 'TC-SPC-055 should not override explicit testFiles',
+        'plugins/spec/src/b.test.ts': 'unrelated',
+      },
+    });
+    expect(missingTcOnly.ok).toBe(false);
+    expect(missingTcOnly.summary).toContain('Missing test cases');
+    expect(missingTcOnly.summary).not.toContain('Forbidden');
+
+    const explicitStepRes = await step!.execute({
+      orgId,
+      workId,
+      stepId: 'check_scope_explicit',
+      inputs: {
+        changedFiles: ['plugins/spec/src/a.ts', 123, 'pnpm-lock.yaml'],
+        allowedPaths: ['plugins/spec/'],
+        sharedAllowedPaths: ['pnpm-lock.yaml'],
+        forbiddenPaths: ['deploy/prod/**'],
+        expectedTestCases: ['TC-SPC-002'],
+        testFiles: ['not-a-record'],
+        changedFileContents: { 'plugins/spec/src/a.test.ts': 'TC-SPC-002', invalid: 42 },
+      },
+      inputLabels: {},
+      actorId: 'svc_core',
+      requestId: 'req_scope_2',
+    });
+    expect(explicitStepRes.outputs['ok']).toBe(true);
+    expect(explicitStepRes.outputs['sharedAllowedHits']).toEqual(['pnpm-lock.yaml']);
+
+    // Minimal step inputs (non-array inputs default to empty cleanly)
+    const minimalStepRes = await step!.execute({
+      orgId,
+      workId: newId('wrk'),
+      stepId: 'check_scope_min',
+      inputs: {
+        changedFiles: 'not-an-array',
+        allowedPaths: null,
+      },
+      inputLabels: {},
+      actorId: 'svc_core',
+      requestId: 'req_scope_3',
+    });
+    expect(minimalStepRes.outputs['ok']).toBe(true);
   });
 });

@@ -47,4 +47,16 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
   it('requires FASRUN_CONNECT_CORE_URL', () => {
     expect(() => createConnectHost({ env: {}, logger: silent })).toThrow(/FASRUN_CONNECT_CORE_URL/);
   });
+
+  it('reads optional FASRUN_CONNECT_MODEL_GATEWAY_URL without requiring DB config', async () => {
+    const host = createConnectHost({
+      env: {
+        FASRUN_CONNECT_CORE_URL: 'http://127.0.0.1:7010',
+        FASRUN_CONNECT_MODEL_GATEWAY_URL: 'http://127.0.0.1:8080',
+      },
+      logger: silent,
+    });
+    expect(host.modelGatewayUrl).toBe('http://127.0.0.1:8080');
+    await host.stop();
+  });
 });

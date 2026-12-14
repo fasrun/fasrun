@@ -29,6 +29,8 @@ export interface ConnectHost {
   readonly port: number;
   /** Listen address from FASRUN_CONNECT_HOST. */
   readonly hostname: string;
+  /** Optional M2 TokenHub / model gateway base URL from FASRUN_CONNECT_MODEL_GATEWAY_URL. */
+  readonly modelGatewayUrl?: string;
   readonly testAccountService?: EphemeralTestAccountService;
   stop(): Promise<void>;
 }
@@ -59,11 +61,14 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
     });
   }
 
+  const modelGatewayUrl = config.get('MODEL_GATEWAY_URL');
+
   return {
     backend,
     logger,
     port: Number(config.get('PORT') ?? DEFAULT_PORT),
     hostname: config.get('HOST') ?? DEFAULT_HOST,
+    ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
     ...(testAccountService ? { testAccountService } : {}),
     stop: () => backend.stop(),
   };

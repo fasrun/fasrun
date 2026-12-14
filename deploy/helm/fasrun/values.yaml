@@ -33,6 +33,17 @@ core:
   # Optional Kubernetes Secret name containing keys `agent-token-secret` and/or `internal-token`.
   # Secrets are never committed to Git.
   secretsName: ''
+  # Optional M2 mTLS gRPC node control plane (SF-6 T012, D-2).
+  # Disabled by default so M0/M1 k3d deploy remains unchanged.
+  grpc:
+    enabled: false
+    port: 7015
+    # Optional Kubernetes Secret name containing `ca.crt`, `tls.crt`, and `tls.key`.
+    tlsSecretName: ''
+    minNodeVersion: ''
+    maxNodeVersion: ''
+    teamMaxConcurrency: ''
+    orgMaxConcurrency: ''
   resources:
     requests:
       cpu: 50m
@@ -45,6 +56,8 @@ connect:
   port: 7011
   # Optional M1 connect settings (connect-svc never holds database credentials).
   reconcileIntervalMs: 300000
+  # Optional M2 TokenHub / model gateway base URL (SF-6 T012, D-7). Empty by default.
+  modelGatewayUrl: ''
   # Optional Kubernetes Secret name containing keys `master-key` and/or `internal-token`.
   secretsName: ''
   resources:

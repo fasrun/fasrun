@@ -44,4 +44,13 @@ describe('fasrun-node-svc (R-platform-004)', () => {
     expect((await host.backend.server.inject({ method: 'GET', url: '/readyz' })).statusCode).toBe(503);
     await host.backend.server.close();
   });
+
+  it('reads optional FASRUN_NODE_WORK_ROOT without requiring DB config', async () => {
+    const host = createNodeHost({
+      env: { FASRUN_NODE_WORK_ROOT: '/tmp/fasrun-node-work' },
+      logger: pino({ level: 'silent' }),
+    });
+    expect(host.workRoot).toBe('/tmp/fasrun-node-work');
+    await host.stop();
+  });
 });

@@ -83,18 +83,24 @@ export interface CoreHost {
   stop(): Promise<void>;
 }
 
+function readPemOrFile(inlinePem: string | undefined, filePath: string | undefined): Buffer | undefined {
+  if (inlinePem && inlinePem.trim().length > 0) return Buffer.from(inlinePem, 'utf8');
+  if (filePath && filePath.trim().length > 0) return readFileSync(filePath);
+  return undefined;
+}
+
 function resolveNodeGrpcFromEnv(config: ReturnType<typeof createRootConfig>): CoreHostNodeGrpcConfig | undefined {
-  const caPath = config.get('GRPC_CA_CERT_PATH');
-  const certPath = config.get('GRPC_CERT_PATH');
-  const keyPath = config.get('GRPC_KEY_PATH');
-  if (!caPath || !certPath || !keyPath) return undefined;
+  const caCertPem = readPemOrFile(config.get('GRPC_CA_CERT'), config.get('GRPC_CA_CERT_PATH'));
+  const serverCertPem = readPemOrFile(config.get('GRPC_SERVER_CERT'), config.get('GRPC_CERT_PATH'));
+  const serverKeyPem = readPemOrFile(config.get('GRPC_SERVER_KEY'), config.get('GRPC_KEY_PATH'));
+  if (!caCertPem || !serverCertPem || !serverKeyPem) return undefined;
   return {
     host: config.get('GRPC_HOST') ?? config.get('HOST') ?? DEFAULT_HOST,
     port: Number(config.get('GRPC_PORT') ?? DEFAULT_GRPC_PORT),
     tls: {
-      caCertPem: readFileSync(caPath),
-      serverCertPem: readFileSync(certPath),
-      serverKeyPem: readFileSync(keyPath),
+      caCertPem,
+      serverCertPem,
+      serverKeyPem,
     },
   };
 }

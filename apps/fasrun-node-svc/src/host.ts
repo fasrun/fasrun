@@ -31,29 +31,37 @@ export interface NodeHost {
   readonly port: number;
   /** Listen address from FASRUN_NODE_HOST. */
   readonly hostname: string;
+  /** Optional worktree root directory from FASRUN_NODE_WORK_ROOT. */
+  readonly workRoot?: string;
   readonly nodeGrpcClient?: NodeGrpcClient;
   readonly executionRunner: NodeExecutionRunner;
   stop(): Promise<void>;
 }
 
+function readPemOrFile(inlinePem: string | undefined, filePath: string | undefined): Buffer | undefined {
+  if (inlinePem && inlinePem.trim().length > 0) return Buffer.from(inlinePem, 'utf8');
+  if (filePath && filePath.trim().length > 0) return readFileSync(filePath);
+  return undefined;
+}
+
 function resolveGrpcClientFromEnv(config: ReturnType<typeof createRootConfig>): NodeGrpcClientOptions | undefined {
   const target = config.get('CORE_GRPC_URL');
   const orgId = config.get('ORG_ID');
-  const caPath = config.get('GRPC_CA_CERT_PATH');
-  const certPath = config.get('GRPC_CERT_PATH');
-  const keyPath = config.get('GRPC_KEY_PATH');
+  const caCertPem = readPemOrFile(config.get('CA_CERT'), config.get('GRPC_CA_CERT_PATH'));
+  const clientCertPem = readPemOrFile(config.get('CLIENT_CERT'), config.get('GRPC_CERT_PATH'));
+  const clientKeyPem = readPemOrFile(config.get('CLIENT_KEY'), config.get('GRPC_KEY_PATH'));
   const ownerMemberId = config.get('OWNER_MEMBER_ID');
-  if (!target || !orgId || !caPath || !certPath || !keyPath || !ownerMemberId) {
+  if (!target || !orgId || !caCertPem || !clientCertPem || !clientKeyPem || !ownerMemberId) {
     return undefined;
   }
-  const clientCertPem = readFileSync(certPath);
   const certFingerprint = computePemCertFingerprint256(clientCertPem);
   const serverNameOverride = config.get('GRPC_SERVER_NAME');
+  const nodeName = config.get('NAME') ?? config.get('ID') ?? 'fasrun-node-svc';
   return {
     target,
     orgId,
     declaration: {
-      name: config.get('NAME') ?? 'fasrun-node-svc',
+      name: nodeName,
       ownerMemberId,
       teamIds: [],
       nodeVersion: config.get('VERSION') ?? '0.1.0',
@@ -65,9 +73,9 @@ function resolveGrpcClientFromEnv(config: ReturnType<typeof createRootConfig>): 
       certFingerprint,
     },
     tls: {
-      caCertPem: readFileSync(caPath),
+      caCertPem,
       clientCertPem,
-      clientKeyPem: readFileSync(keyPath),
+      clientKeyPem,
       ...(serverNameOverride ? { serverNameOverride } : {}),
     },
   };
@@ -106,11 +114,13 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   registerHostRoutes(backend.server, logger, {
     ready: () => (initialised ? Promise.resolve() : Promise.reject(new Error('initialisation not finished'))),
   });
+  const workRoot = config.get('WORK_ROOT');
   return {
     backend,
     logger,
     port: Number(config.get('PORT') ?? DEFAULT_PORT),
     hostname: config.get('HOST') ?? DEFAULT_HOST,
+    ...(workRoot ? { workRoot } : {}),
     ...(nodeGrpcClient ? { nodeGrpcClient } : {}),
     executionRunner,
     stop: () => backend.stop(),
