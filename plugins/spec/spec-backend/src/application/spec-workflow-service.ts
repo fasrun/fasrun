@@ -15,6 +15,7 @@ import {
 } from '@fasrun/plugin-spec-common';
 import type { SpecDrafter } from '@fasrun/plugin-spec-node';
 import type { SpecRepository } from '../infrastructure/spec-repository.js';
+import { createCheckExecutionScopeStepEntry } from './execution-scope-check.js';
 import type { FasfileBaselineService } from './fasfile-service.js';
 
 const APPROVAL_PERMISSION_BY_LAYER: Readonly<Record<SpecLayerKind, string>> = {
@@ -586,12 +587,13 @@ function strInput(inputs: Readonly<Record<string, unknown>>, key: string, fallba
 }
 
 /**
- * Registers `spec.validate@1.0.0` and `spec.open_pr@1.0.0` deterministic system steps into
- * orchestration's `stepCatalogExtensionPoint` (D-14, R-spec-006).
+ * Registers `spec.validate@1.0.0`, `spec.open_pr@1.0.0`, and `spec.check_execution_scope@1.0.0`
+ * deterministic system steps into orchestration's `stepCatalogExtensionPoint` (D-14, D-9, R-spec-006, R-spec-008).
  */
 export function registerSpecCatalogSteps(
   stepCatalog: StepCatalogExtensionPoint,
   getSpecWorkflowService?: () => SpecWorkflowService | undefined,
+  getFasfileService?: () => FasfileBaselineService | undefined,
 ): void {
   if (!stepCatalog.getStep('spec.validate', '1.0.0')) {
     stepCatalog.registerStep({
@@ -687,5 +689,9 @@ export function registerSpecCatalogSteps(
         };
       },
     });
+  }
+
+  if (!stepCatalog.getStep('spec.check_execution_scope', '1.0.0')) {
+    stepCatalog.registerStep(createCheckExecutionScopeStepEntry(getFasfileService));
   }
 }
