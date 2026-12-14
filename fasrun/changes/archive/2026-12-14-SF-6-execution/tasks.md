@@ -14,7 +14,7 @@
 - [x] T010 任务前预计成本提醒、含 AI 评审的检查流水线与续修回路编排 — 对应 R-orchestration-008、D-10；依赖 T004、T006、T009；修改范围 plugins/orchestration/、apps/fasrun-core-svc/；用例 TC-ORCHESTRATION-011（R-orchestration-008.S1，执行段通过五项校验后向触发人发出预计成本提醒且不阻断执行）、TC-MRG-001（R-orchestration-008.S1、R-orchestration-008.S2，AI 评审严重意见阻断检查进入续修回路、Fasfile 专门评审规则生效、AI 评审绝不计为人工批准）
 - [x] T011 澄清提问恢复、人工介入（暂停/取消/接管）、职责分离代码 PR 验收合并与自动归档闭环 — 对应 R-orchestration-009、D-11；依赖 T008、T010；修改范围 plugins/orchestration/、plugins/spec/、plugins/entry/、apps/fasrun-core-svc/；用例 TC-ORCHESTRATION-012（R-orchestration-009.S1，执行提问经消息队列回答恢复，暂停/取消/接管 HTTP 接口鉴权与审计）、TC-ORCHESTRATION-013（R-orchestration-009.S2，独立评审人与合并审批人职责分离校验、合并队列落地与自动规格归档）
 - [x] T012 覆盖率门槛、Helm M2 环境变量装配与三宿主全链路端到端验收测试 — 对应 R-environment-001、R-environment-002、R-environment-003、R-environment-004、R-environment-005、R-environment-006、R-connect-005、R-connect-006、R-spec-008、R-orchestration-008、R-orchestration-009、D-1、D-2、D-3、D-4、D-5、D-6、D-7、D-8、D-9、D-10、D-11；依赖 T007、T011；修改范围 deploy/helm/、plugins/environment/、plugins/spec/、apps/fasrun-core-svc/、apps/fasrun-connect-svc/、apps/fasrun-node-svc/；用例 TC-DSP-008（三宿主联调全链路：工单→规格 PR 确认→派发 FASRUN-NODE-SVC 沙箱执行→范围核对与 AI 评审→端到端证据附 PR→职责分离人工评审与合并队列落地→自动归档）
-- [ ] T013 收尾：归档 SF-6 — 对应 R-spec-004、D-11；依赖 T012；修改范围 fasrun/；用例 无新增（完成标准：`fasrun spec validate fasrun/` 通过，四项能力域规格增量合并进 `fasrun/specs/`，变更目录移入 `fasrun/changes/archive/`，并关闭 Issue #140）
+- [x] T013 收尾：归档 SF-6 — 对应 R-spec-004、D-11；依赖 T012；修改范围 fasrun/；用例 无新增（完成标准：`fasrun spec validate fasrun/` 通过，四项能力域规格增量合并进 `fasrun/specs/`，变更目录移入 `fasrun/changes/archive/`，并关闭 Issue #140）
 
 ## 说明
 
