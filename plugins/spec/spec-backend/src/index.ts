@@ -1,8 +1,17 @@
 export {
+  createCheckExecutionScopeStepEntry,
+  evaluateExecutionScope,
+  isTestFilePath,
+  type ExecutionScopeCheckInput,
+  type ExecutionScopeCheckResult,
+  type ForbiddenPathHit,
+} from './application/execution-scope-check.js';
+export {
   createFasfileBaselineService,
   type FasfileBaselineService,
   type FasfileBaselineSnapshot,
   type SnapshotBaselineFasfileInput,
+  type WorkExecutionConstraints,
 } from './application/fasfile-service.js';
 export {
   buildValidationFileMap,

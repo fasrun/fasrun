@@ -7,7 +7,7 @@ export type RepoConfigKind = 'fasrun.yaml' | 'Fasfile';
 export const SUPPORTED_REPO_CONFIG_VERSION = 1;
 
 const KNOWN_KEYS: Record<RepoConfigKind, readonly string[]> = {
-  'fasrun.yaml': ['version', 'project', 'spec_root', 'spec_template', 'shared_files'],
+  'fasrun.yaml': ['version', 'project', 'spec_root', 'spec_template', 'shared_files', 'shared_allowed_paths'],
   Fasfile: [
     'version',
     'principles',
@@ -15,6 +15,8 @@ const KNOWN_KEYS: Record<RepoConfigKind, readonly string[]> = {
     'quality_gates',
     'protected_paths',
     'high_risk_paths',
+    'forbidden_paths',
+    'review_rules',
     'agent',
     'pre_confirm_domains',
     'security_overrides',
@@ -60,4 +62,21 @@ export function readSpecRootFromConfig(text: string): string {
     // Caller validates YAML separately via validateRepoConfig.
   }
   return 'fasrun/';
+}
+
+/** Extracts `shared_files` / `shared_allowed_paths` allowlist from a `fasrun.yaml` document (SF-6 T009, D-9, R-spec-008). */
+export function readSharedFilesFromConfig(text: string): readonly string[] {
+  try {
+    const doc: unknown = parse(text);
+    if (doc && typeof doc === 'object' && !Array.isArray(doc)) {
+      const record = doc as Record<string, unknown>;
+      const raw = record.shared_allowed_paths ?? record.shared_files;
+      if (Array.isArray(raw)) {
+        return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+      }
+    }
+  } catch {
+    // Caller validates YAML separately via validateRepoConfig.
+  }
+  return [];
 }

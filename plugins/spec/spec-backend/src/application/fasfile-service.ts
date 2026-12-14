@@ -2,12 +2,23 @@
 import type { AuditService, FileStorageService } from '@fasrun/backend-plugin-api';
 import { canonicalJson, ErrorCodes, FasrunError, sha256Hex } from '@fasrun/contracts-core';
 import {
+  buildFasfileConstraintsSummary,
   matchPreConfirmDomains,
   parseAndValidateFasfile,
   type FasfileDocument,
   type OrgSecurityPolicyBaseline,
   type PreConfirmDomainMatchResult,
 } from '@fasrun/plugin-spec-common';
+
+export interface WorkExecutionConstraints {
+  readonly orgId: string;
+  readonly workId: string;
+  readonly repo: string;
+  readonly baselineCommitSha: string;
+  readonly dataRef: string;
+  readonly summary: string;
+  readonly fasfile: FasfileDocument;
+}
 
 export interface FasfileBaselineSnapshot {
   readonly orgId: string;
@@ -48,6 +59,9 @@ export interface FasfileBaselineService {
       readonly specText?: string;
     },
   ): Promise<PreConfirmDomainMatchResult>;
+
+  /** Builds structured execution-time constraints summary from the work's pinned baseline Fasfile (SF-6 T009, D-9, R-spec-008.S1). */
+  buildWorkExecutionConstraints(orgId: string, workId: string): Promise<WorkExecutionConstraints | undefined>;
 }
 
 const EMPTY_MATCH: PreConfirmDomainMatchResult = {
@@ -154,6 +168,23 @@ export function createFasfileBaselineService(options: {
       const snapshot = await readWorkSnapshot(orgId, workId);
       if (!snapshot) return EMPTY_MATCH;
       return matchPreConfirmDomains(snapshot.fasfile, target);
+    },
+
+    async buildWorkExecutionConstraints(orgId, workId) {
+      const snapshot = await readWorkSnapshot(orgId, workId);
+      if (!snapshot) return undefined;
+      return {
+        orgId: snapshot.orgId,
+        workId: snapshot.workId,
+        repo: snapshot.repo,
+        baselineCommitSha: snapshot.baselineCommitSha,
+        dataRef: snapshot.dataRef,
+        summary: buildFasfileConstraintsSummary(snapshot.fasfile, {
+          repo: snapshot.repo,
+          baselineCommitSha: snapshot.baselineCommitSha,
+        }),
+        fasfile: snapshot.fasfile,
+      };
     },
   };
 }

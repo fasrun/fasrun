@@ -4,13 +4,18 @@ export const PLUGIN_ID = 'spec' as const;
 export { archiveSpecs, type ArchiveSpecOptions, type ArchiveSpecResult } from './archive.js';
 export {
   AutonomyLevelSchema,
+  buildFasfileConstraintsSummary,
+  FasfileReviewRuleSchema,
   FasfileSchema,
   FasfileSecurityOverridesSchema,
+  matchesFasfilePathPattern,
+  matchFasfileReviewRules,
   matchPreConfirmDomains,
   parseAndValidateFasfile,
   PreConfirmDomainRuleSchema,
   type AutonomyLevel,
   type FasfileDocument,
+  type FasfileReviewRule,
   type FasfileSecurityOverrides,
   type FasfileValidationIssue,
   type FasfileValidationResult,
@@ -31,6 +36,7 @@ export {
   USER_STORY_ID_RE,
 } from './parser.js';
 export {
+  readSharedFilesFromConfig,
   readSpecRootFromConfig,
   SUPPORTED_REPO_CONFIG_VERSION,
   validateRepoConfig,
