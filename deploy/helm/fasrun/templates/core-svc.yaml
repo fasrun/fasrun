@@ -29,6 +29,10 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.core.port }}
+            {{- if .Values.core.grpc.enabled }}
+            - name: grpc
+              containerPort: {{ .Values.core.grpc.port }}
+            {{- end }}
           env:
             - name: FASRUN_CORE_HOST
               value: "0.0.0.0"
@@ -71,6 +75,48 @@ spec:
                   key: internal-token
                   optional: true
             {{- end }}
+            {{- if .Values.core.grpc.enabled }}
+            - name: FASRUN_CORE_GRPC_HOST
+              value: "0.0.0.0"
+            - name: FASRUN_CORE_GRPC_PORT
+              value: {{ .Values.core.grpc.port | quote }}
+            {{- if .Values.core.grpc.tlsSecretName }}
+            - name: FASRUN_CORE_GRPC_CA_CERT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.core.grpc.tlsSecretName }}
+                  key: ca.crt
+                  optional: true
+            - name: FASRUN_CORE_GRPC_SERVER_CERT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.core.grpc.tlsSecretName }}
+                  key: tls.crt
+                  optional: true
+            - name: FASRUN_CORE_GRPC_SERVER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.core.grpc.tlsSecretName }}
+                  key: tls.key
+                  optional: true
+            {{- end }}
+            {{- end }}
+            {{- if .Values.core.grpc.minNodeVersion }}
+            - name: FASRUN_CORE_MIN_NODE_VERSION
+              value: {{ .Values.core.grpc.minNodeVersion | quote }}
+            {{- end }}
+            {{- if .Values.core.grpc.maxNodeVersion }}
+            - name: FASRUN_CORE_MAX_NODE_VERSION
+              value: {{ .Values.core.grpc.maxNodeVersion | quote }}
+            {{- end }}
+            {{- if .Values.core.grpc.teamMaxConcurrency }}
+            - name: FASRUN_CORE_TEAM_MAX_CONCURRENCY
+              value: {{ .Values.core.grpc.teamMaxConcurrency | quote }}
+            {{- end }}
+            {{- if .Values.core.grpc.orgMaxConcurrency }}
+            - name: FASRUN_CORE_ORG_MAX_CONCURRENCY
+              value: {{ .Values.core.grpc.orgMaxConcurrency | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
@@ -104,3 +150,8 @@ spec:
     - name: http
       port: {{ .Values.core.port }}
       targetPort: http
+    {{- if .Values.core.grpc.enabled }}
+    - name: grpc
+      port: {{ .Values.core.grpc.port }}
+      targetPort: grpc
+    {{- end }}

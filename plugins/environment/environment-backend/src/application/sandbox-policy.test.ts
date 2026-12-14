@@ -222,4 +222,157 @@ if (mode === 'write') {
     );
     expect(audits).toHaveLength(4);
   });
+
+  it('covers seatbelt fallback, usage/quota streaming, trailing stdout buffer, temp file cleanup, abort cancellation, and spawn errors', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'fasrun-sandbox-branches-'));
+    tempDirs.push(root);
+    const worktreeDir = join(root, 'worktree');
+    const tmpDir = join(root, 'tmp');
+    mkdirSync(worktreeDir, { recursive: true });
+    mkdirSync(tmpDir, { recursive: true });
+
+    // Missing seatbelt binary falls back cleanly to node_permission / restricted_env (cached on repeat)
+    const fallbackNode = wrapCommandWithSandbox(
+      { command: process.execPath, args: ['non-existent-script.mjs'], env: {} },
+      makeContext({ worktreeDir, tmpDir }),
+      { worktreeDir, tmpDir, platform: 'darwin', seatbeltBinary: join(root, 'missing-seatbelt') },
+    );
+    expect(fallbackNode.mode).toBe('node_permission');
+    const fallbackCached = wrapCommandWithSandbox(
+      { command: '/bin/echo', args: ['hi'], env: {} },
+      makeContext({ worktreeDir, tmpDir }),
+      { worktreeDir, tmpDir, platform: 'darwin', seatbeltBinary: join(root, 'missing-seatbelt') },
+    );
+    expect(fallbackCached.mode).toBe('restricted_env');
+
+    // Cross-platform deterministic Seatbelt profile wrapping (exercises macos_seatbelt branch on Linux CI too)
+    const fakeSeatbelt = wrapCommandWithSandbox(
+      { command: '/bin/echo', args: ['hi'], env: {} },
+      makeContext({ worktreeDir, tmpDir }),
+      { worktreeDir, tmpDir, platform: 'darwin', seatbeltBinary: '/usr/bin/true' },
+    );
+    expect(fakeSeatbelt.mode).toBe('macos_seatbelt');
+    expect(fakeSeatbelt.profilePath).toBeDefined();
+    expect(existsSync(fakeSeatbelt.profilePath!)).toBe(true);
+
+    // Team API without modelGatewayUrl omits *_BASE_URL
+    for (const executorKey of ['claude-code', 'codex', 'agy'] as const) {
+      const ctxNoUrl = makeContext({ executorKey, worktreeDir, tmpDir });
+      const { modelGatewayUrl, ...withoutUrl } = ctxNoUrl;
+      expect(modelGatewayUrl).toBeDefined();
+      const env = buildSandboxedEnv(withoutUrl, { sandboxHomeDir: join(tmpDir, 'h') });
+      expect(env['ANTHROPIC_BASE_URL']).toBeUndefined();
+      expect(env['OPENAI_BASE_URL']).toBeUndefined();
+      expect(env['GEMINI_API_BASE']).toBeUndefined();
+    }
+
+    // Streaming usage (with cost), quota_exhausted, tempFiles cleanup, and trailing buffer without newline
+    const scriptPath = join(worktreeDir, 'stream-mock.mjs');
+    writeFileSync(
+      scriptPath,
+      [
+        "process.stdout.write(JSON.stringify({ kind: 'usage', prompt: 120, completion: 30, cost: 4 }) + '\\n\\n');",
+        "process.stdout.write(JSON.stringify({ kind: 'quota' }));",
+      ].join('\n'),
+      'utf8',
+    );
+    const tempMcpPath = join(tmpDir, 'nested', 'ephemeral-mcp.json');
+    const seenEvents: string[] = [];
+    const streamRes = await executeSandboxedAdapter({
+      adapter: {
+        executorKey: 'claude-code',
+        displayName: 'Stream Mock',
+        buildCommand: () => ({
+          command: process.execPath,
+          args: [scriptPath],
+          env: {},
+          tempFiles: [{ path: tempMcpPath, content: '{"ok":true}' }],
+        }),
+        parseStreamLine: (line) => {
+          const parsed = JSON.parse(line) as { kind: string; prompt?: number; completion?: number; cost?: number };
+          if (parsed.kind === 'usage') {
+            return [
+              {
+                type: 'usage',
+                usage: {
+                  promptTokens: parsed.prompt ?? 0,
+                  completionTokens: parsed.completion ?? 0,
+                  totalTokens: (parsed.prompt ?? 0) + (parsed.completion ?? 0),
+                  estimatedCostCents: parsed.cost ?? 0,
+                },
+              },
+            ];
+          }
+          if (parsed.kind === 'quota') {
+            return [{ type: 'quota_exhausted', message: 'rate limit' }];
+          }
+          return [];
+        },
+      },
+      ctx: makeContext({ worktreeDir, tmpDir, executorKey: 'claude-code' }),
+      platform: 'linux',
+      onEvent: (evt) => seenEvents.push(evt.type),
+    });
+    expect(streamRes.exitCode).toBe(0);
+    expect(streamRes.usage).toEqual({
+      promptTokens: 120,
+      completionTokens: 30,
+      totalTokens: 150,
+      estimatedCostCents: 4,
+    });
+    expect(streamRes.quotaExhausted).toBe(true);
+    expect(streamRes.tempFilesCleaned).toBe(true);
+    expect(existsSync(tempMcpPath)).toBe(false);
+    expect(seenEvents).toEqual(['usage', 'quota_exhausted']);
+
+    // Already-aborted AbortSignal cancels immediately
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const sleepScript = join(worktreeDir, 'sleep.mjs');
+    writeFileSync(sleepScript, 'setTimeout(() => {}, 10000);', 'utf8');
+    const cancelledPre = await executeSandboxedAdapter({
+      adapter: {
+        executorKey: 'codex',
+        displayName: 'Sleep Mock',
+        buildCommand: () => ({ command: process.execPath, args: [sleepScript], env: {} }),
+        parseStreamLine: () => [],
+      },
+      ctx: makeContext({ worktreeDir, tmpDir, executorKey: 'codex', signal: preAborted.signal }),
+      platform: 'linux',
+      killGraceMs: 25,
+    });
+    expect(cancelledPre.cancelled).toBe(true);
+
+    // Mid-flight AbortSignal triggers SIGTERM/SIGKILL cleanly
+    const liveAbort = new AbortController();
+    const cancelledLive = await executeSandboxedAdapter({
+      adapter: {
+        executorKey: 'codex',
+        displayName: 'Sleep Mock 2',
+        buildCommand: () => ({ command: process.execPath, args: [sleepScript], env: {} }),
+        parseStreamLine: () => [],
+      },
+      ctx: makeContext({ worktreeDir, tmpDir, executorKey: 'codex', signal: liveAbort.signal }),
+      platform: 'linux',
+      killGraceMs: 25,
+      onChildProcess: () => {
+        setTimeout(() => liveAbort.abort(), 30);
+      },
+    });
+    expect(cancelledLive.cancelled).toBe(true);
+
+    // Spawn error returns exitCode 1 with error text in stderr
+    const spawnErrRes = await executeSandboxedAdapter({
+      adapter: {
+        executorKey: 'agy',
+        displayName: 'Missing Bin',
+        buildCommand: () => ({ command: join(root, 'definitely-does-not-exist-bin'), args: [], env: {} }),
+        parseStreamLine: () => [],
+      },
+      ctx: makeContext({ worktreeDir, tmpDir, executorKey: 'agy' }),
+      platform: 'linux',
+    });
+    expect(spawnErrRes.exitCode).toBe(1);
+    expect(spawnErrRes.stderr.length).toBeGreaterThan(0);
+  });
 });

@@ -40,6 +40,10 @@ spec:
             - name: FASRUN_CONNECT_RECONCILE_INTERVAL_MS
               value: {{ .Values.connect.reconcileIntervalMs | quote }}
             {{- end }}
+            {{- if .Values.connect.modelGatewayUrl }}
+            - name: FASRUN_CONNECT_MODEL_GATEWAY_URL
+              value: {{ .Values.connect.modelGatewayUrl | quote }}
+            {{- end }}
             {{- if .Values.connect.secretsName }}
             - name: FASRUN_CONNECT_MASTER_KEY
               valueFrom:
