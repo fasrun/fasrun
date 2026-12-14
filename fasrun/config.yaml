@@ -26,5 +26,7 @@ allowedPaths:
   - LICENSE
   - CONTRIBUTING.md
   - README.md
+  - SETUP.md
+  - JOIN.md
   - fasrun.yaml
   - Fasfile
