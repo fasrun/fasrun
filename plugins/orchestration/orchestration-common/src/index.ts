@@ -1,4 +1,17 @@
 export {
+  AI_REVIEW_SEVERITIES,
+  AiReviewSeveritySchema,
+  WORK_COST_ESTIMATED_TOPIC,
+  type AiReviewFinding,
+  type AiReviewResult,
+  type AiReviewRuleInput,
+  type AiReviewSeverity,
+  type CheckPipelineOutcome,
+  type PrHumanApprovalState,
+  type StepCostBreakdownEntry,
+  type WorkCostEstimateReminder,
+} from './review.js';
+export {
   type ControlFlowSource,
   type ControlFlowVersion,
   type DiscussionLinkRole,

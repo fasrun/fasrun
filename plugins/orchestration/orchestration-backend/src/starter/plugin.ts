@@ -1,7 +1,13 @@
 // Assembly only (tech plan 2.1): wires services and catalog extension points to the orchestration application layer.
 import { coreServices, createBackendPlugin } from '@fasrun/backend-plugin-api';
-import { conditionCatalogExtensionPoint, stepCatalogExtensionPoint } from '@fasrun/plugin-orchestration-node';
+import {
+  aiReviewerExtensionPoint,
+  conditionCatalogExtensionPoint,
+  stepCatalogExtensionPoint,
+  type AiReviewerAdapter,
+} from '@fasrun/plugin-orchestration-node';
 import { createConditionCatalogRegistry, createStepCatalogRegistry } from '../application/catalog-registry.js';
+import { createAiReviewStepEntry } from '../application/check-pipeline.js';
 import { getStatus } from '../application/status.js';
 
 export const orchestrationPlugin = createBackendPlugin({
@@ -9,9 +15,21 @@ export const orchestrationPlugin = createBackendPlugin({
   register(env) {
     const stepCatalog = createStepCatalogRegistry();
     const conditionCatalog = createConditionCatalogRegistry();
+    let activeReviewer: AiReviewerAdapter | undefined;
 
     env.registerExtensionPoint(stepCatalogExtensionPoint, stepCatalog);
     env.registerExtensionPoint(conditionCatalogExtensionPoint, conditionCatalog);
+    env.registerExtensionPoint(aiReviewerExtensionPoint, {
+      setReviewer(adapter) {
+        activeReviewer = adapter;
+        if (!stepCatalog.getStep('review.ai_review', '1.0.0')) {
+          stepCatalog.registerStep(createAiReviewStepEntry({ getReviewer: () => activeReviewer }));
+        }
+      },
+      getReviewer() {
+        return activeReviewer;
+      },
+    });
 
     env.registerInit({
       deps: { logger: coreServices.logger, router: coreServices.httpRouter },
@@ -43,6 +61,7 @@ export const orchestrationPlugin = createBackendPlugin({
         logger.info('orchestration plugin initialised', {
           registeredSteps: stepCatalog.listSteps().length,
           registeredConditions: conditionCatalog.listConditions().length,
+          hasAiReviewer: activeReviewer !== undefined,
         });
       },
     });
