@@ -14,6 +14,12 @@ export {
   type WorkExecutionConstraints,
 } from './application/fasfile-service.js';
 export {
+  createSpecArchiveStepEntry,
+  runSpecArchive,
+  SPEC_ARCHIVE_STEP_KEY,
+  SPEC_ARCHIVE_STEP_VERSION,
+} from './application/spec-archive-step.js';
+export {
   buildValidationFileMap,
   createSpecWorkflowService,
   registerSpecCatalogSteps,

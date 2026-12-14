@@ -17,6 +17,7 @@ import type { SpecDrafter } from '@fasrun/plugin-spec-node';
 import type { SpecRepository } from '../infrastructure/spec-repository.js';
 import { createCheckExecutionScopeStepEntry } from './execution-scope-check.js';
 import type { FasfileBaselineService } from './fasfile-service.js';
+import { createSpecArchiveStepEntry } from './spec-archive-step.js';
 
 const APPROVAL_PERMISSION_BY_LAYER: Readonly<Record<SpecLayerKind, string>> = {
   requirements: 'spec.approve_requirements',
@@ -693,5 +694,9 @@ export function registerSpecCatalogSteps(
 
   if (!stepCatalog.getStep('spec.check_execution_scope', '1.0.0')) {
     stepCatalog.registerStep(createCheckExecutionScopeStepEntry(getFasfileService));
+  }
+
+  if (!stepCatalog.getStep('spec.archive', '1.0.0')) {
+    stepCatalog.registerStep(createSpecArchiveStepEntry());
   }
 }

@@ -11,7 +11,11 @@ export {
   type UnifiedRouteHandler,
   type UnifiedRouteHandlerContext,
 } from './application/http-router-adapter.js';
-export { M1_RESOURCE_HTTP_CONTRACTS } from './application/m1-contracts.js';
+export {
+  ALL_RESOURCE_HTTP_CONTRACTS,
+  M1_RESOURCE_HTTP_CONTRACTS,
+  M2_WORK_INTERVENTION_HTTP_CONTRACTS,
+} from './application/m1-contracts.js';
 export {
   createM1McpTools,
   type M1McpToolDependencies,

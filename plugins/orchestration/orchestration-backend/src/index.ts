@@ -1,4 +1,16 @@
 export {
+  createExecutionClosureCoordinator,
+  type AnswerQuestionResult,
+  type CodePrApprovalState,
+  type CodePrArchiveClosureResult,
+  type ExecutionClosureCoordinator,
+  type ExecutionClosureCoordinatorDeps,
+  type NodeControlFrameDispatch,
+  type PendingExecutionQuestion,
+  type WorkInterventionAction,
+  type WorkInterventionResult,
+} from './application/execution-closure.js';
+export {
   AI_REVIEW_STEP_KEY,
   AI_REVIEW_STEP_VERSION,
   assertHumanApprovalActor,
