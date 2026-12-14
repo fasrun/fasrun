@@ -218,3 +218,106 @@ export const M1_RESOURCE_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
     }),
   },
 ];
+
+const WorkInterventionRequestSchema = z.object({
+  reason: z.string().min(1).max(1000).optional(),
+  runId: z.string().min(1).optional(),
+  nodeId: z.string().min(1).optional(),
+  branchName: z.string().min(1).optional(),
+});
+
+const WorkInterventionResponseSchema = z.object({
+  workId: z.string(),
+  action: z.enum(['pause', 'resume', 'cancel', 'takeover']),
+  status: z.string(),
+  branchPreserved: z.boolean().optional(),
+  branchName: z.string().optional(),
+  autoRetryLocked: z.boolean().optional(),
+  actedBy: z.string(),
+  actedAt: z.string(),
+});
+
+/** M2 runtime human-intervention and question-answer resourceful HTTP contracts (SF-6 T011, D-11, R-orchestration-009.S1). */
+export const M2_WORK_INTERVENTION_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
+  {
+    id: 'orchestration.pause_work',
+    plugin: 'orchestration',
+    method: 'POST',
+    path: '/api/orchestration/v1/works/:id/pause',
+    summary: 'Pause an active work execution pending human intervention',
+    permission: 'work.intervene',
+    risk: { readOnly: false, destructive: false, idempotent: true },
+    requestSchema: WorkInterventionRequestSchema,
+    responseSchema: WorkInterventionResponseSchema,
+    successStatus: 200,
+    supportsIdempotency: true,
+  },
+  {
+    id: 'orchestration.resume_work',
+    plugin: 'orchestration',
+    method: 'POST',
+    path: '/api/orchestration/v1/works/:id/resume',
+    summary: 'Resume a paused work execution',
+    permission: 'work.intervene',
+    risk: { readOnly: false, destructive: false, idempotent: true },
+    requestSchema: WorkInterventionRequestSchema,
+    responseSchema: WorkInterventionResponseSchema,
+    successStatus: 200,
+    supportsIdempotency: true,
+  },
+  {
+    id: 'orchestration.cancel_work',
+    plugin: 'orchestration',
+    method: 'POST',
+    path: '/api/orchestration/v1/works/:id/cancel',
+    summary: 'Cancel an active execution while preserving agent branches and run logs',
+    permission: 'work.intervene',
+    risk: { readOnly: false, destructive: true, idempotent: true },
+    requestSchema: WorkInterventionRequestSchema,
+    responseSchema: WorkInterventionResponseSchema,
+    successStatus: 200,
+    supportsIdempotency: true,
+  },
+  {
+    id: 'orchestration.takeover_work',
+    plugin: 'orchestration',
+    method: 'POST',
+    path: '/api/orchestration/v1/works/:id/takeover',
+    summary: 'Lock automatic retry and hand the execution session over to a human operator',
+    permission: 'work.intervene',
+    risk: { readOnly: false, destructive: false, idempotent: true },
+    requestSchema: WorkInterventionRequestSchema,
+    responseSchema: WorkInterventionResponseSchema,
+    successStatus: 200,
+    supportsIdempotency: true,
+  },
+  {
+    id: 'orchestration.answer_question',
+    plugin: 'orchestration',
+    method: 'POST',
+    path: '/api/orchestration/v1/works/:id/answer-question',
+    summary: 'Deliver a clarification answer via independent message_queue and resume node execution',
+    permission: 'work.answer',
+    risk: { readOnly: false, destructive: false, idempotent: true },
+    requestSchema: z.object({
+      questionId: z.string().min(1),
+      answer: z.string().min(1),
+    }),
+    responseSchema: z.object({
+      workId: z.string(),
+      questionId: z.string(),
+      resumed: z.boolean(),
+      dispatchedViaMessageQueue: z.boolean(),
+      nodeFrameSent: z.boolean(),
+      answeredBy: z.string(),
+      answeredAt: z.string(),
+    }),
+    successStatus: 200,
+    supportsIdempotency: true,
+  },
+];
+
+export const ALL_RESOURCE_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
+  ...M1_RESOURCE_HTTP_CONTRACTS,
+  ...M2_WORK_INTERVENTION_HTTP_CONTRACTS,
+];

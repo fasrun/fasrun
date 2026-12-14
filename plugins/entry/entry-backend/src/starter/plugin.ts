@@ -2,7 +2,7 @@
 import { coreServices, createBackendPlugin } from '@fasrun/backend-plugin-api';
 import { httpContractExtensionPoint, mcpToolExtensionPoint } from '@fasrun/plugin-entry-node';
 import { createHttpContractRegistry, createMcpToolRegistry } from '../application/contract-registry.js';
-import { M1_RESOURCE_HTTP_CONTRACTS } from '../application/m1-contracts.js';
+import { ALL_RESOURCE_HTTP_CONTRACTS } from '../application/m1-contracts.js';
 import { generateOpenApi31Document } from '../application/openapi-generator.js';
 import { getStatus } from '../application/status.js';
 
@@ -12,8 +12,8 @@ export const entryPlugin = createBackendPlugin({
     const httpContracts = createHttpContractRegistry();
     const mcpTools = createMcpToolRegistry();
 
-    // Seed baseline M1 resource contracts so OpenAPI 3.1 aggregation is always complete; additional plugins can register more.
-    for (const contract of M1_RESOURCE_HTTP_CONTRACTS) {
+    // Seed baseline M1 + M2 resource contracts so OpenAPI 3.1 aggregation is always complete; additional plugins can register more.
+    for (const contract of ALL_RESOURCE_HTTP_CONTRACTS) {
       httpContracts.registerHttpContract(contract);
     }
 
