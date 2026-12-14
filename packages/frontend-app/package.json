@@ -1,7 +1,7 @@
 {
   "name": "@fasrun/frontend-app",
   "version": "0.0.0",
-  "description": "Frontend application shell (placeholder, implemented in M3)",
+  "description": "Frontend application shell, non-overridable built-in registry, authz visibility, and CSP builder",
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
@@ -15,10 +15,22 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsdown"
+    "build": "tsdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fasrun/contracts-core": "workspace:*",
+    "@fasrun/frontend-plugin-api": "workspace:*",
+    "@fasrun/ui": "workspace:*",
+    "react": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "happy-dom": "21.0.4",
+    "react-dom": "19.3.1",
     "tsdown": "0.23.5",
     "vitest": "4.1.12"
   }

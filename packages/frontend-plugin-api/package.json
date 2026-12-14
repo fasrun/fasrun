@@ -1,7 +1,7 @@
 {
   "name": "@fasrun/frontend-plugin-api",
   "version": "0.0.0",
-  "description": "Frontend plugin API (placeholder, implemented in M3)",
+  "description": "Frontend plugin extension contracts and runtime context for FASRUN-PORTAL-WEB",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -15,10 +15,16 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsdown"
+    "build": "tsdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fasrun/contracts-core": "workspace:*",
+    "react": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
     "tsdown": "0.23.5",
     "vitest": "4.1.12"
   }

@@ -1,0 +1,128 @@
+// @vitest-environment happy-dom
+// Unit & accessibility tests for @fasrun/ui tokens, 15+6 dual-layer status badges, formatters, and UiSpecimenPage (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
+import axe from 'axe-core';
+import { act, type ReactElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+import {
+  EXECUTION_STATUS_CODES,
+  EXECUTION_STATUS_META,
+  FASRUN_DARK_TOKENS,
+  FASRUN_FONT_MONO,
+  FASRUN_LIGHT_TOKENS,
+  FASRUN_TOKENS_CSS,
+  formatCostDisplay,
+  formatDurationChinese,
+  resolveThemeMode,
+  UiSpecimenPage,
+  WORK_STATUS_CODES,
+  WORK_STATUS_META,
+} from './index.js';
+
+function renderElement(node: ReactElement): { container: HTMLDivElement; unmount: () => void } {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(node);
+  });
+  return {
+    container,
+    unmount: () => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    },
+  };
+}
+
+describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page & accessibility (R-platform-019.S1)', () => {
+  it('TC-UI-001 defines light/dark --fasrun-* tokens, tabular-nums monospace Chinese fallback, duration/cost formatters, and distinct 4 key states', () => {
+    expect(Object.keys(FASRUN_LIGHT_TOKENS).every((k) => k.startsWith('--fasrun-'))).toBe(true);
+    expect(Object.keys(FASRUN_DARK_TOKENS).every((k) => k.startsWith('--fasrun-'))).toBe(true);
+    expect(FASRUN_LIGHT_TOKENS['--fasrun-color-bg']).not.toBe(FASRUN_DARK_TOKENS['--fasrun-color-bg']);
+    expect(FASRUN_TOKENS_CSS).toContain('font-variant-numeric: tabular-nums');
+    expect(FASRUN_FONT_MONO).toContain('PingFang SC');
+    expect(resolveThemeMode('system', true)).toBe('dark');
+    expect(resolveThemeMode('system', false)).toBe('light');
+    expect(resolveThemeMode('light', true)).toBe('light');
+
+    // Exact 15 work statuses & 6 execution statuses (1.3 状态)
+    expect(WORK_STATUS_CODES).toHaveLength(15);
+    expect(EXECUTION_STATUS_CODES).toHaveLength(6);
+    expect(WORK_STATUS_CODES.includes('failed' as never)).toBe(false);
+
+    // Failed, cancelled, waiting_input, and needs_human MUST have distinct icons, tones, and primary actions!
+    const fourStates = [
+      EXECUTION_STATUS_META.failed,
+      EXECUTION_STATUS_META.cancelled,
+      WORK_STATUS_META.waiting_input,
+      WORK_STATUS_META.needs_human,
+    ];
+    expect(new Set(fourStates.map((s) => s.iconName)).size).toBe(4);
+    expect(new Set(fourStates.map((s) => s.tone)).size).toBe(4);
+    expect(new Set(fourStates.map((s) => s.primaryActionLabel)).size).toBe(4);
+    expect(EXECUTION_STATUS_META.cancelled.allowRetry).toBe(false);
+    expect(EXECUTION_STATUS_META.cancelled.primaryActionLabel).toBeNull();
+    expect(WORK_STATUS_META.cancelled.allowRetry).toBe(false);
+    expect(WORK_STATUS_META.cancelled.primaryActionLabel).toBeNull();
+
+    // Chinese duration formatting
+    expect(formatDurationChinese(1_110_000)).toBe('18 分 30 秒');
+    expect(formatDurationChinese(7_500_000)).toBe('2 小时 5 分');
+    expect(formatDurationChinese(42_000)).toBe('42 秒');
+    expect(formatDurationChinese(250)).toBe('< 1 秒');
+
+    // Personal subscription NEVER displays monetary cost!
+    const personal = formatCostDisplay({ callMode: 'personal_subscription', costCents: 1234 });
+    expect(personal.showsMoney).toBe(false);
+    expect(personal.displayText).not.toContain('¥');
+    expect(personal.displayText).not.toContain('$');
+    expect(personal.displayText).toContain('个人订阅');
+
+    const teamApi = formatCostDisplay({ callMode: 'team_api', costCents: 425 });
+    expect(teamApi.showsMoney).toBe(true);
+    expect(teamApi.displayText).toBe('¥4.25');
+  });
+
+  it('TC-UI-001 renders UiSpecimenPage in both light and dark modes with all 15+6 badges and zero serious/critical axe-core violations', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const { container, unmount } = renderElement(<UiSpecimenPage initialTheme={theme} />);
+      try {
+        const themeRoot = container.querySelector('[data-fasrun-theme-root="true"]');
+        expect(themeRoot?.getAttribute('data-theme')).toBe(theme);
+
+        const workBadges = container.querySelectorAll(
+          '[data-testid="specimen-work-statuses"] [data-fasrun-status-layer="work"]',
+        );
+        const execBadges = container.querySelectorAll(
+          '[data-testid="specimen-execution-statuses"] [data-fasrun-status-layer="execution"]',
+        );
+        expect(workBadges).toHaveLength(15);
+        expect(execBadges).toHaveLength(6);
+
+        // Verify custom NeedsHumanIcon SVG is rendered
+        expect(container.querySelector('[data-fasrun-icon="needs-human"]')).not.toBeNull();
+
+        // Verify personal_subscription CostDisplay renders without currency
+        const personalCost = container.querySelector('[data-fasrun-call-mode="personal_subscription"]');
+        expect(personalCost?.getAttribute('data-fasrun-shows-money')).toBe('false');
+        expect(personalCost?.textContent).not.toContain('¥');
+
+        // Run real axe-core automated accessibility check (disable color-contrast only where happy-dom does not compute CSS var backgrounds)
+        const results = await axe.run(container, {
+          rules: {
+            'color-contrast': { enabled: false },
+          },
+        });
+        const severe = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+        expect(severe).toEqual([]);
+      } finally {
+        unmount();
+      }
+    }
+  });
+});

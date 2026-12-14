@@ -23,6 +23,8 @@ describe('fasrun-portal-web', () => {
     const page = await host.server.inject({ method: 'GET', url: '/' });
     expect(page.statusCode).toBe(200);
     expect(page.headers['content-type']).toContain('text/html');
+    expect(page.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(page.headers['content-security-policy']).toContain("connect-src 'self'");
     expect(page.body).toContain('Fasrun 帆驭');
     expect((await host.server.inject({ method: 'GET', url: '/app.js' })).headers['content-type']).toContain(
       'javascript',
@@ -45,6 +47,28 @@ describe('fasrun-portal-web', () => {
     expect((await host.server.inject({ method: 'GET', url: '/readyz' })).statusCode).toBe(503);
     expect((await host.server.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200);
     expect((await host.server.inject({ method: 'GET', url: '/%2e%2e/%2e%2e/etc/passwd' })).statusCode).toBe(404);
+    await host.stop();
+  });
+
+  it('TC-PLG-008 emits CSP allowlisting only declared frontend plugin origins and blocking undeclared origins', async () => {
+    const host = createPortalHost({
+      webRoot: webRoot(true),
+      logger: silent,
+      plugins: [
+        {
+          id: 'third-party.metrics',
+          displayName: 'Metrics Panel',
+          version: '1.0.0',
+          externalOrigins: ['https://metrics.partner.example'],
+          extensions: [],
+        },
+      ],
+    });
+    const res = await host.server.inject({ method: 'GET', url: '/specimen' });
+    expect(res.statusCode).toBe(200);
+    const csp = String(res.headers['content-security-policy'] ?? '');
+    expect(csp).toContain('https://metrics.partner.example');
+    expect(csp).not.toContain('https://undeclared.evil.example');
     await host.stop();
   });
 });
