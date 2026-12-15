@@ -35,6 +35,12 @@
     },
     {
       "path": "../../plugins/environment/environment-backend-module-agy"
+    },
+    {
+      "path": "../../plugins/insight/insight-common"
+    },
+    {
+      "path": "../../plugins/insight/insight-node"
     }
   ]
 }

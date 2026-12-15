@@ -78,6 +78,12 @@ import {
   type DeviceAuthService,
   type ScopeService,
 } from '@fasrun/plugin-identity-backend';
+import { TelemetryEnvelopeSchema, type TelemetryEnvelope } from '@fasrun/plugin-insight-common';
+import {
+  createFasrunTelemetryRecorder,
+  type FasrunTelemetryRecorder,
+  type TelemetrySink,
+} from '@fasrun/plugin-insight-node';
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
 import { registerHostRoutes, withTimeout } from './http.js';
@@ -117,6 +123,13 @@ export interface CoreHostOptions {
   entryClock?: () => Date;
   searchProviders?: readonly SearchProvider[];
   searchAuthzCheck?: SearchAuthzCheckFn;
+  telemetrySinks?: readonly TelemetrySink[];
+  onNodeTelemetryReceived?: (event: {
+    readonly orgId: string;
+    readonly nodeId: string;
+    readonly spoolSeq: number;
+    readonly envelope: TelemetryEnvelope;
+  }) => void | Promise<void>;
 }
 
 export interface CoreHost {
@@ -136,6 +149,7 @@ export interface CoreHost {
   readonly todoNotificationService: TodoNotificationService;
   readonly entryEventStreamHub: EntryEventStreamHub;
   readonly unifiedSearchService: UnifiedSearchService;
+  readonly telemetryRecorder: FasrunTelemetryRecorder;
   stop(): Promise<void>;
 }
 
@@ -344,6 +358,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     searchService: unifiedSearchService,
   });
 
+  const telemetrySinks = [...(options.telemetrySinks ?? [])];
+  const telemetryRecorder = createFasrunTelemetryRecorder({
+    tracerName: 'fasrun-core-svc',
+    meterName: 'fasrun-core-svc',
+    sinks: telemetrySinks,
+  });
+
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
   let nodeGrpcServer: NodeGrpcServer | undefined;
   if (nodeGrpcCfg) {
@@ -366,7 +387,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         : {}),
       ...(nodeGrpcCfg.maxInfraRetries !== undefined ? { maxInfraRetries: nodeGrpcCfg.maxInfraRetries } : {}),
       ...(nodeGrpcCfg.clock ? { clock: nodeGrpcCfg.clock } : {}),
-      ...(nodeGrpcCfg.onFrameReceived ? { onFrameReceived: nodeGrpcCfg.onFrameReceived } : {}),
+      onFrameReceived: async (event) => {
+        if (event.frame.kind === 'telemetry') {
+          const parsed = TelemetryEnvelopeSchema.safeParse(event.frame.payload['envelope']);
+          if (parsed.success) {
+            const spoolSeq =
+              typeof event.frame.payload['spoolSeq'] === 'number' ? event.frame.payload['spoolSeq'] : event.frame.seq;
+            for (const sink of telemetrySinks) {
+              await sink.emit(parsed.data);
+            }
+            await options.onNodeTelemetryReceived?.({
+              orgId: event.orgId,
+              nodeId: event.nodeId,
+              spoolSeq,
+              envelope: parsed.data,
+            });
+          }
+        }
+        await nodeGrpcCfg.onFrameReceived?.(event);
+      },
       ...(nodeGrpcCfg.onNodeConnected ? { onNodeConnected: nodeGrpcCfg.onNodeConnected } : {}),
       ...(nodeGrpcCfg.onNodeDisconnected ? { onNodeDisconnected: nodeGrpcCfg.onNodeDisconnected } : {}),
       ...(nodeGrpcCfg.onInfraRetryScheduled ? { onInfraRetryScheduled: nodeGrpcCfg.onInfraRetryScheduled } : {}),
@@ -436,6 +475,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     todoNotificationService,
     entryEventStreamHub,
     unifiedSearchService,
+    telemetryRecorder,
     async stop() {
       await backend.stop();
       await pool.end();

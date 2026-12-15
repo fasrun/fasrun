@@ -1,13 +1,19 @@
-// FASRUN-NODE-SVC host (SF-1 D-5, SF-6 D-2): strictly zero database connection; ready once plugins are assembled; connects outbound to FASRUN-CORE-SVC over mTLS gRPC.
+// FASRUN-NODE-SVC host (SF-1 D-5, SF-6 D-2, SF-7 D-6): strictly zero database connection; ready once plugins are assembled; connects outbound to FASRUN-CORE-SVC over mTLS gRPC and reuses the same stream for offline-spooled telemetry.
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { BackendFeature } from '@fasrun/backend-plugin-api';
 import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-defaults';
 import {
   computePemCertFingerprint256,
   createNodeGrpcClient,
+  createNodeTelemetrySpooler,
+  DEFAULT_TELEMETRY_SPOOL_MAX_BYTES,
   type NodeGrpcClient,
   type NodeGrpcClientOptions,
+  type NodeTelemetrySpooler,
 } from '@fasrun/plugin-environment-backend';
+import { createFasrunTelemetryRecorder, type FasrunTelemetryRecorder } from '@fasrun/plugin-insight-node';
 import { pino, type Logger } from 'pino';
 import { createNodeExecutionRunner, type NodeExecutionRunner } from './execution-runner.js';
 import { registerHostRoutes } from './http.js';
@@ -23,6 +29,8 @@ export interface NodeHostOptions {
   logger?: Logger;
   plugins?: readonly BackendFeature[];
   grpcClient?: NodeGrpcClientOptions;
+  telemetrySpoolDir?: string;
+  telemetryMaxBytes?: number;
 }
 
 export interface NodeHost {
@@ -34,6 +42,8 @@ export interface NodeHost {
   /** Optional worktree root directory from FASRUN_NODE_WORK_ROOT. */
   readonly workRoot?: string;
   readonly nodeGrpcClient?: NodeGrpcClient;
+  readonly telemetrySpooler: NodeTelemetrySpooler;
+  readonly telemetryRecorder: FasrunTelemetryRecorder;
   readonly executionRunner: NodeExecutionRunner;
   stop(): Promise<void>;
 }
@@ -86,8 +96,44 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const logger = options.logger ?? pino({ base: { component: 'fasrun-node-svc' } });
   const config = createRootConfig(COMPONENT, env);
   const assembled = createBackend({ component: COMPONENT, env, logger });
-  const grpcClientOptions = options.grpcClient ?? resolveGrpcClientFromEnv(config);
-  const nodeGrpcClient = grpcClientOptions ? createNodeGrpcClient(grpcClientOptions) : undefined;
+  const workRoot = config.get('WORK_ROOT');
+  const spoolDir =
+    options.telemetrySpoolDir ??
+    config.get('TELEMETRY_SPOOL_DIR') ??
+    join(workRoot ?? tmpdir(), 'fasrun-node-telemetry-spool');
+  const rawMaxBytes = config.get('TELEMETRY_MAX_BYTES');
+  const maxBytes =
+    options.telemetryMaxBytes ??
+    (rawMaxBytes && Number.isFinite(Number(rawMaxBytes)) ? Number(rawMaxBytes) : DEFAULT_TELEMETRY_SPOOL_MAX_BYTES);
+  const telemetrySpooler = createNodeTelemetrySpooler({ spoolDir, maxBytes });
+  const telemetryRecorder = createFasrunTelemetryRecorder({
+    tracerName: 'fasrun-node-svc',
+    meterName: 'fasrun-node-svc',
+    sinks: [telemetrySpooler],
+  });
+
+  const baseGrpcOptions = options.grpcClient ?? resolveGrpcClientFromEnv(config);
+  const nodeGrpcClient = baseGrpcOptions
+    ? createNodeGrpcClient({
+        ...baseGrpcOptions,
+        onConnected: (event) => {
+          // Reuse existing mTLS gRPC stream to replay spooled offline telemetry upon connect/reconnect (R-insight-001.S2).
+          telemetrySpooler.flush();
+          baseGrpcOptions.onConnected?.(event);
+        },
+      })
+    : undefined;
+  if (nodeGrpcClient) {
+    telemetrySpooler.setTransport({
+      isConnected: () => nodeGrpcClient.isConnected(),
+      sendTelemetry: (envelope, spoolSeq) => {
+        nodeGrpcClient.sendFrame({
+          kind: 'telemetry',
+          payload: { spoolSeq, envelope },
+        });
+      },
+    });
+  }
   const executionRunner = createNodeExecutionRunner();
   let initialised = false;
 
@@ -99,7 +145,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       await assembled.start();
       if (nodeGrpcClient) {
         await nodeGrpcClient.start();
-        logger.info({ target: grpcClientOptions?.target }, 'fasrun-node-svc mTLS gRPC client started');
+        logger.info({ target: baseGrpcOptions?.target }, 'fasrun-node-svc mTLS gRPC client started');
       }
       initialised = true;
     },
@@ -114,7 +160,6 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   registerHostRoutes(backend.server, logger, {
     ready: () => (initialised ? Promise.resolve() : Promise.reject(new Error('initialisation not finished'))),
   });
-  const workRoot = config.get('WORK_ROOT');
   return {
     backend,
     logger,
@@ -122,6 +167,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     hostname: config.get('HOST') ?? DEFAULT_HOST,
     ...(workRoot ? { workRoot } : {}),
     ...(nodeGrpcClient ? { nodeGrpcClient } : {}),
+    telemetrySpooler,
+    telemetryRecorder,
     executionRunner,
     stop: () => backend.stop(),
   };

@@ -86,6 +86,12 @@
     },
     {
       "path": "../../plugins/insight/insight-backend"
+    },
+    {
+      "path": "../../plugins/insight/insight-common"
+    },
+    {
+      "path": "../../plugins/insight/insight-node"
     }
   ]
 }

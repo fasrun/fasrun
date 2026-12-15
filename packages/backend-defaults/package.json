@@ -21,6 +21,7 @@
   "dependencies": {
     "@fasrun/backend-plugin-api": "workspace:*",
     "@fasrun/contracts-core": "workspace:*",
+    "@opentelemetry/api": "1.10.0",
     "awilix": "13.0.5",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
