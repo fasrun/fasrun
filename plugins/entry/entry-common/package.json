@@ -18,6 +18,7 @@
     "build": "tsdown"
   },
   "dependencies": {
+    "@fasrun/contracts-core": "workspace:*",
     "zod": "4.3.6"
   },
   "devDependencies": {
