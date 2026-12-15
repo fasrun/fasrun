@@ -24,6 +24,7 @@ import {
 } from '@fasrun/backend-defaults';
 import {
   createConnectInboxRepository,
+  createConnectRepoSearchProvider,
   createConnectStoreRepository,
   createConnectWritebackRepository,
   createModelCallRepository,
@@ -31,13 +32,19 @@ import {
 } from '@fasrun/plugin-connect-backend';
 import {
   createEntryEventStreamHub,
+  createEntrySearchRepository,
   createEntryTodoNotificationRepository,
   createTodoNotificationService,
+  createUnifiedSearchService,
+  registerEntrySearchRoutes,
   registerEntryTodoNotificationRoutes,
   type EntryEventStreamHub,
   type ExternalChannelSyncAdapter,
   type OutboxChannelDeliveryAdapter,
+  type SearchAuthzCheckFn,
+  type SearchProvider,
   type TodoNotificationService,
+  type UnifiedSearchService,
 } from '@fasrun/plugin-entry-backend';
 import {
   createEnvironmentRepository,
@@ -55,8 +62,11 @@ import {
 } from '@fasrun/plugin-environment-backend';
 import {
   createAboutService,
+  createAuthorizationRepository,
+  createAuthzService,
   createDeviceAuthService,
   createIdentityDirectoryRepository,
+  createIdentityMemberSearchProvider,
   createRbacRepository,
   createScopeService,
   installScopeAwareAuthGuard,
@@ -105,6 +115,8 @@ export interface CoreHostOptions {
   entryChannelSync?: ExternalChannelSyncAdapter;
   entryOutboxDelivery?: OutboxChannelDeliveryAdapter;
   entryClock?: () => Date;
+  searchProviders?: readonly SearchProvider[];
+  searchAuthzCheck?: SearchAuthzCheckFn;
 }
 
 export interface CoreHost {
@@ -123,6 +135,7 @@ export interface CoreHost {
   readonly aboutService: AboutService;
   readonly todoNotificationService: TodoNotificationService;
   readonly entryEventStreamHub: EntryEventStreamHub;
+  readonly unifiedSearchService: UnifiedSearchService;
   stop(): Promise<void>;
 }
 
@@ -197,11 +210,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   const audit = createPostgresAuditService(pool);
   const internalToken = config.get('INTERNAL_TOKEN');
+  const connectDb = createDatabaseService(pool, 'connect');
+  const connectRepo = createConnectStoreRepository(connectDb);
   let connectDataRef: DataRefService | undefined;
   let connectEvents: EventsService | undefined;
   if (internalToken) {
-    const connectDb = createDatabaseService(pool, 'connect');
-    const connectRepo = createConnectStoreRepository(connectDb);
     const inboxRepo = createConnectInboxRepository(connectDb);
     const writebackRepo = createConnectWritebackRepository(connectDb);
     const modelCallRepo = createModelCallRepository(connectDb);
@@ -228,6 +241,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const identityDb = createDatabaseService(pool, 'identity');
   const identityDirectoryRepo = createIdentityDirectoryRepository(identityDb);
   const rbacRepo = createRbacRepository(identityDb);
+  const identityAuthzService = createAuthzService({
+    repository: rbacRepo,
+    authorizationRepository: createAuthorizationRepository(identityDb),
+    audit,
+  });
   const deviceTokenSecret = config.get('DEVICE_TOKEN_SECRET');
   const oidcIssuer = config.get('OIDC_ISSUER');
   const oidcAudience = config.get('OIDC_AUDIENCE');
@@ -293,6 +311,37 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const m = await identityDirectoryRepo.getMemberById(orgId, memberId);
       return m?.name;
     },
+  });
+
+  const entrySearchRepo = createEntrySearchRepository(entryDb);
+  const defaultSearchAuthzCheck: SearchAuthzCheckFn = async (checkInput) => {
+    const decision = await identityAuthzService.check({
+      orgId: checkInput.orgId,
+      principalId: checkInput.principalId,
+      principalKind: 'member',
+      permission: checkInput.permission,
+      ...(checkInput.teamId ? { teamId: checkInput.teamId } : {}),
+      resource: {
+        entityType: checkInput.entityType,
+        entityId: checkInput.entityId,
+        ...(checkInput.teamId ? { teamId: checkInput.teamId } : {}),
+      },
+      requestId: `search:${checkInput.entityType}:${checkInput.entityId}`,
+    });
+    return decision.allowed;
+  };
+  const unifiedSearchService = createUnifiedSearchService({
+    repository: entrySearchRepo,
+    authzCheck: options.searchAuthzCheck ?? defaultSearchAuthzCheck,
+    providers: [
+      createIdentityMemberSearchProvider({ listMembers: (orgId) => identityDirectoryRepo.listMembers(orgId) }),
+      createConnectRepoSearchProvider({ listIntegrations: (orgId) => connectRepo.listIntegrations(orgId) }),
+      ...(options.searchProviders ?? []),
+    ],
+  });
+  registerEntrySearchRoutes(assembled.server, {
+    prefix: '/api/entry/v1',
+    searchService: unifiedSearchService,
   });
 
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
@@ -386,6 +435,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     aboutService,
     todoNotificationService,
     entryEventStreamHub,
+    unifiedSearchService,
     async stop() {
       await backend.stop();
       await pool.end();

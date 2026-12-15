@@ -11,6 +11,11 @@ import type {
   NotificationPreference,
   NotificationSeverity,
   OpenApi31Document,
+  RecentSearchSummary,
+  SearchDocumentInput,
+  SearchDocumentRecord,
+  SearchEntityType,
+  SearchResultItem,
   TeamPendingCapacityResult,
   TeamPendingLimit,
   TodoChangeSummaryEntry,
@@ -20,6 +25,8 @@ import type {
   TodoKind,
   TodoResolutionChannel,
   TodoStatus,
+  UnifiedSearchResponse,
+  UserSearchHistoryItem,
   WorkTriggerSource,
 } from '@fasrun/plugin-entry-common';
 
@@ -205,5 +212,59 @@ export interface EntryEventStreamHub {
 
 export const entryEventStreamHubRef = createServiceRef<EntryEventStreamHub>({
   id: 'entry.eventStreamHub',
+  scope: 'root',
+});
+
+export interface SearchProviderQuery {
+  readonly orgId: string;
+  readonly principalId: string;
+  readonly query: string;
+  readonly limit: number;
+  readonly entityTypes?: readonly SearchEntityType[];
+  readonly teamId?: string;
+}
+
+/** Cross-domain search provider contract registered via `searchProviderExtensionPoint` (SF-7 T005, D-5, R-entry-005). */
+export interface SearchProvider {
+  readonly id: string;
+  readonly entityTypes: readonly SearchEntityType[];
+  search(query: SearchProviderQuery): Promise<readonly SearchResultItem[]>;
+}
+
+export interface SearchProviderExtensionPoint {
+  registerSearchProvider(provider: SearchProvider): void;
+  listSearchProviders(): readonly SearchProvider[];
+}
+
+export const searchProviderExtensionPoint = createExtensionPoint<SearchProviderExtensionPoint>({
+  id: 'entry.searchProviders',
+});
+
+/** Unified metadata search service with parallel providers, permission checks, content exclusion, and personal history (SF-7 T005, D-5). */
+export interface UnifiedSearchService {
+  registerProvider(provider: SearchProvider): void;
+  indexDocument(input: SearchDocumentInput): Promise<SearchDocumentRecord>;
+  removeDocument(orgId: string, entityType: SearchEntityType, entityId: string): Promise<void>;
+  search(input: {
+    readonly orgId: string;
+    readonly principalId: string;
+    readonly query: string;
+    readonly entityTypes?: readonly SearchEntityType[];
+    readonly teamId?: string;
+    readonly limit?: number;
+    readonly recordHistory?: boolean;
+  }): Promise<UnifiedSearchResponse>;
+  recordVisit(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly entityType: SearchEntityType;
+    readonly entityId: string;
+    readonly entityTitle: string;
+  }): Promise<UserSearchHistoryItem>;
+  getRecent(orgId: string, memberId: string, limit?: number): Promise<RecentSearchSummary>;
+}
+
+export const unifiedSearchServiceRef = createServiceRef<UnifiedSearchService>({
+  id: 'entry.unifiedSearchService',
   scope: 'root',
 });

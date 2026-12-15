@@ -15,6 +15,8 @@
     { "path": "../../../packages/test-utils" },
     { "path": "../../connect/connect-common" },
     { "path": "../../connect/connect-node" },
+    { "path": "../../entry/entry-common" },
+    { "path": "../../entry/entry-node" },
     { "path": "../../identity/identity-node" },
     { "path": "../../orchestration/orchestration-node" },
     { "path": "../spec-common" },

@@ -14,6 +14,8 @@
     { "path": "../../../packages/contracts-core" },
     { "path": "../../../packages/test-utils" },
     { "path": "../connect-common" },
-    { "path": "../connect-node" }
+    { "path": "../connect-node" },
+    { "path": "../../entry/entry-common" },
+    { "path": "../../entry/entry-node" }
   ]
 }

@@ -1,6 +1,6 @@
 // M3 MCP tools for separated todos and bell notifications (SF-7 T004, D-4, R-entry-004).
-import type { McpToolDefinition } from '@fasrun/plugin-entry-common';
-import type { TodoNotificationService } from '@fasrun/plugin-entry-node';
+import { SEARCH_ENTITY_TYPES, type McpToolDefinition, type SearchEntityType } from '@fasrun/plugin-entry-common';
+import type { TodoNotificationService, UnifiedSearchService } from '@fasrun/plugin-entry-node';
 import { z } from 'zod';
 
 export function createM3EntryMcpTools(deps: {
@@ -120,4 +120,63 @@ export function createM3EntryMcpTools(deps: {
       },
     },
   ];
+}
+
+/** M3 unified cross-domain metadata search MCP tool (`entry.search`) (SF-7 T005, D-5, R-entry-005.S1). */
+export function createM3SearchMcpTool(deps: { readonly searchService: UnifiedSearchService }): McpToolDefinition {
+  return {
+    name: 'entry.search',
+    group: 'work',
+    title: 'Unified Cross-Domain Metadata Search',
+    description:
+      'Search metadata across works, executions, specs, repositories, and members using pg_trgm with permission and content-exclusion filtering.',
+    permission: 'work.view',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+    inputSchema: z
+      .object({
+        query: z.string().min(1),
+        entityTypes: z.array(z.enum(SEARCH_ENTITY_TYPES)).optional(),
+        teamId: z.string().min(1).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      })
+      .strict(),
+    outputSchema: z.object({
+      query: z.string(),
+      totalCount: z.number().int(),
+      groups: z.array(
+        z.object({
+          entityType: z.enum(SEARCH_ENTITY_TYPES),
+          count: z.number().int(),
+          items: z.array(
+            z.object({
+              entityType: z.enum(SEARCH_ENTITY_TYPES),
+              entityId: z.string(),
+              code: z.string(),
+              title: z.string(),
+              status: z.string(),
+              teamId: z.string().nullable(),
+              requiredPermission: z.string(),
+              score: z.number(),
+              providerId: z.string(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async execute(input, ctx) {
+      const entityTypes = Array.isArray(input['entityTypes'])
+        ? (input['entityTypes'] as SearchEntityType[])
+        : undefined;
+      const teamId = typeof input['teamId'] === 'string' ? input['teamId'] : undefined;
+      const limit = typeof input['limit'] === 'number' ? input['limit'] : undefined;
+      return deps.searchService.search({
+        orgId: ctx.orgId,
+        principalId: ctx.principalId,
+        query: String(input['query']),
+        ...(entityTypes ? { entityTypes } : {}),
+        ...(teamId ? { teamId } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      });
+    },
+  };
 }
