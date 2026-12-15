@@ -15,5 +15,15 @@ export default defineConfig({
         },
       },
     ],
+    coverage: {
+      provider: 'v8',
+      include: ['src/application/**/*.ts'],
+      exclude: ['src/**/*.test.ts', 'src/**/*.int.test.ts'],
+      thresholds: {
+        lines: 80,
+        'src/application/budget-service.ts': { lines: 90, branches: 90 },
+        'src/application/security-policy-service.ts': { lines: 90, branches: 90 },
+      },
+    },
   },
 });

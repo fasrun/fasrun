@@ -61,6 +61,19 @@ import {
   type NodeGrpcServerTlsConfig,
 } from '@fasrun/plugin-environment-backend';
 import {
+  createGovernanceAuditQueryService,
+  createGovernanceBudgetService,
+  createGovernanceRepository,
+  createSecurityPolicyService,
+  registerGovernanceRoutes,
+  type GovernanceCostSourceFn,
+} from '@fasrun/plugin-governance-backend';
+import type {
+  BudgetEvaluator,
+  GovernanceAuditQueryService,
+  SecurityPolicyEvaluator,
+} from '@fasrun/plugin-governance-node';
+import {
   createAboutService,
   createAuthorizationRepository,
   createAuthzService,
@@ -131,6 +144,7 @@ export interface CoreHostOptions {
   entryClock?: () => Date;
   searchProviders?: readonly SearchProvider[];
   searchAuthzCheck?: SearchAuthzCheckFn;
+  governanceCostSource?: GovernanceCostSourceFn;
   telemetrySinks?: readonly TelemetrySink[];
   onNodeTelemetryReceived?: (event: {
     readonly orgId: string;
@@ -160,6 +174,9 @@ export interface CoreHost {
   readonly telemetryRecorder: FasrunTelemetryRecorder;
   readonly insightTelemetryStore: PostgresInsightTelemetryStore;
   readonly insightQueryService: InsightQueryService;
+  readonly governanceBudgetService: BudgetEvaluator;
+  readonly securityPolicyService: SecurityPolicyEvaluator;
+  readonly governanceAuditQueryService: GovernanceAuditQueryService;
   stop(): Promise<void>;
 }
 
@@ -236,12 +253,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const internalToken = config.get('INTERNAL_TOKEN');
   const connectDb = createDatabaseService(pool, 'connect');
   const connectRepo = createConnectStoreRepository(connectDb);
+  const modelCallRepo = createModelCallRepository(connectDb);
   let connectDataRef: DataRefService | undefined;
   let connectEvents: EventsService | undefined;
   if (internalToken) {
     const inboxRepo = createConnectInboxRepository(connectDb);
     const writebackRepo = createConnectWritebackRepository(connectDb);
-    const modelCallRepo = createModelCallRepository(connectDb);
     const storageDir = config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-core-storage');
     connectDataRef =
       options.connectDataRef ?? createDataRefService({ fileStorage: createLocalFileStorage(storageDir), audit });
@@ -366,6 +383,74 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerEntrySearchRoutes(assembled.server, {
     prefix: '/api/entry/v1',
     searchService: unifiedSearchService,
+  });
+
+  const governanceDb = createDatabaseService(pool, 'governance');
+  const governanceRepo = createGovernanceRepository(governanceDb);
+  const defaultGovernanceCostSource: GovernanceCostSourceFn = async (orgId) => {
+    const records = await modelCallRepo.listRecords(orgId);
+    return records.map((rec) => ({
+      workId: rec.workId,
+      executionId: rec.executionRunId,
+      callMode: rec.callMode,
+      costUsd: rec.callMode === 'personal_subscription' ? 0 : rec.estimatedCostCents / 100,
+      tokens: rec.promptTokens + rec.completionTokens,
+    }));
+  };
+  const governanceBudgetService = createGovernanceBudgetService({
+    repository: governanceRepo,
+    audit,
+    costSource: options.governanceCostSource ?? defaultGovernanceCostSource,
+    onBudgetReleaseRequested: async (event) => {
+      if (!event.teamId) return;
+      const members = await identityDirectoryRepo.listMembers(event.orgId);
+      const approverIds: string[] = [];
+      for (const m of members) {
+        const assignments = await rbacRepo.listActiveRoleAssignments(event.orgId, m.id);
+        if (assignments.some((a) => a.roleCode === 'team_lead' || a.roleCode === 'budget_admin')) {
+          approverIds.push(m.id);
+        }
+      }
+      if (approverIds.length === 0) return;
+      await todoNotificationService.createTodo({
+        orgId: event.orgId,
+        workId: event.release.workId,
+        gateId: event.release.id,
+        teamId: event.teamId,
+        kind: 'release_approval',
+        title: `超预算放行审批：${event.policy.scopeType} 预算达强制上限`,
+        assigneeMemberIds: approverIds,
+        decisionCard: {
+          blockingReason: event.release.reason ?? '执行预计消耗超出强制上限且未启用降级',
+          options: [
+            { id: 'approve_release', label: '批准本次超预算放行', value: 'approved', recommended: false },
+            { id: 'reject_release', label: '拒绝放行并终止执行', value: 'rejected', recommended: true },
+          ],
+          recommendedOptionId: 'reject_release',
+          allowFreeTextAnswer: true,
+        },
+        actorId: 'system:governance',
+        requestId: `budget-release:${event.release.id}`,
+      });
+    },
+  });
+  const securityPolicyService = createSecurityPolicyService({
+    repository: governanceRepo,
+    audit,
+  });
+  const governanceAuditQueryService = createGovernanceAuditQueryService({
+    repository: governanceRepo,
+    audit,
+  });
+  registerGovernanceRoutes(assembled.server, {
+    prefix: '/api/governance/v1',
+    budgetService: governanceBudgetService,
+    securityPolicyService,
+    auditQueryService: governanceAuditQueryService,
+    isPlatformAuditor: async ({ orgId, principalId }) => {
+      const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
+      return assignments.some((a) => a.roleCode === 'platform_auditor');
+    },
   });
 
   const insightDb = createDatabaseService(pool, 'insight');
@@ -545,6 +630,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     telemetryRecorder,
     insightTelemetryStore,
     insightQueryService,
+    governanceBudgetService,
+    securityPolicyService,
+    governanceAuditQueryService,
     async stop() {
       await backend.stop();
       await pool.end();

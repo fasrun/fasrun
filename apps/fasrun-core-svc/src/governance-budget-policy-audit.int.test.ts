@@ -1,0 +1,490 @@
+// Real PostgreSQL RLS + CoreHost integration tests for governance hierarchical budgets, dual-control security policies, and audit query/verify/export (SF-8 T001, D-1, R-governance-001..003, TC-SEC-012, TC-SEC-013, TC-SEC-014).
+import { fileURLToPath } from 'node:url';
+import {
+  createDatabaseService,
+  createPostgresAuditService,
+  discoverPluginMigrations,
+  runMigrations,
+} from '@fasrun/backend-defaults';
+import type { AuthService } from '@fasrun/backend-plugin-api';
+import { newId } from '@fasrun/contracts-core';
+import { createModelCallRepository } from '@fasrun/plugin-connect-backend';
+import {
+  PLATFORM_AUDIT_ORG_ID,
+  type AuditChainVerificationSummary,
+  type AuditExportResult,
+  type AuditQueryResponse,
+  type BudgetEvaluationResult,
+  type BudgetPolicyRecord,
+  type BudgetReleaseRecord,
+  type BudgetUsageSummary,
+  type SecurityPolicyCheckResult,
+  type SecurityPolicyProposalRecord,
+  type SecurityPolicyRecord,
+} from '@fasrun/plugin-governance-common';
+import {
+  createAuthorizationRepository,
+  createAuthzService,
+  createIdentityAuthProvider,
+  createIdentityDirectoryRepository,
+  createRbacRepository,
+} from '@fasrun/plugin-identity-backend';
+import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
+import pg from 'pg';
+import { pino } from 'pino';
+import { afterEach, describe, expect, inject, it } from 'vitest';
+import { createCoreHost, type CoreHost } from './host.js';
+
+const REPO = fileURLToPath(new URL('../../..', import.meta.url));
+const silent = pino({ level: 'silent' });
+
+const dbs: TestDatabase[] = [];
+const pools: pg.Pool[] = [];
+const hosts: CoreHost[] = [];
+
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map((h) => h.stop().catch(() => undefined)));
+  await Promise.all(pools.splice(0).map((p) => p.end().catch(() => undefined)));
+  for (const db of dbs.splice(0)) await db.drop();
+});
+
+describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Export (TC-SEC-012, TC-SEC-013, TC-SEC-014)', () => {
+  it('TC-SEC-012 TC-SEC-013 TC-SEC-014 verifies hierarchical budgets, security policy SoD & enforcement, and org/platform audit verification & export with real PostgreSQL RLS', async () => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    dbs.push(db);
+    await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+
+    const appPool = new pg.Pool({ connectionString: db.appUrl, max: 8 });
+    pools.push(appPool);
+
+    const audit = createPostgresAuditService(appPool);
+    const identityDb = createDatabaseService(appPool, 'identity');
+    const directoryRepo = createIdentityDirectoryRepository(identityDb);
+    const authz = createAuthzService({
+      repository: createRbacRepository(identityDb),
+      authorizationRepository: createAuthorizationRepository(identityDb),
+      audit,
+    });
+
+    const orgA = await directoryRepo.createOrganization({ name: '星河科技 A', slug: 'xinghe-gov-a', createdBy: 'sys' });
+    const orgB = await directoryRepo.createOrganization({ name: '星河科技 B', slug: 'xinghe-gov-b', createdBy: 'sys' });
+    const teamA = await directoryRepo.createTeam({
+      orgId: orgA.id,
+      name: '支付团队',
+      slug: 'pay-gov',
+      createdBy: 'sys',
+    });
+    const projectId = newId('prj');
+
+    const budgetAdmin = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '顾财务',
+      email: 'budget@gov.test',
+      createdBy: 'sys',
+    });
+    const teamLead = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '周景行',
+      email: 'lead@gov.test',
+      createdBy: 'sys',
+    });
+    const secAdmin1 = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '安审甲',
+      email: 'sec1@gov.test',
+      createdBy: 'sys',
+    });
+    const secAdmin2 = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '安审乙',
+      email: 'sec2@gov.test',
+      createdBy: 'sys',
+    });
+    const platAdmin = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '平管',
+      email: 'platadmin@gov.test',
+      createdBy: 'sys',
+    });
+    const platAuditor = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '平审',
+      email: 'platau@gov.test',
+      createdBy: 'sys',
+    });
+
+    for (const [memberId, roleCode, scopeType, scopeRefId] of [
+      [budgetAdmin.id, 'budget_admin', 'organization', orgA.id],
+      [teamLead.id, 'team_lead', 'organization', orgA.id],
+      [secAdmin1.id, 'security_admin', 'organization', orgA.id],
+      [secAdmin2.id, 'security_admin', 'organization', orgA.id],
+      [platAdmin.id, 'platform_admin', 'platform', PLATFORM_AUDIT_ORG_ID],
+      [platAuditor.id, 'platform_auditor', 'platform', PLATFORM_AUDIT_ORG_ID],
+    ] as const) {
+      await authz.assignRole({
+        orgId: orgA.id,
+        memberId,
+        roleCode,
+        scopeType,
+        scopeRefId,
+        actorId: 'sys',
+        requestId: newId('req'),
+      });
+    }
+
+    // TC-SEC-014: platform_admin cannot simultaneously hold platform_auditor (SoD rejection!)
+    await expect(
+      authz.assignRole({
+        orgId: orgA.id,
+        memberId: platAdmin.id,
+        roleCode: 'platform_auditor',
+        scopeType: 'platform',
+        scopeRefId: PLATFORM_AUDIT_ORG_ID,
+        actorId: 'sys',
+        requestId: newId('req'),
+      }),
+    ).rejects.toThrow(/separation|platform_admin|platform_auditor/i);
+
+    // Seed real connect.model_call_record entries: 1 team_api ($250) + 1 personal_subscription (0 USD)
+    const connectDb = createDatabaseService(appPool, 'connect');
+    const modelCallRepo = createModelCallRepository(connectDb);
+    const workId = newId('wrk');
+    const runTeamApi = await modelCallRepo.createRecord({
+      orgId: orgA.id,
+      workId,
+      executionRunId: newId('run'),
+      callMode: 'team_api',
+      provider: 'openrouter',
+      model: 'claude-sonnet-4-5',
+      scopedKeyId: 'th_key_1',
+      status: 'active',
+      createdBy: teamLead.id,
+    });
+    await modelCallRepo.finalizeRecord({
+      orgId: orgA.id,
+      recordId: runTeamApi.id,
+      status: 'completed',
+      revokedAt: new Date(),
+      promptTokens: 80000,
+      completionTokens: 20000,
+      estimatedCostCents: 25000, // $250.00
+    });
+    const runSub = await modelCallRepo.createRecord({
+      orgId: orgA.id,
+      workId,
+      executionRunId: newId('run'),
+      callMode: 'personal_subscription',
+      provider: 'anthropic',
+      model: 'claude-sonnet-4-5',
+      scopedKeyId: null,
+      status: 'active',
+      createdBy: teamLead.id,
+    });
+    await modelCallRepo.finalizeRecord({
+      orgId: orgA.id,
+      recordId: runSub.id,
+      status: 'completed',
+      revokedAt: new Date(),
+      promptTokens: 500000,
+      completionTokens: 100000,
+      estimatedCostCents: 99999, // Must be ignored for personal_subscription!
+    });
+
+    // Seed Org B & Platform audit records for isolation + chain verification tests
+    await audit.record({ orgId: orgB.id, actorId: 'org_b_admin', requestId: newId('req') }, 'org_b.secret_event', {
+      marker: 'ORG_B_ISOLATED',
+    });
+    await audit.record(
+      { orgId: PLATFORM_AUDIT_ORG_ID, actorId: platAdmin.id, requestId: newId('req') },
+      'platform.org.provisioned',
+      { slug: 'xinghe-gov-a' },
+    );
+
+    const baseAuth = createIdentityAuthProvider({ authzService: authz });
+    const testAuth: AuthService = {
+      authenticate(token) {
+        const map: Record<string, string> = {
+          'tok-budget': budgetAdmin.id,
+          'tok-lead': teamLead.id,
+          'tok-sec1': secAdmin1.id,
+          'tok-sec2': secAdmin2.id,
+          'tok-auditor': platAuditor.id,
+        };
+        const memberId = map[token];
+        if (!memberId) return Promise.reject(new Error('invalid token'));
+        return Promise.resolve({ principalId: memberId, memberId, orgId: orgA.id, kind: 'member' });
+      },
+      ...(baseAuth.authorize ? { authorize: (i) => baseAuth.authorize!(i) } : {}),
+    };
+
+    const host = createCoreHost({
+      env: { FASRUN_CORE_DATABASE_URL: db.appUrl },
+      logger: silent,
+      auth: testAuth,
+    });
+    hosts.push(host);
+    await host.backend.start();
+
+    // =========================================================================
+    // TC-SEC-012: Hierarchical budgets, downgrade, budget release todo, and personal_subscription exclusion
+    // =========================================================================
+    const orgBudgetRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/budgets',
+      headers: { authorization: 'Bearer tok-budget' },
+      payload: {
+        scopeType: 'organization',
+        scopeRefId: orgA.id,
+        currency: 'USD',
+        monthlyLimit: 1000,
+        mode: 'warn_only',
+        warnThresholdPct: 80,
+        hardThresholdPct: 100,
+      },
+    });
+    expect(orgBudgetRes.statusCode).toBe(200);
+    const orgPolicy = orgBudgetRes.json<{ policy: BudgetPolicyRecord }>().policy;
+
+    const teamBudgetRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/budgets',
+      headers: { authorization: 'Bearer tok-budget' },
+      payload: {
+        scopeType: 'team',
+        scopeRefId: teamA.id,
+        parentPolicyId: orgPolicy.id,
+        currency: 'USD',
+        monthlyLimit: 300,
+        mode: 'hard_limit',
+        warnThresholdPct: 80,
+        hardThresholdPct: 100,
+        downgradeModelProfile: 'openrouter/deepseek-v3-lite',
+      },
+    });
+    expect(teamBudgetRes.statusCode).toBe(200);
+    const teamPolicy = teamBudgetRes.json<{ policy: BudgetPolicyRecord }>().policy;
+
+    // Project exceeding parent team budget ($400 > $300) MUST return 422
+    const invalidChildRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/budgets',
+      headers: { authorization: 'Bearer tok-budget' },
+      payload: {
+        scopeType: 'project',
+        scopeRefId: projectId,
+        parentPolicyId: teamPolicy.id,
+        currency: 'USD',
+        monthlyLimit: 400,
+        mode: 'warn_only',
+      },
+    });
+    expect(invalidChildRes.statusCode).toBe(422);
+    expect(invalidChildRes.json<{ code: string }>().code).toBe('governance.budget_exceeds_parent');
+
+    // Reconciled spend reflects ONLY team_api ($250), personal_subscription excluded ($0)
+    const listBudgetsRes = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/governance/v1/budgets',
+      headers: { authorization: 'Bearer tok-budget' },
+    });
+    expect(listBudgetsRes.statusCode).toBe(200);
+    const summaries = listBudgetsRes.json<{ items: BudgetUsageSummary[] }>().items;
+    const orgSummary = summaries.find((s) => s.policy.id === orgPolicy.id)!;
+    expect(orgSummary.teamApiSpendUsd).toBe(250);
+    expect(orgSummary.personalSubscriptionCallCount).toBe(1);
+    expect(orgSummary.personalSubscriptionTokens).toBe(600000);
+
+    // Org hard_limit overrun: allowDowngrade=true -> auto downgrade; allowDowngrade=false -> require_release + todo created!
+    await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/budgets',
+      headers: { authorization: 'Bearer tok-budget' },
+      payload: {
+        scopeType: 'organization',
+        scopeRefId: orgA.id,
+        currency: 'USD',
+        monthlyLimit: 300,
+        mode: 'hard_limit',
+        warnThresholdPct: 80,
+        hardThresholdPct: 100,
+        downgradeModelProfile: 'openrouter/deepseek-v3-lite',
+      },
+    });
+
+    const downgradeRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/budgets/evaluate',
+      headers: { authorization: 'Bearer tok-lead' },
+      payload: {
+        teamId: teamA.id,
+        workId,
+        executionId: newId('exe'),
+        callMode: 'team_api',
+        estimatedCostUsd: 80,
+        allowDowngrade: true,
+      },
+    });
+    expect(downgradeRes.statusCode).toBe(200);
+    expect(downgradeRes.json<BudgetEvaluationResult>().action).toBe('downgrade');
+
+    const blockRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/budgets/evaluate',
+      headers: { authorization: 'Bearer tok-lead' },
+      payload: {
+        teamId: teamA.id,
+        workId,
+        executionId: newId('exe'),
+        callMode: 'team_api',
+        estimatedCostUsd: 80,
+        allowDowngrade: false,
+      },
+    });
+    expect(blockRes.statusCode).toBe(200);
+    const blockedEval = blockRes.json<BudgetEvaluationResult>();
+    expect(blockedEval.allowed).toBe(false);
+    expect(blockedEval.action).toBe('require_release');
+    expect(blockedEval.releaseId).toMatch(/^brl_/);
+
+    // Verify todo created for team_lead/budget_admin & approve via budget.release
+    const pendingTodos = await host.todoNotificationService.listTodos({ orgId: orgA.id, status: 'pending' });
+    expect(pendingTodos.some((t) => t.kind === 'release_approval' && t.gateId === blockedEval.releaseId)).toBe(true);
+
+    const approveReleaseRes = await host.backend.server.inject({
+      method: 'POST',
+      url: `/api/governance/v1/budget-releases/${blockedEval.releaseId!}/decide`,
+      headers: { authorization: 'Bearer tok-lead' },
+      payload: { decision: 'approved', reason: 'Critical refund fix' },
+    });
+    expect(approveReleaseRes.statusCode).toBe(200);
+    expect(approveReleaseRes.json<{ release: BudgetReleaseRecord }>().release.status).toBe('approved');
+
+    // =========================================================================
+    // TC-SEC-013: Dual-control security policy propose/confirm SoD + live checkpoint blocking
+    // =========================================================================
+    const proposeRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/security-policies/proposals',
+      headers: { authorization: 'Bearer tok-sec1' },
+      payload: {
+        category: 'content_exclusion',
+        scopeType: 'organization',
+        scopeRefId: orgA.id,
+        name: 'Block payroll & secrets',
+        rulePayload: { excludedPaths: ['secrets/**', 'payroll/**'], excludedRepos: ['xinghe/payroll'] },
+      },
+    });
+    expect(proposeRes.statusCode).toBe(201);
+    const proposal = proposeRes.json<{ proposal: SecurityPolicyProposalRecord }>().proposal;
+
+    // Self-confirmation by secAdmin1 MUST return 403 SoD violation
+    const selfConfirmRes = await host.backend.server.inject({
+      method: 'POST',
+      url: `/api/governance/v1/security-policies/proposals/${proposal.id}/confirm`,
+      headers: { authorization: 'Bearer tok-sec1' },
+      payload: { reason: 'Self approve attempt' },
+    });
+    expect(selfConfirmRes.statusCode).toBe(403);
+    expect(selfConfirmRes.json<{ code: string }>().code).toBe('governance.policy_sod_violation');
+
+    // Before confirmation, policy is NOT active -> check allowed
+    const preCheckRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/security-policies/check',
+      headers: { authorization: 'Bearer tok-sec2' },
+      payload: { category: 'content_exclusion', targetPath: 'secrets/db.key' },
+    });
+    expect(preCheckRes.json<SecurityPolicyCheckResult>().allowed).toBe(true);
+
+    // Distinct security admin (secAdmin2) confirms -> becomes active & blocks targetPath
+    const confirmRes = await host.backend.server.inject({
+      method: 'POST',
+      url: `/api/governance/v1/security-policies/proposals/${proposal.id}/confirm`,
+      headers: { authorization: 'Bearer tok-sec2' },
+      payload: { reason: 'Verified exclusion list' },
+    });
+    expect(confirmRes.statusCode).toBe(200);
+    const activePolicy = confirmRes.json<{ policy: SecurityPolicyRecord }>().policy;
+    expect(activePolicy.proposedBy).toBe(secAdmin1.id);
+    expect(activePolicy.confirmedBy).toBe(secAdmin2.id);
+
+    const postCheckRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/security-policies/check',
+      headers: { authorization: 'Bearer tok-sec2' },
+      payload: { category: 'content_exclusion', targetPath: 'secrets/db.key' },
+    });
+    expect(postCheckRes.json<SecurityPolicyCheckResult>().allowed).toBe(false);
+
+    // =========================================================================
+    // TC-SEC-014: Org/platform audit query isolation, hash chain verification & compliance export audit
+    // =========================================================================
+    // Org security admin queries Org A audit -> sees Org A only, zero Org B leakage
+    const orgAuditRes = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/governance/v1/audit?chain=organization&limit=100',
+      headers: { authorization: 'Bearer tok-sec1' },
+    });
+    expect(orgAuditRes.statusCode).toBe(200);
+    const orgAudit = orgAuditRes.json<AuditQueryResponse>();
+    expect(orgAudit.chainOrgId).toBe(orgA.id);
+    expect(orgAudit.items.length).toBeGreaterThanOrEqual(5);
+    expect(JSON.stringify(orgAudit)).not.toContain('ORG_B_ISOLATED');
+
+    // Org security admin attempting to read platform chain or Org B -> 403
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: '/api/governance/v1/audit?chain=platform',
+          headers: { authorization: 'Bearer tok-sec1' },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: `/api/governance/v1/audit?chain=organization&targetOrgId=${orgB.id}`,
+          headers: { authorization: 'Bearer tok-sec1' },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // Platform auditor verifies BOTH Org A chain and Platform chain integrity
+    const verifyOrgRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/audit/verify',
+      headers: { authorization: 'Bearer tok-auditor' },
+      payload: { chain: 'organization', targetOrgId: orgA.id },
+    });
+    expect(verifyOrgRes.statusCode).toBe(200);
+    expect(verifyOrgRes.json<AuditChainVerificationSummary>().ok).toBe(true);
+
+    const verifyPlatRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/audit/verify',
+      headers: { authorization: 'Bearer tok-auditor' },
+      payload: { chain: 'platform' },
+    });
+    expect(verifyPlatRes.statusCode).toBe(200);
+    expect(verifyPlatRes.json<AuditChainVerificationSummary>().ok).toBe(true);
+    expect(verifyPlatRes.json<AuditChainVerificationSummary>().checkedCount).toBeGreaterThanOrEqual(1);
+
+    // Compliance CSV export succeeds and appends governance.audit.exported to Org A chain
+    const exportRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/audit/export',
+      headers: { authorization: 'Bearer tok-sec1' },
+      payload: { chain: 'organization', format: 'csv' },
+    });
+    expect(exportRes.statusCode).toBe(200);
+    const exported = exportRes.json<AuditExportResult>();
+    expect(exported.format).toBe('csv');
+    expect(exported.recordCount).toBeGreaterThanOrEqual(5);
+    expect(exported.content).toContain('governance.security_policy.confirmed');
+
+    const postExportAudit = await audit.list!(orgA.id, 500);
+    expect(postExportAudit.some((e) => e.action === 'governance.audit.exported')).toBe(true);
+  }, 60_000);
+});

@@ -85,6 +85,12 @@
       "path": "../../plugins/governance/governance-backend"
     },
     {
+      "path": "../../plugins/governance/governance-common"
+    },
+    {
+      "path": "../../plugins/governance/governance-node"
+    },
+    {
       "path": "../../plugins/insight/insight-backend"
     },
     {

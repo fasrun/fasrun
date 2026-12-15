@@ -1,0 +1,29 @@
+{
+  "name": "@fasrun/plugin-governance-node",
+  "version": "0.0.0",
+  "description": "Governance plugin, node package (budget, security policy, and audit contracts for cross-plugin consumption)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@fasrun/source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown"
+  },
+  "dependencies": {
+    "@fasrun/backend-plugin-api": "workspace:*",
+    "@fasrun/contracts-core": "workspace:*",
+    "@fasrun/plugin-governance-common": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "tsdown": "0.23.5"
+  }
+}
