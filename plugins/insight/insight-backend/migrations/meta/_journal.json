@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797306000000,
+      "tag": "0000_create_insight_telemetry_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797306060000,
+      "tag": "0001_insight_tables_rls_comments",
+      "breakpoints": true
+    }
+  ]
+}

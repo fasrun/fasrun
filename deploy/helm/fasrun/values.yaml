@@ -110,9 +110,31 @@ keycloak:
     name: fasrun
     configMapName: fasrun-keycloak-theme
 
-# M2: Observability backend (OpenTelemetry collector, traces, metrics, logs).
+# M3: Built-in optional observability backend (Apache-2.0, ClusterIP-only, disabled by default per R-insight-002).
 observability:
   enabled: false
+  otelCollector:
+    portGrpc: 4317
+    portHttp: 4318
+    image:
+      repository: otel/opentelemetry-collector-contrib
+      tag: '0.114.0'
+  jaeger:
+    portOtlp: 4317
+    portQuery: 16686
+    image:
+      repository: jaegertracing/jaeger
+      tag: '2.1.0'
+  victoriaMetrics:
+    port: 8428
+    image:
+      repository: victoriametrics/victoria-metrics
+      tag: 'v1.106.1'
+  victoriaLogs:
+    port: 9428
+    image:
+      repository: victoriametrics/victoria-logs
+      tag: 'v1.0.0-victorialogs'
 
 # M4: TokenHub model gateway and team API budget enforcement.
 tokenhub:

@@ -1,0 +1,312 @@
+{{- if .Values.observability.enabled }}
+# Optional built-in observability backend (SF-7 T007, D-7, R-insight-002):
+# OpenTelemetry Collector + Jaeger v2 (embedded Badger) + VictoriaMetrics + VictoriaLogs.
+# All components are Apache-2.0 licensed and exposed strictly via internal ClusterIP Services (no Ingress).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "fasrun.fullname" . }}-otel-collector-config
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-otel-collector
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:{{ .Values.observability.otelCollector.portGrpc }}
+          http:
+            endpoint: 0.0.0.0:{{ .Values.observability.otelCollector.portHttp }}
+    processors:
+      batch: {}
+    exporters:
+      otlp/jaeger:
+        endpoint: {{ include "fasrun.fullname" . }}-jaeger:{{ .Values.observability.jaeger.portOtlp }}
+        tls:
+          insecure: true
+      otlphttp/victoriametrics:
+        endpoint: http://{{ include "fasrun.fullname" . }}-victoria-metrics:{{ .Values.observability.victoriaMetrics.port }}/opentelemetry
+      otlphttp/victorialogs:
+        endpoint: http://{{ include "fasrun.fullname" . }}-victoria-logs:{{ .Values.observability.victoriaLogs.port }}/insert/opentelemetry
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [otlp/jaeger]
+        metrics:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [otlphttp/victoriametrics]
+        logs:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [otlphttp/victorialogs]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" . }}-otel-collector
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-otel-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fasrun-otel-collector
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fasrun.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: fasrun-otel-collector
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: otel-collector
+          image: "{{ .Values.observability.otelCollector.image.repository }}:{{ .Values.observability.otelCollector.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - --config=/etc/otelcol/config.yaml
+          ports:
+            - name: otlp-grpc
+              containerPort: {{ .Values.observability.otelCollector.portGrpc }}
+            - name: otlp-http
+              containerPort: {{ .Values.observability.otelCollector.portHttp }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+              readOnly: true
+          securityContext:
+            {{- include "fasrun.nonRootSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "fasrun.fullname" . }}-otel-collector-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" . }}-otel-collector
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-otel-collector
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fasrun-otel-collector
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: otlp-grpc
+      port: {{ .Values.observability.otelCollector.portGrpc }}
+      targetPort: otlp-grpc
+    - name: otlp-http
+      port: {{ .Values.observability.otelCollector.portHttp }}
+      targetPort: otlp-http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" . }}-jaeger
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-jaeger
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fasrun-jaeger
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fasrun.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: fasrun-jaeger
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: jaeger
+          image: "{{ .Values.observability.jaeger.image.repository }}:{{ .Values.observability.jaeger.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: SPAN_STORAGE_TYPE
+              value: badger
+            - name: BADGER_EPHEMERAL
+              value: "false"
+            - name: BADGER_DIRECTORY_VALUE
+              value: /badger/data
+            - name: BADGER_DIRECTORY_KEY
+              value: /badger/key
+          ports:
+            - name: otlp-grpc
+              containerPort: {{ .Values.observability.jaeger.portOtlp }}
+            - name: query
+              containerPort: {{ .Values.observability.jaeger.portQuery }}
+          volumeMounts:
+            - name: badger-data
+              mountPath: /badger
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: badger-data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" . }}-jaeger
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-jaeger
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fasrun-jaeger
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: otlp-grpc
+      port: {{ .Values.observability.jaeger.portOtlp }}
+      targetPort: otlp-grpc
+    - name: query
+      port: {{ .Values.observability.jaeger.portQuery }}
+      targetPort: query
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" . }}-victoria-metrics
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-victoria-metrics
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fasrun-victoria-metrics
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fasrun.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: fasrun-victoria-metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: victoria-metrics
+          image: "{{ .Values.observability.victoriaMetrics.image.repository }}:{{ .Values.observability.victoriaMetrics.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - -storageDataPath=/storage
+            - -httpListenAddr=:{{ .Values.observability.victoriaMetrics.port }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.observability.victoriaMetrics.port }}
+          volumeMounts:
+            - name: storage
+              mountPath: /storage
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" . }}-victoria-metrics
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-victoria-metrics
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fasrun-victoria-metrics
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.observability.victoriaMetrics.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" . }}-victoria-logs
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-victoria-logs
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fasrun-victoria-logs
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fasrun.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: fasrun-victoria-logs
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: victoria-logs
+          image: "{{ .Values.observability.victoriaLogs.image.repository }}:{{ .Values.observability.victoriaLogs.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - -storageDataPath=/storage
+            - -httpListenAddr=:{{ .Values.observability.victoriaLogs.port }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.observability.victoriaLogs.port }}
+          volumeMounts:
+            - name: storage
+              mountPath: /storage
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" . }}-victoria-logs
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-victoria-logs
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fasrun-victoria-logs
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.observability.victoriaLogs.port }}
+      targetPort: http
+{{- end }}

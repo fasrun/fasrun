@@ -9,6 +9,8 @@ import {
   GEN_AI_OTEL_ATTRS,
   sanitizeTelemetryRecord,
   type DataRefTelemetryOp,
+  type GateMetricsQuery,
+  type GateMetricsSummary,
   type NodeTelemetryState,
   type TelemetryEnvelope,
   type TelemetryLogLevel,
@@ -17,6 +19,9 @@ import {
   type TelemetrySpanEventRecord,
   type TelemetrySpanRecord,
   type TelemetrySpanStatus,
+  type TraceDetailResponse,
+  type TraceSearchFilter,
+  type TraceSummary,
 } from '@fasrun/plugin-insight-common';
 import { metrics, SpanStatusCode, trace, type Attributes, type Histogram, type Tracer } from '@opentelemetry/api';
 
@@ -478,4 +483,18 @@ export function createInMemoryTelemetryCollector(): InMemoryTelemetryCollector {
 
 export const telemetryRecorderServiceRef = createServiceRef<FasrunTelemetryRecorder>({
   id: 'insight.telemetryRecorder',
+});
+
+export interface InsightQueryService {
+  searchTraces(filter: TraceSearchFilter): Promise<readonly TraceSummary[]>;
+  getTraceDetail(input: {
+    readonly orgId: string;
+    readonly traceId: string;
+    readonly allowedTeamIds?: readonly string[];
+  }): Promise<TraceDetailResponse | undefined>;
+  getGateMetrics(query: GateMetricsQuery): Promise<GateMetricsSummary>;
+}
+
+export const insightQueryServiceRef = createServiceRef<InsightQueryService>({
+  id: 'insight.queryService',
 });

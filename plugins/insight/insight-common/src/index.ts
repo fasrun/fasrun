@@ -35,3 +35,14 @@ export {
   type TelemetrySpanRecord,
   type TelemetrySpanStatus,
 } from './telemetry.js';
+export type {
+  GateMetricsQuery,
+  GateMetricsSummary,
+  TraceAuditEventSummary,
+  TraceDetailResponse,
+  TraceModelUsageBreakdown,
+  TraceSearchFilter,
+  TraceSpanTreeNode,
+  TraceSummary,
+  TraceUsageSummary,
+} from './query.js';
