@@ -13,7 +13,7 @@
 - [x] T009 工作列表、工作详情、执行实时流与管理控制台核心前端插件（B3、B4、B5、C1、C2、C3） — 对应 R-entry-006、D-8；依赖 T001、T004、T007、T008；修改范围 plugins/orchestration/、plugins/insight/、plugins/environment/、apps/fasrun-portal-web/；用例 TC-UI-003（R-entry-006.S1，B3 分屏工作列表、B4 四标签规格/计划控制流数据引用审计/执行/依赖 PR 链、B5 执行详情 SSE ≤ 3 秒实时更新与等待输入回答/暂停/取消/接管介入且个人订阅不显示金额）、TC-UI-004（R-entry-006.S2，C1 总控调度与待决定积压、C2 可观测链路搜索与跨度下钻、C3 机器节点状态与版本兼容，角色可见性校验与 `axe-core` 无障碍基线）
 - [x] T010 [P] 自托管安装向导 `SETUP.md`、机器接入向导 `JOIN.md` 与 CLI 命令 `fasrun setup` / `fasrun node join` / `fasrun todo` — 对应 R-platform-020、R-entry-004、D-4、D-9；依赖 T004；修改范围 SETUP.md、JOIN.md、apps/fasrun-dev-cli/；用例 TC-PLATFORM-067（R-platform-020.S1、R-platform-020.S2，`fasrun setup` 与 `fasrun node join` 单问收集、确认前零写操作、幂等重跑与断点续做、遥测默认关闭、零个人订阅凭据落盘与健康/连通自检，及 `fasrun todo --json`）
 - [x] T011 M3 覆盖率门槛与四宿主（Core + Connect + Node + Portal）全链路端到端验收测试 — 对应 R-platform-019、R-platform-020、R-identity-006、R-entry-004、R-entry-005、R-entry-006、R-connect-007、R-insight-001、R-insight-002、D-1、D-2、D-3、D-4、D-5、D-6、D-7、D-8、D-9；依赖 T009、T010；修改范围 plugins/entry/、plugins/insight/、packages/frontend-app/、apps/fasrun-core-svc/、apps/fasrun-portal-web/；用例 TC-PILOT-001（四宿主联调全链路：工单→规格 PR 确认→mTLS 节点执行→工作台/飞书/工单三处同步回答与介入→范围核对与合并归档→管理控制台 C2 跨度下钻与用量/审计核对，覆盖率门槛全绿）
-- [ ] T012 收尾：归档 SF-7 — 对应 R-spec-004、D-9；依赖 T011；修改范围 fasrun/；用例 无新增（完成标准：`fasrun spec validate fasrun/` 通过，五项能力域规格增量合并进 `fasrun/specs/`，变更目录移入 `fasrun/changes/archive/`，并关闭 Issue #157）
+- [x] T012 收尾：归档 SF-7 — 对应 R-spec-004、D-9；依赖 T011；修改范围 fasrun/；用例 无新增（完成标准：`fasrun spec validate fasrun/` 通过，五项能力域规格增量合并进 `fasrun/specs/`，变更目录移入 `fasrun/changes/archive/`，并关闭 Issue #157）
 
 ## 说明
 
