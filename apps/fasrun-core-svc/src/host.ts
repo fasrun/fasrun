@@ -77,6 +77,7 @@ import type {
 import {
   createAboutService,
   createAuthorizationRepository,
+  createAuthorizationService,
   createAuthzService,
   createDeviceAuthService,
   createDirectorySyncService,
@@ -109,7 +110,15 @@ import {
   type ScopeService,
   type ServiceAccountService,
 } from '@fasrun/plugin-identity-backend';
-import { createOrchestrationRepository, type OrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
+import {
+  createOrchestrationRepository,
+  createScheduleRuleService,
+  createTeamOrchestrationService,
+  registerOrchestrationRoutes,
+  type OrchestrationRepository,
+  type ScheduleRuleService,
+  type TeamOrchestrationService,
+} from '@fasrun/plugin-orchestration-backend';
 import { TelemetryEnvelopeSchema, type TelemetryEnvelope } from '@fasrun/plugin-insight-common';
 import {
   createInsightQueryService,
@@ -194,6 +203,8 @@ export interface CoreHost {
   readonly personalSettingsService: PersonalSettingsService;
   readonly platformAdminService: PlatformAdminService;
   readonly orchestrationRepository: OrchestrationRepository;
+  readonly teamOrchestrationService: TeamOrchestrationService;
+  readonly scheduleRuleService: ScheduleRuleService;
   readonly todoNotificationService: TodoNotificationService;
   readonly entryEventStreamHub: EntryEventStreamHub;
   readonly unifiedSearchService: UnifiedSearchService;
@@ -358,9 +369,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const identityDb = createDatabaseService(pool, 'identity');
   const identityDirectoryRepo = createIdentityDirectoryRepository(identityDb);
   const rbacRepo = createRbacRepository(identityDb);
+  const identityAuthorizationRepo = createAuthorizationRepository(identityDb);
+  const identityAuthorizationService = createAuthorizationService({
+    repository: identityAuthorizationRepo,
+    audit,
+  });
   const identityAuthzService = createAuthzService({
     repository: rbacRepo,
-    authorizationRepository: createAuthorizationRepository(identityDb),
+    authorizationRepository: identityAuthorizationRepo,
     audit,
   });
   const deviceTokenSecret = config.get('DEVICE_TOKEN_SECRET');
@@ -868,6 +884,73 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     directorySyncService,
   });
 
+  const teamOrchestrationService = createTeamOrchestrationService({
+    repository: orchestrationRepository,
+    authzService: identityAuthzService,
+    authorizationService: identityAuthorizationService,
+    audit,
+    isMemberActive: async (orgId, memberId) => {
+      const member = await identityDirectoryRepo.getMemberById(orgId, memberId);
+      return member !== undefined && member.deactivatedAt === null;
+    },
+    onWorkTransferResolved: async ({ orgId, workId, action, actorId, requestId }) => {
+      const pendingTodos = await todoNotificationService.listTodos({
+        orgId,
+        workId,
+        status: 'pending',
+      });
+      for (const todo of pendingTodos) {
+        if (todo.kind === 'work_transfer') {
+          await todoNotificationService.invalidateGateTodos({
+            orgId,
+            gateId: todo.gateId,
+            reason: action === 'transfer' ? 'work_transferred_to_new_trigger' : 'work_cancelled_by_team_lead',
+            actorId,
+            requestId,
+          });
+        }
+      }
+    },
+    decideBudgetRelease: async ({ orgId, releaseId, decision, reason, actorId, requestId }) => {
+      const decided = await governanceBudgetService.decideBudgetRelease({
+        orgId,
+        releaseId,
+        payload: {
+          decision,
+          ...(reason !== undefined ? { reason } : {}),
+        },
+        actorId,
+        requestId,
+      });
+      return {
+        id: decided.id,
+        workId: decided.workId,
+        executionId: decided.executionId,
+        status: decided.status,
+      };
+    },
+    onBudgetReleaseApproved: () => Promise.resolve(true),
+  });
+
+  const scheduleRuleService = createScheduleRuleService({
+    repository: orchestrationRepository,
+    authorizationService: identityAuthorizationService,
+    audit,
+    verifyActiveServiceAccount: async (orgId, serviceAccountId) => {
+      const sa = await serviceAccountService.getServiceAccount(orgId, serviceAccountId);
+      return sa !== undefined && sa.deactivatedAt === null;
+    },
+    checkTeamPendingCapacity: (orgId, teamId, triggerSource) =>
+      todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource),
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+  });
+
+  registerOrchestrationRoutes(assembled.server, {
+    prefix: '/api/orchestration/v1',
+    teamOrchestrationService,
+    scheduleRuleService,
+  });
+
   const teamMaxConcurrency = Number(
     config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency,
   );
@@ -934,6 +1017,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     personalSettingsService,
     platformAdminService,
     orchestrationRepository,
+    teamOrchestrationService,
+    scheduleRuleService,
     todoNotificationService,
     entryEventStreamHub,
     unifiedSearchService,

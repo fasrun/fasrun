@@ -1,0 +1,320 @@
+// Permission-annotated HTTP routes for B6 workbench work creation, scheduled task rules, offboarding work transfer, and C1 dispatch controls (SF-8 T004, D-4, R-orchestration-010).
+import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import {
+  CreateScheduleRuleInputSchema,
+  CreateWorkbenchWorkInputSchema,
+  DispatchBudgetReleaseInputSchema,
+  DispatchReorderInputSchema,
+  TransferWorkInputSchema,
+  UpdateScheduleRuleInputSchema,
+} from '@fasrun/plugin-orchestration-common';
+import type { ScheduleRuleService, TeamOrchestrationService } from '@fasrun/plugin-orchestration-node';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { ZodError } from 'zod';
+
+export interface RegisterOrchestrationRoutesOptions {
+  readonly prefix?: string;
+  readonly teamOrchestrationService: TeamOrchestrationService;
+  readonly scheduleRuleService: ScheduleRuleService;
+}
+
+function sendOrchestrationError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof ZodError) {
+    return reply
+      .status(422)
+      .type('application/problem+json')
+      .send({
+        type: 'https://fasrun.dev/errors/orchestration.validation_failed',
+        title: 'Validation failed',
+        status: 422,
+        code: 'orchestration.validation_failed',
+        detail: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+      });
+  }
+  if (error instanceof FasrunError) {
+    const status =
+      error.code === ErrorCodes.UNAUTHORIZED
+        ? 401
+        : error.code === ErrorCodes.FORBIDDEN
+          ? 403
+          : error.code === ErrorCodes.NOT_FOUND
+            ? 404
+            : error.code === ErrorCodes.CONFLICT
+              ? 409
+              : error.code === ErrorCodes.VALIDATION_FAILED
+                ? 422
+                : 500;
+    const problemCode = typeof error.details?.['problemCode'] === 'string' ? error.details['problemCode'] : error.code;
+    return reply
+      .status(status)
+      .type('application/problem+json')
+      .send({
+        type: `https://fasrun.dev/errors/${problemCode}`,
+        title: error.message,
+        status,
+        code: problemCode,
+        detail: error.message,
+      });
+  }
+  throw error;
+}
+
+export function registerOrchestrationRoutes(
+  server: FastifyInstance,
+  options: RegisterOrchestrationRoutesOptions,
+): void {
+  const prefix = (options.prefix ?? '').replace(/\/+$/, '');
+
+  // --- Works & B6 Workbench Work Start ---
+  server.get(
+    `${prefix}/works`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Lists organization works ordered by dispatch priority and recency',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const items = await options.teamOrchestrationService.listWorks(principal.orgId);
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/works`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.create',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Creates a new work from the B6 workbench form with immutable authorization record',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = CreateWorkbenchWorkInputSchema.parse(request.body);
+        const created = await options.teamOrchestrationService.createWorkFromWorkbench({
+          orgId: principal.orgId,
+          payload,
+          triggerMemberId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(201).send(created);
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
+    },
+  );
+
+  // --- Offboarding Work Transfer / Cancel ---
+  server.post(
+    `${prefix}/works/:id/transfer`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.transfer',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Transfers a paused work to a new trigger member with fresh authorization record or cancels it',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        const payload = TransferWorkInputSchema.parse(request.body ?? {});
+        const result = await options.teamOrchestrationService.transferWork({
+          orgId: principal.orgId,
+          workId: params.id,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(result);
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
+    },
+  );
+
+  // --- Scheduled Task Rules (DBOS + Service Account + Team API) ---
+  server.get(
+    `${prefix}/schedules`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Lists scheduled task rules for the organization or a team',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const query = request.query as { teamId?: string };
+      const items = await options.scheduleRuleService.listRules(
+        principal.orgId,
+        query.teamId ? { teamId: query.teamId } : undefined,
+      );
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/schedules`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Creates a pre-authorized scheduled task rule bound to a service account',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = CreateScheduleRuleInputSchema.parse(request.body);
+        const rule = await options.scheduleRuleService.createRule({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(201).send({ rule });
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
+    },
+  );
+
+  server.put(
+    `${prefix}/schedules/:id`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Updates or toggles a scheduled task rule',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        const payload = UpdateScheduleRuleInputSchema.parse(request.body ?? {});
+        const rule = await options.scheduleRuleService.updateRule({
+          orgId: principal.orgId,
+          ruleId: params.id,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send({ rule });
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
+    },
+  );
+
+  server.post(
+    `${prefix}/schedules/:id/trigger`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Triggers a scheduled task rule respecting pending-decision limits and skip-if-active guards',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        const outcome = await options.scheduleRuleService.triggerScheduledRule({
+          orgId: principal.orgId,
+          ruleId: params.id,
+          triggeredBy: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(outcome);
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
+    },
+  );
+
+  // --- C1 Dispatch Queue Reorder & Budget Release ---
+  server.post(
+    `${prefix}/dispatch/reorder`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'schedule.dispatch',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Reorders queued work dispatch priorities in C1 dispatch console',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = DispatchReorderInputSchema.parse(request.body);
+        const result = await options.teamOrchestrationService.reorderDispatchQueue({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(result);
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
+    },
+  );
+
+  server.post(
+    `${prefix}/dispatch/budget-release`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'budget.release',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Approves or rejects an over-budget execution release in C1 dispatch console',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = DispatchBudgetReleaseInputSchema.parse(request.body);
+        const result = await options.teamOrchestrationService.releaseBudgetBlockedExecution({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(result);
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
+    },
+  );
+}

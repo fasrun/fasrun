@@ -1,3 +1,19 @@
+export type { ScheduleRuleService, TeamOrchestrationService } from '@fasrun/plugin-orchestration-node';
+export {
+  registerOrchestrationRoutes,
+  type RegisterOrchestrationRoutesOptions,
+} from './application/orchestration-routes.js';
+export {
+  createScheduleRuleService,
+  isValidCronExpression,
+  registerDbosScheduledRuleTrigger,
+  type CreateScheduleRuleServiceOptions,
+} from './application/schedule-rule-service.js';
+export {
+  createTeamOrchestrationService,
+  type BudgetReleaseDeciderHook,
+  type CreateTeamOrchestrationServiceOptions,
+} from './application/team-orchestration-service.js';
 export {
   createExecutionClosureCoordinator,
   type AnswerQuestionResult,

@@ -32,6 +32,7 @@
     "@fasrun/plugin-orchestration-common": "workspace:*",
     "@fasrun/plugin-orchestration-node": "workspace:*",
     "drizzle-orm": "0.45.4",
+    "fastify": "5.12.8",
     "zod": "4.3.6"
   },
   "devDependencies": {

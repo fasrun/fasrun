@@ -1,11 +1,24 @@
 // Extension points for registering versioned steps and condition evaluators into orchestration (SF-5 T004, D-10, R-orchestration-002).
-import { createExtensionPoint } from '@fasrun/backend-plugin-api';
+import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type { DataLabels } from '@fasrun/contracts-core';
 import type {
   AiReviewFinding,
   AiReviewRuleInput,
+  CreateScheduleRulePayload,
+  CreateWorkbenchWorkPayload,
+  CreateWorkbenchWorkResult,
   DataTypeName,
+  DispatchBudgetReleasePayload,
+  DispatchBudgetReleaseResult,
+  DispatchReorderPayload,
+  DispatchReorderResult,
   PlanStepKind,
+  ScheduleRuleRecord,
+  ScheduleTriggerOutcome,
+  TransferWorkPayload,
+  TransferWorkResult,
+  UpdateScheduleRulePayload,
+  WorkRecord,
 } from '@fasrun/plugin-orchestration-common';
 
 export interface StepExecutionContext {
@@ -99,4 +112,69 @@ export interface AiReviewerExtensionPoint {
 /** Extension point allowing a replaceable AI reviewer implementation to power `review.ai_review@1.0.0` (D-10, R-orchestration-008). */
 export const aiReviewerExtensionPoint = createExtensionPoint<AiReviewerExtensionPoint>({
   id: 'orchestration.aiReviewer',
+});
+
+/** Team orchestration service for B6 workbench work start, offboarding work transfer, and C1 dispatch controls (SF-8 T004, D-4, R-orchestration-010). */
+export interface TeamOrchestrationService {
+  listWorks(orgId: string): Promise<readonly WorkRecord[]>;
+  createWorkFromWorkbench(input: {
+    readonly orgId: string;
+    readonly payload: CreateWorkbenchWorkPayload;
+    readonly triggerMemberId: string;
+    readonly requestId: string;
+  }): Promise<CreateWorkbenchWorkResult>;
+  transferWork(input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly payload: TransferWorkPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<TransferWorkResult>;
+  reorderDispatchQueue(input: {
+    readonly orgId: string;
+    readonly payload: DispatchReorderPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<DispatchReorderResult>;
+  releaseBudgetBlockedExecution(input: {
+    readonly orgId: string;
+    readonly payload: DispatchBudgetReleasePayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<DispatchBudgetReleaseResult>;
+}
+
+export const teamOrchestrationServiceRef = createServiceRef<TeamOrchestrationService>({
+  id: 'orchestration.teamOrchestrationService',
+  scope: 'root',
+});
+
+/** Pre-authorized DBOS scheduled task rule service enforcing service account + team_api + skip-if-active + pending limit pause (SF-8 T004, D-4, R-orchestration-010.S1). */
+export interface ScheduleRuleService {
+  createRule(input: {
+    readonly orgId: string;
+    readonly payload: CreateScheduleRulePayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ScheduleRuleRecord>;
+  getRule(orgId: string, ruleId: string): Promise<ScheduleRuleRecord | undefined>;
+  listRules(orgId: string, filter?: { readonly teamId?: string }): Promise<readonly ScheduleRuleRecord[]>;
+  updateRule(input: {
+    readonly orgId: string;
+    readonly ruleId: string;
+    readonly payload: UpdateScheduleRulePayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ScheduleRuleRecord>;
+  triggerScheduledRule(input: {
+    readonly orgId: string;
+    readonly ruleId: string;
+    readonly requestId: string;
+    readonly triggeredBy?: string;
+  }): Promise<ScheduleTriggerOutcome>;
+}
+
+export const scheduleRuleServiceRef = createServiceRef<ScheduleRuleService>({
+  id: 'orchestration.scheduleRuleService',
+  scope: 'root',
 });

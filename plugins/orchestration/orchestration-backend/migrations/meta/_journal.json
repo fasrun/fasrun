@@ -29,6 +29,20 @@
       "when": 1796740003000,
       "tag": "0003_plan_cache_rls_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796830000000,
+      "tag": "0004_extend_work_and_create_schedule_rule",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796830001000,
+      "tag": "0005_schedule_rule_rls_and_comments",
+      "breakpoints": true
     }
   ]
 }
