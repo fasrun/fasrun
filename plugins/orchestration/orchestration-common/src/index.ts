@@ -12,6 +12,9 @@ export {
   type WorkCostEstimateReminder,
 } from './review.js';
 export {
+  WORK_CALL_MODES,
+  WORK_SOURCES,
+  WORK_TYPES,
   type ControlFlowSource,
   type ControlFlowVersion,
   type DiscussionLinkRole,
@@ -22,10 +25,33 @@ export {
   type StepRunRecord,
   type StepRunStatus,
   type TrustedPlannerContext,
+  type WorkCallMode,
   type WorkDiscussionLink,
   type WorkRecord,
+  type WorkSource,
   type WorkStatus,
+  type WorkType,
 } from './work.js';
+export {
+  CreateScheduleRuleInputSchema,
+  CreateWorkbenchWorkInputSchema,
+  DispatchBudgetReleaseInputSchema,
+  DispatchReorderInputSchema,
+  TransferWorkInputSchema,
+  UpdateScheduleRuleInputSchema,
+  type CreateScheduleRulePayload,
+  type CreateWorkbenchWorkPayload,
+  type CreateWorkbenchWorkResult,
+  type DispatchBudgetReleasePayload,
+  type DispatchBudgetReleaseResult,
+  type DispatchReorderPayload,
+  type DispatchReorderResult,
+  type ScheduleRuleRecord,
+  type ScheduleTriggerOutcome,
+  type TransferWorkPayload,
+  type TransferWorkResult,
+  type UpdateScheduleRulePayload,
+} from './team-orchestration.js';
 
 /** Plugin identifier of orchestration; also its database schema and route prefix (tech plan 2.1). */
 export const ORCHESTRATION_PLUGIN_ID = 'orchestration';

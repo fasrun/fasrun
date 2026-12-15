@@ -1,0 +1,435 @@
+// Team orchestration service: B6 workbench work start, offboarding work transfer/cancel, and C1 dispatch queue reorder & budget release (SF-8 T004, D-4, R-orchestration-010.S2, TC-TEAM-001).
+import type { AuditService } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import { PERMISSION_MATRIX_VERSION } from '@fasrun/plugin-identity-common';
+import type { AuthorizationService, AuthzService } from '@fasrun/plugin-identity-node';
+import {
+  computeStructureSignature,
+  CreateWorkbenchWorkInputSchema,
+  DispatchBudgetReleaseInputSchema,
+  DispatchReorderInputSchema,
+  TransferWorkInputSchema,
+  type CreateWorkbenchWorkResult,
+  type DispatchBudgetReleaseResult,
+  type DispatchReorderResult,
+  type TransferWorkResult,
+  type WorkRecord,
+} from '@fasrun/plugin-orchestration-common';
+import type { TeamOrchestrationService } from '@fasrun/plugin-orchestration-node';
+import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
+import { buildDefaultFrontPhasePlan } from './intake-service.js';
+
+export type BudgetReleaseDeciderHook = (input: {
+  readonly orgId: string;
+  readonly releaseId: string;
+  readonly decision: 'approved' | 'rejected';
+  readonly reason?: string;
+  readonly actorId: string;
+  readonly requestId: string;
+}) => Promise<{
+  readonly id: string;
+  readonly workId: string;
+  readonly executionId: string;
+  readonly status: 'approved' | 'rejected' | 'pending';
+}>;
+
+export interface CreateTeamOrchestrationServiceOptions {
+  readonly repository: OrchestrationRepository;
+  readonly authzService: AuthzService;
+  readonly authorizationService: AuthorizationService;
+  readonly audit: AuditService;
+  readonly isMemberActive?: (orgId: string, memberId: string) => Promise<boolean>;
+  readonly onWorkTransferResolved?: (input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly action: 'transfer' | 'cancel';
+    readonly newTriggerMemberId?: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }) => Promise<void>;
+  readonly decideBudgetRelease?: BudgetReleaseDeciderHook;
+  readonly onBudgetReleaseApproved?: (input: {
+    readonly orgId: string;
+    readonly releaseId: string;
+    readonly workId: string;
+    readonly executionId: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }) => Promise<boolean>;
+}
+
+const TERMINAL_WORK_STATUSES = new Set(['completed', 'failed', 'cancelled']);
+
+export function createTeamOrchestrationService(
+  options: CreateTeamOrchestrationServiceOptions,
+): TeamOrchestrationService {
+  const isMemberActive = options.isMemberActive ?? (() => Promise.resolve(true));
+
+  return {
+    listWorks(orgId): Promise<readonly WorkRecord[]> {
+      return options.repository.listWorks(orgId);
+    },
+
+    async createWorkFromWorkbench(input): Promise<CreateWorkbenchWorkResult> {
+      const parsed = CreateWorkbenchWorkInputSchema.parse(input.payload);
+      const active = await isMemberActive(input.orgId, input.triggerMemberId);
+      if (!active) {
+        throw new FasrunError(ErrorCodes.FORBIDDEN, `Member "${input.triggerMemberId}" is deactivated`, {
+          memberId: input.triggerMemberId,
+          problemCode: 'identity.member_deactivated',
+        });
+      }
+
+      const decision = await options.authzService.check({
+        orgId: input.orgId,
+        principalId: input.triggerMemberId,
+        principalKind: 'member',
+        permission: 'work.create',
+        scope: {
+          orgId: input.orgId,
+          teamId: parsed.teamId,
+          projectId: parsed.projectId,
+        },
+        requestId: input.requestId,
+      });
+      if (!decision.allowed) {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          decision.reason ??
+            `Member "${input.triggerMemberId}" lacks work.create permission for project "${parsed.projectId}"`,
+          {
+            matchedRule: decision.matchedRule,
+            problemCode: 'orchestration.work_create_denied',
+          },
+        );
+      }
+
+      const authRecord = await options.authorizationService.createRecord({
+        orgId: input.orgId,
+        policyVersion: PERMISSION_MATRIX_VERSION,
+        scopeType: 'project',
+        scopeRefId: parsed.projectId,
+        requestStrength: 'explicit',
+        matchedRule: decision.matchedRule ?? 'builtin.work.create',
+        principalId: input.triggerMemberId,
+        source: 'workbench',
+        grantedPermissions: ['work.create', 'work.view'],
+        receiveScope: [parsed.teamId, parsed.projectId],
+        actorId: input.triggerMemberId,
+        requestId: input.requestId,
+      });
+
+      const sourceEventKey = `workbench:${newId('evt')}`;
+      const createdWork = await options.repository.insertWork({
+        orgId: input.orgId,
+        projectId: parsed.projectId,
+        sourceEventKey,
+        title: parsed.title,
+        workType: parsed.workType,
+        source: 'workbench',
+        callMode: parsed.callMode,
+        teamId: parsed.teamId,
+        repo: parsed.repo,
+        processTemplateId: parsed.processTemplateId ?? null,
+        status: 'front_running',
+        phase: 'front',
+        triggerMemberId: input.triggerMemberId,
+        authorizationRecordId: authRecord.id,
+        maxReplans: parsed.maxReplans,
+        createdBy: input.triggerMemberId,
+      });
+
+      const frontPlan = buildDefaultFrontPhasePlan(parsed.processTemplateId ?? 'wf-front-1.0.0');
+      const frontCfv = await options.repository.appendControlFlowVersion({
+        orgId: input.orgId,
+        workId: createdWork.id,
+        phase: 'front',
+        source: 'workflow',
+        planDocument: frontPlan,
+        validationOk: true,
+        validationIssues: [],
+        structureSignature: computeStructureSignature(frontPlan),
+        changeReason: 'workbench_work_created',
+        createdBy: input.triggerMemberId,
+      });
+      const updatedWork =
+        (await options.repository.updateWork({
+          orgId: input.orgId,
+          workId: createdWork.id,
+          currentCfvId: frontCfv.id,
+        })) ?? createdWork;
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.triggerMemberId, requestId: input.requestId },
+        'orchestration.work_created_from_workbench',
+        {
+          workId: updatedWork.id,
+          teamId: parsed.teamId,
+          projectId: parsed.projectId,
+          repo: parsed.repo,
+          workType: parsed.workType,
+          callMode: parsed.callMode,
+          processTemplateId: parsed.processTemplateId ?? null,
+          authorizationRecordId: authRecord.id,
+          cfvId: frontCfv.id,
+        },
+      );
+
+      return {
+        work: updatedWork,
+        frontControlFlow: frontCfv,
+        authorizationRecordId: authRecord.id,
+        workType: parsed.workType,
+        callMode: parsed.callMode,
+      };
+    },
+
+    async transferWork(input): Promise<TransferWorkResult> {
+      const parsed = TransferWorkInputSchema.parse(input.payload);
+      const existing = await options.repository.findWorkById(input.orgId, input.workId);
+      if (!existing) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Work "${input.workId}" not found`, {
+          workId: input.workId,
+          problemCode: 'orchestration.work_not_found',
+        });
+      }
+      if (TERMINAL_WORK_STATUSES.has(existing.status)) {
+        throw new FasrunError(
+          ErrorCodes.CONFLICT,
+          `Work "${existing.id}" is already in terminal status "${existing.status}" and cannot be transferred`,
+          {
+            workId: existing.id,
+            status: existing.status,
+            problemCode: 'orchestration.work_already_terminal',
+          },
+        );
+      }
+
+      const previousTriggerMemberId = existing.triggerMemberId;
+      const remainingHumanItems = existing.pendingHumanItems.filter((item) => item.kind !== 'work_transfer');
+
+      if (parsed.action === 'cancel') {
+        const cancelled =
+          (await options.repository.updateWork({
+            orgId: input.orgId,
+            workId: existing.id,
+            status: 'cancelled',
+            pendingHumanItems: remainingHumanItems,
+          })) ?? existing;
+
+        await options.onWorkTransferResolved?.({
+          orgId: input.orgId,
+          workId: existing.id,
+          action: 'cancel',
+          actorId: input.actorId,
+          requestId: input.requestId,
+        });
+
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+          'orchestration.work_transfer_cancelled',
+          {
+            workId: existing.id,
+            previousTriggerMemberId,
+            reason: parsed.reason ?? 'cancelled_during_offboarding_transfer',
+          },
+        );
+
+        return {
+          action: 'cancel',
+          work: cancelled,
+          previousTriggerMemberId,
+        };
+      }
+
+      const newTriggerMemberId = parsed.newTriggerMemberId;
+      if (!newTriggerMemberId) {
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          'Transferring a paused work requires a non-empty newTriggerMemberId',
+          { problemCode: 'orchestration.transfer_target_required' },
+        );
+      }
+
+      const targetActive = await isMemberActive(input.orgId, newTriggerMemberId);
+      if (!targetActive) {
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          `Target trigger member "${newTriggerMemberId}" is not active`,
+          {
+            newTriggerMemberId,
+            problemCode: 'orchestration.transfer_target_inactive',
+          },
+        );
+      }
+
+      const targetDecision = await options.authzService.check({
+        orgId: input.orgId,
+        principalId: newTriggerMemberId,
+        principalKind: 'member',
+        permission: 'work.create',
+        scope: {
+          orgId: input.orgId,
+          ...(existing.teamId ? { teamId: existing.teamId } : {}),
+          projectId: existing.projectId,
+        },
+        requestId: input.requestId,
+      });
+      if (!targetDecision.allowed) {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          `Target member "${newTriggerMemberId}" lacks work.create permission for project "${existing.projectId}"`,
+          {
+            newTriggerMemberId,
+            matchedRule: targetDecision.matchedRule,
+            problemCode: 'orchestration.transfer_target_forbidden',
+          },
+        );
+      }
+
+      // Re-sign an immutable authorization record bound to the new trigger member (R-orchestration-010.S2).
+      const newAuthRecord = await options.authorizationService.createRecord({
+        orgId: input.orgId,
+        policyVersion: PERMISSION_MATRIX_VERSION,
+        scopeType: 'project',
+        scopeRefId: existing.projectId,
+        requestStrength: 'explicit',
+        matchedRule: targetDecision.matchedRule ?? 'builtin.work.transfer',
+        principalId: newTriggerMemberId,
+        source: 'work_transfer',
+        grantedPermissions: ['work.create', 'work.view'],
+        receiveScope: existing.teamId ? [existing.teamId, existing.projectId] : [existing.projectId],
+        actorId: input.actorId,
+        requestId: input.requestId,
+      });
+
+      const resumedStatus = existing.phase === 'execution' ? 'executing' : 'front_running';
+      const transferred =
+        (await options.repository.updateWork({
+          orgId: input.orgId,
+          workId: existing.id,
+          triggerMemberId: newTriggerMemberId,
+          authorizationRecordId: newAuthRecord.id,
+          status: resumedStatus,
+          pendingHumanItems: remainingHumanItems,
+        })) ?? existing;
+
+      await options.onWorkTransferResolved?.({
+        orgId: input.orgId,
+        workId: existing.id,
+        action: 'transfer',
+        newTriggerMemberId,
+        actorId: input.actorId,
+        requestId: input.requestId,
+      });
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'orchestration.work_transferred',
+        {
+          workId: existing.id,
+          previousTriggerMemberId,
+          newTriggerMemberId,
+          previousAuthorizationRecordId: existing.authorizationRecordId,
+          newAuthorizationRecordId: newAuthRecord.id,
+          resumedStatus,
+          reason: parsed.reason ?? 'transferred_after_member_offboarding',
+        },
+      );
+
+      return {
+        action: 'transfer',
+        work: transferred,
+        previousTriggerMemberId,
+        newAuthorizationRecordId: newAuthRecord.id,
+      };
+    },
+
+    async reorderDispatchQueue(input): Promise<DispatchReorderResult> {
+      const parsed = DispatchReorderInputSchema.parse(input.payload);
+      const uniqueIds = [...new Set(parsed.orderedWorkIds)];
+      const reordered: Array<{ readonly workId: string; readonly dispatchPriority: number }> = [];
+
+      for (let idx = 0; idx < uniqueIds.length; idx++) {
+        const workId = uniqueIds[idx]!;
+        const priority = uniqueIds.length - idx;
+        const updated = await options.repository.updateWork({
+          orgId: input.orgId,
+          workId,
+          dispatchPriority: priority,
+        });
+        if (!updated) {
+          throw new FasrunError(ErrorCodes.NOT_FOUND, `Work "${workId}" not found`, {
+            workId,
+            problemCode: 'orchestration.work_not_found',
+          });
+        }
+        reordered.push({ workId, dispatchPriority: priority });
+      }
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'orchestration.dispatch_queue_reordered',
+        {
+          reordered,
+          reason: parsed.reason ?? 'admin_dispatch_priority_update',
+        },
+      );
+
+      return { reordered };
+    },
+
+    async releaseBudgetBlockedExecution(input): Promise<DispatchBudgetReleaseResult> {
+      const parsed = DispatchBudgetReleaseInputSchema.parse(input.payload);
+      if (!options.decideBudgetRelease) {
+        throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Budget release service is not wired', {
+          problemCode: 'orchestration.budget_release_unconfigured',
+        });
+      }
+
+      const decided = await options.decideBudgetRelease({
+        orgId: input.orgId,
+        releaseId: parsed.releaseId,
+        decision: parsed.decision,
+        ...(parsed.reason !== undefined ? { reason: parsed.reason } : {}),
+        actorId: input.actorId,
+        requestId: input.requestId,
+      });
+
+      let dispatched = false;
+      if (parsed.decision === 'approved') {
+        dispatched = options.onBudgetReleaseApproved
+          ? await options.onBudgetReleaseApproved({
+              orgId: input.orgId,
+              releaseId: decided.id,
+              workId: decided.workId,
+              executionId: decided.executionId,
+              actorId: input.actorId,
+              requestId: input.requestId,
+            })
+          : true;
+      }
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'orchestration.dispatch_budget_released',
+        {
+          releaseId: decided.id,
+          workId: decided.workId,
+          executionId: decided.executionId,
+          decision: parsed.decision,
+          dispatched,
+          reason: parsed.reason ?? null,
+        },
+      );
+
+      return {
+        releaseId: decided.id,
+        workId: decided.workId,
+        executionId: decided.executionId,
+        decision: parsed.decision,
+        dispatched,
+      };
+    },
+  };
+}

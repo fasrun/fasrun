@@ -11,14 +11,26 @@ import type {
   PlanDocument,
   PlanPhase,
   PlanStepKind,
+  ScheduleRuleRecord,
   StepRunRecord,
   StepRunStatus,
+  WorkCallMode,
   WorkDiscussionLink,
   WorkRecord,
+  WorkSource,
   WorkStatus,
+  WorkType,
 } from '@fasrun/plugin-orchestration-common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import { controlFlowVersion, dataObject, planCache, stepRun, work, workDiscussionLink } from './schema/index.js';
+import {
+  controlFlowVersion,
+  dataObject,
+  planCache,
+  scheduleRule,
+  stepRun,
+  work,
+  workDiscussionLink,
+} from './schema/index.js';
 
 function toWork(row: typeof work.$inferSelect): WorkRecord {
   return {
@@ -27,6 +39,14 @@ function toWork(row: typeof work.$inferSelect): WorkRecord {
     projectId: row.projectId,
     sourceEventKey: row.sourceEventKey,
     title: row.title,
+    workType: row.workType as WorkType,
+    source: row.source as WorkSource,
+    callMode: row.callMode as WorkCallMode,
+    teamId: row.teamId,
+    repo: row.repo,
+    processTemplateId: row.processTemplateId,
+    scheduleRuleId: row.scheduleRuleId,
+    dispatchPriority: row.dispatchPriority,
     status: row.status as WorkStatus,
     phase: row.phase as PlanPhase,
     triggerMemberId: row.triggerMemberId,
@@ -136,6 +156,31 @@ function toPlanCacheEntry(row: typeof planCache.$inferSelect): PlanCacheEntry {
   };
 }
 
+function toScheduleRule(row: typeof scheduleRule.$inferSelect): ScheduleRuleRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    teamId: row.teamId,
+    projectId: row.projectId,
+    repo: row.repo,
+    name: row.name,
+    cronExpr: row.cronExpr,
+    timezone: row.timezone,
+    processTemplateId: row.processTemplateId,
+    serviceAccountId: row.serviceAccountId,
+    enabled: row.enabled,
+    preAuthorizedBy: row.preAuthorizedBy,
+    preAuthorizationRecordId: row.preAuthorizationRecordId,
+    lastTriggeredAt: row.lastTriggeredAt ? row.lastTriggeredAt.toISOString() : null,
+    lastWorkId: row.lastWorkId,
+    lastSkipReason: row.lastSkipReason,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
 export interface OrchestrationRepository {
   findWorkBySourceEventKey(orgId: string, sourceEventKey: string): Promise<WorkRecord | undefined>;
   findWorkById(orgId: string, workId: string): Promise<WorkRecord | undefined>;
@@ -146,6 +191,14 @@ export interface OrchestrationRepository {
     readonly projectId: string;
     readonly sourceEventKey: string;
     readonly title: string;
+    readonly workType?: WorkType;
+    readonly source?: WorkSource;
+    readonly callMode?: WorkCallMode;
+    readonly teamId?: string | null;
+    readonly repo?: string | null;
+    readonly processTemplateId?: string | null;
+    readonly scheduleRuleId?: string | null;
+    readonly dispatchPriority?: number;
     readonly status: WorkStatus;
     readonly phase: PlanPhase;
     readonly triggerMemberId: string;
@@ -158,6 +211,9 @@ export interface OrchestrationRepository {
     readonly workId: string;
     readonly status?: WorkStatus;
     readonly phase?: PlanPhase;
+    readonly triggerMemberId?: string;
+    readonly authorizationRecordId?: string;
+    readonly dispatchPriority?: number;
     readonly currentCfvId?: string;
     readonly replanCount?: number;
     readonly pendingHumanItems?: readonly PendingHumanItem[];
@@ -237,6 +293,40 @@ export interface OrchestrationRepository {
     readonly createdBy: string;
   }): Promise<PlanCacheEntry>;
   recordPlanCacheHit(orgId: string, cacheId: string): Promise<PlanCacheEntry | undefined>;
+  insertScheduleRule(input: {
+    readonly orgId: string;
+    readonly teamId: string;
+    readonly projectId: string;
+    readonly repo: string;
+    readonly name: string;
+    readonly cronExpr: string;
+    readonly timezone: string;
+    readonly processTemplateId: string | null;
+    readonly serviceAccountId: string;
+    readonly enabled: boolean;
+    readonly preAuthorizedBy: string;
+    readonly preAuthorizationRecordId: string;
+    readonly createdBy: string;
+  }): Promise<ScheduleRuleRecord>;
+  getScheduleRuleById(orgId: string, ruleId: string): Promise<ScheduleRuleRecord | undefined>;
+  listScheduleRules(orgId: string, filter?: { readonly teamId?: string }): Promise<readonly ScheduleRuleRecord[]>;
+  updateScheduleRule(input: {
+    readonly orgId: string;
+    readonly ruleId: string;
+    readonly name?: string;
+    readonly cronExpr?: string;
+    readonly timezone?: string;
+    readonly processTemplateId?: string | null;
+    readonly serviceAccountId?: string;
+    readonly enabled?: boolean;
+  }): Promise<ScheduleRuleRecord | undefined>;
+  recordScheduleRuleOutcome(input: {
+    readonly orgId: string;
+    readonly ruleId: string;
+    readonly lastTriggeredAt?: Date;
+    readonly lastWorkId?: string | null;
+    readonly lastSkipReason: string | null;
+  }): Promise<ScheduleRuleRecord | undefined>;
 }
 
 export function createOrchestrationRepository(database: OrgScopedDatabaseService): OrchestrationRepository {
@@ -267,7 +357,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .select()
           .from(work)
           .where(eq(work.orgId, orgId))
-          .orderBy(desc(work.createdAt), desc(work.id));
+          .orderBy(desc(work.dispatchPriority), desc(work.createdAt), desc(work.id));
         return rows.map(toWork);
       });
     },
@@ -295,6 +385,14 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             projectId: input.projectId,
             sourceEventKey: input.sourceEventKey,
             title: input.title,
+            ...(input.workType ? { workType: input.workType } : {}),
+            ...(input.source ? { source: input.source } : {}),
+            ...(input.callMode ? { callMode: input.callMode } : {}),
+            ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
+            ...(input.repo !== undefined ? { repo: input.repo } : {}),
+            ...(input.processTemplateId !== undefined ? { processTemplateId: input.processTemplateId } : {}),
+            ...(input.scheduleRuleId !== undefined ? { scheduleRuleId: input.scheduleRuleId } : {}),
+            ...(input.dispatchPriority !== undefined ? { dispatchPriority: input.dispatchPriority } : {}),
             status: input.status,
             phase: input.phase,
             triggerMemberId: input.triggerMemberId,
@@ -314,6 +412,11 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .set({
             ...(input.status !== undefined ? { status: input.status } : {}),
             ...(input.phase !== undefined ? { phase: input.phase } : {}),
+            ...(input.triggerMemberId !== undefined ? { triggerMemberId: input.triggerMemberId } : {}),
+            ...(input.authorizationRecordId !== undefined
+              ? { authorizationRecordId: input.authorizationRecordId }
+              : {}),
+            ...(input.dispatchPriority !== undefined ? { dispatchPriority: input.dispatchPriority } : {}),
             ...(input.currentCfvId !== undefined ? { currentCfvId: input.currentCfvId } : {}),
             ...(input.replanCount !== undefined ? { replanCount: input.replanCount } : {}),
             ...(input.pendingHumanItems !== undefined ? { pendingHumanItems: [...input.pendingHumanItems] } : {}),
@@ -615,6 +718,101 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .where(and(eq(planCache.orgId, orgId), eq(planCache.id, cacheId)))
           .returning();
         return updated ? toPlanCacheEntry(updated) : undefined;
+      });
+    },
+
+    async insertScheduleRule(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(scheduleRule)
+          .values({
+            id: newId('scr'),
+            orgId: input.orgId,
+            teamId: input.teamId,
+            projectId: input.projectId,
+            repo: input.repo,
+            name: input.name,
+            cronExpr: input.cronExpr,
+            timezone: input.timezone,
+            processTemplateId: input.processTemplateId,
+            serviceAccountId: input.serviceAccountId,
+            enabled: input.enabled,
+            preAuthorizedBy: input.preAuthorizedBy,
+            preAuthorizationRecordId: input.preAuthorizationRecordId,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toScheduleRule(inserted!);
+      });
+    },
+
+    async getScheduleRuleById(orgId, ruleId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(scheduleRule)
+          .where(and(eq(scheduleRule.orgId, orgId), eq(scheduleRule.id, ruleId)));
+        return row ? toScheduleRule(row) : undefined;
+      });
+    },
+
+    async listScheduleRules(orgId, filter) {
+      return database.withOrg(orgId, async (tx) => {
+        const conditions = [eq(scheduleRule.orgId, orgId)];
+        if (filter?.teamId) conditions.push(eq(scheduleRule.teamId, filter.teamId));
+        const rows = await tx
+          .select()
+          .from(scheduleRule)
+          .where(and(...conditions))
+          .orderBy(desc(scheduleRule.createdAt), desc(scheduleRule.id));
+        return rows.map(toScheduleRule);
+      });
+    },
+
+    async updateScheduleRule(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(scheduleRule)
+          .where(and(eq(scheduleRule.orgId, input.orgId), eq(scheduleRule.id, input.ruleId)));
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(scheduleRule)
+          .set({
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.cronExpr !== undefined ? { cronExpr: input.cronExpr } : {}),
+            ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+            ...(input.processTemplateId !== undefined ? { processTemplateId: input.processTemplateId } : {}),
+            ...(input.serviceAccountId !== undefined ? { serviceAccountId: input.serviceAccountId } : {}),
+            ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+            updatedAt: new Date(),
+            version: existing.version + 1,
+          })
+          .where(eq(scheduleRule.id, existing.id))
+          .returning();
+        return updated ? toScheduleRule(updated) : undefined;
+      });
+    },
+
+    async recordScheduleRuleOutcome(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(scheduleRule)
+          .where(and(eq(scheduleRule.orgId, input.orgId), eq(scheduleRule.id, input.ruleId)));
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(scheduleRule)
+          .set({
+            ...(input.lastTriggeredAt !== undefined ? { lastTriggeredAt: input.lastTriggeredAt } : {}),
+            ...(input.lastWorkId !== undefined ? { lastWorkId: input.lastWorkId } : {}),
+            lastSkipReason: input.lastSkipReason,
+            updatedAt: new Date(),
+            version: existing.version + 1,
+          })
+          .where(eq(scheduleRule.id, existing.id))
+          .returning();
+        return updated ? toScheduleRule(updated) : undefined;
       });
     },
   };

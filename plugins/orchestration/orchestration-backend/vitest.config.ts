@@ -18,6 +18,12 @@ export default defineConfig({
         'src/application/data-flow-engine.ts': {
           branches: 90,
         },
+        'src/application/team-orchestration-service.ts': {
+          branches: 90,
+        },
+        'src/application/schedule-rule-service.ts': {
+          branches: 90,
+        },
       },
     },
     projects: [

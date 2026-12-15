@@ -2,6 +2,15 @@
 import type { DataLabels } from '@fasrun/contracts-core';
 import type { PlanDocument, PlanPhase, PlanStepKind } from './plan.js';
 
+export const WORK_TYPES = ['feature', 'bug', 'maintenance', 'exploration'] as const;
+export type WorkType = (typeof WORK_TYPES)[number];
+
+export const WORK_SOURCES = ['external_ticket', 'workbench', 'scheduled', 'drift_remediation'] as const;
+export type WorkSource = (typeof WORK_SOURCES)[number];
+
+export const WORK_CALL_MODES = ['personal_subscription', 'team_api'] as const;
+export type WorkCallMode = (typeof WORK_CALL_MODES)[number];
+
 export type WorkStatus =
   | 'pending'
   | 'front_running'
@@ -33,6 +42,14 @@ export interface WorkRecord {
   readonly projectId: string;
   readonly sourceEventKey: string;
   readonly title: string;
+  readonly workType?: WorkType;
+  readonly source?: WorkSource;
+  readonly callMode?: WorkCallMode;
+  readonly teamId?: string | null;
+  readonly repo?: string | null;
+  readonly processTemplateId?: string | null;
+  readonly scheduleRuleId?: string | null;
+  readonly dispatchPriority?: number;
   readonly status: WorkStatus;
   readonly phase: PlanPhase;
   readonly triggerMemberId: string;
