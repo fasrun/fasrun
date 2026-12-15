@@ -7,7 +7,7 @@
     "types": ["node"],
     "customConditions": ["@fasrun/source"]
   },
-  "include": ["src/**/*.ts", "drizzle.config.ts"],
+  "include": ["src/**/*.ts", "drizzle.config.ts", "vitest.config.ts"],
   "references": [
     { "path": "../../../packages/backend-defaults" },
     { "path": "../../../packages/backend-plugin-api" },
