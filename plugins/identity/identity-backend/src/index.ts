@@ -1,4 +1,15 @@
-export type { AboutService, DeviceAuthService, ScopeService } from '@fasrun/plugin-identity-node';
+export type {
+  AboutService,
+  DeviceAuthService,
+  DirectorySyncService,
+  MemberOffboardingService,
+  OffboardingNodeRevocationHook,
+  OffboardingSessionRevocationHook,
+  OffboardingTodoReassignHook,
+  OffboardingWorkPauseHook,
+  ScopeService,
+  ServiceAccountService,
+} from '@fasrun/plugin-identity-node';
 export {
   createAboutService,
   DEFAULT_PRODUCT_VERSION,
@@ -28,6 +39,26 @@ export {
   type CreateDeviceAuthServiceOptions,
 } from './application/device-auth-service.js';
 export { createDirectoryService, type DirectoryService } from './application/directory-service.js';
+export {
+  createDirectorySyncService,
+  type CreateDirectorySyncServiceOptions,
+} from './application/directory-sync-service.js';
+export {
+  registerIdentityAdminRoutes,
+  type RegisterIdentityAdminRoutesOptions,
+} from './application/identity-admin-routes.js';
+export {
+  createMemberOffboardingService,
+  type CreateMemberOffboardingServiceOptions,
+} from './application/member-offboarding-service.js';
+export {
+  createServiceAccountService,
+  generateServiceAccountPlaintextToken,
+  hashServiceAccountToken,
+  parseOrgIdFromServiceAccountToken,
+  SERVICE_ACCOUNT_TOKEN_PREFIX,
+  type CreateServiceAccountServiceOptions,
+} from './application/service-account-service.js';
 export { createIdentityMemberSearchProvider } from './application/search-provider.js';
 export {
   createScopeService,
@@ -77,6 +108,10 @@ export {
   type OrganizationRecord,
 } from './infrastructure/directory-repository.js';
 export { createRbacRepository, type RbacRepository } from './infrastructure/rbac-repository.js';
+export {
+  createServiceAccountRepository,
+  type ServiceAccountRepository,
+} from './infrastructure/service-account-repository.js';
 export {
   createIdentityAuthProvider,
   DEFAULT_OIDC_AUDIENCE,

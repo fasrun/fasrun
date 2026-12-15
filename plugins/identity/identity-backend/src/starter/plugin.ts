@@ -7,6 +7,7 @@ import {
   type RootConfigService,
 } from '@fasrun/backend-plugin-api';
 import {
+  APPROVAL_PERMISSIONS,
   buildOAuthServerMetadata,
   type OAuthAuthorizationServerMetadata,
   type RoleScopeType,
@@ -18,10 +19,12 @@ import type {
   AuthzService,
   DeviceAuthService,
   ScopeService,
+  ServiceAccountService,
 } from '@fasrun/plugin-identity-node';
 import type { FastifyInstance } from 'fastify';
 import { decodeJwt } from 'jose';
 import { createOidcVerifier, type OidcVerifier } from '../application/oidc-verifier.js';
+import { SERVICE_ACCOUNT_TOKEN_PREFIX } from '../application/service-account-service.js';
 import { getStatus } from '../application/status.js';
 
 export const DEFAULT_OIDC_ISSUER = 'https://auth.fasrun.dev/realms/fasrun';
@@ -298,10 +301,21 @@ export function registerAboutRoute(
 export function createIdentityAuthProvider(options: {
   readonly oidcVerifier?: OidcVerifier;
   readonly agentIdentityService?: AgentIdentityService;
+  readonly serviceAccountService?: ServiceAccountService;
   readonly authzService?: AuthzService;
 }): AuthService {
   return {
     async authenticate(credential, authOptions) {
+      if (credential.startsWith(SERVICE_ACCOUNT_TOKEN_PREFIX) && options.serviceAccountService) {
+        const verified = await options.serviceAccountService.verifyToken(credential);
+        return {
+          principalId: verified.serviceAccount.id,
+          orgId: verified.serviceAccount.orgId,
+          kind: 'service',
+          scopes: verified.scopes,
+        };
+      }
+
       let decodedKind: unknown;
       try {
         decodedKind = decodeJwt(credential).kind;
@@ -343,6 +357,28 @@ export function createIdentityAuthProvider(options: {
     },
 
     async authorize(input) {
+      if (input.principal.kind === 'service') {
+        if (input.permission === 'authenticated') {
+          return { allowed: true, matchedRule: 'identity.service_account_authenticated' };
+        }
+        if (APPROVAL_PERMISSIONS.has(input.permission)) {
+          return {
+            allowed: false,
+            matchedRule: 'sod.service_account_cannot_approve',
+            reason: `Service accounts are forbidden from holding human approval permission "${input.permission}"`,
+          };
+        }
+        const scopes = input.principal.scopes ?? [];
+        if (scopes.includes(input.permission)) {
+          return { allowed: true, matchedRule: 'identity.service_account_scope' };
+        }
+        return {
+          allowed: false,
+          matchedRule: 'identity.service_account_scope_denied',
+          reason: `Service account token lacks required scope "${input.permission}"`,
+        };
+      }
+
       if (input.permission === 'authenticated') {
         return { allowed: true, matchedRule: 'identity.authenticated' };
       }

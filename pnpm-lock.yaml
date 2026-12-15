@@ -1329,6 +1329,9 @@ importers:
       jose:
         specifier: 6.2.18
         version: 6.2.18
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@fasrun/test-utils':
         specifier: workspace:*
@@ -1354,6 +1357,9 @@ importers:
       '@fasrun/plugin-orchestration-common':
         specifier: workspace:*
         version: link:../../orchestration/orchestration-common
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@types/node':
         specifier: 24.19.2

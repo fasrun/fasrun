@@ -690,5 +690,46 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         triggerSource,
       };
     },
+
+    async reassignTodo(input) {
+      const now = clock();
+      const updated = await options.repository.reassignTodo({
+        orgId: input.orgId,
+        todoId: input.todoId,
+        assigneeMemberIds: input.assigneeMemberIds,
+        ...(input.escalatedToMemberIds !== undefined ? { escalatedToMemberIds: input.escalatedToMemberIds } : {}),
+        ...(input.escalationLevel !== undefined ? { escalationLevel: input.escalationLevel } : {}),
+        changeSummaryEntry: {
+          timestamp: now.toISOString(),
+          summary: input.reason,
+          actor: input.actorId,
+        },
+        now,
+      });
+      if (updated) {
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+          'entry.todo_reassigned',
+          {
+            todoId: updated.id,
+            workId: updated.workId,
+            gateId: updated.gateId,
+            assigneeMemberIds: updated.assigneeMemberIds,
+            escalatedToMemberIds: updated.escalatedToMemberIds,
+            escalationLevel: updated.escalationLevel,
+            reason: input.reason,
+          },
+        );
+        options.eventHub?.publish(input.orgId, 'todo.updated', {
+          action: 'reassigned',
+          todoId: updated.id,
+          workId: updated.workId,
+          gateId: updated.gateId,
+          assigneeMemberIds: updated.assigneeMemberIds,
+          escalationLevel: updated.escalationLevel,
+        });
+      }
+      return updated;
+    },
   };
 }

@@ -11,18 +11,32 @@ import type {
   AuthzCheckRequest,
   AuthzDecision,
   BuiltInRoleCode,
+  CreateServiceAccountPayload,
   DeviceAuthConfirmRequest,
   DeviceAuthConfirmResponse,
   DeviceAuthStartRequest,
   DeviceAuthStartResponse,
   DeviceAuthTokenRequest,
   DeviceAuthTokenResult,
+  DirectorySyncPayload,
+  DirectorySyncRun,
   EffectivePermissionsResponse,
+  ExternalAccountLink,
   IssuedAgentToken,
+  IssuedServiceAccountToken,
+  IssueServiceAccountTokenPayload,
+  Member,
+  MemberOffboardingResult,
+  OffboardingTrigger,
   ResolvedRequestScope,
   RoleAssignment,
   RoleScopeType,
+  RotateServiceAccountTokenPayload,
+  ServiceAccount,
+  ServiceAccountScopeType,
+  ServiceAccountToken,
   VerifiedAgentToken,
+  VerifiedServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 
 export interface AssignRoleInput {
@@ -220,5 +234,182 @@ export interface AboutService {
 
 export const aboutServiceRef = createServiceRef<AboutService>({
   id: 'identity.aboutService',
+  scope: 'root',
+});
+
+/** Organization/team-scoped service account lifecycle, token rotation/revocation, and security boundaries (SF-8 T002, D-2, R-identity-007.S1). */
+export interface ServiceAccountService {
+  createServiceAccount(input: {
+    readonly orgId: string;
+    readonly payload: CreateServiceAccountPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ServiceAccount>;
+  getServiceAccount(orgId: string, serviceAccountId: string): Promise<ServiceAccount | undefined>;
+  listServiceAccounts(
+    orgId: string,
+    filter?: {
+      readonly scopeType?: ServiceAccountScopeType;
+      readonly scopeRefId?: string;
+      readonly includeDeactivated?: boolean;
+    },
+  ): Promise<readonly ServiceAccount[]>;
+  deactivateServiceAccount(input: {
+    readonly orgId: string;
+    readonly serviceAccountId: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ServiceAccount>;
+  issueToken(input: {
+    readonly orgId: string;
+    readonly serviceAccountId: string;
+    readonly payload: IssueServiceAccountTokenPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<IssuedServiceAccountToken>;
+  listTokens(orgId: string, serviceAccountId: string): Promise<readonly ServiceAccountToken[]>;
+  rotateToken(input: {
+    readonly orgId: string;
+    readonly serviceAccountId: string;
+    readonly tokenId: string;
+    readonly payload?: RotateServiceAccountTokenPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<IssuedServiceAccountToken>;
+  revokeToken(input: {
+    readonly orgId: string;
+    readonly serviceAccountId: string;
+    readonly tokenId: string;
+    readonly reason?: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ServiceAccountToken>;
+  verifyToken(
+    plaintextToken: string,
+    options?: { readonly requiredScope?: string; readonly now?: Date },
+  ): Promise<VerifiedServiceAccountToken>;
+  rejectInteractiveLogin(input: {
+    readonly orgId: string;
+    readonly serviceAccountId: string;
+    readonly channel: string;
+    readonly requestId: string;
+  }): Promise<never>;
+  assertAssignableRole(input: {
+    readonly orgId: string;
+    readonly serviceAccountId: string;
+    readonly roleCode: BuiltInRoleCode;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<void>;
+}
+
+export const serviceAccountServiceRef = createServiceRef<ServiceAccountService>({
+  id: 'identity.serviceAccountService',
+  scope: 'root',
+});
+
+/** Cross-plugin offboarding hook: Step 1 revokes sessions, PATs, authorized OAuth clients, and agent tokens. */
+export type OffboardingSessionRevocationHook = (input: {
+  readonly orgId: string;
+  readonly memberId: string;
+  readonly actorId: string;
+  readonly requestId: string;
+}) => Promise<{
+  readonly revokedSessionCount: number;
+  readonly revokedPatCount: number;
+  readonly revokedClientCount: number;
+  readonly revokedAgentTokenCount?: number;
+}>;
+
+/** Cross-plugin offboarding hook: Step 2 revokes node certs owned by member, clears team assignments, disconnects gRPC streams, and requeues runs. */
+export type OffboardingNodeRevocationHook = (input: {
+  readonly orgId: string;
+  readonly memberId: string;
+  readonly reason: string;
+  readonly actorId: string;
+  readonly requestId: string;
+}) => Promise<{
+  readonly revokedNodeIds: readonly string[];
+  readonly disconnectedNodeIds: readonly string[];
+  readonly requeuedRunIds: readonly string[];
+}>;
+
+/** Cross-plugin offboarding hook: Step 3 pauses unfinished works triggered by member and creates work_transfer todos for team leads. */
+export type OffboardingWorkPauseHook = (input: {
+  readonly orgId: string;
+  readonly memberId: string;
+  readonly reason: string;
+  readonly actorId: string;
+  readonly requestId: string;
+  readonly resolveTeamLeads: (teamId?: string) => Promise<readonly string[]>;
+}) => Promise<{
+  readonly pausedWorkIds: readonly string[];
+  readonly createdTransferTodoIds: readonly string[];
+}>;
+
+/** Cross-plugin offboarding hook: Step 4 reassigns pending todos to active peers in same domain/team or escalates to team_lead. */
+export type OffboardingTodoReassignHook = (input: {
+  readonly orgId: string;
+  readonly memberId: string;
+  readonly actorId: string;
+  readonly requestId: string;
+  readonly resolveReplacementAssignees: (todo: {
+    readonly todoId: string;
+    readonly teamId: string;
+    readonly kind: string;
+    readonly currentAssignees: readonly string[];
+  }) => Promise<{
+    readonly assigneeMemberIds: readonly string[];
+    readonly escalatedToTeamLead: boolean;
+  }>;
+}) => Promise<{
+  readonly reassignedTodoIds: readonly string[];
+  readonly escalatedTodoIds: readonly string[];
+  readonly unaffectedTodoCount: number;
+}>;
+
+/** Five-step member offboarding & deactivation orchestrator (SF-8 T002, D-2, R-identity-007.S2, TC-ID-002). */
+export interface MemberOffboardingService {
+  offboardMember(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly triggeredBy: OffboardingTrigger;
+    readonly reason?: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<MemberOffboardingResult>;
+}
+
+export const memberOffboardingServiceRef = createServiceRef<MemberOffboardingService>({
+  id: 'identity.memberOffboardingService',
+  scope: 'root',
+});
+
+/** External directory synchronization and admin confirmation for ambiguous external links (SF-8 T002, D-2, R-identity-007). */
+export interface DirectorySyncService {
+  syncDirectory(input: {
+    readonly orgId: string;
+    readonly payload: DirectorySyncPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<{
+    readonly run: DirectorySyncRun;
+    readonly addedMembers: readonly Member[];
+    readonly offboardedMembers: readonly MemberOffboardingResult[];
+    readonly pendingLinks: readonly ExternalAccountLink[];
+  }>;
+  listSyncRuns(orgId: string): Promise<readonly DirectorySyncRun[]>;
+  listPendingExternalLinks(orgId: string): Promise<readonly ExternalAccountLink[]>;
+  confirmExternalLink(input: {
+    readonly orgId: string;
+    readonly linkId: string;
+    readonly memberId: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ExternalAccountLink>;
+}
+
+export const directorySyncServiceRef = createServiceRef<DirectorySyncService>({
+  id: 'identity.directorySyncService',
   scope: 'root',
 });

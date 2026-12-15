@@ -15,5 +15,16 @@ export default defineConfig({
         },
       },
     ],
+    coverage: {
+      provider: 'v8',
+      include: ['src/application/**/*.ts'],
+      exclude: ['src/**/*.test.ts', 'src/**/*.int.test.ts'],
+      thresholds: {
+        'src/application/service-account-service.ts': { lines: 90, branches: 90 },
+        'src/application/member-offboarding-service.ts': { lines: 90, branches: 90 },
+        'src/application/directory-sync-service.ts': { lines: 90 },
+        'src/application/identity-admin-routes.ts': { lines: 80 },
+      },
+    },
   },
 });

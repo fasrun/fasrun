@@ -162,6 +162,7 @@ export interface EnvironmentRepository {
     readonly certFingerprint: string;
     readonly reason: string;
     readonly revokedBy: string;
+    readonly clearTeamIds?: boolean;
     readonly now?: Date;
   }): Promise<NodeCertificateRevocationRecord>;
   isCertificateRevoked(orgId: string, certFingerprint: string): Promise<boolean>;
@@ -403,6 +404,7 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
           .set({
             status: 'revoked',
             certRevokedAt: now,
+            ...(input.clearTeamIds ? { teamIds: [] } : {}),
             updatedAt: now,
             version: sql`${executionNode.version} + 1`,
           })
