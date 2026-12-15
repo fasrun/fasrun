@@ -1,0 +1,689 @@
+// Real PostgreSQL RLS + CoreHost + FeishuSimulator + SSE + MCP integration tests for separated todos, notifications, 3-way sync, L1/L2 escalation, 5-min coalescing, and team pending limits (SF-7 T004, D-4, R-entry-004, TC-NTF-002, TC-NTF-003).
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import {
+  createDatabaseService,
+  createPostgresAuditService,
+  discoverPluginMigrations,
+  runMigrations,
+} from '@fasrun/backend-defaults';
+import type { AuthService } from '@fasrun/backend-plugin-api';
+import { newId } from '@fasrun/contracts-core';
+import { buildFeishuDecisionCard, createFeishuConnectAdapter } from '@fasrun/plugin-connect-backend-module-feishu';
+import type { FeishuInteractiveCard } from '@fasrun/plugin-connect-common';
+import {
+  ALL_RESOURCE_HTTP_CONTRACTS,
+  createM3EntryMcpTools,
+  generateOpenApi31Document,
+} from '@fasrun/plugin-entry-backend';
+import type { NotificationItem, TodoItem } from '@fasrun/plugin-entry-common';
+import {
+  createAuthorizationRepository,
+  createAuthzService,
+  createIdentityAuthProvider,
+  createIdentityDirectoryRepository,
+  createRbacRepository,
+} from '@fasrun/plugin-identity-backend';
+import { createFeishuSimulator, createTestDatabase, type FeishuSimulator, type TestDatabase } from '@fasrun/test-utils';
+import pg from 'pg';
+import { pino } from 'pino';
+import { afterEach, describe, expect, inject, it } from 'vitest';
+import { createCoreHost, type CoreHost } from './host.js';
+
+const REPO = fileURLToPath(new URL('../../..', import.meta.url));
+const silent = pino({ level: 'silent' });
+
+const dbs: TestDatabase[] = [];
+const pools: pg.Pool[] = [];
+const hosts: CoreHost[] = [];
+const simulators: FeishuSimulator[] = [];
+
+afterEach(async () => {
+  await Promise.all(simulators.splice(0).map((s) => s.close().catch(() => undefined)));
+  await Promise.all(hosts.splice(0).map((h) => h.stop().catch(() => undefined)));
+  await Promise.all(pools.splice(0).map((p) => p.end().catch(() => undefined)));
+  for (const db of dbs.splice(0)) await db.drop();
+});
+
+describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalescing, and team limits (R-entry-004)', () => {
+  it('TC-NTF-002 synchronizes todo resolution across workbench, Feishu, and GitHub while rejecting concurrent second resolution with 409', async () => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    dbs.push(db);
+    await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+
+    const appPool = new pg.Pool({ connectionString: db.appUrl, max: 6 });
+    pools.push(appPool);
+
+    const audit = createPostgresAuditService(appPool);
+    const identityDb = createDatabaseService(appPool, 'identity');
+    const directoryRepo = createIdentityDirectoryRepository(identityDb);
+    const authz = createAuthzService({
+      repository: createRbacRepository(identityDb),
+      authorizationRepository: createAuthorizationRepository(identityDb),
+      audit,
+    });
+
+    const orgA = await directoryRepo.createOrganization({ name: '星河科技 A', slug: 'xinghe-ntf-a', createdBy: 'sys' });
+    const orgB = await directoryRepo.createOrganization({ name: '星河科技 B', slug: 'xinghe-ntf-b', createdBy: 'sys' });
+    const teamA = await directoryRepo.createTeam({ orgId: orgA.id, name: '支付团队', slug: 'pay-a', createdBy: 'sys' });
+
+    const alice = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '林晓',
+      email: 'alice@ntf.test',
+      createdBy: 'sys',
+    });
+    const bob = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '周明',
+      email: 'bob@ntf.test',
+      createdBy: 'sys',
+    });
+
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: alice.id,
+      roleCode: 'team_lead',
+      scopeType: 'organization',
+      scopeRefId: orgA.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+    });
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: bob.id,
+      roleCode: 'org_admin',
+      scopeType: 'organization',
+      scopeRefId: orgA.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+    });
+
+    const feishuSim = await createFeishuSimulator({
+      expectedAppId: 'cli_entry_test',
+      expectedAppSecret: 'sec_entry_test',
+    });
+    simulators.push(feishuSim);
+    const feishuAdapter = createFeishuConnectAdapter({
+      apiBaseUrl: feishuSim.baseUrl,
+      appId: 'cli_entry_test',
+      appSecret: 'sec_entry_test',
+    });
+
+    const gateId = newId('gat');
+    const workId = newId('wrk');
+    const feishuCard = buildFeishuDecisionCard({
+      todoId: 'pending',
+      workId,
+      gateId,
+      title: '澄清确认：支付幂等键策略',
+      blockingReason: '等待团队负责人确认冲突响应码',
+      recommendation: '推荐返回 409 Conflict',
+      options: [{ id: 'opt_409', label: '返回 409', value: '409', recommended: true }],
+      allowFreeTextAnswer: true,
+    });
+    const sentCard = await feishuAdapter.sendCard({
+      receiveIdType: 'open_id',
+      receiveId: 'ou_alice_ntf',
+      idempotencyKey: 'idem-ntf-002',
+      card: feishuCard,
+    });
+
+    const githubSyncedEvents: Array<{ issueNumber?: number; actorName: string; channel: string }> = [];
+    const gateResolutions: Array<{ gateId: string; actorId: string; channel: string }> = [];
+
+    const baseAuth = createIdentityAuthProvider({ authzService: authz });
+    const testAuth: AuthService = {
+      authenticate(token) {
+        if (token === 'tok-alice') {
+          return Promise.resolve({ principalId: alice.id, memberId: alice.id, orgId: orgA.id, kind: 'member' });
+        }
+        if (token === 'tok-bob') {
+          return Promise.resolve({ principalId: bob.id, memberId: bob.id, orgId: orgA.id, kind: 'member' });
+        }
+        return Promise.reject(new Error('invalid token'));
+      },
+      ...(baseAuth.authorize ? { authorize: (i) => baseAuth.authorize!(i) } : {}),
+    };
+
+    const host = createCoreHost({
+      env: { FASRUN_CORE_DATABASE_URL: db.appUrl },
+      logger: silent,
+      auth: testAuth,
+      entryChannelSync: {
+        onGateResolved(ev) {
+          gateResolutions.push({ gateId: ev.gateId, actorId: ev.actorId, channel: ev.channel });
+          return Promise.resolve();
+        },
+        async syncFeishuCardResolved(ev) {
+          if (!ev.cardRef.messageId) return;
+          await feishuAdapter.updateCardInPlace({
+            messageId: ev.cardRef.messageId,
+            actorName: ev.actorName,
+            channel: ev.channel,
+            existingCard: feishuCard,
+          });
+        },
+        syncGithubWorkItemResolved(ev) {
+          githubSyncedEvents.push({
+            ...(ev.cardRef.issueNumber !== undefined ? { issueNumber: ev.cardRef.issueNumber } : {}),
+            actorName: ev.actorName,
+            channel: ev.channel,
+          });
+          return Promise.resolve();
+        },
+      },
+    });
+    hosts.push(host);
+    await host.backend.start();
+
+    // Create separated todo (with decision card & change summary) and bell notification.
+    const todo = await host.todoNotificationService.createTodo({
+      orgId: orgA.id,
+      workId,
+      gateId,
+      teamId: teamA.id,
+      kind: 'waiting_input',
+      title: '澄清确认：支付幂等键策略',
+      assigneeMemberIds: [alice.id, bob.id],
+      decisionCard: {
+        blockingReason: '等待团队负责人确认冲突响应码',
+        options: [
+          { id: 'opt_409', label: '返回 409', value: '409', recommended: true },
+          { id: 'opt_200', label: '幂等返回 200', value: '200' },
+        ],
+        recommendedOptionId: 'opt_409',
+        recommendationReason: '符合 RFC 9110 与既有支付网关规范',
+        allowFreeTextAnswer: true,
+      },
+      changeSummarySinceLastView: [
+        { timestamp: '2026-12-15T01:00:00.000Z', summary: 'Agent 完成方案对比并提出推荐项', actor: 'agent' },
+      ],
+      externalCardRefs: [
+        { channel: 'feishu', messageId: sentCard.messageId },
+        { channel: 'github', repo: 'xinghe/payments', issueNumber: 42 },
+      ],
+      actorId: 'system:orchestration',
+      requestId: newId('req'),
+    });
+
+    await host.todoNotificationService.createNotification({
+      orgId: orgA.id,
+      recipientMemberId: alice.id,
+      topic: 'spec.pr_opened',
+      severity: 'info',
+      title: '规格 PR 已创建',
+      summary: 'SF-7 支付对账规格 PR #88 已提交评审',
+      workId,
+      actorId: 'system:spec',
+    });
+
+    // RLS check: Org B sees zero todos or notifications from Org A.
+    expect(await host.todoNotificationService.listTodos({ orgId: orgB.id })).toEqual([]);
+    expect(
+      await host.todoNotificationService.listNotifications({ orgId: orgB.id, recipientMemberId: alice.id }),
+    ).toEqual([]);
+
+    // Concurrent resolution from Feishu (Alice) and Workbench (Bob): exactly ONE wins (200), the other MUST get 409 "已由他人处理"!
+    const [resAlice, resBob] = await Promise.all([
+      host.backend.server.inject({
+        method: 'POST',
+        url: `/api/entry/v1/todos/${todo.id}/resolve`,
+        headers: { authorization: 'Bearer tok-alice' },
+        payload: { channel: 'feishu', selectedOptionId: 'opt_409', decision: 'adopt_recommendation' },
+      }),
+      host.backend.server.inject({
+        method: 'POST',
+        url: `/api/entry/v1/todos/${todo.id}/resolve`,
+        headers: { authorization: 'Bearer tok-bob' },
+        payload: { channel: 'workbench', selectedOptionId: 'opt_200', decision: 'approve' },
+      }),
+    ]);
+
+    const statuses = [resAlice.statusCode, resBob.statusCode].sort();
+    expect(statuses).toEqual([200, 409]);
+
+    const winnerRes = resAlice.statusCode === 200 ? resAlice : resBob;
+    const loserRes = resAlice.statusCode === 409 ? resAlice : resBob;
+    const winnerName = resAlice.statusCode === 200 ? '林晓' : '周明';
+    const winnerChannelLabel = resAlice.statusCode === 200 ? '飞书' : '工作台';
+
+    expect(loserRes.json<{ code: string; detail: string }>()).toMatchObject({
+      code: 'entry.todo_already_resolved',
+    });
+    expect(loserRes.json<{ detail: string }>().detail).toContain('已由他人处理');
+    expect(winnerRes.json<{ resolvedTodos: TodoItem[] }>().resolvedTodos[0]?.status).toBe('completed');
+
+    // Gate was advanced strictly ONCE, and both Feishu card & GitHub issue received synced conclusion.
+    expect(gateResolutions).toHaveLength(1);
+    expect(githubSyncedEvents).toEqual([expect.objectContaining({ issueNumber: 42, actorName: winnerName })]);
+
+    const updatedCardInFeishu = feishuSim.getMessage(sentCard.messageId)?.card as FeishuInteractiveCard;
+    expect(updatedCardInFeishu.metadata.resolved).toBe(true);
+    expect(updatedCardInFeishu.body.actions).toEqual([]);
+    expect(updatedCardInFeishu.body.resolvedBanner).toBe(`已由 ${winnerName} 在 ${winnerChannelLabel} 处理`);
+
+    // Auto-invalidation: pending todo becomes invalidated when its gate is cancelled.
+    const cancelGateId = newId('gat');
+    const cancelTodo = await host.todoNotificationService.createTodo({
+      orgId: orgA.id,
+      workId,
+      gateId: cancelGateId,
+      teamId: teamA.id,
+      kind: 'spec_review',
+      title: '待撤销规格评审',
+      assigneeMemberIds: [alice.id],
+      decisionCard: { blockingReason: '等待评审', options: [{ id: 'ok', label: '批准', value: 'ok' }] },
+      actorId: 'system:spec',
+      requestId: newId('req'),
+    });
+    expect(
+      await host.todoNotificationService.invalidateGateTodos({
+        orgId: orgA.id,
+        gateId: cancelGateId,
+        reason: 'work_cancelled',
+        actorId: alice.id,
+        requestId: newId('req'),
+      }),
+    ).toBe(1);
+    expect((await host.todoNotificationService.getTodo(orgA.id, cancelTodo.id))?.status).toBe('invalidated');
+  });
+
+  it('TC-NTF-003 triggers pre-deadline reminder, L1/L2 escalation audit, 5-min coalescing, failed delivery badge, team pending cap, SSE, and MCP tools', async () => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    dbs.push(db);
+    await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+
+    const appPool = new pg.Pool({ connectionString: db.appUrl, max: 6 });
+    pools.push(appPool);
+
+    const audit = createPostgresAuditService(appPool);
+    const identityDb = createDatabaseService(appPool, 'identity');
+    const directoryRepo = createIdentityDirectoryRepository(identityDb);
+    const authz = createAuthzService({
+      repository: createRbacRepository(identityDb),
+      authorizationRepository: createAuthorizationRepository(identityDb),
+      audit,
+    });
+
+    const org = await directoryRepo.createOrganization({ name: '星河科技', slug: 'xinghe-ntf-003', createdBy: 'sys' });
+    const team = await directoryRepo.createTeam({
+      orgId: org.id,
+      name: '核心平台组',
+      slug: 'core-team',
+      createdBy: 'sys',
+    });
+
+    const member = await directoryRepo.createMember({
+      orgId: org.id,
+      name: '王开发',
+      email: 'dev@ntf3.test',
+      createdBy: 'sys',
+    });
+    const teamLead = await directoryRepo.createMember({
+      orgId: org.id,
+      name: '林负责',
+      email: 'lead@ntf3.test',
+      createdBy: 'sys',
+    });
+    const orgAdmin = await directoryRepo.createMember({
+      orgId: org.id,
+      name: '陈管理',
+      email: 'admin@ntf3.test',
+      createdBy: 'sys',
+    });
+
+    await authz.assignRole({
+      orgId: org.id,
+      memberId: member.id,
+      roleCode: 'member',
+      scopeType: 'organization',
+      scopeRefId: org.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+    });
+    await authz.assignRole({
+      orgId: org.id,
+      memberId: teamLead.id,
+      roleCode: 'team_lead',
+      scopeType: 'organization',
+      scopeRefId: org.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+    });
+    await authz.assignRole({
+      orgId: org.id,
+      memberId: orgAdmin.id,
+      roleCode: 'org_admin',
+      scopeType: 'organization',
+      scopeRefId: org.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+    });
+
+    let nowMs = Date.parse('2026-12-15T02:00:00.000Z');
+    let failExternalDelivery = false;
+    const deliveredOutboxEntries: Array<{ id: string; urgent: boolean; notificationCount: number }> = [];
+
+    const baseAuth = createIdentityAuthProvider({ authzService: authz });
+    const testAuth: AuthService = {
+      authenticate(token) {
+        if (token === 'tok-member') {
+          return Promise.resolve({ principalId: member.id, memberId: member.id, orgId: org.id, kind: 'member' });
+        }
+        if (token === 'tok-lead') {
+          return Promise.resolve({ principalId: teamLead.id, memberId: teamLead.id, orgId: org.id, kind: 'member' });
+        }
+        if (token === 'tok-admin') {
+          return Promise.resolve({ principalId: orgAdmin.id, memberId: orgAdmin.id, orgId: org.id, kind: 'member' });
+        }
+        return Promise.reject(new Error('invalid token'));
+      },
+      ...(baseAuth.authorize ? { authorize: (i) => baseAuth.authorize!(i) } : {}),
+    };
+
+    const host = createCoreHost({
+      env: { FASRUN_CORE_DATABASE_URL: db.appUrl, FASRUN_CORE_HOST: '127.0.0.1', FASRUN_CORE_PORT: '0' },
+      logger: silent,
+      auth: testAuth,
+      entryClock: () => new Date(nowMs),
+      entryOutboxDelivery: {
+        deliver(entry) {
+          if (failExternalDelivery) {
+            return Promise.reject(new Error('Simulated Feishu webhook timeout'));
+          }
+          deliveredOutboxEntries.push({
+            id: entry.id,
+            urgent: entry.urgent,
+            notificationCount: entry.notificationIds.length,
+          });
+          return Promise.resolve();
+        },
+      },
+    });
+    hosts.push(host);
+    await host.backend.start();
+    await host.backend.server.listen({ host: '127.0.0.1', port: 0 });
+    const port = (host.backend.server.server.address() as AddressInfo).port;
+
+    // 1. Configure team pending limit: member cannot update (403); team_lead with automation.manage sets memberCount=2 -> default 10, then custom 2.
+    const forbiddenLimitRes = await host.backend.server.inject({
+      method: 'PUT',
+      url: `/api/entry/v1/team-pending-limits/${team.id}`,
+      headers: { authorization: 'Bearer tok-member' },
+      payload: { memberCount: 2 },
+    });
+    expect(forbiddenLimitRes.statusCode).toBe(403);
+
+    const defaultLimitRes = await host.backend.server.inject({
+      method: 'PUT',
+      url: `/api/entry/v1/team-pending-limits/${team.id}`,
+      headers: { authorization: 'Bearer tok-lead' },
+      payload: { memberCount: 3 },
+    });
+    expect(defaultLimitRes.statusCode).toBe(200);
+    expect(defaultLimitRes.json<{ maxPendingDecisions: number }>().maxPendingDecisions).toBe(15);
+
+    // Override maxPendingDecisions to 2 so we can test hitting the cap cleanly.
+    const customLimitRes = await host.backend.server.inject({
+      method: 'PUT',
+      url: `/api/entry/v1/team-pending-limits/${team.id}`,
+      headers: { authorization: 'Bearer tok-lead' },
+      payload: { memberCount: 3, maxPendingDecisions: 2 },
+    });
+    expect(customLimitRes.statusCode).toBe(200);
+    expect(customLimitRes.json<{ maxPendingDecisions: number }>().maxPendingDecisions).toBe(2);
+
+    // 2. Create 2 pending todos with deadline 1 hour from now (reaches team cap of 2).
+    const deadlineIso = new Date(nowMs + 60 * 60 * 1000).toISOString();
+    const todo1 = await host.todoNotificationService.createTodo({
+      orgId: org.id,
+      workId: newId('wrk'),
+      gateId: newId('gat'),
+      teamId: team.id,
+      kind: 'spec_review',
+      title: '需求规格评审 #1',
+      assigneeMemberIds: [member.id],
+      decisionCard: { blockingReason: '等待需求确认', options: [{ id: 'a', label: '批准', value: 'a' }] },
+      deadlineAt: deadlineIso,
+      actorId: 'system:spec',
+      requestId: newId('req'),
+    });
+    await host.todoNotificationService.createTodo({
+      orgId: org.id,
+      workId: newId('wrk'),
+      gateId: newId('gat'),
+      teamId: team.id,
+      kind: 'needs_human',
+      title: '人工介入 #2',
+      assigneeMemberIds: [member.id],
+      decisionCard: { blockingReason: '超出重试上限', options: [{ id: 't', label: '接管', value: 't' }] },
+      actorId: 'system:orchestration',
+      requestId: newId('req'),
+    });
+
+    // At cap (2/2): proactive & scheduled work MUST be paused_by_pending_limit, while human-initiated work is ALWAYS allowed!
+    expect(
+      await host.todoNotificationService.checkTeamPendingDecisionCapacity(org.id, team.id, 'proactive'),
+    ).toMatchObject({ allowed: false, status: 'paused_by_pending_limit', pendingCount: 2, maxPendingDecisions: 2 });
+    expect(
+      await host.todoNotificationService.checkTeamPendingDecisionCapacity(org.id, team.id, 'scheduled'),
+    ).toMatchObject({ allowed: false, status: 'paused_by_pending_limit', pendingCount: 2, maxPendingDecisions: 2 });
+    expect(await host.todoNotificationService.checkTeamPendingDecisionCapacity(org.id, team.id, 'human')).toMatchObject(
+      { allowed: true, pendingCount: 2, maxPendingDecisions: 2 },
+    );
+
+    // 3. Advance clock to 15 min before deadline -> sends pre-deadline reminder ONCE.
+    nowMs += 45 * 60 * 1000;
+    const scanRemind1 = await host.todoNotificationService.runReminderAndEscalationScan({
+      orgId: org.id,
+      resolveTeamLeadIds: () => [teamLead.id],
+      resolveOrgAdminIds: () => [orgAdmin.id],
+      requestId: newId('req'),
+    });
+    expect(scanRemind1.remindedTodoIds).toEqual([todo1.id]);
+    const scanRemindDup = await host.todoNotificationService.runReminderAndEscalationScan({
+      orgId: org.id,
+      resolveTeamLeadIds: () => [teamLead.id],
+      resolveOrgAdminIds: () => [orgAdmin.id],
+      requestId: newId('req'),
+    });
+    expect(scanRemindDup.remindedTodoIds).toEqual([]);
+
+    // 4. Advance clock past deadline -> L1 escalates to teamLead (appears in teamLead's pending todos!).
+    nowMs += 20 * 60 * 1000;
+    const scanL1 = await host.todoNotificationService.runReminderAndEscalationScan({
+      orgId: org.id,
+      resolveTeamLeadIds: () => [teamLead.id],
+      resolveOrgAdminIds: () => [orgAdmin.id],
+      requestId: newId('req'),
+    });
+    expect(scanL1.l1EscalatedTodoIds).toEqual([todo1.id]);
+    const leadTodos = await host.todoNotificationService.listTodos({ orgId: org.id, memberId: teamLead.id });
+    expect(leadTodos.some((t) => t.id === todo1.id && t.escalationLevel === 1)).toBe(true);
+
+    // 5. Advance clock past L2 grace window (+65 min) -> L2 escalates to orgAdmin (appears in orgAdmin's pending todos!).
+    nowMs += 65 * 60 * 1000;
+    const scanL2 = await host.todoNotificationService.runReminderAndEscalationScan({
+      orgId: org.id,
+      resolveTeamLeadIds: () => [teamLead.id],
+      resolveOrgAdminIds: () => [orgAdmin.id],
+      requestId: newId('req'),
+    });
+    expect(scanL2.l2EscalatedTodoIds).toEqual([todo1.id]);
+    const adminTodos = await host.todoNotificationService.listTodos({ orgId: org.id, memberId: orgAdmin.id });
+    expect(adminTodos.some((t) => t.id === todo1.id && t.escalationLevel === 2)).toBe(true);
+
+    // 6. Verify 5-minute coalescing: 3 non-urgent notifications within same window coalesce into 1 outbox row, while todos/escalations never coalesce!
+    await host.todoNotificationService.dispatchPendingOutbox(org.id); // drain prior urgent todo/escalation outbox entries
+    const beforeNonUrgentOutbox = (await host.todoNotificationService.listOutboxEntries(org.id)).length;
+
+    const n1 = await host.todoNotificationService.createNotification({
+      orgId: org.id,
+      recipientMemberId: member.id,
+      topic: 'work.step_completed',
+      severity: 'info',
+      title: '步骤 1 完成',
+      summary: '代码生成完成',
+      actorId: 'sys',
+    });
+    const n2 = await host.todoNotificationService.createNotification({
+      orgId: org.id,
+      recipientMemberId: member.id,
+      topic: 'work.step_completed',
+      severity: 'info',
+      title: '步骤 2 完成',
+      summary: '单元测试通过',
+      actorId: 'sys',
+    });
+    const n3 = await host.todoNotificationService.createNotification({
+      orgId: org.id,
+      recipientMemberId: member.id,
+      topic: 'work.step_completed',
+      severity: 'info',
+      title: '步骤 3 完成',
+      summary: 'PR 已更新',
+      actorId: 'sys',
+    });
+
+    const allOutbox = await host.todoNotificationService.listOutboxEntries(org.id);
+    expect(allOutbox.length).toBe(beforeNonUrgentOutbox + 1); // 3 notifications coalesced into 1!
+    const coalescedEntry = allOutbox.find((e) => e.notificationIds.includes(n1.id));
+    expect(coalescedEntry?.coalesceKey).not.toBeNull();
+    expect(coalescedEntry?.notificationIds).toEqual([n1.id, n2.id, n3.id]);
+    expect(coalescedEntry?.payload['coalesced']).toBe(true);
+
+    // All urgent todo/escalation outbox entries MUST have coalesceKey === null.
+    const urgentEntries = allOutbox.filter((e) => e.urgent);
+    expect(urgentEntries.length).toBeGreaterThanOrEqual(4);
+    expect(urgentEntries.every((e) => e.coalesceKey === null)).toBe(true);
+
+    // 7. Outbox delivery failure marks notification.channelDeliveryStatus.feishu = 'failed' for workbench display.
+    failExternalDelivery = true;
+    const failedDispatch = await host.todoNotificationService.dispatchPendingOutbox(org.id);
+    expect(failedDispatch.failedIds).toContain(coalescedEntry!.id);
+    const memberNotifications = await host.todoNotificationService.listNotifications({
+      orgId: org.id,
+      recipientMemberId: member.id,
+    });
+    const failedN1 = memberNotifications.find((n) => n.id === n1.id);
+    expect(failedN1?.channelDeliveryStatus['feishu']).toBe('failed');
+    expect(failedN1?.channelDeliveryStatus['workbench']).toBe('delivered');
+
+    // 8. Mandatory notification preference cannot be disabled.
+    await host.todoNotificationService.upsertPreference({
+      orgId: org.id,
+      memberId: member.id,
+      eventType: 'todo.escalated',
+      channels: ['workbench', 'feishu'],
+      mandatory: true,
+      actorId: orgAdmin.id,
+    });
+    const disableMandatoryRes = await host.backend.server.inject({
+      method: 'PUT',
+      url: '/api/entry/v1/notification-preferences',
+      headers: { authorization: 'Bearer tok-member' },
+      payload: { eventType: 'todo.escalated', channels: [] },
+    });
+    expect(disableMandatoryRes.statusCode).toBe(403);
+
+    // 9. SSE real-time stream receives newly published notification event immediately (< 1s).
+    const sseAbort = new AbortController();
+    const ssePromise = (async () => {
+      const res = await fetch(`http://127.0.0.1:${String(port)}/api/entry/v1/events/stream`, {
+        headers: { authorization: 'Bearer tok-member' },
+        signal: sseAbort.signal,
+      });
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const chunk = (await reader.read()) as { done: boolean; value?: Uint8Array };
+        if (chunk.done) break;
+        if (chunk.value) buf += decoder.decode(chunk.value, { stream: true });
+        if (buf.includes('event: notification.created')) return buf;
+      }
+      return buf;
+    })();
+    // Wait briefly for SSE subscriber to attach, then emit notification.
+    for (let i = 0; i < 40 && host.entryEventStreamHub.getSubscriberCount(org.id) === 0; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(host.entryEventStreamHub.getSubscriberCount(org.id)).toBe(1);
+    failExternalDelivery = false;
+    await host.todoNotificationService.createNotification({
+      orgId: org.id,
+      recipientMemberId: member.id,
+      topic: 'execution.finished',
+      severity: 'info',
+      title: 'SSE 实时通知',
+      summary: '执行已完成',
+      externalChannels: ['workbench'],
+      actorId: 'sys',
+    });
+    const ssePayload = await ssePromise;
+    sseAbort.abort();
+    expect(ssePayload).toContain('event: notification.created');
+    expect(ssePayload).toContain('SSE 实时通知');
+
+    // 10. MCP tools entry.list_todos and entry.list_notifications match HTTP responses.
+    const mcpTools = createM3EntryMcpTools({ todoNotificationService: host.todoNotificationService });
+    const listTodosTool = mcpTools.find((t) => t.name === 'entry.list_todos')!;
+    const listNotifsTool = mcpTools.find((t) => t.name === 'entry.list_notifications')!;
+
+    const httpTodos = (
+      await host.backend.server.inject({
+        method: 'GET',
+        url: '/api/entry/v1/todos',
+        headers: { authorization: 'Bearer tok-member' },
+      })
+    ).json<{ items: TodoItem[]; pendingCount: number }>();
+
+    const mcpTodos = (await listTodosTool.execute(
+      {},
+      {
+        orgId: org.id,
+        principalId: member.id,
+        actorDisplay: member.name,
+        permissions: ['work.view'],
+        readOnlyMode: false,
+        requestId: newId('req'),
+      },
+    )) as { items: Array<{ id: string }>; pendingCount: number };
+    expect(mcpTodos.pendingCount).toBe(httpTodos.pendingCount);
+    expect(mcpTodos.items.map((i) => i.id)).toEqual(httpTodos.items.map((i) => i.id));
+
+    const httpNotifs = (
+      await host.backend.server.inject({
+        method: 'GET',
+        url: '/api/entry/v1/notifications',
+        headers: { authorization: 'Bearer tok-member' },
+      })
+    ).json<{ items: NotificationItem[]; unreadCount: number }>();
+
+    const mcpNotifs = (await listNotifsTool.execute(
+      {},
+      {
+        orgId: org.id,
+        principalId: member.id,
+        actorDisplay: member.name,
+        permissions: ['work.view'],
+        readOnlyMode: false,
+        requestId: newId('req'),
+      },
+    )) as { items: Array<{ id: string }>; unreadCount: number };
+    expect(mcpNotifs.unreadCount).toBe(httpNotifs.unreadCount);
+    expect(mcpNotifs.items.map((i) => i.id)).toEqual(httpNotifs.items.map((i) => i.id));
+
+    // Verify reminder & L1/L2 escalation audit entries and OpenAPI 3.1 contract paths.
+    const auditLogs = (await audit.list?.(org.id, 100)) ?? [];
+    expect(auditLogs.some((r) => r.action === 'entry.todo_reminded')).toBe(true);
+    expect(auditLogs.filter((r) => r.action === 'entry.todo_escalated')).toHaveLength(2);
+
+    const openApi = generateOpenApi31Document(ALL_RESOURCE_HTTP_CONTRACTS);
+    expect(openApi.paths['/api/entry/v1/todos']).toBeDefined();
+    expect(openApi.paths['/api/entry/v1/notifications']).toBeDefined();
+    expect(openApi.paths['/api/entry/v1/events/stream']).toBeDefined();
+    expect(openApi.paths['/api/entry/v1/team-pending-limits/{teamId}']).toBeDefined();
+  });
+});

@@ -1,0 +1,765 @@
+// PostgreSQL repository for entry separated todos, notifications, preferences, coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
+// Every query runs inside `database.withOrg(orgId, ...)` so RLS is strictly enforced; Drizzle row types never escape infrastructure/.
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { newId } from '@fasrun/contracts-core';
+import {
+  DEFAULT_PENDING_DECISIONS_PER_MEMBER,
+  type NotificationChannelDeliveryStatus,
+  type NotificationDeliveryState,
+  type NotificationItem,
+  type NotificationOutboxEntry,
+  type NotificationPreference,
+  type NotificationSeverity,
+  type OutboxDeliveryStatus,
+  type TeamPendingLimit,
+  type TodoChangeSummaryEntry,
+  type TodoDecisionCard,
+  type TodoExternalCardRef,
+  type TodoItem,
+  type TodoKind,
+  type TodoResolutionChannel,
+  type TodoStatus,
+} from '@fasrun/plugin-entry-common';
+import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
+import {
+  notification,
+  notificationOutbox,
+  notificationPreference,
+  teamPendingLimit,
+  todoItem,
+} from './schema/index.js';
+
+function toTodo(row: typeof todoItem.$inferSelect): TodoItem {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    workId: row.workId,
+    gateId: row.gateId,
+    teamId: row.teamId,
+    kind: row.kind as TodoKind,
+    title: row.title,
+    assigneeMemberIds: row.assigneeMemberIds,
+    decisionCard: row.decisionCard,
+    changeSummarySinceLastView: row.changeSummarySinceLastView,
+    status: row.status as TodoStatus,
+    resolvedBy: row.resolvedBy,
+    resolvedByName: row.resolvedByName,
+    resolvedChannel: row.resolvedChannel as TodoResolutionChannel | null,
+    resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
+    resolutionPayload: row.resolutionPayload,
+    deadlineAt: row.deadlineAt ? row.deadlineAt.toISOString() : null,
+    remindedAt: row.remindedAt ? row.remindedAt.toISOString() : null,
+    escalationLevel: row.escalationLevel as 0 | 1 | 2,
+    escalatedToMemberIds: row.escalatedToMemberIds,
+    externalCardRefs: row.externalCardRefs,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toNotification(row: typeof notification.$inferSelect): NotificationItem {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    recipientMemberId: row.recipientMemberId,
+    topic: row.topic,
+    severity: row.severity as NotificationSeverity,
+    title: row.title,
+    summary: row.summary,
+    workId: row.workId,
+    readAt: row.readAt ? row.readAt.toISOString() : null,
+    savedAt: row.savedAt ? row.savedAt.toISOString() : null,
+    channelDeliveryStatus: row.channelDeliveryStatus,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toPreference(row: typeof notificationPreference.$inferSelect): NotificationPreference {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    memberId: row.memberId,
+    eventType: row.eventType,
+    channels: row.channels,
+    mandatory: row.mandatory,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    version: row.version,
+  };
+}
+
+function toOutbox(row: typeof notificationOutbox.$inferSelect): NotificationOutboxEntry {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    recipientMemberId: row.recipientMemberId,
+    channel: row.channel,
+    coalesceKey: row.coalesceKey,
+    urgent: row.urgent,
+    payload: row.payload,
+    notificationIds: row.notificationIds,
+    status: row.status as OutboxDeliveryStatus,
+    attempts: row.attempts,
+    nextAttemptAt: row.nextAttemptAt.toISOString(),
+    lastError: row.lastError,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    version: row.version,
+  };
+}
+
+function toTeamPendingLimit(row: typeof teamPendingLimit.$inferSelect): TeamPendingLimit {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    teamId: row.teamId,
+    memberCount: row.memberCount,
+    maxPendingDecisions: row.maxPendingDecisions,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+export type AtomicGateResolutionOutcome =
+  { readonly won: true; readonly todos: readonly TodoItem[] } | { readonly won: false; readonly existing?: TodoItem };
+
+export interface EntryTodoNotificationRepository {
+  insertTodo(input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly gateId: string;
+    readonly teamId: string;
+    readonly kind: TodoKind;
+    readonly title: string;
+    readonly assigneeMemberIds: readonly string[];
+    readonly decisionCard: TodoDecisionCard;
+    readonly changeSummarySinceLastView: readonly TodoChangeSummaryEntry[];
+    readonly deadlineAt: Date | null;
+    readonly externalCardRefs: readonly TodoExternalCardRef[];
+    readonly createdBy: string;
+  }): Promise<TodoItem>;
+  getTodoById(orgId: string, todoId: string): Promise<TodoItem | undefined>;
+  listTodos(input: {
+    readonly orgId: string;
+    readonly teamId?: string;
+    readonly status?: TodoStatus;
+    readonly workId?: string;
+  }): Promise<readonly TodoItem[]>;
+  resolveGateTodosAtomically(input: {
+    readonly orgId: string;
+    readonly gateId: string;
+    readonly resolvedBy: string;
+    readonly resolvedByName: string;
+    readonly resolvedChannel: TodoResolutionChannel;
+    readonly resolutionPayload: Readonly<Record<string, unknown>>;
+    readonly now: Date;
+  }): Promise<AtomicGateResolutionOutcome>;
+  invalidateGateTodos(orgId: string, gateId: string, now: Date): Promise<number>;
+  markTodoReminded(orgId: string, todoId: string, now: Date): Promise<TodoItem | undefined>;
+  escalateTodo(input: {
+    readonly orgId: string;
+    readonly todoId: string;
+    readonly nextLevel: 1 | 2;
+    readonly addMemberIds: readonly string[];
+    readonly now: Date;
+  }): Promise<TodoItem | undefined>;
+  countPendingTodosForTeam(orgId: string, teamId: string): Promise<number>;
+
+  insertNotification(input: {
+    readonly orgId: string;
+    readonly recipientMemberId: string;
+    readonly topic: string;
+    readonly severity: NotificationSeverity;
+    readonly title: string;
+    readonly summary: string;
+    readonly workId: string | null;
+    readonly channelDeliveryStatus: NotificationChannelDeliveryStatus;
+    readonly createdBy: string;
+  }): Promise<NotificationItem>;
+  listNotifications(input: {
+    readonly orgId: string;
+    readonly recipientMemberId: string;
+    readonly unreadOnly?: boolean;
+    readonly savedOnly?: boolean;
+  }): Promise<readonly NotificationItem[]>;
+  markNotificationRead(
+    orgId: string,
+    recipientMemberId: string,
+    notificationId: string,
+    now: Date,
+  ): Promise<NotificationItem | undefined>;
+  setNotificationSaved(
+    orgId: string,
+    recipientMemberId: string,
+    notificationId: string,
+    savedAt: Date | null,
+    now: Date,
+  ): Promise<NotificationItem | undefined>;
+  updateNotificationChannelStatus(
+    orgId: string,
+    notificationIds: readonly string[],
+    channel: string,
+    state: NotificationDeliveryState,
+    now: Date,
+  ): Promise<void>;
+
+  listPreferences(orgId: string, memberId: string): Promise<readonly NotificationPreference[]>;
+  getPreference(orgId: string, memberId: string, eventType: string): Promise<NotificationPreference | undefined>;
+  upsertPreference(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly eventType: string;
+    readonly channels: readonly string[];
+    readonly mandatory: boolean;
+    readonly createdBy: string;
+  }): Promise<NotificationPreference>;
+
+  enqueueOutbox(input: {
+    readonly orgId: string;
+    readonly recipientMemberId: string;
+    readonly channel: string;
+    readonly coalesceKey: string | null;
+    readonly urgent: boolean;
+    readonly itemPayload: Readonly<Record<string, unknown>>;
+    readonly notificationId?: string;
+    readonly nextAttemptAt: Date;
+    readonly createdBy: string;
+  }): Promise<NotificationOutboxEntry>;
+  listOutboxEntries(orgId: string): Promise<readonly NotificationOutboxEntry[]>;
+  listDueOutboxEntries(orgId: string, now: Date): Promise<readonly NotificationOutboxEntry[]>;
+  markOutboxSent(orgId: string, outboxId: string, now: Date): Promise<NotificationOutboxEntry | undefined>;
+  markOutboxFailed(input: {
+    readonly orgId: string;
+    readonly outboxId: string;
+    readonly errorMessage: string;
+    readonly terminal: boolean;
+    readonly nextAttemptAt: Date;
+    readonly now: Date;
+  }): Promise<NotificationOutboxEntry | undefined>;
+
+  upsertTeamPendingLimit(input: {
+    readonly orgId: string;
+    readonly teamId: string;
+    readonly memberCount: number;
+    readonly maxPendingDecisions?: number;
+    readonly createdBy: string;
+  }): Promise<TeamPendingLimit>;
+  getTeamPendingLimit(orgId: string, teamId: string): Promise<TeamPendingLimit | undefined>;
+  listTeamPendingLimits(orgId: string): Promise<readonly TeamPendingLimit[]>;
+}
+
+export function createEntryTodoNotificationRepository(
+  database: OrgScopedDatabaseService,
+): EntryTodoNotificationRepository {
+  return {
+    async insertTodo(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(todoItem)
+          .values({
+            id: newId('tod'),
+            orgId: input.orgId,
+            workId: input.workId,
+            gateId: input.gateId,
+            teamId: input.teamId,
+            kind: input.kind,
+            title: input.title,
+            assigneeMemberIds: [...new Set(input.assigneeMemberIds)],
+            decisionCard: input.decisionCard,
+            changeSummarySinceLastView: [...input.changeSummarySinceLastView],
+            status: 'pending',
+            deadlineAt: input.deadlineAt,
+            externalCardRefs: [...input.externalCardRefs],
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toTodo(inserted!);
+      });
+    },
+
+    async getTodoById(orgId, todoId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(todoItem)
+          .where(and(eq(todoItem.orgId, orgId), eq(todoItem.id, todoId)));
+        return row ? toTodo(row) : undefined;
+      });
+    },
+
+    async listTodos(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const conditions = [eq(todoItem.orgId, input.orgId)];
+        if (input.teamId) conditions.push(eq(todoItem.teamId, input.teamId));
+        if (input.status) conditions.push(eq(todoItem.status, input.status));
+        if (input.workId) conditions.push(eq(todoItem.workId, input.workId));
+        const rows = await tx
+          .select()
+          .from(todoItem)
+          .where(and(...conditions))
+          .orderBy(desc(todoItem.createdAt));
+        return rows.map(toTodo);
+      });
+    },
+
+    async resolveGateTodosAtomically(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const updated = await tx
+          .update(todoItem)
+          .set({
+            status: 'completed',
+            resolvedBy: input.resolvedBy,
+            resolvedByName: input.resolvedByName,
+            resolvedChannel: input.resolvedChannel,
+            resolvedAt: input.now,
+            resolutionPayload: { ...input.resolutionPayload },
+            updatedAt: input.now,
+            version: sql`${todoItem.version} + 1`,
+          })
+          .where(
+            and(eq(todoItem.orgId, input.orgId), eq(todoItem.gateId, input.gateId), eq(todoItem.status, 'pending')),
+          )
+          .returning();
+
+        if (updated.length > 0) {
+          return { won: true, todos: updated.map(toTodo) };
+        }
+
+        const [existing] = await tx
+          .select()
+          .from(todoItem)
+          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.gateId, input.gateId)))
+          .limit(1);
+        return { won: false, ...(existing ? { existing: toTodo(existing) } : {}) };
+      });
+    },
+
+    async invalidateGateTodos(orgId, gateId, now) {
+      return database.withOrg(orgId, async (tx) => {
+        const updated = await tx
+          .update(todoItem)
+          .set({
+            status: 'invalidated',
+            updatedAt: now,
+            version: sql`${todoItem.version} + 1`,
+          })
+          .where(and(eq(todoItem.orgId, orgId), eq(todoItem.gateId, gateId), eq(todoItem.status, 'pending')))
+          .returning();
+        return updated.length;
+      });
+    },
+
+    async markTodoReminded(orgId, todoId, now) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(todoItem)
+          .set({
+            remindedAt: now,
+            updatedAt: now,
+            version: sql`${todoItem.version} + 1`,
+          })
+          .where(
+            and(
+              eq(todoItem.orgId, orgId),
+              eq(todoItem.id, todoId),
+              eq(todoItem.status, 'pending'),
+              isNull(todoItem.remindedAt),
+            ),
+          )
+          .returning();
+        return updated ? toTodo(updated) : undefined;
+      });
+    },
+
+    async escalateTodo(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(todoItem)
+          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')));
+        if (!existing || existing.escalationLevel >= input.nextLevel) return undefined;
+
+        const nextAssignees = [...new Set([...existing.assigneeMemberIds, ...input.addMemberIds])];
+        const nextEscalatedTo = [...new Set([...existing.escalatedToMemberIds, ...input.addMemberIds])];
+        const [updated] = await tx
+          .update(todoItem)
+          .set({
+            escalationLevel: input.nextLevel,
+            assigneeMemberIds: nextAssignees,
+            escalatedToMemberIds: nextEscalatedTo,
+            updatedAt: input.now,
+            version: existing.version + 1,
+          })
+          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')))
+          .returning();
+        return updated ? toTodo(updated) : undefined;
+      });
+    },
+
+    async countPendingTodosForTeam(orgId, teamId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({ id: todoItem.id })
+          .from(todoItem)
+          .where(and(eq(todoItem.orgId, orgId), eq(todoItem.teamId, teamId), eq(todoItem.status, 'pending')));
+        return rows.length;
+      });
+    },
+
+    async insertNotification(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(notification)
+          .values({
+            id: newId('ntf'),
+            orgId: input.orgId,
+            recipientMemberId: input.recipientMemberId,
+            topic: input.topic,
+            severity: input.severity,
+            title: input.title,
+            summary: input.summary,
+            workId: input.workId,
+            channelDeliveryStatus: { ...input.channelDeliveryStatus },
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toNotification(inserted!);
+      });
+    },
+
+    async listNotifications(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const conditions = [
+          eq(notification.orgId, input.orgId),
+          eq(notification.recipientMemberId, input.recipientMemberId),
+        ];
+        if (input.unreadOnly) conditions.push(isNull(notification.readAt));
+        const rows = await tx
+          .select()
+          .from(notification)
+          .where(and(...conditions))
+          .orderBy(desc(notification.createdAt));
+        const mapped = rows.map(toNotification);
+        return input.savedOnly ? mapped.filter((item) => item.savedAt !== null) : mapped;
+      });
+    },
+
+    async markNotificationRead(orgId, recipientMemberId, notificationId, now) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(notification)
+          .set({
+            readAt: now,
+            updatedAt: now,
+            version: sql`${notification.version} + 1`,
+          })
+          .where(
+            and(
+              eq(notification.orgId, orgId),
+              eq(notification.recipientMemberId, recipientMemberId),
+              eq(notification.id, notificationId),
+            ),
+          )
+          .returning();
+        return updated ? toNotification(updated) : undefined;
+      });
+    },
+
+    async setNotificationSaved(orgId, recipientMemberId, notificationId, savedAt, now) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(notification)
+          .set({
+            savedAt,
+            updatedAt: now,
+            version: sql`${notification.version} + 1`,
+          })
+          .where(
+            and(
+              eq(notification.orgId, orgId),
+              eq(notification.recipientMemberId, recipientMemberId),
+              eq(notification.id, notificationId),
+            ),
+          )
+          .returning();
+        return updated ? toNotification(updated) : undefined;
+      });
+    },
+
+    async updateNotificationChannelStatus(orgId, notificationIds, channel, state, now) {
+      if (notificationIds.length === 0) return;
+      await database.withOrg(orgId, async (tx) => {
+        for (const id of notificationIds) {
+          const [existing] = await tx
+            .select()
+            .from(notification)
+            .where(and(eq(notification.orgId, orgId), eq(notification.id, id)));
+          if (!existing) continue;
+          const nextStatus: NotificationChannelDeliveryStatus = {
+            ...existing.channelDeliveryStatus,
+            [channel]: state,
+          };
+          await tx
+            .update(notification)
+            .set({
+              channelDeliveryStatus: nextStatus,
+              updatedAt: now,
+              version: existing.version + 1,
+            })
+            .where(and(eq(notification.orgId, orgId), eq(notification.id, id)));
+        }
+      });
+    },
+
+    async listPreferences(orgId, memberId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(notificationPreference)
+          .where(and(eq(notificationPreference.orgId, orgId), eq(notificationPreference.memberId, memberId)));
+        return rows.map(toPreference);
+      });
+    },
+
+    async getPreference(orgId, memberId, eventType) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(notificationPreference)
+          .where(
+            and(
+              eq(notificationPreference.orgId, orgId),
+              eq(notificationPreference.memberId, memberId),
+              eq(notificationPreference.eventType, eventType),
+            ),
+          );
+        return row ? toPreference(row) : undefined;
+      });
+    },
+
+    async upsertPreference(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(notificationPreference)
+          .where(
+            and(
+              eq(notificationPreference.orgId, input.orgId),
+              eq(notificationPreference.memberId, input.memberId),
+              eq(notificationPreference.eventType, input.eventType),
+            ),
+          );
+        if (existing) {
+          const [updated] = await tx
+            .update(notificationPreference)
+            .set({
+              channels: [...new Set(input.channels)],
+              mandatory: input.mandatory || existing.mandatory,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(eq(notificationPreference.id, existing.id))
+            .returning();
+          return toPreference(updated!);
+        }
+        const [inserted] = await tx
+          .insert(notificationPreference)
+          .values({
+            id: newId('npr'),
+            orgId: input.orgId,
+            memberId: input.memberId,
+            eventType: input.eventType,
+            channels: [...new Set(input.channels)],
+            mandatory: input.mandatory,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toPreference(inserted!);
+      });
+    },
+
+    async enqueueOutbox(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        if (!input.urgent && input.coalesceKey) {
+          const [existing] = await tx
+            .select()
+            .from(notificationOutbox)
+            .where(
+              and(
+                eq(notificationOutbox.orgId, input.orgId),
+                eq(notificationOutbox.coalesceKey, input.coalesceKey),
+                eq(notificationOutbox.status, 'pending'),
+              ),
+            )
+            .limit(1);
+          if (existing) {
+            const currentItems = Array.isArray(existing.payload['items'])
+              ? (existing.payload['items'] as Record<string, unknown>[])
+              : [];
+            const nextPayload: Record<string, unknown> = {
+              ...existing.payload,
+              coalesced: true,
+              items: [...currentItems, input.itemPayload],
+            };
+            const nextNotificationIds = input.notificationId
+              ? [...new Set([...existing.notificationIds, input.notificationId])]
+              : existing.notificationIds;
+            const [updated] = await tx
+              .update(notificationOutbox)
+              .set({
+                payload: nextPayload,
+                notificationIds: nextNotificationIds,
+                updatedAt: new Date(),
+                version: existing.version + 1,
+              })
+              .where(eq(notificationOutbox.id, existing.id))
+              .returning();
+            return toOutbox(updated!);
+          }
+        }
+
+        const [inserted] = await tx
+          .insert(notificationOutbox)
+          .values({
+            id: newId('nob'),
+            orgId: input.orgId,
+            recipientMemberId: input.recipientMemberId,
+            channel: input.channel,
+            coalesceKey: input.urgent ? null : input.coalesceKey,
+            urgent: input.urgent,
+            payload: input.urgent
+              ? { ...input.itemPayload, coalesced: false }
+              : { coalesced: false, items: [input.itemPayload] },
+            notificationIds: input.notificationId ? [input.notificationId] : [],
+            status: 'pending',
+            attempts: 0,
+            nextAttemptAt: input.nextAttemptAt,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toOutbox(inserted!);
+      });
+    },
+
+    async listOutboxEntries(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(notificationOutbox)
+          .where(eq(notificationOutbox.orgId, orgId))
+          .orderBy(desc(notificationOutbox.createdAt));
+        return rows.map(toOutbox);
+      });
+    },
+
+    async listDueOutboxEntries(orgId, now) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(notificationOutbox)
+          .where(
+            and(
+              eq(notificationOutbox.orgId, orgId),
+              eq(notificationOutbox.status, 'pending'),
+              lte(notificationOutbox.nextAttemptAt, now),
+            ),
+          );
+        return rows.map(toOutbox);
+      });
+    },
+
+    async markOutboxSent(orgId, outboxId, now) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(notificationOutbox)
+          .set({
+            status: 'sent',
+            attempts: sql`${notificationOutbox.attempts} + 1`,
+            lastError: null,
+            updatedAt: now,
+            version: sql`${notificationOutbox.version} + 1`,
+          })
+          .where(and(eq(notificationOutbox.orgId, orgId), eq(notificationOutbox.id, outboxId)))
+          .returning();
+        return updated ? toOutbox(updated) : undefined;
+      });
+    },
+
+    async markOutboxFailed(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [updated] = await tx
+          .update(notificationOutbox)
+          .set({
+            status: input.terminal ? 'failed' : 'pending',
+            attempts: sql`${notificationOutbox.attempts} + 1`,
+            nextAttemptAt: input.nextAttemptAt,
+            lastError: input.errorMessage,
+            updatedAt: input.now,
+            version: sql`${notificationOutbox.version} + 1`,
+          })
+          .where(and(eq(notificationOutbox.orgId, input.orgId), eq(notificationOutbox.id, input.outboxId)))
+          .returning();
+        return updated ? toOutbox(updated) : undefined;
+      });
+    },
+
+    async upsertTeamPendingLimit(input) {
+      const computedMax = input.maxPendingDecisions ?? input.memberCount * DEFAULT_PENDING_DECISIONS_PER_MEMBER;
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(teamPendingLimit)
+          .where(and(eq(teamPendingLimit.orgId, input.orgId), eq(teamPendingLimit.teamId, input.teamId)));
+        if (existing) {
+          const [updated] = await tx
+            .update(teamPendingLimit)
+            .set({
+              memberCount: input.memberCount,
+              maxPendingDecisions: computedMax,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(eq(teamPendingLimit.id, existing.id))
+            .returning();
+          return toTeamPendingLimit(updated!);
+        }
+        const [inserted] = await tx
+          .insert(teamPendingLimit)
+          .values({
+            id: newId('tpl'),
+            orgId: input.orgId,
+            teamId: input.teamId,
+            memberCount: input.memberCount,
+            maxPendingDecisions: computedMax,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toTeamPendingLimit(inserted!);
+      });
+    },
+
+    async getTeamPendingLimit(orgId, teamId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(teamPendingLimit)
+          .where(and(eq(teamPendingLimit.orgId, orgId), eq(teamPendingLimit.teamId, teamId)));
+        return row ? toTeamPendingLimit(row) : undefined;
+      });
+    },
+
+    async listTeamPendingLimits(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx.select().from(teamPendingLimit).where(eq(teamPendingLimit.orgId, orgId));
+        return rows.map(toTeamPendingLimit);
+      });
+    },
+  };
+}

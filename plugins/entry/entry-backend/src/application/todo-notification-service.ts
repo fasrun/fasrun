@@ -1,0 +1,694 @@
+// Separated todo & notification orchestration service: 3-way atomic sync, reminder & L1/L2 escalation, 5-min coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
+import type { AuditService } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import {
+  DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS,
+  DEFAULT_PENDING_DECISIONS_PER_MEMBER,
+  TODO_CHANNEL_LABELS,
+  type NotificationOutboxEntry,
+  type TodoExternalCardRef,
+  type TodoItem,
+  type TodoResolutionChannel,
+} from '@fasrun/plugin-entry-common';
+import type {
+  CreateNotificationInput,
+  CreateTodoInput,
+  EntryEventStreamHub,
+  EscalationScanResult,
+  OutboxDispatchResult,
+  ResolveTodoInput,
+  TodoNotificationService,
+} from '@fasrun/plugin-entry-node';
+import type { EntryTodoNotificationRepository } from '../infrastructure/entry-repository.js';
+
+export interface ExternalChannelSyncAdapter {
+  syncFeishuCardResolved?(input: {
+    readonly orgId: string;
+    readonly todo: TodoItem;
+    readonly cardRef: TodoExternalCardRef;
+    readonly actorName: string;
+    readonly channel: TodoResolutionChannel;
+  }): Promise<void>;
+  syncGithubWorkItemResolved?(input: {
+    readonly orgId: string;
+    readonly todo: TodoItem;
+    readonly cardRef: TodoExternalCardRef;
+    readonly actorName: string;
+    readonly channel: TodoResolutionChannel;
+  }): Promise<void>;
+  onGateResolved?(input: {
+    readonly orgId: string;
+    readonly gateId: string;
+    readonly workId: string;
+    readonly actorId: string;
+    readonly actorName: string;
+    readonly channel: TodoResolutionChannel;
+    readonly resolutionPayload: Readonly<Record<string, unknown>>;
+  }): Promise<void>;
+}
+
+export interface OutboxChannelDeliveryAdapter {
+  deliver(entry: NotificationOutboxEntry): Promise<void>;
+}
+
+export interface CreateTodoNotificationServiceOptions {
+  readonly repository: EntryTodoNotificationRepository;
+  readonly audit: AuditService;
+  readonly eventHub?: EntryEventStreamHub;
+  readonly channelSync?: ExternalChannelSyncAdapter;
+  readonly outboxDelivery?: OutboxChannelDeliveryAdapter;
+  readonly coalesceWindowMs?: number;
+  readonly maxOutboxAttempts?: number;
+  readonly defaultReminderLeadMs?: number;
+  readonly defaultL2GraceMs?: number;
+  readonly clock?: () => Date;
+}
+
+const DEFAULT_REMINDER_LEAD_MS = 30 * 60 * 1000;
+const DEFAULT_L2_GRACE_MS = 60 * 60 * 1000;
+const DEFAULT_MAX_OUTBOX_ATTEMPTS = 3;
+
+export function createTodoNotificationService(options: CreateTodoNotificationServiceOptions): TodoNotificationService {
+  const clock = options.clock ?? (() => new Date());
+  const coalesceWindowMs = options.coalesceWindowMs ?? DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS;
+  const maxOutboxAttempts = options.maxOutboxAttempts ?? DEFAULT_MAX_OUTBOX_ATTEMPTS;
+  const defaultReminderLeadMs = options.defaultReminderLeadMs ?? DEFAULT_REMINDER_LEAD_MS;
+  const defaultL2GraceMs = options.defaultL2GraceMs ?? DEFAULT_L2_GRACE_MS;
+
+  return {
+    async createTodo(input: CreateTodoInput): Promise<TodoItem> {
+      const created = await options.repository.insertTodo({
+        orgId: input.orgId,
+        workId: input.workId,
+        gateId: input.gateId,
+        teamId: input.teamId,
+        kind: input.kind,
+        title: input.title,
+        assigneeMemberIds: input.assigneeMemberIds,
+        decisionCard: input.decisionCard,
+        changeSummarySinceLastView: input.changeSummarySinceLastView ?? [],
+        deadlineAt: input.deadlineAt ? new Date(input.deadlineAt) : null,
+        externalCardRefs: input.externalCardRefs ?? [],
+        createdBy: input.actorId,
+      });
+
+      // Todos are urgent and NEVER coalesced in external outbox delivery (R-entry-004.S2).
+      const now = clock();
+      for (const assigneeId of created.assigneeMemberIds) {
+        await options.repository.enqueueOutbox({
+          orgId: input.orgId,
+          recipientMemberId: assigneeId,
+          channel: 'feishu',
+          coalesceKey: null,
+          urgent: true,
+          itemPayload: {
+            kind: 'todo_created',
+            todoId: created.id,
+            workId: created.workId,
+            gateId: created.gateId,
+            title: created.title,
+            blockingReason: created.decisionCard.blockingReason,
+          },
+          nextAttemptAt: now,
+          createdBy: input.actorId,
+        });
+      }
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'entry.todo_created',
+        {
+          todoId: created.id,
+          workId: created.workId,
+          gateId: created.gateId,
+          teamId: created.teamId,
+          kind: created.kind,
+          assigneeCount: created.assigneeMemberIds.length,
+        },
+      );
+
+      options.eventHub?.publish(input.orgId, 'todo.updated', {
+        action: 'created',
+        todoId: created.id,
+        workId: created.workId,
+        gateId: created.gateId,
+        status: created.status,
+      });
+      options.eventHub?.publish(input.orgId, 'todo.count_changed', {
+        teamId: created.teamId,
+        delta: 1,
+      });
+
+      return created;
+    },
+
+    async listTodos(input) {
+      const all = await options.repository.listTodos({
+        orgId: input.orgId,
+        ...(input.teamId ? { teamId: input.teamId } : {}),
+        ...(input.status ? { status: input.status } : {}),
+        ...(input.workId ? { workId: input.workId } : {}),
+      });
+      if (!input.memberId) return all;
+      return all.filter(
+        (item) =>
+          item.assigneeMemberIds.includes(input.memberId!) || item.escalatedToMemberIds.includes(input.memberId!),
+      );
+    },
+
+    getTodo(orgId, todoId) {
+      return options.repository.getTodoById(orgId, todoId);
+    },
+
+    async resolveTodo(input: ResolveTodoInput) {
+      let targetGateId = input.gateId;
+      if (!targetGateId && input.todoId) {
+        const todo = await options.repository.getTodoById(input.orgId, input.todoId);
+        if (!todo) {
+          throw new FasrunError(ErrorCodes.NOT_FOUND, `Todo item "${input.todoId}" not found`, {
+            todoId: input.todoId,
+            problemCode: 'entry.todo_not_found',
+          });
+        }
+        targetGateId = todo.gateId;
+      }
+      if (!targetGateId) {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Resolving a todo requires todoId or gateId', {
+          problemCode: 'entry.todo_identifier_missing',
+        });
+      }
+
+      const now = clock();
+      const resolutionPayload: Record<string, unknown> = {
+        ...(input.decision ? { decision: input.decision } : {}),
+        ...(input.selectedOptionId ? { selectedOptionId: input.selectedOptionId } : {}),
+        ...(input.answerText !== undefined ? { answerText: input.answerText } : {}),
+      };
+
+      const outcome = await options.repository.resolveGateTodosAtomically({
+        orgId: input.orgId,
+        gateId: targetGateId,
+        resolvedBy: input.actorId,
+        resolvedByName: input.actorName,
+        resolvedChannel: input.channel,
+        resolutionPayload,
+        now,
+      });
+
+      if (!outcome.won) {
+        const existing = outcome.existing;
+        const resolverLabel = existing?.resolvedByName ?? existing?.resolvedBy ?? '他人';
+        const channelLabel = existing?.resolvedChannel ? TODO_CHANNEL_LABELS[existing.resolvedChannel] : '其他渠道';
+        throw new FasrunError(
+          ErrorCodes.CONFLICT,
+          `已由他人处理：该待办已由 ${resolverLabel} 在 ${channelLabel} 处理`,
+          {
+            gateId: targetGateId,
+            resolvedBy: existing?.resolvedBy ?? null,
+            resolvedByName: existing?.resolvedByName ?? null,
+            resolvedChannel: existing?.resolvedChannel ?? null,
+            problemCode: 'entry.todo_already_resolved',
+          },
+        );
+      }
+
+      const primary = outcome.todos[0]!;
+      await options.channelSync?.onGateResolved?.({
+        orgId: input.orgId,
+        gateId: primary.gateId,
+        workId: primary.workId,
+        actorId: input.actorId,
+        actorName: input.actorName,
+        channel: input.channel,
+        resolutionPayload,
+      });
+
+      const syncResults: Array<{
+        readonly channel: 'feishu' | 'github';
+        readonly synced: boolean;
+        readonly error?: string;
+      }> = [];
+      const seenRefs = new Set<string>();
+      for (const todo of outcome.todos) {
+        for (const ref of todo.externalCardRefs) {
+          const refKey = `${ref.channel}:${ref.messageId ?? ref.externalObjectId ?? String(ref.issueNumber ?? '')}`;
+          if (seenRefs.has(refKey)) continue;
+          seenRefs.add(refKey);
+          try {
+            if (ref.channel === 'feishu' && options.channelSync?.syncFeishuCardResolved) {
+              await options.channelSync.syncFeishuCardResolved({
+                orgId: input.orgId,
+                todo,
+                cardRef: ref,
+                actorName: input.actorName,
+                channel: input.channel,
+              });
+              syncResults.push({ channel: 'feishu', synced: true });
+            } else if (ref.channel === 'github' && options.channelSync?.syncGithubWorkItemResolved) {
+              await options.channelSync.syncGithubWorkItemResolved({
+                orgId: input.orgId,
+                todo,
+                cardRef: ref,
+                actorName: input.actorName,
+                channel: input.channel,
+              });
+              syncResults.push({ channel: 'github', synced: true });
+            }
+          } catch (error) {
+            syncResults.push({
+              channel: ref.channel,
+              synced: false,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'entry.todo_resolved',
+        {
+          gateId: primary.gateId,
+          workId: primary.workId,
+          resolvedTodoIds: outcome.todos.map((t) => t.id),
+          actorName: input.actorName,
+          channel: input.channel,
+          syncResults,
+        },
+      );
+
+      options.eventHub?.publish(input.orgId, 'todo.updated', {
+        action: 'resolved',
+        gateId: primary.gateId,
+        workId: primary.workId,
+        resolvedBy: input.actorId,
+        resolvedByName: input.actorName,
+        resolvedChannel: input.channel,
+        todoIds: outcome.todos.map((t) => t.id),
+      });
+      options.eventHub?.publish(input.orgId, 'todo.count_changed', {
+        teamId: primary.teamId,
+        delta: -outcome.todos.length,
+      });
+
+      return { resolvedTodos: outcome.todos, syncResults };
+    },
+
+    async invalidateGateTodos(input) {
+      const count = await options.repository.invalidateGateTodos(input.orgId, input.gateId, clock());
+      if (count > 0) {
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+          'entry.todo_invalidated',
+          { gateId: input.gateId, count, reason: input.reason },
+        );
+        options.eventHub?.publish(input.orgId, 'todo.updated', {
+          action: 'invalidated',
+          gateId: input.gateId,
+          count,
+        });
+      }
+      return count;
+    },
+
+    async runReminderAndEscalationScan(input): Promise<EscalationScanResult> {
+      const now = clock();
+      const nowMs = now.getTime();
+      const reminderLeadMs = input.reminderLeadMs ?? defaultReminderLeadMs;
+      const l2GraceMs = input.l2GraceMs ?? defaultL2GraceMs;
+
+      const pendingTodos = await options.repository.listTodos({ orgId: input.orgId, status: 'pending' });
+      const remindedTodoIds: string[] = [];
+      const l1EscalatedTodoIds: string[] = [];
+      const l2EscalatedTodoIds: string[] = [];
+
+      for (const todo of pendingTodos) {
+        if (!todo.deadlineAt) continue;
+        const deadlineMs = Date.parse(todo.deadlineAt);
+
+        // 1. Pre-deadline reminder (sent once before deadline when within reminderLeadMs).
+        if (todo.remindedAt === null && nowMs >= deadlineMs - reminderLeadMs && nowMs < deadlineMs) {
+          const reminded = await options.repository.markTodoReminded(input.orgId, todo.id, now);
+          if (reminded) {
+            remindedTodoIds.push(todo.id);
+            for (const memberId of todo.assigneeMemberIds) {
+              await options.repository.enqueueOutbox({
+                orgId: input.orgId,
+                recipientMemberId: memberId,
+                channel: 'feishu',
+                coalesceKey: null,
+                urgent: true,
+                itemPayload: {
+                  kind: 'todo_deadline_reminder',
+                  todoId: todo.id,
+                  workId: todo.workId,
+                  title: todo.title,
+                  deadlineAt: todo.deadlineAt,
+                },
+                nextAttemptAt: now,
+                createdBy: 'system:entry-escalation',
+              });
+            }
+            await options.audit.record(
+              { orgId: input.orgId, actorId: 'system:entry-escalation', requestId: input.requestId },
+              'entry.todo_reminded',
+              { todoId: todo.id, workId: todo.workId, deadlineAt: todo.deadlineAt },
+            );
+          }
+          continue;
+        }
+
+        // 2. Overdue L1 escalation (team lead) -> added to team lead's pending todos + urgent non-coalesced outbox + audit.
+        if (nowMs >= deadlineMs && todo.escalationLevel === 0) {
+          const teamLeads = [...(await input.resolveTeamLeadIds(todo.teamId))];
+          const escalated = await options.repository.escalateTodo({
+            orgId: input.orgId,
+            todoId: todo.id,
+            nextLevel: 1,
+            addMemberIds: teamLeads,
+            now,
+          });
+          if (escalated) {
+            l1EscalatedTodoIds.push(todo.id);
+            for (const leadId of teamLeads) {
+              await options.repository.enqueueOutbox({
+                orgId: input.orgId,
+                recipientMemberId: leadId,
+                channel: 'feishu',
+                coalesceKey: null,
+                urgent: true,
+                itemPayload: {
+                  kind: 'todo_escalated_l1',
+                  todoId: todo.id,
+                  workId: todo.workId,
+                  title: todo.title,
+                  escalationLevel: 1,
+                },
+                nextAttemptAt: now,
+                createdBy: 'system:entry-escalation',
+              });
+            }
+            await options.audit.record(
+              { orgId: input.orgId, actorId: 'system:entry-escalation', requestId: input.requestId },
+              'entry.todo_escalated',
+              {
+                todoId: todo.id,
+                workId: todo.workId,
+                level: 1,
+                escalatedToMemberIds: teamLeads,
+              },
+            );
+            options.eventHub?.publish(input.orgId, 'todo.updated', {
+              action: 'escalated',
+              level: 1,
+              todoId: todo.id,
+              escalatedToMemberIds: teamLeads,
+            });
+          }
+          continue;
+        }
+
+        // 3. Overdue L2 escalation (org admin) after l2GraceMs past deadline -> added to org admin's pending todos + audit.
+        if (nowMs >= deadlineMs + l2GraceMs && todo.escalationLevel === 1) {
+          const orgAdmins = [...(await input.resolveOrgAdminIds())];
+          const escalated = await options.repository.escalateTodo({
+            orgId: input.orgId,
+            todoId: todo.id,
+            nextLevel: 2,
+            addMemberIds: orgAdmins,
+            now,
+          });
+          if (escalated) {
+            l2EscalatedTodoIds.push(todo.id);
+            for (const adminId of orgAdmins) {
+              await options.repository.enqueueOutbox({
+                orgId: input.orgId,
+                recipientMemberId: adminId,
+                channel: 'feishu',
+                coalesceKey: null,
+                urgent: true,
+                itemPayload: {
+                  kind: 'todo_escalated_l2',
+                  todoId: todo.id,
+                  workId: todo.workId,
+                  title: todo.title,
+                  escalationLevel: 2,
+                },
+                nextAttemptAt: now,
+                createdBy: 'system:entry-escalation',
+              });
+            }
+            await options.audit.record(
+              { orgId: input.orgId, actorId: 'system:entry-escalation', requestId: input.requestId },
+              'entry.todo_escalated',
+              {
+                todoId: todo.id,
+                workId: todo.workId,
+                level: 2,
+                escalatedToMemberIds: orgAdmins,
+              },
+            );
+            options.eventHub?.publish(input.orgId, 'todo.updated', {
+              action: 'escalated',
+              level: 2,
+              todoId: todo.id,
+              escalatedToMemberIds: orgAdmins,
+            });
+          }
+        }
+      }
+
+      return { remindedTodoIds, l1EscalatedTodoIds, l2EscalatedTodoIds };
+    },
+
+    async createNotification(input: CreateNotificationInput) {
+      const now = clock();
+      const channels = input.externalChannels ? [...input.externalChannels] : ['feishu'];
+      const deliveryStatus: Record<string, 'delivered' | 'pending' | 'failed'> = { workbench: 'delivered' };
+      for (const ch of channels) {
+        if (ch !== 'workbench') deliveryStatus[ch] = 'pending';
+      }
+
+      const created = await options.repository.insertNotification({
+        orgId: input.orgId,
+        recipientMemberId: input.recipientMemberId,
+        topic: input.topic,
+        severity: input.severity,
+        title: input.title,
+        summary: input.summary,
+        workId: input.workId ?? null,
+        channelDeliveryStatus: deliveryStatus,
+        createdBy: input.actorId,
+      });
+
+      const urgent = Boolean(input.urgent);
+      const bucket = Math.floor(now.getTime() / coalesceWindowMs);
+      for (const channel of channels) {
+        if (channel === 'workbench') continue;
+        const coalesceKey = urgent ? null : `${input.recipientMemberId}:${channel}:${String(bucket)}`;
+        await options.repository.enqueueOutbox({
+          orgId: input.orgId,
+          recipientMemberId: input.recipientMemberId,
+          channel,
+          coalesceKey,
+          urgent,
+          notificationId: created.id,
+          itemPayload: {
+            notificationId: created.id,
+            topic: created.topic,
+            severity: created.severity,
+            title: created.title,
+            summary: created.summary,
+            workId: created.workId,
+          },
+          nextAttemptAt: now,
+          createdBy: input.actorId,
+        });
+      }
+
+      options.eventHub?.publish(input.orgId, 'notification.created', {
+        notificationId: created.id,
+        recipientMemberId: created.recipientMemberId,
+        topic: created.topic,
+        severity: created.severity,
+        title: created.title,
+      });
+
+      return created;
+    },
+
+    listNotifications(input) {
+      return options.repository.listNotifications(input);
+    },
+
+    async markNotificationRead(orgId, recipientMemberId, notificationId) {
+      const updated = await options.repository.markNotificationRead(orgId, recipientMemberId, notificationId, clock());
+      if (!updated) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Notification "${notificationId}" not found`, {
+          notificationId,
+          problemCode: 'entry.notification_not_found',
+        });
+      }
+      return updated;
+    },
+
+    async toggleNotificationSaved(orgId, recipientMemberId, notificationId, saved) {
+      const now = clock();
+      const updated = await options.repository.setNotificationSaved(
+        orgId,
+        recipientMemberId,
+        notificationId,
+        saved ? now : null,
+        now,
+      );
+      if (!updated) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Notification "${notificationId}" not found`, {
+          notificationId,
+          problemCode: 'entry.notification_not_found',
+        });
+      }
+      return updated;
+    },
+
+    listPreferences(orgId, memberId) {
+      return options.repository.listPreferences(orgId, memberId);
+    },
+
+    async upsertPreference(input) {
+      const existing = await options.repository.getPreference(input.orgId, input.memberId, input.eventType);
+      if (existing?.mandatory && input.channels.length === 0) {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          `Mandatory notification event "${input.eventType}" cannot be disabled`,
+          { eventType: input.eventType, problemCode: 'entry.mandatory_notification_cannot_disable' },
+        );
+      }
+      return options.repository.upsertPreference({
+        orgId: input.orgId,
+        memberId: input.memberId,
+        eventType: input.eventType,
+        channels: input.channels,
+        mandatory: Boolean(input.mandatory ?? existing?.mandatory),
+        createdBy: input.actorId,
+      });
+    },
+
+    listOutboxEntries(orgId) {
+      return options.repository.listOutboxEntries(orgId);
+    },
+
+    async dispatchPendingOutbox(orgId): Promise<OutboxDispatchResult> {
+      const now = clock();
+      const due = await options.repository.listDueOutboxEntries(orgId, now);
+      const sentIds: string[] = [];
+      const failedIds: string[] = [];
+
+      for (const entry of due) {
+        try {
+          if (options.outboxDelivery) {
+            await options.outboxDelivery.deliver(entry);
+          }
+          await options.repository.markOutboxSent(orgId, entry.id, now);
+          await options.repository.updateNotificationChannelStatus(
+            orgId,
+            entry.notificationIds,
+            entry.channel,
+            'delivered',
+            now,
+          );
+          sentIds.push(entry.id);
+        } catch (error) {
+          const nextAttempts = entry.attempts + 1;
+          const terminal = nextAttempts >= maxOutboxAttempts;
+          const backoffMs = Math.min(60_000, 1000 * 2 ** (nextAttempts - 1));
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          await options.repository.markOutboxFailed({
+            orgId,
+            outboxId: entry.id,
+            errorMessage,
+            terminal,
+            nextAttemptAt: new Date(now.getTime() + backoffMs),
+            now,
+          });
+          await options.repository.updateNotificationChannelStatus(
+            orgId,
+            entry.notificationIds,
+            entry.channel,
+            'failed',
+            now,
+          );
+          failedIds.push(entry.id);
+        }
+      }
+
+      return {
+        dispatchedCount: due.length,
+        sentIds,
+        failedIds,
+      };
+    },
+
+    async configureTeamPendingLimit(input) {
+      const saved = await options.repository.upsertTeamPendingLimit({
+        orgId: input.orgId,
+        teamId: input.teamId,
+        memberCount: input.memberCount,
+        ...(input.maxPendingDecisions !== undefined ? { maxPendingDecisions: input.maxPendingDecisions } : {}),
+        createdBy: input.actorId,
+      });
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'entry.team_pending_limit_updated',
+        {
+          teamId: saved.teamId,
+          memberCount: saved.memberCount,
+          maxPendingDecisions: saved.maxPendingDecisions,
+        },
+      );
+      return saved;
+    },
+
+    listTeamPendingLimits(orgId) {
+      return options.repository.listTeamPendingLimits(orgId);
+    },
+
+    async checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource) {
+      const [pendingCount, limitRecord] = await Promise.all([
+        options.repository.countPendingTodosForTeam(orgId, teamId),
+        options.repository.getTeamPendingLimit(orgId, teamId),
+      ]);
+      const maxPendingDecisions = limitRecord?.maxPendingDecisions ?? DEFAULT_PENDING_DECISIONS_PER_MEMBER;
+
+      // Human-initiated work is NEVER throttled by the team pending-decision cap (R-entry-004.S2).
+      if (triggerSource === 'human') {
+        return {
+          allowed: true,
+          teamId,
+          pendingCount,
+          maxPendingDecisions,
+          triggerSource,
+        };
+      }
+
+      if (pendingCount >= maxPendingDecisions) {
+        return {
+          allowed: false,
+          status: 'paused_by_pending_limit',
+          teamId,
+          pendingCount,
+          maxPendingDecisions,
+          triggerSource,
+          reason: `Team "${teamId}" reached pending decision limit (${String(pendingCount)}/${String(maxPendingDecisions)}); proactive and scheduled work is paused until existing decisions are cleared`,
+        };
+      }
+
+      return {
+        allowed: true,
+        teamId,
+        pendingCount,
+        maxPendingDecisions,
+        triggerSource,
+      };
+    },
+  };
+}

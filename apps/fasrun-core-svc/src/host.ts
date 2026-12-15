@@ -30,6 +30,16 @@ import {
   registerConnectStoreInternalRoutes,
 } from '@fasrun/plugin-connect-backend';
 import {
+  createEntryEventStreamHub,
+  createEntryTodoNotificationRepository,
+  createTodoNotificationService,
+  registerEntryTodoNotificationRoutes,
+  type EntryEventStreamHub,
+  type ExternalChannelSyncAdapter,
+  type OutboxChannelDeliveryAdapter,
+  type TodoNotificationService,
+} from '@fasrun/plugin-entry-backend';
+import {
   createEnvironmentRepository,
   createExecutionScheduler,
   createNodeGrpcServer,
@@ -92,6 +102,9 @@ export interface CoreHostOptions {
   nodeGrpc?: CoreHostNodeGrpcConfig;
   auth?: AuthService;
   listCandidateOrgIds?: () => Promise<readonly string[]> | readonly string[];
+  entryChannelSync?: ExternalChannelSyncAdapter;
+  entryOutboxDelivery?: OutboxChannelDeliveryAdapter;
+  entryClock?: () => Date;
 }
 
 export interface CoreHost {
@@ -108,6 +121,8 @@ export interface CoreHost {
   readonly deviceAuthService: DeviceAuthService;
   readonly scopeService: ScopeService;
   readonly aboutService: AboutService;
+  readonly todoNotificationService: TodoNotificationService;
+  readonly entryEventStreamHub: EntryEventStreamHub;
   stop(): Promise<void>;
 }
 
@@ -260,6 +275,26 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerScopesRoute(assembled.server, scopeService, { prefix: '/api/identity/v1' });
   registerAboutRoute(assembled.server, aboutService, { prefix: '/api/identity/v1' });
 
+  const entryDb = createDatabaseService(pool, 'entry');
+  const entryEventStreamHub = createEntryEventStreamHub();
+  const todoNotificationService = createTodoNotificationService({
+    repository: createEntryTodoNotificationRepository(entryDb),
+    audit,
+    eventHub: entryEventStreamHub,
+    ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
+    ...(options.entryOutboxDelivery ? { outboxDelivery: options.entryOutboxDelivery } : {}),
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+  });
+  registerEntryTodoNotificationRoutes(assembled.server, {
+    prefix: '/api/entry/v1',
+    todoNotificationService,
+    eventHub: entryEventStreamHub,
+    resolveActorName: async (orgId, memberId) => {
+      const m = await identityDirectoryRepo.getMemberById(orgId, memberId);
+      return m?.name;
+    },
+  });
+
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
   let nodeGrpcServer: NodeGrpcServer | undefined;
   if (nodeGrpcCfg) {
@@ -349,6 +384,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     deviceAuthService,
     scopeService,
     aboutService,
+    todoNotificationService,
+    entryEventStreamHub,
     async stop() {
       await backend.stop();
       await pool.end();
