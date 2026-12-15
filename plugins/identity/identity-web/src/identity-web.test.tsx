@@ -1,0 +1,219 @@
+// @vitest-environment happy-dom
+// Unit, DOM & accessibility tests for @fasrun/plugin-identity-web (SF-7 T008, D-2, D-8, TC-UI-002).
+import axe from 'axe-core';
+import { act, type ReactElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { AboutFasrunResponse, AccessibleScopesResponse } from '@fasrun/plugin-identity-common';
+import { FasrunThemeProvider } from '@fasrun/ui';
+import { describe, expect, it, vi } from 'vitest';
+import { AboutFasrunPage, createIdentityWebPlugin, formatRoleListZh, ScopeSwitcher, UserMenu } from './index.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function renderElement(node: ReactElement): { container: HTMLDivElement; unmount: () => void } {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(node);
+  });
+  return {
+    container,
+    unmount: () => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    },
+  };
+}
+
+const SAMPLE_SCOPES: AccessibleScopesResponse = {
+  currentOrgId: 'org_xinghe',
+  currentTeamId: null,
+  workbenchScopes: [
+    {
+      orgId: 'org_xinghe',
+      name: '星河科技',
+      slug: 'xinghe-tech',
+      memberId: 'mem_zhou',
+      orgRoles: ['budget_admin'],
+      allTeamsOption: true,
+      teams: [
+        { teamId: 'tem_platform', name: '平台研发组', slug: 'platform-eng', roles: ['team_lead', 'design_reviewer'] },
+        { teamId: 'tem_product', name: '业务研发组', slug: 'product-eng', roles: ['member'] },
+      ],
+    },
+    {
+      orgId: 'org_branch',
+      name: '星河云研（分部）',
+      slug: 'xinghe-cloud-lab',
+      memberId: 'mem_zhou',
+      orgRoles: ['org_admin'],
+      allTeamsOption: true,
+      teams: [{ teamId: 'tem_ai', name: '智能体基础设施组', slug: 'agent-infra', roles: ['team_lead'] }],
+    },
+  ],
+  adminScopes: [
+    {
+      orgId: 'org_branch',
+      name: '星河云研（分部）',
+      slug: 'xinghe-cloud-lab',
+      memberId: 'mem_zhou',
+      orgRoles: ['org_admin'],
+      allTeamsOption: true,
+      teams: [],
+    },
+  ],
+};
+
+const SAMPLE_ABOUT: AboutFasrunResponse = {
+  productName: 'Fasrun 帆驭',
+  productVersion: '0.1.0-m3',
+  license: 'AGPL-3.0-only',
+  sourceCodeUrl: 'https://github.com/fasrun/fasrun/tree/v0.1.0-m3',
+  docsUrl: 'https://fasrun.dev',
+  nodeVersionPolicy: {
+    minSupportedVersion: '0.1.0',
+    maxSupportedVersion: '0.9.99',
+  },
+  memberNodes: [
+    {
+      nodeId: 'mch_01',
+      name: 'zhou-mbp.local',
+      version: '0.1.0',
+      status: 'online',
+      compatible: true,
+    },
+    {
+      nodeId: 'mch_02',
+      name: 'legacy-linux.local',
+      version: '0.0.9',
+      status: 'offline',
+      compatible: false,
+    },
+  ],
+  thirdPartyLicenses: [
+    { name: 'react', version: '19.3.1', license: 'MIT' },
+    { name: 'fastify', version: '5.12.8', license: 'MIT' },
+  ],
+  thirdPartyLicensesGeneratedAt: '2026-12-15T00:00:00.000Z',
+};
+
+describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunPage', () => {
+  it('formats built-in role labels in Chinese and switches workbench/admin scopes', () => {
+    expect(formatRoleListZh(['team_lead', 'design_reviewer'])).toBe('团队负责人 · 设计评审人');
+    const onSelectScope = vi.fn();
+
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <ScopeSwitcher
+          scopes={SAMPLE_SCOPES}
+          surface="workbench"
+          currentOrgId="org_xinghe"
+          currentTeamId={null}
+          onSelectScope={onSelectScope}
+        />
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.textContent).toContain('星河科技 / 全部团队');
+      expect(container.textContent).toContain('预算管理员');
+
+      const trigger = container.querySelector('[data-testid="scope-switcher-trigger"]') as HTMLButtonElement;
+      act(() => {
+        trigger.click();
+      });
+
+      expect(container.querySelector('[data-testid="scope-switcher-popover"]')).not.toBeNull();
+      expect(container.textContent).toContain('平台研发组');
+      expect(container.textContent).toContain('团队负责人 · 设计评审人');
+
+      const teamBtn = container.querySelector(
+        '[data-testid="scope-option-org_xinghe-tem_platform"]',
+      ) as HTMLButtonElement;
+      act(() => {
+        teamBtn.click();
+      });
+      expect(onSelectScope).toHaveBeenCalledWith('org_xinghe', 'tem_platform');
+    } finally {
+      unmount();
+    }
+  });
+
+  it('opens identical UserMenu items from topbar and sidebar placements', () => {
+    const onToggleTheme = vi.fn();
+    const onOpenAbout = vi.fn();
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <div>
+          <UserMenu
+            placement="topbar"
+            memberDisplayName="周景行"
+            memberEmail="zhou@xinghe.tech"
+            roleSummary="团队负责人"
+            theme="light"
+            onToggleTheme={onToggleTheme}
+            onOpenAbout={onOpenAbout}
+          />
+          <UserMenu
+            placement="sidebar"
+            memberDisplayName="周景行"
+            memberEmail="zhou@xinghe.tech"
+            roleSummary="团队负责人"
+            theme="light"
+            onToggleTheme={onToggleTheme}
+            onOpenAbout={onOpenAbout}
+          />
+        </div>
+      </FasrunThemeProvider>,
+    );
+    try {
+      act(() => {
+        (container.querySelector('[data-testid="user-menu-trigger-topbar"]') as HTMLButtonElement).click();
+      });
+      act(() => {
+        (container.querySelector('[data-testid="user-menu-about-topbar"]') as HTMLButtonElement).click();
+      });
+      expect(onOpenAbout).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        (container.querySelector('[data-testid="user-menu-trigger-sidebar"]') as HTMLButtonElement).click();
+      });
+      act(() => {
+        (container.querySelector('[data-testid="user-menu-theme-sidebar"]') as HTMLButtonElement).click();
+      });
+      expect(onToggleTheme).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('renders B20 AboutFasrunPage with AGPL-3.0 links, node compatibility, searchable licenses, and 0 serious/critical axe violations', async () => {
+    const plugin = createIdentityWebPlugin({ getAboutData: () => SAMPLE_ABOUT });
+    expect(plugin.id).toBe('fasrun.plugin.identity');
+    expect(plugin.isBuiltIn).toBe(true);
+
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <AboutFasrunPage about={SAMPLE_ABOUT} />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.textContent).toContain('Fasrun 帆驭');
+      expect(container.textContent).toContain('AGPL-3.0-only');
+      expect(container.textContent).toContain('https://fasrun.dev');
+      expect(container.textContent).toContain('zhou-mbp.local');
+      expect(container.textContent).toContain('需升级');
+      expect(container.textContent).toContain('fastify');
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+});

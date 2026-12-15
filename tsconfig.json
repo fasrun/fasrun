@@ -147,6 +147,12 @@
     },
     {
       "path": "plugins/insight/insight-node"
+    },
+    {
+      "path": "plugins/entry/entry-web"
+    },
+    {
+      "path": "plugins/identity/identity-web"
     }
   ]
 }

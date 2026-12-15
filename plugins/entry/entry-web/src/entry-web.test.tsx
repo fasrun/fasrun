@@ -1,0 +1,200 @@
+// @vitest-environment happy-dom
+// Unit, DOM & accessibility tests for @fasrun/plugin-entry-web B2/B7/B16/B17/B18 components (SF-7 T008, D-8, TC-UI-002).
+import axe from 'axe-core';
+import { act, type ReactElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { FasrunThemeProvider } from '@fasrun/ui';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  AssistantPlaceholderDrawer,
+  CommandPaletteModal,
+  createEntryWebPlugin,
+  NotificationsPage,
+  SearchResultsPage,
+  TodoInboxPage,
+  WorkbenchHomePage,
+  XINGHE_INITIAL_NOTIFICATIONS,
+  XINGHE_INITIAL_RECENT_SEARCH,
+  XINGHE_INITIAL_TODOS,
+  XINGHE_ORG_MAIN_ID,
+  XINGHE_PORTAL_NODES,
+  XINGHE_PORTAL_REPOS,
+  XINGHE_PORTAL_WORKS,
+  XINGHE_SEARCH_CORPUS,
+  type WorkbenchActions,
+  type WorkbenchStateSnapshot,
+} from './index.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function renderElement(node: ReactElement): { container: HTMLDivElement; unmount: () => void } {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(node);
+  });
+  return {
+    container,
+    unmount: () => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    },
+  };
+}
+
+function buildMainOrgState(): WorkbenchStateSnapshot {
+  return {
+    orgId: XINGHE_ORG_MAIN_ID,
+    orgName: '星河科技',
+    teamId: null,
+    teamName: '全部团队',
+    works: XINGHE_PORTAL_WORKS.filter((w) => w.orgId === XINGHE_ORG_MAIN_ID),
+    todos: XINGHE_INITIAL_TODOS.filter((t) => t.orgId === XINGHE_ORG_MAIN_ID),
+    notifications: XINGHE_INITIAL_NOTIFICATIONS.filter((n) => n.orgId === XINGHE_ORG_MAIN_ID),
+    nodes: XINGHE_PORTAL_NODES.filter((n) => n.orgId === XINGHE_ORG_MAIN_ID),
+    repos: XINGHE_PORTAL_REPOS.filter((r) => r.orgId === XINGHE_ORG_MAIN_ID),
+    searchCorpus: XINGHE_SEARCH_CORPUS.filter((c) => c.orgId === XINGHE_ORG_MAIN_ID),
+    recentSearch: XINGHE_INITIAL_RECENT_SEARCH,
+  };
+}
+
+function buildMockActions(): WorkbenchActions {
+  return {
+    resolveTodo: vi.fn(),
+    markNotificationRead: vi.fn(),
+    markAllNotificationsRead: vi.fn(),
+    toggleNotificationSaved: vi.fn(),
+    recordSearchQuery: vi.fn(),
+    recordEntityVisit: vi.fn(),
+  };
+}
+
+describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
+  it('renders B2 WorkbenchHomePage edit mode and triggers one-click recommended adoption', () => {
+    const state = buildMainOrgState();
+    const actions = buildMockActions();
+    const onNavigate = vi.fn();
+
+    const plugin = createEntryWebPlugin({ getState: () => state, actions });
+    expect(plugin.id).toBe('fasrun.plugin.entry');
+    expect(plugin.isBuiltIn).toBe(true);
+
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <WorkbenchHomePage state={state} actions={actions} onNavigate={onNavigate} />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('3');
+      expect(container.textContent).toContain('SF-1051');
+
+      act(() => {
+        (container.querySelector('[data-testid="workbench-edit-toggle"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="workbench-edit-panel"]')).not.toBeNull();
+
+      const adoptBtn = container.querySelector(
+        '[data-testid="home-adopt-tod_01J0XINGHE0000000000001051"]',
+      ) as HTMLButtonElement;
+      act(() => {
+        adoptBtn.click();
+      });
+      expect(actions.resolveTodo).toHaveBeenCalledWith({
+        todoId: 'tod_01J0XINGHE0000000000001051',
+        selectedOptionId: 'opt_retry_idempotent',
+        adoptedRecommendation: true,
+      });
+    } finally {
+      unmount();
+    }
+  });
+
+  it('renders B16 TodoInboxPage tabs, decision cards, L1 escalation badge, and resolved channel attribution', () => {
+    const state = buildMainOrgState();
+    const actions = buildMockActions();
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <TodoInboxPage state={state} actions={actions} />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.textContent).toContain('Agent 推荐');
+      expect(container.textContent).toContain('L1 升级待办');
+      expect(container.textContent).toContain('第 3 次执行在补偿状态机遇到未决业务边界');
+
+      // Switch to 已处理 tab and verify cross-channel attribution
+      const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      const completedTab = tabs.find((t) => t.textContent?.includes('已处理'));
+      expect(completedTab).toBeDefined();
+      act(() => {
+        completedTab?.click();
+      });
+      expect(container.textContent).toContain('已由 周景行 在 飞书 处理');
+    } finally {
+      unmount();
+    }
+  });
+
+  it('renders B17 NotificationsPage with separated failed-channel warning badge and B7 Assistant placeholder', () => {
+    const state = buildMainOrgState();
+    const actions = buildMockActions();
+    const onNavigate = vi.fn();
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <NotificationsPage state={state} actions={actions} onNavigate={onNavigate} />
+          <AssistantPlaceholderDrawer open currentPageTitle="通知" onClose={vi.fn()} />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.textContent).toContain('飞书 · 未送达');
+      expect(container.textContent).toContain('需要平台管理员接入模型网关');
+
+      act(() => {
+        (container.querySelector('[data-testid="mark-all-notifications-read"]') as HTMLButtonElement).click();
+      });
+      expect(actions.markAllNotificationsRead).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('renders B18 CommandPaletteModal (role-gated create command) & SearchResultsPage with 0 serious/critical axe violations', async () => {
+    const state = buildMainOrgState();
+    const actions = buildMockActions();
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <SearchResultsPage state={state} actions={actions} initialQuery="SF-1051" onNavigate={vi.fn()} />
+          <CommandPaletteModal
+            open
+            state={state}
+            actions={actions}
+            canCreateWork={false}
+            onClose={vi.fn()}
+            onNavigate={vi.fn()}
+            onSubmitFullSearch={vi.fn()}
+          />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.querySelector('[data-testid="cmdk-create-work"]')).toBeNull();
+      expect(container.textContent).toContain('SF-1051');
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+});
