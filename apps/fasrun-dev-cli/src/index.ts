@@ -6,10 +6,13 @@ import Check from './commands/check.js';
 import Init from './commands/init.js';
 import Login from './commands/login.js';
 import Migrate from './commands/migrate.js';
-import Seed from './commands/seed.js';
+import NodeJoin from './commands/node-join.js';
 import PluginNew from './commands/plugin-new.js';
+import Seed from './commands/seed.js';
+import Setup from './commands/setup.js';
 import SpecArchive from './commands/spec-archive.js';
 import SpecValidate from './commands/spec-validate.js';
+import Todo from './commands/todo.js';
 import { describeFailure, ExitCode, failureEnvelope } from './errors.js';
 
 export const COMMANDS = {
@@ -17,10 +20,13 @@ export const COMMANDS = {
   init: Init,
   login: Login,
   migrate: Migrate,
+  'node:join': NodeJoin,
   'plugin:new': PluginNew,
   seed: Seed,
+  setup: Setup,
   'spec:archive': SpecArchive,
   'spec:validate': SpecValidate,
+  todo: Todo,
 };
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
