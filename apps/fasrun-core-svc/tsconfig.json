@@ -79,6 +79,9 @@
       "path": "../../plugins/knowledge/knowledge-backend"
     },
     {
+      "path": "../../plugins/knowledge/knowledge-common"
+    },
+    {
       "path": "../../plugins/orchestration/orchestration-backend"
     },
     {

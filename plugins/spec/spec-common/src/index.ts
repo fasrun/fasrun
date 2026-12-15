@@ -3,6 +3,32 @@ export const PLUGIN_ID = 'spec' as const;
 
 export { archiveSpecs, type ArchiveSpecOptions, type ArchiveSpecResult } from './archive.js';
 export {
+  CreateDriftFixWorkInputSchema,
+  DRIFT_SEVERITIES,
+  DRIFT_SOURCE_KINDS,
+  DRIFT_STATUSES,
+  matchesCoveredPath,
+  MergedCommitRecordSchema,
+  PeriodicAuditMismatchSchema,
+  RunDriftScanInputSchema,
+  scanTestFileTraceability,
+  TestTraceEntrySchema,
+  type CreateDriftFixWorkInput,
+  type DriftSeverity,
+  type DriftSourceKind,
+  type DriftStatus,
+  type MergedCommitRecord,
+  type PeriodicAuditMismatch,
+  type RunDriftScanInput,
+  type ScenarioTraceStatus,
+  type SpecCatalogCapability,
+  type SpecCatalogRequirement,
+  type SpecCatalogResponse,
+  type SpecCatalogScenario,
+  type SpecDriftFinding,
+  type TestTraceEntry,
+} from './drift.js';
+export {
   AutonomyLevelSchema,
   buildFasfileConstraintsSummary,
   FasfileReviewRuleSchema,

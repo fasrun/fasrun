@@ -45,6 +45,7 @@ function stripParenthetical(token: string): string {
 /** Parses a current spec (`specs/<cap>/spec.md`) or delta spec (`changes/.../specs/<cap>/spec.md`). */
 export function parseSpecFile(path: string, capability: string, text: string): ParsedSpecFile {
   const lines = splitLines(text);
+  const coveredPaths: string[] = [];
   const requirements: ParsedRequirement[] = [];
   const renames: ParsedRename[] = [];
   const malformedLines: Array<{ line: number; message: string }> = [];
@@ -89,7 +90,18 @@ export function parseSpecFile(path: string, capability: string, text: string): P
       continue;
     }
 
-    if (!section) continue;
+    if (!section) {
+      const covMatch = /^(?:-\s*)?(?:覆盖路径|Coverage Paths)[：:]\s*(.+)$/i.exec(trimmed);
+      if (covMatch?.[1]) {
+        for (const rawPart of covMatch[1].split(/[、,，]+/)) {
+          const cleaned = stripParenthetical(rawPart).replace(/^\.\//, '');
+          if (cleaned && !coveredPaths.includes(cleaned)) {
+            coveredPaths.push(cleaned);
+          }
+        }
+      }
+      continue;
+    }
 
     if (section === 'RENAMED') {
       const fromMatch = /^-\s*FROM:\s*(\S+)(?:\s+(.*))?$/.exec(trimmed);
@@ -178,7 +190,7 @@ export function parseSpecFile(path: string, capability: string, text: string): P
     malformedLines.push({ line: pendingFrom.line, message: `RENAMED entry FROM ${pendingFrom.id} is missing TO` });
   }
 
-  return { path, capability, requirements, renames, malformedLines };
+  return { path, capability, coveredPaths, requirements, renames, malformedLines };
 }
 
 function extractRequirementTokens(

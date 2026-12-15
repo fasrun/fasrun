@@ -2,9 +2,16 @@
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
   ChangeProposalRecord,
+  CreateDriftFixWorkInput,
+  DriftSourceKind,
+  DriftStatus,
+  RunDriftScanInput,
+  SpecCatalogResponse,
   SpecDrafterInput,
+  SpecDriftFinding,
   SpecLayerKind,
   SpecLayerRecord,
+  TestTraceEntry,
 } from '@fasrun/plugin-spec-common';
 
 /**
@@ -33,4 +40,52 @@ export interface SpecQueryService {
 
 export const specQueryServiceRef = createServiceRef<SpecQueryService>({
   id: 'spec.queryService',
+});
+
+export const SPEC_DRIFT_CHECK_STEP_KEY = 'spec.drift_check';
+export const SPEC_DRIFT_CHECK_STEP_VERSION = '1.0.0';
+
+/** Cross-plugin B8 current-spec catalog and three-source drift detection service (SF-8 T006, D-6, R-spec-009). */
+export interface SpecDriftDetectionService {
+  getSpecCatalog(input: {
+    readonly orgId: string;
+    readonly repo: string;
+    readonly specFiles: Readonly<Record<string, string>>;
+    readonly testFileSources?: Readonly<Record<string, string>>;
+    readonly testTraces?: readonly TestTraceEntry[];
+  }): Promise<SpecCatalogResponse>;
+  scanDrifts(input: {
+    readonly orgId: string;
+    readonly payload: RunDriftScanInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<{
+    readonly findings: readonly SpecDriftFinding[];
+    readonly bySource: Readonly<Record<DriftSourceKind, number>>;
+  }>;
+  listDrifts(
+    orgId: string,
+    filter?: {
+      readonly repo?: string;
+      readonly capability?: string;
+      readonly sourceKind?: DriftSourceKind;
+      readonly status?: DriftStatus;
+    },
+  ): Promise<readonly SpecDriftFinding[]>;
+  getDrift(orgId: string, driftId: string): Promise<SpecDriftFinding | undefined>;
+  createFixWorkFromDrift(input: {
+    readonly orgId: string;
+    readonly driftId: string;
+    readonly payload: CreateDriftFixWorkInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<{
+    readonly finding: SpecDriftFinding;
+    readonly workId: string;
+  }>;
+}
+
+export const specDriftDetectionServiceRef = createServiceRef<SpecDriftDetectionService>({
+  id: 'spec.driftDetectionService',
+  scope: 'root',
 });

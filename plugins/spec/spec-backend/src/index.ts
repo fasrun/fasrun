@@ -1,4 +1,16 @@
 export {
+  createSpecDriftCheckStepEntry,
+  createSpecDriftDetectionService,
+  type CreateDriftFixWorkHook,
+  type CreateSpecDriftDetectionServiceOptions,
+  type PeriodicDriftAuditRunner,
+} from './application/drift-detection-service.js';
+export {
+  registerSpecRoutes,
+  type RegisterSpecRoutesOptions,
+  type ResolveRepoSpecSnapshotFn,
+} from './application/spec-routes.js';
+export {
   createCheckExecutionScopeStepEntry,
   evaluateExecutionScope,
   isTestFilePath,
@@ -33,5 +45,6 @@ export {
   type ValidateSpecDraftInput,
 } from './application/spec-workflow-service.js';
 export { createSpecSearchProvider, type SearchableSpecMetadata } from './application/search-provider.js';
+export { createDriftFindingRepository, type DriftFindingRepository } from './infrastructure/drift-repository.js';
 export { createSpecRepository, type SpecRepository } from './infrastructure/spec-repository.js';
 export { specOrchestrationStepsModule, specPlugin as default, specPlugin } from './starter/plugin.js';

@@ -1,0 +1,316 @@
+// Permission-annotated HTTP routes for B9 knowledge/processes/templates/read-only Fasfile and B10 repo project settings (SF-8 T006, D-6, R-knowledge-001).
+import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import {
+  CreateProcessTemplateInputSchema,
+  CreateSpecTemplateInputSchema,
+  SPEC_TEMPLATE_LAYERS,
+  UpsertOrgGuidelineInputSchema,
+  UpsertRepoSettingInputSchema,
+  type SpecTemplateLayer,
+} from '@fasrun/plugin-knowledge-common';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { ZodError } from 'zod';
+import type { KnowledgeGovernanceService } from './knowledge-service.js';
+
+export interface RegisterKnowledgeRoutesOptions {
+  readonly prefix?: string;
+  readonly knowledgeService: KnowledgeGovernanceService;
+}
+
+function sendKnowledgeError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof ZodError) {
+    return reply
+      .status(422)
+      .type('application/problem+json')
+      .send({
+        type: 'https://fasrun.dev/errors/knowledge.validation_failed',
+        title: 'Validation failed',
+        status: 422,
+        code: 'knowledge.validation_failed',
+        detail: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+      });
+  }
+  if (error instanceof FasrunError) {
+    const status =
+      error.code === ErrorCodes.UNAUTHORIZED
+        ? 401
+        : error.code === ErrorCodes.FORBIDDEN
+          ? 403
+          : error.code === ErrorCodes.NOT_FOUND
+            ? 404
+            : error.code === ErrorCodes.CONFLICT
+              ? 409
+              : error.code === ErrorCodes.VALIDATION_FAILED
+                ? 422
+                : 500;
+    const problemCode = typeof error.details?.['problemCode'] === 'string' ? error.details['problemCode'] : error.code;
+    return reply
+      .status(status)
+      .type('application/problem+json')
+      .send({
+        type: `https://fasrun.dev/errors/${problemCode}`,
+        title: error.message,
+        status,
+        code: problemCode,
+        detail: error.message,
+      });
+  }
+  throw error;
+}
+
+export function registerKnowledgeRoutes(server: FastifyInstance, options: RegisterKnowledgeRoutesOptions): void {
+  const prefix = (options.prefix ?? '').replace(/\/+$/, '');
+
+  // --- Process Templates ---
+  server.get(
+    `${prefix}/processes`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Lists versioned organization workflow process templates (including 2.17 defaults)',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const items = await options.knowledgeService.listProcessTemplates(principal.orgId);
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/processes`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'knowledge.edit',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Creates a new version of an organization workflow process template',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = CreateProcessTemplateInputSchema.parse(request.body);
+        const template = await options.knowledgeService.createProcessTemplate({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(201).send({ template });
+      } catch (error) {
+        return sendKnowledgeError(reply, error);
+      }
+    },
+  );
+
+  // --- Additive-Only Spec Templates ---
+  server.get(
+    `${prefix}/spec-templates`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Lists versioned organization spec templates by optional layer',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const query = request.query as { layer?: string };
+      const layer = SPEC_TEMPLATE_LAYERS.includes(query.layer as SpecTemplateLayer)
+        ? (query.layer as SpecTemplateLayer)
+        : undefined;
+      const items = await options.knowledgeService.listSpecTemplates(principal.orgId, layer);
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/spec-templates`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'knowledge.edit',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Creates a new additive-only spec template version; rejects removal of required sections',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = CreateSpecTemplateInputSchema.parse(request.body);
+        const template = await options.knowledgeService.createSpecTemplate({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(201).send({ template });
+      } catch (error) {
+        return sendKnowledgeError(reply, error);
+      }
+    },
+  );
+
+  // --- Organization Guidelines ---
+  server.get(
+    `${prefix}/guidelines`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Lists organization and team engineering guidelines',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const query = request.query as { category?: string; teamId?: string };
+      const items = await options.knowledgeService.listGuidelines(principal.orgId, {
+        ...(query.category ? { category: query.category } : {}),
+        ...(query.teamId ? { teamId: query.teamId } : {}),
+      });
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/guidelines`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'knowledge.edit',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Creates or updates an organization engineering guideline',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = UpsertOrgGuidelineInputSchema.parse(request.body);
+        const guideline = await options.knowledgeService.upsertGuideline({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send({ guideline });
+      } catch (error) {
+        return sendKnowledgeError(reply, error);
+      }
+    },
+  );
+
+  // --- Main-Branch Read-Only Fasfile Cache (Strictly Read-Only: NO Portal Edit Endpoint) ---
+  server.get(
+    `${prefix}/fasfile`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Returns read-only cached main-branch Fasfile snapshot(s) and PR review links',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const query = request.query as { repo?: string };
+      if (query.repo) {
+        const latest = await options.knowledgeService.getLatestFasfileCache(principal.orgId, query.repo);
+        if (!latest) {
+          return sendKnowledgeError(
+            reply,
+            new FasrunError(ErrorCodes.NOT_FOUND, `No cached main-branch Fasfile found for repo "${query.repo}"`, {
+              repo: query.repo,
+              problemCode: 'knowledge.fasfile_not_found',
+            }),
+          );
+        }
+        return reply.status(200).send({ fasfile: latest, readOnly: true });
+      }
+      const items = await options.knowledgeService.listFasfileCaches(principal.orgId);
+      return reply.status(200).send({ items, count: items.length, readOnly: true });
+    },
+  );
+
+  // --- Repository Project Settings (Default Process, Env Template, Bounded Autonomy Level) ---
+  server.get(
+    `${prefix}/repo-settings`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Lists repository project settings or retrieves settings for one repository',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const query = request.query as { repo?: string };
+      if (query.repo) {
+        const setting = await options.knowledgeService.getRepoSetting(principal.orgId, query.repo);
+        if (!setting) {
+          return sendKnowledgeError(
+            reply,
+            new FasrunError(ErrorCodes.NOT_FOUND, `Repository setting for "${query.repo}" not found`, {
+              repo: query.repo,
+              problemCode: 'knowledge.repo_setting_not_found',
+            }),
+          );
+        }
+        return reply.status(200).send({ setting });
+      }
+      const items = await options.knowledgeService.listRepoSettings(principal.orgId);
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.put(
+    `${prefix}/repo-settings`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'repo.settings',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary:
+            'Saves repository default process, execution environment template, and autonomy level bounded by org ceiling',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = UpsertRepoSettingInputSchema.parse(request.body);
+        const setting = await options.knowledgeService.upsertRepoSetting({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send({ setting });
+      } catch (error) {
+        return sendKnowledgeError(reply, error);
+      }
+    },
+  );
+}

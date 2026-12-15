@@ -7,13 +7,19 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: [
+        'src/application/drift-detection-service.ts',
         'src/application/execution-scope-check.ts',
         'src/application/fasfile-service.ts',
         'src/application/spec-archive-step.ts',
+        'src/application/spec-routes.ts',
       ],
       exclude: ['src/**/*.test.ts', 'src/**/*.int.test.ts'],
       thresholds: {
         lines: 80,
+        'src/application/drift-detection-service.ts': {
+          branches: 90,
+          lines: 85,
+        },
         'src/application/execution-scope-check.ts': {
           branches: 90,
           lines: 90,
