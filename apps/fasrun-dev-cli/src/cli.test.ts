@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Each test starts several CLI processes; CI runs many suites in parallel, so allow more than the default 5 s.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 const BIN = fileURLToPath(new URL('../bin/run.js', import.meta.url));
 const PORTAL = fileURLToPath(new URL('../../fasrun-portal-web/dist/server/index.mjs', import.meta.url));
@@ -58,8 +58,8 @@ function cli(args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; b
     child.stdin.end();
     const timer = setTimeout(() => {
       child.kill();
-      reject(new Error(`fasrun ${args.join(' ')} did not finish within ${options.timeout ?? 15_000} ms`));
-    }, options.timeout ?? 15_000);
+      reject(new Error(`fasrun ${args.join(' ')} did not finish within ${options.timeout ?? 25_000} ms`));
+    }, options.timeout ?? 25_000);
     child.on('close', (code) => {
       clearTimeout(timer);
       resolve({ code, stdout, stderr });
@@ -81,7 +81,18 @@ describe('fasrun command line (R-platform-015)', () => {
     const [fasrun, alias] = await Promise.all([cli(['--help']), cli(['--help'], { bin: fas })]);
     expect(fasrun.code).toBe(0);
     expect(alias.stdout).toBe(fasrun.stdout);
-    for (const command of ['spec validate', 'spec archive', 'migrate', 'seed', 'plugin new', 'init', 'check']) {
+    for (const command of [
+      'spec validate',
+      'spec archive',
+      'migrate',
+      'seed',
+      'plugin new',
+      'init',
+      'check',
+      'setup',
+      'node join',
+      'todo',
+    ]) {
       expect(fasrun.stdout, command).toContain(command);
     }
   });
