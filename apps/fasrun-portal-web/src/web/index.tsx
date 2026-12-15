@@ -1,10 +1,19 @@
-// FASRUN-PORTAL-WEB browser entry assembling B1/B2/B7/B16/B17/B18/B20 plugins on Xinghe Tech dataset (SF-7 T008, D-1, D-8).
+// FASRUN-PORTAL-WEB browser entry assembling all 5 frontend plugins (B1-B5, B7, B16-B18, B20, C1-C3) on Xinghe Tech dataset (SF-7 T008 & T009, D-1, D-8).
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { XINGHE_ORG_MAIN_ID } from '@fasrun/plugin-entry-web';
+import type { WorkDetailTabKey } from '@fasrun/plugin-orchestration-web';
 import { PortalWorkbenchApp, type PortalRolePreset } from './PortalWorkbenchApp.js';
 
-const VALID_ROLES = new Set<PortalRolePreset>(['team_lead', 'member', 'viewer', 'org_admin']);
+const VALID_ROLES = new Set<PortalRolePreset>([
+  'team_lead',
+  'org_admin',
+  'operator',
+  'member',
+  'viewer',
+  'security_admin',
+]);
+const VALID_TABS = new Set<WorkDetailTabKey>(['spec', 'plan', 'executions', 'review']);
 
 function BrowserApp() {
   const initialPath = typeof window !== 'undefined' ? window.location.pathname || '/' : '/';
@@ -19,6 +28,12 @@ function BrowserApp() {
   const initialCommandPaletteOpen = params.get('cmdk') === '1';
   const initialAssistantOpen = params.get('assistant') === '1';
   const initialSearchQuery = params.get('q') ?? '';
+  const initialWorkId = params.get('work') || null;
+  const tabParam = params.get('tab') as WorkDetailTabKey | null;
+  const initialWorkTab: WorkDetailTabKey = tabParam && VALID_TABS.has(tabParam) ? tabParam : 'spec';
+  const initialExecutionId = params.get('exec') || null;
+  const initialTraceFilter = params.get('workKey') ?? '';
+  const initialTraceId = params.get('trace') || null;
 
   return (
     <PortalWorkbenchApp
@@ -31,6 +46,11 @@ function BrowserApp() {
       initialCommandPaletteOpen={initialCommandPaletteOpen}
       initialAssistantOpen={initialAssistantOpen}
       initialSearchQuery={initialSearchQuery}
+      initialWorkId={initialWorkId}
+      initialWorkTab={initialWorkTab}
+      initialExecutionId={initialExecutionId}
+      initialTraceFilter={initialTraceFilter}
+      initialTraceId={initialTraceId}
       syncBrowserUrl
     />
   );

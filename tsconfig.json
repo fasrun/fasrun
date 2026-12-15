@@ -153,6 +153,15 @@
     },
     {
       "path": "plugins/identity/identity-web"
+    },
+    {
+      "path": "plugins/orchestration/orchestration-web"
+    },
+    {
+      "path": "plugins/insight/insight-web"
+    },
+    {
+      "path": "plugins/environment/environment-web"
     }
   ]
 }

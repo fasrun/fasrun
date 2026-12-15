@@ -1,0 +1,281 @@
+// C1 Admin Dispatch Console: Queue, Queueing Reasons, L1/L2 Escalations & Team Pending Backlog (SF-7 T009, D-8, 1.6 Figma 总控调度, TC-UI-004).
+import { AlertTriangle, Button, Card, Clock, formatDurationChinese, TabularNumber } from '@fasrun/ui';
+import type { OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
+
+export interface AdminDispatchPageProps {
+  readonly state: OrchestrationStateSnapshot;
+  readonly actions: OrchestrationActions;
+}
+
+const PRIORITY_META = {
+  urgent: { label: '紧急', bg: 'var(--fasrun-color-danger-bg)', color: 'var(--fasrun-color-danger)' },
+  normal: { label: '常规', bg: 'var(--fasrun-color-info-bg)', color: 'var(--fasrun-color-info)' },
+  scheduled: { label: '主动/定时', bg: 'var(--fasrun-color-neutral-bg)', color: 'var(--fasrun-color-neutral)' },
+} as const;
+
+export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
+  const pausedTeamsCount = state.teamBacklogs.filter((t) => t.proactivePaused).length;
+
+  return (
+    <div
+      data-testid="page-admin-dispatch"
+      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--fasrun-space-4)', minWidth: 0 }}
+    >
+      <header style={{ display: 'grid', gap: '4px' }}>
+        <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
+          总控调度
+        </h1>
+        <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
+          统计口径：当前管理范围（{state.orgName} · {state.teamName}，默认全组织）内排队执行、L1/L2
+          超时升级与各团队待决定积压水位
+        </p>
+      </header>
+
+      {/* KPI Summary Strip */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
+          gap: 'var(--fasrun-space-3)',
+        }}
+      >
+        <Card title="当前排队任务" testId="dispatch-kpi-queue">
+          <div style={{ fontSize: '26px', fontWeight: 700 }}>
+            <TabularNumber value={state.dispatchQueue.length} />
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>支持人工优先放行</div>
+        </Card>
+        <Card title="L1 / L2 超时升级" testId="dispatch-kpi-escalations">
+          <div style={{ fontSize: '26px', fontWeight: 700, color: 'var(--fasrun-color-danger)' }}>
+            <TabularNumber value={state.escalations.length} />
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>升级项永不并入 5 分钟汇总</div>
+        </Card>
+        <Card title="触及待决定上限团队" testId="dispatch-kpi-paused-teams">
+          <div
+            style={{
+              fontSize: '26px',
+              fontWeight: 700,
+              color: pausedTeamsCount > 0 ? 'var(--fasrun-color-warning)' : 'var(--fasrun-color-success)',
+            }}
+          >
+            <TabularNumber value={pausedTeamsCount} />
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
+            仅暂停主动/定时工作，人工发起不受限
+          </div>
+        </Card>
+      </div>
+
+      {/* Dispatch Queue */}
+      <Card
+        title={`调度排队列表（${state.dispatchQueue.length}）`}
+        subtitle="展示排队原因、模型调用方式与已等待时长，支持运维/团队负责人一键优先放行"
+        testId="dispatch-queue-card"
+      >
+        {state.dispatchQueue.length === 0 ? (
+          <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
+            当前范围无排队执行任务。
+          </p>
+        ) : (
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '10px' }}>
+            {state.dispatchQueue.map((item) => {
+              const prio = PRIORITY_META[item.priority];
+              return (
+                <li
+                  key={item.id}
+                  data-testid={`dispatch-queue-item-${item.workKey}`}
+                  style={{
+                    padding: '12px',
+                    borderRadius: 'var(--fasrun-radius-md)',
+                    border: '1px solid var(--fasrun-color-border)',
+                    backgroundColor: 'var(--fasrun-color-surface-elevated)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '2px 7px',
+                          borderRadius: 'var(--fasrun-radius-full)',
+                          backgroundColor: prio.bg,
+                          color: prio.color,
+                        }}
+                      >
+                        {prio.label}
+                      </span>
+                      <TabularNumber value={item.workKey} />
+                      <strong style={{ fontSize: '14px' }}>{item.workTitle}</strong>
+                    </div>
+                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
+                      排队原因：{item.queueReason}
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                        fontSize: '12px',
+                        color: 'var(--fasrun-color-text-muted)',
+                      }}
+                    >
+                      <span>团队：{item.teamName}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <Clock size={12} aria-hidden="true" />
+                        <span>已等待 {formatDurationChinese(item.queuedDurationMs)}</span>
+                      </span>
+                      <span>
+                        {item.callMode === 'personal_subscription' ? '个人订阅（不计金额）' : '团队 API 预算'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                    <Button variant="ghost" onClick={() => actions.onOpenTraceForWork(item.workKey)}>
+                      下钻链路
+                    </Button>
+                    <Button
+                      variant={item.released ? 'secondary' : 'primary'}
+                      disabled={Boolean(item.released)}
+                      data-testid={`release-queue-${item.workKey}`}
+                      onClick={() => actions.onReleaseQueueItem(item.id)}
+                    >
+                      {item.released ? '已放行优先调度' : '放行优先调度'}
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+
+      {/* Bottom 2-column: L1/L2 Escalations + Team Pending Backlog */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
+          gap: 'var(--fasrun-space-4)',
+        }}
+      >
+        <Card title={`L1 / L2 升级告警（${state.escalations.length}）`} testId="dispatch-escalations-card">
+          {state.escalations.length === 0 ? (
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
+              当前范围暂无超时升级待办。
+            </p>
+          ) : (
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '10px' }}>
+              {state.escalations.map((esc) => (
+                <li
+                  key={esc.todoId}
+                  data-testid={`escalation-item-${esc.workKey}`}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--fasrun-radius-md)',
+                    border: '1px solid var(--fasrun-color-border)',
+                    backgroundColor: 'var(--fasrun-color-surface-elevated)',
+                    display: 'grid',
+                    gap: '4px',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '2px 7px',
+                        borderRadius: 'var(--fasrun-radius-full)',
+                        backgroundColor: 'var(--fasrun-color-danger-bg)',
+                        color: 'var(--fasrun-color-danger)',
+                      }}
+                    >
+                      <AlertTriangle size={11} aria-hidden="true" />
+                      <span>L{esc.escalationLevel} 升级</span>
+                    </span>
+                    <TabularNumber value={esc.workKey} />
+                    <strong style={{ fontSize: '13px' }}>{esc.title}</strong>
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
+                    {esc.teamName} · 已抄送 {esc.escalatedTo} · 超时 {formatDurationChinese(esc.overdueDurationMs)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card
+          title="团队待决定积压水位"
+          subtitle="上限默认按「团队成员数 × 5」计算；达上限后自动暂停主动/定时工作"
+          testId="dispatch-team-backlog-card"
+        >
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '12px' }}>
+            {state.teamBacklogs.map((team) => {
+              const pct = Math.min(100, Math.round((team.pendingCount / Math.max(1, team.pendingLimit)) * 100));
+              return (
+                <li
+                  key={team.teamId}
+                  data-testid={`team-backlog-${team.teamId}`}
+                  style={{ display: 'grid', gap: '5px' }}
+                >
+                  <div
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}
+                  >
+                    <span style={{ fontWeight: 600 }}>
+                      {team.teamName}（<TabularNumber value={team.memberCount} /> 人）
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <TabularNumber value={`${team.pendingCount} / ${team.pendingLimit}`} />
+                      {team.proactivePaused ? (
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            padding: '1px 7px',
+                            borderRadius: 'var(--fasrun-radius-full)',
+                            backgroundColor: 'var(--fasrun-color-warning-bg)',
+                            color: 'var(--fasrun-color-warning)',
+                          }}
+                        >
+                          主动/定时已暂停
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      height: '7px',
+                      borderRadius: 'var(--fasrun-radius-full)',
+                      backgroundColor: 'var(--fasrun-color-surface-elevated)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${pct}%`,
+                        height: '100%',
+                        backgroundColor: team.proactivePaused
+                          ? 'var(--fasrun-color-warning)'
+                          : 'var(--fasrun-color-accent)',
+                      }}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      </div>
+    </div>
+  );
+}

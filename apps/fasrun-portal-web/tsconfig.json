@@ -15,8 +15,11 @@
     { "path": "../../packages/ui" },
     { "path": "../../plugins/entry/entry-common" },
     { "path": "../../plugins/entry/entry-web" },
+    { "path": "../../plugins/environment/environment-web" },
     { "path": "../../plugins/identity/identity-common" },
-    { "path": "../../plugins/identity/identity-web" }
+    { "path": "../../plugins/identity/identity-web" },
+    { "path": "../../plugins/insight/insight-web" },
+    { "path": "../../plugins/orchestration/orchestration-web" }
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "rsbuild.config.ts"]
 }

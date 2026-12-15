@@ -71,4 +71,65 @@ describe('fasrun-portal-web', () => {
     expect(csp).not.toContain('https://undeclared.evil.example');
     await host.stop();
   });
+
+  it('returns 503 Problem Details on /api/* when FASRUN_PORTAL_CORE_URL is not configured', async () => {
+    const host = createPortalHost({ env: {}, webRoot: webRoot(true), logger: silent });
+    const res = await host.server.inject({ method: 'GET', url: '/api/entry/v1/todos' });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.json()).toMatchObject({ status: 503 });
+    await host.stop();
+  });
+
+  it('proxies /api/* JSON and SSE event streams to FASRUN_PORTAL_CORE_URL without buffering', async () => {
+    const { createServer } = await import('node:http');
+    const upstream = createServer((req, res) => {
+      if (req.url === '/api/entry/v1/events/stream') {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache',
+        });
+        res.write('event: execution.log\ndata: {"executionId":"exe_1","message":"stream ok"}\n\n');
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          path: req.url,
+          orgHeader: req.headers['x-fasrun-org-id'] ?? null,
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    const addr = upstream.address();
+    const upstreamPort = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const host = createPortalHost({
+      env: { FASRUN_PORTAL_CORE_URL: `http://127.0.0.1:${upstreamPort}` },
+      webRoot: webRoot(true),
+      logger: silent,
+    });
+    const portalAddress = await host.server.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const jsonRes = await fetch(`${portalAddress}/api/entry/v1/todos?status=pending`, {
+        headers: { 'x-fasrun-org-id': 'org_01J0XINGHE0000000000000001' },
+      });
+      expect(jsonRes.status).toBe(200);
+      expect(await jsonRes.json()).toEqual({
+        path: '/api/entry/v1/todos?status=pending',
+        orgHeader: 'org_01J0XINGHE0000000000000001',
+      });
+
+      const sseRes = await fetch(`${portalAddress}/api/entry/v1/events/stream`);
+      expect(sseRes.status).toBe(200);
+      expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+      const sseText = await sseRes.text();
+      expect(sseText).toContain('event: execution.log');
+      expect(sseText).toContain('stream ok');
+    } finally {
+      await host.stop();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
 });
