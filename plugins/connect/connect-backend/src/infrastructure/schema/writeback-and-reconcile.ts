@@ -51,7 +51,7 @@ export const writebackReceipt = connectSchema.table(
     ),
     check(
       'ck_writeback_receipt_action_kind',
-      sql`${t.actionKind} in ('issue_comment', 'pull_request_create', 'pull_request_reviewers')`,
+      sql`${t.actionKind} in ('issue_comment', 'issue_transition', 'pull_request_create', 'pull_request_reviewers', 'code_pull_request_create', 'pull_request_enqueue_merge_queue', 'pull_request_serial_rebase_merge')`,
     ),
     check('ck_writeback_receipt_repo_length', sql`char_length(${t.repo}) >= 1 and char_length(${t.repo}) <= 256`),
     check(

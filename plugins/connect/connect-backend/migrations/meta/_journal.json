@@ -71,6 +71,20 @@
       "when": 1796760001000,
       "tag": "0009_validate_feishu_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796770000000,
+      "tag": "0010_create_mcp_client_and_widen_writeback",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796770001000,
+      "tag": "0011_mcp_client_rls_comments_and_validate",
+      "breakpoints": true
     }
   ]
 }

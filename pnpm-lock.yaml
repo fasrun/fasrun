@@ -217,6 +217,9 @@ importers:
       '@fasrun/plugin-connect-backend-module-github':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend-module-github
+      '@fasrun/plugin-connect-backend-module-jira':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-backend-module-jira
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -248,6 +251,9 @@ importers:
       '@fasrun/plugin-connect-backend':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend
+      '@fasrun/plugin-connect-node':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-node
       '@fasrun/plugin-entry-backend':
         specifier: workspace:*
         version: link:../../plugins/entry/entry-backend
@@ -303,12 +309,12 @@ importers:
       '@fasrun/plugin-connect-backend-module-github':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend-module-github
+      '@fasrun/plugin-connect-backend-module-jira':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-backend-module-jira
       '@fasrun/plugin-connect-common':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-common
-      '@fasrun/plugin-connect-node':
-        specifier: workspace:*
-        version: link:../../plugins/connect/connect-node
       '@fasrun/plugin-entry-common':
         specifier: workspace:*
         version: link:../../plugins/entry/entry-common
@@ -783,6 +789,9 @@ importers:
       fastify:
         specifier: 5.12.8
         version: 5.12.8
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@fasrun/test-utils':
         specifier: workspace:*
@@ -859,7 +868,42 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  plugins/connect/connect-backend-module-jira:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-connect-common':
+        specifier: workspace:*
+        version: link:../connect-common
+      '@fasrun/plugin-connect-node':
+        specifier: workspace:*
+        version: link:../connect-node
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+    devDependencies:
+      '@fasrun/test-utils':
+        specifier: workspace:*
+        version: link:../../../packages/test-utils
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   plugins/connect/connect-common:
+    dependencies:
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@types/node':
         specifier: 24.19.2

@@ -10,17 +10,8 @@ import type {
 import { and, eq, sql } from 'drizzle-orm';
 import { reconciliationCursor, writebackReceipt } from './schema/index.js';
 
-type DbWritebackActionKind = 'issue_comment' | 'pull_request_create' | 'pull_request_reviewers';
-
-function toDbActionKind(actionKind: WritebackActionKind): DbWritebackActionKind {
-  if (
-    actionKind === 'issue_comment' ||
-    actionKind === 'pull_request_create' ||
-    actionKind === 'pull_request_reviewers'
-  ) {
-    return actionKind;
-  }
-  return 'pull_request_create';
+function toDbActionKind(actionKind: WritebackActionKind): WritebackActionKind {
+  return actionKind;
 }
 
 function toWritebackReceipt(row: typeof writebackReceipt.$inferSelect): WritebackReceipt {
@@ -80,6 +71,7 @@ export interface ConnectWritebackRepository {
     integrationId: string,
     repo: string,
   ): Promise<ReconciliationCursor | undefined>;
+  listReconciliationCursors(orgId: string): Promise<readonly ReconciliationCursor[]>;
   upsertReconciliationCursor(input: {
     readonly orgId: string;
     readonly integrationId: string;
@@ -153,6 +145,13 @@ export function createConnectWritebackRepository(database: OrgScopedDatabaseServ
             ),
           );
         return row ? toReconciliationCursor(row) : undefined;
+      });
+    },
+
+    async listReconciliationCursors(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx.select().from(reconciliationCursor).where(eq(reconciliationCursor.orgId, orgId));
+        return rows.map(toReconciliationCursor);
       });
     },
 

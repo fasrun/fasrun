@@ -21,6 +21,30 @@ export {
   type RevokeScopedModelKeyInput,
 } from './model-gateway.js';
 export {
+  DEFAULT_JIRA_STATUS_MAP,
+  JIRA_UNIFIED_STATUSES,
+  mapJiraUnifiedStatusToWorkItemState,
+  resolveJiraUnifiedStatus,
+  type JiraCommentWritebackRequest,
+  type JiraFieldMapping,
+  type JiraIntegrationConfig,
+  type JiraReconcileRequest,
+  type JiraTeamStatusMap,
+  type JiraTransitionWritebackRequest,
+  type JiraUnifiedStatus,
+} from './jira.js';
+export {
+  CreateMcpClientInputSchema,
+  MCP_CLIENT_GROUPS,
+  UpdateMcpClientInputSchema,
+  type CreateMcpClientInput,
+  type IntegrationHealthOverview,
+  type IntegrationHealthSummary,
+  type McpClientGroup,
+  type McpClientRegistration,
+  type UpdateMcpClientInput,
+} from './mcp-clients.js';
+export {
   FEISHU_CHANNEL_LABELS,
   formatFeishuResolvedBanner,
   type FeishuCardActionEvent,
@@ -100,6 +124,7 @@ export {
   type WritebackCreateCodePullRequestPayload,
   type WritebackCreatePullRequestPayload,
   type WritebackEnqueueMergeQueuePayload,
+  type WritebackIssueTransitionPayload,
   type WritebackReceipt,
   type WritebackRequestReviewersPayload,
   type WritebackSerialRebaseMergePayload,

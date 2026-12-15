@@ -208,6 +208,15 @@ export interface ConnectGatewayService {
     readonly signatureHeader: string | undefined;
     readonly rawBody: Buffer;
   }): Promise<InternalInboxSubmitResult>;
+  /** Verifies Jira Cloud HMAC-SHA256 signature locally and forwards field/status-mapped event to core inbox (SF-8 T005, R-connect-008). */
+  receiveJiraWebhook(input: {
+    readonly integrationId: string;
+    readonly orgId?: string;
+    readonly deliveryId: string | undefined;
+    readonly eventType: string | undefined;
+    readonly signatureHeader: string | undefined;
+    readonly rawBody: Buffer;
+  }): Promise<InternalInboxSubmitResult>;
   /** Executes an idempotent outbound writeback with receipt lookup + query-before-write fallback (D-9, R-connect-003). */
   executeWriteback(request: ExecuteWritebackRequest): Promise<ExecuteWritebackResult>;
   /** Runs reconciliation for a repository since cursor, feeding missed objects through the inbox dedup pipeline (D-9, R-connect-004). */
@@ -401,6 +410,76 @@ export function createConnectGatewayService(options: {
         orgId,
         integrationId: input.integrationId,
         provider: 'github',
+        deliveryId,
+        eventType: normalized.eventType,
+        ...(normalized.action ? { action: normalized.action } : {}),
+        payloadSummary: normalized.payloadSummary,
+        ...(normalized.workItem ? { workItem: normalized.workItem } : {}),
+        ...(normalized.message ? { message: normalized.message } : {}),
+      });
+    },
+
+    async receiveJiraWebhook(input) {
+      const adapter = options.providers.get('jira');
+      if (!adapter?.verifyWebhookSignature || !adapter.normalizeWebhook) {
+        throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Jira webhook adapter is not registered', {
+          problemCode: 'connect.jira_adapter_missing',
+        });
+      }
+
+      const orgId = input.orgId ?? integrationOrgCache.get(input.integrationId);
+      if (!orgId) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Unknown integration or missing organization context', {
+          problemCode: 'connect.webhook_unknown_integration',
+        });
+      }
+
+      const [integration, envelopes] = await Promise.all([
+        options.storeClient.getIntegration(orgId, input.integrationId),
+        getCachedEnvelopes(orgId, input.integrationId),
+      ]);
+      const webhookEnvelope = envelopes.find((e) => e.secretKind === 'webhook_secret');
+      if (!webhookEnvelope) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Webhook secret is not configured for this integration', {
+          problemCode: 'connect.webhook_secret_missing',
+        });
+      }
+
+      const webhookSecret = decryptSecretEnvelope(options.keyring, webhookEnvelope);
+      const signatureOk = adapter.verifyWebhookSignature(input.rawBody, input.signatureHeader, webhookSecret);
+      if (!signatureOk) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Invalid Jira webhook HMAC signature', {
+          problemCode: 'connect.webhook_signature_invalid',
+        });
+      }
+
+      let parsedPayload: Record<string, unknown>;
+      try {
+        parsedPayload = JSON.parse(input.rawBody.toString('utf8')) as Record<string, unknown>;
+      } catch (err) {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Webhook body is not valid JSON', {
+          problemCode: 'connect.webhook_invalid_json',
+          cause: err,
+        });
+      }
+
+      const deliveryId = input.deliveryId?.trim();
+      const eventType =
+        input.eventType?.trim() ||
+        (typeof parsedPayload['webhookEvent'] === 'string' ? parsedPayload['webhookEvent'].trim() : '');
+      if (!deliveryId || !eventType) {
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          'Missing required X-Atlassian-Webhook-Identifier or Jira webhookEvent',
+          { problemCode: 'connect.webhook_headers_missing' },
+        );
+      }
+
+      const normalized = adapter.normalizeWebhook(eventType, parsedPayload, integration?.config);
+      return options.storeClient.submitInbox({
+        orgId,
+        integrationId: input.integrationId,
+        provider: 'jira',
         deliveryId,
         eventType: normalized.eventType,
         ...(normalized.action ? { action: normalized.action } : {}),
@@ -778,6 +857,43 @@ export function registerConnectGatewayRoutes(app: FastifyInstance, resolveGatewa
           ...(orgId ? { orgId } : {}),
           deliveryId: headerStr('x-github-delivery'),
           eventType: headerStr('x-github-event'),
+          signatureHeader: headerStr('x-hub-signature-256'),
+          rawBody,
+        });
+        return reply.status(200).send(result);
+      },
+    );
+
+    webhookApp.post(
+      '/webhooks/jira/:integrationId',
+      {
+        config: {
+          fasrunAuth: {
+            // Jira Cloud authenticates webhook requests via X-Hub-Signature-256 HMAC-SHA256 verified inside the handler.
+            permission: 'public',
+            risk: { readOnly: false, destructive: false, idempotent: true },
+            summary: 'Receives and HMAC-verifies Jira Cloud webhooks before forwarding to core inbox deduplication',
+          },
+        },
+      },
+      async (request, reply) => {
+        const params = request.params as { integrationId: string };
+        const query = request.query as { orgId?: string };
+        const rawBody = Buffer.isBuffer(request.body)
+          ? request.body
+          : Buffer.from(typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? {}), 'utf8');
+
+        const headerStr = (name: string): string | undefined => {
+          const val = request.headers[name];
+          return Array.isArray(val) ? val[0] : val;
+        };
+
+        const orgId = query.orgId ?? headerStr('x-fasrun-org-id');
+        const result = await resolveGateway().receiveJiraWebhook({
+          integrationId: params.integrationId,
+          ...(orgId ? { orgId } : {}),
+          deliveryId: headerStr('x-atlassian-webhook-identifier') ?? headerStr('x-jira-delivery'),
+          eventType: headerStr('x-jira-event'),
           signatureHeader: headerStr('x-hub-signature-256'),
           rawBody,
         });

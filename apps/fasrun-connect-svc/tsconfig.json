@@ -26,6 +26,9 @@
     },
     {
       "path": "../../plugins/connect/connect-backend-module-github"
+    },
+    {
+      "path": "../../plugins/connect/connect-backend-module-jira"
     }
   ]
 }
