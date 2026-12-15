@@ -12,7 +12,11 @@
   "references": [
     { "path": "../../packages/frontend-app" },
     { "path": "../../packages/frontend-plugin-api" },
-    { "path": "../../packages/ui" }
+    { "path": "../../packages/ui" },
+    { "path": "../../plugins/entry/entry-common" },
+    { "path": "../../plugins/entry/entry-web" },
+    { "path": "../../plugins/identity/identity-common" },
+    { "path": "../../plugins/identity/identity-web" }
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "rsbuild.config.ts"]
 }

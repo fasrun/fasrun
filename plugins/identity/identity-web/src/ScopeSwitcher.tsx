@@ -1,0 +1,216 @@
+// Shared Organization & Team Scope Switcher for Workbench & Admin Console (SF-7 T008, D-2, D-8, 1.6 Figma 范围切换).
+import { useState } from 'react';
+import type { FrontendSurface } from '@fasrun/frontend-plugin-api';
+import type { AccessibleScopesResponse, ScopeOrganizationEntry } from '@fasrun/plugin-identity-common';
+import { Button, Layers, X } from '@fasrun/ui';
+import { formatRoleListZh } from './role-labels.js';
+
+export interface ScopeSwitcherProps {
+  readonly scopes: AccessibleScopesResponse;
+  readonly surface: FrontendSurface;
+  readonly currentOrgId: string;
+  readonly currentTeamId: string | null;
+  readonly onSelectScope: (orgId: string, teamId: string | null) => void;
+}
+
+export function ScopeSwitcher({ scopes, surface, currentOrgId, currentTeamId, onSelectScope }: ScopeSwitcherProps) {
+  const [open, setOpen] = useState(false);
+  const availableOrgs: readonly ScopeOrganizationEntry[] =
+    surface === 'admin' ? scopes.adminScopes : scopes.workbenchScopes;
+  const activeOrg = availableOrgs.find((o) => o.orgId === currentOrgId) ?? availableOrgs[0];
+  const activeTeam = activeOrg?.teams.find((t) => t.teamId === currentTeamId) ?? null;
+
+  const activeRoles = activeTeam
+    ? activeTeam.roles
+    : activeOrg
+      ? activeOrg.orgRoles.length > 0
+        ? activeOrg.orgRoles
+        : Array.from(new Set(activeOrg.teams.flatMap((t) => t.roles)))
+      : [];
+
+  return (
+    <div
+      style={{ position: 'relative', display: 'inline-block', maxWidth: '100%', minWidth: 0 }}
+      data-testid="scope-switcher"
+    >
+      <button
+        type="button"
+        data-testid="scope-switcher-trigger"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((prev) => !prev)}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          maxWidth: '100%',
+          gap: '8px',
+          padding: '6px 12px',
+          borderRadius: 'var(--fasrun-radius-md)',
+          border: '1px solid var(--fasrun-color-border)',
+          backgroundColor: 'var(--fasrun-color-surface-elevated)',
+          color: 'var(--fasrun-color-text-primary)',
+          fontSize: '13px',
+          fontWeight: 500,
+          cursor: 'pointer',
+        }}
+      >
+        <Layers size={15} aria-hidden="true" />
+        <span data-testid="scope-switcher-label">
+          {activeOrg?.name ?? '星河科技'} / {activeTeam ? activeTeam.name : '全部团队'}
+        </span>
+        <span
+          style={{
+            fontSize: '11px',
+            padding: '1px 6px',
+            borderRadius: 'var(--fasrun-radius-full)',
+            backgroundColor: 'var(--fasrun-color-info-bg)',
+            color: 'var(--fasrun-color-info)',
+          }}
+        >
+          {formatRoleListZh(activeRoles)}
+        </span>
+      </button>
+
+      {open ? (
+        <div
+          role="dialog"
+          aria-label="切换组织与团队范围"
+          data-testid="scope-switcher-popover"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 6px)',
+            left: 0,
+            zIndex: 50,
+            width: '340px',
+            maxWidth: '90vw',
+            borderRadius: 'var(--fasrun-radius-lg)',
+            border: '1px solid var(--fasrun-color-border)',
+            backgroundColor: 'var(--fasrun-color-surface)',
+            boxShadow: '0 10px 28px rgba(15, 23, 42, 0.16)',
+            padding: 'var(--fasrun-space-3)',
+            display: 'grid',
+            gap: 'var(--fasrun-space-3)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: '13px', color: 'var(--fasrun-color-text-primary)' }}>
+              {surface === 'admin' ? '管理控制台范围（仅列出有管理角色的范围）' : '工作范围切换（先选组织，再选团队）'}
+            </strong>
+            <Button variant="ghost" aria-label="关闭范围切换器" onClick={() => setOpen(false)}>
+              <X size={14} aria-hidden="true" />
+            </Button>
+          </div>
+
+          {availableOrgs.length === 0 ? (
+            <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', padding: '8px' }}>
+              当前账号在此视图暂无可切换的授权范围。
+            </div>
+          ) : (
+            availableOrgs.map((org) => {
+              const isOrgSelected = org.orgId === currentOrgId;
+              return (
+                <div
+                  key={org.orgId}
+                  data-scope-org-id={org.orgId}
+                  style={{
+                    border: '1px solid var(--fasrun-color-border)',
+                    borderRadius: 'var(--fasrun-radius-md)',
+                    padding: 'var(--fasrun-space-2)',
+                    display: 'grid',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fasrun-color-text-primary)' }}>
+                      {org.name}
+                    </span>
+                    {org.orgRoles.length > 0 ? (
+                      <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
+                        {formatRoleListZh(org.orgRoles)}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div style={{ display: 'grid', gap: '4px' }}>
+                    {org.allTeamsOption ? (
+                      <button
+                        type="button"
+                        data-testid={`scope-option-${org.orgId}-all`}
+                        aria-pressed={isOrgSelected && currentTeamId === null}
+                        onClick={() => {
+                          onSelectScope(org.orgId, null);
+                          setOpen(false);
+                        }}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '6px 8px',
+                          borderRadius: 'var(--fasrun-radius-sm)',
+                          border: 'none',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          fontSize: '12px',
+                          backgroundColor:
+                            isOrgSelected && currentTeamId === null
+                              ? 'var(--fasrun-color-info-bg)'
+                              : 'var(--fasrun-color-surface-elevated)',
+                          color:
+                            isOrgSelected && currentTeamId === null
+                              ? 'var(--fasrun-color-info)'
+                              : 'var(--fasrun-color-text-primary)',
+                          fontWeight: isOrgSelected && currentTeamId === null ? 600 : 400,
+                        }}
+                      >
+                        <span>全部团队</span>
+                        <span style={{ fontSize: '11px', opacity: 0.85 }}>
+                          {org.orgRoles.length > 0 ? formatRoleListZh(org.orgRoles) : '跨团队视图'}
+                        </span>
+                      </button>
+                    ) : null}
+
+                    {org.teams.map((team) => {
+                      const selected = isOrgSelected && currentTeamId === team.teamId;
+                      return (
+                        <button
+                          key={team.teamId}
+                          type="button"
+                          data-testid={`scope-option-${org.orgId}-${team.teamId}`}
+                          aria-pressed={selected}
+                          onClick={() => {
+                            onSelectScope(org.orgId, team.teamId);
+                            setOpen(false);
+                          }}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            padding: '6px 8px',
+                            borderRadius: 'var(--fasrun-radius-sm)',
+                            border: 'none',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            fontSize: '12px',
+                            backgroundColor: selected ? 'var(--fasrun-color-info-bg)' : 'transparent',
+                            color: selected ? 'var(--fasrun-color-info)' : 'var(--fasrun-color-text-primary)',
+                            fontWeight: selected ? 600 : 400,
+                          }}
+                        >
+                          <span>{team.name}</span>
+                          <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
+                            {formatRoleListZh(team.roles)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
