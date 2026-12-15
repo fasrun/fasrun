@@ -1,4 +1,4 @@
-// B1 Portal Application Chrome assembling @fasrun/plugin-entry-web + @fasrun/plugin-identity-web + @fasrun/frontend-app (SF-7 T008, D-1, D-8, TC-UI-002).
+// B1 Portal Application Chrome assembling all 5 built-in frontend plugins (entry, identity, orchestration, insight, environment) (SF-7 T008 & T009, D-1, D-8, TC-UI-002..004).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createFrontendAppRegistry } from '@fasrun/frontend-app';
 import {
@@ -27,11 +27,35 @@ import {
   type WorkbenchActions,
   type WorkbenchStateSnapshot,
 } from '@fasrun/plugin-entry-web';
+import {
+  createEnvironmentWebPlugin,
+  XINGHE_MANAGED_NODES,
+  XINGHE_NODE_VERSION_POLICY,
+  type EnvironmentNodesStateSnapshot,
+} from '@fasrun/plugin-environment-web';
 import { createIdentityWebPlugin, formatRoleListZh, ScopeSwitcher, UserMenu } from '@fasrun/plugin-identity-web';
+import {
+  createInsightWebPlugin,
+  XINGHE_OBSERVABLE_TRACES,
+  type InsightTracesStateSnapshot,
+} from '@fasrun/plugin-insight-web';
+import {
+  createOrchestrationWebPlugin,
+  XINGHE_DETAILED_WORKS,
+  XINGHE_DISPATCH_QUEUE,
+  XINGHE_ESCALATIONS,
+  XINGHE_EXECUTIONS,
+  XINGHE_TEAM_BACKLOGS,
+  type DispatchQueueItem,
+  type ExecutionDetailModel,
+  type ExecutionEventSubscriber,
+  type OrchestrationActions,
+  type OrchestrationStateSnapshot,
+  type WorkDetailTabKey,
+} from '@fasrun/plugin-orchestration-web';
 import {
   Bell,
   Button,
-  Card,
   FasrunThemeProvider,
   Menu,
   Moon,
@@ -46,7 +70,7 @@ import {
   type ResolvedTheme,
 } from '@fasrun/ui';
 
-export type PortalRolePreset = 'team_lead' | 'member' | 'viewer' | 'org_admin';
+export type PortalRolePreset = 'team_lead' | 'org_admin' | 'operator' | 'member' | 'viewer' | 'security_admin';
 
 interface RolePersonaConfig {
   readonly memberId: string;
@@ -63,7 +87,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     displayName: '周景行',
     email: 'zhou.jingxing@xinghe.tech',
     roleSummary: '团队负责人 / 设计评审人',
-    permissions: new Set(['work.view', 'work.create', 'observe.view', 'node.view', 'team.manage']),
+    permissions: new Set(['work.view', 'work.create', 'observe.view', 'node.view', 'dispatch.view', 'team.manage']),
     hasTeamRole: true,
   },
   org_admin: {
@@ -80,6 +104,22 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'org.manage',
       'team.manage',
     ]),
+    hasTeamRole: true,
+  },
+  operator: {
+    memberId: 'mem_01J0XINGHE0000000000000005',
+    displayName: '沈清河',
+    email: 'shen.qinghe@xinghe.tech',
+    roleSummary: '运维',
+    permissions: new Set(['work.view', 'observe.view', 'node.view', 'dispatch.view']),
+    hasTeamRole: true,
+  },
+  security_admin: {
+    memberId: 'mem_01J0XINGHE0000000000000006',
+    displayName: '许知微',
+    email: 'xu.zhiwei@xinghe.tech',
+    roleSummary: '安全管理员',
+    permissions: new Set(['work.view', 'security.manage']),
     hasTeamRole: true,
   },
   member: {
@@ -110,6 +150,13 @@ export interface PortalWorkbenchAppProps {
   readonly initialCommandPaletteOpen?: boolean;
   readonly initialAssistantOpen?: boolean;
   readonly initialSearchQuery?: string;
+  readonly initialWorkId?: string | null;
+  readonly initialWorkTab?: WorkDetailTabKey;
+  readonly initialExecutionId?: string | null;
+  readonly initialTraceFilter?: string;
+  readonly initialTraceId?: string | null;
+  readonly subscribeExecutionEvents?: ExecutionEventSubscriber;
+  readonly sseStreamUrl?: string;
   readonly syncBrowserUrl?: boolean;
 }
 
@@ -123,6 +170,13 @@ export function PortalWorkbenchApp({
   initialCommandPaletteOpen = false,
   initialAssistantOpen = false,
   initialSearchQuery = '',
+  initialWorkId = null,
+  initialWorkTab = 'spec',
+  initialExecutionId = null,
+  initialTraceFilter = '',
+  initialTraceId = null,
+  subscribeExecutionEvents,
+  sseStreamUrl,
   syncBrowserUrl = false,
 }: PortalWorkbenchAppProps) {
   const persona = ROLE_PERSONAS[rolePreset];
@@ -138,15 +192,24 @@ export function PortalWorkbenchApp({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(initialCommandPaletteOpen);
   const [assistantOpen, setAssistantOpen] = useState(initialAssistantOpen);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
+  const [selectedWorkId, setSelectedWorkId] = useState<string | null>(initialWorkId);
+  const [selectedWorkTab, setSelectedWorkTab] = useState<WorkDetailTabKey>(initialWorkTab);
+  const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(initialExecutionId);
+  const [traceWorkFilter, setTraceWorkFilter] = useState(initialTraceFilter);
+  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(initialTraceId);
   const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
   const [windowMobile, setWindowMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
 
-  // Live stateful Xinghe Tech dataset (todos, notifications, recent searches)
+  // Live stateful Xinghe Tech dataset across all 5 plugins
   const [allTodos, setAllTodos] = useState<readonly TodoItem[]>(() => [...XINGHE_INITIAL_TODOS]);
   const [allNotifications, setAllNotifications] = useState<readonly NotificationItem[]>(() => [
     ...XINGHE_INITIAL_NOTIFICATIONS,
+  ]);
+  const [allExecutions, setAllExecutions] = useState<readonly ExecutionDetailModel[]>(() => [...XINGHE_EXECUTIONS]);
+  const [allDispatchQueue, setAllDispatchQueue] = useState<readonly DispatchQueueItem[]>(() => [
+    ...XINGHE_DISPATCH_QUEUE,
   ]);
   const [recentSearch, setRecentSearch] = useState<RecentSearchSummary>(() => ({
     recentQueries: [...XINGHE_INITIAL_RECENT_SEARCH.recentQueries],
@@ -178,7 +241,6 @@ export function PortalWorkbenchApp({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Derive active organization & team labels + role summary
   const activeOrgScope = useMemo(
     () =>
       XINGHE_PORTAL_SCOPES.workbenchScopes.find((o) => o.orgId === orgId) ?? XINGHE_PORTAL_SCOPES.workbenchScopes[0],
@@ -196,7 +258,10 @@ export function PortalWorkbenchApp({
     return persona.roleSummary;
   }, [rolePreset, persona.roleSummary, activeOrgScope, activeTeamScope]);
 
-  // Build scope-filtered workbench state so every badge, KPI card, list, and status bar shares ONE source of truth
+  const orgName = activeOrgScope?.name ?? '星河科技';
+  const teamName = activeTeamScope?.name ?? '全部团队';
+
+  // Scoped Entry Workbench snapshot
   const scopedState = useMemo<WorkbenchStateSnapshot>(() => {
     const works = XINGHE_PORTAL_WORKS.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId));
     const scopedWorkIds = new Set(works.map((w) => w.id));
@@ -217,9 +282,9 @@ export function PortalWorkbenchApp({
 
     return {
       orgId,
-      orgName: activeOrgScope?.name ?? '星河科技',
+      orgName,
       teamId,
-      teamName: activeTeamScope?.name ?? '全部团队',
+      teamName,
       works,
       todos,
       notifications,
@@ -228,7 +293,48 @@ export function PortalWorkbenchApp({
       searchCorpus,
       recentSearch,
     };
-  }, [orgId, teamId, activeOrgScope, activeTeamScope, allTodos, allNotifications, recentSearch]);
+  }, [orgId, teamId, orgName, teamName, allTodos, allNotifications, recentSearch]);
+
+  // Scoped Orchestration snapshot (B3/B4/B5/C1)
+  const scopedOrchestration = useMemo<OrchestrationStateSnapshot>(
+    () => ({
+      orgId,
+      orgName,
+      teamId,
+      teamName,
+      works: XINGHE_DETAILED_WORKS.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId)),
+      executions: allExecutions.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
+      dispatchQueue: allDispatchQueue.filter((q) => q.orgId === orgId && (teamId === null || q.teamId === teamId)),
+      escalations: XINGHE_ESCALATIONS.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
+      teamBacklogs: XINGHE_TEAM_BACKLOGS.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
+    }),
+    [orgId, orgName, teamId, teamName, allExecutions, allDispatchQueue],
+  );
+
+  // Scoped Insight Traces snapshot (C2)
+  const scopedInsight = useMemo<InsightTracesStateSnapshot>(
+    () => ({
+      orgId,
+      orgName,
+      teamId,
+      teamName,
+      traces: XINGHE_OBSERVABLE_TRACES.filter((t) => t.orgId === orgId && (teamId === null || t.teamId === teamId)),
+    }),
+    [orgId, orgName, teamId, teamName],
+  );
+
+  // Scoped Environment Nodes snapshot (C3)
+  const scopedEnvironment = useMemo<EnvironmentNodesStateSnapshot>(
+    () => ({
+      orgId,
+      orgName,
+      teamId,
+      teamName,
+      versionPolicy: XINGHE_NODE_VERSION_POLICY,
+      nodes: XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (teamId === null || n.teamIds.includes(teamId))),
+    }),
+    [orgId, orgName, teamId, teamName],
+  );
 
   const navigate = useCallback(
     (nextPath: string) => {
@@ -359,13 +465,114 @@ export function PortalWorkbenchApp({
     [orgId, persona.displayName, persona.memberId],
   );
 
+  const orchestrationActions = useMemo<OrchestrationActions>(
+    () => ({
+      onOpenWorkDetail: (workId, tab = 'spec') => {
+        setSelectedWorkId(workId);
+        setSelectedWorkTab(tab);
+        navigate('/works/detail');
+      },
+      onOpenExecutionDetail: (executionId) => {
+        setSelectedExecutionId(executionId);
+        navigate('/executions/detail');
+      },
+      onOpenTraceForWork: (workKey, traceId) => {
+        setTraceWorkFilter(workKey);
+        setSelectedTraceId(traceId ?? null);
+        navigate('/admin/traces');
+      },
+      onAnswerWaitingInput: (executionId, answerText) => {
+        setAllExecutions((prev) =>
+          prev.map((exec) => {
+            if (exec.id !== executionId) return exec;
+            return {
+              ...exec,
+              status: 'running',
+              steps: exec.steps.map((s) => (s.status === 'waiting_input' ? { ...s, status: 'completed' } : s)),
+              logs: [
+                ...exec.logs,
+                {
+                  id: `log_ans_${Date.now()}`,
+                  timestamp: '10:35:00',
+                  level: 'info',
+                  stepName: '等待业务边界澄清回答',
+                  message: `已收到 ${persona.displayName} 的回答：「${answerText}」，恢复执行并同步回写飞书与工单`,
+                },
+              ],
+            };
+          }),
+        );
+        setNoticeBanner(`已提交澄清回答并恢复执行，结论同步回写飞书卡片与工单。`);
+      },
+      onInterveneExecution: (executionId, action, note) => {
+        const labels = {
+          pause: '已暂停执行',
+          resume: '已恢复执行',
+          takeover: '已转入人工接管模式',
+          cancel: '已取消执行（不提供重试）',
+          add_instruction: `已注入补充指示：${note ?? ''}`,
+        } as const;
+        setAllExecutions((prev) =>
+          prev.map((exec) => {
+            if (exec.id !== executionId) return exec;
+            const nextStatus = action === 'cancel' ? 'cancelled' : exec.status;
+            return {
+              ...exec,
+              status: nextStatus,
+              ...(action === 'cancel' ? { cancelReason: `${persona.displayName} 在工作台手动取消了该执行。` } : {}),
+              logs: [
+                ...exec.logs,
+                {
+                  id: `log_int_${Date.now()}`,
+                  timestamp: '10:36:12',
+                  level: action === 'cancel' ? 'warn' : 'info',
+                  stepName: '人工介入',
+                  message: `${persona.displayName} 触发「${labels[action]}」（已写入治理审计）`,
+                },
+              ],
+            };
+          }),
+        );
+        setNoticeBanner(`${labels[action]}（操作人：${persona.displayName}，已写入审计）`);
+      },
+      onReleaseQueueItem: (queueItemId) => {
+        setAllDispatchQueue((prev) =>
+          prev.map((item) => (item.id === queueItemId ? { ...item, released: true } : item)),
+        );
+        setNoticeBanner(`已由 ${persona.displayName} 放行优先调度（已写入治理审计）。`);
+      },
+      onAuditDataRefRead: (workId, refId) => {
+        setNoticeBanner(`已校验权限并记录数据引用 ${refId}（工作 ${workId}）的访问审计。`);
+      },
+    }),
+    [navigate, persona.displayName],
+  );
+
   // Refs allow the plugin registry to stay stable while reading up-to-date React state
   const stateRef = useRef(scopedState);
   stateRef.current = scopedState;
+  const orchStateRef = useRef(scopedOrchestration);
+  orchStateRef.current = scopedOrchestration;
+  const insightStateRef = useRef(scopedInsight);
+  insightStateRef.current = scopedInsight;
+  const envStateRef = useRef(scopedEnvironment);
+  envStateRef.current = scopedEnvironment;
   const searchQueryRef = useRef(searchQuery);
   searchQueryRef.current = searchQuery;
+  const selectedWorkIdRef = useRef(selectedWorkId);
+  selectedWorkIdRef.current = selectedWorkId;
+  const selectedWorkTabRef = useRef(selectedWorkTab);
+  selectedWorkTabRef.current = selectedWorkTab;
+  const selectedExecutionIdRef = useRef(selectedExecutionId);
+  selectedExecutionIdRef.current = selectedExecutionId;
+  const traceWorkFilterRef = useRef(traceWorkFilter);
+  traceWorkFilterRef.current = traceWorkFilter;
+  const selectedTraceIdRef = useRef(selectedTraceId);
+  selectedTraceIdRef.current = selectedTraceId;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const orchActionsRef = useRef(orchestrationActions);
+  orchActionsRef.current = orchestrationActions;
 
   const registry = useMemo(() => {
     const stableActions: WorkbenchActions = {
@@ -377,6 +584,16 @@ export function PortalWorkbenchApp({
       recordEntityVisit: (t, id, title) => actionsRef.current.recordEntityVisit(t, id, title),
     };
 
+    const stableOrchActions: OrchestrationActions = {
+      onOpenWorkDetail: (id, tab) => orchActionsRef.current.onOpenWorkDetail(id, tab),
+      onOpenExecutionDetail: (id) => orchActionsRef.current.onOpenExecutionDetail(id),
+      onOpenTraceForWork: (workKey, traceId) => orchActionsRef.current.onOpenTraceForWork(workKey, traceId),
+      onAnswerWaitingInput: (id, ans) => orchActionsRef.current.onAnswerWaitingInput(id, ans),
+      onInterveneExecution: (id, act, note) => orchActionsRef.current.onInterveneExecution(id, act, note),
+      onReleaseQueueItem: (id) => orchActionsRef.current.onReleaseQueueItem(id),
+      onAuditDataRefRead: (wId, rId) => orchActionsRef.current.onAuditDataRefRead(wId, rId),
+    };
+
     const entryPlugin = createEntryWebPlugin({
       getState: () => stateRef.current,
       actions: stableActions,
@@ -385,6 +602,30 @@ export function PortalWorkbenchApp({
 
     const identityPlugin = createIdentityWebPlugin({
       getAboutData: () => XINGHE_ABOUT_DATA,
+    });
+
+    const orchestrationPlugin = createOrchestrationWebPlugin({
+      getState: () => orchStateRef.current,
+      actions: stableOrchActions,
+      getSelectedWorkId: () => selectedWorkIdRef.current,
+      getSelectedWorkTab: () => selectedWorkTabRef.current,
+      getSelectedExecutionId: () => selectedExecutionIdRef.current,
+      ...(subscribeExecutionEvents ? { subscribeExecutionEvents } : {}),
+      ...(sseStreamUrl ? { sseStreamUrl } : {}),
+    });
+
+    const insightPlugin = createInsightWebPlugin({
+      getState: () => insightStateRef.current,
+      actions: {
+        onOpenWorkDetail: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'spec'),
+        onOpenExecutionDetail: (executionId) => orchActionsRef.current.onOpenExecutionDetail(executionId),
+      },
+      getInitialWorkFilter: () => traceWorkFilterRef.current,
+      getInitialTraceId: () => selectedTraceIdRef.current,
+    });
+
+    const environmentPlugin = createEnvironmentWebPlugin({
+      getState: () => envStateRef.current,
     });
 
     const portalCorePlugin = createFrontendPlugin({
@@ -410,40 +651,18 @@ export function PortalWorkbenchApp({
           requiredPermissions: [],
           render: (ctx) => <UiSpecimenPage initialTheme={ctx.theme} />,
         }),
-        createNavItemExtension({
-          id: 'portal.nav.admin.overview',
-          surface: 'admin',
-          group: 'main',
-          label: '控制台概览',
-          path: '/admin',
-          order: 1,
-          requiredPermissions: ['observe.view'],
-        }),
-        createPageExtension({
-          id: 'portal.page.admin.overview',
-          surface: 'admin',
-          path: '/admin',
-          title: '管理控制台',
-          requiredPermissions: ['observe.view'],
-          render: () => (
-            <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }} data-testid="admin-overview-page">
-              <h1 style={{ margin: 0, fontSize: '20px' }}>管理控制台 · {stateRef.current.orgName}</h1>
-              <Card
-                title="管理视图范围已就绪"
-                subtitle={`当前范围：${stateRef.current.orgName} / ${stateRef.current.teamName}`}
-              >
-                <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-                  管理控制台采用与个人工作台一致的组织/团队范围切换器与权限裁剪规则。调拨总览（C1）、调用链路观测（C2）与执行节点池管理（C3）由领域管理插件注册挂载。
-                </p>
-              </Card>
-            </div>
-          ),
-        }),
       ],
     });
 
-    return createFrontendAppRegistry([entryPlugin, identityPlugin, portalCorePlugin]);
-  }, []);
+    return createFrontendAppRegistry([
+      entryPlugin,
+      identityPlugin,
+      orchestrationPlugin,
+      insightPlugin,
+      environmentPlugin,
+      portalCorePlugin,
+    ]);
+  }, [subscribeExecutionEvents, sseStreamUrl]);
 
   const ctx: FrontendRuntimeContext = {
     orgId,
@@ -459,15 +678,15 @@ export function PortalWorkbenchApp({
   };
 
   const visibleNavItems = registry.getVisibleNavItems(activeSurface, persona.permissions);
+  const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
   const mainNavItems = visibleNavItems.filter((item) => item.group !== 'footer');
   const footerNavItems = visibleNavItems.filter((item) => item.group === 'footer');
 
-  const showAdminEntry = registry.canAccessAdminConsole(persona.permissions);
+  const showAdminEntry = registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
   const showCreateWork = registry.canShowCreateWorkAction(persona.permissions);
   const showStatusBar = registry.canShowGlobalStatusBar(persona.permissions, persona.hasTeamRole);
   const resolution = registry.resolvePage(currentPath, persona.permissions);
 
-  // Single authoritative counters shared across sidebar, B2 KPI/list, B16 tab, topbar bell, and global status bar
   const pendingTodoCount = scopedState.todos.filter((t) => t.status === 'pending').length;
   const unreadNotificationCount = scopedState.notifications.filter((n) => n.readAt === null).length;
   const activeWorkCount = scopedState.works.filter((w) => w.status !== 'completed' && w.status !== 'cancelled').length;
@@ -483,7 +702,9 @@ export function PortalWorkbenchApp({
 
   const renderNavButton = (item: (typeof visibleNavItems)[number]) => {
     const badge = item.badgeCount?.(ctx);
-    const active = currentPath === item.path;
+    const active =
+      currentPath === item.path ||
+      (item.path === '/works' && (currentPath === '/works/detail' || currentPath === '/executions/detail'));
     return (
       <li key={item.id}>
         <button
@@ -579,7 +800,7 @@ export function PortalWorkbenchApp({
               data-testid="toggle-surface-btn"
               onClick={() => {
                 if (activeSurface === 'workbench') {
-                  navigate('/admin');
+                  navigate(adminNavItems[0]?.path ?? '/admin/dispatch');
                 } else {
                   navigate('/');
                 }
@@ -642,7 +863,6 @@ export function PortalWorkbenchApp({
           color: 'var(--fasrun-color-text-primary)',
         }}
       >
-        {/* Top Bar (B1 Chrome) */}
         <header
           style={{
             position: 'sticky',
@@ -680,7 +900,6 @@ export function PortalWorkbenchApp({
               </Button>
             ) : null}
 
-            {/* Pure-text brand per 1.6 Figma rule (no logo icon) */}
             <button
               type="button"
               data-testid="brand-home-btn"
@@ -808,7 +1027,6 @@ export function PortalWorkbenchApp({
           </div>
         </header>
 
-        {/* Body: Sidebar + Main Canvas */}
         <div style={{ display: 'flex', flex: 1, position: 'relative' }}>
           {!isMobile ? (
             <aside
@@ -916,7 +1134,6 @@ export function PortalWorkbenchApp({
           </main>
         </div>
 
-        {/* Bottom Global Status Bar (Role-gated per 1.6 Figma & R-platform-019) */}
         {showStatusBar ? (
           <footer
             data-testid="global-status-bar"
@@ -956,7 +1173,6 @@ export function PortalWorkbenchApp({
           </footer>
         ) : null}
 
-        {/* B18 Command Palette Modal */}
         <CommandPaletteModal
           open={commandPaletteOpen}
           state={scopedState}
@@ -971,7 +1187,6 @@ export function PortalWorkbenchApp({
           onCreateWork={handleCreateWork}
         />
 
-        {/* B7 Assistant Placeholder Drawer */}
         <AssistantPlaceholderDrawer
           open={assistantOpen}
           currentPageTitle={currentPageTitle}

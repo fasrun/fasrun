@@ -1,0 +1,18 @@
+{
+  "extends": "../../../tools/tsconfig/tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist/tsc",
+    "rootDir": "src",
+    "emitDeclarationOnly": true,
+    "types": ["node"],
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "customConditions": ["@fasrun/source"]
+  },
+  "references": [
+    { "path": "../../../packages/frontend-plugin-api" },
+    { "path": "../../../packages/ui" },
+    { "path": "../orchestration-common" }
+  ],
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

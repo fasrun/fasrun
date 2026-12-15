@@ -1,7 +1,8 @@
-// FASRUN-PORTAL-WEB host (SF-1 D-5, SF-7 T001): serves the Rsbuild output with strict plugin-derived CSP; ready when the page can be read.
+// FASRUN-PORTAL-WEB host (SF-1 D-5, SF-7 T001 & T009): serves Rsbuild output with strict plugin-derived CSP and proxies /api/* (including SSE streams) to FASRUN_PORTAL_CORE_URL.
 import { constants } from 'node:fs';
 import { access, readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { buildPortalCspHeader } from '@fasrun/frontend-app';
 import type { FrontendPluginManifest } from '@fasrun/frontend-plugin-api';
@@ -25,6 +26,17 @@ const CONTENT_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
+const FORWARDED_REQUEST_HEADERS = [
+  'accept',
+  'authorization',
+  'content-type',
+  'cookie',
+  'last-event-id',
+  'x-fasrun-org-id',
+  'x-fasrun-team-id',
+  'x-request-id',
+] as const;
+
 export interface PortalHostOptions {
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
@@ -32,6 +44,8 @@ export interface PortalHostOptions {
   webRoot?: string;
   /** Registered frontend plugins whose declared externalOrigins are allowlisted in CSP. */
   plugins?: readonly FrontendPluginManifest[];
+  /** Override upstream FASRUN-CORE-SVC base URL (falls back to env.FASRUN_PORTAL_CORE_URL). */
+  coreUrl?: string;
 }
 
 export interface PortalHost {
@@ -42,6 +56,8 @@ export interface PortalHost {
   readonly hostname: string;
   /** Content-Security-Policy header enforced on portal page responses. */
   readonly cspHeader: string;
+  /** Upstream FASRUN-CORE-SVC URL used by /api/* reverse proxy (if configured). */
+  readonly coreUrl: string | null;
   stop(): Promise<void>;
 }
 
@@ -50,6 +66,9 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   const logger = options.logger ?? pino({ base: { component: 'fasrun-portal-web' } });
   const webRoot = resolve(options.webRoot ?? fileURLToPath(new URL('../web/', import.meta.url)));
   const index = join(webRoot, 'index.html');
+  const rawCoreUrl = (options.coreUrl ?? env.FASRUN_PORTAL_CORE_URL ?? '').trim();
+  const coreUrl = rawCoreUrl ? rawCoreUrl.replace(/\/+$/, '') : null;
+
   const extraOrigins = (env.FASRUN_PORTAL_CSP_EXTRA_ORIGINS ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -57,6 +76,85 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   const cspHeader = buildPortalCspHeader(options.plugins ?? [], extraOrigins.length > 0 ? { extraOrigins } : undefined);
   const server = Fastify({ logger: false });
   registerHostRoutes(server, logger, { ready: () => access(index, constants.R_OK) });
+
+  // Reverse proxy /api/* to FASRUN-CORE-SVC (including SSE streaming passthrough per SF-7 D-8)
+  server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!coreUrl) {
+      return reply.code(503).type('application/problem+json').send({
+        type: 'https://fasrun.dev/problems/portal.upstream_unconfigured',
+        title: 'Control plane upstream is not configured',
+        status: 503,
+        detail: 'Set FASRUN_PORTAL_CORE_URL to enable /api/* reverse proxying.',
+      });
+    }
+
+    const upstreamUrl = `${coreUrl}${request.url}`;
+    const headers: Record<string, string> = {};
+    for (const key of FORWARDED_REQUEST_HEADERS) {
+      const value = request.headers[key];
+      if (typeof value === 'string' && value.length > 0) {
+        headers[key] = value;
+      }
+    }
+
+    const method = request.method.toUpperCase();
+    const hasBody = method !== 'GET' && method !== 'HEAD';
+    let bodyPayload: string | undefined;
+    if (hasBody && request.body !== undefined) {
+      bodyPayload = typeof request.body === 'string' ? request.body : JSON.stringify(request.body);
+      if (!headers['content-type']) {
+        headers['content-type'] = 'application/json';
+      }
+    }
+
+    const abortController = new AbortController();
+    request.raw.once('close', () => abortController.abort());
+
+    try {
+      const upstream = await fetch(upstreamUrl, {
+        method,
+        headers,
+        ...(bodyPayload !== undefined ? { body: bodyPayload } : {}),
+        signal: abortController.signal,
+      });
+
+      const contentType = upstream.headers.get('content-type') ?? 'application/octet-stream';
+      const isSse = contentType.toLowerCase().includes('text/event-stream');
+
+      if (isSse && upstream.body) {
+        reply.hijack();
+        reply.raw.writeHead(upstream.status, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+          'x-accel-buffering': 'no',
+        });
+        const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+        nodeStream.on('error', () => {
+          if (!reply.raw.writableEnded) reply.raw.end();
+        });
+        nodeStream.pipe(reply.raw);
+        return reply;
+      }
+
+      reply.code(upstream.status);
+      reply.header('content-type', contentType);
+      const cacheControl = upstream.headers.get('cache-control');
+      if (cacheControl) reply.header('cache-control', cacheControl);
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      return reply.send(buf);
+    } catch (error) {
+      if (abortController.signal.aborted) {
+        return reply;
+      }
+      logger.warn({ err: error, upstreamUrl }, 'portal /api/* upstream proxy request failed');
+      return reply.code(502).type('application/problem+json').send({
+        type: 'https://fasrun.dev/problems/portal.upstream_unavailable',
+        title: 'Control plane upstream request failed',
+        status: 502,
+      });
+    }
+  });
 
   const serve = async (request: FastifyRequest, reply: FastifyReply) => {
     let path: string;
@@ -91,6 +189,7 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     port: Number(env.FASRUN_PORTAL_PORT ?? DEFAULT_PORT),
     hostname: env.FASRUN_PORTAL_HOST ?? DEFAULT_HOST,
     cspHeader,
+    coreUrl,
     stop: () => server.close(),
   };
 }

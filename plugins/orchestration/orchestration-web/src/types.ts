@@ -1,0 +1,218 @@
+// View models & interactive state contracts for @fasrun/plugin-orchestration-web (SF-7 T009, D-8, TC-UI-003, TC-UI-004).
+import type { ExecutionStatusCode, WorkStatusCode } from '@fasrun/ui';
+
+export type ModelCallMode = 'personal_subscription' | 'team_api';
+
+export interface SpecPrItem {
+  readonly id: string;
+  readonly layer: 'requirements' | 'design' | 'tasks';
+  readonly layerLabel: string;
+  readonly prNumber: number;
+  readonly title: string;
+  readonly prUrl: string;
+  readonly reviewers: readonly string[];
+  readonly confirmationStatus: 'approved' | 'changes_requested' | 'pending_review';
+  readonly syncedFromPrAt: string;
+}
+
+export interface ControlFlowDataRef {
+  readonly refId: string;
+  readonly kind: 'spec_delta' | 'diff_summary' | 'test_report' | 'ticket_meta';
+  readonly label: string;
+  readonly requiredPermission: string;
+  readonly previewSummary: string;
+}
+
+export interface ControlFlowStep {
+  readonly stepId: string;
+  readonly name: string;
+  readonly executorKind: 'system' | 'agent' | 'human_gate';
+  readonly dependsOn: readonly string[];
+  readonly status: 'completed' | 'running' | 'waiting' | 'pending' | 'failed';
+  readonly waitingRole?: string;
+  readonly agentDataScope?: string;
+  readonly validationResult: string;
+  readonly workflowSource: string;
+  readonly workflowVersion: string;
+  readonly cacheHit: boolean;
+  readonly dataRefs: readonly ControlFlowDataRef[];
+}
+
+export interface ReviewPrItem {
+  readonly id: string;
+  readonly order: number;
+  readonly prNumber: number;
+  readonly title: string;
+  readonly repository: string;
+  readonly prUrl: string;
+  readonly dependsOnPrNumber?: number;
+  readonly status: 'merged' | 'approved' | 'pending_review' | 'changes_requested';
+  readonly triggerMemberName: string;
+  readonly independentReviewers: readonly string[];
+  readonly mergeApprover: string;
+  readonly riskScore: number;
+  readonly riskLevel: 'low' | 'medium' | 'high';
+  readonly riskSignals: readonly {
+    readonly name: string;
+    readonly value: string;
+    readonly level: 'ok' | 'warn' | 'risk';
+  }[];
+  readonly autoMergeRule?: {
+    readonly ruleName: string;
+    readonly ruleVersion: string;
+    readonly decision: 'auto_eligible' | 'requires_human_approval';
+  };
+  readonly externalChecks: readonly { readonly name: string; readonly status: 'passed' | 'running' | 'failed' }[];
+  readonly executionScopeCheck: {
+    readonly passed: boolean;
+    readonly changedFilesCount: number;
+    readonly outOfScopeFilesCount: number;
+    readonly summary: string;
+  };
+}
+
+export interface ExecutionStepLogItem {
+  readonly id: string;
+  readonly timestamp: string;
+  readonly level: 'info' | 'warn' | 'error';
+  readonly stepName: string;
+  readonly message: string;
+}
+
+export interface ExecutionStepProgress {
+  readonly stepId: string;
+  readonly name: string;
+  readonly status: 'completed' | 'running' | 'waiting_input' | 'failed' | 'cancelled' | 'queued';
+  readonly durationMs?: number;
+}
+
+export interface ExecutionDetailModel {
+  readonly id: string;
+  readonly code: string;
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly teamName: string;
+  readonly workId: string;
+  readonly workKey: string;
+  readonly workTitle: string;
+  readonly status: ExecutionStatusCode;
+  readonly agentDisplayName: string;
+  readonly actingForMemberName: string;
+  readonly nodeHostname: string;
+  readonly callMode: ModelCallMode;
+  readonly costCents?: number;
+  readonly tokenUsageSummary: string;
+  readonly durationMs: number;
+  readonly startedAt: string;
+  readonly traceId: string;
+  readonly waitingQuestion?: {
+    readonly gateId: string;
+    readonly prompt: string;
+    readonly recommendedOptionLabel?: string;
+    readonly ticketReplySupported: boolean;
+  };
+  readonly failureReason?: string;
+  readonly cancelReason?: string;
+  readonly steps: readonly ExecutionStepProgress[];
+  readonly logs: readonly ExecutionStepLogItem[];
+}
+
+export interface DetailedWorkModel {
+  readonly id: string;
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly teamName: string;
+  readonly key: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly repository: string;
+  readonly sourceChannel: string;
+  readonly triggerMemberName: string;
+  readonly status: WorkStatusCode;
+  readonly autonomyLevel: 'L1' | 'L2' | 'L3';
+  readonly lastExecutionFailed: boolean;
+  readonly activeDurationMs: number;
+  readonly latestExecutionId: string;
+  readonly latestTraceId: string;
+  readonly specPrs: readonly SpecPrItem[];
+  readonly planSteps: readonly ControlFlowStep[];
+  readonly reviewPrs: readonly ReviewPrItem[];
+}
+
+export interface DispatchQueueItem {
+  readonly id: string;
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly teamName: string;
+  readonly workId: string;
+  readonly workKey: string;
+  readonly workTitle: string;
+  readonly executionId: string;
+  readonly priority: 'urgent' | 'normal' | 'scheduled';
+  readonly queueReason: string;
+  readonly queuedDurationMs: number;
+  readonly callMode: ModelCallMode;
+  readonly released?: boolean;
+}
+
+export interface EscalatedTodoAlert {
+  readonly todoId: string;
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly teamName: string;
+  readonly workKey: string;
+  readonly title: string;
+  readonly escalationLevel: 1 | 2;
+  readonly escalatedTo: string;
+  readonly overdueDurationMs: number;
+}
+
+export interface TeamPendingBacklogItem {
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly teamName: string;
+  readonly memberCount: number;
+  readonly pendingCount: number;
+  readonly pendingLimit: number;
+  readonly proactivePaused: boolean;
+}
+
+export interface ExecutionStreamEvent {
+  readonly executionId: string;
+  readonly type: 'log' | 'step_status' | 'execution_status';
+  readonly timestamp: string;
+  readonly stepId?: string;
+  readonly stepName?: string;
+  readonly stepStatus?: ExecutionStepProgress['status'];
+  readonly executionStatus?: ExecutionStatusCode;
+  readonly level?: 'info' | 'warn' | 'error';
+  readonly message?: string;
+}
+
+export type ExecutionEventSubscriber = (listener: (event: ExecutionStreamEvent) => void) => () => void;
+
+export interface OrchestrationStateSnapshot {
+  readonly orgId: string;
+  readonly orgName: string;
+  readonly teamId: string | null;
+  readonly teamName: string;
+  readonly works: readonly DetailedWorkModel[];
+  readonly executions: readonly ExecutionDetailModel[];
+  readonly dispatchQueue: readonly DispatchQueueItem[];
+  readonly escalations: readonly EscalatedTodoAlert[];
+  readonly teamBacklogs: readonly TeamPendingBacklogItem[];
+}
+
+export interface OrchestrationActions {
+  readonly onOpenWorkDetail: (workId: string, initialTab?: 'spec' | 'plan' | 'executions' | 'review') => void;
+  readonly onOpenExecutionDetail: (executionId: string) => void;
+  readonly onOpenTraceForWork: (workKey: string, traceId?: string) => void;
+  readonly onAnswerWaitingInput: (executionId: string, answerText: string) => void;
+  readonly onInterveneExecution: (
+    executionId: string,
+    action: 'pause' | 'resume' | 'takeover' | 'cancel' | 'add_instruction',
+    note?: string,
+  ) => void;
+  readonly onReleaseQueueItem: (queueItemId: string) => void;
+  readonly onAuditDataRefRead: (workId: string, refId: string) => void;
+}
