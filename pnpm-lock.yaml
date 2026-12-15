@@ -288,6 +288,9 @@ importers:
         specifier: 10.4.0
         version: 10.4.0
     devDependencies:
+      '@fasrun/fasrun-portal-web':
+        specifier: workspace:*
+        version: link:../fasrun-portal-web
       '@fasrun/plugin-connect-backend-module-feishu':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend-module-feishu

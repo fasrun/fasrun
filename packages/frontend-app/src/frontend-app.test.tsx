@@ -281,8 +281,134 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
       });
       expect(renderedMobile.container.querySelector('[data-testid="mobile-nav-drawer"]')).not.toBeNull();
       expect(renderedMobile.container.querySelector('[data-testid="toggle-surface-btn"]')).not.toBeNull();
+
+      // Switch surface to admin, navigate via nav button, and toggle theme
+      act(() => {
+        (renderedMobile.container.querySelector('[data-testid="toggle-surface-btn"]') as HTMLButtonElement).click();
+      });
+      expect(
+        renderedMobile.container.querySelector('[data-testid="fasrun-portal-shell"]')?.getAttribute('data-surface'),
+      ).toBe('admin');
+      act(() => {
+        (
+          renderedMobile.container.querySelector('[data-nav-item-id="core.nav.admin.dispatch"]') as HTMLButtonElement
+        ).click();
+      });
+      act(() => {
+        (
+          renderedMobile.container.querySelector('button[aria-label="切换浅色或深色主题"]') as HTMLButtonElement
+        ).click();
+      });
     } finally {
       renderedMobile.unmount();
     }
-  });
+
+    // Cover not-found route in shell and all registry/CSP edge branches
+    const notFoundRender = renderElement(
+      <FasrunPortalShell
+        registry={registry}
+        initialPath="/unknown-route"
+        orgId="org_xinghe"
+        memberId="usr_ops"
+        memberDisplayName="运维管理员"
+        effectivePermissions={adminPerms}
+      />,
+    );
+    try {
+      expect(notFoundRender.container.querySelector('[data-testid="page-not-found"]')).not.toBeNull();
+    } finally {
+      notFoundRender.unmount();
+    }
+
+    // Registry duplicate & edge-branch coverage (including multi-card/tab sort comparators and custom admin nav access)
+    registry.registerPlugin(
+      createFrontendPlugin({
+        id: 'partner.extra',
+        displayName: 'Extra Panel',
+        version: '1.0.0',
+        extensions: [
+          createNavItemExtension({
+            id: 'partner.admin.custom',
+            surface: 'admin',
+            group: 'runtime',
+            label: 'Custom Admin',
+            path: '/ext/admin',
+            requiredPermissions: ['custom.admin'],
+          }),
+          createWorkbenchCardExtension({
+            id: 'partner.card.two',
+            title: 'Card Two',
+            requiredPermissions: ['work.view'],
+            render: () => <div />,
+          }),
+          createDetailTabExtension({
+            id: 'partner.tab.two',
+            target: 'work',
+            tabKey: 'tab-two',
+            label: 'Tab Two',
+            requiredPermissions: ['work.view'],
+            render: () => <div />,
+          }),
+        ],
+      }),
+    );
+    expect(registry.listPlugins()).toHaveLength(3);
+    expect(registry.getVisibleWorkbenchCards(adminPerms)).toHaveLength(2);
+    expect(registry.getVisibleDetailTabs('work', adminPerms)).toHaveLength(2);
+    expect(registry.canAccessAdminConsole(new Set(['custom.admin']))).toBe(true);
+    expect(registry.resolvePage('ext/quality/', adminPerms).status).toBe('ok');
+    expect(registry.resolvePage('   ', adminPerms).status).toBe('ok');
+    expect(registry.buildCspHeader(['https://extra.partner.example', '  '])).toContain('https://extra.partner.example');
+    expect(registry.canAccessAdminConsole(new Set(['work.view']))).toBe(false);
+    expect(registry.canShowGlobalStatusBar(new Set(['work.view']), true)).toBe(true);
+
+    expect(() => registry.registerPlugin(builtInPlugin)).toThrow(/already registered/);
+    expect(() =>
+      registry.registerPlugin(
+        createFrontendPlugin({
+          id: 'dup.ext',
+          displayName: 'Dup Ext',
+          version: '1.0.0',
+          extensions: [
+            createNavItemExtension({
+              id: 'partner.nav.quality',
+              surface: 'workbench',
+              group: 'main',
+              label: 'Dup',
+              path: '/ext/dup',
+              requiredPermissions: [],
+            }),
+          ],
+        }),
+      ),
+    ).toThrow(/Duplicate frontend extension/);
+    expect(() =>
+      registry.registerPlugin(
+        createFrontendPlugin({
+          id: 'dup.route',
+          displayName: 'Dup Route',
+          version: '1.0.0',
+          extensions: [
+            createPageExtension({
+              id: 'dup.route.page',
+              surface: 'workbench',
+              path: '/ext/quality',
+              title: 'Dup Route',
+              requiredPermissions: [],
+              render: () => <div />,
+            }),
+          ],
+        }),
+      ),
+    ).toThrow(/already registered/);
+
+    // CSP edge branches: malformed URL, wildcard, http non-loopback, default-src fallback, malformed target
+    expect(() => normalizeDeclaredOrigin('not-a-valid-url')).toThrow(/Malformed/);
+    expect(() => normalizeDeclaredOrigin('https://*.evil.example')).toThrow(/Invalid external origin/);
+    expect(() => normalizeDeclaredOrigin('http://remote.insecure.example')).toThrow(/must use https/);
+    expect(normalizeDeclaredOrigin('http://127.0.0.1:9999')).toBe('http://127.0.0.1:9999');
+    expect(isOriginAllowedByCsp("default-src 'self'", 'not-a-url')).toBe(false);
+    expect(isOriginAllowedByCsp("default-src 'self'", 'http://127.0.0.1:7013/api')).toBe(true);
+    expect(isOriginAllowedByCsp("script-src 'self'", 'https://other.example')).toBe(false);
+  }, 30_000);
 });

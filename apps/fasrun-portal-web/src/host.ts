@@ -108,7 +108,11 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     }
 
     const abortController = new AbortController();
-    request.raw.once('close', () => abortController.abort());
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableEnded) {
+        abortController.abort();
+      }
+    });
 
     try {
       const upstream = await fetch(upstreamUrl, {
@@ -130,6 +134,9 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
           'x-accel-buffering': 'no',
         });
         const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+        reply.raw.once('close', () => {
+          nodeStream.destroy();
+        });
         nodeStream.on('error', () => {
           if (!reply.raw.writableEnded) reply.raw.end();
         });
@@ -144,7 +151,7 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       const buf = Buffer.from(await upstream.arrayBuffer());
       return reply.send(buf);
     } catch (error) {
-      if (abortController.signal.aborted) {
+      if (abortController.signal.aborted && (reply.raw.closed || reply.raw.destroyed)) {
         return reply;
       }
       logger.warn({ err: error, upstreamUrl }, 'portal /api/* upstream proxy request failed');
