@@ -18,6 +18,8 @@
     "@fasrun/plugin-entry-backend": "workspace:*",
     "@fasrun/plugin-environment-backend": "workspace:*",
     "@fasrun/plugin-governance-backend": "workspace:*",
+    "@fasrun/plugin-governance-common": "workspace:*",
+    "@fasrun/plugin-governance-node": "workspace:*",
     "@fasrun/plugin-identity-backend": "workspace:*",
     "@fasrun/plugin-insight-backend": "workspace:*",
     "@fasrun/plugin-insight-common": "workspace:*",

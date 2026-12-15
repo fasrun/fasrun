@@ -7,5 +7,6 @@
     "types": ["node"],
     "customConditions": ["@fasrun/source"]
   },
+  "references": [{ "path": "../../../packages/contracts-core" }],
   "include": ["src/**/*.ts"]
 }

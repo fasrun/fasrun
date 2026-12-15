@@ -101,6 +101,9 @@
       "path": "plugins/governance/governance-backend"
     },
     {
+      "path": "plugins/governance/governance-node"
+    },
+    {
       "path": "plugins/insight/insight-common"
     },
     {

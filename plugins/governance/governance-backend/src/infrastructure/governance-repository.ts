@@ -1,0 +1,537 @@
+// RLS-scoped PostgreSQL repository for governance budgets, releases, dual-control security policies, and audit queries (SF-8 T001, D-1).
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { newId } from '@fasrun/contracts-core';
+import type {
+  AuditEventView,
+  AuditQueryFilter,
+  BudgetMode,
+  BudgetPolicyRecord,
+  BudgetReleaseRecord,
+  BudgetReleaseStatus,
+  BudgetScopeType,
+  SecurityPolicyCategory,
+  SecurityPolicyProposalRecord,
+  SecurityPolicyProposalStatus,
+  SecurityPolicyRecord,
+  SecurityPolicyScopeType,
+  SecurityPolicyStatus,
+} from '@fasrun/plugin-governance-common';
+import { and, asc, desc, eq, gt, gte, ilike, lte } from 'drizzle-orm';
+import { auditEvent, budgetPolicy, budgetRelease, securityPolicy, securityPolicyProposal } from './schema/index.js';
+
+function toBudgetPolicy(row: typeof budgetPolicy.$inferSelect): BudgetPolicyRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    scopeType: row.scopeType as BudgetScopeType,
+    scopeRefId: row.scopeRefId,
+    parentPolicyId: row.parentPolicyId,
+    currency: row.currency,
+    monthlyLimit: Number(row.monthlyLimit),
+    mode: row.mode as BudgetMode,
+    warnThresholdPct: row.warnThresholdPct,
+    hardThresholdPct: row.hardThresholdPct,
+    downgradeModelProfile: row.downgradeModelProfile,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toBudgetRelease(row: typeof budgetRelease.$inferSelect): BudgetReleaseRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    workId: row.workId,
+    executionId: row.executionId,
+    budgetPolicyId: row.budgetPolicyId,
+    requestedBy: row.requestedBy,
+    approvedBy: row.approvedBy,
+    status: row.status as BudgetReleaseStatus,
+    reason: row.reason,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toSecurityPolicy(row: typeof securityPolicy.$inferSelect): SecurityPolicyRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    category: row.category as SecurityPolicyCategory,
+    scopeType: row.scopeType as SecurityPolicyScopeType,
+    scopeRefId: row.scopeRefId,
+    name: row.name,
+    rulePayload: { ...row.rulePayload },
+    status: row.status as SecurityPolicyStatus,
+    proposedBy: row.proposedBy,
+    confirmedBy: row.confirmedBy,
+    confirmedAt: row.confirmedAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toSecurityPolicyProposal(row: typeof securityPolicyProposal.$inferSelect): SecurityPolicyProposalRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    targetPolicyId: row.targetPolicyId,
+    category: row.category as SecurityPolicyCategory,
+    scopeType: row.scopeType as SecurityPolicyScopeType,
+    scopeRefId: row.scopeRefId,
+    name: row.name,
+    rulePayload: { ...row.rulePayload },
+    status: row.status as SecurityPolicyProposalStatus,
+    proposedBy: row.proposedBy,
+    confirmedBy: row.confirmedBy,
+    confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
+    decisionReason: row.decisionReason,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toAuditEventView(row: typeof auditEvent.$inferSelect): AuditEventView {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    seq: Number(row.seq),
+    action: row.action,
+    actorId: row.actorId,
+    actorDisplay: row.actorDisplay,
+    requestId: row.requestId,
+    details: { ...row.details },
+    prevHash: row.prevHash,
+    eventHash: row.eventHash,
+    createdAt: row.createdAt.toISOString(),
+    createdBy: row.createdBy,
+  };
+}
+
+export interface GovernanceRepository {
+  // Budgets
+  listBudgetPolicies(orgId: string): Promise<readonly BudgetPolicyRecord[]>;
+  findBudgetPolicyById(orgId: string, policyId: string): Promise<BudgetPolicyRecord | undefined>;
+  upsertBudgetPolicy(input: {
+    readonly orgId: string;
+    readonly scopeType: BudgetScopeType;
+    readonly scopeRefId: string;
+    readonly parentPolicyId: string | null;
+    readonly currency: string;
+    readonly monthlyLimit: number;
+    readonly mode: BudgetMode;
+    readonly warnThresholdPct: number;
+    readonly hardThresholdPct: number;
+    readonly downgradeModelProfile: string | null;
+    readonly actorId: string;
+  }): Promise<BudgetPolicyRecord>;
+  createBudgetRelease(input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly executionId: string;
+    readonly budgetPolicyId: string;
+    readonly requestedBy: string;
+    readonly reason: string | null;
+    readonly actorId: string;
+  }): Promise<BudgetReleaseRecord>;
+  findBudgetReleaseById(orgId: string, releaseId: string): Promise<BudgetReleaseRecord | undefined>;
+  listBudgetReleases(orgId: string, status?: BudgetReleaseStatus): Promise<readonly BudgetReleaseRecord[]>;
+  updateBudgetReleaseDecision(input: {
+    readonly orgId: string;
+    readonly releaseId: string;
+    readonly status: 'approved' | 'rejected';
+    readonly approvedBy: string;
+    readonly reason: string | null;
+  }): Promise<BudgetReleaseRecord | undefined>;
+
+  // Security Policies
+  createSecurityPolicyProposal(input: {
+    readonly orgId: string;
+    readonly targetPolicyId: string | null;
+    readonly category: SecurityPolicyCategory;
+    readonly scopeType: SecurityPolicyScopeType;
+    readonly scopeRefId: string;
+    readonly name: string;
+    readonly rulePayload: Record<string, unknown>;
+    readonly proposedBy: string;
+  }): Promise<SecurityPolicyProposalRecord>;
+  findSecurityPolicyProposalById(orgId: string, proposalId: string): Promise<SecurityPolicyProposalRecord | undefined>;
+  listSecurityPolicyProposals(orgId: string): Promise<readonly SecurityPolicyProposalRecord[]>;
+  confirmSecurityPolicyProposal(input: {
+    readonly orgId: string;
+    readonly proposalId: string;
+    readonly confirmedBy: string;
+    readonly reason: string | null;
+    readonly now: Date;
+  }): Promise<{ readonly proposal: SecurityPolicyProposalRecord; readonly policy: SecurityPolicyRecord } | undefined>;
+  rejectSecurityPolicyProposal(input: {
+    readonly orgId: string;
+    readonly proposalId: string;
+    readonly rejectedBy: string;
+    readonly reason: string | null;
+    readonly now: Date;
+  }): Promise<SecurityPolicyProposalRecord | undefined>;
+  listActiveSecurityPolicies(orgId: string): Promise<readonly SecurityPolicyRecord[]>;
+  findSecurityPolicyById(orgId: string, policyId: string): Promise<SecurityPolicyRecord | undefined>;
+
+  // Audit Events (read-only query over append-only governance.audit_event)
+  queryAuditEvents(
+    chainOrgId: string,
+    filter: Pick<
+      AuditQueryFilter,
+      'action' | 'actorId' | 'actorDisplayContains' | 'from' | 'to' | 'cursorSeq' | 'limit'
+    >,
+  ): Promise<readonly AuditEventView[]>;
+  listAllAuditEventsOrdered(chainOrgId: string): Promise<readonly AuditEventView[]>;
+}
+
+export function createGovernanceRepository(database: OrgScopedDatabaseService): GovernanceRepository {
+  return {
+    async listBudgetPolicies(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(budgetPolicy)
+          .where(eq(budgetPolicy.orgId, orgId))
+          .orderBy(asc(budgetPolicy.createdAt), asc(budgetPolicy.id));
+        return rows.map(toBudgetPolicy);
+      });
+    },
+
+    async findBudgetPolicyById(orgId, policyId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(budgetPolicy)
+          .where(and(eq(budgetPolicy.orgId, orgId), eq(budgetPolicy.id, policyId)));
+        return row ? toBudgetPolicy(row) : undefined;
+      });
+    },
+
+    async upsertBudgetPolicy(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(budgetPolicy)
+          .where(
+            and(
+              eq(budgetPolicy.orgId, input.orgId),
+              eq(budgetPolicy.scopeType, input.scopeType),
+              eq(budgetPolicy.scopeRefId, input.scopeRefId),
+            ),
+          );
+        const now = new Date();
+        if (existing) {
+          const [updated] = await tx
+            .update(budgetPolicy)
+            .set({
+              parentPolicyId: input.parentPolicyId,
+              currency: input.currency,
+              monthlyLimit: input.monthlyLimit.toFixed(6),
+              mode: input.mode,
+              warnThresholdPct: input.warnThresholdPct,
+              hardThresholdPct: input.hardThresholdPct,
+              downgradeModelProfile: input.downgradeModelProfile,
+              updatedAt: now,
+              version: existing.version + 1,
+            })
+            .where(and(eq(budgetPolicy.orgId, input.orgId), eq(budgetPolicy.id, existing.id)))
+            .returning();
+          return toBudgetPolicy(updated!);
+        }
+
+        const [created] = await tx
+          .insert(budgetPolicy)
+          .values({
+            id: newId('bdg'),
+            orgId: input.orgId,
+            scopeType: input.scopeType,
+            scopeRefId: input.scopeRefId,
+            parentPolicyId: input.parentPolicyId,
+            currency: input.currency,
+            monthlyLimit: input.monthlyLimit.toFixed(6),
+            mode: input.mode,
+            warnThresholdPct: input.warnThresholdPct,
+            hardThresholdPct: input.hardThresholdPct,
+            downgradeModelProfile: input.downgradeModelProfile,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: input.actorId,
+          })
+          .returning();
+        return toBudgetPolicy(created!);
+      });
+    },
+
+    async createBudgetRelease(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const now = new Date();
+        const [created] = await tx
+          .insert(budgetRelease)
+          .values({
+            id: newId('brl'),
+            orgId: input.orgId,
+            workId: input.workId,
+            executionId: input.executionId,
+            budgetPolicyId: input.budgetPolicyId,
+            requestedBy: input.requestedBy,
+            approvedBy: null,
+            status: 'pending',
+            reason: input.reason,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: input.actorId,
+          })
+          .returning();
+        return toBudgetRelease(created!);
+      });
+    },
+
+    async findBudgetReleaseById(orgId, releaseId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(budgetRelease)
+          .where(and(eq(budgetRelease.orgId, orgId), eq(budgetRelease.id, releaseId)));
+        return row ? toBudgetRelease(row) : undefined;
+      });
+    },
+
+    async listBudgetReleases(orgId, status) {
+      return database.withOrg(orgId, async (tx) => {
+        const conditions = [eq(budgetRelease.orgId, orgId)];
+        if (status) conditions.push(eq(budgetRelease.status, status));
+        const rows = await tx
+          .select()
+          .from(budgetRelease)
+          .where(and(...conditions))
+          .orderBy(desc(budgetRelease.createdAt), desc(budgetRelease.id));
+        return rows.map(toBudgetRelease);
+      });
+    },
+
+    async updateBudgetReleaseDecision(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(budgetRelease)
+          .where(and(eq(budgetRelease.orgId, input.orgId), eq(budgetRelease.id, input.releaseId)));
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(budgetRelease)
+          .set({
+            status: input.status,
+            approvedBy: input.approvedBy,
+            reason: input.reason,
+            updatedAt: new Date(),
+            version: existing.version + 1,
+          })
+          .where(and(eq(budgetRelease.orgId, input.orgId), eq(budgetRelease.id, input.releaseId)))
+          .returning();
+        return updated ? toBudgetRelease(updated) : undefined;
+      });
+    },
+
+    async createSecurityPolicyProposal(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const now = new Date();
+        const [created] = await tx
+          .insert(securityPolicyProposal)
+          .values({
+            id: newId('prp'),
+            orgId: input.orgId,
+            targetPolicyId: input.targetPolicyId,
+            category: input.category,
+            scopeType: input.scopeType,
+            scopeRefId: input.scopeRefId,
+            name: input.name,
+            rulePayload: input.rulePayload,
+            status: 'proposed',
+            proposedBy: input.proposedBy,
+            confirmedBy: null,
+            confirmedAt: null,
+            decisionReason: null,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: input.proposedBy,
+          })
+          .returning();
+        return toSecurityPolicyProposal(created!);
+      });
+    },
+
+    async findSecurityPolicyProposalById(orgId, proposalId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(securityPolicyProposal)
+          .where(and(eq(securityPolicyProposal.orgId, orgId), eq(securityPolicyProposal.id, proposalId)));
+        return row ? toSecurityPolicyProposal(row) : undefined;
+      });
+    },
+
+    async listSecurityPolicyProposals(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(securityPolicyProposal)
+          .where(eq(securityPolicyProposal.orgId, orgId))
+          .orderBy(desc(securityPolicyProposal.createdAt), desc(securityPolicyProposal.id));
+        return rows.map(toSecurityPolicyProposal);
+      });
+    },
+
+    async confirmSecurityPolicyProposal(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(securityPolicyProposal)
+          .where(
+            and(
+              eq(securityPolicyProposal.orgId, input.orgId),
+              eq(securityPolicyProposal.id, input.proposalId),
+              eq(securityPolicyProposal.status, 'proposed'),
+            ),
+          );
+        if (!existing) return undefined;
+
+        if (existing.targetPolicyId) {
+          await tx
+            .update(securityPolicy)
+            .set({ status: 'superseded', updatedAt: input.now })
+            .where(and(eq(securityPolicy.orgId, input.orgId), eq(securityPolicy.id, existing.targetPolicyId)));
+        }
+
+        const [createdPolicy] = await tx
+          .insert(securityPolicy)
+          .values({
+            id: newId('pol'),
+            orgId: input.orgId,
+            category: existing.category,
+            scopeType: existing.scopeType,
+            scopeRefId: existing.scopeRefId,
+            name: existing.name,
+            rulePayload: existing.rulePayload,
+            status: 'active',
+            proposedBy: existing.proposedBy,
+            confirmedBy: input.confirmedBy,
+            confirmedAt: input.now,
+            createdAt: input.now,
+            updatedAt: input.now,
+            createdBy: input.confirmedBy,
+          })
+          .returning();
+
+        const [updatedProposal] = await tx
+          .update(securityPolicyProposal)
+          .set({
+            status: 'confirmed',
+            confirmedBy: input.confirmedBy,
+            confirmedAt: input.now,
+            decisionReason: input.reason,
+            updatedAt: input.now,
+            version: existing.version + 1,
+          })
+          .where(and(eq(securityPolicyProposal.orgId, input.orgId), eq(securityPolicyProposal.id, existing.id)))
+          .returning();
+
+        return {
+          proposal: toSecurityPolicyProposal(updatedProposal!),
+          policy: toSecurityPolicy(createdPolicy!),
+        };
+      });
+    },
+
+    async rejectSecurityPolicyProposal(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(securityPolicyProposal)
+          .where(
+            and(
+              eq(securityPolicyProposal.orgId, input.orgId),
+              eq(securityPolicyProposal.id, input.proposalId),
+              eq(securityPolicyProposal.status, 'proposed'),
+            ),
+          );
+        if (!existing) return undefined;
+
+        const [updated] = await tx
+          .update(securityPolicyProposal)
+          .set({
+            status: 'rejected',
+            confirmedBy: input.rejectedBy,
+            confirmedAt: input.now,
+            decisionReason: input.reason,
+            updatedAt: input.now,
+            version: existing.version + 1,
+          })
+          .where(and(eq(securityPolicyProposal.orgId, input.orgId), eq(securityPolicyProposal.id, existing.id)))
+          .returning();
+        return updated ? toSecurityPolicyProposal(updated) : undefined;
+      });
+    },
+
+    async listActiveSecurityPolicies(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(securityPolicy)
+          .where(and(eq(securityPolicy.orgId, orgId), eq(securityPolicy.status, 'active')))
+          .orderBy(asc(securityPolicy.createdAt), asc(securityPolicy.id));
+        return rows.map(toSecurityPolicy);
+      });
+    },
+
+    async findSecurityPolicyById(orgId, policyId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(securityPolicy)
+          .where(and(eq(securityPolicy.orgId, orgId), eq(securityPolicy.id, policyId)));
+        return row ? toSecurityPolicy(row) : undefined;
+      });
+    },
+
+    async queryAuditEvents(chainOrgId, filter) {
+      return database.withOrg(chainOrgId, async (tx) => {
+        const conditions = [eq(auditEvent.orgId, chainOrgId)];
+        if (filter.action) conditions.push(eq(auditEvent.action, filter.action));
+        if (filter.actorId) conditions.push(eq(auditEvent.actorId, filter.actorId));
+        if (filter.actorDisplayContains) {
+          conditions.push(ilike(auditEvent.actorDisplay, `%${filter.actorDisplayContains}%`));
+        }
+        if (filter.from) conditions.push(gte(auditEvent.createdAt, new Date(filter.from)));
+        if (filter.to) conditions.push(lte(auditEvent.createdAt, new Date(filter.to)));
+        if (filter.cursorSeq !== undefined) conditions.push(gt(auditEvent.seq, filter.cursorSeq));
+
+        const rows = await tx
+          .select()
+          .from(auditEvent)
+          .where(and(...conditions))
+          .orderBy(asc(auditEvent.seq))
+          .limit(filter.limit + 1);
+        return rows.map(toAuditEventView);
+      });
+    },
+
+    async listAllAuditEventsOrdered(chainOrgId) {
+      return database.withOrg(chainOrgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(auditEvent)
+          .where(eq(auditEvent.orgId, chainOrgId))
+          .orderBy(asc(auditEvent.seq));
+        return rows.map(toAuditEventView);
+      });
+    },
+  };
+}
