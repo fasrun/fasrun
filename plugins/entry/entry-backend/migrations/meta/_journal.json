@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796770000000,
+      "tag": "0000_create_entry_todos_and_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796770001000,
+      "tag": "0001_entry_todos_notifications_rls_comments",
+      "breakpoints": true
+    }
+  ]
+}

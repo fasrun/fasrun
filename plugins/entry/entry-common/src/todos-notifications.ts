@@ -1,0 +1,187 @@
+// Separated todo (actionable human gates) and notification (bell) contracts, 3-way sync, escalation, coalescing, and team pending limits (SF-7 T004, D-4, R-entry-004).
+
+export const TODO_KINDS = [
+  'spec_review',
+  'code_review',
+  'acceptance',
+  'merge_approval',
+  'waiting_input',
+  'needs_human',
+  'release_approval',
+  'plugin_review',
+  'policy_confirm',
+] as const;
+
+export type TodoKind = (typeof TODO_KINDS)[number];
+
+export const TODO_STATUSES = ['pending', 'completed', 'invalidated'] as const;
+export type TodoStatus = (typeof TODO_STATUSES)[number];
+
+export const TODO_CHANNELS = ['workbench', 'feishu', 'github'] as const;
+export type TodoResolutionChannel = (typeof TODO_CHANNELS)[number];
+
+export const TODO_CHANNEL_LABELS: Readonly<Record<TodoResolutionChannel, string>> = {
+  workbench: '工作台',
+  feishu: '飞书',
+  github: '工单/PR',
+};
+
+export const NOTIFICATION_SEVERITIES = ['info', 'warning', 'error'] as const;
+export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number];
+
+export type NotificationDeliveryState = 'delivered' | 'pending' | 'failed';
+export type NotificationChannelDeliveryStatus = Readonly<Record<string, NotificationDeliveryState>>;
+
+export type OutboxDeliveryStatus = 'pending' | 'sent' | 'failed';
+
+export type WorkTriggerSource = 'human' | 'proactive' | 'scheduled';
+
+export interface TodoDecisionOption {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly recommended?: boolean;
+}
+
+export interface TodoDecisionCard {
+  readonly blockingReason: string;
+  readonly options: readonly TodoDecisionOption[];
+  readonly recommendedOptionId?: string;
+  readonly recommendationReason?: string;
+  readonly allowFreeTextAnswer?: boolean;
+}
+
+export interface TodoChangeSummaryEntry {
+  readonly timestamp: string;
+  readonly summary: string;
+  readonly actor?: string;
+}
+
+export interface TodoExternalCardRef {
+  readonly channel: 'feishu' | 'github';
+  readonly integrationId?: string;
+  readonly messageId?: string;
+  readonly repo?: string;
+  readonly issueNumber?: number;
+  readonly externalObjectId?: string;
+}
+
+export interface TodoItem {
+  readonly id: string;
+  readonly orgId: string;
+  readonly workId: string;
+  readonly gateId: string;
+  readonly teamId: string;
+  readonly kind: TodoKind;
+  readonly title: string;
+  readonly assigneeMemberIds: readonly string[];
+  readonly decisionCard: TodoDecisionCard;
+  readonly changeSummarySinceLastView: readonly TodoChangeSummaryEntry[];
+  readonly status: TodoStatus;
+  readonly resolvedBy: string | null;
+  readonly resolvedByName: string | null;
+  readonly resolvedChannel: TodoResolutionChannel | null;
+  readonly resolvedAt: string | null;
+  readonly resolutionPayload: Readonly<Record<string, unknown>> | null;
+  readonly deadlineAt: string | null;
+  readonly remindedAt: string | null;
+  readonly escalationLevel: 0 | 1 | 2;
+  readonly escalatedToMemberIds: readonly string[];
+  readonly externalCardRefs: readonly TodoExternalCardRef[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+export interface NotificationItem {
+  readonly id: string;
+  readonly orgId: string;
+  readonly recipientMemberId: string;
+  readonly topic: string;
+  readonly severity: NotificationSeverity;
+  readonly title: string;
+  readonly summary: string;
+  readonly workId: string | null;
+  readonly readAt: string | null;
+  readonly savedAt: string | null;
+  readonly channelDeliveryStatus: NotificationChannelDeliveryStatus;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+export interface NotificationPreference {
+  readonly id: string;
+  readonly orgId: string;
+  readonly memberId: string;
+  readonly eventType: string;
+  readonly channels: readonly string[];
+  readonly mandatory: boolean;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly version: number;
+}
+
+export interface NotificationOutboxEntry {
+  readonly id: string;
+  readonly orgId: string;
+  readonly recipientMemberId: string;
+  readonly channel: string;
+  readonly coalesceKey: string | null;
+  readonly urgent: boolean;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly notificationIds: readonly string[];
+  readonly status: OutboxDeliveryStatus;
+  readonly attempts: number;
+  readonly nextAttemptAt: string;
+  readonly lastError: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly version: number;
+}
+
+export interface TeamPendingLimit {
+  readonly id: string;
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly memberCount: number;
+  readonly maxPendingDecisions: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+export type TeamPendingCapacityResult =
+  | {
+      readonly allowed: true;
+      readonly teamId: string;
+      readonly pendingCount: number;
+      readonly maxPendingDecisions: number;
+      readonly triggerSource: WorkTriggerSource;
+    }
+  | {
+      readonly allowed: false;
+      readonly status: 'paused_by_pending_limit';
+      readonly teamId: string;
+      readonly pendingCount: number;
+      readonly maxPendingDecisions: number;
+      readonly triggerSource: WorkTriggerSource;
+      readonly reason: string;
+    };
+
+export type EntrySseEventType =
+  'todo.updated' | 'todo.count_changed' | 'notification.created' | 'execution.log' | 'execution.status';
+
+export interface EntrySseEvent {
+  readonly seq: number;
+  readonly type: EntrySseEventType;
+  readonly orgId: string;
+  readonly occurredAt: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+}
+
+export const DEFAULT_PENDING_DECISIONS_PER_MEMBER = 5;
+export const DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS = 5 * 60 * 1000;

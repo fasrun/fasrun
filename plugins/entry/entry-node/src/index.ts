@@ -1,10 +1,26 @@
 // Cross-plugin HTTP contract & MCP tool extension points exported by entry-node (SF-5 T016, D-15, R-entry-001, R-entry-002).
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
+  EntrySseEvent,
+  EntrySseEventType,
   HttpContractDefinition,
   McpToolDefinition,
   McpToolGroup,
+  NotificationItem,
+  NotificationOutboxEntry,
+  NotificationPreference,
+  NotificationSeverity,
   OpenApi31Document,
+  TeamPendingCapacityResult,
+  TeamPendingLimit,
+  TodoChangeSummaryEntry,
+  TodoDecisionCard,
+  TodoExternalCardRef,
+  TodoItem,
+  TodoKind,
+  TodoResolutionChannel,
+  TodoStatus,
+  WorkTriggerSource,
 } from '@fasrun/plugin-entry-common';
 
 export interface HttpContractExtensionPoint {
@@ -39,5 +55,155 @@ export interface EntryRegistryService {
 
 export const entryRegistryServiceRef = createServiceRef<EntryRegistryService>({
   id: 'entry.registryService',
+  scope: 'root',
+});
+
+export interface CreateTodoInput {
+  readonly orgId: string;
+  readonly workId: string;
+  readonly gateId: string;
+  readonly teamId: string;
+  readonly kind: TodoKind;
+  readonly title: string;
+  readonly assigneeMemberIds: readonly string[];
+  readonly decisionCard: TodoDecisionCard;
+  readonly changeSummarySinceLastView?: readonly TodoChangeSummaryEntry[];
+  readonly deadlineAt?: string | null;
+  readonly externalCardRefs?: readonly TodoExternalCardRef[];
+  readonly actorId: string;
+  readonly requestId: string;
+}
+
+export interface ResolveTodoInput {
+  readonly orgId: string;
+  readonly todoId?: string;
+  readonly gateId?: string;
+  readonly actorId: string;
+  readonly actorName: string;
+  readonly channel: TodoResolutionChannel;
+  readonly selectedOptionId?: string;
+  readonly answerText?: string;
+  readonly decision?: 'approve' | 'reject' | 'adopt_recommendation' | 'answer';
+  readonly requestId: string;
+}
+
+export interface CreateNotificationInput {
+  readonly orgId: string;
+  readonly recipientMemberId: string;
+  readonly topic: string;
+  readonly severity: NotificationSeverity;
+  readonly title: string;
+  readonly summary: string;
+  readonly workId?: string | null;
+  readonly urgent?: boolean;
+  readonly externalChannels?: readonly string[];
+  readonly actorId: string;
+}
+
+export interface EscalationScanResult {
+  readonly remindedTodoIds: readonly string[];
+  readonly l1EscalatedTodoIds: readonly string[];
+  readonly l2EscalatedTodoIds: readonly string[];
+}
+
+export interface OutboxDispatchResult {
+  readonly dispatchedCount: number;
+  readonly sentIds: readonly string[];
+  readonly failedIds: readonly string[];
+}
+
+/** Cross-plugin service managing separated todos, notifications, 3-way sync, L1/L2 escalation, and team pending limits (SF-7 T004, D-4, R-entry-004). */
+export interface TodoNotificationService {
+  createTodo(input: CreateTodoInput): Promise<TodoItem>;
+  listTodos(input: {
+    readonly orgId: string;
+    readonly memberId?: string;
+    readonly teamId?: string;
+    readonly status?: TodoStatus;
+    readonly workId?: string;
+  }): Promise<readonly TodoItem[]>;
+  getTodo(orgId: string, todoId: string): Promise<TodoItem | undefined>;
+  resolveTodo(input: ResolveTodoInput): Promise<{
+    readonly resolvedTodos: readonly TodoItem[];
+    readonly syncResults: ReadonlyArray<{
+      readonly channel: 'feishu' | 'github';
+      readonly synced: boolean;
+      readonly error?: string;
+    }>;
+  }>;
+  invalidateGateTodos(input: {
+    readonly orgId: string;
+    readonly gateId: string;
+    readonly reason: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<number>;
+  runReminderAndEscalationScan(input: {
+    readonly orgId: string;
+    readonly reminderLeadMs?: number;
+    readonly l2GraceMs?: number;
+    readonly resolveTeamLeadIds: (teamId: string) => Promise<readonly string[]> | readonly string[];
+    readonly resolveOrgAdminIds: () => Promise<readonly string[]> | readonly string[];
+    readonly requestId: string;
+  }): Promise<EscalationScanResult>;
+
+  createNotification(input: CreateNotificationInput): Promise<NotificationItem>;
+  listNotifications(input: {
+    readonly orgId: string;
+    readonly recipientMemberId: string;
+    readonly unreadOnly?: boolean;
+    readonly savedOnly?: boolean;
+  }): Promise<readonly NotificationItem[]>;
+  markNotificationRead(orgId: string, recipientMemberId: string, notificationId: string): Promise<NotificationItem>;
+  toggleNotificationSaved(
+    orgId: string,
+    recipientMemberId: string,
+    notificationId: string,
+    saved: boolean,
+  ): Promise<NotificationItem>;
+
+  listPreferences(orgId: string, memberId: string): Promise<readonly NotificationPreference[]>;
+  upsertPreference(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly eventType: string;
+    readonly channels: readonly string[];
+    readonly mandatory?: boolean;
+    readonly actorId: string;
+  }): Promise<NotificationPreference>;
+
+  listOutboxEntries(orgId: string): Promise<readonly NotificationOutboxEntry[]>;
+  dispatchPendingOutbox(orgId: string): Promise<OutboxDispatchResult>;
+
+  configureTeamPendingLimit(input: {
+    readonly orgId: string;
+    readonly teamId: string;
+    readonly memberCount: number;
+    readonly maxPendingDecisions?: number;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<TeamPendingLimit>;
+  listTeamPendingLimits(orgId: string): Promise<readonly TeamPendingLimit[]>;
+  checkTeamPendingDecisionCapacity(
+    orgId: string,
+    teamId: string,
+    triggerSource: WorkTriggerSource,
+  ): Promise<TeamPendingCapacityResult>;
+}
+
+export const todoNotificationServiceRef = createServiceRef<TodoNotificationService>({
+  id: 'entry.todoNotificationService',
+  scope: 'root',
+});
+
+/** Org-scoped real-time SSE event stream hub (SF-7 T004, D-4). */
+export interface EntryEventStreamHub {
+  publish(orgId: string, type: EntrySseEventType, payload: Readonly<Record<string, unknown>>): EntrySseEvent;
+  subscribe(orgId: string, listener: (event: EntrySseEvent) => void): () => void;
+  getSubscriberCount(orgId?: string): number;
+}
+
+export const entryEventStreamHubRef = createServiceRef<EntryEventStreamHub>({
+  id: 'entry.eventStreamHub',
   scope: 'root',
 });
