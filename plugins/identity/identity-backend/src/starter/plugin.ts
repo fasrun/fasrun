@@ -18,12 +18,15 @@ import type {
   AuthorizationService,
   AuthzService,
   DeviceAuthService,
+  PersonalSettingsService,
   ScopeService,
   ServiceAccountService,
 } from '@fasrun/plugin-identity-node';
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { FastifyInstance } from 'fastify';
 import { decodeJwt } from 'jose';
 import { createOidcVerifier, type OidcVerifier } from '../application/oidc-verifier.js';
+import { PAT_TOKEN_PREFIX } from '../application/personal-settings-service.js';
 import { SERVICE_ACCOUNT_TOKEN_PREFIX } from '../application/service-account-service.js';
 import { getStatus } from '../application/status.js';
 
@@ -302,10 +305,28 @@ export function createIdentityAuthProvider(options: {
   readonly oidcVerifier?: OidcVerifier;
   readonly agentIdentityService?: AgentIdentityService;
   readonly serviceAccountService?: ServiceAccountService;
+  readonly personalSettingsService?: PersonalSettingsService;
   readonly authzService?: AuthzService;
 }): AuthService {
   return {
     async authenticate(credential, authOptions) {
+      if (options.personalSettingsService?.isSessionRevoked(credential)) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session has been logged out and revoked', {
+          problemCode: 'identity.session_revoked',
+        });
+      }
+
+      if (credential.startsWith(PAT_TOKEN_PREFIX) && options.personalSettingsService) {
+        const verified = await options.personalSettingsService.verifyPat(credential);
+        return {
+          principalId: verified.memberId,
+          memberId: verified.memberId,
+          orgId: verified.orgId,
+          kind: 'member',
+          scopes: verified.scopes,
+        };
+      }
+
       if (credential.startsWith(SERVICE_ACCOUNT_TOKEN_PREFIX) && options.serviceAccountService) {
         const verified = await options.serviceAccountService.verifyToken(credential);
         return {
@@ -381,6 +402,19 @@ export function createIdentityAuthProvider(options: {
 
       if (input.permission === 'authenticated') {
         return { allowed: true, matchedRule: 'identity.authenticated' };
+      }
+      if (
+        input.principal.kind === 'member' &&
+        Array.isArray(input.principal.scopes) &&
+        input.principal.scopes.length > 0
+      ) {
+        if (!input.principal.scopes.includes(input.permission)) {
+          return {
+            allowed: false,
+            matchedRule: 'identity.pat_scope_denied',
+            reason: `Personal access token lacks required scope "${input.permission}"`,
+          };
+        }
       }
       if (!options.authzService) {
         return { allowed: false, reason: 'Authorization service is not configured' };

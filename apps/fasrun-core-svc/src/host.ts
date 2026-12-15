@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newId } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
   coreServices,
   createServiceFactory,
@@ -83,21 +83,29 @@ import {
   createIdentityDirectoryRepository,
   createIdentityMemberSearchProvider,
   createMemberOffboardingService,
+  createPersonalSettingsRepository,
+  createPersonalSettingsService,
+  createPlatformAdminRepository,
+  createPlatformAdminService,
   createRbacRepository,
   createScopeService,
   createServiceAccountRepository,
   createServiceAccountService,
   installScopeAwareAuthGuard,
+  PAT_TOKEN_PREFIX,
   registerAboutRoute,
   registerDeviceAuthRoutes,
   registerIdentityAdminRoutes,
   registerOAuthWellKnownRoute,
+  registerPersonalAndPlatformRoutes,
   registerScopesRoute,
   type AboutService,
   type DeviceAuthService,
   type DirectorySyncService,
   type MemberOffboardingService,
   type OffboardingSessionRevocationHook,
+  type PersonalSettingsService,
+  type PlatformAdminService,
   type ScopeService,
   type ServiceAccountService,
 } from '@fasrun/plugin-identity-backend';
@@ -183,6 +191,8 @@ export interface CoreHost {
   readonly serviceAccountService: ServiceAccountService;
   readonly memberOffboardingService: MemberOffboardingService;
   readonly directorySyncService: DirectorySyncService;
+  readonly personalSettingsService: PersonalSettingsService;
+  readonly platformAdminService: PlatformAdminService;
   readonly orchestrationRepository: OrchestrationRepository;
   readonly todoNotificationService: TodoNotificationService;
   readonly entryEventStreamHub: EntryEventStreamHub;
@@ -230,7 +240,50 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   // A failed idle connection must not crash the process; readiness reports it instead.
   pool.on('error', (error) => logger.warn({ err: error }, 'database connection error'));
   const scopedPrincipalStore = new AsyncLocalStorage<{ principal?: AuthenticatedPrincipal }>();
-  const backendServices = options.auth
+  const hostPersonalSettingsRef: { current?: PersonalSettingsService } = {};
+  const wrappedHostAuth: AuthService | undefined = options.auth
+    ? {
+        authenticate: async (credential, authOpts) => {
+          if (hostPersonalSettingsRef.current?.isSessionRevoked(credential)) {
+            throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session has been logged out and revoked', {
+              problemCode: 'identity.session_revoked',
+            });
+          }
+          if (credential.startsWith(PAT_TOKEN_PREFIX) && hostPersonalSettingsRef.current) {
+            const verified = await hostPersonalSettingsRef.current.verifyPat(credential);
+            return {
+              principalId: verified.memberId,
+              memberId: verified.memberId,
+              orgId: verified.orgId,
+              kind: 'member',
+              scopes: verified.scopes,
+            };
+          }
+          return options.auth!.authenticate(credential, authOpts);
+        },
+        ...(options.auth.authorize
+          ? {
+              authorize: async (input) => {
+                if (
+                  input.principal.kind === 'member' &&
+                  input.permission !== 'authenticated' &&
+                  Array.isArray(input.principal.scopes) &&
+                  input.principal.scopes.length > 0 &&
+                  !input.principal.scopes.includes(input.permission)
+                ) {
+                  return {
+                    allowed: false,
+                    matchedRule: 'identity.pat_scope_denied',
+                    reason: `Personal access token lacks required scope "${input.permission}"`,
+                  };
+                }
+                return options.auth!.authorize!(input);
+              },
+            }
+          : {}),
+      }
+    : undefined;
+  const backendServices = wrappedHostAuth
     ? [
         createServiceFactory({
           service: coreServices.auth,
@@ -239,9 +292,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             authenticate: (credential, authOpts) => {
               const scoped = scopedPrincipalStore.getStore()?.principal;
               if (scoped) return Promise.resolve(scoped);
-              return options.auth!.authenticate(credential, authOpts);
+              return wrappedHostAuth.authenticate(credential, authOpts);
             },
-            ...(options.auth!.authorize ? { authorize: (input) => options.auth!.authorize!(input) } : {}),
+            ...(wrappedHostAuth.authorize ? { authorize: (input) => wrappedHostAuth.authorize!(input) } : {}),
           }),
         }),
       ]
@@ -343,9 +396,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }));
     },
   });
-  if (options.auth) {
+  if (wrappedHostAuth) {
     installScopeAwareAuthGuard(assembled.server, {
-      auth: options.auth,
+      auth: wrappedHostAuth,
       scopeService,
       onPrincipalResolved: (principal) => {
         const box = scopedPrincipalStore.getStore();
@@ -587,6 +640,67 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     });
   }
 
+  const personalSettingsRepo = createPersonalSettingsRepository(identityDb);
+  const platformAdminRepo = createPlatformAdminRepository(identityDb);
+  const apiEndpoint = config.get('PUBLIC_API_URL');
+  const personalSettingsService = createPersonalSettingsService({
+    repository: personalSettingsRepo,
+    directoryRepository: identityDirectoryRepo,
+    rbacRepository: rbacRepo,
+    authzService: identityAuthzService,
+    audit,
+    ...(apiEndpoint ? { apiEndpoint } : {}),
+    ...(oidcIssuer ? { oidcIssuer } : {}),
+    listMemberMachines: async (orgId, memberId) => {
+      const nodes = await environmentRepository.listNodes(orgId);
+      return nodes
+        .filter((node) => node.ownerMemberId === memberId)
+        .map((node) => ({
+          id: node.id,
+          name: node.name,
+          status: node.status,
+          version: node.nodeVersion,
+          enabledCallModes: node.enabledCallModes,
+        }));
+    },
+    listNotificationPreferences: async (orgId, memberId) => {
+      const prefs = await todoNotificationService.listPreferences(orgId, memberId);
+      return prefs.map((p) => ({
+        eventType: p.eventType,
+        channels: p.channels,
+        mandatory: p.mandatory,
+      }));
+    },
+  });
+  hostPersonalSettingsRef.current = personalSettingsService;
+  const platformAdminService = createPlatformAdminService({
+    repository: platformAdminRepo,
+    directoryRepository: identityDirectoryRepo,
+    authzService: identityAuthzService,
+    audit,
+    onOrganizationProvisioned: async ({ orgId, monthlyLimitUsd, actorId, requestId }) => {
+      await governanceBudgetService.upsertBudgetPolicy({
+        orgId,
+        payload: {
+          scopeType: 'organization',
+          scopeRefId: orgId,
+          currency: 'USD',
+          monthlyLimit: monthlyLimitUsd,
+          mode: 'warn_only',
+          warnThresholdPct: 80,
+          hardThresholdPct: 100,
+        },
+        actorId,
+        requestId,
+      });
+    },
+  });
+  registerPersonalAndPlatformRoutes(assembled.server, {
+    prefix: '/api/identity/v1',
+    personalSettingsService,
+    platformAdminService,
+  });
+
   const serviceAccountRepo = createServiceAccountRepository(identityDb);
   const serviceAccountService = createServiceAccountService({
     repository: serviceAccountRepo,
@@ -596,9 +710,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     directoryRepository: identityDirectoryRepo,
     rbacRepository: rbacRepo,
     audit,
-    ...(options.onMemberOffboardingSessionRevoke
-      ? { revokeSessionsAndCredentials: options.onMemberOffboardingSessionRevoke }
-      : {}),
+    revokeSessionsAndCredentials:
+      options.onMemberOffboardingSessionRevoke ??
+      ((hookInput) => personalSettingsService.revokeAllMemberCredentialsForOffboarding(hookInput)),
     revokeMemberNodes: async (hookInput) => {
       const ownedNodes = (await environmentRepository.listNodes(hookInput.orgId)).filter(
         (n) => n.ownerMemberId === hookInput.memberId && n.certRevokedAt === null,
@@ -817,6 +931,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     serviceAccountService,
     memberOffboardingService,
     directorySyncService,
+    personalSettingsService,
+    platformAdminService,
     orchestrationRepository,
     todoNotificationService,
     entryEventStreamHub,

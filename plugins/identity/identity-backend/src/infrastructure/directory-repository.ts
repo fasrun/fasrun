@@ -21,6 +21,9 @@ export interface OrganizationRecord {
   readonly name: string;
   readonly slug: string;
   readonly deactivatedAt: string | null;
+  readonly archivedAt: string | null;
+  readonly retentionCleanupAfter: string | null;
+  readonly maxPatDays: number;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly createdBy: string;
@@ -34,6 +37,9 @@ function toOrganization(row: typeof organization.$inferSelect): OrganizationReco
     name: row.name,
     slug: row.slug,
     deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
+    archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
+    retentionCleanupAfter: row.retentionCleanupAfter ? row.retentionCleanupAfter.toISOString() : null,
+    maxPatDays: row.maxPatDays,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     createdBy: row.createdBy,
@@ -92,9 +98,16 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
     id?: string;
     name: string;
     slug: string;
+    maxPatDays?: number;
     createdBy: string;
   }): Promise<OrganizationRecord>;
   getOrganization(orgId: string): Promise<OrganizationRecord | undefined>;
+  deactivateOrganization(orgId: string, now?: Date): Promise<OrganizationRecord | undefined>;
+  archiveOrganization(
+    orgId: string,
+    archivedAt: Date,
+    retentionCleanupAfter: Date,
+  ): Promise<OrganizationRecord | undefined>;
   createTeam(input: {
     orgId: string;
     name: string;
@@ -142,6 +155,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
     externalUserId: string,
   ): Promise<ExternalAccountLink | undefined>;
   getExternalAccountLinkById(orgId: string, linkId: string): Promise<ExternalAccountLink | undefined>;
+  listExternalAccountLinksForMember(orgId: string, memberId: string): Promise<readonly ExternalAccountLink[]>;
   listPendingExternalAccountLinks(orgId: string): Promise<readonly ExternalAccountLink[]>;
   confirmExternalAccountLink(orgId: string, linkId: string, memberId: string): Promise<ExternalAccountLink | undefined>;
 
@@ -166,6 +180,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
             orgId,
             name: input.name,
             slug: input.slug,
+            ...(input.maxPatDays !== undefined ? { maxPatDays: input.maxPatDays } : {}),
             createdBy: input.createdBy,
           })
           .returning();
@@ -177,6 +192,38 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx.select().from(organization).where(eq(organization.id, orgId));
         return row ? toOrganization(row) : undefined;
+      });
+    },
+
+    async deactivateOrganization(orgId, now = new Date()) {
+      return database.withOrg(orgId, async (tx) => {
+        const [existing] = await tx.select().from(organization).where(eq(organization.id, orgId));
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(organization)
+          .set({ deactivatedAt: now, updatedAt: now, version: existing.version + 1 })
+          .where(eq(organization.id, orgId))
+          .returning();
+        return updated ? toOrganization(updated) : undefined;
+      });
+    },
+
+    async archiveOrganization(orgId, archivedAt, retentionCleanupAfter) {
+      return database.withOrg(orgId, async (tx) => {
+        const [existing] = await tx.select().from(organization).where(eq(organization.id, orgId));
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(organization)
+          .set({
+            deactivatedAt: existing.deactivatedAt ?? archivedAt,
+            archivedAt,
+            retentionCleanupAfter,
+            updatedAt: archivedAt,
+            version: existing.version + 1,
+          })
+          .where(eq(organization.id, orgId))
+          .returning();
+        return updated ? toOrganization(updated) : undefined;
       });
     },
 
@@ -378,6 +425,16 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
           .from(externalAccountLink)
           .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.id, linkId)));
         return row ? toLink(row) : undefined;
+      });
+    },
+
+    async listExternalAccountLinksForMember(orgId, memberId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(externalAccountLink)
+          .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.memberId, memberId)));
+        return rows.map(toLink);
       });
     },
 

@@ -7,6 +7,8 @@ export type {
   OffboardingSessionRevocationHook,
   OffboardingTodoReassignHook,
   OffboardingWorkPauseHook,
+  PersonalSettingsService,
+  PlatformAdminService,
   ScopeService,
   ServiceAccountService,
 } from '@fasrun/plugin-identity-node';
@@ -59,6 +61,24 @@ export {
   SERVICE_ACCOUNT_TOKEN_PREFIX,
   type CreateServiceAccountServiceOptions,
 } from './application/service-account-service.js';
+export {
+  registerPersonalAndPlatformRoutes,
+  type RegisterPersonalAndPlatformRoutesOptions,
+} from './application/personal-and-platform-routes.js';
+export {
+  createPersonalSettingsService,
+  generatePersonalAccessToken,
+  hashPersonalAccessToken,
+  parseOrgIdFromPat,
+  PAT_TOKEN_PREFIX,
+  type CreatePersonalSettingsServiceOptions,
+} from './application/personal-settings-service.js';
+export {
+  createPlatformAdminService,
+  evaluateBackupHealth,
+  type CreatePlatformAdminServiceOptions,
+  type ProvisionedOrganizationBudgetHook,
+} from './application/platform-admin-service.js';
 export { createIdentityMemberSearchProvider } from './application/search-provider.js';
 export {
   createScopeService,
@@ -107,6 +127,12 @@ export {
   type IdentityDirectoryRepository,
   type OrganizationRecord,
 } from './infrastructure/directory-repository.js';
+export {
+  createPersonalSettingsRepository,
+  createPlatformAdminRepository,
+  type PersonalSettingsRepository,
+  type PlatformAdminRepository,
+} from './infrastructure/personal-and-platform-repository.js';
 export { createRbacRepository, type RbacRepository } from './infrastructure/rbac-repository.js';
 export {
   createServiceAccountRepository,

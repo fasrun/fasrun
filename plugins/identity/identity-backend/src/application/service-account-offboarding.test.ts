@@ -66,6 +66,8 @@ function createInMemoryRepos() {
   const directoryRepository: IdentityDirectoryRepository = {
     createOrganization: vi.fn(),
     getOrganization: vi.fn(),
+    deactivateOrganization: vi.fn(),
+    archiveOrganization: vi.fn(),
     createTeam(input) {
       const now = new Date().toISOString();
       const row: Team = {
@@ -192,6 +194,7 @@ function createInMemoryRepos() {
       const l = links.get(linkId);
       return Promise.resolve(l && l.orgId === orgId ? l : undefined);
     },
+    listExternalAccountLinksForMember: () => Promise.resolve([]),
     listPendingExternalAccountLinks(orgId) {
       return Promise.resolve(
         [...links.values()].filter((l) => l.orgId === orgId && l.status === 'pending_confirmation'),

@@ -10,7 +10,10 @@ import type {
   AuthorizationRevocation,
   AuthzCheckRequest,
   AuthzDecision,
+  AuthorizedClient,
   BuiltInRoleCode,
+  CreatePatPayload,
+  CreatePlatformReleasePayload,
   CreateServiceAccountPayload,
   DeviceAuthConfirmRequest,
   DeviceAuthConfirmResponse,
@@ -23,11 +26,23 @@ import type {
   EffectivePermissionsResponse,
   ExternalAccountLink,
   IssuedAgentToken,
+  IssuedPersonalAccessToken,
   IssuedServiceAccountToken,
   IssueServiceAccountTokenPayload,
+  LogoutResponse,
   Member,
+  MemberConnectionsResponse,
   MemberOffboardingResult,
+  MemberPermissionsResponse,
+  MemberPreference,
+  MemberProfileResponse,
   OffboardingTrigger,
+  PersonalAccessToken,
+  PlatformBackupHealthReport,
+  PlatformOrganizationSummary,
+  PlatformReleaseRecord,
+  PlatformSettingsDocument,
+  ProvisionOrganizationPayload,
   ResolvedRequestScope,
   RoleAssignment,
   RoleScopeType,
@@ -35,7 +50,11 @@ import type {
   ServiceAccount,
   ServiceAccountScopeType,
   ServiceAccountToken,
+  UpdateMemberPreferencePayload,
+  UpdatePlatformBackupStatusPayload,
+  UpdatePlatformSettingsPayload,
   VerifiedAgentToken,
+  VerifiedPersonalAccessToken,
   VerifiedServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 
@@ -411,5 +430,146 @@ export interface DirectorySyncService {
 
 export const directorySyncServiceRef = createServiceRef<DirectorySyncService>({
   id: 'identity.directorySyncService',
+  scope: 'root',
+});
+
+/** Personal settings four pages (B19), <= 90-day PAT lifecycle, authorized clients, and interactive logout (SF-8 T003, D-3, R-identity-008). */
+export interface PersonalSettingsService {
+  getProfile(input: { readonly orgId: string; readonly memberId: string }): Promise<MemberProfileResponse>;
+  getPermissions(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly teamId?: string;
+    readonly projectId?: string;
+  }): Promise<MemberPermissionsResponse>;
+  getPreferences(orgId: string, memberId: string): Promise<MemberPreference>;
+  updatePreferences(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly payload: UpdateMemberPreferencePayload;
+    readonly requestId: string;
+  }): Promise<MemberPreference>;
+  getConnections(orgId: string, memberId: string): Promise<MemberConnectionsResponse>;
+  listPats(orgId: string, memberId: string): Promise<readonly PersonalAccessToken[]>;
+  createPat(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly payload: CreatePatPayload;
+    readonly requestId: string;
+  }): Promise<IssuedPersonalAccessToken>;
+  revokePat(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly tokenId: string;
+    readonly requestId: string;
+  }): Promise<PersonalAccessToken>;
+  verifyPat(
+    plaintextToken: string,
+    options?: { readonly requiredScope?: string; readonly now?: Date },
+  ): Promise<VerifiedPersonalAccessToken>;
+  recordAuthorizedClient(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly clientId: string;
+    readonly clientName: string;
+    readonly scopes: readonly string[];
+    readonly actorId: string;
+  }): Promise<AuthorizedClient>;
+  listAuthorizedClients(orgId: string, memberId: string): Promise<readonly AuthorizedClient[]>;
+  revokeAuthorizedClient(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly clientId: string;
+    readonly requestId: string;
+  }): Promise<AuthorizedClient>;
+  logoutSession(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly sessionToken: string;
+    readonly requestId: string;
+  }): Promise<LogoutResponse>;
+  isSessionRevoked(sessionToken: string): boolean;
+  /** Used by Step 1 of member offboarding to revoke all member PATs and authorized OAuth clients in PostgreSQL. */
+  revokeAllMemberCredentialsForOffboarding(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<{
+    readonly revokedSessionCount: number;
+    readonly revokedPatCount: number;
+    readonly revokedClientCount: number;
+  }>;
+}
+
+export const personalSettingsServiceRef = createServiceRef<PersonalSettingsService>({
+  id: 'identity.personalSettingsService',
+  scope: 'root',
+});
+
+/** Platform-level organization provisioning, 5-category settings, release approval gates, and backup monitoring (SF-8 T003, D-3, R-identity-009). */
+export interface PlatformAdminService {
+  listOrganizations(): Promise<readonly PlatformOrganizationSummary[]>;
+  provisionOrganization(input: {
+    readonly payload: ProvisionOrganizationPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<{
+    readonly organization: PlatformOrganizationSummary;
+    readonly firstAdmin: Member;
+  }>;
+  deactivateOrganization(input: {
+    readonly orgId: string;
+    readonly reason?: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<PlatformOrganizationSummary>;
+  archiveOrganization(input: {
+    readonly orgId: string;
+    readonly reason?: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<PlatformOrganizationSummary>;
+  getSettings(): Promise<PlatformSettingsDocument>;
+  updateSettings(input: {
+    readonly payload: UpdatePlatformSettingsPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<PlatformSettingsDocument>;
+  testNotificationChannel(input: {
+    readonly channel: 'email' | 'feishu';
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<{ readonly ok: true; readonly channel: 'email' | 'feishu'; readonly testedAt: string }>;
+  listReleases(): Promise<{
+    readonly items: readonly PlatformReleaseRecord[];
+    readonly incompatibleMachines: readonly {
+      readonly orgId: string;
+      readonly nodeId: string;
+      readonly name: string;
+      readonly version: string;
+    }[];
+  }>;
+  createRelease(input: {
+    readonly payload: CreatePlatformReleasePayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<PlatformReleaseRecord>;
+  approveRelease(input: {
+    readonly releaseId: string;
+    readonly notes?: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<PlatformReleaseRecord>;
+  getBackupStatus(): Promise<PlatformBackupHealthReport>;
+  updateBackupStatus(input: {
+    readonly payload: UpdatePlatformBackupStatusPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<PlatformBackupHealthReport>;
+}
+
+export const platformAdminServiceRef = createServiceRef<PlatformAdminService>({
+  id: 'identity.platformAdminService',
   scope: 'root',
 });

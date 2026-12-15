@@ -321,4 +321,70 @@ describe('migration-check (R-platform-009)', () => {
     expect(report.issues, formatReport(report)).toEqual([]);
     expect(report.ok).toBe(true);
   });
+
+  it('TC-PLT-001 rejects platformLevel=true when a table still carries org_id to prevent accidental RLS bypass', async () => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    dbs.push(db);
+
+    const fixtureSchema = pgSchema('fx_plt');
+    const badTenant = fixtureSchema.table(
+      'bad_tenant',
+      {
+        id: text('id').notNull(),
+        orgId: text('org_id').notNull(),
+        createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+        createdBy: text('created_by').notNull(),
+        version: integer('version').notNull().default(1),
+      },
+      (t) => [primaryKey({ name: 'pk_bad_tenant', columns: [t.id] }), idCheck(t.id, 'bdt')],
+    );
+
+    const report = await checkMigrations({
+      ownerUrl: db.ownerUrl,
+      squawkConfigPath: SQUAWK_CONFIG,
+      repoRoot: REPO_ROOT,
+      targets: [
+        {
+          schema: 'fx_plt',
+          drizzleSchema: { fixtureSchema, badTenant },
+          tableExceptions: { bad_tenant: { platformLevel: true } },
+          migrations: [
+            {
+              filename: '0000_create_bad_tenant.sql',
+              sql: `
+                CREATE TABLE "fx_plt"."bad_tenant" (
+                  "id" text NOT NULL,
+                  "org_id" text NOT NULL,
+                  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+                  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+                  "created_by" text NOT NULL,
+                  "version" integer DEFAULT 1 NOT NULL,
+                  CONSTRAINT "pk_bad_tenant" PRIMARY KEY("id"),
+                  CONSTRAINT "ck_bad_tenant_id" CHECK ("fx_plt"."bad_tenant"."id" ~ '^bdt_[0-9A-HJKMNP-TV-Z]{26}$')
+                );
+                --> statement-breakpoint
+                COMMENT ON TABLE "fx_plt"."bad_tenant" IS 'bad tenant';
+                --> statement-breakpoint
+                COMMENT ON COLUMN "fx_plt"."bad_tenant"."id" IS 'id';
+                --> statement-breakpoint
+                COMMENT ON COLUMN "fx_plt"."bad_tenant"."org_id" IS 'org';
+                --> statement-breakpoint
+                COMMENT ON COLUMN "fx_plt"."bad_tenant"."created_at" IS 'created';
+                --> statement-breakpoint
+                COMMENT ON COLUMN "fx_plt"."bad_tenant"."updated_at" IS 'updated';
+                --> statement-breakpoint
+                COMMENT ON COLUMN "fx_plt"."bad_tenant"."created_by" IS 'actor';
+                --> statement-breakpoint
+                COMMENT ON COLUMN "fx_plt"."bad_tenant"."version" IS 'ver';
+              `,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(report.ok).toBe(false);
+    expect(report.issues.some((i) => i.rule === 'convention/platform-level-no-org-id')).toBe(true);
+  });
 });

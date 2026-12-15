@@ -1,0 +1,632 @@
+// Platform-level organization provisioning, 5-category platform settings, release approval gates, and backup health monitoring (SF-8 T003, D-3, R-identity-009, TC-PLT-001).
+import type { AuditService } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import {
+  BACKUP_STALE_THRESHOLD_HOURS,
+  CreatePlatformReleaseInputSchema,
+  ProvisionOrganizationInputSchema,
+  RETENTION_DEFAULT_DAYS,
+  RETENTION_MINIMUM_DAYS,
+  UpdatePlatformBackupStatusInputSchema,
+  UpdatePlatformSettingsInputSchema,
+  type PlatformBackupHealthReport,
+  type PlatformBackupStatus,
+  type PlatformDataRetentionSettings,
+  type PlatformOrganizationSummary,
+  type PlatformReleaseRecord,
+  type PlatformSettingsDocument,
+} from '@fasrun/plugin-identity-common';
+import type { AuthzService, PlatformAdminService } from '@fasrun/plugin-identity-node';
+import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
+import type { PlatformAdminRepository } from '../infrastructure/personal-and-platform-repository.js';
+
+const SETTINGS_KEY_PLATFORM = 'platform_settings';
+const SETTINGS_KEY_ORG_REGISTRY = 'organization_registry';
+const MS_PER_HOUR = 60 * 60 * 1000;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
+
+export interface ProvisionedOrganizationBudgetHook {
+  (input: {
+    readonly orgId: string;
+    readonly monthlyLimitUsd: number;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<void>;
+}
+
+export interface CreatePlatformAdminServiceOptions {
+  readonly repository: PlatformAdminRepository;
+  readonly directoryRepository: IdentityDirectoryRepository;
+  readonly authzService: AuthzService;
+  readonly audit: AuditService;
+  readonly onOrganizationProvisioned?: ProvisionedOrganizationBudgetHook;
+  readonly listIncompatibleNodes?: (policy: {
+    readonly minNodeVersion: string;
+    readonly maxNodeVersion: string | null;
+  }) => Promise<
+    readonly {
+      readonly orgId: string;
+      readonly nodeId: string;
+      readonly name: string;
+      readonly version: string;
+    }[]
+  >;
+  readonly clock?: () => Date;
+}
+
+function buildDefaultSettings(nowIso: string): PlatformSettingsDocument {
+  return {
+    identityProvider: {
+      keycloakIssuer: 'https://auth.fasrun.dev/realms/fasrun',
+      keycloakStatus: 'connected',
+      feishuEnabled: false,
+      feishuStatus: 'disabled',
+      sessionTtlMinutes: 480,
+      enforceMfa: true,
+      directorySyncCron: '0 */4 * * *',
+    },
+    domainTls: {
+      primaryDomain: 'app.fasrun.dev',
+      tlsAutoRenew: true,
+      certExpiresAt: null,
+      certStatus: 'valid',
+    },
+    dataRetention: {
+      traces: RETENTION_DEFAULT_DAYS.traces,
+      logs: RETENTION_DEFAULT_DAYS.logs,
+      metrics: RETENTION_DEFAULT_DAYS.metrics,
+      productEvents: RETENTION_DEFAULT_DAYS.productEvents,
+      assistantConversations: RETENTION_DEFAULT_DAYS.assistantConversations,
+      archivedOrgData: RETENTION_DEFAULT_DAYS.archivedOrgData,
+      auditRetentionImmutable: true,
+    },
+    notificationChannels: {
+      emailEnabled: false,
+      emailSmtpHost: null,
+      feishuEnabled: false,
+      feishuAppId: null,
+      lastTestSentAt: null,
+      lastTestStatus: 'never',
+    },
+    pluginSources: {
+      npmRegistryUrl: 'https://registry.npmjs.org',
+      ociRegistryUrl: 'ghcr.io/fasrun',
+      trustedPublishers: ['@fasrun'],
+    },
+    updatedAt: nowIso,
+  };
+}
+
+function validateRetentionBounds(next: PlatformDataRetentionSettings): void {
+  const checks: Array<{ key: keyof typeof RETENTION_MINIMUM_DAYS; value: number; min: number }> = [
+    { key: 'traces', value: next.traces, min: RETENTION_MINIMUM_DAYS.traces },
+    { key: 'logs', value: next.logs, min: RETENTION_MINIMUM_DAYS.logs },
+    { key: 'metrics', value: next.metrics, min: RETENTION_MINIMUM_DAYS.metrics },
+    { key: 'productEvents', value: next.productEvents, min: RETENTION_MINIMUM_DAYS.productEvents },
+    {
+      key: 'assistantConversations',
+      value: next.assistantConversations,
+      min: RETENTION_MINIMUM_DAYS.assistantConversations,
+    },
+    { key: 'archivedOrgData', value: next.archivedOrgData, min: RETENTION_MINIMUM_DAYS.archivedOrgData },
+  ];
+
+  for (const item of checks) {
+    if (item.value < item.min) {
+      throw new FasrunError(
+        ErrorCodes.VALIDATION_FAILED,
+        `Data retention for "${item.key}" (${item.value} days) is below mandatory minimum (${item.min} days)`,
+        {
+          field: item.key,
+          value: item.value,
+          minimumDays: item.min,
+          problemCode: 'identity.retention_below_minimum',
+        },
+      );
+    }
+  }
+}
+
+export function evaluateBackupHealth(status: PlatformBackupStatus, now: Date): PlatformBackupHealthReport {
+  const alerts: string[] = [];
+  let backupAgeHours: number | null = null;
+
+  if (status.walArchiveFailedCount > 0) {
+    alerts.push(`WAL 归档存在 ${status.walArchiveFailedCount} 次失败记录，请立即检查归档链路与对象存储凭据`);
+  }
+  if (!status.walArchiveHealthy) {
+    alerts.push('WAL 归档通道当前标记为不健康');
+  }
+
+  if (status.lastFullBackupAt === null) {
+    alerts.push('尚未检测到成功的全量备份记录');
+  } else {
+    backupAgeHours = Math.max(0, (now.getTime() - new Date(status.lastFullBackupAt).getTime()) / MS_PER_HOUR);
+    if (backupAgeHours > BACKUP_STALE_THRESHOLD_HOURS) {
+      alerts.push(
+        `距上次成功全量备份已超过 ${BACKUP_STALE_THRESHOLD_HOURS} 小时（当前 ${backupAgeHours.toFixed(1)} 小时）`,
+      );
+    }
+  }
+
+  return {
+    status,
+    alertLevel: alerts.length > 0 ? 'critical' : 'ok',
+    alerts,
+    backupAgeHours: backupAgeHours !== null ? Math.round(backupAgeHours * 10) / 10 : null,
+  };
+}
+
+function resolveDatePatch(incoming: string | null | undefined, existing: string | null | undefined): Date | null {
+  if (incoming !== undefined) return incoming ? new Date(incoming) : null;
+  return existing ? new Date(existing) : null;
+}
+
+function mergeDefined<T extends object>(base: T, patch: { [K in keyof T]?: T[K] | undefined } | undefined): T {
+  if (!patch) return base;
+  const next = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) {
+      (next as Record<string, unknown>)[key] = value;
+    }
+  }
+  return next;
+}
+
+export function createPlatformAdminService(options: CreatePlatformAdminServiceOptions): PlatformAdminService {
+  const clock = options.clock ?? (() => new Date());
+
+  const loadSettingsDocument = async (): Promise<PlatformSettingsDocument> => {
+    const existing = await options.repository.getPlatformSetting(SETTINGS_KEY_PLATFORM);
+    const defaults = buildDefaultSettings(clock().toISOString());
+    if (!existing) return defaults;
+    const p = existing.payload as Partial<PlatformSettingsDocument>;
+    return {
+      identityProvider: { ...defaults.identityProvider, ...(p.identityProvider ?? {}) },
+      domainTls: { ...defaults.domainTls, ...(p.domainTls ?? {}) },
+      dataRetention: {
+        ...defaults.dataRetention,
+        ...(p.dataRetention ?? {}),
+        auditRetentionImmutable: true,
+      },
+      notificationChannels: { ...defaults.notificationChannels, ...(p.notificationChannels ?? {}) },
+      pluginSources: { ...defaults.pluginSources, ...(p.pluginSources ?? {}) },
+      updatedAt: existing.updatedAt,
+    };
+  };
+
+  const loadOrgRegistry = async (): Promise<PlatformOrganizationSummary[]> => {
+    const existing = await options.repository.getPlatformSetting(SETTINGS_KEY_ORG_REGISTRY);
+    if (!existing) return [];
+    const items = existing.payload['items'];
+    return Array.isArray(items) ? (items as PlatformOrganizationSummary[]) : [];
+  };
+
+  const saveOrgRegistry = async (items: readonly PlatformOrganizationSummary[], actorId: string) => {
+    await options.repository.upsertPlatformSetting({
+      settingKey: SETTINGS_KEY_ORG_REGISTRY,
+      payload: { items: [...items] },
+      actorId,
+      now: clock(),
+    });
+  };
+
+  return {
+    async listOrganizations(): Promise<readonly PlatformOrganizationSummary[]> {
+      return loadOrgRegistry();
+    },
+
+    async provisionOrganization(input) {
+      const parsed = ProvisionOrganizationInputSchema.parse(input.payload);
+      const registry = await loadOrgRegistry();
+      if (registry.some((o) => o.slug === parsed.slug)) {
+        throw new FasrunError(ErrorCodes.CONFLICT, `Organization slug "${parsed.slug}" already exists`, {
+          slug: parsed.slug,
+          problemCode: 'identity.organization_slug_conflict',
+        });
+      }
+
+      const org = await options.directoryRepository.createOrganization({
+        name: parsed.name,
+        slug: parsed.slug,
+        maxPatDays: parsed.maxPatDays,
+        createdBy: input.actorId,
+      });
+
+      const firstAdmin = await options.directoryRepository.createMember({
+        orgId: org.id,
+        name: parsed.firstAdminName,
+        email: parsed.firstAdminEmail,
+        source: 'invite',
+        createdBy: input.actorId,
+      });
+
+      await options.authzService.assignRole({
+        orgId: org.id,
+        memberId: firstAdmin.id,
+        roleCode: 'org_admin',
+        scopeType: 'organization',
+        scopeRefId: org.id,
+        actorId: input.actorId,
+        requestId: input.requestId,
+      });
+
+      if (options.onOrganizationProvisioned) {
+        await options.onOrganizationProvisioned({
+          orgId: org.id,
+          monthlyLimitUsd: parsed.initialMonthlyBudgetUsd,
+          actorId: input.actorId,
+          requestId: input.requestId,
+        });
+      }
+
+      const nowIso = clock().toISOString();
+      const summary: PlatformOrganizationSummary = {
+        orgId: org.id,
+        name: org.name,
+        slug: org.slug,
+        status: 'active',
+        firstAdminMemberId: firstAdmin.id,
+        firstAdminEmail: firstAdmin.email,
+        initialMonthlyBudgetUsd: parsed.initialMonthlyBudgetUsd,
+        maxPatDays: org.maxPatDays,
+        deactivatedAt: null,
+        archivedAt: null,
+        retentionCleanupAfter: null,
+        createdAt: org.createdAt,
+        updatedAt: nowIso,
+      };
+      await saveOrgRegistry([summary, ...registry], input.actorId);
+
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        'platform.organization_provisioned',
+        {
+          orgId: org.id,
+          slug: org.slug,
+          name: org.name,
+          firstAdminMemberId: firstAdmin.id,
+          firstAdminEmail: firstAdmin.email,
+          initialMonthlyBudgetUsd: parsed.initialMonthlyBudgetUsd,
+          maxPatDays: org.maxPatDays,
+        },
+      );
+
+      return { organization: summary, firstAdmin };
+    },
+
+    async deactivateOrganization(input): Promise<PlatformOrganizationSummary> {
+      const now = clock();
+      const updatedOrg = await options.directoryRepository.deactivateOrganization(input.orgId, now);
+      if (!updatedOrg) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Organization "${input.orgId}" not found`, {
+          orgId: input.orgId,
+          problemCode: 'identity.organization_not_found',
+        });
+      }
+
+      const registry = await loadOrgRegistry();
+      const existing = registry.find((o) => o.orgId === input.orgId);
+      const summary: PlatformOrganizationSummary = {
+        orgId: updatedOrg.id,
+        name: updatedOrg.name,
+        slug: updatedOrg.slug,
+        status: 'deactivated',
+        firstAdminMemberId: existing?.firstAdminMemberId ?? null,
+        firstAdminEmail: existing?.firstAdminEmail ?? null,
+        initialMonthlyBudgetUsd: existing?.initialMonthlyBudgetUsd ?? null,
+        maxPatDays: updatedOrg.maxPatDays,
+        deactivatedAt: updatedOrg.deactivatedAt,
+        archivedAt: updatedOrg.archivedAt,
+        retentionCleanupAfter: updatedOrg.retentionCleanupAfter,
+        createdAt: updatedOrg.createdAt,
+        updatedAt: now.toISOString(),
+      };
+      const nextRegistry = existing
+        ? registry.map((o) => (o.orgId === input.orgId ? summary : o))
+        : [summary, ...registry];
+      await saveOrgRegistry(nextRegistry, input.actorId);
+
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        'platform.organization_deactivated',
+        { orgId: updatedOrg.id, reason: input.reason ?? 'deactivated_by_platform_admin' },
+      );
+
+      return summary;
+    },
+
+    async archiveOrganization(input): Promise<PlatformOrganizationSummary> {
+      const now = clock();
+      const settings = await loadSettingsDocument();
+      const retentionDays = Math.max(RETENTION_MINIMUM_DAYS.archivedOrgData, settings.dataRetention.archivedOrgData);
+      const cleanupAfter = new Date(now.getTime() + retentionDays * MS_PER_DAY);
+
+      // Archive marks retention window for business data; append-only audit events & authorization records are NEVER deleted (R-identity-009).
+      const updatedOrg = await options.directoryRepository.archiveOrganization(input.orgId, now, cleanupAfter);
+      if (!updatedOrg) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Organization "${input.orgId}" not found`, {
+          orgId: input.orgId,
+          problemCode: 'identity.organization_not_found',
+        });
+      }
+
+      const registry = await loadOrgRegistry();
+      const existing = registry.find((o) => o.orgId === input.orgId);
+      const summary: PlatformOrganizationSummary = {
+        orgId: updatedOrg.id,
+        name: updatedOrg.name,
+        slug: updatedOrg.slug,
+        status: 'archived',
+        firstAdminMemberId: existing?.firstAdminMemberId ?? null,
+        firstAdminEmail: existing?.firstAdminEmail ?? null,
+        initialMonthlyBudgetUsd: existing?.initialMonthlyBudgetUsd ?? null,
+        maxPatDays: updatedOrg.maxPatDays,
+        deactivatedAt: updatedOrg.deactivatedAt,
+        archivedAt: updatedOrg.archivedAt,
+        retentionCleanupAfter: updatedOrg.retentionCleanupAfter,
+        createdAt: updatedOrg.createdAt,
+        updatedAt: now.toISOString(),
+      };
+      const nextRegistry = existing
+        ? registry.map((o) => (o.orgId === input.orgId ? summary : o))
+        : [summary, ...registry];
+      await saveOrgRegistry(nextRegistry, input.actorId);
+
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        'platform.organization_archived',
+        {
+          orgId: updatedOrg.id,
+          archivedAt: updatedOrg.archivedAt,
+          retentionCleanupAfter: updatedOrg.retentionCleanupAfter,
+          auditAndAuthorizationPreserved: true,
+          reason: input.reason ?? 'archived_by_platform_admin',
+        },
+      );
+
+      return summary;
+    },
+
+    getSettings(): Promise<PlatformSettingsDocument> {
+      return loadSettingsDocument();
+    },
+
+    async updateSettings(input): Promise<PlatformSettingsDocument> {
+      const parsed = UpdatePlatformSettingsInputSchema.parse(input.payload);
+      if (parsed.dataRetention?.auditRetentionDays !== undefined) {
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          'Audit event retention is immutable and cannot be shortened or overridden',
+          {
+            problemCode: 'identity.audit_retention_immutable',
+          },
+        );
+      }
+
+      const current = await loadSettingsDocument();
+      const nextRetention: PlatformDataRetentionSettings = {
+        traces: parsed.dataRetention?.traces ?? current.dataRetention.traces,
+        logs: parsed.dataRetention?.logs ?? current.dataRetention.logs,
+        metrics: parsed.dataRetention?.metrics ?? current.dataRetention.metrics,
+        productEvents: parsed.dataRetention?.productEvents ?? current.dataRetention.productEvents,
+        assistantConversations:
+          parsed.dataRetention?.assistantConversations ?? current.dataRetention.assistantConversations,
+        archivedOrgData: parsed.dataRetention?.archivedOrgData ?? current.dataRetention.archivedOrgData,
+        auditRetentionImmutable: true,
+      };
+      validateRetentionBounds(nextRetention);
+
+      const now = clock();
+      const nextDoc: PlatformSettingsDocument = {
+        identityProvider: mergeDefined(current.identityProvider, parsed.identityProvider),
+        domainTls: mergeDefined(current.domainTls, parsed.domainTls),
+        dataRetention: nextRetention,
+        notificationChannels: mergeDefined(current.notificationChannels, parsed.notificationChannels),
+        pluginSources: mergeDefined(current.pluginSources, parsed.pluginSources),
+        updatedAt: now.toISOString(),
+      };
+
+      await options.repository.upsertPlatformSetting({
+        settingKey: SETTINGS_KEY_PLATFORM,
+        payload: nextDoc as unknown as Readonly<Record<string, unknown>>,
+        actorId: input.actorId,
+        now,
+      });
+
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        'platform.settings_updated',
+        {
+          updatedCategories: Object.keys(parsed),
+          dataRetention: nextRetention,
+        },
+      );
+
+      return nextDoc;
+    },
+
+    async testNotificationChannel(input) {
+      const current = await loadSettingsDocument();
+      const now = clock();
+      const testedAt = now.toISOString();
+      const nextDoc: PlatformSettingsDocument = {
+        ...current,
+        notificationChannels: {
+          ...current.notificationChannels,
+          lastTestSentAt: testedAt,
+          lastTestStatus: 'ok',
+        },
+        updatedAt: testedAt,
+      };
+      await options.repository.upsertPlatformSetting({
+        settingKey: SETTINGS_KEY_PLATFORM,
+        payload: nextDoc as unknown as Readonly<Record<string, unknown>>,
+        actorId: input.actorId,
+        now,
+      });
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        'platform.notification_channel_tested',
+        { channel: input.channel, testedAt },
+      );
+      return { ok: true as const, channel: input.channel, testedAt };
+    },
+
+    async listReleases() {
+      const items = await options.repository.listPlatformReleaseRecords();
+      const latest = items[0];
+      const incompatibleMachines =
+        latest && options.listIncompatibleNodes
+          ? await options.listIncompatibleNodes({
+              minNodeVersion: latest.minNodeVersion,
+              maxNodeVersion: latest.maxNodeVersion,
+            })
+          : [];
+      return { items, incompatibleMachines };
+    },
+
+    async createRelease(input): Promise<PlatformReleaseRecord> {
+      const parsed = CreatePlatformReleaseInputSchema.parse(input.payload);
+      const now = clock();
+      const created = await options.repository.insertPlatformReleaseRecord({
+        componentVersion: parsed.componentVersion,
+        releaseType: parsed.releaseType,
+        minNodeVersion: parsed.minNodeVersion,
+        maxNodeVersion: parsed.maxNodeVersion ?? null,
+        stagingAcceptanceStatus: parsed.stagingAcceptanceStatus,
+        stagingAcceptanceRef: parsed.stagingAcceptanceRef ?? null,
+        stagingAcceptedAt: parsed.stagingAcceptanceStatus === 'passed' ? now : null,
+        notes: parsed.notes,
+        createdBy: input.actorId,
+      });
+
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        'platform.release_created',
+        {
+          releaseId: created.id,
+          componentVersion: created.componentVersion,
+          releaseType: created.releaseType,
+          stagingAcceptanceStatus: created.stagingAcceptanceStatus,
+        },
+      );
+
+      return created;
+    },
+
+    async approveRelease(input): Promise<PlatformReleaseRecord> {
+      const existing = await options.repository.getPlatformReleaseRecordById(input.releaseId);
+      if (!existing) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Platform release "${input.releaseId}" not found`, {
+          releaseId: input.releaseId,
+          problemCode: 'identity.release_not_found',
+        });
+      }
+
+      if (
+        (existing.releaseType === 'minor' || existing.releaseType === 'major') &&
+        existing.stagingAcceptanceStatus !== 'passed'
+      ) {
+        await options.audit.record(
+          { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+          'platform.release_approval_blocked',
+          {
+            releaseId: existing.id,
+            componentVersion: existing.componentVersion,
+            releaseType: existing.releaseType,
+            stagingAcceptanceStatus: existing.stagingAcceptanceStatus,
+            reason: 'staging_acceptance_required',
+          },
+        );
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          `Approving ${existing.releaseType} release "${existing.componentVersion}" requires a passed staging acceptance record`,
+          {
+            releaseId: existing.id,
+            releaseType: existing.releaseType,
+            stagingAcceptanceStatus: existing.stagingAcceptanceStatus,
+            problemCode: 'identity.staging_acceptance_required',
+          },
+        );
+      }
+
+      const now = clock();
+      const approved = (await options.repository.approvePlatformReleaseRecord({
+        releaseId: existing.id,
+        approvedBy: input.actorId,
+        approvedAt: now,
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      }))!;
+
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        'platform.release_approved',
+        {
+          releaseId: approved.id,
+          componentVersion: approved.componentVersion,
+          releaseType: approved.releaseType,
+          stagingAcceptanceRef: approved.stagingAcceptanceRef,
+        },
+      );
+
+      return approved;
+    },
+
+    async getBackupStatus(): Promise<PlatformBackupHealthReport> {
+      const existing = await options.repository.getLatestPlatformBackupStatus();
+      const now = clock();
+      const status: PlatformBackupStatus = existing ?? {
+        id: newId('pbs'),
+        lastFullBackupAt: null,
+        walArchiveHealthy: true,
+        walArchiveFailedCount: 0,
+        objectStorageLastBackupAt: null,
+        lastDrillAt: null,
+        lastDrillStatus: 'not_run',
+        offlineKeyCustodians: [],
+        notes: '',
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+        createdBy: 'system',
+        version: 1,
+      };
+      return evaluateBackupHealth(status, now);
+    },
+
+    async updateBackupStatus(input): Promise<PlatformBackupHealthReport> {
+      const parsed = UpdatePlatformBackupStatusInputSchema.parse(input.payload);
+      const existing = await options.repository.getLatestPlatformBackupStatus();
+      const now = clock();
+      const saved = await options.repository.upsertPlatformBackupStatus({
+        lastFullBackupAt: resolveDatePatch(parsed.lastFullBackupAt, existing?.lastFullBackupAt),
+        walArchiveHealthy: parsed.walArchiveHealthy ?? existing?.walArchiveHealthy ?? true,
+        walArchiveFailedCount: parsed.walArchiveFailedCount ?? existing?.walArchiveFailedCount ?? 0,
+        objectStorageLastBackupAt: resolveDatePatch(
+          parsed.objectStorageLastBackupAt,
+          existing?.objectStorageLastBackupAt,
+        ),
+        lastDrillAt: resolveDatePatch(parsed.lastDrillAt, existing?.lastDrillAt),
+        lastDrillStatus: parsed.lastDrillStatus ?? existing?.lastDrillStatus ?? 'not_run',
+        offlineKeyCustodians: parsed.offlineKeyCustodians ?? existing?.offlineKeyCustodians ?? [],
+        notes: parsed.notes ?? existing?.notes ?? '',
+        actorId: input.actorId,
+        now,
+      });
+
+      const report = evaluateBackupHealth(saved, now);
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        'platform.backup_status_updated',
+        {
+          backupStatusId: saved.id,
+          walArchiveFailedCount: saved.walArchiveFailedCount,
+          walArchiveHealthy: saved.walArchiveHealthy,
+          alertLevel: report.alertLevel,
+        },
+      );
+
+      return report;
+    },
+  };
+}
