@@ -1,9 +1,11 @@
 // Cross-plugin contracts and extension points exported by connect-node (SF-5 T007, D-7, R-connect-001).
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
+  CreateMcpClientInput,
   ExecuteWritebackRequest,
   ExecuteWritebackResult,
   ExternalIntegration,
+  IntegrationHealthOverview,
   IntegrationHealthStatus,
   IntegrationProvider,
   IntegrationSecretKind,
@@ -11,6 +13,7 @@ import type {
   IssuedTestAccountCredential,
   IssueScopedModelKeyInput,
   IssueTestAccountCredentialInput,
+  McpClientRegistration,
   ModelCallRecord,
   MultiRepoMergePlan,
   MultiRepoMergeResult,
@@ -22,6 +25,7 @@ import type {
   RevokedTestAccountCredentialResult,
   RevokeScopedModelKeyInput,
   RevokeTestAccountCredentialInput,
+  UpdateMcpClientInput,
   WritebackActionPayload,
 } from '@fasrun/plugin-connect-common';
 
@@ -68,7 +72,11 @@ export interface ConnectProviderAdapter {
     webhookSecret: string,
   ): boolean;
   /** Normalizes a verified provider webhook payload into unified work-item & discussion inputs. */
-  normalizeWebhook?(eventType: string, payload: Record<string, unknown>): NormalizedProviderWebhook;
+  normalizeWebhook?(
+    eventType: string,
+    payload: Record<string, unknown>,
+    config?: Readonly<Record<string, unknown>>,
+  ): NormalizedProviderWebhook;
   /** Executes an idempotent outbound writeback with query-before-write fallback on external provider. */
   executeWriteback?(input: {
     readonly config: Readonly<Record<string, unknown>>;
@@ -154,5 +162,47 @@ export interface MultiRepoMergeCoordinator {
 
 export const multiRepoMergeCoordinatorRef = createServiceRef<MultiRepoMergeCoordinator>({
   id: 'connect.multiRepoMergeCoordinator',
+  scope: 'root',
+});
+
+/** Cross-plugin service managing C9 integration health summaries and MCP pre-registered OAuth clients (SF-8 T005, D-5, R-connect-008, TC-MCP-001). */
+export interface McpClientRegistryService {
+  getIntegrationsHealth(orgId: string): Promise<IntegrationHealthOverview>;
+  registerClient(input: {
+    readonly orgId: string;
+    readonly payload: CreateMcpClientInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<McpClientRegistration>;
+  listClients(
+    orgId: string,
+    options?: { readonly includeDisabled?: boolean },
+  ): Promise<readonly McpClientRegistration[]>;
+  getClient(orgId: string, id: string): Promise<McpClientRegistration | undefined>;
+  getClientByClientId(orgId: string, clientId: string): Promise<McpClientRegistration | undefined>;
+  updateClient(input: {
+    readonly orgId: string;
+    readonly id: string;
+    readonly payload: UpdateMcpClientInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<McpClientRegistration>;
+  disableClient(input: {
+    readonly orgId: string;
+    readonly id: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<McpClientRegistration>;
+  verifyActiveClient(
+    orgId: string,
+    clientId: string,
+  ): Promise<
+    | { readonly allowed: true; readonly client: McpClientRegistration }
+    | { readonly allowed: false; readonly reason: string; readonly disabled: boolean }
+  >;
+}
+
+export const mcpClientRegistryServiceRef = createServiceRef<McpClientRegistryService>({
+  id: 'connect.mcpClientRegistryService',
   scope: 'root',
 });

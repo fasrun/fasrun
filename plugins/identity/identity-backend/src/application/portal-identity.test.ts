@@ -255,4 +255,71 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
       await server.close();
     }
   });
+
+  it('TC-MCP-001 rejects unregistered and disabled third-party MCP clients at confirm and token exchange with audit logging', async () => {
+    const { audit, events } = createInMemoryAudit();
+    const activeClients = new Set<string>(['cursor-mcp']);
+    const deviceAuth = createDeviceAuthService({
+      audit,
+      verifyRegisteredClient: ({ clientId }) =>
+        Promise.resolve(
+          activeClients.has(clientId)
+            ? { allowed: true, clientName: 'Cursor MCP' }
+            : { allowed: false, reason: `MCP client "${clientId}" is not registered or disabled` },
+        ),
+    });
+
+    const orgId = newId('org');
+    const memberId = newId('mem');
+
+    // Unregistered MCP client rejected on confirm
+    const unregStart = await deviceAuth.start({ clientId: 'rogue-mcp', scopes: ['work.view'] });
+    await expect(
+      deviceAuth.confirm({
+        userCode: unregStart.userCode,
+        decision: 'approve',
+        orgId,
+        actorId: memberId,
+        requestId: newId('req'),
+      }),
+    ).rejects.toMatchObject({ details: { problemCode: 'identity.mcp_client_not_registered' } });
+
+    // Registered MCP client approved, then disabled before token exchange -> 403 unauthorized_client
+    const regStart = await deviceAuth.start({ clientId: 'cursor-mcp', scopes: ['work.view'] });
+    const confirmed = await deviceAuth.confirm({
+      userCode: regStart.userCode,
+      decision: 'approve',
+      orgId,
+      actorId: memberId,
+      requestId: newId('req'),
+    });
+    expect(confirmed.clientName).toBe('Cursor MCP');
+
+    activeClients.delete('cursor-mcp');
+    const tokenRes = await deviceAuth.exchangeToken({
+      deviceCode: regStart.deviceCode,
+      clientId: 'cursor-mcp',
+    });
+    expect(tokenRes.ok).toBe(false);
+    if (!tokenRes.ok) {
+      expect(tokenRes.status).toBe(403);
+      expect(tokenRes.payload.error).toBe('unauthorized_client');
+    }
+
+    // First-party fasrun-cli remains exempt from third-party MCP client registry
+    const cliStart = await deviceAuth.start({ clientId: 'fasrun-cli', scopes: ['work.view'] });
+    await deviceAuth.confirm({
+      userCode: cliStart.userCode,
+      decision: 'approve',
+      orgId,
+      actorId: memberId,
+      requestId: newId('req'),
+    });
+    const cliToken = await deviceAuth.exchangeToken({
+      deviceCode: cliStart.deviceCode,
+      clientId: 'fasrun-cli',
+    });
+    expect(cliToken.ok).toBe(true);
+    expect(events.filter((e) => e.action === 'identity.mcp_client_token_denied')).toHaveLength(2);
+  });
 });

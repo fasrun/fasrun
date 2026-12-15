@@ -28,9 +28,13 @@ import {
   createConnectRepoSearchProvider,
   createConnectStoreRepository,
   createConnectWritebackRepository,
+  createMcpClientRegistryService,
+  createMcpClientRepository,
   createModelCallRepository,
+  registerConnectAdminRoutes,
   registerConnectStoreInternalRoutes,
 } from '@fasrun/plugin-connect-backend';
+import type { McpClientRegistryService } from '@fasrun/plugin-connect-node';
 import {
   createEntryEventStreamHub,
   createEntrySearchRepository,
@@ -214,6 +218,7 @@ export interface CoreHost {
   readonly governanceBudgetService: BudgetEvaluator;
   readonly securityPolicyService: SecurityPolicyEvaluator;
   readonly governanceAuditQueryService: GovernanceAuditQueryService;
+  readonly mcpClientRegistryService: McpClientRegistryService;
   stop(): Promise<void>;
 }
 
@@ -333,12 +338,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const internalToken = config.get('INTERNAL_TOKEN');
   const connectDb = createDatabaseService(pool, 'connect');
   const connectRepo = createConnectStoreRepository(connectDb);
+  const writebackRepo = createConnectWritebackRepository(connectDb);
+  const mcpClientRepo = createMcpClientRepository(connectDb);
+  const mcpClientRegistryService = createMcpClientRegistryService({
+    mcpClientRepository: mcpClientRepo,
+    storeRepository: connectRepo,
+    listReconciliationCursors: (orgId) => writebackRepo.listReconciliationCursors(orgId),
+    audit,
+  });
+  registerConnectAdminRoutes(assembled.server, {
+    prefix: '/api/connect/v1',
+    mcpClientRegistryService,
+  });
   const modelCallRepo = createModelCallRepository(connectDb);
   let connectDataRef: DataRefService | undefined;
   let connectEvents: EventsService | undefined;
   if (internalToken) {
     const inboxRepo = createConnectInboxRepository(connectDb);
-    const writebackRepo = createConnectWritebackRepository(connectDb);
     const storageDir = config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-core-storage');
     connectDataRef =
       options.connectDataRef ?? createDataRefService({ fileStorage: createLocalFileStorage(storageDir), audit });
@@ -384,6 +400,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const oidcAudience = config.get('OIDC_AUDIENCE');
   const deviceAuthService = createDeviceAuthService({
     audit,
+    verifyRegisteredClient: async ({ orgId, clientId }) => {
+      const verdict = await mcpClientRegistryService.verifyActiveClient(orgId, clientId);
+      return verdict.allowed
+        ? { allowed: true, clientName: verdict.client.name }
+        : { allowed: false, reason: verdict.reason };
+    },
     ...(deviceTokenSecret ? { signingSecret: deviceTokenSecret } : {}),
     ...(oidcIssuer ? { issuer: oidcIssuer } : {}),
     ...(oidcAudience ? { defaultAudience: oidcAudience } : {}),
@@ -1028,6 +1050,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     governanceBudgetService,
     securityPolicyService,
     governanceAuditQueryService,
+    mcpClientRegistryService,
     async stop() {
       await backend.stop();
       await pool.end();

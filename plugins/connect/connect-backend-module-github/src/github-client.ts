@@ -420,6 +420,14 @@ export async function executeGitHubWriteback(input: {
     };
   }
 
+  if (payload.actionKind !== 'pull_request_reviewers') {
+    throw new FasrunError(
+      ErrorCodes.SERVICE_NOT_IMPLEMENTED,
+      `GitHub provider does not support writeback actionKind "${payload.actionKind}"`,
+      { actionKind: payload.actionKind, problemCode: 'connect.github_unsupported_writeback' },
+    );
+  }
+
   // pull_request_reviewers
   const pulls = await githubJson<GitHubPullRequestResponse[]>(
     fetchImpl,

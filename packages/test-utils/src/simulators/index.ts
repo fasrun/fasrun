@@ -29,6 +29,17 @@ export {
   type SimulatedWebhookDelivery,
 } from './github-simulator.js';
 export {
+  createJiraSimulator,
+  type JiraRecordedRequest,
+  type JiraSimulator,
+  type JiraSimulatorHttpServer,
+  type JiraSimulatorOptions,
+  type JiraWebhookTarget,
+  type SimulatedJiraComment,
+  type SimulatedJiraIssue,
+  type SimulatedJiraWebhookDelivery,
+} from './jira-simulator.js';
+export {
   createModelGatewayHttpStub,
   type IssuedStubKeyState,
   type ModelGatewayHttpStub,

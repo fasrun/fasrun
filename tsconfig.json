@@ -131,6 +131,9 @@
       "path": "plugins/connect/connect-backend-module-feishu"
     },
     {
+      "path": "plugins/connect/connect-backend-module-jira"
+    },
+    {
       "path": "plugins/spec/spec-node"
     },
     {

@@ -3,6 +3,7 @@ import type { IntegrationProvider } from './integrations.js';
 
 export type WritebackActionKind =
   | 'issue_comment'
+  | 'issue_transition'
   | 'pull_request_create'
   | 'pull_request_reviewers'
   | 'code_pull_request_create'
@@ -57,7 +58,15 @@ export interface WritebackCommentPayload {
   readonly actionKind: 'issue_comment';
   readonly repo: string;
   readonly issueNumber: number;
+  readonly issueKey?: string;
   readonly body: string;
+}
+
+export interface WritebackIssueTransitionPayload {
+  readonly actionKind: 'issue_transition';
+  readonly repo: string;
+  readonly issueKey: string;
+  readonly targetStatus: string;
 }
 
 export interface WritebackCreatePullRequestPayload {
@@ -117,6 +126,7 @@ export interface WritebackSerialRebaseMergePayload {
 
 export type WritebackActionPayload =
   | WritebackCommentPayload
+  | WritebackIssueTransitionPayload
   | WritebackCreatePullRequestPayload
   | WritebackRequestReviewersPayload
   | WritebackCreateCodePullRequestPayload

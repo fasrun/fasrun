@@ -21,12 +21,19 @@ export const DEFAULT_DEVICE_POLL_INTERVAL_SECONDS = 5;
 export const DEFAULT_DEVICE_ACCESS_TOKEN_TTL_SECONDS = 900;
 export const DEFAULT_DEVICE_TOKEN_ISSUER = 'https://auth.fasrun.dev/realms/fasrun';
 export const DEFAULT_DEVICE_TOKEN_AUDIENCE = 'fasrun-api';
+/** First-party clients exempt from C9 third-party MCP client pre-registration enforcement. */
+export const FIRST_PARTY_OAUTH_CLIENT_IDS: ReadonlySet<string> = new Set(['fasrun-cli', 'fasrun-portal-web']);
+
+export type VerifyRegisteredOAuthClientFn = (input: {
+  readonly orgId: string;
+  readonly clientId: string;
+}) => Promise<{ readonly allowed: boolean; readonly clientName?: string; readonly reason?: string }>;
 
 interface StoredDeviceAuthSession {
   readonly deviceCode: string;
   readonly userCode: string;
   readonly clientId: string;
-  readonly clientName: string;
+  clientName: string;
   readonly scopes: readonly string[];
   readonly audience: string;
   readonly expiresAtMs: number;
@@ -45,6 +52,7 @@ export interface CreateDeviceAuthServiceOptions {
   readonly deviceCodeTtlSeconds?: number;
   readonly pollIntervalSeconds?: number;
   readonly accessTokenTtlSeconds?: number;
+  readonly verifyRegisteredClient?: VerifyRegisteredOAuthClientFn;
   readonly clock?: () => Date;
 }
 
@@ -185,6 +193,39 @@ export function createDeviceAuthService(options: CreateDeviceAuthServiceOptions)
         );
       }
 
+      if (
+        input.decision === 'approve' &&
+        options.verifyRegisteredClient &&
+        !FIRST_PARTY_OAUTH_CLIENT_IDS.has(session.clientId)
+      ) {
+        const verdict = await options.verifyRegisteredClient({
+          orgId: input.orgId,
+          clientId: session.clientId,
+        });
+        if (!verdict.allowed) {
+          await options.audit.record(
+            { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+            'identity.mcp_client_token_denied',
+            {
+              clientId: session.clientId,
+              phase: 'confirm',
+              reason: verdict.reason ?? 'MCP client is not pre-registered or has been disabled',
+            },
+          );
+          throw new FasrunError(
+            ErrorCodes.FORBIDDEN,
+            verdict.reason ?? `MCP client "${session.clientId}" is not pre-registered or has been disabled`,
+            {
+              clientId: session.clientId,
+              problemCode: 'identity.mcp_client_not_registered',
+            },
+          );
+        }
+        if (verdict.clientName) {
+          session.clientName = verdict.clientName;
+        }
+      }
+
       const confirmedAt = now.toISOString();
       const nextStatus = input.decision === 'approve' ? 'approved' : 'denied';
       session.status = nextStatus;
@@ -273,6 +314,33 @@ export function createDeviceAuthService(options: CreateDeviceAuthServiceOptions)
             error_description: 'The device_code has already been consumed',
           },
         };
+      }
+
+      if (options.verifyRegisteredClient && !FIRST_PARTY_OAUTH_CLIENT_IDS.has(session.clientId)) {
+        const verdict = await options.verifyRegisteredClient({
+          orgId: session.confirmedOrgId,
+          clientId: session.clientId,
+        });
+        if (!verdict.allowed) {
+          await options.audit.record(
+            { orgId: session.confirmedOrgId, actorId: session.confirmedBy, requestId: newId('req') },
+            'identity.mcp_client_token_denied',
+            {
+              clientId: session.clientId,
+              phase: 'token_exchange',
+              reason: verdict.reason ?? 'MCP client is not pre-registered or has been disabled',
+            },
+          );
+          return {
+            ok: false,
+            status: 403,
+            payload: {
+              error: 'unauthorized_client',
+              error_description:
+                verdict.reason ?? `MCP client "${session.clientId}" is not registered or has been disabled`,
+            },
+          };
+        }
       }
 
       session.status = 'consumed';

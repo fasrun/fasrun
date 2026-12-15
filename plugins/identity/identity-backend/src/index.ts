@@ -38,7 +38,9 @@ export {
   DEFAULT_DEVICE_POLL_INTERVAL_SECONDS,
   DEFAULT_DEVICE_TOKEN_AUDIENCE,
   DEFAULT_DEVICE_TOKEN_ISSUER,
+  FIRST_PARTY_OAUTH_CLIENT_IDS,
   type CreateDeviceAuthServiceOptions,
+  type VerifyRegisteredOAuthClientFn,
 } from './application/device-auth-service.js';
 export { createDirectoryService, type DirectoryService } from './application/directory-service.js';
 export {

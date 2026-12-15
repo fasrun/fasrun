@@ -27,7 +27,8 @@
     "@fasrun/plugin-entry-common": "workspace:*",
     "@fasrun/plugin-entry-node": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "fastify": "5.12.8"
+    "fastify": "5.12.8",
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@fasrun/test-utils": "workspace:*",

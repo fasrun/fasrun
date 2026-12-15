@@ -3,6 +3,7 @@ import type { BackendFeature } from '@fasrun/backend-plugin-api';
 import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  createConnectGatewayService,
   createEphemeralTestAccountService,
   createHttpConnectStoreClient,
   decryptSecretEnvelope,
@@ -11,6 +12,7 @@ import {
   type EphemeralTestAccountService,
 } from '@fasrun/plugin-connect-backend';
 import { createFeishuConnectAdapter, registerFeishuInternalRoutes } from '@fasrun/plugin-connect-backend-module-feishu';
+import { JIRA_PROVIDER_ADAPTER, registerJiraInternalRoutes } from '@fasrun/plugin-connect-backend-module-jira';
 import { pino, type Logger } from 'pino';
 import { registerHostRoutes } from './http.js';
 import { plugins as defaultPlugins } from './plugins.js';
@@ -95,6 +97,17 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
           typeof integration.config.apiBaseUrl === 'string' ? integration.config.apiBaseUrl : 'https://open.feishu.cn';
         return createFeishuConnectAdapter({ apiBaseUrl, appId, appSecret });
       },
+    });
+
+    const jiraGateway = createConnectGatewayService({
+      keyring,
+      storeClient: coreStore,
+      providers: new Map([['jira', JIRA_PROVIDER_ADAPTER]]),
+    });
+    registerJiraInternalRoutes(backend.server, {
+      internalToken,
+      executeWriteback: (req) => jiraGateway.executeWriteback(req),
+      reconcileRepository: (req) => jiraGateway.reconcileRepository(req),
     });
   }
 

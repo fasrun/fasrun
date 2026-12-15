@@ -53,7 +53,8 @@ export interface DeviceAuthTokenSuccessResponse {
   readonly org_id: string;
 }
 
-export type DeviceAuthTokenErrorCode = 'authorization_pending' | 'access_denied' | 'expired_token' | 'invalid_grant';
+export type DeviceAuthTokenErrorCode =
+  'authorization_pending' | 'access_denied' | 'expired_token' | 'invalid_grant' | 'unauthorized_client';
 
 export interface DeviceAuthTokenErrorResponse {
   readonly error: DeviceAuthTokenErrorCode;
@@ -62,7 +63,7 @@ export interface DeviceAuthTokenErrorResponse {
 
 export type DeviceAuthTokenResult =
   | { readonly ok: true; readonly status: 200; readonly payload: DeviceAuthTokenSuccessResponse }
-  | { readonly ok: false; readonly status: 400; readonly payload: DeviceAuthTokenErrorResponse };
+  | { readonly ok: false; readonly status: 400 | 403; readonly payload: DeviceAuthTokenErrorResponse };
 
 /** Roles that grant access to management console (C1-C3 / admin) scopes. */
 export const ADMIN_CONSOLE_ROLE_CODES: readonly BuiltInRoleCode[] = [

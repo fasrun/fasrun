@@ -1,4 +1,8 @@
 export {
+  registerConnectAdminRoutes,
+  type RegisterConnectAdminRoutesOptions,
+} from './application/connect-admin-routes.js';
+export {
   createConnectGatewayService,
   createHttpConnectStoreClient,
   registerConnectGatewayInternalRoutes,
@@ -43,7 +47,12 @@ export {
   type TokenHubAdapterDeps,
   type TokenHubModelGatewayService,
 } from './application/tokenhub-adapter.js';
+export {
+  createMcpClientRegistryService,
+  type CreateMcpClientRegistryServiceOptions,
+} from './application/mcp-client-service.js';
 export { createConnectRepoSearchProvider } from './application/search-provider.js';
+export { createMcpClientRepository, type McpClientRepository } from './infrastructure/mcp-client-repository.js';
 export {
   createConnectInboxRepository,
   type ConnectInboxRepository,
