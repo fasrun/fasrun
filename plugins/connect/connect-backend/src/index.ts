@@ -43,6 +43,7 @@ export {
   type TokenHubAdapterDeps,
   type TokenHubModelGatewayService,
 } from './application/tokenhub-adapter.js';
+export { createConnectRepoSearchProvider } from './application/search-provider.js';
 export {
   createConnectInboxRepository,
   type ConnectInboxRepository,

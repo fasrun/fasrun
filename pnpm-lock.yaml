@@ -720,6 +720,12 @@ importers:
       '@fasrun/plugin-connect-node':
         specifier: workspace:*
         version: link:../connect-node
+      '@fasrun/plugin-entry-common':
+        specifier: workspace:*
+        version: link:../../entry/entry-common
+      '@fasrun/plugin-entry-node':
+        specifier: workspace:*
+        version: link:../../entry/entry-node
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -1115,6 +1121,12 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../../../packages/contracts-core
+      '@fasrun/plugin-entry-common':
+        specifier: workspace:*
+        version: link:../../entry/entry-common
+      '@fasrun/plugin-entry-node':
+        specifier: workspace:*
+        version: link:../../entry/entry-node
       '@fasrun/plugin-environment-common':
         specifier: workspace:*
         version: link:../../environment/environment-common
@@ -1279,6 +1291,12 @@ importers:
       '@fasrun/plugin-connect-node':
         specifier: workspace:*
         version: link:../../connect/connect-node
+      '@fasrun/plugin-entry-common':
+        specifier: workspace:*
+        version: link:../../entry/entry-common
+      '@fasrun/plugin-entry-node':
+        specifier: workspace:*
+        version: link:../../entry/entry-node
       '@fasrun/plugin-identity-common':
         specifier: workspace:*
         version: link:../../identity/identity-common
@@ -1378,6 +1396,12 @@ importers:
       '@fasrun/plugin-connect-node':
         specifier: workspace:*
         version: link:../../connect/connect-node
+      '@fasrun/plugin-entry-common':
+        specifier: workspace:*
+        version: link:../../entry/entry-common
+      '@fasrun/plugin-entry-node':
+        specifier: workspace:*
+        version: link:../../entry/entry-node
       '@fasrun/plugin-identity-node':
         specifier: workspace:*
         version: link:../../identity/identity-node

@@ -95,6 +95,11 @@ export {
 } from './application/replay-engine.js';
 export { createVersionedStepExecutor, resolveLatestCatalogVersion } from './application/versioned-step-executor.js';
 export {
+  createOrchestrationSearchProvider,
+  type SearchableExecutionMetadata,
+  type SearchableWorkMetadata,
+} from './application/search-provider.js';
+export {
   createOrchestrationRepository,
   type OrchestrationRepository,
 } from './infrastructure/orchestration-repository.js';

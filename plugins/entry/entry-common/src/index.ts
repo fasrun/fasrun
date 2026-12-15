@@ -35,6 +35,21 @@ export {
   type UntrustedTaggedValue,
 } from './mcp.js';
 export {
+  assertMetadataOnlySearchPayload,
+  FORBIDDEN_SEARCH_CONTENT_FIELDS,
+  SEARCH_ENTITY_TYPES,
+  SEARCH_HISTORY_KINDS,
+  type RecentSearchSummary,
+  type SearchDocumentInput,
+  type SearchDocumentRecord,
+  type SearchEntityType,
+  type SearchHistoryKind,
+  type SearchResultGroup,
+  type SearchResultItem,
+  type UnifiedSearchResponse,
+  type UserSearchHistoryItem,
+} from './search.js';
+export {
   DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS,
   DEFAULT_PENDING_DECISIONS_PER_MEMBER,
   NOTIFICATION_SEVERITIES,

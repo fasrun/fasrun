@@ -28,6 +28,7 @@ export {
   type CreateDeviceAuthServiceOptions,
 } from './application/device-auth-service.js';
 export { createDirectoryService, type DirectoryService } from './application/directory-service.js';
+export { createIdentityMemberSearchProvider } from './application/search-provider.js';
 export {
   createScopeService,
   FASRUN_ORG_HEADER,

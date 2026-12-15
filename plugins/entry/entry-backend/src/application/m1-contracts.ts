@@ -580,9 +580,47 @@ export const M3_ENTRY_TODO_NOTIFICATION_HTTP_CONTRACTS: readonly HttpContractDef
   },
 ];
 
+/** M3 cross-domain unified search HTTP contracts (SF-7 T005, D-5, R-entry-005). */
+export const M3_ENTRY_SEARCH_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
+  {
+    id: 'entry.search',
+    plugin: 'entry',
+    method: 'GET',
+    path: '/api/entry/v1/search',
+    summary: 'Search metadata across domains with pg_trgm, permission filtering, and content exclusion',
+    permission: 'work.view',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+    querySchema: z.object({
+      q: z.string().min(1),
+      types: z.string().optional(),
+      teamId: z.string().optional(),
+      limit: z.string().optional(),
+    }),
+    responseSchema: z.object({
+      query: z.string(),
+      totalCount: z.number().int(),
+      groups: z.array(z.record(z.string(), z.unknown())),
+    }),
+  },
+  {
+    id: 'entry.get_recent_search',
+    plugin: 'entry',
+    method: 'GET',
+    path: '/api/entry/v1/search/recent',
+    summary: 'Get caller personal recent search queries and visited objects',
+    permission: 'authenticated',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+    responseSchema: z.object({
+      recentQueries: z.array(z.record(z.string(), z.unknown())),
+      recentVisits: z.array(z.record(z.string(), z.unknown())),
+    }),
+  },
+];
+
 export const ALL_RESOURCE_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
   ...M1_RESOURCE_HTTP_CONTRACTS,
   ...M2_WORK_INTERVENTION_HTTP_CONTRACTS,
   ...M3_IDENTITY_HTTP_CONTRACTS,
   ...M3_ENTRY_TODO_NOTIFICATION_HTTP_CONTRACTS,
+  ...M3_ENTRY_SEARCH_HTTP_CONTRACTS,
 ];
