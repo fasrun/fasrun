@@ -284,12 +284,18 @@ importers:
       '@fasrun/plugin-knowledge-backend':
         specifier: workspace:*
         version: link:../../plugins/knowledge/knowledge-backend
+      '@fasrun/plugin-knowledge-common':
+        specifier: workspace:*
+        version: link:../../plugins/knowledge/knowledge-common
       '@fasrun/plugin-orchestration-backend':
         specifier: workspace:*
         version: link:../../plugins/orchestration/orchestration-backend
       '@fasrun/plugin-spec-backend':
         specifier: workspace:*
         version: link:../../plugins/spec/spec-backend
+      '@fasrun/plugin-spec-node':
+        specifier: workspace:*
+        version: link:../../plugins/spec/spec-node
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -339,9 +345,6 @@ importers:
       '@fasrun/plugin-spec-common':
         specifier: workspace:*
         version: link:../../plugins/spec/spec-common
-      '@fasrun/plugin-spec-node':
-        specifier: workspace:*
-        version: link:../../plugins/spec/spec-node
       '@fasrun/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
@@ -1597,12 +1600,30 @@ importers:
 
   plugins/knowledge/knowledge-backend:
     dependencies:
+      '@fasrun/backend-defaults':
+        specifier: workspace:*
+        version: link:../../../packages/backend-defaults
       '@fasrun/backend-plugin-api':
         specifier: workspace:*
         version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-knowledge-common':
+        specifier: workspace:*
+        version: link:../knowledge-common
+      '@fasrun/plugin-spec-common':
+        specifier: workspace:*
+        version: link:../../spec/spec-common
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@fasrun/test-utils':
         specifier: workspace:*
@@ -1618,6 +1639,10 @@ importers:
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   plugins/knowledge/knowledge-common:
+    dependencies:
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@types/node':
         specifier: 24.19.2
@@ -1818,6 +1843,9 @@ importers:
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
       zod:
         specifier: 4.3.6
         version: 4.3.6

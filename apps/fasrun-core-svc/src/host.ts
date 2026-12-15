@@ -115,6 +115,21 @@ import {
   type ServiceAccountService,
 } from '@fasrun/plugin-identity-backend';
 import {
+  createKnowledgeGovernanceService,
+  createKnowledgeRepository,
+  registerKnowledgeRoutes,
+  type KnowledgeGovernanceService,
+} from '@fasrun/plugin-knowledge-backend';
+import type { KnowledgeAutonomyLevel } from '@fasrun/plugin-knowledge-common';
+import {
+  createDriftFindingRepository,
+  createSpecDriftDetectionService,
+  registerSpecRoutes,
+  type PeriodicDriftAuditRunner,
+  type ResolveRepoSpecSnapshotFn,
+} from '@fasrun/plugin-spec-backend';
+import type { SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
+import {
   createOrchestrationRepository,
   createScheduleRuleService,
   createTeamOrchestrationService,
@@ -178,6 +193,9 @@ export interface CoreHostOptions {
   searchAuthzCheck?: SearchAuthzCheckFn;
   governanceCostSource?: GovernanceCostSourceFn;
   onMemberOffboardingSessionRevoke?: OffboardingSessionRevocationHook;
+  specPeriodicAuditRunner?: PeriodicDriftAuditRunner;
+  resolveRepoSpecSnapshot?: ResolveRepoSpecSnapshotFn;
+  resolveOrgMaxAutonomyLevel?: (orgId: string) => Promise<KnowledgeAutonomyLevel>;
   telemetrySinks?: readonly TelemetrySink[];
   onNodeTelemetryReceived?: (event: {
     readonly orgId: string;
@@ -219,6 +237,8 @@ export interface CoreHost {
   readonly securityPolicyService: SecurityPolicyEvaluator;
   readonly governanceAuditQueryService: GovernanceAuditQueryService;
   readonly mcpClientRegistryService: McpClientRegistryService;
+  readonly specDriftDetectionService: SpecDriftDetectionService;
+  readonly knowledgeService: KnowledgeGovernanceService;
   stop(): Promise<void>;
 }
 
@@ -973,6 +993,59 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     scheduleRuleService,
   });
 
+  const specDb = createDatabaseService(pool, 'spec');
+  const driftRepo = createDriftFindingRepository(specDb);
+  const specDriftDetectionService = createSpecDriftDetectionService({
+    repository: driftRepo,
+    audit,
+    ...(options.specPeriodicAuditRunner ? { periodicAuditRunner: options.specPeriodicAuditRunner } : {}),
+    onCreateFixWork: async (fixInput) => {
+      const created = await teamOrchestrationService.createWorkFromWorkbench({
+        orgId: fixInput.orgId,
+        triggerMemberId: fixInput.actorId,
+        requestId: fixInput.requestId,
+        payload: {
+          teamId: fixInput.teamId,
+          projectId: fixInput.projectId,
+          repo: fixInput.finding.repo,
+          workType: 'maintenance',
+          title: `[规格漂移修正] ${fixInput.finding.title}`,
+          goal: fixInput.notes ?? fixInput.finding.summary,
+          callMode: fixInput.callMode,
+          ...(fixInput.processTemplateId ? { processTemplateId: fixInput.processTemplateId } : {}),
+          maxReplans: 2,
+        },
+      });
+      return { workId: created.work.id };
+    },
+  });
+  registerSpecRoutes(assembled.server, {
+    prefix: '/api/spec/v1',
+    driftService: specDriftDetectionService,
+    ...(options.resolveRepoSpecSnapshot ? { resolveRepoSpecSnapshot: options.resolveRepoSpecSnapshot } : {}),
+  });
+
+  const knowledgeDb = createDatabaseService(pool, 'knowledge');
+  const knowledgeRepo = createKnowledgeRepository(knowledgeDb);
+  const knowledgeService = createKnowledgeGovernanceService({
+    repository: knowledgeRepo,
+    audit,
+    resolveOrgMaxAutonomyLevel:
+      options.resolveOrgMaxAutonomyLevel ??
+      (async (orgId) => {
+        const policies = await securityPolicyService.listActivePolicies(orgId);
+        for (const pol of policies) {
+          const ceiling = pol.rulePayload['maxAutonomyLevel'];
+          if (ceiling === 'L1' || ceiling === 'L2' || ceiling === 'L3') return ceiling;
+        }
+        return 'L2';
+      }),
+  });
+  registerKnowledgeRoutes(assembled.server, {
+    prefix: '/api/knowledge/v1',
+    knowledgeService,
+  });
+
   const teamMaxConcurrency = Number(
     config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency,
   );
@@ -1051,6 +1124,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     securityPolicyService,
     governanceAuditQueryService,
     mcpClientRegistryService,
+    specDriftDetectionService,
+    knowledgeService,
     async stop() {
       await backend.stop();
       await pool.end();

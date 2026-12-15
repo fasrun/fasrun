@@ -53,6 +53,8 @@ export interface ParsedRename {
 export interface ParsedSpecFile {
   path: string;
   capability: string;
+  /** Paths declared via `覆盖路径：` or `Coverage Paths:` for untracked-change drift detection (R-spec-009). */
+  coveredPaths: string[];
   requirements: ParsedRequirement[];
   renames: ParsedRename[];
   malformedLines: Array<{ line: number; message: string }>;
