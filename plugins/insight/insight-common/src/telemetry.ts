@@ -93,6 +93,17 @@ export function assertTelemetrySafePayload(input: unknown): void {
   }
 }
 
+/** Non-secret numeric OpenTelemetry GenAI token counter keys that must not be redacted by generic `*token*` rules. */
+const SAFE_NUMERIC_USAGE_KEYS: ReadonlySet<string> = new Set([
+  GEN_AI_OTEL_ATTRS.USAGE_INPUT_TOKENS,
+  GEN_AI_OTEL_ATTRS.USAGE_OUTPUT_TOKENS,
+  'inputTokens',
+  'outputTokens',
+  'totalTokens',
+  'promptTokens',
+  'completionTokens',
+]);
+
 /** Strips forbidden raw content fields and redacts secrets/tokens/keys from arbitrary telemetry attributes. */
 export function sanitizeTelemetryRecord(
   input: Readonly<Record<string, unknown>>,
@@ -101,8 +112,13 @@ export function sanitizeTelemetryRecord(
   if (seen.has(input)) return {};
   seen.add(input);
   const cleaned: Record<string, unknown> = {};
+  const preservedNumericUsage: Record<string, number> = {};
   for (const [key, value] of Object.entries(input)) {
     if (FORBIDDEN_TELEMETRY_CONTENT_FIELDS.has(key)) {
+      continue;
+    }
+    if (SAFE_NUMERIC_USAGE_KEYS.has(key) && typeof value === 'number' && Number.isFinite(value)) {
+      preservedNumericUsage[key] = value;
       continue;
     }
     if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
@@ -111,7 +127,7 @@ export function sanitizeTelemetryRecord(
       cleaned[key] = value;
     }
   }
-  return redactSecrets(cleaned);
+  return { ...redactSecrets(cleaned), ...preservedNumericUsage };
 }
 
 export const TelemetrySpanEventRecordSchema = z

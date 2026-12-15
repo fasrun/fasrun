@@ -80,6 +80,14 @@ import {
 } from '@fasrun/plugin-identity-backend';
 import { TelemetryEnvelopeSchema, type TelemetryEnvelope } from '@fasrun/plugin-insight-common';
 import {
+  createInsightQueryService,
+  createJaegerV3HttpAdapter,
+  createPostgresInsightTelemetryStore,
+  registerInsightRoutes,
+  type InsightQueryService,
+  type PostgresInsightTelemetryStore,
+} from '@fasrun/plugin-insight-backend';
+import {
   createFasrunTelemetryRecorder,
   type FasrunTelemetryRecorder,
   type TelemetrySink,
@@ -150,6 +158,8 @@ export interface CoreHost {
   readonly entryEventStreamHub: EntryEventStreamHub;
   readonly unifiedSearchService: UnifiedSearchService;
   readonly telemetryRecorder: FasrunTelemetryRecorder;
+  readonly insightTelemetryStore: PostgresInsightTelemetryStore;
+  readonly insightQueryService: InsightQueryService;
   stop(): Promise<void>;
 }
 
@@ -358,11 +368,68 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     searchService: unifiedSearchService,
   });
 
-  const telemetrySinks = [...(options.telemetrySinks ?? [])];
+  const insightDb = createDatabaseService(pool, 'insight');
+  const insightTelemetryStore = createPostgresInsightTelemetryStore(insightDb);
+  const telemetrySinks: TelemetrySink[] = [insightTelemetryStore, ...(options.telemetrySinks ?? [])];
   const telemetryRecorder = createFasrunTelemetryRecorder({
     tracerName: 'fasrun-core-svc',
     meterName: 'fasrun-core-svc',
     sinks: telemetrySinks,
+  });
+
+  const jaegerQueryUrl = config.get('JAEGER_QUERY_URL');
+  const victoriaLogsUrl = config.get('VICTORIA_LOGS_URL');
+  const jaegerAdapter = jaegerQueryUrl
+    ? createJaegerV3HttpAdapter({
+        jaegerQueryUrl,
+        ...(victoriaLogsUrl ? { victoriaLogsUrl } : {}),
+      })
+    : undefined;
+
+  const insightQueryService = createInsightQueryService({
+    store: insightTelemetryStore,
+    ...(jaegerAdapter ? { jaegerAdapter } : {}),
+    listAuditEventsForTrace: async ({ orgId, workId, executionId, traceId }) => {
+      const records = audit.list ? await audit.list(orgId, 500) : [];
+      return records
+        .filter((rec) => {
+          const d = rec.details;
+          if (traceId && d['traceId'] === traceId) return true;
+          if (executionId && (d['executionId'] === executionId || d['runId'] === executionId)) return true;
+          if (workId && d['workId'] === workId) return true;
+          return false;
+        })
+        .map((rec) => ({
+          id: rec.id,
+          action: rec.action,
+          actorId: rec.actorId,
+          requestId: rec.requestId,
+          createdAt: rec.createdAt,
+          payload: rec.details,
+        }));
+    },
+  });
+
+  registerInsightRoutes(assembled.server, {
+    prefix: '/api/insight/v1',
+    insightQueryService,
+    resolveAllowedTeamIds: async ({ orgId, principalId }) => {
+      const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
+      const hasOrgWideObserve = assignments.some(
+        (a) =>
+          (a.scopeType === 'organization' || a.scopeType === 'platform') &&
+          (a.roleCode === 'org_admin' || a.roleCode === 'operator' || a.roleCode === 'platform_auditor'),
+      );
+      if (hasOrgWideObserve) return undefined;
+
+      const teamIds = new Set<string>();
+      for (const a of assignments) {
+        if (a.scopeType === 'team') teamIds.add(a.scopeRefId);
+      }
+      const memberTeams = await identityDirectoryRepo.listTeamsForMember(orgId, principalId);
+      for (const t of memberTeams) teamIds.add(t.id);
+      return [...teamIds];
+    },
   });
 
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
@@ -476,6 +543,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     entryEventStreamHub,
     unifiedSearchService,
     telemetryRecorder,
+    insightTelemetryStore,
+    insightQueryService,
     async stop() {
       await backend.stop();
       await pool.end();

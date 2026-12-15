@@ -1229,12 +1229,27 @@ importers:
 
   plugins/insight/insight-backend:
     dependencies:
+      '@fasrun/backend-defaults':
+        specifier: workspace:*
+        version: link:../../../packages/backend-defaults
       '@fasrun/backend-plugin-api':
         specifier: workspace:*
         version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-insight-common':
+        specifier: workspace:*
+        version: link:../insight-common
+      '@fasrun/plugin-insight-node':
+        specifier: workspace:*
+        version: link:../insight-node
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
     devDependencies:
       '@fasrun/test-utils':
         specifier: workspace:*

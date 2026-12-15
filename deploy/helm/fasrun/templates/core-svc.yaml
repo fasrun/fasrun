@@ -117,6 +117,16 @@ spec:
             - name: FASRUN_CORE_ORG_MAX_CONCURRENCY
               value: {{ .Values.core.grpc.orgMaxConcurrency | quote }}
             {{- end }}
+            {{- if .Values.observability.enabled }}
+            - name: FASRUN_CORE_OTLP_ENDPOINT
+              value: "http://{{ include "fasrun.fullname" . }}-otel-collector:{{ .Values.observability.otelCollector.portHttp }}"
+            - name: FASRUN_CORE_JAEGER_QUERY_URL
+              value: "http://{{ include "fasrun.fullname" . }}-jaeger:{{ .Values.observability.jaeger.portQuery }}"
+            - name: FASRUN_CORE_VICTORIA_LOGS_URL
+              value: "http://{{ include "fasrun.fullname" . }}-victoria-logs:{{ .Values.observability.victoriaLogs.port }}"
+            - name: FASRUN_CORE_VICTORIA_METRICS_URL
+              value: "http://{{ include "fasrun.fullname" . }}-victoria-metrics:{{ .Values.observability.victoriaMetrics.port }}"
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

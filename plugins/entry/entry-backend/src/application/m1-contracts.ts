@@ -617,10 +617,71 @@ export const M3_ENTRY_SEARCH_HTTP_CONTRACTS: readonly HttpContractDefinition[] =
   },
 ];
 
+/** M3 permission-filtered observability trace & gate metrics HTTP contracts (SF-7 T007, D-7, R-insight-002). */
+export const M3_INSIGHT_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
+  {
+    id: 'insight.search_traces',
+    plugin: 'insight',
+    method: 'GET',
+    path: '/api/insight/v1/traces',
+    summary: 'Search execution traces scoped by org RLS and team permissions',
+    permission: 'observe.view',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+    querySchema: z.object({
+      workId: z.string().optional(),
+      executionId: z.string().optional(),
+      teamId: z.string().optional(),
+      status: z.enum(['ok', 'error', 'unset']).optional(),
+      limit: z.string().optional(),
+    }),
+    responseSchema: z.object({
+      items: z.array(z.record(z.string(), z.unknown())),
+      count: z.number().int(),
+    }),
+  },
+  {
+    id: 'insight.get_trace_detail',
+    plugin: 'insight',
+    method: 'GET',
+    path: '/api/insight/v1/traces/:traceId',
+    summary: 'Retrieve full span tree, correlated logs, token/subscription usage, and audit reconciliation for a trace',
+    permission: 'observe.view',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+    responseSchema: z.object({
+      traceId: z.string(),
+      orgId: z.string(),
+      rootSpans: z.array(z.record(z.string(), z.unknown())),
+      spans: z.array(z.record(z.string(), z.unknown())),
+      logs: z.array(z.record(z.string(), z.unknown())),
+      usage: z.record(z.string(), z.unknown()),
+      auditEvents: z.array(z.record(z.string(), z.unknown())),
+      source: z.enum(['jaeger_v3', 'postgres']),
+    }),
+  },
+  {
+    id: 'insight.get_gate_metrics',
+    plugin: 'insight',
+    method: 'GET',
+    path: '/api/insight/v1/metrics/gates',
+    summary: 'Query fasrun.gate.wait_duration human gate wait metrics',
+    permission: 'observe.view',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+    responseSchema: z.object({
+      metricName: z.string(),
+      sampleCount: z.number().int(),
+      avgWaitMs: z.number(),
+      p95WaitMs: z.number(),
+      maxWaitMs: z.number(),
+      samples: z.array(z.record(z.string(), z.unknown())),
+    }),
+  },
+];
+
 export const ALL_RESOURCE_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
   ...M1_RESOURCE_HTTP_CONTRACTS,
   ...M2_WORK_INTERVENTION_HTTP_CONTRACTS,
   ...M3_IDENTITY_HTTP_CONTRACTS,
   ...M3_ENTRY_TODO_NOTIFICATION_HTTP_CONTRACTS,
   ...M3_ENTRY_SEARCH_HTTP_CONTRACTS,
+  ...M3_INSIGHT_HTTP_CONTRACTS,
 ];

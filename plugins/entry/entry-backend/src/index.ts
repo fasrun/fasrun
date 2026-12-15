@@ -30,6 +30,7 @@ export {
   M3_ENTRY_SEARCH_HTTP_CONTRACTS,
   M3_ENTRY_TODO_NOTIFICATION_HTTP_CONTRACTS,
   M3_IDENTITY_HTTP_CONTRACTS,
+  M3_INSIGHT_HTTP_CONTRACTS,
 } from './application/m1-contracts.js';
 export {
   createM1McpTools,
