@@ -61,6 +61,7 @@ export {
   type TestPostgres,
 } from './postgres.js';
 export {
+  createFeishuSimulator,
   createGitHubSimulator,
   createModelGatewayHttpStub,
   createModelGatewayStub,
@@ -68,6 +69,9 @@ export {
   createSpecDrafterStub,
   extractIdempotencyKey,
   IDEMPOTENCY_MARKER_RE,
+  type FeishuRecordedRequest,
+  type FeishuSimulator,
+  type FeishuSimulatorOptions,
   type GitHubReconciliationSnapshot,
   type GitHubRecordedRequest,
   type GitHubSimulator,
@@ -87,6 +91,10 @@ export {
   type SimulatedBranch,
   type SimulatedCiStatus,
   type SimulatedComment,
+  type SimulatedFeishuCardActionInput,
+  type SimulatedFeishuMessage,
+  type SimulatedFeishuReply,
+  type SimulatedFeishuStreamEvent,
   type SimulatedIssue,
   type SimulatedMergeRecord,
   type SimulatedPullRequest,

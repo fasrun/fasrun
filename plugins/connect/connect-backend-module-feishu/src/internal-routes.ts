@@ -1,0 +1,64 @@
+// Internal HTTP routes on FASRUN-CONNECT-SVC for sending and updating Feishu interactive cards (SF-7 T003, D-3, R-connect-007).
+// Strictly protected by X-Fasrun-Internal-Token; Feishu credentials stay decrypted only inside connect-svc memory.
+import { timingSafeEqual } from 'node:crypto';
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import type { FeishuSendCardRequest, FeishuUpdateCardRequest } from '@fasrun/plugin-connect-common';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FeishuConnectAdapter } from './feishu-client.js';
+
+export const FEISHU_INTERNAL_TOKEN_HEADER = 'x-fasrun-internal-token';
+
+function verifyToken(request: FastifyRequest, expectedToken: string): void {
+  const raw = request.headers[FEISHU_INTERNAL_TOKEN_HEADER];
+  const provided = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : undefined;
+  if (!provided) {
+    throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Missing internal authentication token', {
+      problemCode: 'connect.internal_unauthorized',
+    });
+  }
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expectedToken, 'utf8');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Invalid internal authentication token', {
+      problemCode: 'connect.internal_unauthorized',
+    });
+  }
+}
+
+export interface RegisterFeishuInternalRoutesOptions {
+  readonly internalToken: string;
+  readonly resolveAdapter: (orgId: string, integrationId: string) => Promise<FeishuConnectAdapter>;
+}
+
+/** Mounts `/internal/connect/v1/feishu/{send-card,update-card}` on `FASRUN-CONNECT-SVC`. */
+export function registerFeishuInternalRoutes(
+  server: FastifyInstance,
+  options: RegisterFeishuInternalRoutesOptions,
+): void {
+  server.post('/internal/connect/v1/feishu/send-card', async (request, reply) => {
+    verifyToken(request, options.internalToken);
+    const body = request.body as FeishuSendCardRequest;
+    const adapter = await options.resolveAdapter(body.orgId, body.integrationId);
+    const result = await adapter.sendCard({
+      receiveIdType: body.receiveIdType,
+      receiveId: body.receiveId,
+      idempotencyKey: body.idempotencyKey,
+      card: body.card,
+    });
+    return reply.status(200).send(result);
+  });
+
+  server.post('/internal/connect/v1/feishu/update-card', async (request, reply) => {
+    verifyToken(request, options.internalToken);
+    const body = request.body as FeishuUpdateCardRequest;
+    const adapter = await options.resolveAdapter(body.orgId, body.integrationId);
+    const result = await adapter.updateCardInPlace({
+      messageId: body.messageId,
+      actorName: body.actorName,
+      channel: body.channel,
+      existingCard: body.existingCard,
+      ...(body.resolutionNote ? { resolutionNote: body.resolutionNote } : {}),
+    });
+    return reply.status(200).send(result);
+  });
+}

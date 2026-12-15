@@ -40,7 +40,7 @@ export const externalIntegration = connectSchema.table(
     primaryKey({ name: 'pk_external_integration', columns: [t.id] }),
     idCheck(t.id, 'int'),
     idCheck(t.orgId, 'org'),
-    check('ck_external_integration_provider', sql`${t.provider} in ('github', 'gitlab', 'jira')`),
+    check('ck_external_integration_provider', sql`${t.provider} in ('github', 'gitlab', 'jira', 'feishu')`),
     check('ck_external_integration_name_length', sql`char_length(${t.name}) >= 1 and char_length(${t.name}) <= 120`),
     check(
       'ck_external_integration_health_status',
@@ -82,7 +82,10 @@ export const integrationSecret = connectSchema.table(
       columns: [t.integrationId],
       foreignColumns: [externalIntegration.id],
     }),
-    check('ck_integration_secret_kind', sql`${t.secretKind} in ('private_key', 'webhook_secret', 'access_token')`),
+    check(
+      'ck_integration_secret_kind',
+      sql`${t.secretKind} in ('private_key', 'webhook_secret', 'access_token', 'app_secret', 'verification_token', 'encrypt_key')`,
+    ),
     check(
       'ck_integration_secret_master_key_id_length',
       sql`char_length(${t.masterKeyId}) >= 1 and char_length(${t.masterKeyId}) <= 64`,

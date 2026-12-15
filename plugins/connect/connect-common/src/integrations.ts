@@ -1,17 +1,27 @@
 // External integration and encrypted secret envelope contracts (SF-5 T007, D-7, R-connect-001).
 
-export type IntegrationProvider = 'github' | 'gitlab' | 'jira';
+export type IntegrationProvider = 'github' | 'gitlab' | 'jira' | 'feishu';
 
 export type IntegrationHealthStatus = 'healthy' | 'degraded' | 'disabled' | 'unknown';
 
-export type IntegrationSecretKind = 'private_key' | 'webhook_secret' | 'access_token' | 'test_account';
+export type IntegrationSecretKind =
+  | 'private_key'
+  | 'webhook_secret'
+  | 'access_token'
+  | 'test_account'
+  | 'app_secret'
+  | 'verification_token'
+  | 'encrypt_key';
 
-export const INTEGRATION_PROVIDERS: readonly IntegrationProvider[] = ['github', 'gitlab', 'jira'];
+export const INTEGRATION_PROVIDERS: readonly IntegrationProvider[] = ['github', 'gitlab', 'jira', 'feishu'];
 export const INTEGRATION_SECRET_KINDS: readonly IntegrationSecretKind[] = [
   'private_key',
   'webhook_secret',
   'access_token',
   'test_account',
+  'app_secret',
+  'verification_token',
+  'encrypt_key',
 ];
 
 /** Sanitized view of an external integration returned by HTTP APIs (never includes secret plaintext). */
