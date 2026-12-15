@@ -114,6 +114,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   }): Promise<Member>;
   getMemberById(orgId: string, memberId: string): Promise<Member | undefined>;
   findMemberBySubject(orgId: string, externalSubject: string): Promise<Member | undefined>;
+  findMemberByEmail(orgId: string, email: string): Promise<Member | undefined>;
   listMembers(orgId: string): Promise<readonly Member[]>;
   deactivateMember(orgId: string, memberId: string): Promise<Member | undefined>;
 
@@ -124,6 +125,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
     createdBy: string;
   }): Promise<TeamMembership>;
   listTeamsForMember(orgId: string, memberId: string): Promise<readonly Team[]>;
+  listMembersInTeam(orgId: string, teamId: string): Promise<readonly Member[]>;
 
   upsertExternalAccountLink(input: {
     orgId: string;
@@ -139,6 +141,9 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
     provider: string,
     externalUserId: string,
   ): Promise<ExternalAccountLink | undefined>;
+  getExternalAccountLinkById(orgId: string, linkId: string): Promise<ExternalAccountLink | undefined>;
+  listPendingExternalAccountLinks(orgId: string): Promise<readonly ExternalAccountLink[]>;
+  confirmExternalAccountLink(orgId: string, linkId: string, memberId: string): Promise<ExternalAccountLink | undefined>;
 
   createLocalAdmin(input: {
     username: string;
@@ -234,6 +239,16 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       });
     },
 
+    async findMemberByEmail(orgId, email) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(member)
+          .where(and(eq(member.orgId, orgId), eq(member.email, email)));
+        return row ? toMember(row) : undefined;
+      });
+    },
+
     async listMembers(orgId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx.select().from(member);
@@ -283,6 +298,17 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
           .innerJoin(team, eq(teamMember.teamId, team.id))
           .where(and(eq(teamMember.orgId, orgId), eq(teamMember.memberId, memberId)));
         return rows.map((r) => toTeam(r.team));
+      });
+    },
+
+    async listMembersInTeam(orgId, teamId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({ member })
+          .from(teamMember)
+          .innerJoin(member, eq(teamMember.memberId, member.id))
+          .where(and(eq(teamMember.orgId, orgId), eq(teamMember.teamId, teamId)));
+        return rows.map((r) => toMember(r.member));
       });
     },
 
@@ -342,6 +368,47 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
             ),
           );
         return row ? toLink(row) : undefined;
+      });
+    },
+
+    async getExternalAccountLinkById(orgId, linkId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(externalAccountLink)
+          .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.id, linkId)));
+        return row ? toLink(row) : undefined;
+      });
+    },
+
+    async listPendingExternalAccountLinks(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(externalAccountLink)
+          .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.status, 'pending_confirmation')));
+        return rows.map(toLink);
+      });
+    },
+
+    async confirmExternalAccountLink(orgId, linkId, memberId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(externalAccountLink)
+          .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.id, linkId)));
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(externalAccountLink)
+          .set({
+            memberId,
+            status: 'linked',
+            updatedAt: new Date(),
+            version: existing.version + 1,
+          })
+          .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.id, linkId)))
+          .returning();
+        return updated ? toLink(updated) : undefined;
       });
     },
 

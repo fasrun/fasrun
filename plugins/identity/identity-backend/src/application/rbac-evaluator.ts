@@ -4,6 +4,7 @@ import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   APPROVAL_PERMISSIONS,
   BUILT_IN_PERMISSION_MATRIX,
+  isHumanOnlyRole,
   PERMISSION_POINTS,
   type AuthzCheckRequest,
   type AuthzDecision,
@@ -111,6 +112,14 @@ export function evaluateSeparationOfDuties(
       violated: true,
       rule: 'sod.agent_cannot_approve',
       reason: `Agent identities are forbidden from holding approval permission "${request.permission}"`,
+    };
+  }
+
+  if (request.principalKind === 'service' && APPROVAL_PERMISSIONS.has(request.permission)) {
+    return {
+      violated: true,
+      rule: 'sod.service_account_cannot_approve',
+      reason: `Service accounts are forbidden from holding human approval permission "${request.permission}"`,
     };
   }
 
@@ -283,6 +292,28 @@ export function createAuthzService(options: {
   const clock = options.clock ?? (() => new Date());
   return {
     async assignRole(input) {
+      if (input.memberId.startsWith('sac_') && isHumanOnlyRole(input.roleCode)) {
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+          'identity.service_account_human_role_denied',
+          {
+            serviceAccountId: input.memberId,
+            attemptedRole: input.roleCode,
+            scopeType: input.scopeType,
+            scopeRefId: input.scopeRefId,
+          },
+        );
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          `Service account "${input.memberId}" cannot be assigned human-judgment role "${input.roleCode}"`,
+          {
+            serviceAccountId: input.memberId,
+            roleCode: input.roleCode,
+            problemCode: 'identity.service_account_human_role_forbidden',
+          },
+        );
+      }
+
       const active = await options.repository.listActiveRoleAssignments(input.orgId, input.memberId);
       const activeCodes = new Set(active.map((a) => a.roleCode));
 

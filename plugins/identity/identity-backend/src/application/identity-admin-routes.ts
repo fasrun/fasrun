@@ -1,0 +1,551 @@
+// Permission-annotated HTTP routes for member/role management, directory sync, service accounts, and 5-step offboarding (SF-8 T002, D-2, R-identity-007).
+import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import {
+  AssignRoleInputSchema,
+  ConfirmExternalLinkInputSchema,
+  CreateMemberInputSchema,
+  CreateServiceAccountInputSchema,
+  DeactivateMemberInputSchema,
+  DirectorySyncInputSchema,
+  IssueServiceAccountTokenInputSchema,
+  RotateServiceAccountTokenInputSchema,
+  type ServiceAccountScopeType,
+} from '@fasrun/plugin-identity-common';
+import type {
+  AuthzService,
+  DirectorySyncService,
+  MemberOffboardingService,
+  ServiceAccountService,
+} from '@fasrun/plugin-identity-node';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { ZodError } from 'zod';
+import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
+
+export interface RegisterIdentityAdminRoutesOptions {
+  readonly prefix?: string;
+  readonly directoryRepository: IdentityDirectoryRepository;
+  readonly authzService: AuthzService;
+  readonly serviceAccountService: ServiceAccountService;
+  readonly memberOffboardingService: MemberOffboardingService;
+  readonly directorySyncService: DirectorySyncService;
+}
+
+function sendIdentityError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof ZodError) {
+    return reply
+      .status(422)
+      .type('application/problem+json')
+      .send({
+        type: 'https://fasrun.dev/errors/identity.validation_failed',
+        title: 'Validation failed',
+        status: 422,
+        code: 'identity.validation_failed',
+        detail: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+      });
+  }
+  if (error instanceof FasrunError) {
+    const status =
+      error.code === ErrorCodes.UNAUTHORIZED
+        ? 401
+        : error.code === ErrorCodes.FORBIDDEN
+          ? 403
+          : error.code === ErrorCodes.NOT_FOUND
+            ? 404
+            : error.code === ErrorCodes.CONFLICT
+              ? 409
+              : error.code === ErrorCodes.VALIDATION_FAILED
+                ? 422
+                : 500;
+    const problemCode = typeof error.details?.['problemCode'] === 'string' ? error.details['problemCode'] : error.code;
+    return reply
+      .status(status)
+      .type('application/problem+json')
+      .send({
+        type: `https://fasrun.dev/errors/${problemCode}`,
+        title: error.message,
+        status,
+        code: problemCode,
+        detail: error.message,
+      });
+  }
+  throw error;
+}
+
+export function registerIdentityAdminRoutes(
+  server: FastifyInstance,
+  options: RegisterIdentityAdminRoutesOptions,
+): void {
+  const prefix = (options.prefix ?? '').replace(/\/+$/, '');
+
+  // --- Members & Role Management ---
+  server.get(
+    `${prefix}/members`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'List organization members including deactivated accounts',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const items = await options.directoryRepository.listMembers(principal.orgId);
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/members`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Create or invite an organization member and attach optional teams',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = CreateMemberInputSchema.parse(request.body);
+        const actorId = principal.memberId ?? principal.principalId;
+        const created = await options.directoryRepository.createMember({
+          orgId: principal.orgId,
+          name: payload.name,
+          email: payload.email,
+          source: payload.source,
+          ...(payload.externalSubject !== undefined ? { externalSubject: payload.externalSubject } : {}),
+          createdBy: actorId,
+        });
+        for (const teamId of payload.teamIds) {
+          await options.directoryRepository.addMemberToTeam({
+            orgId: principal.orgId,
+            teamId,
+            memberId: created.id,
+            createdBy: actorId,
+          });
+        }
+        return reply.status(201).send({ member: created });
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  server.post(
+    `${prefix}/members/:id/deactivate`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: false, destructive: true, idempotent: true },
+          summary: 'Deactivate a member and execute the five-step offboarding workflow',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        const body = DeactivateMemberInputSchema.parse(request.body ?? {});
+        const result = await options.memberOffboardingService.offboardMember({
+          orgId: principal.orgId,
+          memberId: params.id,
+          triggeredBy: 'manual',
+          ...(body.reason ? { reason: body.reason } : {}),
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send({ offboarding: result });
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  server.post(
+    `${prefix}/roles/assign`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Assign a built-in role with separation-of-duties and service-account human-role enforcement',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = AssignRoleInputSchema.parse(request.body);
+        const actorId = principal.memberId ?? principal.principalId;
+        const requestId = String(request.headers['x-request-id'] ?? newId('req'));
+        if (payload.memberId.startsWith('sac_')) {
+          await options.serviceAccountService.assertAssignableRole({
+            orgId: principal.orgId,
+            serviceAccountId: payload.memberId,
+            roleCode: payload.roleCode,
+            actorId,
+            requestId,
+          });
+          throw new FasrunError(
+            ErrorCodes.VALIDATION_FAILED,
+            'Service accounts use scoped tokens rather than human member role assignments',
+            {
+              serviceAccountId: payload.memberId,
+              problemCode: 'identity.service_account_role_unsupported',
+            },
+          );
+        }
+        const assignment = await options.authzService.assignRole({
+          orgId: principal.orgId,
+          memberId: payload.memberId,
+          roleCode: payload.roleCode,
+          scopeType: payload.scopeType,
+          scopeRefId: payload.scopeRefId,
+          actorId,
+          requestId,
+        });
+        return reply.status(201).send({ assignment });
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  // --- Directory Sync & Pending External Account Links ---
+  server.post(
+    `${prefix}/directory-sync`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary:
+            'Synchronize members from an external identity directory and trigger offboarding for deactivated accounts',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = DirectorySyncInputSchema.parse(request.body);
+        const result = await options.directorySyncService.syncDirectory({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(result);
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  server.get(
+    `${prefix}/directory-sync/runs`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'List historical identity directory synchronization runs',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const items = await options.directorySyncService.listSyncRuns(principal.orgId);
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.get(
+    `${prefix}/external-links/pending`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'List unlinked or ambiguous external account links awaiting organization admin confirmation',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const items = await options.directorySyncService.listPendingExternalLinks(principal.orgId);
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/external-links/:id/confirm`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Confirm and bind a pending external account link to an active organization member',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        const body = ConfirmExternalLinkInputSchema.parse(request.body);
+        const link = await options.directorySyncService.confirmExternalLink({
+          orgId: principal.orgId,
+          linkId: params.id,
+          memberId: body.memberId,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send({ link });
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  // --- Service Accounts & Tokens ---
+  server.get(
+    `${prefix}/service-accounts`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'service_account.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'List organization and team service accounts',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const query = request.query as {
+        scopeType?: ServiceAccountScopeType;
+        scopeRefId?: string;
+        includeDeactivated?: string;
+      };
+      const items = await options.serviceAccountService.listServiceAccounts(principal.orgId, {
+        ...(query.scopeType ? { scopeType: query.scopeType } : {}),
+        ...(query.scopeRefId ? { scopeRefId: query.scopeRefId } : {}),
+        includeDeactivated: query.includeDeactivated === 'true',
+      });
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/service-accounts`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'service_account.manage',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Create an organization or team service account',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const payload = CreateServiceAccountInputSchema.parse(request.body);
+        const serviceAccount = await options.serviceAccountService.createServiceAccount({
+          orgId: principal.orgId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(201).send({ serviceAccount });
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  server.post(
+    `${prefix}/service-accounts/:id/deactivate`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'service_account.manage',
+          risk: { readOnly: false, destructive: true, idempotent: true },
+          summary: 'Deactivate a service account (soft deactivation, revokes all active tokens)',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        const serviceAccount = await options.serviceAccountService.deactivateServiceAccount({
+          orgId: principal.orgId,
+          serviceAccountId: params.id,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send({ serviceAccount });
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  server.get(
+    `${prefix}/service-accounts/:id/tokens`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'service_account.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'List non-secret token metadata for a service account',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const params = request.params as { id: string };
+      const items = await options.serviceAccountService.listTokens(principal.orgId, params.id);
+      return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/service-accounts/:id/tokens`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'service_account.manage',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Issue a scoped, expiring token for a service account (plaintext returned once)',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        const payload = IssueServiceAccountTokenInputSchema.parse(request.body);
+        const issued = await options.serviceAccountService.issueToken({
+          orgId: principal.orgId,
+          serviceAccountId: params.id,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(201).send(issued);
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  server.post(
+    `${prefix}/service-accounts/:id/tokens/:tokenId/rotate`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'service_account.manage',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Rotate a service account token (issues new token and revokes previous token by default)',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string; tokenId: string };
+        const payload = RotateServiceAccountTokenInputSchema.parse(request.body ?? {});
+        const rotated = await options.serviceAccountService.rotateToken({
+          orgId: principal.orgId,
+          serviceAccountId: params.id,
+          tokenId: params.tokenId,
+          payload,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(201).send(rotated);
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  server.delete(
+    `${prefix}/service-accounts/:id/tokens/:tokenId`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'service_account.manage',
+          risk: { readOnly: false, destructive: true, idempotent: true },
+          summary: 'Immediately revoke a service account token',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string; tokenId: string };
+        const token = await options.serviceAccountService.revokeToken({
+          orgId: principal.orgId,
+          serviceAccountId: params.id,
+          tokenId: params.tokenId,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send({ token });
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+
+  server.post(
+    `${prefix}/service-accounts/:id/interactive-login`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Explicitly rejects interactive login attempts for service accounts with audit logging',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        await options.serviceAccountService.rejectInteractiveLogin({
+          orgId: principal.orgId,
+          serviceAccountId: params.id,
+          channel: 'interactive_login',
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(403).send({ status: 403, code: 'identity.service_account_interactive_login_forbidden' });
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
+    },
+  );
+}

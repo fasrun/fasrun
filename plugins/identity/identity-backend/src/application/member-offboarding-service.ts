@@ -1,0 +1,316 @@
+// Five-step member offboarding & deactivation orchestrator (SF-8 T002, D-2, R-identity-007.S2, TC-ID-002).
+// Steps execute in strict idempotent order and record per-step audit entries; team API keys & service accounts are NEVER touched.
+import type { AuditService } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import type { BuiltInRoleCode, MemberOffboardingResult, RoleAssignment } from '@fasrun/plugin-identity-common';
+import type {
+  MemberOffboardingService,
+  OffboardingNodeRevocationHook,
+  OffboardingSessionRevocationHook,
+  OffboardingTodoReassignHook,
+  OffboardingWorkPauseHook,
+} from '@fasrun/plugin-identity-node';
+import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
+import type { RbacRepository } from '../infrastructure/rbac-repository.js';
+
+export interface CreateMemberOffboardingServiceOptions {
+  readonly directoryRepository: IdentityDirectoryRepository;
+  readonly rbacRepository: RbacRepository;
+  readonly audit: AuditService;
+  readonly revokeSessionsAndCredentials?: OffboardingSessionRevocationHook;
+  readonly revokeMemberNodes?: OffboardingNodeRevocationHook;
+  readonly pauseTriggeredWorks?: OffboardingWorkPauseHook;
+  readonly reassignPendingTodos?: OffboardingTodoReassignHook;
+  readonly clock?: () => Date;
+}
+
+const TODO_KIND_ROLE_MAPPING: Readonly<Record<string, readonly BuiltInRoleCode[]>> = {
+  spec_review: ['requirement_reviewer', 'design_reviewer'],
+  code_review: ['design_reviewer', 'member'],
+  merge_approval: ['merge_approver'],
+  acceptance: ['team_lead', 'member'],
+  release_approval: ['team_lead', 'budget_admin'],
+  policy_confirm: ['security_admin'],
+  plugin_review: ['security_admin', 'org_admin'],
+};
+
+function matchesTeamOrOrgScope(assignment: RoleAssignment, orgId: string, teamId?: string): boolean {
+  if (assignment.scopeType === 'organization' && assignment.scopeRefId === orgId) return true;
+  if (teamId && assignment.scopeType === 'team' && assignment.scopeRefId === teamId) return true;
+  return false;
+}
+
+export function createMemberOffboardingService(
+  options: CreateMemberOffboardingServiceOptions,
+): MemberOffboardingService {
+  const clock = options.clock ?? (() => new Date());
+
+  const resolveActiveTeamLeads = async (
+    orgId: string,
+    excludeMemberId: string,
+    teamId?: string,
+  ): Promise<readonly string[]> => {
+    const [members, assignments] = await Promise.all([
+      options.directoryRepository.listMembers(orgId),
+      options.rbacRepository.listAllActiveRoleAssignments(orgId),
+    ]);
+    const activeMemberIds = new Set(
+      members.filter((m) => m.deactivatedAt === null && m.id !== excludeMemberId).map((m) => m.id),
+    );
+
+    const teamLeads = new Set<string>();
+    for (const a of assignments) {
+      if (!activeMemberIds.has(a.memberId)) continue;
+      if (a.roleCode === 'team_lead' && matchesTeamOrOrgScope(a, orgId, teamId)) {
+        teamLeads.add(a.memberId);
+      }
+    }
+    if (teamLeads.size > 0) return [...teamLeads];
+
+    // Fallback to org_admin when a team has no active team_lead.
+    const orgAdmins = new Set<string>();
+    for (const a of assignments) {
+      if (!activeMemberIds.has(a.memberId)) continue;
+      if (a.roleCode === 'org_admin' && a.scopeType === 'organization' && a.scopeRefId === orgId) {
+        orgAdmins.add(a.memberId);
+      }
+    }
+    return [...orgAdmins];
+  };
+
+  const resolveReplacementAssigneesForTodo = async (
+    orgId: string,
+    offboardedMemberId: string,
+    todo: {
+      readonly todoId: string;
+      readonly teamId: string;
+      readonly kind: string;
+      readonly currentAssignees: readonly string[];
+    },
+  ): Promise<{ readonly assigneeMemberIds: readonly string[]; readonly escalatedToTeamLead: boolean }> => {
+    const [members, teamMembers, assignments] = await Promise.all([
+      options.directoryRepository.listMembers(orgId),
+      options.directoryRepository.listMembersInTeam(orgId, todo.teamId),
+      options.rbacRepository.listAllActiveRoleAssignments(orgId),
+    ]);
+    const activeMemberIds = new Set(
+      members.filter((m) => m.deactivatedAt === null && m.id !== offboardedMemberId).map((m) => m.id),
+    );
+    const activeTeamMemberIds = new Set(
+      teamMembers.filter((m) => m.deactivatedAt === null && m.id !== offboardedMemberId).map((m) => m.id),
+    );
+
+    // 1. Keep any remaining active co-assignees already on the todo.
+    const remainingCoAssignees = todo.currentAssignees.filter(
+      (id) => id !== offboardedMemberId && activeMemberIds.has(id),
+    );
+    if (remainingCoAssignees.length > 0) {
+      return { assigneeMemberIds: remainingCoAssignees, escalatedToTeamLead: false };
+    }
+
+    // 2. Reassign to other active members holding the same principal-domain role in the team/org.
+    const preferredRoles = TODO_KIND_ROLE_MAPPING[todo.kind] ?? [];
+    const domainPeers = new Set<string>();
+    if (preferredRoles.length > 0) {
+      for (const a of assignments) {
+        if (!activeMemberIds.has(a.memberId)) continue;
+        if (!preferredRoles.includes(a.roleCode)) continue;
+        if (matchesTeamOrOrgScope(a, orgId, todo.teamId)) {
+          // Prefer members within the same team when the role is team-scoped or member belongs to the team.
+          if (
+            a.scopeType === 'team' ||
+            activeTeamMemberIds.has(a.memberId) ||
+            preferredRoles.includes('security_admin')
+          ) {
+            domainPeers.add(a.memberId);
+          }
+        }
+      }
+    }
+    if (domainPeers.size > 0) {
+      return { assigneeMemberIds: [...domainPeers], escalatedToTeamLead: false };
+    }
+
+    // 3. Reassign to another active member in the same team (non-team_lead peer first, then escalate if none).
+    const teamLeads = await resolveActiveTeamLeads(orgId, offboardedMemberId, todo.teamId);
+    const teamLeadSet = new Set(teamLeads);
+    const otherTeamPeers = [...activeTeamMemberIds].filter((id) => !teamLeadSet.has(id));
+    if (otherTeamPeers.length > 0 && preferredRoles.length === 0) {
+      return { assigneeMemberIds: otherTeamPeers, escalatedToTeamLead: false };
+    }
+
+    // 4. No peer available in the same domain/team -> escalate to team_lead (or org_admin fallback).
+    return {
+      assigneeMemberIds: teamLeads,
+      escalatedToTeamLead: true,
+    };
+  };
+
+  return {
+    async offboardMember(input): Promise<MemberOffboardingResult> {
+      const existing = await options.directoryRepository.getMemberById(input.orgId, input.memberId);
+      if (!existing) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Member "${input.memberId}" not found`, {
+          memberId: input.memberId,
+          problemCode: 'identity.member_not_found',
+        });
+      }
+
+      const alreadyDeactivated = existing.deactivatedAt !== null;
+      const reason = input.reason?.trim() || `member_offboarded:${input.triggeredBy}`;
+      const memberTeams = await options.directoryRepository.listTeamsForMember(input.orgId, existing.id);
+      const primaryTeamId = memberTeams[0]?.id;
+
+      // Step 1: Deactivate account & revoke all sessions, PATs, and authorized OAuth clients.
+      const deactivatedMember = alreadyDeactivated
+        ? existing
+        : ((await options.directoryRepository.deactivateMember(input.orgId, existing.id)) ?? existing);
+      const deactivatedAt = deactivatedMember.deactivatedAt ?? clock().toISOString();
+
+      const sessionRevocation = options.revokeSessionsAndCredentials
+        ? await options.revokeSessionsAndCredentials({
+            orgId: input.orgId,
+            memberId: existing.id,
+            actorId: input.actorId,
+            requestId: input.requestId,
+          })
+        : {
+            revokedSessionCount: 0,
+            revokedPatCount: 0,
+            revokedClientCount: 0,
+            revokedAgentTokenCount: 0,
+          };
+
+      const step1 = {
+        memberDeactivated: true,
+        deactivatedAt,
+        revokedSessionCount: sessionRevocation.revokedSessionCount,
+        revokedPatCount: sessionRevocation.revokedPatCount,
+        revokedClientCount: sessionRevocation.revokedClientCount,
+        revokedAgentTokenCount: sessionRevocation.revokedAgentTokenCount ?? 0,
+      };
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'identity.offboarding.step1_account_revoked',
+        {
+          memberId: existing.id,
+          triggeredBy: input.triggeredBy,
+          alreadyDeactivated,
+          ...step1,
+        },
+      );
+
+      // Step 2: Revoke all node certificates owned by this member, remove from teams, disconnect streams & requeue runs.
+      const step2 = options.revokeMemberNodes
+        ? await options.revokeMemberNodes({
+            orgId: input.orgId,
+            memberId: existing.id,
+            reason,
+            actorId: input.actorId,
+            requestId: input.requestId,
+          })
+        : {
+            revokedNodeIds: [],
+            disconnectedNodeIds: [],
+            requeuedRunIds: [],
+          };
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'identity.offboarding.step2_nodes_revoked',
+        {
+          memberId: existing.id,
+          ...step2,
+        },
+      );
+
+      // Step 3: Pause all unfinished works triggered by this member and create work_transfer todos for team leads.
+      const step3 = options.pauseTriggeredWorks
+        ? await options.pauseTriggeredWorks({
+            orgId: input.orgId,
+            memberId: existing.id,
+            reason,
+            actorId: input.actorId,
+            requestId: input.requestId,
+            resolveTeamLeads: (teamId) => resolveActiveTeamLeads(input.orgId, existing.id, teamId ?? primaryTeamId),
+          })
+        : {
+            pausedWorkIds: [],
+            createdTransferTodoIds: [],
+          };
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'identity.offboarding.step3_works_paused',
+        {
+          memberId: existing.id,
+          ...step3,
+        },
+      );
+
+      // Step 4: Reassign pending todos assigned to this member to active same-domain peers or escalate to team_lead.
+      const step4 = options.reassignPendingTodos
+        ? await options.reassignPendingTodos({
+            orgId: input.orgId,
+            memberId: existing.id,
+            actorId: input.actorId,
+            requestId: input.requestId,
+            resolveReplacementAssignees: (todo) => resolveReplacementAssigneesForTodo(input.orgId, existing.id, todo),
+          })
+        : {
+            reassignedTodoIds: [],
+            escalatedTodoIds: [],
+            unaffectedTodoCount: 0,
+          };
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'identity.offboarding.step4_todos_reassigned',
+        {
+          memberId: existing.id,
+          ...step4,
+        },
+      );
+
+      // Step 5: Preserve historical works, audit, and metrics; NEVER touch team API keys or service accounts.
+      const step5 = {
+        historyPreserved: true as const,
+        teamApiKeysUntouched: true as const,
+        serviceAccountsUntouched: true as const,
+      };
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'identity.offboarding.step5_preserved',
+        {
+          memberId: existing.id,
+          ...step5,
+        },
+      );
+
+      const result: MemberOffboardingResult = {
+        memberId: existing.id,
+        orgId: input.orgId,
+        triggeredBy: input.triggeredBy,
+        alreadyDeactivated,
+        step1AccountAndCredentials: step1,
+        step2Nodes: step2,
+        step3Works: step3,
+        step4Todos: step4,
+        step5Preservation: step5,
+      };
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'identity.member_offboarded',
+        {
+          memberId: existing.id,
+          triggeredBy: input.triggeredBy,
+          revokedNodeCount: step2.revokedNodeIds.length,
+          pausedWorkCount: step3.pausedWorkIds.length,
+          createdTransferTodoCount: step3.createdTransferTodoIds.length,
+          reassignedTodoCount: step4.reassignedTodoIds.length,
+          escalatedTodoCount: step4.escalatedTodoIds.length,
+        },
+      );
+
+      return result;
+    },
+  };
+}

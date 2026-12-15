@@ -140,6 +140,7 @@ export interface OrchestrationRepository {
   findWorkBySourceEventKey(orgId: string, sourceEventKey: string): Promise<WorkRecord | undefined>;
   findWorkById(orgId: string, workId: string): Promise<WorkRecord | undefined>;
   listWorks(orgId: string): Promise<readonly WorkRecord[]>;
+  listActiveWorksByTriggerMember(orgId: string, triggerMemberId: string): Promise<readonly WorkRecord[]>;
   insertWork(input: {
     readonly orgId: string;
     readonly projectId: string;
@@ -268,6 +269,19 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .where(eq(work.orgId, orgId))
           .orderBy(desc(work.createdAt), desc(work.id));
         return rows.map(toWork);
+      });
+    },
+
+    async listActiveWorksByTriggerMember(orgId, triggerMemberId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(work)
+          .where(and(eq(work.orgId, orgId), eq(work.triggerMemberId, triggerMemberId)))
+          .orderBy(desc(work.createdAt), desc(work.id));
+        return rows
+          .filter((r) => r.status !== 'completed' && r.status !== 'failed' && r.status !== 'cancelled')
+          .map(toWork);
       });
     },
 

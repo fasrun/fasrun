@@ -49,6 +49,7 @@ function toPermissionRule(row: typeof permissionRule.$inferSelect): PermissionRu
 
 export interface RbacRepository {
   listActiveRoleAssignments(orgId: string, memberId: string): Promise<readonly RoleAssignment[]>;
+  listAllActiveRoleAssignments(orgId: string): Promise<readonly RoleAssignment[]>;
   insertRoleAssignment(input: {
     orgId: string;
     memberId: string;
@@ -86,6 +87,16 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
               isNull(roleAssignment.revokedAt),
             ),
           );
+        return rows.map(toRoleAssignment);
+      });
+    },
+
+    async listAllActiveRoleAssignments(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(roleAssignment)
+          .where(and(eq(roleAssignment.orgId, orgId), isNull(roleAssignment.revokedAt)));
         return rows.map(toRoleAssignment);
       });
     },

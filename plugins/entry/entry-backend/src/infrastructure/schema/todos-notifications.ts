@@ -57,7 +57,7 @@ export const todoItem = entrySchema.table(
     idCheck(t.orgId, 'org'),
     check(
       'ck_todo_item_kind',
-      sql`${t.kind} in ('spec_review', 'code_review', 'acceptance', 'merge_approval', 'waiting_input', 'needs_human', 'release_approval', 'plugin_review', 'policy_confirm')`,
+      sql`${t.kind} in ('spec_review', 'code_review', 'acceptance', 'merge_approval', 'waiting_input', 'needs_human', 'release_approval', 'plugin_review', 'policy_confirm', 'work_transfer')`,
     ),
     check('ck_todo_item_title_length', sql`char_length(${t.title}) >= 1 and char_length(${t.title}) <= 300`),
     check('ck_todo_item_status', sql`${t.status} in ('pending', 'completed', 'invalidated')`),

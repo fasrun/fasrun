@@ -170,6 +170,15 @@ export interface EntryTodoNotificationRepository {
     readonly addMemberIds: readonly string[];
     readonly now: Date;
   }): Promise<TodoItem | undefined>;
+  reassignTodo(input: {
+    readonly orgId: string;
+    readonly todoId: string;
+    readonly assigneeMemberIds: readonly string[];
+    readonly escalatedToMemberIds?: readonly string[];
+    readonly escalationLevel?: 0 | 1 | 2;
+    readonly changeSummaryEntry?: TodoChangeSummaryEntry;
+    readonly now: Date;
+  }): Promise<TodoItem | undefined>;
   countPendingTodosForTeam(orgId: string, teamId: string): Promise<number>;
 
   insertNotification(input: {
@@ -396,6 +405,34 @@ export function createEntryTodoNotificationRepository(
             escalatedToMemberIds: nextEscalatedTo,
             updatedAt: input.now,
             version: existing.version + 1,
+          })
+          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')))
+          .returning();
+        return updated ? toTodo(updated) : undefined;
+      });
+    },
+
+    async reassignTodo(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(todoItem)
+          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')));
+        if (!existing) return undefined;
+        const nextSummary = input.changeSummaryEntry
+          ? [...existing.changeSummarySinceLastView, input.changeSummaryEntry]
+          : existing.changeSummarySinceLastView;
+        const [updated] = await tx
+          .update(todoItem)
+          .set({
+            assigneeMemberIds: [...new Set(input.assigneeMemberIds)],
+            ...(input.escalatedToMemberIds !== undefined
+              ? { escalatedToMemberIds: [...new Set(input.escalatedToMemberIds)] }
+              : {}),
+            ...(input.escalationLevel !== undefined ? { escalationLevel: input.escalationLevel } : {}),
+            changeSummarySinceLastView: nextSummary,
+            updatedAt: input.now,
+            version: sql`${todoItem.version} + 1`,
           })
           .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')))
           .returning();

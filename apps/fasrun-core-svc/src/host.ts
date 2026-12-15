@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { newId } from '@fasrun/contracts-core';
 import {
   coreServices,
   createServiceFactory,
@@ -78,19 +79,29 @@ import {
   createAuthorizationRepository,
   createAuthzService,
   createDeviceAuthService,
+  createDirectorySyncService,
   createIdentityDirectoryRepository,
   createIdentityMemberSearchProvider,
+  createMemberOffboardingService,
   createRbacRepository,
   createScopeService,
+  createServiceAccountRepository,
+  createServiceAccountService,
   installScopeAwareAuthGuard,
   registerAboutRoute,
   registerDeviceAuthRoutes,
+  registerIdentityAdminRoutes,
   registerOAuthWellKnownRoute,
   registerScopesRoute,
   type AboutService,
   type DeviceAuthService,
+  type DirectorySyncService,
+  type MemberOffboardingService,
+  type OffboardingSessionRevocationHook,
   type ScopeService,
+  type ServiceAccountService,
 } from '@fasrun/plugin-identity-backend';
+import { createOrchestrationRepository, type OrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
 import { TelemetryEnvelopeSchema, type TelemetryEnvelope } from '@fasrun/plugin-insight-common';
 import {
   createInsightQueryService,
@@ -145,6 +156,7 @@ export interface CoreHostOptions {
   searchProviders?: readonly SearchProvider[];
   searchAuthzCheck?: SearchAuthzCheckFn;
   governanceCostSource?: GovernanceCostSourceFn;
+  onMemberOffboardingSessionRevoke?: OffboardingSessionRevocationHook;
   telemetrySinks?: readonly TelemetrySink[];
   onNodeTelemetryReceived?: (event: {
     readonly orgId: string;
@@ -168,6 +180,10 @@ export interface CoreHost {
   readonly deviceAuthService: DeviceAuthService;
   readonly scopeService: ScopeService;
   readonly aboutService: AboutService;
+  readonly serviceAccountService: ServiceAccountService;
+  readonly memberOffboardingService: MemberOffboardingService;
+  readonly directorySyncService: DirectorySyncService;
+  readonly orchestrationRepository: OrchestrationRepository;
   readonly todoNotificationService: TodoNotificationService;
   readonly entryEventStreamHub: EntryEventStreamHub;
   readonly unifiedSearchService: UnifiedSearchService;
@@ -278,6 +294,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const envDb = createDatabaseService(pool, 'environment');
   const environmentRepository = createEnvironmentRepository(envDb);
   const versionPolicy = resolveNodeVersionPolicy(config);
+  const nodeRegistryService = createNodeRegistryService({
+    repository: environmentRepository,
+    audit,
+    versionPolicy,
+  });
+  const orchestrationDb = createDatabaseService(pool, 'orchestration');
+  const orchestrationRepository = createOrchestrationRepository(orchestrationDb);
 
   const identityDb = createDatabaseService(pool, 'identity');
   const identityDirectoryRepo = createIdentityDirectoryRepository(identityDb);
@@ -564,6 +587,173 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     });
   }
 
+  const serviceAccountRepo = createServiceAccountRepository(identityDb);
+  const serviceAccountService = createServiceAccountService({
+    repository: serviceAccountRepo,
+    audit,
+  });
+  const memberOffboardingService = createMemberOffboardingService({
+    directoryRepository: identityDirectoryRepo,
+    rbacRepository: rbacRepo,
+    audit,
+    ...(options.onMemberOffboardingSessionRevoke
+      ? { revokeSessionsAndCredentials: options.onMemberOffboardingSessionRevoke }
+      : {}),
+    revokeMemberNodes: async (hookInput) => {
+      const ownedNodes = (await environmentRepository.listNodes(hookInput.orgId)).filter(
+        (n) => n.ownerMemberId === hookInput.memberId && n.certRevokedAt === null,
+      );
+      const revokedNodeIds: string[] = [];
+      const disconnectedNodeIds: string[] = [];
+      const requeuedRunIds: string[] = [];
+      for (const node of ownedNodes) {
+        const activeRunsBefore = await environmentRepository.listActiveRunsForNode(hookInput.orgId, node.id);
+        const wasConnected = Boolean(nodeGrpcServer?.isNodeConnected(node.id));
+        if (nodeGrpcServer) {
+          await nodeGrpcServer.revokeNode({
+            orgId: hookInput.orgId,
+            nodeId: node.id,
+            reason: hookInput.reason,
+            actorId: hookInput.actorId,
+            requestId: hookInput.requestId,
+            clearTeamIds: true,
+          });
+        } else {
+          await nodeRegistryService.revokeNodeCertificate({
+            orgId: hookInput.orgId,
+            nodeId: node.id,
+            reason: hookInput.reason,
+            actorId: hookInput.actorId,
+            requestId: hookInput.requestId,
+            clearTeamIds: true,
+          });
+        }
+        const stillActiveRuns = await environmentRepository.listActiveRunsForNode(hookInput.orgId, node.id);
+        for (const run of stillActiveRuns) {
+          await environmentRepository.markRunInfraRetry({
+            orgId: hookInput.orgId,
+            runId: run.id,
+          });
+        }
+        revokedNodeIds.push(node.id);
+        if (wasConnected) disconnectedNodeIds.push(node.id);
+        for (const run of activeRunsBefore) requeuedRunIds.push(run.id);
+      }
+      return { revokedNodeIds, disconnectedNodeIds, requeuedRunIds };
+    },
+    pauseTriggeredWorks: async (hookInput) => {
+      const activeWorks = await orchestrationRepository.listActiveWorksByTriggerMember(
+        hookInput.orgId,
+        hookInput.memberId,
+      );
+      const memberTeams = await identityDirectoryRepo.listTeamsForMember(hookInput.orgId, hookInput.memberId);
+      const primaryTeamId = memberTeams[0]?.id;
+      const teamLeads = await hookInput.resolveTeamLeads(primaryTeamId);
+      const pausedWorkIds: string[] = [];
+      const createdTransferTodoIds: string[] = [];
+      for (const activeWork of activeWorks) {
+        const nowIso = new Date().toISOString();
+        const transferItem = {
+          id: newId('phi'),
+          kind: 'work_transfer' as const,
+          assigneeMemberId: teamLeads[0] ?? hookInput.actorId,
+          summary: `触发成员已离职/停用，工作「${activeWork.title}」已暂停并等待团队负责人转交或取消`,
+          createdAt: nowIso,
+        };
+        await orchestrationRepository.updateWork({
+          orgId: hookInput.orgId,
+          workId: activeWork.id,
+          status: 'waiting_human_gate',
+          pendingHumanItems: [...activeWork.pendingHumanItems, transferItem],
+        });
+        pausedWorkIds.push(activeWork.id);
+        if (teamLeads.length > 0) {
+          const createdTodo = await todoNotificationService.createTodo({
+            orgId: hookInput.orgId,
+            workId: activeWork.id,
+            gateId: newId('gat'),
+            teamId: primaryTeamId ?? hookInput.orgId,
+            kind: 'work_transfer',
+            title: `待转交工作：${activeWork.title}`,
+            assigneeMemberIds: teamLeads,
+            decisionCard: {
+              blockingReason: `触发成员已离职/停用（${hookInput.reason}），请转交给新触发人重签授权或取消工作`,
+              options: [
+                { id: 'transfer', label: '转交给新触发人继续执行', value: 'transfer', recommended: true },
+                { id: 'cancel', label: '取消该工作', value: 'cancel', recommended: false },
+              ],
+              recommendedOptionId: 'transfer',
+              allowFreeTextAnswer: true,
+            },
+            actorId: hookInput.actorId,
+            requestId: hookInput.requestId,
+          });
+          createdTransferTodoIds.push(createdTodo.id);
+        }
+      }
+      return { pausedWorkIds, createdTransferTodoIds };
+    },
+    reassignPendingTodos: async (hookInput) => {
+      const pending = await todoNotificationService.listTodos({
+        orgId: hookInput.orgId,
+        memberId: hookInput.memberId,
+        status: 'pending',
+      });
+      const reassignedTodoIds: string[] = [];
+      const escalatedTodoIds: string[] = [];
+      let unaffectedTodoCount = 0;
+      for (const todo of pending) {
+        if (!todo.assigneeMemberIds.includes(hookInput.memberId)) {
+          unaffectedTodoCount += 1;
+          continue;
+        }
+        const replacement = await hookInput.resolveReplacementAssignees({
+          todoId: todo.id,
+          teamId: todo.teamId,
+          kind: todo.kind,
+          currentAssignees: todo.assigneeMemberIds,
+        });
+        if (replacement.assigneeMemberIds.length === 0) {
+          unaffectedTodoCount += 1;
+          continue;
+        }
+        await todoNotificationService.reassignTodo({
+          orgId: hookInput.orgId,
+          todoId: todo.id,
+          assigneeMemberIds: replacement.assigneeMemberIds,
+          ...(replacement.escalatedToTeamLead
+            ? { escalatedToMemberIds: replacement.assigneeMemberIds, escalationLevel: 1 }
+            : {}),
+          reason: replacement.escalatedToTeamLead
+            ? `原处理成员 ${hookInput.memberId} 已离职，同域无其他成员，已升级给团队负责人`
+            : `原处理成员 ${hookInput.memberId} 已离职，已按权限规则重分配给同域成员`,
+          actorId: hookInput.actorId,
+          requestId: hookInput.requestId,
+        });
+        if (replacement.escalatedToTeamLead) {
+          escalatedTodoIds.push(todo.id);
+        } else {
+          reassignedTodoIds.push(todo.id);
+        }
+      }
+      return { reassignedTodoIds, escalatedTodoIds, unaffectedTodoCount };
+    },
+  });
+  const directorySyncService = createDirectorySyncService({
+    directoryRepository: identityDirectoryRepo,
+    serviceAccountRepository: serviceAccountRepo,
+    offboardingService: memberOffboardingService,
+    audit,
+  });
+  registerIdentityAdminRoutes(assembled.server, {
+    prefix: '/api/identity/v1',
+    directoryRepository: identityDirectoryRepo,
+    authzService: identityAuthzService,
+    serviceAccountService,
+    memberOffboardingService,
+    directorySyncService,
+  });
+
   const teamMaxConcurrency = Number(
     config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency,
   );
@@ -624,6 +814,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     deviceAuthService,
     scopeService,
     aboutService,
+    serviceAccountService,
+    memberOffboardingService,
+    directorySyncService,
+    orchestrationRepository,
     todoNotificationService,
     entryEventStreamHub,
     unifiedSearchService,

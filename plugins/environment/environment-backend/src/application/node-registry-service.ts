@@ -175,6 +175,7 @@ export function createNodeRegistryService(deps: NodeRegistryServiceDeps): NodeRe
         certFingerprint: node.certFingerprint,
         reason,
         revokedBy: input.actorId,
+        ...(input.clearTeamIds ? { clearTeamIds: true } : {}),
         now: now(),
       });
 

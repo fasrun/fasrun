@@ -57,6 +57,20 @@
       "when": 1796715001000,
       "tag": "0007_auth_records_triggers_rls_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796810000000,
+      "tag": "0008_create_service_accounts_and_directory_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796810001000,
+      "tag": "0009_service_accounts_directory_sync_rls_and_comments",
+      "breakpoints": true
     }
   ]
 }

@@ -124,6 +124,7 @@ export interface NodeRegistryService {
     readonly reason: string;
     readonly actorId: string;
     readonly requestId: string;
+    readonly clearTeamIds?: boolean;
   }): Promise<NodeCertificateRevocationRecord>;
 }
 

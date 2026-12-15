@@ -145,6 +145,16 @@ export interface TodoNotificationService {
     readonly actorId: string;
     readonly requestId: string;
   }): Promise<number>;
+  reassignTodo(input: {
+    readonly orgId: string;
+    readonly todoId: string;
+    readonly assigneeMemberIds: readonly string[];
+    readonly escalatedToMemberIds?: readonly string[];
+    readonly escalationLevel?: 0 | 1 | 2;
+    readonly reason: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<TodoItem | undefined>;
   runReminderAndEscalationScan(input: {
     readonly orgId: string;
     readonly reminderLeadMs?: number;

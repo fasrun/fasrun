@@ -10,6 +10,7 @@ export const TODO_KINDS = [
   'release_approval',
   'plugin_review',
   'policy_confirm',
+  'work_transfer',
 ] as const;
 
 export type TodoKind = (typeof TODO_KINDS)[number];

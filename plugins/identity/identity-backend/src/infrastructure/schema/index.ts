@@ -4,6 +4,7 @@ export { externalAccountLink, localAdminAccount, member, team, teamMember } from
 export { organization } from './organization.js';
 export { permissionRule, roleAssignment } from './rbac.js';
 export { identitySchema } from './schema.js';
+export { directorySyncRun, serviceAccount, serviceAccountToken } from './service-account.js';
 
 /** Migration-check table exceptions: authorization_record and authorization_revocation are append-only (SF-5 D-5). */
 export const tableExceptions = {

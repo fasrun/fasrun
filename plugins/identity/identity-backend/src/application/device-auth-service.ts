@@ -134,6 +134,26 @@ export function createDeviceAuthService(options: CreateDeviceAuthServiceOptions)
     },
 
     async confirm(input): Promise<DeviceAuthConfirmResponse> {
+      if (input.actorKind === 'service' || input.actorId.startsWith('sac_')) {
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+          'identity.service_account_interactive_login_denied',
+          {
+            serviceAccountId: input.actorId,
+            channel: 'device_auth_confirm',
+            userCode: normalizeUserCode(input.userCode),
+          },
+        );
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          'Service accounts are forbidden from interactive login and OAuth device authorization confirmation',
+          {
+            serviceAccountId: input.actorId,
+            problemCode: 'identity.service_account_interactive_login_forbidden',
+          },
+        );
+      }
+
       if (input.actorKind === 'agent') {
         throw new FasrunError(
           ErrorCodes.FORBIDDEN,

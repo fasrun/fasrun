@@ -95,6 +95,7 @@ export interface NodeGrpcServer {
     readonly reason: string;
     readonly actorId: string;
     readonly requestId: string;
+    readonly clearTeamIds?: boolean;
   }): Promise<NodeCertificateRevocationRecord>;
   scanHeartbeats(nowOverride?: Date): Promise<HeartbeatScanResult>;
 }
