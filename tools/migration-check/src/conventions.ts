@@ -305,7 +305,15 @@ export async function runConventionsCheck(options: RunConventionsOptions): Promi
       }
 
       // 6. Row-level security (ENABLE + FORCE + org isolation policy) unless platformLevel.
-      if (!exception.platformLevel) {
+      if (exception.platformLevel) {
+        if (colNames.has('org_id')) {
+          report(
+            'convention/platform-level-no-org-id',
+            `Table "${fqTable}" declares platformLevel=true but has an "org_id" column; tenant tables must NOT bypass RLS`,
+            'org_id',
+          );
+        }
+      } else {
         if (!table.rls_enabled) {
           report('convention/rls-enabled', `Table "${fqTable}" must ENABLE ROW LEVEL SECURITY`);
         }

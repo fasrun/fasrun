@@ -1,0 +1,506 @@
+// Real PostgreSQL RLS + CoreHost integration tests for B19 personal settings (<= 90-day PAT + logout) and platform-level organization provisioning & settings (SF-8 T003, D-3, R-identity-008, R-identity-009, TC-PRF-003, TC-PLT-001).
+import { fileURLToPath } from 'node:url';
+import {
+  createDatabaseService,
+  createPostgresAuditService,
+  discoverPluginMigrations,
+  runMigrations,
+} from '@fasrun/backend-defaults';
+import type { AuthService } from '@fasrun/backend-plugin-api';
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import {
+  createAuthorizationRepository,
+  createAuthzService,
+  createIdentityAuthProvider,
+  createIdentityDirectoryRepository,
+  createRbacRepository,
+  hashPersonalAccessToken,
+} from '@fasrun/plugin-identity-backend';
+import type {
+  IssuedPersonalAccessToken,
+  LogoutResponse,
+  Member,
+  MemberConnectionsResponse,
+  MemberPermissionsResponse,
+  MemberPreference,
+  MemberProfileResponse,
+  PersonalAccessToken,
+  PlatformBackupHealthReport,
+  PlatformOrganizationSummary,
+  PlatformReleaseRecord,
+} from '@fasrun/plugin-identity-common';
+import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
+import pg from 'pg';
+import { pino } from 'pino';
+import { afterEach, describe, expect, inject, it } from 'vitest';
+import { createCoreHost, type CoreHost } from './host.js';
+
+const REPO = fileURLToPath(new URL('../../..', import.meta.url));
+const silent = pino({ level: 'silent' });
+
+const dbs: TestDatabase[] = [];
+const pools: pg.Pool[] = [];
+const hosts: CoreHost[] = [];
+
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map((h) => h.stop().catch(() => undefined)));
+  await Promise.all(pools.splice(0).map((p) => p.end().catch(() => undefined)));
+  for (const db of dbs.splice(0)) await db.drop();
+});
+
+describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (TC-PRF-003, TC-PLT-001)', () => {
+  it('TC-PRF-003 TC-PLT-001 verifies B19 four tabs, PAT <= 90d & hash storage, logout isolation, platform org provisioning, retention floor, staging gate, backup alert, and role isolation with real PostgreSQL', async () => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    dbs.push(db);
+    await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+
+    const appPool = new pg.Pool({ connectionString: db.appUrl, max: 8 });
+    pools.push(appPool);
+    const ownerPool = new pg.Pool({ connectionString: db.ownerUrl, max: 2 });
+    pools.push(ownerPool);
+
+    const audit = createPostgresAuditService(appPool);
+    const identityDb = createDatabaseService(appPool, 'identity');
+    const directoryRepo = createIdentityDirectoryRepository(identityDb);
+    const rbacRepo = createRbacRepository(identityDb);
+    const authz = createAuthzService({
+      repository: rbacRepo,
+      authorizationRepository: createAuthorizationRepository(identityDb),
+      audit,
+    });
+
+    // Seed platform org + tenant org A + members with distinct roles
+    await directoryRepo.createOrganization({
+      id: PLATFORM_ORG_ID,
+      name: 'Fasrun Platform',
+      slug: 'fasrun-platform',
+      createdBy: 'sys',
+    });
+    const orgA = await directoryRepo.createOrganization({
+      name: '星河科技',
+      slug: 'xinghe-t003',
+      maxPatDays: 90,
+      createdBy: 'sys',
+    });
+    const teamA = await directoryRepo.createTeam({
+      orgId: orgA.id,
+      name: '核心平台组',
+      slug: 'core-t003',
+      createdBy: 'sys',
+    });
+
+    const devMember = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '林开发',
+      email: 'dev@xinghe.test',
+      source: 'idp',
+      externalSubject: 'kc-dev',
+      createdBy: 'sys',
+    });
+    const orgAdmin = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '王组织管',
+      email: 'orgadmin@xinghe.test',
+      source: 'idp',
+      externalSubject: 'kc-orgadmin',
+      createdBy: 'sys',
+    });
+    const operatorMember = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '赵运维',
+      email: 'ops@xinghe.test',
+      source: 'idp',
+      externalSubject: 'kc-ops',
+      createdBy: 'sys',
+    });
+    const purePlatformAdmin = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '周平台管',
+      email: 'platadmin@fasrun.test',
+      source: 'local',
+      createdBy: 'sys',
+    });
+
+    await directoryRepo.addMemberToTeam({ orgId: orgA.id, teamId: teamA.id, memberId: devMember.id, createdBy: 'sys' });
+
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: devMember.id,
+      roleCode: 'member',
+      scopeType: 'team',
+      scopeRefId: teamA.id,
+      actorId: 'sys',
+      requestId: 'seed-1',
+    });
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: orgAdmin.id,
+      roleCode: 'org_admin',
+      scopeType: 'organization',
+      scopeRefId: orgA.id,
+      actorId: 'sys',
+      requestId: 'seed-2',
+    });
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: operatorMember.id,
+      roleCode: 'operator',
+      scopeType: 'organization',
+      scopeRefId: orgA.id,
+      actorId: 'sys',
+      requestId: 'seed-3',
+    });
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: purePlatformAdmin.id,
+      roleCode: 'platform_admin',
+      scopeType: 'platform',
+      scopeRefId: 'platform',
+      actorId: 'sys',
+      requestId: 'seed-4',
+    });
+
+    const sessionTokens = new Map<string, { orgId: string; memberId: string }>([
+      ['sess-dev-browser', { orgId: orgA.id, memberId: devMember.id }],
+      ['sess-org-admin', { orgId: orgA.id, memberId: orgAdmin.id }],
+      ['sess-operator', { orgId: orgA.id, memberId: operatorMember.id }],
+      ['sess-platform-admin', { orgId: orgA.id, memberId: purePlatformAdmin.id }],
+    ]);
+
+    const baseAuthProvider = createIdentityAuthProvider({ authzService: authz });
+    const auth: AuthService = {
+      authenticate: (credential) => {
+        const entry = sessionTokens.get(credential);
+        if (!entry) throw new Error('invalid session token');
+        return Promise.resolve({
+          principalId: entry.memberId,
+          memberId: entry.memberId,
+          orgId: entry.orgId,
+          kind: 'member',
+        });
+      },
+      authorize: (input) => baseAuthProvider.authorize!(input),
+    };
+
+    const host = createCoreHost({
+      env: { FASRUN_CORE_DATABASE_URL: db.appUrl, FASRUN_CORE_PORT: '0' },
+      logger: silent,
+      auth,
+    });
+    hosts.push(host);
+    await host.backend.start();
+
+    const authHeaders = (token: string) => ({ authorization: `Bearer ${token}` });
+
+    // Seed a machine owned by devMember & an authorized MCP client
+    await host.environmentRepository.upsertNodeByCertFingerprint({
+      orgId: orgA.id,
+      declaration: {
+        name: 'dev-macbook',
+        ownerMemberId: devMember.id,
+        teamIds: [teamA.id],
+        nodeVersion: '0.5.0',
+        executors: [{ executor: 'claude-code', version: '1.0.0', personalSubscriptionLoggedIn: true }],
+        enabledCallModes: ['personal_subscription'],
+        labels: { os: 'macos' },
+        cachedRepos: [],
+        maxConcurrency: 2,
+        certFingerprint: '11:22:33:44:55:66',
+      },
+      status: 'online',
+      createdBy: devMember.id,
+    });
+    await host.personalSettingsService.recordAuthorizedClient({
+      orgId: orgA.id,
+      memberId: devMember.id,
+      clientId: 'claude-desktop-mcp',
+      clientName: 'Claude Desktop MCP',
+      scopes: ['work.view'],
+      actorId: devMember.id,
+    });
+
+    // =========================================================================
+    // Part 1: TC-PRF-003 (R-identity-008.S1 & S2) — B19 four tabs, <= 90d PAT, logout isolation
+    // =========================================================================
+    const profileRes = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/identity/v1/me/profile',
+      headers: authHeaders('sess-dev-browser'),
+    });
+    expect(profileRes.statusCode).toBe(200);
+    const profile = profileRes.json<MemberProfileResponse>();
+    expect(profile.readOnly).toBe(true);
+    expect(profile.member.email).toBe('dev@xinghe.test');
+    expect(profile.machines).toHaveLength(1);
+
+    const permRes = await host.backend.server.inject({
+      method: 'GET',
+      url: `/api/identity/v1/me/permissions?teamId=${teamA.id}`,
+      headers: authHeaders('sess-dev-browser'),
+    });
+    expect(permRes.statusCode).toBe(200);
+    expect(permRes.json<MemberPermissionsResponse>().rolesByScope[0]?.roles).toContain('member');
+
+    const prefPutRes = await host.backend.server.inject({
+      method: 'PUT',
+      url: '/api/identity/v1/me/preferences',
+      headers: authHeaders('sess-dev-browser'),
+      payload: { theme: 'dark', timezone: 'Asia/Tokyo', defaultTeamId: teamA.id },
+    });
+    expect(prefPutRes.statusCode).toBe(200);
+    expect(prefPutRes.json<{ preferences: MemberPreference }>().preferences.theme).toBe('dark');
+
+    // 120-day PAT rejected with 422 identity.pat_ttl_exceeded
+    const pat120Res = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/me/tokens',
+      headers: authHeaders('sess-dev-browser'),
+      payload: { name: 'too-long-120d', scopes: ['work.view'], expiresInDays: 120 },
+    });
+    expect(pat120Res.statusCode).toBe(422);
+    expect(pat120Res.json<{ code: string }>().code).toBe('identity.pat_ttl_exceeded');
+
+    // 30-day PAT created: plaintext + CLI usage returned once, DB stores SHA-256 hash only
+    const pat30Res = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/me/tokens',
+      headers: authHeaders('sess-dev-browser'),
+      payload: { name: 'dev-cli-30d', scopes: ['work.view', 'work.create'], expiresInDays: 30 },
+    });
+    expect(pat30Res.statusCode).toBe(201);
+    const issuedPat = pat30Res.json<IssuedPersonalAccessToken>();
+    expect(issuedPat.plaintextToken.startsWith(`fas_pat_${orgA.id}_`)).toBe(true);
+    expect(issuedPat.cliUsage.endpointEnv).toContain('FASRUN_ENDPOINT=');
+    expect(issuedPat.cliUsage.apiKeyEnv).toContain('FASRUN_API_KEY=');
+    expect(issuedPat.cliUsage.recommendedLoginHint).toContain('fasrun login');
+
+    const rawPatRows = await ownerPool.query<{ token_hash: string }>(
+      'SELECT token_hash FROM identity.personal_access_token WHERE id = $1',
+      [issuedPat.token.id],
+    );
+    expect(rawPatRows.rows[0]?.token_hash).toBe(hashPersonalAccessToken(issuedPat.plaintextToken));
+    expect(rawPatRows.rows[0]?.token_hash).not.toBe(issuedPat.plaintextToken);
+
+    // Subsequent list never returns plaintext or hash
+    const listPatRes = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/identity/v1/me/tokens',
+      headers: authHeaders('sess-dev-browser'),
+    });
+    expect(listPatRes.statusCode).toBe(200);
+    const listedPats = listPatRes.json<{ items: PersonalAccessToken[] }>().items;
+    expect(listedPats).toHaveLength(1);
+    expect(JSON.stringify(listedPats)).not.toContain(issuedPat.plaintextToken);
+
+    // Logout terminates ONLY browser session -> old session gets 401 while PAT & authorized client remain active (200)
+    const logoutRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/auth/logout',
+      headers: authHeaders('sess-dev-browser'),
+    });
+    expect(logoutRes.statusCode).toBe(200);
+    expect(logoutRes.json<LogoutResponse>().patUnaffected).toBe(true);
+
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: '/api/identity/v1/me/profile',
+          headers: authHeaders('sess-dev-browser'),
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    const patAccessRes = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/identity/v1/me/connections',
+      headers: authHeaders(issuedPat.plaintextToken),
+    });
+    expect(patAccessRes.statusCode).toBe(200);
+    const connections = patAccessRes.json<MemberConnectionsResponse>();
+    expect(connections.authorizedClients.some((c) => c.clientId === 'claude-desktop-mcp' && c.revokedAt === null)).toBe(
+      true,
+    );
+
+    // Revoking PAT invalidates it immediately
+    const revokePatRes = await host.backend.server.inject({
+      method: 'DELETE',
+      url: `/api/identity/v1/me/tokens/${issuedPat.token.id}`,
+      headers: authHeaders(issuedPat.plaintextToken),
+    });
+    expect(revokePatRes.statusCode).toBe(200);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: '/api/identity/v1/me/profile',
+          headers: authHeaders(issuedPat.plaintextToken),
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    // =========================================================================
+    // Part 2: TC-PLT-001 (R-identity-009.S1 & S2) — Platform admin APIs & strict role isolation
+    // =========================================================================
+    // Provision new organization -> creates org + first org_admin + initial org budget cap + platform audit
+    const provRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/platform/organizations',
+      headers: authHeaders('sess-platform-admin'),
+      payload: {
+        name: '极光研发',
+        slug: 'aurora-rd',
+        firstAdminName: '陈极光',
+        firstAdminEmail: 'admin@aurora.test',
+        initialMonthlyBudgetUsd: 800,
+        maxPatDays: 45,
+      },
+    });
+    expect(provRes.statusCode).toBe(201);
+    const provBody = provRes.json<{ organization: PlatformOrganizationSummary; firstAdmin: Member }>();
+    expect(provBody.organization.slug).toBe('aurora-rd');
+    expect(provBody.firstAdmin.email).toBe('admin@aurora.test');
+
+    // Verify initial org budget cap was created in governance
+    const newOrgBudgets = await host.governanceBudgetService.listBudgetUsageSummaries(provBody.organization.orgId);
+    expect(newOrgBudgets.some((b) => b.policy.scopeType === 'organization' && b.policy.monthlyLimit === 800)).toBe(
+      true,
+    );
+
+    // Reject logs retention = 3 days (< 7d minimum) with 422
+    const lowRetentionRes = await host.backend.server.inject({
+      method: 'PUT',
+      url: '/api/identity/v1/platform/settings',
+      headers: authHeaders('sess-platform-admin'),
+      payload: { dataRetention: { logs: 3 } },
+    });
+    expect(lowRetentionRes.statusCode).toBe(422);
+    expect(lowRetentionRes.json<{ code: string }>().code).toBe('identity.retention_below_minimum');
+
+    // Reject approving minor release without passed staging acceptance with 422
+    const relCreateRes = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/platform/releases',
+      headers: authHeaders('sess-platform-admin'),
+      payload: {
+        componentVersion: '0.6.0',
+        releaseType: 'minor',
+        minNodeVersion: '0.5.0',
+        stagingAcceptanceStatus: 'not_run',
+      },
+    });
+    expect(relCreateRes.statusCode).toBe(201);
+    const relId = relCreateRes.json<{ release: PlatformReleaseRecord }>().release.id;
+    const relBlockRes = await host.backend.server.inject({
+      method: 'POST',
+      url: `/api/identity/v1/platform/releases/${relId}/approve`,
+      headers: authHeaders('sess-platform-admin'),
+      payload: {},
+    });
+    expect(relBlockRes.statusCode).toBe(422);
+    expect(relBlockRes.json<{ code: string }>().code).toBe('identity.staging_acceptance_required');
+
+    // Inject WAL archive failure count > 0 -> GET /platform/backups returns alertLevel: 'critical'
+    const bakUpdateRes = await host.backend.server.inject({
+      method: 'PUT',
+      url: '/api/identity/v1/platform/backups',
+      headers: authHeaders('sess-platform-admin'),
+      payload: {
+        lastFullBackupAt: new Date().toISOString(),
+        walArchiveHealthy: false,
+        walArchiveFailedCount: 2,
+        offlineKeyCustodians: ['安全负责人 A'],
+      },
+    });
+    expect(bakUpdateRes.statusCode).toBe(200);
+    expect(bakUpdateRes.json<PlatformBackupHealthReport>().alertLevel).toBe('critical');
+
+    // Verify platform audit chain recorded provisioning & release block
+    const platformAudits = await audit.list!(PLATFORM_ORG_ID, 50);
+    expect(platformAudits.map((a) => a.action)).toEqual(
+      expect.arrayContaining([
+        'platform.organization_provisioned',
+        'platform.release_created',
+        'platform.release_approval_blocked',
+        'platform.backup_status_updated',
+      ]),
+    );
+
+    // Role isolation matrix (R-identity-009.S2):
+    // 1) Pure platform_admin accessing org work/todos (`work.view`) or org budgets (`cost.view`) -> 403!
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: '/api/entry/v1/todos',
+          headers: authHeaders('sess-platform-admin'),
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: '/api/governance/v1/budgets',
+          headers: authHeaders('sess-platform-admin'),
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // 2) Pure org_admin accessing ANY /platform/* endpoint -> 403!
+    for (const url of [
+      '/api/identity/v1/platform/organizations',
+      '/api/identity/v1/platform/settings',
+      '/api/identity/v1/platform/releases',
+      '/api/identity/v1/platform/backups',
+    ]) {
+      expect(
+        (
+          await host.backend.server.inject({
+            method: 'GET',
+            url,
+            headers: authHeaders('sess-org-admin'),
+          })
+        ).statusCode,
+      ).toBe(403);
+    }
+
+    // 3) Pure operator can READ /platform/backups (200, alertLevel: critical), but gets 403 on all other /platform/* endpoints!
+    const opsBackupRes = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/identity/v1/platform/backups',
+      headers: authHeaders('sess-operator'),
+    });
+    expect(opsBackupRes.statusCode).toBe(200);
+    expect(opsBackupRes.json<PlatformBackupHealthReport>().alertLevel).toBe('critical');
+
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: '/api/identity/v1/platform/organizations',
+          headers: authHeaders('sess-operator'),
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: '/api/identity/v1/platform/settings',
+          headers: authHeaders('sess-operator'),
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'PUT',
+          url: '/api/identity/v1/platform/backups',
+          headers: authHeaders('sess-operator'),
+          payload: { walArchiveFailedCount: 0 },
+        })
+      ).statusCode,
+    ).toBe(403);
+  });
+});

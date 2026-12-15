@@ -71,6 +71,20 @@
       "when": 1796810001000,
       "tag": "0009_service_accounts_directory_sync_rls_and_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796820000000,
+      "tag": "0010_create_personal_settings_and_platform_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796820001000,
+      "tag": "0011_personal_settings_rls_and_platform_comments",
+      "breakpoints": true
     }
   ]
 }
