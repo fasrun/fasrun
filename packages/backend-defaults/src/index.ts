@@ -43,3 +43,10 @@ export {
 } from './migrate.js';
 export { runBackend } from './run.js';
 export { createRootConfig, optionalDatabasePoolRef, rootDatabasePoolRef, wrapPino } from './services.js';
+export {
+  createSanitizedLogger,
+  FORBIDDEN_LOG_RAW_FIELDS,
+  type CreateSanitizedLoggerOptions,
+  type SanitizedLogContext,
+  type SanitizedLogger,
+} from './telemetry-logger.js';

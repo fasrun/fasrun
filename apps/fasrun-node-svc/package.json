@@ -20,6 +20,8 @@
     "@fasrun/plugin-environment-backend-module-codex": "workspace:*",
     "@fasrun/plugin-environment-common": "workspace:*",
     "@fasrun/plugin-environment-node": "workspace:*",
+    "@fasrun/plugin-insight-common": "workspace:*",
+    "@fasrun/plugin-insight-node": "workspace:*",
     "fastify": "5.12.8",
     "pino": "10.4.0"
   },

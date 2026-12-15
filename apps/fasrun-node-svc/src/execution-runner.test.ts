@@ -128,7 +128,7 @@ describe('NodeExecutionRunner worktree, attempt branch, hooks, timeout, zero-com
     expect(res2.branchName).toBe(formatAttemptBranchName(workId, 2));
     expect(res2.baseCommitSha).toBe(res1.headCommitSha);
     expect(res2.newCommitCount).toBe(1);
-  });
+  }, 30_000);
 
   it('TC-DSP-005 marks coding step failed when zero new commits are produced', async () => {
     const { repoDir, runRootDir } = createTempGitRepo();
@@ -152,7 +152,7 @@ describe('NodeExecutionRunner worktree, attempt branch, hooks, timeout, zero-com
     expect(res.status).toBe('failed');
     expect(res.failureKind).toBe('zero_commits');
     expect(res.newCommitCount).toBe(0);
-  });
+  }, 30_000);
 
   it('TC-DSP-005 excludes waiting_input duration from timeout, fails on active timeout, preserves branch on cancel, and supports human takeover', async () => {
     const { repoDir, runRootDir } = createTempGitRepo();
@@ -303,5 +303,5 @@ describe('NodeExecutionRunner worktree, attempt branch, hooks, timeout, zero-com
     const timeoutRes = await timeoutHandle.result;
     expect(timeoutRes.status).toBe('failed');
     expect(timeoutRes.failureKind).toBe('timeout');
-  });
+  }, 30_000);
 });

@@ -1,5 +1,8 @@
 // FASRUN-NODE-SVC host (SF-1 T007, D-5).
 // TC-PLATFORM-015 — R-platform-004.S6: ready once initialisation finishes; no database is configured.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { coreServices, createBackendPlugin } from '@fasrun/backend-plugin-api';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
@@ -52,5 +55,33 @@ describe('fasrun-node-svc (R-platform-004)', () => {
     });
     expect(host.workRoot).toBe('/tmp/fasrun-node-work');
     await host.stop();
+  });
+
+  it('TC-OBS-002 configures offline disk telemetry spooler from FASRUN_NODE_TELEMETRY_SPOOL_DIR and MAX_BYTES', async () => {
+    const spoolDir = mkdtempSync(join(tmpdir(), 'fasrun-node-host-spool-'));
+    try {
+      const host = createNodeHost({
+        env: {
+          FASRUN_NODE_TELEMETRY_SPOOL_DIR: spoolDir,
+          FASRUN_NODE_TELEMETRY_MAX_BYTES: '4096',
+        },
+        logger: pino({ level: 'silent' }),
+      });
+      await host.telemetryRecorder.recordStepRun({
+        orgId: 'org_test',
+        workId: 'wrk_test',
+        executionId: 'run_test',
+        controlFlowVersion: 'v1',
+        stepId: 'step_1',
+        teamId: 'team_1',
+      });
+      const stats = host.telemetrySpooler.getStats();
+      expect(stats.maxBytes).toBe(4096);
+      expect(stats.bufferedCount).toBe(1);
+      expect(stats.spoolFilePath.startsWith(spoolDir)).toBe(true);
+      await host.stop();
+    } finally {
+      rmSync(spoolDir, { recursive: true, force: true });
+    }
   });
 });

@@ -20,6 +20,8 @@
     "@fasrun/plugin-governance-backend": "workspace:*",
     "@fasrun/plugin-identity-backend": "workspace:*",
     "@fasrun/plugin-insight-backend": "workspace:*",
+    "@fasrun/plugin-insight-common": "workspace:*",
+    "@fasrun/plugin-insight-node": "workspace:*",
     "@fasrun/plugin-knowledge-backend": "workspace:*",
     "@fasrun/plugin-orchestration-backend": "workspace:*",
     "@fasrun/plugin-spec-backend": "workspace:*",

@@ -78,6 +78,18 @@ export {
   type SequenceBufferState,
 } from './application/stream-sequence.js';
 export {
+  classifyTelemetryPriority,
+  createNodeTelemetrySpooler,
+  DEFAULT_TELEMETRY_SPOOL_MAX_BYTES,
+  TELEMETRY_SPOOL_FILENAME,
+  type NodeTelemetrySpooler,
+  type NodeTelemetrySpoolerOptions,
+  type SpooledTelemetryEntry,
+  type TelemetryEvictionPriority,
+  type TelemetrySpoolStats,
+  type TelemetryStreamTransport,
+} from './application/telemetry-spooler.js';
+export {
   createEnvironmentRepository,
   type CreateExecutionRunInput,
   type EnvironmentRepository,
