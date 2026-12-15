@@ -1,4 +1,14 @@
 export {
+  createFeishuSimulator,
+  type FeishuRecordedRequest,
+  type FeishuSimulator,
+  type FeishuSimulatorOptions,
+  type SimulatedFeishuCardActionInput,
+  type SimulatedFeishuMessage,
+  type SimulatedFeishuReply,
+  type SimulatedFeishuStreamEvent,
+} from './feishu-simulator.js';
+export {
   createGitHubSimulator,
   extractIdempotencyKey,
   IDEMPOTENCY_MARKER_RE,

@@ -25,6 +25,9 @@
       "path": "../../plugins/connect/connect-backend"
     },
     {
+      "path": "../../plugins/connect/connect-backend-module-feishu"
+    },
+    {
       "path": "../../plugins/connect/connect-backend-module-github"
     },
     {

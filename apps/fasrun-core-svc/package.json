@@ -28,6 +28,7 @@
     "pino": "10.4.0"
   },
   "devDependencies": {
+    "@fasrun/plugin-connect-backend-module-feishu": "workspace:*",
     "@fasrun/plugin-connect-backend-module-github": "workspace:*",
     "@fasrun/plugin-connect-common": "workspace:*",
     "@fasrun/plugin-connect-node": "workspace:*",

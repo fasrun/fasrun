@@ -21,6 +21,23 @@ export {
   type RevokeScopedModelKeyInput,
 } from './model-gateway.js';
 export {
+  FEISHU_CHANNEL_LABELS,
+  formatFeishuResolvedBanner,
+  type FeishuCardActionEvent,
+  type FeishuCardActionOutcome,
+  type FeishuCardButtonAction,
+  type FeishuCardOption,
+  type FeishuDecisionCardInput,
+  type FeishuInteractiveCard,
+  type FeishuNotificationCardInput,
+  type FeishuNotificationCardItem,
+  type FeishuResolutionChannel,
+  type FeishuSendCardRequest,
+  type FeishuSendCardResult,
+  type FeishuUpdateCardRequest,
+  type FeishuUpdateCardResult,
+} from './feishu.js';
+export {
   INTEGRATION_PROVIDERS,
   INTEGRATION_SECRET_KINDS,
   type EncryptedSecretEnvelope,

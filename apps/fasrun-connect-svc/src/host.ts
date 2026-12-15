@@ -1,12 +1,16 @@
 // FASRUN-CONNECT-SVC host (SF-1 D-5): no database; /readyz checks that fasrun-core-svc answers /healthz.
 import type { BackendFeature } from '@fasrun/backend-plugin-api';
 import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-defaults';
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   createEphemeralTestAccountService,
+  createHttpConnectStoreClient,
+  decryptSecretEnvelope,
   parseMasterKeyring,
   registerTestAccountInternalRoutes,
   type EphemeralTestAccountService,
 } from '@fasrun/plugin-connect-backend';
+import { createFeishuConnectAdapter, registerFeishuInternalRoutes } from '@fasrun/plugin-connect-backend-module-feishu';
 import { pino, type Logger } from 'pino';
 import { registerHostRoutes } from './http.js';
 import { plugins as defaultPlugins } from './plugins.js';
@@ -51,13 +55,46 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
 
   const internalToken = config.get('INTERNAL_TOKEN');
   const rawMasterKey = config.get('MASTER_KEY');
+  const keyring = rawMasterKey ? parseMasterKeyring(rawMasterKey) : undefined;
   const testAccountService =
-    options.testAccountService ??
-    (rawMasterKey ? createEphemeralTestAccountService({ keyring: parseMasterKeyring(rawMasterKey) }) : undefined);
+    options.testAccountService ?? (keyring ? createEphemeralTestAccountService({ keyring }) : undefined);
   if (internalToken && testAccountService) {
     registerTestAccountInternalRoutes(backend.server, {
       service: testAccountService,
       internalToken,
+    });
+  }
+  if (internalToken && keyring) {
+    const coreStore = createHttpConnectStoreClient({
+      coreUrl: config.getRequired('CORE_URL'),
+      internalToken,
+    });
+    registerFeishuInternalRoutes(backend.server, {
+      internalToken,
+      resolveAdapter: async (orgId, integrationId) => {
+        const [integration, envelopes] = await Promise.all([
+          coreStore.getIntegration(orgId, integrationId),
+          coreStore.listEnvelopes(orgId, integrationId),
+        ]);
+        if (!integration || integration.provider !== 'feishu' || integration.disabledAt !== null) {
+          throw new FasrunError(ErrorCodes.NOT_FOUND, `Active Feishu integration "${integrationId}" not found`, {
+            integrationId,
+            problemCode: 'connect.feishu_integration_not_found',
+          });
+        }
+        const secretEnvelope = envelopes.find((e) => e.secretKind === 'app_secret');
+        if (!secretEnvelope) {
+          throw new FasrunError(ErrorCodes.CONFIG_INVALID, `Feishu integration "${integrationId}" lacks app_secret`, {
+            integrationId,
+            problemCode: 'connect.feishu_secret_missing',
+          });
+        }
+        const appSecret = decryptSecretEnvelope(keyring, secretEnvelope);
+        const appId = typeof integration.config.appId === 'string' ? integration.config.appId : '';
+        const apiBaseUrl =
+          typeof integration.config.apiBaseUrl === 'string' ? integration.config.apiBaseUrl : 'https://open.feishu.cn';
+        return createFeishuConnectAdapter({ apiBaseUrl, appId, appSecret });
+      },
     });
   }
 
