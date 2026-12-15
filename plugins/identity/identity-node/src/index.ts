@@ -1,6 +1,8 @@
 // Cross-plugin authorization, immutable authorization record, and short-lived agent identity contracts (SF-5 T005/T006, D-4/D-5/D-6).
 import { createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
+  AboutFasrunResponse,
+  AccessibleScopesResponse,
   AgentIdentity,
   AuthorizationCheckpointResult,
   AuthorizationRecord,
@@ -9,8 +11,15 @@ import type {
   AuthzCheckRequest,
   AuthzDecision,
   BuiltInRoleCode,
+  DeviceAuthConfirmRequest,
+  DeviceAuthConfirmResponse,
+  DeviceAuthStartRequest,
+  DeviceAuthStartResponse,
+  DeviceAuthTokenRequest,
+  DeviceAuthTokenResult,
   EffectivePermissionsResponse,
   IssuedAgentToken,
+  ResolvedRequestScope,
   RoleAssignment,
   RoleScopeType,
   VerifiedAgentToken,
@@ -158,5 +167,58 @@ export interface AgentIdentityService {
 
 export const agentIdentityServiceRef = createServiceRef<AgentIdentityService>({
   id: 'identity.agentIdentityService',
+  scope: 'root',
+});
+
+/** OAuth 2.0 RFC 8628 device authorization confirmation state machine (SF-7 T002, D-2, R-identity-006.S1). */
+export interface DeviceAuthService {
+  start(input: DeviceAuthStartRequest): Promise<DeviceAuthStartResponse>;
+  confirm(input: {
+    readonly userCode: string;
+    readonly decision: DeviceAuthConfirmRequest['decision'];
+    readonly orgId: string;
+    readonly actorId: string;
+    readonly actorKind?: 'member' | 'agent' | 'service' | 'local_admin';
+    readonly requestId: string;
+  }): Promise<DeviceAuthConfirmResponse>;
+  exchangeToken(input: DeviceAuthTokenRequest): Promise<DeviceAuthTokenResult>;
+}
+
+export const deviceAuthServiceRef = createServiceRef<DeviceAuthService>({
+  id: 'identity.deviceAuthService',
+  scope: 'root',
+});
+
+/** Multi-organization & team scope listing and per-request withOrg scope verification (SF-7 T002, D-2, R-identity-006.S2). */
+export interface ScopeService {
+  listAccessibleScopes(input: {
+    readonly principalId: string;
+    readonly externalSubject?: string;
+    readonly currentOrgId: string;
+    readonly currentTeamId?: string | null;
+    readonly candidateOrgIds?: readonly string[];
+  }): Promise<AccessibleScopesResponse>;
+  resolveRequestScope(input: {
+    readonly principalId: string;
+    readonly sourceOrgId?: string;
+    readonly externalSubject?: string;
+    readonly targetOrgId: string;
+    readonly targetTeamId?: string | null;
+    readonly requestId: string;
+  }): Promise<ResolvedRequestScope>;
+}
+
+export const scopeServiceRef = createServiceRef<ScopeService>({
+  id: 'identity.scopeService',
+  scope: 'root',
+});
+
+/** Read-only About Fasrun (B20) metadata service (SF-7 T002, D-2, R-identity-006.S2). */
+export interface AboutService {
+  getAbout(input: { readonly orgId: string; readonly memberId: string }): Promise<AboutFasrunResponse>;
+}
+
+export const aboutServiceRef = createServiceRef<AboutService>({
+  id: 'identity.aboutService',
   scope: 'root',
 });

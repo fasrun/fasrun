@@ -28,6 +28,28 @@ export {
   type RoleAssignment,
   type RoleScopeType,
 } from './rbac.js';
+export {
+  ADMIN_CONSOLE_ROLE_CODES,
+  isAdminConsoleRole,
+  type AboutFasrunResponse,
+  type AboutMemberNode,
+  type AboutNodeVersionPolicy,
+  type AccessibleScopesResponse,
+  type DeviceAuthConfirmRequest,
+  type DeviceAuthConfirmResponse,
+  type DeviceAuthStartRequest,
+  type DeviceAuthStartResponse,
+  type DeviceAuthStatus,
+  type DeviceAuthTokenErrorCode,
+  type DeviceAuthTokenErrorResponse,
+  type DeviceAuthTokenRequest,
+  type DeviceAuthTokenResult,
+  type DeviceAuthTokenSuccessResponse,
+  type ResolvedRequestScope,
+  type ScopeOrganizationEntry,
+  type ScopeTeamEntry,
+  type ThirdPartyLicenseEntry,
+} from './portal.js';
 
 /** Plugin identifier of identity; also its database schema and route prefix (tech plan 2.1). */
 export const IDENTITY_PLUGIN_ID = 'identity';

@@ -1,3 +1,12 @@
+export type { AboutService, DeviceAuthService, ScopeService } from '@fasrun/plugin-identity-node';
+export {
+  createAboutService,
+  DEFAULT_PRODUCT_VERSION,
+  DEFAULT_SOURCE_REPO_URL,
+  FASRUN_DOCS_URL,
+  type CreateAboutServiceOptions,
+  type MemberNodeSnapshot,
+} from './application/about-service.js';
 export {
   createAgentIdentityService,
   DEFAULT_AGENT_MAX_TTL_SECONDS,
@@ -9,7 +18,24 @@ export {
   createAuthorizationService,
   type CreateAuthorizationServiceOptions,
 } from './application/authorization-service.js';
+export {
+  createDeviceAuthService,
+  DEFAULT_DEVICE_ACCESS_TOKEN_TTL_SECONDS,
+  DEFAULT_DEVICE_CODE_TTL_SECONDS,
+  DEFAULT_DEVICE_POLL_INTERVAL_SECONDS,
+  DEFAULT_DEVICE_TOKEN_AUDIENCE,
+  DEFAULT_DEVICE_TOKEN_ISSUER,
+  type CreateDeviceAuthServiceOptions,
+} from './application/device-auth-service.js';
 export { createDirectoryService, type DirectoryService } from './application/directory-service.js';
+export {
+  createScopeService,
+  FASRUN_ORG_HEADER,
+  FASRUN_TEAM_HEADER,
+  installRequestScopeHook,
+  installScopeAwareAuthGuard,
+  type CreateScopeServiceOptions,
+} from './application/scope-service.js';
 export {
   assignmentCoversScope,
   createAuthzService,
@@ -47,6 +73,7 @@ export {
 export {
   createIdentityDirectoryRepository,
   type IdentityDirectoryRepository,
+  type OrganizationRecord,
 } from './infrastructure/directory-repository.js';
 export { createRbacRepository, type RbacRepository } from './infrastructure/rbac-repository.js';
 export {
@@ -56,8 +83,11 @@ export {
   identityOidcAuthPlugin,
   identityPlugin as default,
   identityPlugin,
+  registerAboutRoute,
   registerAuthorizationRevocationRoute,
+  registerDeviceAuthRoutes,
   registerEffectivePermissionsRoute,
   registerOAuthWellKnownRoute,
+  registerScopesRoute,
   resolveOAuthMetadata,
 } from './starter/plugin.js';

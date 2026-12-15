@@ -317,7 +317,158 @@ export const M2_WORK_INTERVENTION_HTTP_CONTRACTS: readonly HttpContractDefinitio
   },
 ];
 
+const ScopeTeamEntrySchema = z.object({
+  teamId: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  roles: z.array(z.string()),
+});
+
+const ScopeOrganizationEntrySchema = z.object({
+  orgId: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  memberId: z.string(),
+  orgRoles: z.array(z.string()),
+  allTeamsOption: z.boolean(),
+  teams: z.array(ScopeTeamEntrySchema),
+});
+
+/** M3 identity portal HTTP contracts: OAuth device auth, scope switcher, and B20 About Fasrun (SF-7 T002, D-2, R-identity-006). */
+export const M3_IDENTITY_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
+  {
+    id: 'identity.device_auth_start',
+    plugin: 'identity',
+    method: 'POST',
+    path: '/api/identity/v1/device-auth/start',
+    summary: 'Initiate an OAuth 2.0 RFC 8628 device authorization session for CLI or IDE sign-in',
+    permission: 'public',
+    risk: { readOnly: false, destructive: false, idempotent: false },
+    requestSchema: z.object({
+      clientId: z.string().min(1),
+      clientName: z.string().min(1).optional(),
+      scopes: z.array(z.string().min(1)).min(1),
+      audience: z.string().min(1).optional(),
+    }),
+    responseSchema: z.object({
+      deviceCode: z.string(),
+      userCode: z.string(),
+      verificationUri: z.string(),
+      verificationUriComplete: z.string(),
+      clientId: z.string(),
+      clientName: z.string(),
+      scopes: z.array(z.string()),
+      expiresIn: z.number().int(),
+      interval: z.number().int(),
+      status: z.literal('pending'),
+    }),
+    successStatus: 201,
+  },
+  {
+    id: 'identity.device_auth_confirm',
+    plugin: 'identity',
+    method: 'POST',
+    path: '/api/identity/v1/device-auth/confirm',
+    summary: 'Explicitly approve or deny a pending OAuth 2.0 device authorization request',
+    permission: 'authenticated',
+    risk: { readOnly: false, destructive: false, idempotent: true },
+    requestSchema: z.object({
+      userCode: z.string().min(1),
+      decision: z.enum(['approve', 'deny']),
+      orgId: z.string().min(1).optional(),
+    }),
+    responseSchema: z.object({
+      userCode: z.string(),
+      clientId: z.string(),
+      clientName: z.string(),
+      scopes: z.array(z.string()),
+      status: z.enum(['approved', 'denied']),
+      confirmedBy: z.string(),
+      confirmedAt: z.string(),
+    }),
+    successStatus: 200,
+    supportsIdempotency: true,
+  },
+  {
+    id: 'identity.device_auth_token',
+    plugin: 'identity',
+    method: 'POST',
+    path: '/api/identity/v1/device-auth/token',
+    summary: 'Poll or exchange an approved OAuth 2.0 device code for an access token',
+    permission: 'public',
+    risk: { readOnly: false, destructive: false, idempotent: false },
+    requestSchema: z.object({
+      deviceCode: z.string().min(1),
+      clientId: z.string().min(1),
+    }),
+    responseSchema: z.object({
+      access_token: z.string(),
+      token_type: z.literal('Bearer'),
+      expires_in: z.number().int(),
+      scope: z.string(),
+      audience: z.string(),
+      org_id: z.string(),
+    }),
+    successStatus: 200,
+  },
+  {
+    id: 'identity.list_scopes',
+    plugin: 'identity',
+    method: 'GET',
+    path: '/api/identity/v1/scopes',
+    summary: 'List organizations and teams accessible to the caller in workbench and admin scopes',
+    permission: 'authenticated',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+    responseSchema: z.object({
+      currentOrgId: z.string(),
+      currentTeamId: z.string().nullable(),
+      workbenchScopes: z.array(ScopeOrganizationEntrySchema),
+      adminScopes: z.array(ScopeOrganizationEntrySchema),
+    }),
+  },
+  {
+    id: 'identity.get_about',
+    plugin: 'identity',
+    method: 'GET',
+    path: '/api/identity/v1/about',
+    summary: 'Get Fasrun product version, AGPL-3.0 source link, node version compatibility, and third-party licenses',
+    permission: 'authenticated',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+    responseSchema: z.object({
+      productName: z.literal('Fasrun 帆驭'),
+      productVersion: z.string(),
+      license: z.literal('AGPL-3.0-only'),
+      sourceCodeUrl: z.string(),
+      docsUrl: z.literal('https://fasrun.dev'),
+      nodeVersionPolicy: z.object({
+        minSupportedVersion: z.string(),
+        maxSupportedVersion: z.string().optional(),
+      }),
+      memberNodes: z.array(
+        z.object({
+          nodeId: z.string(),
+          name: z.string(),
+          status: z.string(),
+          version: z.string(),
+          compatible: z.boolean(),
+          upgradeHint: z.string().optional(),
+        }),
+      ),
+      thirdPartyLicenses: z.array(
+        z.object({
+          name: z.string(),
+          version: z.string(),
+          license: z.string(),
+          repository: z.string().optional(),
+        }),
+      ),
+      thirdPartyLicensesGeneratedAt: z.string(),
+    }),
+  },
+];
+
 export const ALL_RESOURCE_HTTP_CONTRACTS: readonly HttpContractDefinition[] = [
   ...M1_RESOURCE_HTTP_CONTRACTS,
   ...M2_WORK_INTERVENTION_HTTP_CONTRACTS,
+  ...M3_IDENTITY_HTTP_CONTRACTS,
 ];

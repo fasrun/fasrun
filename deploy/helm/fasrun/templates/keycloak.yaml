@@ -1,0 +1,77 @@
+{{- if .Values.keycloak.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" . }}-keycloak
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fasrun-keycloak
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fasrun.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: fasrun-keycloak
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: keycloak
+          image: "{{ .Values.keycloak.image.repository }}:{{ .Values.keycloak.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - start
+            - --http-port={{ .Values.keycloak.port }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.keycloak.port }}
+          env:
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            {{- if .Values.keycloak.theme.enabled }}
+            - name: KC_SPI_THEME_DEFAULT
+              value: {{ .Values.keycloak.theme.name | quote }}
+            {{- end }}
+          {{- if .Values.keycloak.theme.enabled }}
+          volumeMounts:
+            - name: keycloak-theme
+              mountPath: /opt/keycloak/themes/{{ .Values.keycloak.theme.name }}/login
+              readOnly: true
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      {{- if .Values.keycloak.theme.enabled }}
+      volumes:
+        - name: keycloak-theme
+          configMap:
+            name: {{ .Values.keycloak.theme.configMapName }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" . }}-keycloak
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-keycloak
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fasrun-keycloak
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.keycloak.port }}
+      targetPort: http
+{{- end }}

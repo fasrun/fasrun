@@ -13,7 +13,33 @@ import type {
 } from '@fasrun/plugin-identity-common';
 import { and, eq } from 'drizzle-orm';
 import type { LocalAdminRecord, LocalAdminRepository } from '../application/local-admin.js';
-import { externalAccountLink, localAdminAccount, member, team, teamMember } from './schema/index.js';
+import { externalAccountLink, localAdminAccount, member, organization, team, teamMember } from './schema/index.js';
+
+export interface OrganizationRecord {
+  readonly id: string;
+  readonly orgId: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly deactivatedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly createdBy: string;
+  readonly version: number;
+}
+
+function toOrganization(row: typeof organization.$inferSelect): OrganizationRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    name: row.name,
+    slug: row.slug,
+    deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
 
 function toTeam(row: typeof team.$inferSelect): Team {
   return {
@@ -62,6 +88,13 @@ function toLink(row: typeof externalAccountLink.$inferSelect): ExternalAccountLi
 }
 
 export interface IdentityDirectoryRepository extends LocalAdminRepository {
+  createOrganization(input: {
+    id?: string;
+    name: string;
+    slug: string;
+    createdBy: string;
+  }): Promise<OrganizationRecord>;
+  getOrganization(orgId: string): Promise<OrganizationRecord | undefined>;
   createTeam(input: {
     orgId: string;
     name: string;
@@ -118,6 +151,30 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
 /** PostgreSQL repository operating strictly through `database.withOrg(...)` so RLS is enforced on every query. */
 export function createIdentityDirectoryRepository(database: OrgScopedDatabaseService): IdentityDirectoryRepository {
   return {
+    async createOrganization(input) {
+      const orgId = input.id ?? newId('org');
+      return database.withOrg(orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(organization)
+          .values({
+            id: orgId,
+            orgId,
+            name: input.name,
+            slug: input.slug,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toOrganization(inserted!);
+      });
+    },
+
+    async getOrganization(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx.select().from(organization).where(eq(organization.id, orgId));
+        return row ? toOrganization(row) : undefined;
+      });
+    },
+
     async createTeam(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const [inserted] = await tx
