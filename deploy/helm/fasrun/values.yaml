@@ -105,6 +105,10 @@ keycloak:
   image:
     repository: quay.io/keycloak/keycloak
     tag: '26.0'
+  theme:
+    enabled: false
+    name: fasrun
+    configMapName: fasrun-keycloak-theme
 
 # M2: Observability backend (OpenTelemetry collector, traces, metrics, logs).
 observability:

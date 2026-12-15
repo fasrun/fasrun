@@ -1,0 +1,384 @@
+// Multi-org/team scope switcher metadata service and per-request withOrg scope guard (SF-7 T002, D-2, R-identity-006.S2, TC-PRF-002).
+import type { AuditService, AuthenticatedPrincipal, AuthService } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError, isId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import {
+  isAdminConsoleRole,
+  type AccessibleScopesResponse,
+  type BuiltInRoleCode,
+  type Member,
+  type ResolvedRequestScope,
+  type ScopeOrganizationEntry,
+  type ScopeTeamEntry,
+} from '@fasrun/plugin-identity-common';
+import type { ScopeService } from '@fasrun/plugin-identity-node';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
+import type { RbacRepository } from '../infrastructure/rbac-repository.js';
+
+export const FASRUN_ORG_HEADER = 'x-fasrun-org-id';
+export const FASRUN_TEAM_HEADER = 'x-fasrun-team-id';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    fasrunScope?: ResolvedRequestScope;
+  }
+}
+
+export interface CreateScopeServiceOptions {
+  readonly directoryRepository: IdentityDirectoryRepository;
+  readonly rbacRepository: RbacRepository;
+  readonly audit: AuditService;
+  /** Supplies candidate org IDs to inspect per-org via isolated `withOrg(orgId)` transactions. */
+  readonly listCandidateOrgIds?: () => Promise<readonly string[]> | readonly string[];
+}
+
+function uniqueSortedRoles(roles: Iterable<BuiltInRoleCode>): readonly BuiltInRoleCode[] {
+  return [...new Set(roles)].sort();
+}
+
+async function resolveMemberInOrg(
+  directoryRepository: IdentityDirectoryRepository,
+  orgId: string,
+  principalId: string,
+  externalSubject?: string,
+): Promise<Member | undefined> {
+  if (isId('mem', principalId)) {
+    const byId = await directoryRepository.getMemberById(orgId, principalId);
+    if (byId && byId.deactivatedAt === null) return byId;
+  }
+  if (externalSubject) {
+    const bySubject = await directoryRepository.findMemberBySubject(orgId, externalSubject);
+    if (bySubject && bySubject.deactivatedAt === null) return bySubject;
+  }
+  const byPrincipalSubject = await directoryRepository.findMemberBySubject(orgId, principalId);
+  if (byPrincipalSubject && byPrincipalSubject.deactivatedAt === null) return byPrincipalSubject;
+  return undefined;
+}
+
+export function createScopeService(options: CreateScopeServiceOptions): ScopeService {
+  async function inferExternalSubject(
+    orgId: string | undefined,
+    principalId: string,
+    explicitSubject?: string,
+  ): Promise<string | undefined> {
+    if (explicitSubject) return explicitSubject;
+    if (orgId && isId('org', orgId) && isId('mem', principalId)) {
+      const current = await options.directoryRepository.getMemberById(orgId, principalId);
+      if (current?.externalSubject) return current.externalSubject;
+    }
+    return undefined;
+  }
+
+  return {
+    async listAccessibleScopes(input): Promise<AccessibleScopesResponse> {
+      const discovered = (await options.listCandidateOrgIds?.()) ?? [];
+      const candidateSet = new Set<string>();
+      for (const candidate of [input.currentOrgId, ...(input.candidateOrgIds ?? []), ...discovered]) {
+        if (candidate && isId('org', candidate)) candidateSet.add(candidate);
+      }
+
+      const effectiveSubject = await inferExternalSubject(input.currentOrgId, input.principalId, input.externalSubject);
+
+      const workbenchScopes: ScopeOrganizationEntry[] = [];
+      const adminScopes: ScopeOrganizationEntry[] = [];
+
+      for (const orgId of candidateSet) {
+        const org = await options.directoryRepository.getOrganization(orgId);
+        if (!org || org.deactivatedAt !== null) continue;
+
+        const memberRecord = await resolveMemberInOrg(
+          options.directoryRepository,
+          orgId,
+          input.principalId,
+          effectiveSubject,
+        );
+        if (!memberRecord) continue;
+
+        const assignments = await options.rbacRepository.listActiveRoleAssignments(orgId, memberRecord.id);
+        if (assignments.length === 0) continue;
+
+        const orgLevelRoles = uniqueSortedRoles(
+          assignments
+            .filter((a) => a.scopeType === 'organization' || a.scopeType === 'platform')
+            .map((a) => a.roleCode),
+        );
+
+        const teamRoleMap = new Map<string, Set<BuiltInRoleCode>>();
+        for (const a of assignments) {
+          if (a.scopeType === 'team') {
+            const set = teamRoleMap.get(a.scopeRefId) ?? new Set<BuiltInRoleCode>();
+            set.add(a.roleCode);
+            teamRoleMap.set(a.scopeRefId, set);
+          }
+        }
+
+        const [allTeams, memberTeams] = await Promise.all([
+          options.directoryRepository.listTeams(orgId),
+          options.directoryRepository.listTeamsForMember(orgId, memberRecord.id),
+        ]);
+        const activeTeams = allTeams.filter((t) => t.deactivatedAt === null);
+        const memberTeamIds = new Set(memberTeams.filter((t) => t.deactivatedAt === null).map((t) => t.id));
+
+        const workbenchTeams: ScopeTeamEntry[] = [];
+        const adminTeams: ScopeTeamEntry[] = [];
+
+        for (const teamRecord of activeTeams) {
+          const directTeamRoles = teamRoleMap.get(teamRecord.id);
+          const hasAccessToTeam =
+            orgLevelRoles.length > 0 || memberTeamIds.has(teamRecord.id) || (directTeamRoles?.size ?? 0) > 0;
+          if (!hasAccessToTeam) continue;
+
+          const combinedTeamRoles = uniqueSortedRoles([...orgLevelRoles, ...(directTeamRoles ?? [])]);
+          if (combinedTeamRoles.length === 0) continue;
+
+          workbenchTeams.push({
+            teamId: teamRecord.id,
+            name: teamRecord.name,
+            slug: teamRecord.slug,
+            roles: combinedTeamRoles,
+          });
+
+          const teamAdminRoles = combinedTeamRoles.filter(isAdminConsoleRole);
+          if (teamAdminRoles.length > 0) {
+            adminTeams.push({
+              teamId: teamRecord.id,
+              name: teamRecord.name,
+              slug: teamRecord.slug,
+              roles: teamAdminRoles,
+            });
+          }
+        }
+
+        workbenchScopes.push({
+          orgId: org.id,
+          name: org.name,
+          slug: org.slug,
+          memberId: memberRecord.id,
+          orgRoles: orgLevelRoles,
+          allTeamsOption: orgLevelRoles.length > 0 || workbenchTeams.length > 1,
+          teams: workbenchTeams,
+        });
+
+        const orgAdminRoles = orgLevelRoles.filter(isAdminConsoleRole);
+        if (orgAdminRoles.length > 0 || adminTeams.length > 0) {
+          adminScopes.push({
+            orgId: org.id,
+            name: org.name,
+            slug: org.slug,
+            memberId: memberRecord.id,
+            orgRoles: orgAdminRoles,
+            allTeamsOption: orgAdminRoles.length > 0,
+            teams: adminTeams,
+          });
+        }
+      }
+
+      return {
+        currentOrgId: input.currentOrgId,
+        currentTeamId: input.currentTeamId ?? null,
+        workbenchScopes,
+        adminScopes,
+      };
+    },
+
+    async resolveRequestScope(input): Promise<ResolvedRequestScope> {
+      if (!isId('org', input.targetOrgId)) {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `Invalid target organization id "${input.targetOrgId}"`, {
+          targetOrgId: input.targetOrgId,
+          problemCode: 'identity.invalid_scope_org',
+        });
+      }
+
+      const effectiveSubject = await inferExternalSubject(input.sourceOrgId, input.principalId, input.externalSubject);
+
+      const memberRecord = await resolveMemberInOrg(
+        options.directoryRepository,
+        input.targetOrgId,
+        input.principalId,
+        effectiveSubject,
+      );
+      if (!memberRecord) {
+        await options.audit.record(
+          { orgId: PLATFORM_ORG_ID, actorId: input.principalId, requestId: input.requestId },
+          'identity.scope_switch_denied',
+          { targetOrgId: input.targetOrgId, reason: 'member_not_in_org' },
+        );
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          `Caller has no active membership in organization "${input.targetOrgId}"`,
+          { targetOrgId: input.targetOrgId, problemCode: 'identity.scope_forbidden' },
+        );
+      }
+
+      const assignments = await options.rbacRepository.listActiveRoleAssignments(input.targetOrgId, memberRecord.id);
+      if (assignments.length === 0) {
+        await options.audit.record(
+          { orgId: input.targetOrgId, actorId: memberRecord.id, requestId: input.requestId },
+          'identity.scope_switch_denied',
+          { targetOrgId: input.targetOrgId, reason: 'no_active_roles' },
+        );
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          `Caller has no active roles in organization "${input.targetOrgId}"`,
+          { targetOrgId: input.targetOrgId, problemCode: 'identity.scope_forbidden' },
+        );
+      }
+
+      let resolvedTeamId: string | null = null;
+      if (input.targetTeamId) {
+        if (!isId('tem', input.targetTeamId)) {
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `Invalid target team id "${input.targetTeamId}"`, {
+            targetTeamId: input.targetTeamId,
+            problemCode: 'identity.invalid_scope_team',
+          });
+        }
+        const teams = await options.directoryRepository.listTeams(input.targetOrgId);
+        const targetTeam = teams.find((t) => t.id === input.targetTeamId && t.deactivatedAt === null);
+        if (!targetTeam) {
+          throw new FasrunError(
+            ErrorCodes.FORBIDDEN,
+            `Team "${input.targetTeamId}" does not belong to organization "${input.targetOrgId}"`,
+            {
+              targetOrgId: input.targetOrgId,
+              targetTeamId: input.targetTeamId,
+              problemCode: 'identity.scope_forbidden',
+            },
+          );
+        }
+        resolvedTeamId = targetTeam.id;
+      }
+
+      const roles = uniqueSortedRoles(assignments.map((a) => a.roleCode));
+      return {
+        orgId: input.targetOrgId,
+        memberId: memberRecord.id,
+        teamId: resolvedTeamId,
+        roles,
+      };
+    },
+  };
+}
+
+function readSingleHeader(request: FastifyRequest, name: string): string | undefined {
+  const raw = request.headers[name];
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (Array.isArray(raw) && raw[0]) {
+    const trimmed = raw[0].trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Installs a Fastify `preHandler` hook that verifies `X-Fasrun-Org-Id` / `X-Fasrun-Team-Id` headers per request
+ * against `scopeService` so every request enters its own verified `withOrg(orgId)` context and never reuses
+ * a previous request's organization context (R-identity-006.S2).
+ */
+export function installRequestScopeHook(server: FastifyInstance, scopeService: ScopeService): void {
+  server.addHook('preHandler', async (request: FastifyRequest) => {
+    const principal = request.fasrunPrincipal;
+    if (!principal) return;
+
+    const requestedOrgId = readSingleHeader(request, FASRUN_ORG_HEADER);
+    const requestedTeamId = readSingleHeader(request, FASRUN_TEAM_HEADER);
+    if (!requestedOrgId && !requestedTeamId) return;
+
+    const targetOrgId = requestedOrgId ?? principal.orgId;
+    const resolved = await scopeService.resolveRequestScope({
+      principalId: principal.principalId,
+      sourceOrgId: principal.orgId,
+      targetOrgId,
+      ...(requestedTeamId ? { targetTeamId: requestedTeamId } : {}),
+      requestId: String(request.id),
+    });
+
+    request.fasrunScope = resolved;
+    request.fasrunPrincipal = {
+      ...principal,
+      orgId: resolved.orgId,
+      principalId: resolved.memberId,
+      memberId: resolved.memberId,
+    };
+  });
+}
+
+function extractBearer(request: FastifyRequest): string | undefined {
+  const header = request.headers.authorization;
+  if (!header) return undefined;
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match?.[1]?.trim();
+}
+
+/**
+ * Installs a combined authentication, per-request `X-Fasrun-Org-Id`/`X-Fasrun-Team-Id` scope verification,
+ * and RBAC authorization guard so switching organizations always re-enters `withOrg(targetOrgId)` and evaluates
+ * permissions in the switched organization (R-identity-006.S2).
+ */
+export function installScopeAwareAuthGuard(
+  server: FastifyInstance,
+  deps: {
+    readonly auth: AuthService;
+    readonly scopeService: ScopeService;
+    readonly onPrincipalResolved?: (principal: AuthenticatedPrincipal) => void;
+  },
+): void {
+  server.addHook('preHandler', async (request: FastifyRequest) => {
+    const decl = request.routeOptions.config?.fasrunAuth;
+    if (!decl || decl.permission === 'public') return;
+
+    const token = extractBearer(request);
+    if (!token) {
+      throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Missing Bearer authentication token', {
+        problemCode: 'identity.missing_token',
+      });
+    }
+
+    let principal = await deps.auth.authenticate(token);
+    const requestedOrgId = readSingleHeader(request, FASRUN_ORG_HEADER);
+    const requestedTeamId = readSingleHeader(request, FASRUN_TEAM_HEADER);
+
+    if (requestedOrgId || requestedTeamId) {
+      const targetOrgId = requestedOrgId ?? principal.orgId;
+      const resolved = await deps.scopeService.resolveRequestScope({
+        principalId: principal.principalId,
+        sourceOrgId: principal.orgId,
+        targetOrgId,
+        ...(requestedTeamId ? { targetTeamId: requestedTeamId } : {}),
+        requestId: String(request.id),
+      });
+      request.fasrunScope = resolved;
+      principal = {
+        ...principal,
+        orgId: resolved.orgId,
+        principalId: resolved.memberId,
+        memberId: resolved.memberId,
+      };
+    }
+
+    request.fasrunPrincipal = principal;
+    deps.onPrincipalResolved?.(principal);
+
+    if (deps.auth.authorize) {
+      const decision = await deps.auth.authorize({
+        principal,
+        permission: decl.permission,
+        scopeType: request.fasrunScope?.teamId ? 'team' : 'organization',
+        scopeId: request.fasrunScope?.teamId ?? principal.orgId,
+      });
+      if (!decision.allowed) {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          decision.reason ?? `Missing required permission "${decl.permission}"`,
+          {
+            permission: decl.permission,
+            ...(decision.matchedRule ? { matchedRule: decision.matchedRule } : {}),
+            problemCode: 'identity.forbidden',
+          },
+        );
+      }
+    }
+  });
+}

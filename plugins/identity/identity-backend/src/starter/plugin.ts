@@ -11,7 +11,14 @@ import {
   type OAuthAuthorizationServerMetadata,
   type RoleScopeType,
 } from '@fasrun/plugin-identity-common';
-import type { AgentIdentityService, AuthorizationService, AuthzService } from '@fasrun/plugin-identity-node';
+import type {
+  AboutService,
+  AgentIdentityService,
+  AuthorizationService,
+  AuthzService,
+  DeviceAuthService,
+  ScopeService,
+} from '@fasrun/plugin-identity-node';
 import type { FastifyInstance } from 'fastify';
 import { decodeJwt } from 'jose';
 import { createOidcVerifier, type OidcVerifier } from '../application/oidc-verifier.js';
@@ -127,6 +134,163 @@ export function registerAuthorizationRevocationRoute(
   );
 }
 
+/** Registers OAuth 2.0 device authorization routes (`/device-auth/{start,confirm,token}`) (SF-7 T002, D-2, R-identity-006.S1). */
+export function registerDeviceAuthRoutes(
+  server: FastifyInstance,
+  deviceAuthService: DeviceAuthService,
+  options: { readonly prefix?: string } = {},
+): void {
+  const prefix = (options.prefix ?? '').replace(/\/+$/, '');
+
+  server.post(
+    `${prefix}/device-auth/start`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'public',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Initiates an OAuth 2.0 RFC 8628 device authorization session',
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = (request.body ?? {}) as {
+        clientId?: string;
+        clientName?: string;
+        scopes?: string[];
+        audience?: string;
+      };
+      const started = await deviceAuthService.start({
+        clientId: body.clientId ?? '',
+        ...(body.clientName ? { clientName: body.clientName } : {}),
+        scopes: Array.isArray(body.scopes) ? body.scopes : [],
+        ...(body.audience ? { audience: body.audience } : {}),
+      });
+      return reply.status(201).send(started);
+    },
+  );
+
+  server.post(
+    `${prefix}/device-auth/confirm`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Explicitly approves or denies a pending OAuth 2.0 device authorization request',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) {
+        return reply.status(401).send({ status: 401, code: 'identity.unauthorized', detail: 'Missing principal' });
+      }
+      const body = (request.body ?? {}) as {
+        userCode?: string;
+        decision?: 'approve' | 'deny';
+        orgId?: string;
+      };
+      const decision = body.decision === 'deny' ? 'deny' : 'approve';
+      const confirmed = await deviceAuthService.confirm({
+        userCode: body.userCode ?? '',
+        decision,
+        orgId: body.orgId ?? principal.orgId,
+        actorId: principal.memberId ?? principal.principalId,
+        ...(principal.kind ? { actorKind: principal.kind } : {}),
+        requestId: String(request.id),
+      });
+      return reply.status(200).send(confirmed);
+    },
+  );
+
+  server.post(
+    `${prefix}/device-auth/token`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'public',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Polls or exchanges a device_code for a short-lived audience-restricted access token',
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = (request.body ?? {}) as { deviceCode?: string; clientId?: string };
+      const result = await deviceAuthService.exchangeToken({
+        deviceCode: body.deviceCode ?? '',
+        clientId: body.clientId ?? '',
+      });
+      return reply.status(result.status).send(result.payload);
+    },
+  );
+}
+
+/** Registers `GET /scopes` returning accessible workbench and admin scopes (SF-7 T002, D-2, R-identity-006.S2). */
+export function registerScopesRoute(
+  server: FastifyInstance,
+  scopeService: ScopeService,
+  options: { readonly prefix?: string } = {},
+): void {
+  const prefix = (options.prefix ?? '').replace(/\/+$/, '');
+  server.get(
+    `${prefix}/scopes`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Lists organizations and teams the authenticated member can access in workbench and admin scopes',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) {
+        return reply.status(401).send({ status: 401, code: 'identity.unauthorized', detail: 'Missing principal' });
+      }
+      const scopes = await scopeService.listAccessibleScopes({
+        principalId: principal.memberId ?? principal.principalId,
+        currentOrgId: principal.orgId,
+        currentTeamId: request.fasrunScope?.teamId ?? null,
+      });
+      return reply.status(200).send(scopes);
+    },
+  );
+}
+
+/** Registers read-only `GET /about` (B20) visible to any authenticated role (SF-7 T002, D-2, R-identity-006.S2). */
+export function registerAboutRoute(
+  server: FastifyInstance,
+  aboutService: AboutService,
+  options: { readonly prefix?: string } = {},
+): void {
+  const prefix = (options.prefix ?? '').replace(/\/+$/, '');
+  server.get(
+    `${prefix}/about`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Returns Fasrun product version, AGPL-3.0 source link, node compatibility, and third-party licenses',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) {
+        return reply.status(401).send({ status: 401, code: 'identity.unauthorized', detail: 'Missing principal' });
+      }
+      const about = await aboutService.getAbout({
+        orgId: principal.orgId,
+        memberId: principal.memberId ?? principal.principalId,
+      });
+      return reply.status(200).send(about);
+    },
+  );
+}
+
 /**
  * Builds an AuthService provider combining OIDC member verification, short-lived agent JWT verification,
  * and unified AuthzService enforcement for HTTP route protection (D-2, D-4, D-5, D-6).
@@ -179,6 +343,9 @@ export function createIdentityAuthProvider(options: {
     },
 
     async authorize(input) {
+      if (input.permission === 'authenticated') {
+        return { allowed: true, matchedRule: 'identity.authenticated' };
+      }
       if (!options.authzService) {
         return { allowed: false, reason: 'Authorization service is not configured' };
       }
@@ -190,7 +357,10 @@ export function createIdentityAuthProvider(options: {
           ? { authorizationRecordId: input.principal.authorizationRecordId }
           : {}),
         permission: input.permission,
-        scope: { orgId: input.principal.orgId },
+        scope: {
+          orgId: input.principal.orgId,
+          ...(input.scopeType === 'team' && input.scopeId ? { teamId: input.scopeId } : {}),
+        },
         ...(input.resource ? { resource: input.resource } : {}),
         requestId: 'http-authz',
       });

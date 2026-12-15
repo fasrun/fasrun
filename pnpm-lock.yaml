@@ -1078,6 +1078,9 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../../../packages/contracts-core
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../../environment/environment-common
       '@fasrun/plugin-identity-common':
         specifier: workspace:*
         version: link:../identity-common

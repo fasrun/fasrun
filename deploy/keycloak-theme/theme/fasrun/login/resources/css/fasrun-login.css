@@ -1,0 +1,158 @@
+/* Fasrun A0 Keycloakify Theme Styles — consumes @fasrun/ui --fasrun-* semantic tokens */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --fasrun-color-bg: #0b1120;
+    --fasrun-color-surface: #111827;
+    --fasrun-color-surface-elevated: #1e293b;
+    --fasrun-color-border: #334155;
+    --fasrun-color-text-primary: #f8fafc;
+    --fasrun-color-text-secondary: #cbd5e1;
+    --fasrun-color-text-muted: #94a3b8;
+    --fasrun-color-accent: #60a5fa;
+    --fasrun-color-accent-contrast: #0b1120;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body.fasrun-auth-body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--fasrun-space-6);
+  background: var(--fasrun-color-bg);
+  color: var(--fasrun-color-text-primary);
+  font-family: var(--fasrun-font-sans);
+  line-height: 1.5;
+}
+
+.fasrun-auth-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--fasrun-color-surface);
+  border: 1px solid var(--fasrun-color-border);
+  border-radius: var(--fasrun-radius-lg);
+  padding: var(--fasrun-space-8);
+}
+
+.fasrun-auth-brand {
+  margin: 0 0 var(--fasrun-space-2);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--fasrun-color-text-primary);
+}
+
+.fasrun-auth-subtitle {
+  margin: 0 0 var(--fasrun-space-6);
+  font-size: 14px;
+  color: var(--fasrun-color-text-secondary);
+}
+
+.fasrun-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: var(--fasrun-space-3) var(--fasrun-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--fasrun-radius-md);
+  background: var(--fasrun-color-accent);
+  color: var(--fasrun-color-accent-contrast);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.fasrun-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: var(--fasrun-space-3) var(--fasrun-space-4);
+  border: 1px solid var(--fasrun-color-border);
+  border-radius: var(--fasrun-radius-md);
+  background: var(--fasrun-color-surface-elevated);
+  color: var(--fasrun-color-text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.fasrun-local-emergency {
+  margin-top: var(--fasrun-space-6);
+  padding-top: var(--fasrun-space-4);
+  border-top: 1px solid var(--fasrun-color-border);
+}
+
+.fasrun-local-emergency > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--fasrun-color-text-muted);
+}
+
+.fasrun-field {
+  margin-top: var(--fasrun-space-4);
+}
+
+.fasrun-field label {
+  display: block;
+  margin-bottom: var(--fasrun-space-1);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fasrun-color-text-secondary);
+}
+
+.fasrun-field input {
+  width: 100%;
+  padding: var(--fasrun-space-2) var(--fasrun-space-3);
+  border: 1px solid var(--fasrun-color-border);
+  border-radius: var(--fasrun-radius-md);
+  background: var(--fasrun-color-bg);
+  color: var(--fasrun-color-text-primary);
+  font-size: 14px;
+}
+
+.fasrun-device-code {
+  display: inline-block;
+  margin: var(--fasrun-space-2) 0 var(--fasrun-space-4);
+  padding: var(--fasrun-space-2) var(--fasrun-space-4);
+  border-radius: var(--fasrun-radius-md);
+  background: var(--fasrun-color-surface-elevated);
+  border: 1px solid var(--fasrun-color-border);
+  font-family: var(--fasrun-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--fasrun-color-text-primary);
+}
+
+.fasrun-scope-list {
+  margin: var(--fasrun-space-3) 0 var(--fasrun-space-5);
+  padding-left: var(--fasrun-space-5);
+  color: var(--fasrun-color-text-secondary);
+  font-size: 14px;
+}
+
+.fasrun-alert-error {
+  margin-bottom: var(--fasrun-space-4);
+  padding: var(--fasrun-space-3);
+  border-radius: var(--fasrun-radius-md);
+  background: var(--fasrun-color-danger-bg);
+  color: var(--fasrun-color-danger);
+  font-size: 13px;
+}
+
+.fasrun-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--fasrun-space-3);
+  margin-top: var(--fasrun-space-4);
+}

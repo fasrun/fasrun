@@ -1,8 +1,17 @@
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BackendFeature, DataRefService, EventsService } from '@fasrun/backend-plugin-api';
+import {
+  coreServices,
+  createServiceFactory,
+  type AuthenticatedPrincipal,
+  type AuthService,
+  type BackendFeature,
+  type DataRefService,
+  type EventsService,
+} from '@fasrun/backend-plugin-api';
 import {
   createBackend,
   createDatabaseService,
@@ -34,7 +43,21 @@ import {
   type NodeGrpcServerOptions,
   type NodeGrpcServerTlsConfig,
 } from '@fasrun/plugin-environment-backend';
-import { registerOAuthWellKnownRoute } from '@fasrun/plugin-identity-backend';
+import {
+  createAboutService,
+  createDeviceAuthService,
+  createIdentityDirectoryRepository,
+  createRbacRepository,
+  createScopeService,
+  installScopeAwareAuthGuard,
+  registerAboutRoute,
+  registerDeviceAuthRoutes,
+  registerOAuthWellKnownRoute,
+  registerScopesRoute,
+  type AboutService,
+  type DeviceAuthService,
+  type ScopeService,
+} from '@fasrun/plugin-identity-backend';
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
 import { registerHostRoutes, withTimeout } from './http.js';
@@ -67,6 +90,8 @@ export interface CoreHostOptions {
   connectDataRef?: DataRefService;
   connectEvents?: EventsService;
   nodeGrpc?: CoreHostNodeGrpcConfig;
+  auth?: AuthService;
+  listCandidateOrgIds?: () => Promise<readonly string[]> | readonly string[];
 }
 
 export interface CoreHost {
@@ -80,6 +105,9 @@ export interface CoreHost {
   readonly nodeGrpcServer?: NodeGrpcServer;
   readonly environmentRepository: EnvironmentRepository;
   readonly executionScheduler: ExecutionSchedulerService;
+  readonly deviceAuthService: DeviceAuthService;
+  readonly scopeService: ScopeService;
+  readonly aboutService: AboutService;
   stop(): Promise<void>;
 }
 
@@ -116,7 +144,34 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   // A failed idle connection must not crash the process; readiness reports it instead.
   pool.on('error', (error) => logger.warn({ err: error }, 'database connection error'));
-  const assembled = createBackend({ component: COMPONENT, env, logger });
+  const scopedPrincipalStore = new AsyncLocalStorage<{ principal?: AuthenticatedPrincipal }>();
+  const backendServices = options.auth
+    ? [
+        createServiceFactory({
+          service: coreServices.auth,
+          deps: {},
+          factory: (): AuthService => ({
+            authenticate: (credential, authOpts) => {
+              const scoped = scopedPrincipalStore.getStore()?.principal;
+              if (scoped) return Promise.resolve(scoped);
+              return options.auth!.authenticate(credential, authOpts);
+            },
+            ...(options.auth!.authorize ? { authorize: (input) => options.auth!.authorize!(input) } : {}),
+          }),
+        }),
+      ]
+    : undefined;
+  const assembled = createBackend({
+    component: COMPONENT,
+    env,
+    logger,
+    ...(backendServices ? { services: backendServices } : {}),
+  });
+  if (options.auth) {
+    assembled.server.addHook('onRequest', (_request, _reply, done) => {
+      scopedPrincipalStore.run({}, done);
+    });
+  }
   for (const plugin of options.plugins ?? defaultPlugins) assembled.add(plugin);
   registerHostRoutes(assembled.server, logger, {
     ready: async () => {
@@ -154,6 +209,57 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const envDb = createDatabaseService(pool, 'environment');
   const environmentRepository = createEnvironmentRepository(envDb);
   const versionPolicy = resolveNodeVersionPolicy(config);
+
+  const identityDb = createDatabaseService(pool, 'identity');
+  const identityDirectoryRepo = createIdentityDirectoryRepository(identityDb);
+  const rbacRepo = createRbacRepository(identityDb);
+  const deviceTokenSecret = config.get('DEVICE_TOKEN_SECRET');
+  const oidcIssuer = config.get('OIDC_ISSUER');
+  const oidcAudience = config.get('OIDC_AUDIENCE');
+  const deviceAuthService = createDeviceAuthService({
+    audit,
+    ...(deviceTokenSecret ? { signingSecret: deviceTokenSecret } : {}),
+    ...(oidcIssuer ? { issuer: oidcIssuer } : {}),
+    ...(oidcAudience ? { defaultAudience: oidcAudience } : {}),
+  });
+  const scopeService = createScopeService({
+    directoryRepository: identityDirectoryRepo,
+    rbacRepository: rbacRepo,
+    audit,
+    ...(options.listCandidateOrgIds ? { listCandidateOrgIds: options.listCandidateOrgIds } : {}),
+  });
+  const productVersion = config.get('PRODUCT_VERSION');
+  const sourceRef = config.get('SOURCE_REF');
+  const aboutService = createAboutService({
+    ...(productVersion ? { productVersion } : {}),
+    ...(sourceRef ? { sourceRef } : {}),
+    nodeVersionPolicy: versionPolicy,
+    listMemberNodes: async (orgId, memberId) => {
+      const nodes = await environmentRepository.listNodes(orgId);
+      return nodes
+        .filter((node) => node.ownerMemberId === memberId)
+        .map((node) => ({
+          id: node.id,
+          name: node.name,
+          status: node.status,
+          version: node.nodeVersion,
+        }));
+    },
+  });
+  if (options.auth) {
+    installScopeAwareAuthGuard(assembled.server, {
+      auth: options.auth,
+      scopeService,
+      onPrincipalResolved: (principal) => {
+        const box = scopedPrincipalStore.getStore();
+        if (box) box.principal = principal;
+      },
+    });
+  }
+  registerDeviceAuthRoutes(assembled.server, deviceAuthService, { prefix: '/api/identity/v1' });
+  registerScopesRoute(assembled.server, scopeService, { prefix: '/api/identity/v1' });
+  registerAboutRoute(assembled.server, aboutService, { prefix: '/api/identity/v1' });
+
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
   let nodeGrpcServer: NodeGrpcServer | undefined;
   if (nodeGrpcCfg) {
@@ -240,6 +346,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(nodeGrpcServer ? { nodeGrpcServer } : {}),
     environmentRepository,
     executionScheduler,
+    deviceAuthService,
+    scopeService,
+    aboutService,
     async stop() {
       await backend.stop();
       await pool.end();
