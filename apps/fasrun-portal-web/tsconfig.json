@@ -23,5 +23,5 @@
     { "path": "../../plugins/orchestration/orchestration-web" },
     { "path": "../../plugins/spec/spec-web" }
   ],
-  "include": ["src/**/*.ts", "src/**/*.tsx", "rsbuild.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "rsbuild.config.ts", "vitest.config.ts"]
 }
