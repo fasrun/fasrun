@@ -1,0 +1,123 @@
+// Canonical Xinghe Tech fixed dataset for B8 Current Specifications & 3-Source Drift Findings (SF-8 T010, R-spec-009, TC-UI-005).
+import type { SpecDriftFindingView, SpecRequirementItem } from './types.js';
+
+export const XINGHE_ORG_MAIN_SPEC_ID = 'org_01J0XINGHE0000000000000001';
+
+export const XINGHE_CURRENT_REQUIREMENTS: readonly SpecRequirementItem[] = [
+  {
+    id: 'R-trade-001',
+    capability: 'trade-settlement',
+    capabilityLabel: '订单结算',
+    title: '结算重试必须保证幂等键与分布式锁不产生重复扣款',
+    repo: 'xinghe/trade-core',
+    specPath: 'fasrun/specs/trade-settlement/spec.md',
+    status: 'drift_detected',
+    updatedAt: '2026-06-01T08:30:00.000Z',
+    scenarios: [
+      {
+        id: 'R-trade-001.S1',
+        title: '超时重试命中幂等记录时直接返回上次结算结果',
+        given: '同一订单编号在 5 分钟内重复提交结算请求',
+        when: '网关因上游抖动触发 100ms 指数退避重试',
+        then: '账户余额仅扣减一次且返回首次交易流水号',
+        tracedTestIds: ['TC-TRADE-001'],
+      },
+      {
+        id: 'R-trade-001.S2',
+        title: '并发退款与结算冲突时进入人工对账工单',
+        given: '同一笔订单同时收到退款与结算确认回调',
+        when: '锁竞争检测到状态分叉',
+        then: '中止自动记账并生成高优对账待办',
+        tracedTestIds: [],
+      },
+    ],
+  },
+  {
+    id: 'R-pay-002',
+    capability: 'payment-gateway',
+    capabilityLabel: '支付网关',
+    title: '第三方支付渠道签名校验与密钥轮换双版本宽限期',
+    repo: 'xinghe/pay-gateway',
+    specPath: 'fasrun/specs/payment-gateway/spec.md',
+    status: 'verified',
+    updatedAt: '2026-05-29T16:10:00.000Z',
+    scenarios: [
+      {
+        id: 'R-pay-002.S1',
+        title: '密钥轮换窗口期内新旧两版密钥均可验签且拒绝过期签名',
+        given: '网关已激活 v2 密钥并保留 v1 宽限期 24 小时',
+        when: '收到携带 v1 或 v2 签名的回调请求',
+        then: '合法签名均通过验证，重放超过 5 分钟时间戳被拒收',
+        tracedTestIds: ['TC-PAY-004', 'TC-PAY-005'],
+      },
+    ],
+  },
+  {
+    id: 'R-auth-003',
+    capability: 'identity-sso',
+    capabilityLabel: '统一认证',
+    title: 'OIDC 会话退出不影响已签发 PAT 与预登记 MCP 客户端',
+    repo: 'xinghe/portal-web',
+    specPath: 'fasrun/specs/identity-sso/spec.md',
+    status: 'drift_detected',
+    updatedAt: '2026-05-28T11:20:00.000Z',
+    scenarios: [
+      {
+        id: 'R-auth-003.S1',
+        title: '成员点击退出登录仅撤销当前浏览器会话',
+        given: '成员同时持有浏览器 OIDC 会话与有效 PAT 令牌',
+        when: '调用退出登录接口',
+        then: '浏览器会话立即失效，PAT 与已授权 CLI/MCP 客户端不受影响',
+        tracedTestIds: ['TC-PRF-003'],
+      },
+    ],
+  },
+];
+
+export const XINGHE_SPEC_DRIFT_FINDINGS: readonly SpecDriftFindingView[] = [
+  {
+    id: 'drf_01J0XINGHE0000000000000001',
+    orgId: XINGHE_ORG_MAIN_SPEC_ID,
+    repo: 'xinghe/trade-core',
+    capability: 'trade-settlement',
+    sourceKind: 'missing_test_trace',
+    severity: 'high',
+    title: '需求场景 R-trade-001.S2 缺失自动化测试用例追溯',
+    summary: '现行规格中的并发退款冲突场景未关联任何 TC-* 自动化测试标识。',
+    affectedPath: 'fasrun/specs/trade-settlement/spec.md',
+    requirementId: 'R-trade-001',
+    status: 'open',
+    fixWorkId: null,
+    detectedAt: '2026-06-01T07:00:00.000Z',
+  },
+  {
+    id: 'drf_01J0XINGHE0000000000000002',
+    orgId: XINGHE_ORG_MAIN_SPEC_ID,
+    repo: 'xinghe/portal-web',
+    capability: 'identity-sso',
+    sourceKind: 'untracked_spec_change',
+    severity: 'high',
+    title: 'PR #318 绕过变更目录直接修改能力路径 src/auth/session.ts',
+    summary: '检测到合并提交修改了统一认证核心路径，但未在 fasrun/changes/ 登记对应规格变更。',
+    affectedPath: 'src/auth/session.ts',
+    requirementId: 'R-auth-003',
+    status: 'open',
+    fixWorkId: null,
+    detectedAt: '2026-05-31T18:40:00.000Z',
+  },
+  {
+    id: 'drf_01J0XINGHE0000000000000003',
+    orgId: XINGHE_ORG_MAIN_SPEC_ID,
+    repo: 'xinghe/trade-core',
+    capability: 'trade-settlement',
+    sourceKind: 'periodic_agent_audit',
+    severity: 'medium',
+    title: '每周漂移核对发现结算超时配置与规格描述不一致',
+    summary: '规格声明退避上限 3 次，主分支代码实际配置为 5 次，建议发起修正工作对齐。',
+    affectedPath: 'src/settlement/retry-policy.ts',
+    requirementId: 'R-trade-001',
+    status: 'open',
+    fixWorkId: null,
+    detectedAt: '2026-05-30T02:00:00.000Z',
+  },
+];

@@ -1,0 +1,454 @@
+// B6 Create Work Form Page aligned with 1.6 Figma prototype & R-orchestration-010 (SF-8 T010, D-9, TC-UI-005).
+import { useState, type FormEvent } from 'react';
+import { Button, Card, CostDisplay, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import type { ModelCallMode } from './types.js';
+
+export type CreateWorkTypeOption = 'feature' | 'bug' | 'maintenance' | 'exploration';
+export type CreateWorkAutonomyLevel = 'L1' | 'L2' | 'L3';
+
+export interface CreateWorkFormValues {
+  readonly teamId: string;
+  readonly teamName: string;
+  readonly repo: string;
+  readonly workType: CreateWorkTypeOption;
+  readonly title: string;
+  readonly goal: string;
+  readonly callMode: ModelCallMode;
+  readonly processTemplateKey: string;
+  readonly autonomyLevel: CreateWorkAutonomyLevel;
+  readonly maxReplans: number;
+}
+
+export interface CreateWorkTeamOption {
+  readonly teamId: string;
+  readonly teamName: string;
+}
+
+export interface CreateWorkRepoOption {
+  readonly repo: string;
+  readonly defaultProcessKey: string;
+  readonly defaultAutonomyLevel: CreateWorkAutonomyLevel;
+}
+
+export interface CreateWorkPageProps {
+  readonly orgName: string;
+  readonly teams: readonly CreateWorkTeamOption[];
+  readonly repos: readonly CreateWorkRepoOption[];
+  readonly defaultTeamId?: string | null;
+  readonly orgMaxAutonomyLevel?: CreateWorkAutonomyLevel;
+  readonly onSubmit: (values: CreateWorkFormValues) => void;
+  readonly onCancel: () => void;
+}
+
+const WORK_TYPE_OPTIONS: readonly {
+  readonly value: CreateWorkTypeOption;
+  readonly label: string;
+  readonly hint: string;
+}[] = [
+  { value: 'feature', label: '新功能开发', hint: '完整需求、设计、任务三层规格评审' },
+  { value: 'bug', label: '缺陷修复', hint: '快速定位根因、补齐回归用例并提交 PR' },
+  { value: 'maintenance', label: '维护与漂移修正', hint: '重构、依赖升级或规格漂移修正' },
+  { value: 'exploration', label: '技术调研', hint: '生成只读分析报告与可行性建议' },
+];
+
+const PROCESS_TEMPLATES: readonly { readonly key: string; readonly label: string }[] = [
+  { key: 'std-feature-flow', label: '标准功能交付流程（2.17 默认）' },
+  { key: 'fast-bugfix-flow', label: '快速缺陷修复流程' },
+  { key: 'tech-exploration-flow', label: '只读技术调研流程' },
+];
+
+const AUTONOMY_RANK: Readonly<Record<CreateWorkAutonomyLevel, number>> = { L1: 1, L2: 2, L3: 3 };
+
+export function CreateWorkPage({
+  orgName,
+  teams,
+  repos,
+  defaultTeamId,
+  orgMaxAutonomyLevel = 'L2',
+  onSubmit,
+  onCancel,
+}: CreateWorkPageProps) {
+  const initialTeam = teams.find((t) => t.teamId === defaultTeamId) ??
+    teams[0] ?? {
+      teamId: 'tem_01J0XINGHE0000000000000001',
+      teamName: '业务研发组',
+    };
+  const initialRepo = repos[0] ?? {
+    repo: 'xinghe/trade-core',
+    defaultProcessKey: 'std-feature-flow',
+    defaultAutonomyLevel: 'L2' as const,
+  };
+
+  const [teamId, setTeamId] = useState(initialTeam.teamId);
+  const [repo, setRepo] = useState(initialRepo.repo);
+  const [workType, setWorkType] = useState<CreateWorkTypeOption>('feature');
+  const [title, setTitle] = useState('');
+  const [goal, setGoal] = useState('');
+  const [callMode, setCallMode] = useState<ModelCallMode>('team_api');
+  const [processTemplateKey, setProcessTemplateKey] = useState(initialRepo.defaultProcessKey);
+  const [autonomyLevel, setAutonomyLevel] = useState<CreateWorkAutonomyLevel>(initialRepo.defaultAutonomyLevel);
+  const [maxReplans, setMaxReplans] = useState(2);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const selectedTeam = teams.find((t) => t.teamId === teamId) ?? initialTeam;
+  const autonomyExceedsOrg = AUTONOMY_RANK[autonomyLevel] > AUTONOMY_RANK[orgMaxAutonomyLevel];
+
+  const handleRepoChange = (nextRepo: string) => {
+    setRepo(nextRepo);
+    const meta = repos.find((r) => r.repo === nextRepo);
+    if (meta) {
+      setProcessTemplateKey(meta.defaultProcessKey);
+      setAutonomyLevel(meta.defaultAutonomyLevel);
+    }
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const cleanTitle = title.trim();
+    const cleanGoal = goal.trim();
+    if (!cleanTitle) {
+      setErrorMessage('请填写工作标题（例如：结算服务幂等重试优化）。');
+      return;
+    }
+    if (!cleanGoal) {
+      setErrorMessage('请填写目标与验收说明，便于 Agent 起草准确规格。');
+      return;
+    }
+    if (autonomyExceedsOrg) {
+      setErrorMessage(`所选自主等级 ${autonomyLevel} 超过组织上限 ${orgMaxAutonomyLevel}，请调低后再提交。`);
+      return;
+    }
+    setErrorMessage(null);
+    onSubmit({
+      teamId: selectedTeam.teamId,
+      teamName: selectedTeam.teamName,
+      repo,
+      workType,
+      title: cleanTitle,
+      goal: cleanGoal,
+      callMode,
+      processTemplateKey,
+      autonomyLevel,
+      maxReplans,
+    });
+  };
+
+  return (
+    <div data-testid="page-create-work" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
+      <header
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px',
+        }}
+      >
+        <div>
+          <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>发起工作</h1>
+          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
+            {orgName} · 通过工作台直接创建新工作，提交即签发当前触发成员的不可变授权记录
+          </p>
+        </div>
+        <Button variant="secondary" onClick={onCancel}>
+          返回工作列表
+        </Button>
+      </header>
+
+      <form
+        onSubmit={handleSubmit}
+        data-testid="create-work-form"
+        style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}
+      >
+        <Card title="1. 归属与工作目标" subtitle="选择负责团队、目标仓库与工作类型">
+          <div style={{ display: 'grid', gap: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+              <label style={labelStyle}>
+                <span>所属团队</span>
+                <select
+                  aria-label="所属团队"
+                  data-testid="create-work-team"
+                  value={teamId}
+                  onChange={(e) => setTeamId(e.target.value)}
+                  style={inputStyle}
+                >
+                  {teams.map((t) => (
+                    <option key={t.teamId} value={t.teamId}>
+                      {t.teamName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={labelStyle}>
+                <span>目标仓库</span>
+                <select
+                  aria-label="目标仓库"
+                  data-testid="create-work-repo"
+                  value={repo}
+                  onChange={(e) => handleRepoChange(e.target.value)}
+                  style={inputStyle}
+                >
+                  {repos.map((r) => (
+                    <option key={r.repo} value={r.repo}>
+                      {r.repo}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={labelStyle}>
+                <span>工作类型</span>
+                <select
+                  aria-label="工作类型"
+                  data-testid="create-work-type"
+                  value={workType}
+                  onChange={(e) => setWorkType(e.target.value as CreateWorkTypeOption)}
+                  style={inputStyle}
+                >
+                  {WORK_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <label style={labelStyle}>
+              <span>工作标题</span>
+              <input
+                type="text"
+                data-testid="create-work-title"
+                placeholder="例如：订单结算服务补齐幂等重试与对账监控"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                style={inputStyle}
+              />
+            </label>
+
+            <label style={labelStyle}>
+              <span>目标与验收说明</span>
+              <textarea
+                rows={4}
+                data-testid="create-work-goal"
+                placeholder="描述业务背景、约束条件与可验证的完成标准（先规格后代码）"
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+                style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }}
+              />
+            </label>
+          </div>
+        </Card>
+
+        <Card title="2. 执行流程、自主等级与模型调用方式" subtitle="自动继承仓库默认参数，自主等级受组织安全上限约束">
+          <div style={{ display: 'grid', gap: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+              <label style={labelStyle}>
+                <span>处理流程模板</span>
+                <select
+                  aria-label="处理流程模板"
+                  data-testid="create-work-process"
+                  value={processTemplateKey}
+                  onChange={(e) => setProcessTemplateKey(e.target.value)}
+                  style={inputStyle}
+                >
+                  {PROCESS_TEMPLATES.map((tpl) => (
+                    <option key={tpl.key} value={tpl.key}>
+                      {tpl.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={labelStyle}>
+                <span>自主等级（组织上限：{orgMaxAutonomyLevel}）</span>
+                <select
+                  aria-label="自主等级"
+                  data-testid="create-work-autonomy"
+                  value={autonomyLevel}
+                  onChange={(e) => setAutonomyLevel(e.target.value as CreateWorkAutonomyLevel)}
+                  style={inputStyle}
+                >
+                  <option value="L1">L1 — 每步人工确认</option>
+                  <option value="L2">L2 — 规格与合并人工把关（推荐）</option>
+                  <option value="L3">L3 — 全自动执行（受组织上限控制）</option>
+                </select>
+              </label>
+
+              <label style={labelStyle}>
+                <span>最大重规划次数</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={5}
+                  data-testid="create-work-max-replans"
+                  value={maxReplans}
+                  onChange={(e) => setMaxReplans(Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
+                  style={{ ...inputStyle, fontFamily: 'var(--fasrun-font-mono)' }}
+                />
+              </label>
+            </div>
+
+            <fieldset
+              style={{
+                border: '1px solid var(--fasrun-color-border)',
+                borderRadius: 'var(--fasrun-radius-md)',
+                padding: '12px',
+              }}
+            >
+              <legend
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  padding: '0 6px',
+                  color: 'var(--fasrun-color-text-secondary)',
+                }}
+              >
+                模型调用方式与费用口径
+              </legend>
+              <div
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}
+              >
+                <label style={radioCardStyle(callMode === 'team_api')}>
+                  <input
+                    type="radio"
+                    name="callMode"
+                    value="team_api"
+                    data-testid="create-work-callmode-team"
+                    checked={callMode === 'team_api'}
+                    onChange={() => setCallMode('team_api')}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '13px' }}>团队 API（TokenHub 预算计费）</div>
+                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
+                      预计单次规格+编码开销：
+                      <CostDisplay callMode="team_api" costCents={420} />
+                    </div>
+                  </div>
+                </label>
+
+                <label style={radioCardStyle(callMode === 'personal_subscription')}>
+                  <input
+                    type="radio"
+                    name="callMode"
+                    value="personal_subscription"
+                    data-testid="create-work-callmode-personal"
+                    checked={callMode === 'personal_subscription'}
+                    onChange={() => setCallMode('personal_subscription')}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '13px' }}>本机个人订阅（不计金额）</div>
+                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
+                      费用口径：
+                      <CostDisplay callMode="personal_subscription" quotaLabel="个人订阅配额" />
+                    </div>
+                  </div>
+                </label>
+              </div>
+            </fieldset>
+
+            {autonomyExceedsOrg ? (
+              <div
+                role="alert"
+                data-testid="create-work-autonomy-warning"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--fasrun-radius-md)',
+                  backgroundColor: 'var(--fasrun-color-danger-bg)',
+                  color: 'var(--fasrun-color-danger)',
+                  fontSize: '13px',
+                  fontWeight: 500,
+                }}
+              >
+                当前所选自主等级 {autonomyLevel} 超出组织安全上限 {orgMaxAutonomyLevel}，无法提交。
+              </div>
+            ) : null}
+
+            {errorMessage ? (
+              <div
+                role="alert"
+                data-testid="create-work-error"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--fasrun-radius-md)',
+                  backgroundColor: 'var(--fasrun-color-danger-bg)',
+                  color: 'var(--fasrun-color-danger)',
+                  fontSize: '13px',
+                }}
+              >
+                {errorMessage}
+              </div>
+            ) : null}
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '12px',
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12px',
+                  color: 'var(--fasrun-color-text-muted)',
+                }}
+              >
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>
+                  重规划上限 <TabularNumber value={maxReplans} /> 次 · 严格按当前成员授权边界执行
+                </span>
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <Button variant="secondary" onClick={onCancel}>
+                  取消
+                </Button>
+                <Button type="submit" variant="primary" data-testid="create-work-submit">
+                  <Plus size={14} aria-hidden="true" />
+                  <span>创建并启动工作</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Card>
+      </form>
+    </div>
+  );
+}
+
+const labelStyle: React.CSSProperties = {
+  display: 'grid',
+  gap: '6px',
+  fontSize: '13px',
+  fontWeight: 500,
+  color: 'var(--fasrun-color-text-primary)',
+};
+
+const inputStyle: React.CSSProperties = {
+  width: '100%',
+  boxSizing: 'border-box',
+  padding: '8px 10px',
+  borderRadius: 'var(--fasrun-radius-md)',
+  border: '1px solid var(--fasrun-color-border)',
+  backgroundColor: 'var(--fasrun-color-surface)',
+  color: 'var(--fasrun-color-text-primary)',
+  fontSize: '13px',
+};
+
+function radioCardStyle(active: boolean): React.CSSProperties {
+  return {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '10px',
+    padding: '10px 12px',
+    borderRadius: 'var(--fasrun-radius-md)',
+    border: `1px solid ${active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-border)'}`,
+    backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'var(--fasrun-color-surface)',
+    cursor: 'pointer',
+  };
+}

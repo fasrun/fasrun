@@ -10,8 +10,8 @@ import {
 } from '@fasrun/frontend-plugin-api';
 import type { NotificationItem, RecentSearchSummary, SearchEntityType, TodoItem } from '@fasrun/plugin-entry-common';
 import {
-  AssistantPlaceholderDrawer,
   CommandPaletteModal,
+  ContextAssistantDrawer,
   createEntryWebPlugin,
   WorkbenchHomePage,
   XINGHE_ABOUT_DATA,
@@ -26,12 +26,15 @@ import {
   XINGHE_SEARCH_CORPUS,
   type WorkbenchActions,
   type WorkbenchStateSnapshot,
+  type WorkbenchWorkSummary,
 } from '@fasrun/plugin-entry-web';
 import {
   createEnvironmentWebPlugin,
   XINGHE_MANAGED_NODES,
+  XINGHE_MEMBER_OWNED_MACHINES,
   XINGHE_NODE_VERSION_POLICY,
   type EnvironmentNodesStateSnapshot,
+  type MemberMachineItem,
 } from '@fasrun/plugin-environment-web';
 import { createIdentityWebPlugin, formatRoleListZh, ScopeSwitcher, UserMenu } from '@fasrun/plugin-identity-web';
 import {
@@ -40,12 +43,25 @@ import {
   type InsightTracesStateSnapshot,
 } from '@fasrun/plugin-insight-web';
 import {
+  createKnowledgeWebPlugin,
+  XINGHE_FASFILE_CACHES,
+  XINGHE_ORG_GUIDELINES,
+  XINGHE_PROCESS_TEMPLATES,
+  XINGHE_REPO_SETTINGS,
+  XINGHE_SPEC_TEMPLATES,
+  type KnowledgeWebStateSnapshot,
+  type OrgGuidelineView,
+  type RepoSettingView,
+} from '@fasrun/plugin-knowledge-web';
+import {
   createOrchestrationWebPlugin,
   XINGHE_DETAILED_WORKS,
   XINGHE_DISPATCH_QUEUE,
   XINGHE_ESCALATIONS,
   XINGHE_EXECUTIONS,
   XINGHE_TEAM_BACKLOGS,
+  type CreateWorkFormValues,
+  type DetailedWorkModel,
   type DispatchQueueItem,
   type ExecutionDetailModel,
   type ExecutionEventSubscriber,
@@ -53,6 +69,13 @@ import {
   type OrchestrationStateSnapshot,
   type WorkDetailTabKey,
 } from '@fasrun/plugin-orchestration-web';
+import {
+  createSpecWebPlugin,
+  XINGHE_CURRENT_REQUIREMENTS,
+  XINGHE_SPEC_DRIFT_FINDINGS,
+  type SpecDriftFindingView,
+  type SpecWebStateSnapshot,
+} from '@fasrun/plugin-spec-web';
 import {
   Bell,
   Button,
@@ -202,7 +225,11 @@ export function PortalWorkbenchApp({
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
 
-  // Live stateful Xinghe Tech dataset across all 5 plugins
+  // Live stateful Xinghe Tech dataset across all 7 plugins
+  const [allPortalWorks, setAllPortalWorks] = useState<readonly WorkbenchWorkSummary[]>(() => [...XINGHE_PORTAL_WORKS]);
+  const [allDetailedWorks, setAllDetailedWorks] = useState<readonly DetailedWorkModel[]>(() => [
+    ...XINGHE_DETAILED_WORKS,
+  ]);
   const [allTodos, setAllTodos] = useState<readonly TodoItem[]>(() => [...XINGHE_INITIAL_TODOS]);
   const [allNotifications, setAllNotifications] = useState<readonly NotificationItem[]>(() => [
     ...XINGHE_INITIAL_NOTIFICATIONS,
@@ -210,6 +237,12 @@ export function PortalWorkbenchApp({
   const [allExecutions, setAllExecutions] = useState<readonly ExecutionDetailModel[]>(() => [...XINGHE_EXECUTIONS]);
   const [allDispatchQueue, setAllDispatchQueue] = useState<readonly DispatchQueueItem[]>(() => [
     ...XINGHE_DISPATCH_QUEUE,
+  ]);
+  const [allDrifts, setAllDrifts] = useState<readonly SpecDriftFindingView[]>(() => [...XINGHE_SPEC_DRIFT_FINDINGS]);
+  const [allGuidelines, setAllGuidelines] = useState<readonly OrgGuidelineView[]>(() => [...XINGHE_ORG_GUIDELINES]);
+  const [allRepoSettings, setAllRepoSettings] = useState<readonly RepoSettingView[]>(() => [...XINGHE_REPO_SETTINGS]);
+  const [allMemberMachines, setAllMemberMachines] = useState<readonly MemberMachineItem[]>(() => [
+    ...XINGHE_MEMBER_OWNED_MACHINES,
   ]);
   const [recentSearch, setRecentSearch] = useState<RecentSearchSummary>(() => ({
     recentQueries: [...XINGHE_INITIAL_RECENT_SEARCH.recentQueries],
@@ -263,9 +296,9 @@ export function PortalWorkbenchApp({
 
   // Scoped Entry Workbench snapshot
   const scopedState = useMemo<WorkbenchStateSnapshot>(() => {
-    const works = XINGHE_PORTAL_WORKS.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId));
+    const works = allPortalWorks.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId));
     const scopedWorkIds = new Set(works.map((w) => w.id));
-    const allWorkIdsByOrg = new Set(XINGHE_PORTAL_WORKS.filter((w) => w.orgId === orgId).map((w) => w.id));
+    const allWorkIdsByOrg = new Set(allPortalWorks.filter((w) => w.orgId === orgId).map((w) => w.id));
 
     const todos = allTodos.filter((t) => t.orgId === orgId && (teamId === null || t.teamId === teamId));
     const notifications = allNotifications.filter((n) => {
@@ -293,22 +326,48 @@ export function PortalWorkbenchApp({
       searchCorpus,
       recentSearch,
     };
-  }, [orgId, teamId, orgName, teamName, allTodos, allNotifications, recentSearch]);
+  }, [orgId, teamId, orgName, teamName, allPortalWorks, allTodos, allNotifications, recentSearch]);
 
-  // Scoped Orchestration snapshot (B3/B4/B5/C1)
+  // Scoped Orchestration snapshot (B3/B4/B5/B6/C1)
   const scopedOrchestration = useMemo<OrchestrationStateSnapshot>(
     () => ({
       orgId,
       orgName,
       teamId,
       teamName,
-      works: XINGHE_DETAILED_WORKS.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId)),
+      works: allDetailedWorks.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId)),
       executions: allExecutions.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
       dispatchQueue: allDispatchQueue.filter((q) => q.orgId === orgId && (teamId === null || q.teamId === teamId)),
       escalations: XINGHE_ESCALATIONS.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
       teamBacklogs: XINGHE_TEAM_BACKLOGS.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
     }),
-    [orgId, orgName, teamId, teamName, allExecutions, allDispatchQueue],
+    [orgId, orgName, teamId, teamName, allDetailedWorks, allExecutions, allDispatchQueue],
+  );
+
+  // Scoped Spec snapshot (B8)
+  const scopedSpec = useMemo<SpecWebStateSnapshot>(
+    () => ({
+      orgId,
+      orgName,
+      requirements: XINGHE_CURRENT_REQUIREMENTS,
+      drifts: allDrifts,
+    }),
+    [orgId, orgName, allDrifts],
+  );
+
+  // Scoped Knowledge snapshot (B9/B10)
+  const scopedKnowledge = useMemo<KnowledgeWebStateSnapshot>(
+    () => ({
+      orgId,
+      orgName,
+      orgMaxAutonomyLevel: 'L2',
+      guidelines: allGuidelines,
+      processTemplates: XINGHE_PROCESS_TEMPLATES,
+      specTemplates: XINGHE_SPEC_TEMPLATES,
+      fasfiles: XINGHE_FASFILE_CACHES,
+      repoSettings: allRepoSettings,
+    }),
+    [orgId, orgName, allGuidelines, allRepoSettings],
   );
 
   // Scoped Insight Traces snapshot (C2)
@@ -548,6 +607,64 @@ export function PortalWorkbenchApp({
     [navigate, persona.displayName],
   );
 
+  const handleCreateWorkSubmit = useCallback(
+    (values: CreateWorkFormValues) => {
+      const seq = allDetailedWorks.length + 1055;
+      const key = `SF-${String(seq)}`;
+      const workId = `wrk_01J0XINGHE${String(Date.now()).slice(-14)}`;
+      const newSummary: WorkbenchWorkSummary = {
+        id: workId,
+        key,
+        orgId,
+        teamId: values.teamId,
+        teamName: values.teamName,
+        title: values.title,
+        repository: values.repo,
+        triggerMemberName: persona.displayName,
+        status: 'specifying',
+        autonomyLevel: values.autonomyLevel,
+        lastExecutionFailed: false,
+        activeDurationMs: 0,
+      };
+      const newDetailed: DetailedWorkModel = {
+        id: workId,
+        key,
+        orgId,
+        teamId: values.teamId,
+        teamName: values.teamName,
+        repository: values.repo,
+        sourceChannel: '工作台发起',
+        title: values.title,
+        summary: values.goal,
+        status: 'specifying',
+        autonomyLevel: values.autonomyLevel,
+        triggerMemberName: persona.displayName,
+        lastExecutionFailed: false,
+        activeDurationMs: 0,
+        latestExecutionId: '',
+        latestTraceId: '',
+        specPrs: [],
+        planSteps: [],
+        reviewPrs: [],
+      };
+      setAllPortalWorks((prev) => [newSummary, ...prev]);
+      setAllDetailedWorks((prev) => [newDetailed, ...prev]);
+      setNoticeBanner(`已发起工作 ${key}「${values.title}」（触发人：${persona.displayName}，已签发不可变授权记录）。`);
+    },
+    [allDetailedWorks.length, orgId, persona.displayName],
+  );
+
+  const handleCreateDriftFixWork = useCallback(
+    (drift: SpecDriftFindingView) => {
+      const fixKey = `SF-FIX-${drift.id.slice(-4)}`;
+      setAllDrifts((prev) =>
+        prev.map((d) => (d.id === drift.id ? { ...d, status: 'work_created', fixWorkId: fixKey } : d)),
+      );
+      setNoticeBanner(`已确认发起漂移修正工作 ${fixKey}（仓库：${drift.repo}，操作人：${persona.displayName}）。`);
+    },
+    [persona.displayName],
+  );
+
   // Refs allow the plugin registry to stay stable while reading up-to-date React state
   const stateRef = useRef(scopedState);
   stateRef.current = scopedState;
@@ -557,6 +674,18 @@ export function PortalWorkbenchApp({
   insightStateRef.current = scopedInsight;
   const envStateRef = useRef(scopedEnvironment);
   envStateRef.current = scopedEnvironment;
+  const specStateRef = useRef(scopedSpec);
+  specStateRef.current = scopedSpec;
+  const knowledgeStateRef = useRef(scopedKnowledge);
+  knowledgeStateRef.current = scopedKnowledge;
+  const memberMachinesRef = useRef(allMemberMachines);
+  memberMachinesRef.current = allMemberMachines;
+  const settingsMetaRef = useRef({ orgName, memberEmail: persona.email, roleSummary: activeScopeRoleSummary });
+  settingsMetaRef.current = { orgName, memberEmail: persona.email, roleSummary: activeScopeRoleSummary };
+  const createWorkSubmitRef = useRef(handleCreateWorkSubmit);
+  createWorkSubmitRef.current = handleCreateWorkSubmit;
+  const createDriftFixRef = useRef(handleCreateDriftFixWork);
+  createDriftFixRef.current = handleCreateDriftFixWork;
   const searchQueryRef = useRef(searchQuery);
   searchQueryRef.current = searchQuery;
   const selectedWorkIdRef = useRef(selectedWorkId);
@@ -602,6 +731,9 @@ export function PortalWorkbenchApp({
 
     const identityPlugin = createIdentityWebPlugin({
       getAboutData: () => XINGHE_ABOUT_DATA,
+      getSettingsMeta: () => settingsMetaRef.current,
+      onToggleTheme: () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light')),
+      onLogout: () => setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。'),
     });
 
     const orchestrationPlugin = createOrchestrationWebPlugin({
@@ -612,6 +744,13 @@ export function PortalWorkbenchApp({
       getSelectedExecutionId: () => selectedExecutionIdRef.current,
       ...(subscribeExecutionEvents ? { subscribeExecutionEvents } : {}),
       ...(sseStreamUrl ? { sseStreamUrl } : {}),
+      getCreateWorkRepos: () =>
+        knowledgeStateRef.current.repoSettings.map((r) => ({
+          repo: r.repo,
+          defaultProcessKey: r.defaultProcessTemplateKey,
+          defaultAutonomyLevel: r.autonomyLevel,
+        })),
+      onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
     });
 
     const insightPlugin = createInsightWebPlugin({
@@ -626,6 +765,57 @@ export function PortalWorkbenchApp({
 
     const environmentPlugin = createEnvironmentWebPlugin({
       getState: () => envStateRef.current,
+      getMemberMachines: () => memberMachinesRef.current,
+      onUpdateMemberMachine: (nodeId, patch) => {
+        setAllMemberMachines((prev) =>
+          prev.map((m) =>
+            m.nodeId === nodeId
+              ? { ...m, servedTeams: patch.servedTeams, enabledCallModes: patch.enabledCallModes }
+              : m,
+          ),
+        );
+      },
+    });
+
+    const specPlugin = createSpecWebPlugin({
+      getState: () => specStateRef.current,
+      actions: {
+        createDriftFixWork: (drift) => createDriftFixRef.current(drift),
+      },
+    });
+
+    const knowledgePlugin = createKnowledgeWebPlugin({
+      getState: () => knowledgeStateRef.current,
+      actions: {
+        saveGuideline: (g) => {
+          setAllGuidelines((prev) => [
+            {
+              id: `ogl_${Date.now()}`,
+              slug: `custom-${Date.now()}`,
+              title: g.title,
+              category: g.category,
+              contentMarkdown: g.contentMarkdown,
+              updatedAt: new Date().toISOString(),
+            },
+            ...prev,
+          ]);
+        },
+        updateRepoSetting: (next) => {
+          setAllRepoSettings((prev) =>
+            prev.map((r) =>
+              r.repo === next.repo
+                ? {
+                    ...r,
+                    defaultProcessTemplateKey: next.defaultProcessTemplateKey,
+                    defaultEnvTemplateName: next.defaultEnvTemplateName,
+                    autonomyLevel: next.autonomyLevel,
+                    updatedAt: new Date().toISOString(),
+                  }
+                : r,
+            ),
+          );
+        },
+      },
     });
 
     const portalCorePlugin = createFrontendPlugin({
@@ -660,6 +850,8 @@ export function PortalWorkbenchApp({
       orchestrationPlugin,
       insightPlugin,
       environmentPlugin,
+      specPlugin,
+      knowledgePlugin,
       portalCorePlugin,
     ]);
   }, [subscribeExecutionEvents, sseStreamUrl]);
@@ -679,7 +871,8 @@ export function PortalWorkbenchApp({
 
   const visibleNavItems = registry.getVisibleNavItems(activeSurface, persona.permissions);
   const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
-  const mainNavItems = visibleNavItems.filter((item) => item.group !== 'footer');
+  const mainNavItems = visibleNavItems.filter((item) => item.group === 'main');
+  const libraryNavItems = visibleNavItems.filter((item) => item.group === 'library');
   const footerNavItems = visibleNavItems.filter((item) => item.group === 'footer');
 
   const showAdminEntry = registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
@@ -695,9 +888,7 @@ export function PortalWorkbenchApp({
   const currentPageTitle = resolution.status === 'ok' ? resolution.page.title : '个人工作台';
 
   const handleCreateWork = () => {
-    setNoticeBanner(
-      '发起工作入口已触发：当前在「' + scopedState.orgName + ' / ' + scopedState.teamName + '」范围内创建新工作。',
-    );
+    navigate('/works/new');
   };
 
   const renderNavButton = (item: (typeof visibleNavItems)[number]) => {
@@ -788,6 +979,25 @@ export function PortalWorkbenchApp({
           </ul>
         </nav>
 
+        {libraryNavItems.length > 0 ? (
+          <nav aria-label="库导航" data-testid="sidebar-library-nav">
+            <div
+              style={{
+                fontSize: '11px',
+                fontWeight: 600,
+                color: 'var(--fasrun-color-text-muted)',
+                padding: '0 12px 6px',
+                letterSpacing: '0.04em',
+              }}
+            >
+              库
+            </div>
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
+              {libraryNavItems.map(renderNavButton)}
+            </ul>
+          </nav>
+        ) : null}
+
         {showAdminEntry ? (
           <div
             style={{
@@ -840,8 +1050,10 @@ export function PortalWorkbenchApp({
           theme={theme}
           onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
           onOpenAbout={() => navigate('/about')}
-          onOpenSettings={() => setNoticeBanner(`个人设置：当前账号 ${persona.displayName}（${persona.email}）`)}
-          onLogout={() => setNoticeBanner('已触发退出登录流程（将清除当前 OIDC 会话并返回登录页）。')}
+          onOpenSettings={() => navigate('/settings')}
+          onLogout={() =>
+            setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。')
+          }
         />
       </div>
     </div>
@@ -1020,8 +1232,10 @@ export function PortalWorkbenchApp({
                 theme={theme}
                 onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
                 onOpenAbout={() => navigate('/about')}
-                onOpenSettings={() => setNoticeBanner(`个人设置：当前账号 ${persona.displayName}（${persona.email}）`)}
-                onLogout={() => setNoticeBanner('已触发退出登录流程（将清除当前 OIDC 会话并返回登录页）。')}
+                onOpenSettings={() => navigate('/settings')}
+                onLogout={() =>
+                  setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。')
+                }
               />
             ) : null}
           </div>
@@ -1187,10 +1401,24 @@ export function PortalWorkbenchApp({
           onCreateWork={handleCreateWork}
         />
 
-        <AssistantPlaceholderDrawer
+        <ContextAssistantDrawer
           open={assistantOpen}
+          surface={activeSurface}
           currentPageTitle={currentPageTitle}
+          currentPath={currentPath}
+          orgName={scopedState.orgName}
+          teamName={scopedState.teamName}
+          memberDisplayName={persona.displayName}
+          effectivePermissions={persona.permissions}
           onClose={() => setAssistantOpen(false)}
+          onNavigate={navigate}
+          onActionConfirmed={(card, actorDisplay) =>
+            setNoticeBanner(
+              card.kind === 'draft_proposal'
+                ? `助手已草拟安全策略提议（${card.proposalId ?? 'prp'}），等待第二位安全管理员确认（审计：${actorDisplay}）。`
+                : `助手操作「${card.actionLabel}」已确认执行（审计标记：${actorDisplay}）。`,
+            )
+          }
         />
       </div>
     </FasrunThemeProvider>

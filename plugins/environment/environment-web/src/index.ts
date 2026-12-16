@@ -1,5 +1,11 @@
 // @fasrun/plugin-environment-web: C3 Machine & Execution Nodes Frontend Plugin (SF-7 T009, D-8).
 export { AdminNodesPage, type AdminNodesPageProps } from './AdminNodesPage.js';
+export {
+  MemberMachinesPage,
+  XINGHE_MEMBER_OWNED_MACHINES,
+  type MemberMachineItem,
+  type MemberMachinesPageProps,
+} from './MemberMachinesPage.js';
 export { createEnvironmentWebPlugin, type CreateEnvironmentWebPluginOptions } from './plugin.js';
 export type {
   EnvironmentNodesStateSnapshot,

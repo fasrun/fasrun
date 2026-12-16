@@ -1,5 +1,11 @@
 // @fasrun/plugin-entry-web: B1/B2/B7/B16/B17/B18 Personal Workbench Frontend Plugin (SF-7 T008, D-8, R-entry-006).
-export { AssistantPlaceholderDrawer, type AssistantPlaceholderDrawerProps } from './AssistantDrawer.js';
+export {
+  AssistantPlaceholderDrawer,
+  ContextAssistantDrawer,
+  type AssistantDrawerMessageItem,
+  type AssistantPlaceholderDrawerProps,
+  type ContextAssistantDrawerProps,
+} from './AssistantDrawer.js';
 export {
   CommandPaletteModal,
   SEARCH_TYPE_LABELS,

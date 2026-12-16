@@ -19,7 +19,9 @@
     { "path": "../../plugins/identity/identity-common" },
     { "path": "../../plugins/identity/identity-web" },
     { "path": "../../plugins/insight/insight-web" },
-    { "path": "../../plugins/orchestration/orchestration-web" }
+    { "path": "../../plugins/knowledge/knowledge-web" },
+    { "path": "../../plugins/orchestration/orchestration-web" },
+    { "path": "../../plugins/spec/spec-web" }
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "rsbuild.config.ts"]
 }

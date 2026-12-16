@@ -6,6 +6,12 @@ import {
   type FrontendPluginManifest,
 } from '@fasrun/frontend-plugin-api';
 import { AdminDispatchPage } from './AdminDispatchPage.js';
+import {
+  CreateWorkPage,
+  type CreateWorkFormValues,
+  type CreateWorkRepoOption,
+  type CreateWorkTeamOption,
+} from './CreateWorkPage.js';
 import { ExecutionDetailPage } from './ExecutionDetailPage.js';
 import type { ExecutionEventSubscriber, OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
 import { WorkDetailPage, type WorkDetailTabKey } from './WorkDetailPage.js';
@@ -19,6 +25,9 @@ export interface CreateOrchestrationWebPluginOptions {
   readonly getSelectedExecutionId?: () => string | null;
   readonly subscribeExecutionEvents?: ExecutionEventSubscriber;
   readonly sseStreamUrl?: string;
+  readonly getCreateWorkTeams?: () => readonly CreateWorkTeamOption[];
+  readonly getCreateWorkRepos?: () => readonly CreateWorkRepoOption[];
+  readonly onCreateWorkSubmit?: (values: CreateWorkFormValues) => void;
 }
 
 export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPluginOptions): FrontendPluginManifest {
@@ -56,6 +65,38 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         title: '工作列表',
         requiredPermissions: ['work.view'],
         render: () => <WorkListPage state={options.getState()} actions={options.actions} />,
+      }),
+      createPageExtension({
+        id: 'orchestration.page.works.new',
+        surface: 'workbench',
+        path: '/works/new',
+        title: '发起工作',
+        requiredPermissions: ['work.create'],
+        render: (ctx) => (
+          <CreateWorkPage
+            orgName={options.getState().orgName}
+            teams={
+              options.getCreateWorkTeams?.() ?? [
+                { teamId: 'tem_01J0XINGHE0000000000000001', teamName: '业务研发组' },
+                { teamId: 'tem_01J0XINGHE0000000000000002', teamName: '平台基础组' },
+                { teamId: 'tem_01J0XINGHE0000000000000003', teamName: '安全合规组' },
+              ]
+            }
+            repos={
+              options.getCreateWorkRepos?.() ?? [
+                { repo: 'xinghe/trade-core', defaultProcessKey: 'std-feature-flow', defaultAutonomyLevel: 'L2' },
+                { repo: 'xinghe/pay-gateway', defaultProcessKey: 'std-feature-flow', defaultAutonomyLevel: 'L2' },
+                { repo: 'xinghe/portal-web', defaultProcessKey: 'fast-bugfix-flow', defaultAutonomyLevel: 'L2' },
+              ]
+            }
+            defaultTeamId={options.getState().teamId}
+            onSubmit={(values) => {
+              options.onCreateWorkSubmit?.(values);
+              ctx.navigate('/works');
+            }}
+            onCancel={() => ctx.navigate('/works')}
+          />
+        ),
       }),
       createPageExtension({
         id: 'orchestration.page.work_detail',
