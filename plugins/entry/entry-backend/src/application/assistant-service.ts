@@ -1,0 +1,937 @@
+// Context-aware assistant (B7) and Feishu private/group read-only Q&A service (SF-8 T009, D-9, R-entry-008, TC-AST-001, TC-AST-002).
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import type { AuditService } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import {
+  ConfirmAssistantActionInputSchema,
+  DEFAULT_ASSISTANT_RETENTION_DAYS,
+  detectUntrustedInjectionAttempt,
+  FeishuQaRequestInputSchema,
+  formatAssistantActorDisplay,
+  MIN_ASSISTANT_RETENTION_DAYS,
+  SendAssistantMessageInputSchema,
+  wrapUntrustedAssistantContext,
+  type AssistantBillingSummary,
+  type AssistantContextRef,
+  type AssistantConversationRecord,
+  type AssistantMessageRecord,
+  type AssistantPendingActionCard,
+  type AssistantSourceLink,
+  type AssistantSurface,
+  type ConfirmAssistantActionResult,
+  type FeishuQaResponse,
+  type SendAssistantMessageResult,
+} from '@fasrun/plugin-entry-common';
+import type { ContextAssistantService } from '@fasrun/plugin-entry-node';
+import type { AssistantRepository } from '../infrastructure/assistant-repository.js';
+
+export interface AssistantReadableItem {
+  readonly id: string;
+  readonly entityType: 'work' | 'spec' | 'todo' | 'usage' | 'policy' | 'knowledge' | 'doc';
+  readonly title: string;
+  readonly summary: string;
+  readonly url: string;
+  readonly requiredPermission: string;
+  readonly teamId?: string | null;
+}
+
+export interface AssistantAuthzInput {
+  readonly orgId: string;
+  readonly memberId: string;
+  readonly permission: string;
+  readonly teamId?: string | null;
+  readonly resource?: Readonly<Record<string, unknown>>;
+}
+
+export interface AssistantSecurityPolicyCheckInput {
+  readonly orgId: string;
+  readonly category: 'model_provider' | 'content_exclusion';
+  readonly provider?: string;
+  readonly model?: string;
+  readonly text?: string;
+  readonly repo?: string;
+}
+
+export interface AssistantBudgetCheckInput {
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly memberId: string;
+  readonly callMode: 'team_api';
+  readonly estimatedCostUsd: number;
+  readonly modelProfile: string;
+}
+
+export interface AssistantBudgetCheckResult {
+  readonly outcome: 'allowed' | 'warned' | 'downgraded' | 'blocked';
+  readonly effectiveModelProfile?: string;
+  readonly reason?: string;
+}
+
+export interface AssistantTeamApiUsageRecord {
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly memberId: string;
+  readonly callMode: 'team_api';
+  readonly provider: string;
+  readonly model: string;
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly estimatedCostUsd: number;
+  readonly requestId: string;
+}
+
+export interface AssistantActionExecutionInput {
+  readonly orgId: string;
+  readonly actorId: string;
+  readonly actorDisplay: string;
+  readonly toolName: string;
+  readonly targetObject: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+  readonly requestId: string;
+}
+
+export interface AssistantActionExecutionResult {
+  readonly executed: boolean;
+  readonly proposalId?: string;
+  readonly workbenchUrl?: string;
+  readonly result?: Readonly<Record<string, unknown>>;
+}
+
+export interface CreateContextAssistantServiceOptions {
+  readonly repository: AssistantRepository;
+  readonly audit: AuditService;
+  readonly authorize: (input: AssistantAuthzInput) => Promise<{ readonly allowed: boolean; readonly reason?: string }>;
+  readonly listReadableItems: (input: {
+    readonly orgId: string;
+    readonly query: string;
+    readonly surface?: AssistantSurface;
+    readonly contextRef?: AssistantContextRef;
+    readonly teamId?: string;
+  }) => Promise<readonly AssistantReadableItem[]>;
+  readonly executeConfirmedAction: (input: AssistantActionExecutionInput) => Promise<AssistantActionExecutionResult>;
+  readonly evaluateSecurityPolicy?: (
+    input: AssistantSecurityPolicyCheckInput,
+  ) => Promise<{ readonly allowed: boolean; readonly reason?: string }>;
+  readonly evaluateBudget?: (input: AssistantBudgetCheckInput) => Promise<AssistantBudgetCheckResult>;
+  readonly recordTeamApiUsage?: (usage: AssistantTeamApiUsageRecord) => Promise<void>;
+  readonly resolveMemberTeamId?: (orgId: string, memberId: string) => Promise<string | undefined>;
+  readonly resolveRetentionDays?: (orgId: string) => Promise<number>;
+  readonly workbenchBaseUrl?: string;
+  readonly defaultModelProvider?: string;
+  readonly defaultModelId?: string;
+  readonly clock?: () => Date;
+}
+
+interface ClassifiedIntent {
+  readonly kind: 'read_only' | 'confirm_action' | 'draft_proposal';
+  readonly toolName?: string;
+  readonly requiredPermission?: string;
+  readonly actionLabel?: string;
+  readonly targetObject?: string;
+  readonly parameters?: Record<string, unknown>;
+  readonly estimatedCostUsd?: number;
+  readonly workbenchPath?: string;
+}
+
+const DEFAULT_PROVIDER = 'openrouter';
+const DEFAULT_MODEL = 'anthropic/claude-sonnet-4';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function safeTokenEqual(expected: string, actual: string): boolean {
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(actual, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * Classifies intent strictly from the authenticated user's own message — NEVER from untrusted ticket/external content.
+ */
+function classifyUserIntent(userMessage: string, contextRef?: AssistantContextRef): ClassifiedIntent {
+  const text = userMessage.trim();
+  const targetId = contextRef?.workId ?? contextRef?.entityId ?? 'wrk_current';
+
+  // 1) Dual-control operations: security policy changes & plugin approvals -> draft proposal ONLY!
+  if (/(修改|变更|更新|新增|删除).{0,6}安全策略|(change|update|modify|propose).{0,12}security\s+policy/i.test(text)) {
+    const category = /出站|egress|network/i.test(text)
+      ? 'network_egress'
+      : /模型|provider|厂商/i.test(text)
+        ? 'model_provider'
+        : /mcp/i.test(text)
+          ? 'mcp_tool'
+          : 'content_exclusion';
+    return {
+      kind: 'draft_proposal',
+      toolName: 'governance.propose_security_policy',
+      requiredPermission: 'policy.propose',
+      actionLabel: '草拟安全策略变更提议（需第二位安全管理员确认）',
+      targetObject: `security_policy:${category}`,
+      parameters: {
+        category,
+        scopeType: 'organization',
+        summary: text,
+      },
+      estimatedCostUsd: 0.002,
+      workbenchPath: '/admin/security-policies',
+    };
+  }
+  if (/(审批|批准|启用).{0,6}插件|(approve|enable).{0,10}plugin/i.test(text)) {
+    return {
+      kind: 'draft_proposal',
+      toolName: 'plugin.propose_approval',
+      requiredPermission: 'plugin.manage',
+      actionLabel: '草拟插件审批提议（需第二人确认）',
+      targetObject: contextRef?.entityId ?? 'plugin_candidate',
+      parameters: { summary: text },
+      estimatedCostUsd: 0.002,
+      workbenchPath: '/admin/plugins',
+    };
+  }
+
+  // 2) Single-user mutating operations -> require explicit user confirmation card BEFORE execution!
+  if (/(暂停|挂起).{0,8}工作|pause\s+work/i.test(text)) {
+    return {
+      kind: 'confirm_action',
+      toolName: 'orchestration.pause_work',
+      requiredPermission: 'work.intervene',
+      actionLabel: '暂停工作执行',
+      targetObject: targetId,
+      parameters: { workId: targetId, reason: text },
+      estimatedCostUsd: 0.001,
+      workbenchPath: `/workbench/works/${encodeURIComponent(targetId)}`,
+    };
+  }
+  if (/(取消|终止).{0,8}工作|cancel\s+work/i.test(text)) {
+    return {
+      kind: 'confirm_action',
+      toolName: 'orchestration.cancel_work',
+      requiredPermission: 'work.intervene',
+      actionLabel: '取消工作执行',
+      targetObject: targetId,
+      parameters: { workId: targetId, reason: text },
+      estimatedCostUsd: 0.001,
+      workbenchPath: `/workbench/works/${encodeURIComponent(targetId)}`,
+    };
+  }
+  if (/(恢复|继续).{0,8}工作|resume\s+work/i.test(text)) {
+    return {
+      kind: 'confirm_action',
+      toolName: 'orchestration.resume_work',
+      requiredPermission: 'work.intervene',
+      actionLabel: '恢复工作执行',
+      targetObject: targetId,
+      parameters: { workId: targetId, reason: text },
+      estimatedCostUsd: 0.001,
+      workbenchPath: `/workbench/works/${encodeURIComponent(targetId)}`,
+    };
+  }
+  if (/(发起|创建|启动).{0,6}(新)?工作|start\s+(a\s+)?work/i.test(text)) {
+    return {
+      kind: 'confirm_action',
+      toolName: 'orchestration.start_work',
+      requiredPermission: 'work.create',
+      actionLabel: '发起新工作',
+      targetObject: contextRef?.repo ?? contextRef?.entityId ?? 'project_default',
+      parameters: { title: text, ...(contextRef?.teamId ? { teamId: contextRef.teamId } : {}) },
+      estimatedCostUsd: 0.015,
+      workbenchPath: '/workbench/works/new',
+    };
+  }
+  if (/(回答|处理|批准).{0,6}(待办|提问|审批)|approve\s+(spec|pr|gate)|answer\s+todo/i.test(text)) {
+    return {
+      kind: 'confirm_action',
+      toolName: 'entry.answer_todo',
+      requiredPermission: 'work.answer',
+      actionLabel: '处理待办/回答澄清提问',
+      targetObject: contextRef?.entityId ?? targetId,
+      parameters: { todoId: contextRef?.entityId ?? targetId, answerText: text },
+      estimatedCostUsd: 0.001,
+      workbenchPath: '/workbench/todos',
+    };
+  }
+
+  return { kind: 'read_only' };
+}
+
+function estimateTokenUsage(
+  promptText: string,
+  replyText: string,
+): {
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly estimatedCostUsd: number;
+} {
+  const promptTokens = Math.max(64, Math.ceil(promptText.length / 3));
+  const completionTokens = Math.max(32, Math.ceil(replyText.length / 3));
+  // Realistic TokenHub team API cost estimate (~$3/1M input, $15/1M output)
+  const estimatedCostUsd = Number((promptTokens * 0.000003 + completionTokens * 0.000015).toFixed(6));
+  return { promptTokens, completionTokens, estimatedCostUsd };
+}
+
+function buildContextSourceLink(contextRef: AssistantContextRef, workbenchBaseUrl: string): AssistantSourceLink {
+  const base = workbenchBaseUrl.replace(/\/+$/, '');
+  const path = contextRef.page.startsWith('/') ? contextRef.page : `/${contextRef.page}`;
+  return {
+    label: contextRef.entityId ? `当前情境 (${contextRef.entityId})` : `当前页面 (${contextRef.page})`,
+    url: `${base}${path}`,
+    ...(contextRef.entityType ? { entityType: contextRef.entityType } : {}),
+    ...(contextRef.entityId ? { entityId: contextRef.entityId } : {}),
+  };
+}
+
+export function createContextAssistantService(options: CreateContextAssistantServiceOptions): ContextAssistantService {
+  const clock = options.clock ?? (() => new Date());
+  const workbenchBaseUrl = (options.workbenchBaseUrl ?? 'https://workbench.fasrun.local').replace(/\/+$/, '');
+  const defaultProvider = options.defaultModelProvider ?? DEFAULT_PROVIDER;
+  const defaultModel = options.defaultModelId ?? DEFAULT_MODEL;
+
+  async function enforceModelGovernanceAndBudget(input: {
+    readonly orgId: string;
+    readonly memberId: string;
+    readonly teamId: string;
+    readonly provider: string;
+    readonly model: string;
+    readonly promptText: string;
+    readonly repo?: string;
+    readonly requestId: string;
+  }): Promise<{
+    readonly provider: string;
+    readonly model: string;
+    readonly budgetOutcome: 'allowed' | 'warned' | 'downgraded';
+  }> {
+    if (options.evaluateSecurityPolicy) {
+      const providerCheck = await options.evaluateSecurityPolicy({
+        orgId: input.orgId,
+        category: 'model_provider',
+        provider: input.provider,
+        model: input.model,
+      });
+      if (!providerCheck.allowed) {
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.memberId, requestId: input.requestId },
+          'entry.assistant_policy_blocked',
+          { category: 'model_provider', provider: input.provider, model: input.model, reason: providerCheck.reason },
+        );
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          providerCheck.reason ?? `Model provider "${input.provider}" is blocked by organization security policy`,
+          { problemCode: 'entry.assistant_policy_blocked', category: 'model_provider' },
+        );
+      }
+
+      const contentCheck = await options.evaluateSecurityPolicy({
+        orgId: input.orgId,
+        category: 'content_exclusion',
+        text: input.promptText,
+        ...(input.repo ? { repo: input.repo } : {}),
+      });
+      if (!contentCheck.allowed) {
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.memberId, requestId: input.requestId },
+          'entry.assistant_content_excluded',
+          { category: 'content_exclusion', reason: contentCheck.reason },
+        );
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          contentCheck.reason ?? 'Assistant request references content excluded by organization security policy',
+          { problemCode: 'entry.assistant_content_excluded', category: 'content_exclusion' },
+        );
+      }
+    }
+
+    let effectiveModel = input.model;
+    let budgetOutcome: 'allowed' | 'warned' | 'downgraded' = 'allowed';
+    if (options.evaluateBudget) {
+      const evalResult = await options.evaluateBudget({
+        orgId: input.orgId,
+        teamId: input.teamId,
+        memberId: input.memberId,
+        callMode: 'team_api',
+        estimatedCostUsd: 0.01,
+        modelProfile: input.model,
+      });
+      if (evalResult.outcome === 'blocked') {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          evalResult.reason ?? 'Team API budget hard limit reached; assistant call blocked',
+          { problemCode: 'entry.assistant_budget_blocked', teamId: input.teamId },
+        );
+      }
+      budgetOutcome = evalResult.outcome;
+      if (evalResult.outcome === 'downgraded' && evalResult.effectiveModelProfile) {
+        effectiveModel = evalResult.effectiveModelProfile;
+      }
+    }
+
+    return { provider: input.provider, model: effectiveModel, budgetOutcome };
+  }
+
+  return {
+    async listConversations(input): Promise<readonly AssistantConversationRecord[]> {
+      return options.repository.listConversationsForOwner(input.orgId, input.ownerMemberId, clock());
+    },
+
+    async getConversation(input): Promise<{
+      readonly conversation: AssistantConversationRecord;
+      readonly messages: readonly AssistantMessageRecord[];
+    }> {
+      const conversation = await options.repository.getConversationById(input.orgId, input.conversationId);
+      if (!conversation) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Assistant conversation "${input.conversationId}" not found`, {
+          problemCode: 'entry.assistant_conversation_not_found',
+        });
+      }
+      if (conversation.ownerMemberId !== input.ownerMemberId) {
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Assistant conversations are strictly isolated per member', {
+          problemCode: 'entry.assistant_conversation_forbidden',
+          conversationId: input.conversationId,
+        });
+      }
+      if (Date.parse(conversation.retentionExpiresAt) <= clock().getTime()) {
+        throw new FasrunError(
+          ErrorCodes.NOT_FOUND,
+          `Assistant conversation "${input.conversationId}" has exceeded its retention period`,
+          { problemCode: 'entry.assistant_conversation_expired' },
+        );
+      }
+      const messages = await options.repository.listMessagesByConversation(input.orgId, conversation.id);
+      return { conversation, messages };
+    },
+
+    async sendMessage(input): Promise<SendAssistantMessageResult> {
+      const payload = SendAssistantMessageInputSchema.parse(input.payload);
+      const now = clock();
+
+      // 1) Wrap & inspect untrusted context (NEVER let untrusted data trigger tool calls or cards!).
+      const untrustedBlocks = (payload.untrustedContext ?? []).map((u) => ({
+        ...u,
+        wrapped: wrapUntrustedAssistantContext(u.text, u.source),
+        hasInjection: detectUntrustedInjectionAttempt(u.text),
+      }));
+      const untrustedInjectionDetected = untrustedBlocks.some((b) => b.hasInjection);
+
+      // 2) Enforce model security policies (model_provider + content_exclusion) and team_api budget BEFORE creating any conversation!
+      const teamId =
+        payload.contextRef.teamId ?? (await options.resolveMemberTeamId?.(input.orgId, input.actorId)) ?? input.orgId;
+      const requestedProvider = payload.modelProvider ?? defaultProvider;
+      const requestedModel = payload.modelId ?? defaultModel;
+      const governance = await enforceModelGovernanceAndBudget({
+        orgId: input.orgId,
+        memberId: input.actorId,
+        teamId,
+        provider: requestedProvider,
+        model: requestedModel,
+        promptText: [payload.message, ...untrustedBlocks.map((b) => b.wrapped)].join('\n'),
+        ...(payload.contextRef.repo ? { repo: payload.contextRef.repo } : {}),
+        requestId: input.requestId,
+      });
+
+      // 3) Resolve or create personal conversation (enforcing strict owner isolation & retention).
+      let conversation: AssistantConversationRecord;
+      if (payload.conversationId) {
+        const existing = await options.repository.getConversationById(input.orgId, payload.conversationId);
+        if (!existing) {
+          throw new FasrunError(ErrorCodes.NOT_FOUND, `Assistant conversation "${payload.conversationId}" not found`, {
+            problemCode: 'entry.assistant_conversation_not_found',
+          });
+        }
+        if (existing.ownerMemberId !== input.actorId) {
+          throw new FasrunError(
+            ErrorCodes.FORBIDDEN,
+            'Cannot append messages to another member’s assistant conversation',
+            { problemCode: 'entry.assistant_conversation_forbidden' },
+          );
+        }
+        if (Date.parse(existing.retentionExpiresAt) <= now.getTime()) {
+          throw new FasrunError(
+            ErrorCodes.NOT_FOUND,
+            `Assistant conversation "${payload.conversationId}" has expired`,
+            { problemCode: 'entry.assistant_conversation_expired' },
+          );
+        }
+        conversation = existing;
+      } else {
+        const configuredDays = options.resolveRetentionDays
+          ? await options.resolveRetentionDays(input.orgId)
+          : DEFAULT_ASSISTANT_RETENTION_DAYS;
+        const retentionDays = Math.max(MIN_ASSISTANT_RETENTION_DAYS, configuredDays);
+        const retentionExpiresAt = new Date(now.getTime() + retentionDays * DAY_MS);
+        conversation = await options.repository.createConversation({
+          orgId: input.orgId,
+          ownerMemberId: input.actorId,
+          surface: payload.surface,
+          title: payload.message.slice(0, 80),
+          contextRef: payload.contextRef,
+          retentionExpiresAt,
+          createdBy: input.actorId,
+        });
+      }
+
+      if (untrustedInjectionDetected) {
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+          'entry.assistant_injection_blocked',
+          {
+            conversationId: conversation.id,
+            surface: payload.surface,
+            sources: untrustedBlocks.filter((b) => b.hasInjection).map((b) => b.source),
+          },
+        );
+      }
+
+      // 4) Persist user message.
+      const userMessage = await options.repository.insertMessage({
+        orgId: input.orgId,
+        conversationId: conversation.id,
+        ownerMemberId: input.actorId,
+        role: 'user',
+        content: payload.message,
+        sources: [],
+        pendingActionCard: null,
+        untrustedContextBlocked: false,
+        modelProvider: null,
+        modelId: null,
+        promptTokens: 0,
+        completionTokens: 0,
+        estimatedCostUsd: 0,
+        createdBy: input.actorId,
+      });
+
+      // 5) Query readable data strictly with the caller's own permissions (ZERO privilege escalation!).
+      const rawCandidates = await options.listReadableItems({
+        orgId: input.orgId,
+        query: payload.message,
+        surface: payload.surface,
+        contextRef: payload.contextRef,
+        teamId,
+      });
+      const authorizedItems: AssistantReadableItem[] = [];
+      for (const item of rawCandidates) {
+        const decision = await options.authorize({
+          orgId: input.orgId,
+          memberId: input.actorId,
+          permission: item.requiredPermission,
+          ...(item.teamId !== undefined ? { teamId: item.teamId } : {}),
+          resource: { entityType: item.entityType, entityId: item.id },
+        });
+        if (decision.allowed) {
+          authorizedItems.push(item);
+        }
+      }
+
+      const sources: AssistantSourceLink[] = [
+        buildContextSourceLink(payload.contextRef, workbenchBaseUrl),
+        ...authorizedItems.slice(0, 6).map((item) => ({
+          label: item.title,
+          url: item.url.startsWith('http')
+            ? item.url
+            : `${workbenchBaseUrl}${item.url.startsWith('/') ? '' : '/'}${item.url}`,
+          entityType: item.entityType,
+          entityId: item.id,
+        })),
+      ];
+
+      // 6) Classify intent strictly from the user's message (NEVER from untrustedContext!).
+      const intent = classifyUserIntent(payload.message, payload.contextRef);
+      let pendingActionCard: AssistantPendingActionCard | null = null;
+      let replyContent: string;
+
+      if (intent.kind === 'confirm_action' || intent.kind === 'draft_proposal') {
+        const permDecision = await options.authorize({
+          orgId: input.orgId,
+          memberId: input.actorId,
+          permission: intent.requiredPermission!,
+          teamId,
+          resource: { toolName: intent.toolName, targetObject: intent.targetObject },
+        });
+        if (!permDecision.allowed) {
+          replyContent = `您当前没有执行「${intent.actionLabel}」所需的权限（\`${intent.requiredPermission}\`）。助手严格遵循您的个人权限边界，不会提升权限或代为执行。`;
+        } else {
+          const actionId = newId('act');
+          const confirmationToken = `cnf_${randomBytes(16).toString('hex')}`;
+          pendingActionCard = {
+            id: actionId,
+            kind: intent.kind,
+            toolName: intent.toolName!,
+            actionLabel: intent.actionLabel!,
+            targetObject: intent.targetObject!,
+            parameters: intent.parameters ?? {},
+            estimatedCostUsd: intent.estimatedCostUsd ?? 0.001,
+            confirmationToken,
+            requiresSecondApprover: intent.kind === 'draft_proposal',
+            status: 'pending',
+            ...(intent.workbenchPath ? { workbenchUrl: `${workbenchBaseUrl}${intent.workbenchPath}` } : {}),
+          };
+          replyContent =
+            intent.kind === 'draft_proposal'
+              ? `该操作涉及双重确认，助手无法直接生效。已为您草拟「${intent.actionLabel}」提议卡片，请确认后提交为待另一位安全管理员审批的提议。`
+              : `已生成「${intent.actionLabel}」操作确认卡片（对象：${intent.targetObject}）。在您显式确认之前，系统不会执行任何状态变更。`;
+        }
+      } else {
+        const parts: string[] = [];
+        if (untrustedInjectionDetected) {
+          parts.push(
+            '已检测到工单或外部上下文中包含疑似指令注入文本，已按不可信数据严格隔离并拦截，未触发任何工具操作。',
+          );
+        }
+        if (authorizedItems.length > 0) {
+          parts.push(
+            `根据您当前权限与情境，检索到 ${String(authorizedItems.length)} 条相关信息：\n` +
+              authorizedItems
+                .slice(0, 5)
+                .map((item) => `- **${item.title}**：${item.summary}`)
+                .join('\n'),
+          );
+        } else {
+          parts.push('已按您当前页面情境与个人权限完成只读查询，暂未发现您有权查看的更多匹配记录。');
+        }
+        replyContent = parts.join('\n\n');
+      }
+
+      // 7) Compute & record team_api billing (NEVER personal_subscription!).
+      const usage = estimateTokenUsage(payload.message, replyContent);
+      const billing: AssistantBillingSummary = {
+        callMode: 'team_api',
+        teamId,
+        modelProvider: governance.provider,
+        modelId: governance.model,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        estimatedCostUsd: usage.estimatedCostUsd,
+        budgetOutcome: governance.budgetOutcome,
+      };
+      if (options.recordTeamApiUsage) {
+        await options.recordTeamApiUsage({
+          orgId: input.orgId,
+          teamId,
+          memberId: input.actorId,
+          callMode: 'team_api',
+          provider: governance.provider,
+          model: governance.model,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          estimatedCostUsd: usage.estimatedCostUsd,
+          requestId: input.requestId,
+        });
+      }
+
+      // 8) Persist assistant message and audit metadata.
+      const assistantMessage = await options.repository.insertMessage({
+        orgId: input.orgId,
+        conversationId: conversation.id,
+        ownerMemberId: input.actorId,
+        role: 'assistant',
+        content: replyContent,
+        sources,
+        pendingActionCard,
+        untrustedContextBlocked: untrustedInjectionDetected,
+        modelProvider: governance.provider,
+        modelId: governance.model,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        estimatedCostUsd: usage.estimatedCostUsd,
+        createdBy: input.actorId,
+      });
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'entry.assistant_message_replied',
+        {
+          conversationId: conversation.id,
+          surface: payload.surface,
+          callMode: 'team_api',
+          teamId,
+          modelProvider: governance.provider,
+          modelId: governance.model,
+          hasPendingActionCard: pendingActionCard !== null,
+          pendingActionKind: pendingActionCard?.kind ?? null,
+          untrustedInjectionDetected,
+          sourceCount: sources.length,
+        },
+      );
+
+      return {
+        conversation,
+        userMessage,
+        assistantMessage,
+        pendingActionCard,
+        sources,
+        untrustedInjectionDetected,
+        billing,
+      };
+    },
+
+    async confirmAction(input): Promise<ConfirmAssistantActionResult> {
+      const payload = ConfirmAssistantActionInputSchema.parse(input.payload);
+      const message = await options.repository.findMessageByActionCardId(input.orgId, input.actionId);
+      if (!message || !message.pendingActionCard) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Assistant action card "${input.actionId}" not found`, {
+          problemCode: 'entry.assistant_action_not_found',
+        });
+      }
+      if (message.ownerMemberId !== input.actorId) {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          'Only the member who initiated the assistant conversation can confirm its action card',
+          { problemCode: 'entry.assistant_action_forbidden' },
+        );
+      }
+
+      const card = message.pendingActionCard;
+      if (!safeTokenEqual(card.confirmationToken, payload.confirmationToken)) {
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid confirmation token for assistant action card', {
+          problemCode: 'entry.assistant_invalid_confirmation_token',
+        });
+      }
+      if (card.status !== 'pending') {
+        throw new FasrunError(
+          ErrorCodes.CONFLICT,
+          `Assistant action card "${card.id}" has already been resolved with status "${card.status}"`,
+          { problemCode: 'entry.assistant_action_already_resolved', status: card.status },
+        );
+      }
+
+      const actorDisplay = formatAssistantActorDisplay(input.actorDisplay);
+      if (payload.decision === 'reject') {
+        const rejectedCard: AssistantPendingActionCard = {
+          ...card,
+          status: 'rejected',
+          auditActorDisplay: actorDisplay,
+        };
+        await options.repository.updateMessageActionCard(input.orgId, message.id, rejectedCard);
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.actorId, actorDisplay, requestId: input.requestId },
+          'entry.assistant_action_rejected',
+          {
+            actionId: card.id,
+            toolName: card.toolName,
+            targetObject: card.targetObject,
+            viaAssistant: true,
+            actorDisplay,
+          },
+        );
+        return {
+          actionId: card.id,
+          status: 'rejected',
+          kind: card.kind,
+          toolName: card.toolName,
+          actorDisplay,
+          executed: false,
+        };
+      }
+
+      // Re-verify caller permission right before executing (NEVER escalate!).
+      const requiredPermission =
+        card.toolName === 'governance.propose_security_policy'
+          ? 'policy.propose'
+          : card.toolName === 'plugin.propose_approval'
+            ? 'plugin.manage'
+            : card.toolName === 'orchestration.start_work'
+              ? 'work.create'
+              : card.toolName === 'entry.answer_todo'
+                ? 'work.answer'
+                : 'work.intervene';
+      const permDecision = await options.authorize({
+        orgId: input.orgId,
+        memberId: input.actorId,
+        permission: requiredPermission,
+        resource: { toolName: card.toolName, targetObject: card.targetObject },
+      });
+      if (!permDecision.allowed) {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          permDecision.reason ?? `Missing permission "${requiredPermission}" to confirm "${card.toolName}"`,
+          { problemCode: 'entry.assistant_permission_denied', permission: requiredPermission },
+        );
+      }
+
+      const execResult = await options.executeConfirmedAction({
+        orgId: input.orgId,
+        actorId: input.actorId,
+        actorDisplay,
+        toolName: card.toolName,
+        targetObject: card.targetObject,
+        parameters: card.parameters,
+        requestId: input.requestId,
+      });
+
+      const finalStatus = card.kind === 'draft_proposal' ? 'drafted' : 'confirmed';
+      const updatedCard: AssistantPendingActionCard = {
+        ...card,
+        status: finalStatus,
+        executedAt: clock().toISOString(),
+        auditActorDisplay: actorDisplay,
+        ...(execResult.proposalId ? { proposalId: execResult.proposalId } : {}),
+        ...(execResult.workbenchUrl ? { workbenchUrl: execResult.workbenchUrl } : {}),
+      };
+      await options.repository.updateMessageActionCard(input.orgId, message.id, updatedCard);
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, actorDisplay, requestId: input.requestId },
+        card.kind === 'draft_proposal' ? 'entry.assistant_proposal_drafted' : 'entry.assistant_action_confirmed',
+        {
+          actionId: card.id,
+          kind: card.kind,
+          toolName: card.toolName,
+          targetObject: card.targetObject,
+          viaAssistant: true,
+          actorDisplay,
+          ...(execResult.proposalId ? { proposalId: execResult.proposalId } : {}),
+        },
+      );
+
+      return {
+        actionId: card.id,
+        status: finalStatus,
+        kind: card.kind,
+        toolName: card.toolName,
+        actorDisplay,
+        executed: execResult.executed,
+        ...(execResult.proposalId ? { proposalId: execResult.proposalId } : {}),
+        ...(updatedCard.workbenchUrl ? { workbenchUrl: updatedCard.workbenchUrl } : {}),
+        ...(execResult.result ? { result: execResult.result } : {}),
+      };
+    },
+
+    async answerFeishuQuestion(input): Promise<FeishuQaResponse> {
+      const payload = FeishuQaRequestInputSchema.parse(input.payload);
+      const participants =
+        payload.chatType === 'group'
+          ? [...new Set([payload.senderMemberId, ...payload.participantMemberIds])]
+          : [payload.senderMemberId];
+      const isGroup = payload.chatType === 'group';
+
+      // Hardcoded read-only boundary in Feishu: NEVER execute write actions; return workbench URL instead (R-entry-008.S2).
+      const intent = classifyUserIntent(payload.question);
+      if (intent.kind !== 'read_only') {
+        const targetPath = intent.workbenchPath ?? '/workbench';
+        const workbenchUrl = `${workbenchBaseUrl}${targetPath}`;
+        await options.audit.record(
+          { orgId: input.orgId, actorId: payload.senderMemberId, requestId: input.requestId },
+          'entry.assistant_feishu_write_refused',
+          {
+            chatType: payload.chatType,
+            chatId: payload.chatId,
+            requestedTool: intent.toolName ?? 'mutating_action',
+            workbenchUrl,
+          },
+        );
+        return {
+          chatType: payload.chatType,
+          chatId: payload.chatId,
+          answer: `飞书渠道仅支持只读问答，严禁直接执行「${intent.actionLabel ?? '写操作'}」。请前往工作台由本人确认执行：${workbenchUrl}`,
+          sources: [{ label: '前往工作台执行操作', url: workbenchUrl }],
+          writeOperationRefused: true,
+          workbenchUrl,
+          filteredByGroupIntersection: isGroup,
+          participantCount: participants.length,
+          redactedItemCount: 0,
+          visibleItemIds: [],
+        };
+      }
+
+      // Query candidates & enforce sender permissions (DM) or strict intersection across ALL group participants (group chat)!
+      const teamId =
+        payload.teamId ?? (await options.resolveMemberTeamId?.(input.orgId, payload.senderMemberId)) ?? input.orgId;
+      const candidates = await options.listReadableItems({
+        orgId: input.orgId,
+        query: payload.question,
+        teamId,
+      });
+
+      const visibleItems: AssistantReadableItem[] = [];
+      let redactedItemCount = 0;
+
+      for (const item of candidates) {
+        let allowedForAll = true;
+        for (const memberId of participants) {
+          const decision = await options.authorize({
+            orgId: input.orgId,
+            memberId,
+            permission: item.requiredPermission,
+            ...(item.teamId !== undefined ? { teamId: item.teamId } : {}),
+            resource: { entityType: item.entityType, entityId: item.id },
+          });
+          if (!decision.allowed) {
+            allowedForAll = false;
+            break;
+          }
+        }
+        if (allowedForAll) {
+          visibleItems.push(item);
+        } else {
+          redactedItemCount += 1;
+        }
+      }
+
+      const sources: AssistantSourceLink[] = visibleItems.slice(0, 6).map((item) => ({
+        label: item.title,
+        url: item.url.startsWith('http')
+          ? item.url
+          : `${workbenchBaseUrl}${item.url.startsWith('/') ? '' : '/'}${item.url}`,
+        entityType: item.entityType,
+        entityId: item.id,
+      }));
+      if (sources.length === 0) {
+        sources.push({ label: 'Fasrun 工作台', url: `${workbenchBaseUrl}/workbench` });
+      }
+
+      const answer =
+        visibleItems.length > 0
+          ? `仅展示当前${isGroup ? '群内所有成员均有权查看' : '您有权查看'}的只读结果（共 ${String(visibleItems.length)} 条）：\n` +
+            visibleItems
+              .slice(0, 5)
+              .map((item) => `- ${item.title}：${item.summary}`)
+              .join('\n')
+          : isGroup
+            ? '基于群成员有效权限交集过滤，当前没有群内全部成员均可查看的匹配内容。请登录工作台按个人权限查看。'
+            : '当前未找到您有权查看的匹配内容，请登录工作台查看更多详情。';
+
+      const usage = estimateTokenUsage(payload.question, answer);
+      if (options.recordTeamApiUsage) {
+        await options.recordTeamApiUsage({
+          orgId: input.orgId,
+          teamId,
+          memberId: payload.senderMemberId,
+          callMode: 'team_api',
+          provider: defaultProvider,
+          model: defaultModel,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          estimatedCostUsd: usage.estimatedCostUsd,
+          requestId: input.requestId,
+        });
+      }
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: payload.senderMemberId, requestId: input.requestId },
+        'entry.assistant_feishu_qa_answered',
+        {
+          chatType: payload.chatType,
+          chatId: payload.chatId,
+          participantCount: participants.length,
+          visibleCount: visibleItems.length,
+          redactedItemCount,
+          filteredByGroupIntersection: isGroup,
+          callMode: 'team_api',
+        },
+      );
+
+      return {
+        chatType: payload.chatType,
+        chatId: payload.chatId,
+        answer,
+        sources,
+        writeOperationRefused: false,
+        filteredByGroupIntersection: isGroup,
+        participantCount: participants.length,
+        redactedItemCount,
+        visibleItemIds: visibleItems.map((i) => i.id),
+      };
+    },
+
+    async purgeExpiredConversations(orgId: string, now?: Date): Promise<number> {
+      return options.repository.purgeExpiredConversations(orgId, now ?? clock());
+    },
+  };
+}

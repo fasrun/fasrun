@@ -13,6 +13,18 @@ export {
   type FeishuConnectAdapter,
   type FeishuConnectAdapterOptions,
 } from './feishu-client.js';
+export type {
+  FeishuMentionQuestionEvent,
+  FeishuQaAnswerPayload,
+  FeishuQaHandlingResult,
+} from '@fasrun/plugin-connect-common';
+export {
+  buildFeishuQaReplyCard,
+  createFeishuQaHandler,
+  extractFeishuMentionQuestion,
+  type FeishuQaHandler,
+  type FeishuQaHandlerOptions,
+} from './feishu-qa.js';
 export {
   FEISHU_INTERNAL_TOKEN_HEADER,
   registerFeishuInternalRoutes,

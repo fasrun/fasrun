@@ -130,3 +130,45 @@ export interface FeishuCardActionOutcome {
   readonly reason?: string;
   readonly cardUpdated?: boolean;
 }
+
+export type FeishuChatType = 'p2p' | 'group';
+
+export interface FeishuQaSourceLink {
+  readonly label: string;
+  readonly url: string;
+}
+
+/** Incoming Feishu DM or group @Fasrun question event delivered via FeishuSimulator / callback (SF-8 T009, R-entry-008.S2). */
+export interface FeishuMentionQuestionEvent {
+  readonly eventId: string;
+  readonly occurredAt: string;
+  readonly orgId: string;
+  readonly integrationId: string;
+  readonly chatType: FeishuChatType;
+  readonly chatId: string;
+  readonly messageId?: string;
+  readonly senderOpenId: string;
+  readonly text: string;
+  readonly mentions?: readonly string[];
+  readonly participantOpenIds?: readonly string[];
+}
+
+export interface FeishuQaAnswerPayload {
+  readonly answer: string;
+  readonly sources: readonly FeishuQaSourceLink[];
+  readonly writeOperationRefused: boolean;
+  readonly workbenchUrl?: string;
+  readonly filteredByGroupIntersection: boolean;
+  readonly participantCount: number;
+  readonly redactedItemCount: number;
+  readonly visibleItemIds?: readonly string[];
+}
+
+export interface FeishuQaHandlingResult {
+  readonly accepted: boolean;
+  readonly status: 'answered' | 'ignored_not_mentioned' | 'duplicate' | 'unlinked_sender';
+  readonly messageId?: string;
+  readonly replyId?: string;
+  readonly qa?: FeishuQaAnswerPayload;
+  readonly reason?: string;
+}
