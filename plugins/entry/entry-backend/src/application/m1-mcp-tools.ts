@@ -15,7 +15,10 @@ export interface McpWorkSummary {
   readonly id: string;
   readonly orgId: string;
   readonly projectId: string;
+  readonly teamId?: string | null;
+  readonly repo?: string | null;
   readonly title: string;
+  readonly workType?: string;
   readonly status: string;
   readonly phase: string;
   readonly ticketTitle?: string;
@@ -45,7 +48,16 @@ export interface McpDataRefContent {
 export interface M1McpToolDependencies {
   readonly workbenchBaseUrl?: string;
   readonly startWork: (
-    input: { readonly projectId: string; readonly title: string; readonly ticketBody?: string },
+    input: {
+      readonly projectId: string;
+      readonly title: string;
+      readonly teamId?: string;
+      readonly repo?: string;
+      readonly workType?: 'feature' | 'bug' | 'maintenance' | 'exploration';
+      readonly goal?: string;
+      readonly callMode?: 'personal_subscription' | 'team_api';
+      readonly ticketBody?: string;
+    },
     ctx: McpToolExecutionContext,
   ) => Promise<McpWorkSummary>;
   readonly getWork: (workId: string, ctx: McpToolExecutionContext) => Promise<McpWorkSummary | null>;
@@ -113,7 +125,10 @@ export function createM1McpTools(deps: M1McpToolDependencies): readonly McpToolD
       outputSchema: z.object({
         id: z.string(),
         projectId: z.string(),
+        teamId: z.string().nullable().optional(),
+        repo: z.string().nullable().optional(),
         title: z.string(),
+        workType: z.string().optional(),
         status: z.string(),
         phase: z.string(),
         task: McpTaskHandleSchema,
@@ -130,7 +145,10 @@ export function createM1McpTools(deps: M1McpToolDependencies): readonly McpToolD
         return {
           id: work.id,
           projectId: work.projectId,
+          ...(work.teamId !== undefined ? { teamId: work.teamId } : {}),
+          ...(work.repo !== undefined ? { repo: work.repo } : {}),
           title: work.title,
+          ...(work.workType !== undefined ? { workType: work.workType } : {}),
           status: work.status,
           phase: work.phase,
           task: toTaskHandle(work, workbenchBaseUrl),
@@ -218,23 +236,71 @@ export function createM1McpTools(deps: M1McpToolDependencies): readonly McpToolD
         .object({
           projectId: z.string().min(1),
           title: z.string().min(1),
+          teamId: z.string().min(1).optional(),
+          repo: z.string().min(1).optional(),
+          workType: z.enum(['feature', 'bug', 'maintenance', 'exploration']).optional(),
+          goal: z.string().min(1).optional(),
+          callMode: z.enum(['personal_subscription', 'team_api']).optional(),
           ticketBody: z.string().optional(),
         })
         .strict(),
       outputSchema: z.object({
         task: McpTaskHandleSchema,
+        work: z.object({
+          id: z.string(),
+          projectId: z.string(),
+          teamId: z.string().nullable().optional(),
+          repo: z.string().nullable().optional(),
+          title: z.string(),
+          workType: z.string().optional(),
+          status: z.string(),
+          phase: z.string(),
+        }),
         actorDisplay: z.string(),
       }),
       async execute(input, ctx) {
         const projectId = String(input['projectId']);
         const title = String(input['title']);
+        const teamId = typeof input['teamId'] === 'string' ? input['teamId'] : undefined;
+        const repo = typeof input['repo'] === 'string' ? input['repo'] : undefined;
+        const workType =
+          input['workType'] === 'feature' ||
+          input['workType'] === 'bug' ||
+          input['workType'] === 'maintenance' ||
+          input['workType'] === 'exploration'
+            ? input['workType']
+            : undefined;
+        const goal = typeof input['goal'] === 'string' ? input['goal'] : undefined;
+        const callMode =
+          input['callMode'] === 'personal_subscription' || input['callMode'] === 'team_api'
+            ? input['callMode']
+            : undefined;
         const ticketBody = typeof input['ticketBody'] === 'string' ? input['ticketBody'] : undefined;
         const work = await deps.startWork(
-          { projectId, title, ...(ticketBody !== undefined ? { ticketBody } : {}) },
+          {
+            projectId,
+            title,
+            ...(teamId !== undefined ? { teamId } : {}),
+            ...(repo !== undefined ? { repo } : {}),
+            ...(workType !== undefined ? { workType } : {}),
+            ...(goal !== undefined ? { goal } : {}),
+            ...(callMode !== undefined ? { callMode } : {}),
+            ...(ticketBody !== undefined ? { ticketBody } : {}),
+          },
           ctx,
         );
         return {
           task: toTaskHandle(work, workbenchBaseUrl),
+          work: {
+            id: work.id,
+            projectId: work.projectId,
+            ...(work.teamId !== undefined ? { teamId: work.teamId } : {}),
+            ...(work.repo !== undefined ? { repo: work.repo } : {}),
+            title: work.title,
+            ...(work.workType !== undefined ? { workType: work.workType } : {}),
+            status: work.status,
+            phase: work.phase,
+          },
           actorDisplay: ctx.actorDisplay,
         };
       },

@@ -9,7 +9,7 @@ export function createM3EntryMcpTools(deps: {
   return [
     {
       name: 'entry.list_todos',
-      group: 'work',
+      group: 'todo',
       title: 'List Actionable Todos',
       description: 'List pending, completed, or invalidated actionable todos assigned to the caller.',
       permission: 'work.view',
@@ -69,7 +69,7 @@ export function createM3EntryMcpTools(deps: {
     },
     {
       name: 'entry.list_notifications',
-      group: 'work',
+      group: 'todo',
       title: 'List Bell Notifications',
       description: 'List structured notifications (separated from todos) with read/saved and channel delivery states.',
       permission: 'work.view',

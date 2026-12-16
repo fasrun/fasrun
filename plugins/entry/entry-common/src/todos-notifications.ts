@@ -18,13 +18,15 @@ export type TodoKind = (typeof TODO_KINDS)[number];
 export const TODO_STATUSES = ['pending', 'completed', 'invalidated'] as const;
 export type TodoStatus = (typeof TODO_STATUSES)[number];
 
-export const TODO_CHANNELS = ['workbench', 'feishu', 'github'] as const;
+export const TODO_CHANNELS = ['workbench', 'feishu', 'github', 'cli', 'mcp'] as const;
 export type TodoResolutionChannel = (typeof TODO_CHANNELS)[number];
 
 export const TODO_CHANNEL_LABELS: Readonly<Record<TodoResolutionChannel, string>> = {
   workbench: '工作台',
   feishu: '飞书',
   github: '工单/PR',
+  cli: '命令行',
+  mcp: 'MCP 客户端',
 };
 
 export const NOTIFICATION_SEVERITIES = ['info', 'warning', 'error'] as const;

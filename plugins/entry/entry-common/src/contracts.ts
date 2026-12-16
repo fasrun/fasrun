@@ -9,6 +9,13 @@ export interface RiskAttributes {
   readonly idempotent: boolean;
 }
 
+/** Conservative default risk attributes when omitted: non-readOnly, non-destructive, non-idempotent (SF-8 D-8, R-entry-007). */
+export const DEFAULT_RISK_ATTRIBUTES: RiskAttributes = Object.freeze({
+  readOnly: false,
+  destructive: false,
+  idempotent: false,
+});
+
 export const RiskAttributesSchema = z
   .object({
     readOnly: z.boolean(),
@@ -16,6 +23,27 @@ export const RiskAttributesSchema = z
     idempotent: z.boolean(),
   })
   .strict();
+
+export const PartialRiskAttributesSchema = z
+  .object({
+    readOnly: z.boolean().optional(),
+    destructive: z.boolean().optional(),
+    idempotent: z.boolean().optional(),
+  })
+  .strict();
+
+/** Normalizes partial or omitted risk attributes to full RiskAttributes using conservative defaults (R-entry-007). */
+export function normalizeRiskAttributes(risk?: Partial<RiskAttributes>): RiskAttributes {
+  if (risk === undefined) {
+    return { ...DEFAULT_RISK_ATTRIBUTES };
+  }
+  const parsed = PartialRiskAttributesSchema.parse(risk);
+  return {
+    readOnly: parsed.readOnly ?? DEFAULT_RISK_ATTRIBUTES.readOnly,
+    destructive: parsed.destructive ?? DEFAULT_RISK_ATTRIBUTES.destructive,
+    idempotent: parsed.idempotent ?? DEFAULT_RISK_ATTRIBUTES.idempotent,
+  };
+}
 
 export const CursorPaginationQuerySchema = z
   .object({
@@ -53,7 +81,7 @@ export interface HttpContractDefinition {
   readonly paginated?: boolean;
 }
 
-export type McpToolGroup = 'work' | 'spec' | 'data' | 'admin';
+export type McpToolGroup = 'work' | 'spec' | 'todo' | 'knowledge' | 'data' | 'admin';
 
 export interface McpToolExecutionContext {
   readonly orgId: string;
@@ -80,6 +108,11 @@ export interface McpToolDefinition {
   readonly outputSchema: z.ZodType;
   execute(input: Readonly<Record<string, unknown>>, ctx: McpToolExecutionContext): Promise<unknown>;
 }
+
+/** Input accepted by `registerMcpTool`; omitted risk fields default conservatively to non-readOnly/non-idempotent (R-entry-007). */
+export type McpToolRegistration = Omit<McpToolDefinition, 'risk'> & {
+  readonly risk?: Partial<RiskAttributes>;
+};
 
 export interface OpenApi31Document {
   readonly openapi: '3.1.0';

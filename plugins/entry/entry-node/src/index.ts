@@ -1,11 +1,17 @@
 // Cross-plugin HTTP contract & MCP tool extension points exported by entry-node (SF-5 T016, D-15, R-entry-001, R-entry-002).
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
+  DocCategory,
+  DocEntry,
+  DocsSearchInput,
+  DocsSearchResponse,
   EntrySseEvent,
   EntrySseEventType,
   HttpContractDefinition,
+  LlmsDocArtifacts,
   McpToolDefinition,
   McpToolGroup,
+  McpToolRegistration,
   NotificationItem,
   NotificationOutboxEntry,
   NotificationPreference,
@@ -36,7 +42,7 @@ export interface HttpContractExtensionPoint {
 }
 
 export interface McpToolExtensionPoint {
-  registerMcpTool(tool: McpToolDefinition): void;
+  registerMcpTool(tool: McpToolRegistration): void;
   listMcpTools(options?: {
     readonly group?: McpToolGroup;
     readonly includeAdmin?: boolean;
@@ -276,5 +282,18 @@ export interface UnifiedSearchService {
 
 export const unifiedSearchServiceRef = createServiceRef<UnifiedSearchService>({
   id: 'entry.unifiedSearchService',
+  scope: 'root',
+});
+
+/** Versioned documentation and llms.txt/llms-full.txt retrieval service backing `entry.search_docs` (SF-8 T008, D-8, R-entry-007.S2). */
+export interface DocsService {
+  readonly version: string;
+  listEntries(filter?: { readonly category?: DocCategory; readonly version?: string }): readonly DocEntry[];
+  searchDocs(input: DocsSearchInput): DocsSearchResponse;
+  generateLlmsArtifacts(): LlmsDocArtifacts;
+}
+
+export const docsServiceRef = createServiceRef<DocsService>({
+  id: 'entry.docsService',
   scope: 'root',
 });

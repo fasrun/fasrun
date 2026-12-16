@@ -1,4 +1,5 @@
 export type {
+  DocsService,
   EntryEventStreamHub,
   SearchProvider,
   SearchProviderExtensionPoint,
@@ -12,7 +13,17 @@ export {
   type McpToolRegistry,
 } from './application/contract-registry.js';
 export {
+  buildVersionedDocEntries,
+  createDocsService,
+  DEFAULT_DOCS_VERSION,
+  renderLlmsFullTxt,
+  renderLlmsTxt,
+  type CreateDocsServiceOptions,
+} from './application/docs-service.js';
+export {
+  registerEntryDocsRoutes,
   registerEntryTodoNotificationRoutes,
+  type RegisterEntryDocsRoutesOptions,
   type RegisterEntryTodoNotificationRoutesOptions,
 } from './application/entry-routes.js';
 export { createEntryEventStreamHub } from './application/event-stream-hub.js';
@@ -40,8 +51,12 @@ export {
   type McpWorkSummary,
 } from './application/m1-mcp-tools.js';
 export { createM3EntryMcpTools, createM3SearchMcpTool } from './application/m3-mcp-tools.js';
+export { createM4McpTools, type M4McpToolDependencies } from './application/m4-mcp-tools.js';
 export {
   mountStatelessMcpRoutes,
+  type McpAdminGroupAuthzInput,
+  type McpClientAccessVerificationInput,
+  type McpClientAccessVerificationResult,
   type McpTimelineEvent,
   type MountStatelessMcpOptions,
 } from './application/mcp-server.js';

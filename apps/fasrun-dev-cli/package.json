@@ -31,6 +31,7 @@
   "dependencies": {
     "@fasrun/backend-defaults": "workspace:*",
     "@fasrun/cli-templates": "workspace:*",
+    "@fasrun/plugin-entry-common": "workspace:*",
     "@fasrun/plugin-spec-common": "workspace:*",
     "@fasrun/test-utils": "workspace:*",
     "@oclif/core": "5.1.11",

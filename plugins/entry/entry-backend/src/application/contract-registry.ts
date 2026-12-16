@@ -1,10 +1,12 @@
 // Strict registries for HTTP resource contracts and MCP tool definitions with mandatory permission & risk validation (SF-5 T016, D-15, R-entry-001, R-entry-002).
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  normalizeRiskAttributes,
   RiskAttributesSchema,
   type HttpContractDefinition,
   type McpToolDefinition,
   type McpToolGroup,
+  type McpToolRegistration,
 } from '@fasrun/plugin-entry-common';
 import type { HttpContractExtensionPoint, McpToolExtensionPoint } from '@fasrun/plugin-entry-node';
 
@@ -46,7 +48,7 @@ function validateHttpContract(contract: HttpContractDefinition): void {
   }
 }
 
-function validateMcpTool(tool: McpToolDefinition): void {
+function validateAndNormalizeMcpTool(tool: McpToolRegistration): McpToolDefinition {
   if (!MCP_TOOL_NAME_RE.test(tool.name)) {
     throw new FasrunError(
       ErrorCodes.VALIDATION_FAILED,
@@ -61,11 +63,16 @@ function validateMcpTool(tool: McpToolDefinition): void {
       { toolName: tool.name },
     );
   }
-  const riskParsed = RiskAttributesSchema.safeParse(tool.risk);
-  if (!riskParsed.success) {
+  try {
+    const normalizedRisk = normalizeRiskAttributes(tool.risk);
+    return {
+      ...tool,
+      risk: normalizedRisk,
+    };
+  } catch {
     throw new FasrunError(
       ErrorCodes.ROUTE_PERMISSION_MISSING,
-      `MCP tool "${tool.name}" must declare complete risk attributes`,
+      `MCP tool "${tool.name}" declared invalid risk attributes`,
       { toolName: tool.name },
     );
   }
@@ -109,13 +116,13 @@ export function createMcpToolRegistry(): McpToolRegistry {
 
   return {
     registerMcpTool(tool) {
-      validateMcpTool(tool);
-      if (byName.has(tool.name)) {
-        throw new FasrunError(ErrorCodes.FEATURE_CONFLICT, `Duplicate MCP tool "${tool.name}"`, {
-          toolName: tool.name,
+      const normalized = validateAndNormalizeMcpTool(tool);
+      if (byName.has(normalized.name)) {
+        throw new FasrunError(ErrorCodes.FEATURE_CONFLICT, `Duplicate MCP tool "${normalized.name}"`, {
+          toolName: normalized.name,
         });
       }
-      byName.set(tool.name, tool);
+      byName.set(normalized.name, normalized);
     },
 
     getMcpTool(name) {
@@ -130,13 +137,13 @@ export function createMcpToolRegistry(): McpToolRegistry {
       if (options.includeAdmin) {
         return all;
       }
-      // Default endpoint NEVER exposes `admin` group tools (R-entry-002.S1).
+      // Default endpoint NEVER exposes `admin` group tools (R-entry-002.S1, R-entry-007.S1).
       return all.filter((t) => t.group !== 'admin');
     },
 
     assertAllToolsValid() {
       for (const tool of byName.values()) {
-        validateMcpTool(tool);
+        validateAndNormalizeMcpTool(tool);
       }
     },
   };

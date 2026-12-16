@@ -12,7 +12,10 @@ import Seed from './commands/seed.js';
 import Setup from './commands/setup.js';
 import SpecArchive from './commands/spec-archive.js';
 import SpecValidate from './commands/spec-validate.js';
+import TodoAnswer from './commands/todo-answer.js';
 import Todo from './commands/todo.js';
+import WorkStart from './commands/work-start.js';
+import WorkStatus from './commands/work-status.js';
 import { describeFailure, ExitCode, failureEnvelope } from './errors.js';
 
 export const COMMANDS = {
@@ -27,6 +30,9 @@ export const COMMANDS = {
   'spec:archive': SpecArchive,
   'spec:validate': SpecValidate,
   todo: Todo,
+  'todo:answer': TodoAnswer,
+  'work:start': WorkStart,
+  'work:status': WorkStatus,
 };
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {

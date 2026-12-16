@@ -452,7 +452,7 @@ describe('TC-PILOT-001 Four-Host Full-Chain M3 Single-Machine Pilot Acceptance T
           await feishuAdapter.updateCardInPlace({
             messageId: ev.cardRef.messageId,
             actorName: ev.actorName,
-            channel: ev.channel,
+            channel: ev.channel === 'feishu' || ev.channel === 'github' ? ev.channel : 'workbench',
             existingCard: feishuCard,
           });
         },

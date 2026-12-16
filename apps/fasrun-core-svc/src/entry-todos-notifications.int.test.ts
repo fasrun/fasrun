@@ -160,7 +160,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
           await feishuAdapter.updateCardInPlace({
             messageId: ev.cardRef.messageId,
             actorName: ev.actorName,
-            channel: ev.channel,
+            channel: ev.channel === 'feishu' || ev.channel === 'github' ? ev.channel : 'workbench',
             existingCard: feishuCard,
           });
         },
@@ -168,7 +168,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
           githubSyncedEvents.push({
             ...(ev.cardRef.issueNumber !== undefined ? { issueNumber: ev.cardRef.issueNumber } : {}),
             actorName: ev.actorName,
-            channel: ev.channel,
+            channel: ev.channel === 'feishu' || ev.channel === 'github' ? ev.channel : 'workbench',
           });
           return Promise.resolve();
         },

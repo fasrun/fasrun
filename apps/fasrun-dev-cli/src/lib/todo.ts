@@ -46,6 +46,7 @@ export type TodoCommandResult = TodoListResult | TodoResolveResult;
 interface StoredCredentials {
   readonly endpoint?: string;
   readonly accessToken?: string;
+  readonly access_token?: string;
 }
 
 function readStoredCredentials(env: NodeJS.ProcessEnv): StoredCredentials | null {
@@ -84,7 +85,14 @@ export async function runTodoCommand(
     );
   }
   const endpoint = rawEndpoint.replace(/\/+$/, '');
-  const token = (options.token ?? env.FASRUN_TOKEN ?? stored?.accessToken ?? '').trim();
+  const token = (
+    options.token ??
+    env.FASRUN_API_KEY ??
+    env.FASRUN_TOKEN ??
+    stored?.access_token ??
+    stored?.accessToken ??
+    ''
+  ).trim();
 
   const headers: Record<string, string> = { accept: 'application/json' };
   if (token) headers.authorization = `Bearer ${token}`;

@@ -1,5 +1,6 @@
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,21 +37,34 @@ import {
 } from '@fasrun/plugin-connect-backend';
 import type { McpClientRegistryService } from '@fasrun/plugin-connect-node';
 import {
+  createDocsService,
   createEntryEventStreamHub,
   createEntrySearchRepository,
   createEntryTodoNotificationRepository,
+  createM1McpTools,
+  createM3EntryMcpTools,
+  createM3SearchMcpTool,
+  createM4McpTools,
+  createMcpToolRegistry,
   createTodoNotificationService,
   createUnifiedSearchService,
+  mountStatelessMcpRoutes,
+  registerEntryDocsRoutes,
   registerEntrySearchRoutes,
   registerEntryTodoNotificationRoutes,
+  type DocsService,
   type EntryEventStreamHub,
   type ExternalChannelSyncAdapter,
+  type McpTimelineEvent,
+  type McpToolRegistry,
+  type McpWorkSummary,
   type OutboxChannelDeliveryAdapter,
   type SearchAuthzCheckFn,
   type SearchProvider,
   type TodoNotificationService,
   type UnifiedSearchService,
 } from '@fasrun/plugin-entry-backend';
+import { mapWorkStatusToMcpTaskStatus, tagUntrustedField } from '@fasrun/plugin-entry-common';
 import {
   createEnvironmentRepository,
   createExecutionScheduler,
@@ -124,6 +138,7 @@ import type { KnowledgeAutonomyLevel } from '@fasrun/plugin-knowledge-common';
 import {
   createDriftFindingRepository,
   createSpecDriftDetectionService,
+  createSpecRepository,
   registerSpecRoutes,
   type PeriodicDriftAuditRunner,
   type ResolveRepoSpecSnapshotFn,
@@ -197,6 +212,8 @@ export interface CoreHostOptions {
   entryChannelSync?: ExternalChannelSyncAdapter;
   entryOutboxDelivery?: OutboxChannelDeliveryAdapter;
   entryClock?: () => Date;
+  workbenchBaseUrl?: string;
+  onMcpTimelineEvent?: (event: McpTimelineEvent) => Promise<void> | void;
   searchProviders?: readonly SearchProvider[];
   searchAuthzCheck?: SearchAuthzCheckFn;
   governanceCostSource?: GovernanceCostSourceFn;
@@ -253,7 +270,61 @@ export interface CoreHost {
   readonly mcpClientRegistryService: McpClientRegistryService;
   readonly specDriftDetectionService: SpecDriftDetectionService;
   readonly knowledgeService: KnowledgeGovernanceService;
+  readonly docsService: DocsService;
+  readonly mcpToolRegistry: McpToolRegistry;
+  readonly mcpTimelineEvents: readonly McpTimelineEvent[];
   stop(): Promise<void>;
+}
+
+const FIRST_PARTY_OAUTH_CLIENTS = new Set(['fasrun-cli', 'fasrun-portal-web']);
+
+function verifyDeviceAuthHs256Jwt(
+  token: string,
+  secretKey: Uint8Array,
+): {
+  readonly sub: string;
+  readonly orgId: string;
+  readonly clientId: string;
+  readonly scopes: readonly string[];
+} | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [encodedHeader, encodedPayload, encodedSig] = parts as [string, string, string];
+  try {
+    const header = JSON.parse(Buffer.from(encodedHeader, 'base64url').toString('utf8')) as { alg?: string };
+    if (header.alg !== 'HS256') return null;
+    const expectedSig = createHmac('sha256', secretKey).update(`${encodedHeader}.${encodedPayload}`).digest();
+    const actualSig = Buffer.from(encodedSig, 'base64url');
+    if (expectedSig.length !== actualSig.length || !timingSafeEqual(expectedSig, actualSig)) {
+      return null;
+    }
+    const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as {
+      sub?: string;
+      org_id?: string;
+      client_id?: string;
+      scope?: string;
+      exp?: number;
+      grant_type?: string;
+    };
+    if (payload.grant_type !== 'urn:ietf:params:oauth:grant-type:device_code') return null;
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) return null;
+    if (!payload.sub || !payload.org_id || !payload.client_id) return null;
+    const scopes =
+      typeof payload.scope === 'string'
+        ? payload.scope
+            .split(/\s+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+    return {
+      sub: payload.sub,
+      orgId: payload.org_id,
+      clientId: payload.client_id,
+      scopes,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function readPemOrFile(inlinePem: string | undefined, filePath: string | undefined): Buffer | undefined {
@@ -290,25 +361,76 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   // A failed idle connection must not crash the process; readiness reports it instead.
   pool.on('error', (error) => logger.warn({ err: error }, 'database connection error'));
   const scopedPrincipalStore = new AsyncLocalStorage<{ principal?: AuthenticatedPrincipal }>();
+  const principalClientIds = new WeakMap<AuthenticatedPrincipal, string>();
   const hostPersonalSettingsRef: { current?: PersonalSettingsService } = {};
+  const hostMcpClientRegistryRef: { current?: McpClientRegistryService } = {};
+  const hostDirectoryRepoRef: {
+    current?: {
+      getMemberById(
+        orgId: string,
+        memberId: string,
+      ): Promise<{ name: string; deactivatedAt: string | null } | undefined>;
+    };
+  } = {};
+  const rawDeviceTokenSecret = config.get('DEVICE_TOKEN_SECRET');
+  const deviceTokenKey = rawDeviceTokenSecret ? new TextEncoder().encode(rawDeviceTokenSecret) : randomBytes(32);
+  const authenticateDeviceOrPat = async (credential: string): Promise<AuthenticatedPrincipal | null> => {
+    if (hostPersonalSettingsRef.current?.isSessionRevoked(credential)) {
+      throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session has been logged out and revoked', {
+        problemCode: 'identity.session_revoked',
+      });
+    }
+    if (credential.startsWith(PAT_TOKEN_PREFIX) && hostPersonalSettingsRef.current) {
+      const verified = await hostPersonalSettingsRef.current.verifyPat(credential);
+      const member = await hostDirectoryRepoRef.current?.getMemberById(verified.orgId, verified.memberId);
+      return {
+        principalId: verified.memberId,
+        memberId: verified.memberId,
+        orgId: verified.orgId,
+        kind: 'member',
+        ...(member?.name ? { actorDisplay: member.name } : {}),
+        scopes: verified.scopes,
+      };
+    }
+    const jwtClaims = verifyDeviceAuthHs256Jwt(credential, deviceTokenKey);
+    if (jwtClaims) {
+      const member = await hostDirectoryRepoRef.current?.getMemberById(jwtClaims.orgId, jwtClaims.sub);
+      if (member && member.deactivatedAt !== null) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Member account is deactivated', {
+          problemCode: 'identity.member_deactivated',
+        });
+      }
+      let clientName = jwtClaims.clientId;
+      if (!FIRST_PARTY_OAUTH_CLIENTS.has(jwtClaims.clientId) && hostMcpClientRegistryRef.current) {
+        const verdict = await hostMcpClientRegistryRef.current.verifyActiveClient(jwtClaims.orgId, jwtClaims.clientId);
+        if (!verdict.allowed) {
+          throw new FasrunError(
+            ErrorCodes.FORBIDDEN,
+            verdict.reason ?? `MCP client "${jwtClaims.clientId}" is not registered or has been disabled`,
+            { problemCode: 'identity.mcp_client_not_registered', clientId: jwtClaims.clientId },
+          );
+        }
+        clientName = verdict.client.name;
+      }
+      const principal: AuthenticatedPrincipal = {
+        principalId: jwtClaims.sub,
+        memberId: jwtClaims.sub,
+        orgId: jwtClaims.orgId,
+        kind: 'member',
+        actorDisplay: member?.name ?? jwtClaims.sub,
+        clientName,
+        scopes: jwtClaims.scopes,
+      };
+      principalClientIds.set(principal, jwtClaims.clientId);
+      return principal;
+    }
+    return null;
+  };
   const wrappedHostAuth: AuthService | undefined = options.auth
     ? {
         authenticate: async (credential, authOpts) => {
-          if (hostPersonalSettingsRef.current?.isSessionRevoked(credential)) {
-            throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session has been logged out and revoked', {
-              problemCode: 'identity.session_revoked',
-            });
-          }
-          if (credential.startsWith(PAT_TOKEN_PREFIX) && hostPersonalSettingsRef.current) {
-            const verified = await hostPersonalSettingsRef.current.verifyPat(credential);
-            return {
-              principalId: verified.memberId,
-              memberId: verified.memberId,
-              orgId: verified.orgId,
-              kind: 'member',
-              scopes: verified.scopes,
-            };
-          }
+          const resolved = await authenticateDeviceOrPat(credential);
+          if (resolved) return resolved;
           return options.auth!.authenticate(credential, authOpts);
         },
         ...(options.auth.authorize
@@ -319,12 +441,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                   input.permission !== 'authenticated' &&
                   Array.isArray(input.principal.scopes) &&
                   input.principal.scopes.length > 0 &&
+                  !input.principal.scopes.includes('openid') &&
+                  !input.principal.scopes.includes('*') &&
                   !input.principal.scopes.includes(input.permission)
                 ) {
                   return {
                     allowed: false,
                     matchedRule: 'identity.pat_scope_denied',
-                    reason: `Personal access token lacks required scope "${input.permission}"`,
+                    reason: `Access token lacks required scope "${input.permission}"`,
                   };
                 }
                 return options.auth!.authorize!(input);
@@ -380,6 +504,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     listReconciliationCursors: (orgId) => writebackRepo.listReconciliationCursors(orgId),
     audit,
   });
+  hostMcpClientRegistryRef.current = mcpClientRegistryService;
   registerConnectAdminRoutes(assembled.server, {
     prefix: '/api/connect/v1',
     mcpClientRegistryService,
@@ -418,6 +543,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   const identityDb = createDatabaseService(pool, 'identity');
   const identityDirectoryRepo = createIdentityDirectoryRepository(identityDb);
+  hostDirectoryRepoRef.current = identityDirectoryRepo;
   const rbacRepo = createRbacRepository(identityDb);
   const identityAuthorizationRepo = createAuthorizationRepository(identityDb);
   const identityAuthorizationService = createAuthorizationService({
@@ -429,7 +555,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     authorizationRepository: identityAuthorizationRepo,
     audit,
   });
-  const deviceTokenSecret = config.get('DEVICE_TOKEN_SECRET');
   const oidcIssuer = config.get('OIDC_ISSUER');
   const oidcAudience = config.get('OIDC_AUDIENCE');
   const deviceAuthService = createDeviceAuthService({
@@ -440,7 +565,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ? { allowed: true, clientName: verdict.client.name }
         : { allowed: false, reason: verdict.reason };
     },
-    ...(deviceTokenSecret ? { signingSecret: deviceTokenSecret } : {}),
+    signingSecret: deviceTokenKey,
     ...(oidcIssuer ? { issuer: oidcIssuer } : {}),
     ...(oidcAudience ? { defaultAudience: oidcAudience } : {}),
   });
@@ -1119,6 +1244,308 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     knowledgeService,
   });
 
+  // --- M4 IDE / CLI / MCP Full Entry Contract, Work Status Route & Versioned Docs (SF-8 T008, D-8, R-entry-007) ---
+  const workbenchBaseUrl = options.workbenchBaseUrl ?? config.get('WORKBENCH_URL') ?? 'https://workbench.fasrun.local';
+  const specRepo = createSpecRepository(specDb);
+  const docsService = createDocsService({
+    ...(productVersion ? { version: productVersion } : {}),
+  });
+  registerEntryDocsRoutes(assembled.server, {
+    prefix: '/api/entry/v1',
+    docsService,
+  });
+
+  const mcpWorkTicketMetadata = new Map<
+    string,
+    {
+      readonly ticketTitle?: string;
+      readonly ticketBody?: string;
+      readonly externalFields?: Readonly<Record<string, unknown>>;
+    }
+  >();
+
+  const toMcpWorkSummary = (
+    work: Awaited<ReturnType<typeof orchestrationRepository.findWorkById>>,
+  ): McpWorkSummary | null => {
+    if (!work) return null;
+    const meta = mcpWorkTicketMetadata.get(work.id);
+    return {
+      id: work.id,
+      orgId: work.orgId,
+      projectId: work.projectId,
+      teamId: work.teamId ?? null,
+      repo: work.repo ?? null,
+      title: work.title,
+      ...(work.workType ? { workType: work.workType } : {}),
+      status: work.status,
+      phase: work.phase,
+      ...(meta?.ticketTitle !== undefined ? { ticketTitle: meta.ticketTitle } : {}),
+      ...(meta?.ticketBody !== undefined ? { ticketBody: meta.ticketBody } : {}),
+      ...(meta?.externalFields !== undefined ? { externalFields: meta.externalFields } : {}),
+      createdAt: work.createdAt,
+      updatedAt: work.updatedAt,
+    };
+  };
+
+  assembled.server.get(
+    '/api/orchestration/v1/works/:id',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Get a single work with live MCP-aligned long-running task handle and untrusted data labels',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const params = request.params as { id: string };
+      const work = await orchestrationRepository.findWorkById(principal.orgId, params.id);
+      if (!work) {
+        return reply
+          .status(404)
+          .type('application/problem+json')
+          .send({
+            type: 'https://fasrun.dev/errors/orchestration.work_not_found',
+            title: 'Work not found',
+            status: 404,
+            code: 'orchestration.work_not_found',
+            detail: `Work "${params.id}" not found`,
+          });
+      }
+      const summary = toMcpWorkSummary(work)!;
+      const taskStatus = mapWorkStatusToMcpTaskStatus(summary.status);
+      return reply.status(200).send({
+        id: summary.id,
+        projectId: summary.projectId,
+        teamId: summary.teamId ?? null,
+        repo: summary.repo ?? null,
+        title: summary.title,
+        ...(summary.workType ? { workType: summary.workType } : {}),
+        status: summary.status,
+        phase: summary.phase,
+        task: {
+          taskId: summary.id,
+          status: taskStatus,
+          workStatus: summary.status,
+          pollIntervalMs: taskStatus === 'working' ? 2000 : 5000,
+          ...(taskStatus === 'input_required'
+            ? {
+                workbenchUrl: `${workbenchBaseUrl.replace(/\/$/, '')}/workbench/works/${encodeURIComponent(summary.id)}`,
+              }
+            : {}),
+          createdAt: summary.createdAt,
+          updatedAt: summary.updatedAt,
+        },
+        ...(summary.ticketTitle !== undefined
+          ? { ticketTitle: tagUntrustedField(summary.ticketTitle, 'external_ticket') }
+          : {}),
+        ...(summary.ticketBody !== undefined
+          ? { ticketBody: tagUntrustedField(summary.ticketBody, 'external_ticket') }
+          : {}),
+        ...(summary.externalFields !== undefined
+          ? { externalFields: tagUntrustedField(summary.externalFields, 'external_system') }
+          : {}),
+      });
+    },
+  );
+
+  const mcpTimelineEvents: McpTimelineEvent[] = [];
+  const mcpToolRegistry = createMcpToolRegistry();
+  for (const tool of createM1McpTools({
+    workbenchBaseUrl,
+    startWork: async (input, ctx) => {
+      const memberTeams = await identityDirectoryRepo.listTeamsForMember(ctx.orgId, ctx.principalId);
+      const teamId = input.teamId ?? memberTeams[0]?.id ?? ctx.orgId;
+      const repo = input.repo ?? `org/${input.projectId}`;
+      const created = await teamOrchestrationService.createWorkFromWorkbench({
+        orgId: ctx.orgId,
+        triggerMemberId: ctx.principalId,
+        requestId: ctx.requestId,
+        payload: {
+          teamId,
+          projectId: input.projectId,
+          repo,
+          workType: input.workType ?? 'feature',
+          title: input.title,
+          goal: input.goal ?? input.title,
+          callMode: input.callMode ?? 'personal_subscription',
+          maxReplans: 2,
+        },
+      });
+      if (input.ticketBody !== undefined) {
+        mcpWorkTicketMetadata.set(created.work.id, {
+          ticketTitle: input.title,
+          ticketBody: input.ticketBody,
+          externalFields: { source: 'mcp_start_work', repo },
+        });
+        await orchestrationRepository.insertDataObject({
+          orgId: ctx.orgId,
+          workId: created.work.id,
+          dataRef: `ref://orchestration/ticket/${created.work.id}`,
+          storageKey: `tickets/${created.work.id}.txt`,
+          sourceLabel: 'external_ticket_body',
+          trust: 'untrusted',
+          isExcluded: false,
+          readScope: ['org'],
+          sizeBytes: Buffer.byteLength(input.ticketBody, 'utf8'),
+          createdBy: ctx.actorDisplay,
+        });
+      }
+      return toMcpWorkSummary(created.work)!;
+    },
+    getWork: async (workId, ctx) => {
+      const found = await orchestrationRepository.findWorkById(ctx.orgId, workId);
+      return toMcpWorkSummary(found);
+    },
+    listWorks: async (opts, ctx) => {
+      const works = await orchestrationRepository.listWorks(ctx.orgId);
+      const items = works.slice(0, opts.limit).map((w) => toMcpWorkSummary(w)!);
+      return {
+        items,
+        nextCursor: null,
+        hasMore: works.length > opts.limit,
+      };
+    },
+    answerQuestion: (input, ctx) =>
+      Promise.resolve({
+        workId: input.workId,
+        questionId: input.questionId,
+        recorded: true,
+        actorDisplay: ctx.actorDisplay,
+      }),
+    getSpecLayer: async (specLayerId, ctx) => {
+      const layer = await specRepo.findSpecLayerById(ctx.orgId, specLayerId);
+      if (!layer) return null;
+      return {
+        id: layer.id,
+        workId: layer.workId,
+        layer: layer.layer,
+        version: layer.version,
+        status: layer.status,
+        content: layer.contentDataRef,
+        prUrl: layer.prUrl,
+      };
+    },
+    readDataRef: async (dataRef, ctx) => {
+      const obj = await orchestrationRepository.findDataObjectByRef(ctx.orgId, dataRef);
+      if (!obj) return null;
+      const meta = obj.workId ? mcpWorkTicketMetadata.get(obj.workId) : undefined;
+      return {
+        dataRef: obj.dataRef,
+        trust: obj.trust === 'confirmed' ? 'confirmed' : 'untrusted',
+        source: obj.sourceLabel,
+        content: meta?.ticketBody ?? obj.storageKey,
+      };
+    },
+    revokeAuthorization: async (input, ctx) => {
+      await identityAuthorizationService.revokeRecord({
+        orgId: ctx.orgId,
+        authorizationRecordId: input.authorizationRecordId,
+        reason: input.reason,
+        actorId: ctx.principalId,
+        requestId: ctx.requestId,
+      });
+      return {
+        authorizationRecordId: input.authorizationRecordId,
+        revoked: true,
+        actorDisplay: ctx.actorDisplay,
+      };
+    },
+  })) {
+    mcpToolRegistry.registerMcpTool(tool);
+  }
+  for (const tool of createM3EntryMcpTools({ todoNotificationService })) {
+    mcpToolRegistry.registerMcpTool(tool);
+  }
+  mcpToolRegistry.registerMcpTool(createM3SearchMcpTool({ searchService: unifiedSearchService }));
+  for (const tool of createM4McpTools({
+    todoNotificationService,
+    docsService,
+    listGuidelines: async (orgId) => {
+      const items = await knowledgeService.listGuidelines(orgId);
+      return items.map((g) => ({
+        id: g.id,
+        title: g.title,
+        category: g.category,
+        status: 'active',
+      }));
+    },
+    listSpecDrifts: async (orgId) => {
+      const items = await specDriftDetectionService.listDrifts(orgId);
+      return items.map((d) => ({
+        id: d.id,
+        source: d.sourceKind,
+        capability: d.capability,
+        title: d.title,
+        status: d.status,
+      }));
+    },
+  })) {
+    mcpToolRegistry.registerMcpTool(tool);
+  }
+
+  const effectiveMcpAuth: AuthService = wrappedHostAuth ?? {
+    authenticate: async (credential) => {
+      const resolved = await authenticateDeviceOrPat(credential);
+      if (resolved) return resolved;
+      throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Invalid authentication token', {
+        problemCode: 'identity.invalid_token',
+      });
+    },
+    authorize: async (input) => {
+      if (input.permission === 'authenticated') return { allowed: true };
+      const decision = await identityAuthzService.check({
+        orgId: input.principal.orgId,
+        principalId: input.principal.principalId,
+        ...(input.principal.kind ? { principalKind: input.principal.kind } : {}),
+        permission: input.permission,
+        scope: { orgId: input.principal.orgId },
+        requestId: newId('req'),
+      });
+      return {
+        allowed: decision.allowed,
+        ...(decision.reason ? { reason: decision.reason } : {}),
+        ...(decision.matchedRule ? { matchedRule: decision.matchedRule } : {}),
+      };
+    },
+  };
+
+  mountStatelessMcpRoutes(assembled.server, {
+    toolRegistry: mcpToolRegistry,
+    auth: effectiveMcpAuth,
+    audit,
+    workbenchBaseUrl,
+    installErrorHandler: false,
+    ...(productVersion ? { serverVersion: productVersion } : {}),
+    resolveClientId: (principal) => principalClientIds.get(principal),
+    onTimelineEvent: async (evt) => {
+      mcpTimelineEvents.push(evt);
+      await options.onMcpTimelineEvent?.(evt);
+    },
+    verifyMcpClientAccess: async ({ orgId, clientId, group }) => {
+      const verdict = await mcpClientRegistryService.verifyActiveClient(orgId, clientId);
+      if (!verdict.allowed) {
+        return { allowed: false, reason: verdict.reason };
+      }
+      if (group && verdict.client.allowedGroups.length > 0 && !verdict.client.allowedGroups.includes(group)) {
+        return {
+          allowed: false,
+          clientName: verdict.client.name,
+          allowedGroups: verdict.client.allowedGroups,
+          reason: `MCP client "${verdict.client.name}" is not permitted to access group "${group}"`,
+        };
+      }
+      return {
+        allowed: true,
+        clientName: verdict.client.name,
+        allowedGroups: verdict.client.allowedGroups,
+      };
+    },
+  });
+
   const teamMaxConcurrency = Number(
     config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency,
   );
@@ -1201,6 +1628,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     mcpClientRegistryService,
     specDriftDetectionService,
     knowledgeService,
+    docsService,
+    mcpToolRegistry,
+    mcpTimelineEvents,
     async stop() {
       await backend.stop();
       await pool.end();
