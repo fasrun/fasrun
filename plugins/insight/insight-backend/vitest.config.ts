@@ -16,6 +16,14 @@ export default defineConfig({
           branches: 90,
           lines: 90,
         },
+        'src/application/usage-insight-service.ts': {
+          branches: 90,
+          lines: 90,
+        },
+        'src/application/product-telemetry-service.ts': {
+          branches: 90,
+          lines: 90,
+        },
       },
     },
     projects: [

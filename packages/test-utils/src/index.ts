@@ -21,8 +21,13 @@ export {
   XINGHE_SECURITY_POLICIES,
   XINGHE_TEAM_IDS,
   XINGHE_TEAMS,
+  XINGHE_EXPECTED_USAGE_METRICS,
+  XINGHE_TELEMETRY_GROUP_SNAPSHOTS,
   XINGHE_TIMESTAMP,
   XINGHE_ULID_TIME_PREFIX,
+  XINGHE_USAGE_DATES,
+  XINGHE_USAGE_PROJECT_IDS,
+  XINGHE_USAGE_SOURCE_RECORDS,
   XINGHE_WORK_IDS,
   XINGHE_WORKS,
   xingheId,
@@ -41,6 +46,7 @@ export {
   type XingheRoleAssignment,
   type XingheSecurityPolicy,
   type XingheTeam,
+  type XingheUsageSourceRecord,
   type XingheWork,
 } from './datasets/xinghe/index.js';
 export {

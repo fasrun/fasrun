@@ -61,4 +61,12 @@ export {
 export { XINGHE_SECURITY_POLICIES } from './security-policies.js';
 export { XINGHE_TEAM_IDS, XINGHE_TEAMS } from './teams.js';
 export type * from './types.js';
+export {
+  XINGHE_EXPECTED_USAGE_METRICS,
+  XINGHE_TELEMETRY_GROUP_SNAPSHOTS,
+  XINGHE_USAGE_DATES,
+  XINGHE_USAGE_PROJECT_IDS,
+  XINGHE_USAGE_SOURCE_RECORDS,
+  type XingheUsageSourceRecord,
+} from './usage-insights.js';
 export { XINGHE_WORK_IDS, XINGHE_WORKS } from './works.js';

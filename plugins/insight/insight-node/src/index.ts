@@ -11,17 +11,29 @@ import {
   type DataRefTelemetryOp,
   type GateMetricsQuery,
   type GateMetricsSummary,
+  type HoursBaselineRecord,
   type NodeTelemetryState,
+  type ProductEventRecord,
+  type TelemetryConfigRecord,
   type TelemetryEnvelope,
   type TelemetryLogLevel,
   type TelemetryLogRecord,
   type TelemetryMetricRecord,
+  type TelemetryReportRecord,
+  type TelemetryReportRequest,
   type TelemetrySpanEventRecord,
   type TelemetrySpanRecord,
   type TelemetrySpanStatus,
   type TraceDetailResponse,
   type TraceSearchFilter,
   type TraceSummary,
+  type UpsertHoursBaselinesInput,
+  type UsageDailyRollupRecord,
+  type UsageDailySourceRecord,
+  type UsageInsightCsvExport,
+  type UsageInsightQuery,
+  type UsageInsightReport,
+  type UpdateTelemetryConfigInput,
 } from '@fasrun/plugin-insight-common';
 import { metrics, SpanStatusCode, trace, type Attributes, type Histogram, type Tracer } from '@opentelemetry/api';
 
@@ -497,4 +509,74 @@ export interface InsightQueryService {
 
 export const insightQueryServiceRef = createServiceRef<InsightQueryService>({
   id: 'insight.queryService',
+});
+
+export interface UsageInsightScopeContext {
+  readonly mode: 'organization' | 'team' | 'forbidden';
+  readonly allowedTeamIds?: readonly string[];
+  readonly isOrgAdmin: boolean;
+  readonly isPurePlatformAdmin?: boolean;
+}
+
+export interface UsageInsightService {
+  getHoursBaselines(orgId: string): Promise<readonly HoursBaselineRecord[]>;
+  upsertHoursBaselines(input: {
+    readonly orgId: string;
+    readonly payload: UpsertHoursBaselinesInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<readonly HoursBaselineRecord[]>;
+  runDailyRollup(input: {
+    readonly orgId: string;
+    readonly metricDate: string;
+    readonly records: readonly UsageDailySourceRecord[];
+    readonly actorId: string;
+  }): Promise<readonly UsageDailyRollupRecord[]>;
+  queryUsageInsight(input: {
+    readonly orgId: string;
+    readonly query?: UsageInsightQuery;
+    readonly scope: UsageInsightScopeContext;
+  }): Promise<UsageInsightReport>;
+  exportUsageInsightCsv(input: {
+    readonly orgId: string;
+    readonly query?: UsageInsightQuery;
+    readonly scope: UsageInsightScopeContext;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<UsageInsightCsvExport>;
+}
+
+export const usageInsightServiceRef = createServiceRef<UsageInsightService>({
+  id: 'insight.usageInsightService',
+});
+
+export interface ProductTelemetryService {
+  recordProductEvent(input: unknown, actorId: string): Promise<ProductEventRecord>;
+  recordProductEventSafe(input: unknown, actorId: string): Promise<ProductEventRecord | null>;
+  listProductEvents(input: {
+    readonly orgId: string;
+    readonly fromIso?: string;
+    readonly toIso?: string;
+    readonly limit?: number;
+  }): Promise<readonly ProductEventRecord[]>;
+  getTelemetryConfig(): Promise<TelemetryConfigRecord>;
+  updateTelemetryConfig(input: {
+    readonly payload: UpdateTelemetryConfigInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<TelemetryConfigRecord>;
+  previewTelemetryReport(input: {
+    readonly request?: TelemetryReportRequest;
+    readonly actorId: string;
+  }): Promise<TelemetryReportRecord>;
+  sendTelemetryReport(input: {
+    readonly request?: TelemetryReportRequest;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<TelemetryReportRecord>;
+  listTelemetryReports(limit?: number): Promise<readonly TelemetryReportRecord[]>;
+}
+
+export const productTelemetryServiceRef = createServiceRef<ProductTelemetryService>({
+  id: 'insight.productTelemetryService',
 });
