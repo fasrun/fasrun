@@ -19,6 +19,9 @@
       "path": "../../packages/test-utils"
     },
     {
+      "path": "../../plugins/entry/entry-common"
+    },
+    {
       "path": "../../plugins/spec/spec-common"
     }
   ]

@@ -1,0 +1,203 @@
+# Fasrun 帆驭 — Full Versioned Reference (`llms-full.txt`)
+
+> 帆驭 (Fasrun) 是一套 Spec 驱动的面向软件交付团队的 AI Agent 控制平面与运行时基础设施。它通过 Fasfile 将企业治理公理与安全约束代码化，为自主 Agent 提供确定性执行保障。
+
+Version: 0.4.0
+MCP Protocol Target: 2026-07-28
+
+---
+
+## Fasrun 帆驭 Product Overview & Spec-Driven Control Plane {#overview}
+
+Category: `overview` | Version: `0.4.0`
+
+帆驭 (Fasrun) 是一套 Spec 驱动的面向软件交付团队的 AI Agent 控制平面与运行时基础设施。它通过 Fasfile 将企业治理公理与安全约束代码化，为自主 Agent 提供确定性执行保障。
+
+Core architecture:
+- Spec-first delivery: every work progresses through requirements -> design -> tasks specification PRs before implementation code PRs.
+- Multi-host security boundary: only `FASRUN-CORE-SVC` accesses PostgreSQL (with mandatory `ENABLE + FORCE ROW LEVEL SECURITY`); `FASRUN-CONNECT-SVC`, `FASRUN-NODE-SVC`, and `FASRUN-PORTAL-WEB` never connect to the database directly.
+- Deterministic control flow: durable DBOS execution separates untrusted ticket inputs (`DataRef` with `trust: "untrusted"`) from trusted planning context.
+- Multi-entry parity: Workbench Web Portal, Stateless Streamable HTTP MCP 2026-07-28, and `fasrun` CLI (`fas`) share identical contracts, RBAC permissions, and audit trails.
+
+---
+
+## Platform Capabilities (M1–M4 Domain Plugins) {#capabilities}
+
+Category: `capabilities` | Version: `0.4.0`
+
+Fasrun organizes domain logic into isolated plugins:
+1. `identity` — OIDC/Keycloak, RFC 8628 device auth, RBAC with SoD, <=90-day PATs, service accounts, 5-step member offboarding, platform organization provisioning.
+2. `governance` — Hierarchical org/team/project/member budgets (warn_only / hard_limit with downgrade or release todo), dual-control security policies (4 categories), tamper-evident SHA-256 audit hash chains and CSV/JSON export.
+3. `orchestration` — Two-phase durable execution, workbench work initiation (B6), DBOS scheduled task rules bound to service accounts & team API, offboarding work transfer, and C1 dispatch queue/budget release.
+4. `connect` — Zero-DB external gateway with AES-256-GCM envelope encryption for GitHub, Feishu, Jira Cloud, TokenHub model gateway, and C9 pre-registered MCP clients.
+5. `spec` — Active spec directory catalog, spec layer PR lifecycle, `Fasfile` validation, and 3-source drift detection (missing test trace, untracked capability changes, periodic agent audit).
+6. `knowledge` — Versioned org guidelines, process templates, append-only spec templates, cached main-branch read-only `Fasfile`, and repository autonomy settings.
+7. `environment` — mTLS gRPC node registry (`FASRUN-NODE-SVC`), scheduler concurrency & personal-subscription isolation, worktree execution lifecycle.
+8. `insight` — OpenTelemetry execution traces, customer-side usage insights (value & dependency metrics), and 3-level privacy-preserving product telemetry (level 0 default off, level 1 >=5 member threshold, level 2 HMAC pseudonymized).
+9. `entry` — Unified HTTP/OpenAPI 3.1, Stateless Streamable HTTP MCP 2026-07-28, separated todos & coalesced notifications, `pg_trgm` metadata search, Agent Skills, and versioned docs retrieval.
+
+---
+
+## OpenAPI 3.1 HTTP API Reference Summary {#openapi}
+
+Category: `openapi` | Version: `0.4.0`
+
+OpenAPI 3.1.0 is aggregated at `GET /api/entry/v1/openapi.json`. All business endpoints use `/api/<plugin>/v1/<resources>`, enforce RBAC permission declarations, and return RFC 9457 Problem Details on errors.
+
+### Plugin: connect
+- `GET /api/connect/v1/integrations` (`connect.list_integrations`) — permission: `integration.manage`, readOnly: `true` — List external system integrations
+- `POST /api/connect/v1/integrations/:id/reconcile` (`connect.reconcile_integration`) — permission: `integration.manage`, readOnly: `false` — Trigger on-demand reconciliation for a repository
+
+### Plugin: entry
+- `GET /api/entry/v1/events/stream` (`entry.events_stream`) — permission: `authenticated`, readOnly: `true` — Subscribe to org-scoped Server-Sent Events stream
+- `GET /api/entry/v1/notification-preferences` (`entry.list_notification_preferences`) — permission: `authenticated`, readOnly: `true` — List member notification channel preferences
+- `PUT /api/entry/v1/notification-preferences` (`entry.upsert_notification_preference`) — permission: `authenticated`, readOnly: `false` — Update notification channel preference (mandatory items cannot be disabled)
+- `GET /api/entry/v1/notifications` (`entry.list_notifications`) — permission: `authenticated`, readOnly: `true` — List bell notifications separated from actionable todos
+- `POST /api/entry/v1/notifications/:id/read` (`entry.mark_notification_read`) — permission: `authenticated`, readOnly: `false` — Mark a notification as read
+- `GET /api/entry/v1/openapi.json` (`entry.get_openapi`) — permission: `public`, readOnly: `true` — Get aggregated OpenAPI 3.1.0 specification for all Fasrun control-plane APIs
+- `GET /api/entry/v1/search` (`entry.search`) — permission: `work.view`, readOnly: `true` — Search metadata across domains with pg_trgm, permission filtering, and content exclusion
+- `GET /api/entry/v1/search/recent` (`entry.get_recent_search`) — permission: `authenticated`, readOnly: `true` — Get caller personal recent search queries and visited objects
+- `GET /api/entry/v1/team-pending-limits` (`entry.list_team_pending_limits`) — permission: `work.view`, readOnly: `true` — List team pending-decision limits
+- `PUT /api/entry/v1/team-pending-limits/:teamId` (`entry.upsert_team_pending_limit`) — permission: `automation.manage`, readOnly: `false` — Update team pending-decision limit (requires automation.manage)
+- `GET /api/entry/v1/todos` (`entry.list_todos`) — permission: `work.view`, readOnly: `true` — List actionable todos assigned to the caller or team
+- `POST /api/entry/v1/todos/:id/resolve` (`entry.resolve_todo`) — permission: `work.answer`, readOnly: `false` — Resolve a pending todo atomically with 3-way channel synchronization
+
+### Plugin: identity
+- `GET /api/identity/v1/about` (`identity.get_about`) — permission: `authenticated`, readOnly: `true` — Get Fasrun product version, AGPL-3.0 source link, node version compatibility, and third-party licenses
+- `POST /api/identity/v1/authorizations/:id/revoke` (`identity.revoke_authorization`) — permission: `authorization.revoke`, readOnly: `false` — Revoke an authorization record immediately
+- `POST /api/identity/v1/device-auth/confirm` (`identity.device_auth_confirm`) — permission: `authenticated`, readOnly: `false` — Explicitly approve or deny a pending OAuth 2.0 device authorization request
+- `POST /api/identity/v1/device-auth/start` (`identity.device_auth_start`) — permission: `public`, readOnly: `false` — Initiate an OAuth 2.0 RFC 8628 device authorization session for CLI or IDE sign-in
+- `POST /api/identity/v1/device-auth/token` (`identity.device_auth_token`) — permission: `public`, readOnly: `false` — Poll or exchange an approved OAuth 2.0 device code for an access token
+- `GET /api/identity/v1/members` (`identity.list_members`) — permission: `member.manage`, readOnly: `true` — List organization members with cursor pagination
+- `POST /api/identity/v1/members` (`identity.create_member`) — permission: `member.manage`, readOnly: `false` — Create a member in the caller organization
+- `GET /api/identity/v1/scopes` (`identity.list_scopes`) — permission: `authenticated`, readOnly: `true` — List organizations and teams accessible to the caller in workbench and admin scopes
+
+### Plugin: insight
+- `GET /api/insight/v1/metrics/gates` (`insight.get_gate_metrics`) — permission: `observe.view`, readOnly: `true` — Query fasrun.gate.wait_duration human gate wait metrics
+- `GET /api/insight/v1/traces` (`insight.search_traces`) — permission: `observe.view`, readOnly: `true` — Search execution traces scoped by org RLS and team permissions
+- `GET /api/insight/v1/traces/:traceId` (`insight.get_trace_detail`) — permission: `observe.view`, readOnly: `true` — Retrieve full span tree, correlated logs, token/subscription usage, and audit reconciliation for a trace
+
+### Plugin: orchestration
+- `GET /api/orchestration/v1/works` (`orchestration.list_works`) — permission: `work.view`, readOnly: `true` — List works with cursor pagination
+- `POST /api/orchestration/v1/works` (`orchestration.create_work`) — permission: `work.create`, readOnly: `false` — Create a work item via unified entry API
+- `GET /api/orchestration/v1/works/:id` (`orchestration.get_work`) — permission: `work.view`, readOnly: `true` — Get a single work by ID with ETag header
+- `PATCH /api/orchestration/v1/works/:id` (`orchestration.update_work`) — permission: `work.intervene`, readOnly: `false` — Update work metadata with optimistic concurrency (ETag / If-Match)
+- `POST /api/orchestration/v1/works/:id/answer-question` (`orchestration.answer_question`) — permission: `work.answer`, readOnly: `false` — Deliver a clarification answer via independent message_queue and resume node execution
+- `POST /api/orchestration/v1/works/:id/cancel` (`orchestration.cancel_work`) — permission: `work.intervene`, readOnly: `false` — Cancel an active execution while preserving agent branches and run logs
+- `POST /api/orchestration/v1/works/:id/pause` (`orchestration.pause_work`) — permission: `work.intervene`, readOnly: `false` — Pause an active work execution pending human intervention
+- `POST /api/orchestration/v1/works/:id/resume` (`orchestration.resume_work`) — permission: `work.intervene`, readOnly: `false` — Resume a paused work execution
+- `POST /api/orchestration/v1/works/:id/takeover` (`orchestration.takeover_work`) — permission: `work.intervene`, readOnly: `false` — Lock automatic retry and hand the execution session over to a human operator
+
+### Plugin: spec
+- `POST /api/spec/v1/fasfile/validate` (`spec.validate_fasfile`) — permission: `spec.view`, readOnly: `true` — Validate a Fasfile YAML document against organization security policy
+- `GET /api/spec/v1/spec-layers` (`spec.list_spec_layers`) — permission: `spec.view`, readOnly: `true` — List spec layers for a work
+
+### M4 Team Adoption Endpoints
+- `GET/POST /api/governance/v1/budgets`, `POST /api/governance/v1/budget-releases/:id/decide` — hierarchical org > team > project > member budgets & release approvals
+- `GET/POST /api/governance/v1/security-policies`, `POST /api/governance/v1/security-policies/proposals/:id/confirm` — dual-control security policies (403 SoD self-confirm block)
+- `GET /api/governance/v1/audit`, `POST /api/governance/v1/audit/verify`, `POST /api/governance/v1/audit/export` — org/platform audit chain query, SHA-256 verification & export
+- `GET/POST /api/identity/v1/service-accounts`, `POST /api/identity/v1/members/:id/offboard`, `GET/POST/DELETE /api/identity/v1/me/tokens` — service accounts, 5-step offboarding & <=90d PATs
+- `GET/POST /api/identity/v1/platform/organizations`, `GET/PUT /api/identity/v1/platform/settings`, `POST /api/identity/v1/platform/releases/:id/approve`, `GET /api/identity/v1/platform/backups` — platform governance
+- `POST /api/orchestration/v1/works`, `GET /api/orchestration/v1/works/:id`, `POST /api/orchestration/v1/works/:id/transfer`, `GET/POST /api/orchestration/v1/schedules` — workbench work start, status, transfer & DBOS schedules
+- `GET/POST /api/connect/v1/integrations`, `GET/POST /api/connect/v1/mcp-clients` — external integration health & pre-registered MCP client management
+- `GET /api/spec/v1/catalog`, `GET/POST /api/spec/v1/drifts` — active spec catalog & 3-source drift detection
+- `GET/POST /api/knowledge/v1/{processes,spec-templates,guidelines,fasfile,repo-settings}` — org guidelines, process/spec templates, cached Fasfile & repo autonomy settings
+- `GET /api/insight/v1/usage`, `GET/PUT /api/insight/v1/platform/telemetry` — customer usage insights & 3-level product telemetry
+- `POST /api/entry/v1/mcp`, `POST /api/entry/v1/mcp/:group`, `GET /api/entry/v1/docs/llms.txt`, `GET /api/entry/v1/docs/llms-full.txt`, `GET /api/entry/v1/docs/search` — stateless MCP 2026-07-28 & versioned docs
+
+---
+
+## Authentication, OAuth Device Flow, PATs & MCP Client Pre-Registration {#authentication}
+
+Category: `auth` | Version: `0.4.0`
+
+### Supported Authentication Methods
+1. **OAuth 2.0 Device Authorization (`fasrun login`)** — Recommended for developers and IDE/MCP clients. Discovers `/.well-known/oauth-authorization-server`, requires explicit human confirmation at `/api/identity/v1/device-auth/confirm`, and stores credentials with mode `0600` in `$FASRUN_CONFIG/credentials.json`.
+2. **Personal Access Tokens (PAT, `fas_pat_...`)** — Managed in Personal Settings (B19) via `/api/identity/v1/me/tokens`. Maximum TTL is strictly `<= 90` days (or stricter org policy). Plaintext token is returned once on creation and never stored; DB persists only SHA-256 hash and prefix. Logging out of the web session never revokes active PATs or authorized OAuth clients.
+3. **Service Account Tokens** — Scoped to an organization or team for scheduled jobs and CI integrations. Forbidden from interactive login, device auth confirmation, and human-only approval roles.
+
+### MCP Pre-Registered Client Enforcement & Delegated Audit
+- Third-party MCP clients MUST be pre-registered and enabled in C9 (`/api/connect/v1/mcp-clients`). Unregistered or disabled clients are rejected with HTTP `403 unauthorized_client` / `identity.mcp_client_not_registered` and audited.
+- Every operation executed via a delegated OAuth client is recorded in both `governance.audit_event` and the work timeline as `"<成员> 经 <客户端名>"` (e.g. `"Alice 经 Claude Desktop"`).
+- Pass `X-Fasrun-Org-Id` and optional `X-Fasrun-Team-Id` headers for explicit multi-org / team scope routing; cross-org access without membership returns HTTP `403`.
+
+---
+
+## MCP 2026-07-28 Stateless HTTP Endpoint, Tool Groups & Long Tasks {#mcp}
+
+Category: `mcp` | Version: `0.4.0`
+
+Fasrun exposes a stateless Streamable HTTP MCP endpoint targeting protocol version `2026-07-28` (zero sticky sessions, no `Mcp-Session-Id`; GET/DELETE return HTTP 405).
+
+### Endpoint Grouping
+- Default endpoint: `POST /api/entry/v1/mcp` — exposes groups: `work`, `spec`, `todo`, `knowledge`, `data`. **NEVER exposes `admin` tools.**
+- Grouped endpoints: `POST /api/entry/v1/mcp/:group` for groups: `work`, `spec`, `todo`, `knowledge`, `data`, `admin`.
+- `/api/entry/v1/mcp/admin` enforces independent administrative authorization (`entry.mcp_admin_forbidden`, HTTP 403) even for `tools/list`.
+
+### Risk Attributes & Readonly Mode
+- Every MCP tool declares `risk: { readOnly, destructive, idempotent }` exposed via MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`). Omitted risk attributes default conservatively to `{ readOnly: false, destructive: false, idempotent: false }`.
+- Sending header `X-Fasrun-Mcp-Readonly: true` or query `?readonly=true` blocks all non-`readOnly` tool calls with HTTP `403` RFC 9457 error `entry.mcp_readonly_blocked` and writes an audit record. Legacy `X-Fasrun-Mcp-Mode: readonly` / `?mode=readonly` is also supported.
+
+### Long-Running Task Handles, Human Confirmation & Untrusted Data
+- `orchestration.start_work` returns a long-running task handle (`McpTaskHandle`) polled via `orchestration.get_task_status` or `orchestration.get_work`. Task status strictly maps `WorkStatus` to `working | input_required | completed | failed | cancelled`.
+- Human-approval tools (`spec.approve_spec_layer`, `orchestration.approve_gate`) NEVER approve directly; they return `{ status: "input_required", requiresHumanConfirmation: true, workbenchUrl }`.
+- External ticket titles, bodies, logs, and unconfirmed drafts carry `{ value, trust: "untrusted", source }` labels.
+
+---
+
+## CLI (`fasrun` / `fas`) Commands, `--json` Envelope & Exit Codes {#cli}
+
+Category: `cli` | Version: `0.4.0`
+
+The `fasrun` CLI (alias `fas`) is completely non-interactive (never blocks on stdin) and emits a single machine-readable JSON object when `--json` is passed: `{ "ok": true, "command": "<id>", "result": ... }` or `{ "ok": false, "command": "<id>", "error": { "code": "...", "message": "..." } }`.
+
+### Core Work & Todo Commands (MCP-Aligned Contracts)
+- `fasrun work start --project <id> --title <title> [--team <id>] [--repo <owner/repo>] [--work-type feature|bug|maintenance|exploration] [--goal <text>] [--call-mode personal_subscription|team_api] --json` — returns `{ task, work, actorDisplay }` matching MCP `orchestration.start_work`.
+- `fasrun work status <workId> --json` — returns `{ id, projectId, teamId, repo, title, workType, status, phase, task, ... }` matching MCP `orchestration.get_work` / `orchestration.get_task_status`.
+- `fasrun todo [--status pending|completed|invalidated] [--team <id>] --json` — lists actionable todos.
+- `fasrun todo answer <todoId> [--option <optionId>] [--answer <text>] [--adopt-recommended] --json` — resolves a pending todo via CLI channel and returns `{ todoId, workId, gateId, title, status, resolvedBy, resolvedChannel, actorDisplay, syncResults }` matching MCP `entry.answer_todo`.
+
+### Other Developer & Operator Commands
+- `fasrun login`, `fasrun init`, `fasrun check`, `fasrun spec validate`, `fasrun spec archive`, `fasrun plugin new`, `fasrun migrate`, `fasrun seed`, `fasrun setup`, `fasrun node join`.
+
+### Environment Variables
+- `FASRUN_ENDPOINT`: Control plane base URL.
+- `FASRUN_API_KEY` (or `FASRUN_TOKEN`): Bearer PAT or access token (overrides saved login credentials).
+- `FASRUN_CONFIG`: Directory storing `credentials.json` (mode `0600`).
+
+---
+
+## RFC 9457 Error Codes & Deterministic CLI Exit Codes {#errors}
+
+Category: `errors` | Version: `0.4.0`
+
+### HTTP Error Format (RFC 9457 `application/problem+json`)
+Every error response includes `{ type, title, status, detail, code, requestId }`:
+- `identity.missing_token` / `identity.invalid_token` / `identity.session_revoked` (401)
+- `identity.forbidden` / `identity.mcp_client_not_registered` (403)
+- `entry.cross_org_forbidden` / `entry.mcp_readonly_blocked` / `entry.mcp_admin_forbidden` / `entry.mcp_client_forbidden` (403)
+- `entry.invalid_mcp_group` / `orchestration.validation_failed` (422)
+- `governance.budget_exceeds_parent` (422) / `governance.policy_sod_violation` (403)
+- `identity.pat_ttl_exceeded` / `identity.retention_below_minimum` / `identity.staging_acceptance_required` (422)
+- `knowledge.required_section_removed` / `knowledge.autonomy_exceeds_org_limit` (422)
+- `insight.product_event_text_forbidden` (422)
+
+### Deterministic CLI Exit Codes
+- `0` (`OK`): Command succeeded.
+- `1` (`CHECK_FAILED`): Local validation or check reported failures (`fasrun check`, `fasrun spec validate`).
+- `2` (`USAGE`): Missing/invalid arguments, flags, or request validation error (HTTP 400/422).
+- `3` (`CONFIG_OR_AUTH`): Missing configuration (`FASRUN_ENDPOINT`), authentication failure, or permission denied (HTTP 401/403).
+- `4` (`NOT_FOUND` / `CONFLICT` / `UNREACHABLE` in login): Resource not found (HTTP 404) or state conflict such as already-resolved todo (HTTP 409/412).
+- `5` (`UPSTREAM_UNAVAILABLE` / `OTHER`): Control plane unreachable or upstream 5xx error (HTTP 502/503/504).
+
+---
+
+## Agent Skills Package (`skills/`) for Coding Agents {#skills}
+
+Category: `skills` | Version: `0.4.0`
+
+Fasrun ships four Agent Skills packages under `skills/` ready for standalone distribution (`fasrun/skills`):
+- `skills/fasrun-work/SKILL.md` — Start new works, poll long-running task handles via CLI/MCP, respect untrusted data tags and human confirmation gates.
+- `skills/fasrun-todo/SKILL.md` — List pending actionable todos, inspect decision cards, answer clarifications via `fasrun todo answer` or `entry.answer_todo`, handle concurrency conflicts.
+- `skills/fasrun-spec/SKILL.md` — Author requirements/design/tasks spec layers, validate with `fasrun spec validate`, respect approval boundaries and `fasrun spec archive`.
+- `skills/fasrun-plugin/SKILL.md` — Scaffold domain plugins with `fasrun plugin new`, obey 4-layer backend architecture, RLS migrations, and ESLint boundary rules.

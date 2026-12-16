@@ -1,7 +1,18 @@
-// HTTP & SSE routes for separated todos, notifications, preferences, team pending limits, and real-time event stream (SF-7 T004, D-4, R-entry-004).
-import type { TodoResolutionChannel, TodoStatus } from '@fasrun/plugin-entry-common';
-import type { EntryEventStreamHub, TodoNotificationService } from '@fasrun/plugin-entry-node';
+// HTTP & SSE routes for separated todos, notifications, preferences, team pending limits, versioned docs, and real-time event stream (SF-7 T004, SF-8 T008, D-4, D-8, R-entry-004, R-entry-007).
+import {
+  DOC_CATEGORIES,
+  formatDelegatedActorDisplay,
+  type DocCategory,
+  type TodoResolutionChannel,
+  type TodoStatus,
+} from '@fasrun/plugin-entry-common';
+import type { DocsService, EntryEventStreamHub, TodoNotificationService } from '@fasrun/plugin-entry-node';
 import type { FastifyInstance } from 'fastify';
+
+export interface RegisterEntryDocsRoutesOptions {
+  readonly prefix?: string;
+  readonly docsService: DocsService;
+}
 
 export interface RegisterEntryTodoNotificationRoutesOptions {
   readonly prefix?: string;
@@ -70,15 +81,20 @@ export function registerEntryTodoNotificationRoutes(
         channel?: TodoResolutionChannel;
         selectedOptionId?: string;
         answerText?: string;
+        freeTextAnswer?: string;
+        adoptedRecommendation?: boolean;
         decision?: 'approve' | 'reject' | 'adopt_recommendation' | 'answer';
         actorName?: string;
       };
       const actorId = principal.memberId ?? principal.principalId;
-      const resolvedName =
+      const baseName =
         body.actorName?.trim() ||
         principal.actorDisplay ||
         (await options.resolveActorName?.(principal.orgId, actorId)) ||
         actorId;
+      const resolvedName = formatDelegatedActorDisplay(baseName, principal.clientName);
+      const effectiveAnswerText = body.answerText ?? body.freeTextAnswer;
+      const effectiveDecision = body.decision ?? (body.adoptedRecommendation ? 'adopt_recommendation' : undefined);
 
       const result = await svc.resolveTodo({
         orgId: principal.orgId,
@@ -87,11 +103,27 @@ export function registerEntryTodoNotificationRoutes(
         actorName: resolvedName,
         channel: body.channel ?? 'workbench',
         ...(body.selectedOptionId ? { selectedOptionId: body.selectedOptionId } : {}),
-        ...(body.answerText !== undefined ? { answerText: body.answerText } : {}),
-        ...(body.decision ? { decision: body.decision } : {}),
+        ...(effectiveAnswerText !== undefined ? { answerText: effectiveAnswerText } : {}),
+        ...(effectiveDecision ? { decision: effectiveDecision } : {}),
         requestId: String(request.id),
       });
-      return reply.status(200).send(result);
+      const primary = result.resolvedTodos.find((t) => t.id === params.id) ?? result.resolvedTodos[0];
+      return reply.status(200).send({
+        ...result,
+        ...(primary
+          ? {
+              todo: primary,
+              todoId: primary.id,
+              workId: primary.workId,
+              gateId: primary.gateId,
+              title: primary.title,
+              status: primary.status,
+              resolvedBy: primary.resolvedByName ?? primary.resolvedBy ?? null,
+              resolvedChannel: primary.resolvedChannel ?? body.channel ?? 'workbench',
+              actorDisplay: resolvedName,
+            }
+          : {}),
+      });
     },
   );
 
@@ -298,6 +330,88 @@ export function registerEntryTodoNotificationRoutes(
         unsubscribe();
       });
       return reply;
+    },
+  );
+}
+
+/** Registers versioned documentation endpoints (`/docs/llms.txt`, `/docs/llms-full.txt`, `/docs/search`) (SF-8 T008, D-8, R-entry-007.S2). */
+export function registerEntryDocsRoutes(server: FastifyInstance, options: RegisterEntryDocsRoutesOptions): void {
+  const prefix = (options.prefix ?? '').replace(/\/+$/, '');
+  const artifacts = options.docsService.generateLlmsArtifacts();
+
+  server.get(
+    `${prefix}/docs/llms.txt`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'public',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Serve versioned llms.txt index for coding agents and IDEs',
+        },
+      },
+    },
+    (_request, reply) => reply.status(200).type('text/plain; charset=utf-8').send(artifacts.llmsTxt),
+  );
+
+  server.get(
+    `${prefix}/docs/llms-full.txt`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'public',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Serve full versioned llms-full.txt product, OpenAPI, auth, MCP, CLI, and error reference',
+        },
+      },
+    },
+    (_request, reply) => reply.status(200).type('text/plain; charset=utf-8').send(artifacts.llmsFullTxt),
+  );
+
+  server.get(
+    `${prefix}/docs/search`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Search versioned Fasrun documentation matching MCP entry.search_docs',
+        },
+      },
+    },
+    (request, reply) => {
+      const query = request.query as {
+        q?: string;
+        query?: string;
+        category?: string;
+        version?: string;
+        limit?: string;
+      };
+      const searchText = (query.query ?? query.q ?? '').trim();
+      if (!searchText) {
+        return reply.status(422).type('application/problem+json').send({
+          type: 'https://fasrun.dev/errors/entry.docs_query_required',
+          title: 'Validation failed',
+          status: 422,
+          code: 'entry.docs_query_required',
+          detail: 'Query parameter "q" or "query" must be non-empty',
+        });
+      }
+      const category =
+        query.category && (DOC_CATEGORIES as readonly string[]).includes(query.category)
+          ? (query.category as DocCategory)
+          : undefined;
+      const parsedLimit = query.limit ? Number(query.limit) : undefined;
+      const limit =
+        parsedLimit !== undefined && Number.isInteger(parsedLimit) && parsedLimit >= 1 && parsedLimit <= 20
+          ? parsedLimit
+          : undefined;
+      const result = options.docsService.searchDocs({
+        query: searchText,
+        ...(category ? { category } : {}),
+        ...(query.version ? { version: query.version } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      });
+      return reply.status(200).send(result);
     },
   );
 }

@@ -63,7 +63,7 @@ export const todoItem = entrySchema.table(
     check('ck_todo_item_status', sql`${t.status} in ('pending', 'completed', 'invalidated')`),
     check(
       'ck_todo_item_resolved_channel',
-      sql`${t.resolvedChannel} is null or ${t.resolvedChannel} in ('workbench', 'feishu', 'github')`,
+      sql`${t.resolvedChannel} is null or ${t.resolvedChannel} in ('workbench', 'feishu', 'github', 'cli', 'mcp')`,
     ),
     check('ck_todo_item_escalation_level', sql`${t.escalationLevel} >= 0 and ${t.escalationLevel} <= 2`),
     check('ck_todo_item_version_positive', sql`${t.version} >= 1`),

@@ -1,0 +1,26 @@
+# Fasrun 帆驭
+
+> 帆驭 (Fasrun) 是一套 Spec 驱动的面向软件交付团队的 AI Agent 控制平面与运行时基础设施。它通过 Fasfile 将企业治理公理与安全约束代码化，为自主 Agent 提供确定性执行保障。
+
+Version: 0.4.0
+MCP Protocol Target: 2026-07-28
+Full Reference: `docs/llms-full.txt` (`GET /api/entry/v1/docs/llms-full.txt`)
+MCP Search Tool: `entry.search_docs` (group: `knowledge`)
+
+## Documentation Index
+
+- [Fasrun 帆驭 Product Overview & Spec-Driven Control Plane](docs/llms-full.txt#overview) (overview): 帆驭 (Fasrun) is a spec-driven AI Agent control plane and deterministic runtime guardrail platform governed by Fasfile.
+- [Platform Capabilities (M1–M4 Domain Plugins)](docs/llms-full.txt#capabilities) (capabilities): Nine domain plugins covering identity, governance, orchestration, connect, spec, knowledge, environment, insight, and entry.
+- [OpenAPI 3.1 HTTP API Reference Summary](docs/llms-full.txt#openapi) (openapi): Resourceful `/api/<plugin>/v1/<resources>` HTTP endpoints, permission annotations, idempotency, and ETag concurrency contracts.
+- [Authentication, OAuth Device Flow, PATs & MCP Client Pre-Registration](docs/llms-full.txt#authentication) (auth): How IDE, CLI, and MCP clients authenticate via OAuth 2.0 RFC 8628 device authorization, <=90-day PATs, and pre-registered MCP client enforcement.
+- [MCP 2026-07-28 Stateless HTTP Endpoint, Tool Groups & Long Tasks](docs/llms-full.txt#mcp) (mcp): Stateless Streamable HTTP MCP 2026-07-28 endpoints, grouped routing, risk annotations, readonly mode, long-running task handles, and human confirmation boundary.
+- [CLI (`fasrun` / `fas`) Commands, `--json` Envelope & Exit Codes](docs/llms-full.txt#cli) (cli): Non-interactive CLI commands (`fasrun work start`, `fasrun work status`, `fasrun todo answer`) with MCP-aligned `--json` output and deterministic exit codes.
+- [RFC 9457 Error Codes & Deterministic CLI Exit Codes](docs/llms-full.txt#errors) (errors): Standard RFC 9457 Problem Details error codes (`<plugin>.<name>`) and fixed CLI exit codes (`0, 1, 2, 3, 4, 5`).
+- [Agent Skills Package (`skills/`) for Coding Agents](docs/llms-full.txt#skills) (skills): Four Agent Skills specification packages in `skills/`: fasrun-work, fasrun-todo, fasrun-spec, and fasrun-plugin.
+
+## Agent Skills
+
+- [fasrun-work](skills/fasrun-work/SKILL.md): Start and follow works via CLI (`fasrun work start/status`) and MCP long-running tasks.
+- [fasrun-todo](skills/fasrun-todo/SKILL.md): List and answer actionable todos via `fasrun todo` / `fasrun todo answer` and MCP `entry.answer_todo`.
+- [fasrun-spec](skills/fasrun-spec/SKILL.md): Author, validate, review, and archive spec-first change directories (`fasrun spec validate/archive`).
+- [fasrun-plugin](skills/fasrun-plugin/SKILL.md): Scaffold and develop Fasrun domain plugins (`fasrun plugin new`) with strict boundary and RLS rules.

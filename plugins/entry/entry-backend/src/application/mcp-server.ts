@@ -23,6 +23,8 @@ import { z } from 'zod';
 import type { McpToolRegistry } from './contract-registry.js';
 
 const VALID_GROUPS = new Set<string>(MCP_TOOL_GROUPS);
+const FIRST_PARTY_CLIENT_IDS = new Set<string>(['fasrun-cli', 'fasrun-portal-web']);
+const mountedMcpOptionsByServer = new WeakMap<FastifyInstance, Map<string, { current: MountStatelessMcpOptions }>>();
 
 export interface McpTimelineEvent {
   readonly orgId: string;
@@ -36,16 +38,43 @@ export interface McpTimelineEvent {
   readonly recordedAt: string;
 }
 
+export interface McpAdminGroupAuthzInput {
+  readonly principal: AuthenticatedPrincipal;
+  readonly requestId: string;
+}
+
+export interface McpClientAccessVerificationInput {
+  readonly orgId: string;
+  readonly clientId: string;
+  readonly group?: McpToolGroup;
+}
+
+export interface McpClientAccessVerificationResult {
+  readonly allowed: boolean;
+  readonly clientName?: string;
+  readonly allowedGroups?: readonly string[];
+  readonly reason?: string;
+}
+
 export interface MountStatelessMcpOptions {
   readonly toolRegistry: McpToolRegistry;
   readonly auth: AuthService;
   readonly audit?: AuditService;
   readonly onTimelineEvent?: (event: McpTimelineEvent) => Promise<void> | void;
+  readonly authorizeAdminGroup?: (
+    input: McpAdminGroupAuthzInput,
+  ) => Promise<{ readonly allowed: boolean; readonly reason?: string }>;
+  readonly verifyMcpClientAccess?: (
+    input: McpClientAccessVerificationInput,
+  ) => Promise<McpClientAccessVerificationResult>;
+  readonly resolveClientId?: (principal: AuthenticatedPrincipal) => string | undefined;
   readonly workbenchBaseUrl?: string;
   readonly serverName?: string;
   readonly serverVersion?: string;
   /** Optional base path prefix (defaults to `/api/entry/v1/mcp`). */
   readonly basePath?: string;
+  /** Set to false when the host Fastify instance already installed `installProblemErrorHandler`. */
+  readonly installErrorHandler?: boolean;
 }
 
 function extractBearerToken(request: FastifyRequest): string | undefined {
@@ -55,15 +84,39 @@ function extractBearerToken(request: FastifyRequest): string | undefined {
   return match?.[1]?.trim();
 }
 
-function isReadOnlyMode(request: FastifyRequest): boolean {
+function resolveReadOnlyMode(request: FastifyRequest): {
+  readonly readOnly: boolean;
+  readonly strictHttp403: boolean;
+} {
+  const strictHeaderRaw = request.headers['x-fasrun-mcp-readonly'];
+  const strictHeader = Array.isArray(strictHeaderRaw) ? strictHeaderRaw[0] : strictHeaderRaw;
+  if (typeof strictHeader === 'string') {
+    const normalized = strictHeader.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') {
+      return { readOnly: true, strictHttp403: true };
+    }
+  }
+  const query = request.query as Record<string, unknown> | undefined;
+  const strictQuery = query?.['readonly'];
+  if (typeof strictQuery === 'string') {
+    const normalized = strictQuery.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') {
+      return { readOnly: true, strictHttp403: true };
+    }
+  } else if (strictQuery === true) {
+    return { readOnly: true, strictHttp403: true };
+  }
+
   const modeHeader = request.headers['x-fasrun-mcp-mode'];
   const headerVal = Array.isArray(modeHeader) ? modeHeader[0] : modeHeader;
   if (typeof headerVal === 'string' && headerVal.trim().toLowerCase() === 'readonly') {
-    return true;
+    return { readOnly: true, strictHttp403: false };
   }
-  const query = request.query as Record<string, unknown> | undefined;
   const queryVal = query?.['mode'];
-  return typeof queryVal === 'string' && queryVal.trim().toLowerCase() === 'readonly';
+  if (typeof queryVal === 'string' && queryVal.trim().toLowerCase() === 'readonly') {
+    return { readOnly: true, strictHttp403: false };
+  }
+  return { readOnly: false, strictHttp403: false };
 }
 
 function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
@@ -402,18 +455,34 @@ async function recordMcpAuditAndTimeline(
  * - `POST /api/entry/v1/mcp` (default endpoint — excludes `admin` group)
  * - `POST /api/entry/v1/mcp/:group` (`work` | `spec` | `data` | `admin`)
  */
-export function mountStatelessMcpRoutes(server: FastifyInstance, options: MountStatelessMcpOptions): void {
+export function mountStatelessMcpRoutes(server: FastifyInstance, initialOptions: MountStatelessMcpOptions): void {
   // Startup check: fail fast if ANY registered MCP tool omitted permission or risk attributes (R-entry-002.S2).
-  options.toolRegistry.assertAllToolsValid();
+  initialOptions.toolRegistry.assertAllToolsValid();
 
-  installProblemErrorHandler(server);
+  const basePath = (initialOptions.basePath ?? '/api/entry/v1/mcp').replace(/\/$/, '');
+  let byPath = mountedMcpOptionsByServer.get(server);
+  if (!byPath) {
+    byPath = new Map();
+    mountedMcpOptionsByServer.set(server, byPath);
+  }
+  const existingHolder = byPath.get(basePath);
+  if (existingHolder) {
+    existingHolder.current = initialOptions;
+    return;
+  }
 
-  const basePath = (options.basePath ?? '/api/entry/v1/mcp').replace(/\/$/, '');
-  const serverName = options.serverName ?? 'fasrun-control-plane-mcp';
-  const serverVersion = options.serverVersion ?? '1.0.0';
-  const workbenchBaseUrl = options.workbenchBaseUrl ?? 'https://workbench.fasrun.local';
+  const optionsHolder = { current: initialOptions };
+  byPath.set(basePath, optionsHolder);
+
+  if (initialOptions.installErrorHandler !== false) {
+    installProblemErrorHandler(server);
+  }
 
   const handleMcpPost = async (request: FastifyRequest, reply: FastifyReply, groupParam?: string) => {
+    const options = optionsHolder.current;
+    const serverName = options.serverName ?? 'fasrun-control-plane-mcp';
+    const serverVersion = options.serverVersion ?? '1.0.0';
+    const workbenchBaseUrl = options.workbenchBaseUrl ?? 'https://workbench.fasrun.local';
     // 1) Validate group parameter when provided.
     let group: McpToolGroup | undefined;
     if (groupParam !== undefined) {
@@ -426,15 +495,18 @@ export function mountStatelessMcpRoutes(server: FastifyInstance, options: MountS
       group = groupParam as McpToolGroup;
     }
 
-    // 2) Authenticate Bearer token.
-    const token = extractBearerToken(request);
-    if (!token) {
-      throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Missing Bearer authentication token for MCP endpoint', {
-        problemCode: 'identity.missing_token',
-      });
+    // 2) Authenticate Bearer token (reuse scope-guard resolved principal when already attached).
+    let principal = request.fasrunPrincipal;
+    if (!principal) {
+      const token = extractBearerToken(request);
+      if (!token) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Missing Bearer authentication token for MCP endpoint', {
+          problemCode: 'identity.missing_token',
+        });
+      }
+      principal = await options.auth.authenticate(token);
+      request.fasrunPrincipal = principal;
     }
-    const principal = await options.auth.authenticate(token);
-    request.fasrunPrincipal = principal;
 
     // 3) Enforce cross-organization isolation before processing JSON-RPC.
     const headerOrgRaw = request.headers['x-fasrun-org-id'];
@@ -445,6 +517,79 @@ export function mountStatelessMcpRoutes(server: FastifyInstance, options: MountS
         `Cross-organization MCP access denied: principal belongs to "${principal.orgId}", target org is "${headerOrg}"`,
         { problemCode: 'entry.cross_org_forbidden', targetOrg: headerOrg },
       );
+    }
+
+    // 3b) Enforce pre-registered MCP client check & allowedGroups when authenticated via third-party OAuth client (R-entry-007.S1).
+    const resolvedClientId = options.resolveClientId?.(principal) ?? principal.clientName;
+    if (options.verifyMcpClientAccess && resolvedClientId && !FIRST_PARTY_CLIENT_IDS.has(resolvedClientId)) {
+      const clientCheck = await options.verifyMcpClientAccess({
+        orgId: principal.orgId,
+        clientId: resolvedClientId,
+        ...(group ? { group } : {}),
+      });
+      if (!clientCheck.allowed) {
+        if (options.audit) {
+          await options.audit.record(
+            { orgId: principal.orgId, actorId: principal.principalId, requestId: request.id },
+            'entry.mcp_client_denied',
+            {
+              clientId: resolvedClientId,
+              group: group ?? 'default',
+              reason: clientCheck.reason ?? 'MCP client not registered or disabled',
+            },
+          );
+        }
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          clientCheck.reason ?? `MCP client "${resolvedClientId}" is not permitted to access this endpoint`,
+          { problemCode: 'entry.mcp_client_forbidden', clientId: resolvedClientId, group: group ?? 'default' },
+        );
+      }
+      if (clientCheck.clientName && principal.clientName !== clientCheck.clientName) {
+        principal = { ...principal, clientName: clientCheck.clientName };
+        request.fasrunPrincipal = principal;
+      }
+    }
+
+    const memberDisplay = principal.actorDisplay ?? principal.memberId ?? principal.principalId;
+    const actorDisplay = formatDelegatedActorDisplay(memberDisplay, principal.clientName);
+
+    // 3c) Independent authorization gate for `/api/entry/v1/mcp/admin` (R-entry-007.S1, D-8).
+    if (group === 'admin') {
+      const adminDecision = options.authorizeAdminGroup
+        ? await options.authorizeAdminGroup({ principal, requestId: request.id })
+        : options.auth.authorize
+          ? await options.auth.authorize({
+              principal,
+              permission: 'member.manage',
+              scopeType: 'organization',
+              scopeId: principal.orgId,
+            })
+          : { allowed: true };
+      if (!adminDecision.allowed) {
+        if (options.audit) {
+          await options.audit.record(
+            {
+              orgId: principal.orgId,
+              actorId: principal.principalId,
+              actorDisplay,
+              requestId: request.id,
+            },
+            'mcp.admin_endpoint_denied',
+            {
+              group: 'admin',
+              actorDisplay,
+              oauthClientName: principal.clientName ?? null,
+              reason: adminDecision.reason ?? 'Missing admin permission for /api/entry/v1/mcp/admin',
+            },
+          );
+        }
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          adminDecision.reason ?? 'Admin MCP endpoint (/api/entry/v1/mcp/admin) requires administrative authorization',
+          { problemCode: 'entry.mcp_admin_forbidden', group: 'admin' },
+        );
+      }
     }
 
     // 4) Determine requested protocol version (accepting MCP 2026-07-28 + SDK versions).
@@ -486,7 +631,47 @@ export function mountStatelessMcpRoutes(server: FastifyInstance, options: MountS
       ? options.toolRegistry.listMcpTools({ group })
       : options.toolRegistry.listMcpTools({ includeAdmin: false });
 
-    const readOnlyMode = isReadOnlyMode(request);
+    const { readOnly: readOnlyMode, strictHttp403 } = resolveReadOnlyMode(request);
+
+    // 5b) Strict D-8 readonly mode (`X-Fasrun-Mcp-Readonly: true` or `?readonly=true`) blocks non-readOnly calls with HTTP 403 `entry.mcp_readonly_blocked`.
+    if (strictHttp403 && bodyObj?.['method'] === 'tools/call') {
+      const callParams =
+        bodyObj['params'] && typeof bodyObj['params'] === 'object'
+          ? (bodyObj['params'] as Record<string, unknown>)
+          : undefined;
+      const requestedToolName = typeof callParams?.['name'] === 'string' ? callParams['name'] : undefined;
+      const requestedTool = requestedToolName ? allowedTools.find((t) => t.name === requestedToolName) : undefined;
+      if (requestedTool && !requestedTool.risk.readOnly) {
+        const rawArgs =
+          callParams?.['arguments'] && typeof callParams['arguments'] === 'object'
+            ? (callParams['arguments'] as Readonly<Record<string, unknown>>)
+            : {};
+        await recordMcpAuditAndTimeline(
+          {
+            principal,
+            audit: options.audit,
+            onTimelineEvent: options.onTimelineEvent,
+            requestId: request.id,
+          },
+          {
+            tool: requestedTool,
+            actorDisplay,
+            outcome: 'denied',
+            resourceId: extractResourceId(rawArgs, undefined),
+            reason: 'mcp_readonly_blocked',
+          },
+        );
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          `MCP readonly mode blocked non-readOnly tool "${requestedTool.name}"`,
+          {
+            problemCode: 'entry.mcp_readonly_blocked',
+            toolName: requestedTool.name,
+            risk: requestedTool.risk,
+          },
+        );
+      }
+    }
 
     // 6) Create a completely stateless per-request Server + WebStandardStreamableHTTPServerTransport (omitting sessionIdGenerator disables sessions).
     const transport = new WebStandardStreamableHTTPServerTransport({
@@ -557,11 +742,39 @@ export function mountStatelessMcpRoutes(server: FastifyInstance, options: MountS
     }
   };
 
-  server.post(basePath, async (request, reply) => handleMcpPost(request, reply, undefined));
-  server.post(`${basePath}/:group`, async (request, reply) => {
-    const params = request.params as { readonly group?: string };
-    return handleMcpPost(request, reply, params.group);
-  });
+  // Route-level fasrunAuth uses 'public' so custom per-endpoint `options.auth` handles Bearer auth,
+  // cross-org checks, admin group authorization, and per-tool RBAC inside `handleMcpPost` (never unauthenticated).
+  server.post(
+    basePath,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'public',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary:
+            'Stateless Streamable HTTP MCP 2026-07-28 default endpoint (Bearer auth + per-tool RBAC enforced in handler)',
+        },
+      },
+    },
+    async (request, reply) => handleMcpPost(request, reply, undefined),
+  );
+  server.post(
+    `${basePath}/:group`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'public',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary:
+            'Stateless Streamable HTTP MCP 2026-07-28 grouped endpoint (Bearer auth + admin/tool RBAC enforced in handler)',
+        },
+      },
+    },
+    async (request, reply) => {
+      const params = request.params as { readonly group?: string };
+      return handleMcpPost(request, reply, params.group);
+    },
+  );
 
   // Stateless mode explicitly rejects GET SSE / DELETE session teardown with 405 Method Not Allowed.
   const rejectStatelessMethod = (_request: FastifyRequest, reply: FastifyReply) =>
@@ -570,8 +783,17 @@ export function mountStatelessMcpRoutes(server: FastifyInstance, options: MountS
       error: { code: -32000, message: 'Method not allowed in stateless Streamable HTTP MCP mode' },
       id: null,
     });
-  server.get(basePath, rejectStatelessMethod);
-  server.delete(basePath, rejectStatelessMethod);
-  server.get(`${basePath}/:group`, rejectStatelessMethod);
-  server.delete(`${basePath}/:group`, rejectStatelessMethod);
+  const statelessRejectConfig = {
+    config: {
+      fasrunAuth: {
+        permission: 'public',
+        risk: { readOnly: true, destructive: false, idempotent: true },
+        summary: 'Rejects stateful GET/DELETE on stateless MCP endpoints with 405',
+      },
+    },
+  };
+  server.get(basePath, statelessRejectConfig, rejectStatelessMethod);
+  server.delete(basePath, statelessRejectConfig, rejectStatelessMethod);
+  server.get(`${basePath}/:group`, statelessRejectConfig, rejectStatelessMethod);
+  server.delete(`${basePath}/:group`, statelessRejectConfig, rejectStatelessMethod);
 }

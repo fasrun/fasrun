@@ -8,9 +8,11 @@ export default defineConfig({
       provider: 'v8',
       include: [
         'src/application/contract-registry.ts',
+        'src/application/docs-service.ts',
         'src/application/event-stream-hub.ts',
         'src/application/m1-contracts.ts',
         'src/application/m3-mcp-tools.ts',
+        'src/application/m4-mcp-tools.ts',
         'src/application/mcp-server.ts',
         'src/application/openapi-generator.ts',
         'src/application/search-service.ts',
@@ -19,6 +21,14 @@ export default defineConfig({
       exclude: ['src/**/*.test.ts', 'src/**/*.int.test.ts'],
       thresholds: {
         lines: 80,
+        'src/application/docs-service.ts': {
+          branches: 90,
+          lines: 90,
+        },
+        'src/application/m4-mcp-tools.ts': {
+          branches: 90,
+          lines: 90,
+        },
         'src/application/event-stream-hub.ts': {
           branches: 90,
           lines: 90,

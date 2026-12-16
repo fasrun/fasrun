@@ -36,6 +36,13 @@
       "when": 1796810002000,
       "tag": "0004_add_work_transfer_todo_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796860000000,
+      "tag": "0005_add_cli_mcp_todo_channels",
+      "breakpoints": true
     }
   ]
 }
