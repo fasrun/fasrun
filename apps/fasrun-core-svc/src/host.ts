@@ -140,12 +140,20 @@ import {
 } from '@fasrun/plugin-orchestration-backend';
 import { TelemetryEnvelopeSchema, type TelemetryEnvelope } from '@fasrun/plugin-insight-common';
 import {
+  attachProductEventSubscriber,
   createInsightQueryService,
   createJaegerV3HttpAdapter,
   createPostgresInsightTelemetryStore,
+  createProductTelemetryRepository,
+  createProductTelemetryService,
+  createUsageInsightRepository,
+  createUsageInsightService,
   registerInsightRoutes,
   type InsightQueryService,
   type PostgresInsightTelemetryStore,
+  type ProductTelemetryService,
+  type TelemetryHttpTransport,
+  type UsageInsightService,
 } from '@fasrun/plugin-insight-backend';
 import {
   createFasrunTelemetryRecorder,
@@ -197,6 +205,10 @@ export interface CoreHostOptions {
   resolveRepoSpecSnapshot?: ResolveRepoSpecSnapshotFn;
   resolveOrgMaxAutonomyLevel?: (orgId: string) => Promise<KnowledgeAutonomyLevel>;
   telemetrySinks?: readonly TelemetrySink[];
+  productTelemetryTransport?: TelemetryHttpTransport;
+  productTelemetryHmacSecret?: string;
+  productTelemetryDeploymentMode?: 'self_hosted' | 'fasrun_team';
+  productTelemetryDefaultAgreementRef?: string;
   onNodeTelemetryReceived?: (event: {
     readonly orgId: string;
     readonly nodeId: string;
@@ -233,6 +245,8 @@ export interface CoreHost {
   readonly telemetryRecorder: FasrunTelemetryRecorder;
   readonly insightTelemetryStore: PostgresInsightTelemetryStore;
   readonly insightQueryService: InsightQueryService;
+  readonly usageInsightService: UsageInsightService;
+  readonly productTelemetryService: ProductTelemetryService;
   readonly governanceBudgetService: BudgetEvaluator;
   readonly securityPolicyService: SecurityPolicyEvaluator;
   readonly governanceAuditQueryService: GovernanceAuditQueryService;
@@ -629,9 +643,47 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
 
+  const usageInsightRepo = createUsageInsightRepository(insightDb);
+  const usageInsightService = createUsageInsightService({
+    repository: usageInsightRepo,
+    audit,
+  });
+  const productTelemetryRepo = createProductTelemetryRepository(insightDb);
+  const hostPlatformAdminRef: { current?: PlatformAdminService } = {};
+  const envTelemetryMode = config.get('FASRUN_TELEMETRY_DEPLOYMENT_MODE');
+  const telemetryDeploymentMode =
+    options.productTelemetryDeploymentMode ?? (envTelemetryMode === 'fasrun_team' ? 'fasrun_team' : 'self_hosted');
+  const envTelemetrySecret = config.get('FASRUN_TELEMETRY_HMAC_SECRET');
+  const envTelemetryAgreement = config.get('FASRUN_TELEMETRY_DATA_AGREEMENT_REF');
+  const resolvedTelemetrySecret = options.productTelemetryHmacSecret ?? envTelemetrySecret;
+  const resolvedTelemetryAgreement = options.productTelemetryDefaultAgreementRef ?? envTelemetryAgreement;
+  const productTelemetryService = createProductTelemetryService({
+    repository: productTelemetryRepo,
+    audit,
+    deploymentMode: telemetryDeploymentMode,
+    ...(resolvedTelemetrySecret ? { hmacSecret: resolvedTelemetrySecret } : {}),
+    ...(resolvedTelemetryAgreement ? { defaultDataAgreementRef: resolvedTelemetryAgreement } : {}),
+    ...(options.productTelemetryTransport ? { transport: options.productTelemetryTransport } : {}),
+    listActiveOrgIds: async () => {
+      if (options.listCandidateOrgIds) {
+        return options.listCandidateOrgIds();
+      }
+      if (hostPlatformAdminRef.current) {
+        const orgs = await hostPlatformAdminRef.current.listOrganizations();
+        return orgs.map((o) => o.orgId);
+      }
+      return [];
+    },
+  });
+  if (options.connectEvents) {
+    attachProductEventSubscriber(options.connectEvents, productTelemetryService);
+  }
+
   registerInsightRoutes(assembled.server, {
     prefix: '/api/insight/v1',
     insightQueryService,
+    usageInsightService,
+    productTelemetryService,
     resolveAllowedTeamIds: async ({ orgId, principalId }) => {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
       const hasOrgWideObserve = assignments.some(
@@ -648,6 +700,26 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const memberTeams = await identityDirectoryRepo.listTeamsForMember(orgId, principalId);
       for (const t of memberTeams) teamIds.add(t.id);
       return [...teamIds];
+    },
+    resolveUsageScope: async ({ orgId, principalId }) => {
+      const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
+      const hasOrgAdmin = assignments.some((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin');
+      if (hasOrgAdmin) {
+        return { mode: 'organization', isOrgAdmin: true };
+      }
+      const hasTenantUsageRole = assignments.some(
+        (a) => a.roleCode === 'team_lead' || a.roleCode === 'member' || a.roleCode === 'viewer',
+      );
+      if (hasTenantUsageRole) {
+        const teamIds = new Set<string>();
+        for (const a of assignments) {
+          if (a.scopeType === 'team') teamIds.add(a.scopeRefId);
+        }
+        const memberTeams = await identityDirectoryRepo.listTeamsForMember(orgId, principalId);
+        for (const t of memberTeams) teamIds.add(t.id);
+        return { mode: 'team', allowedTeamIds: [...teamIds], isOrgAdmin: false };
+      }
+      return { mode: 'forbidden', isOrgAdmin: false, isPurePlatformAdmin: true };
     },
   });
 
@@ -753,6 +825,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       });
     },
   });
+  hostPlatformAdminRef.current = platformAdminService;
   registerPersonalAndPlatformRoutes(assembled.server, {
     prefix: '/api/identity/v1',
     personalSettingsService,
@@ -1120,6 +1193,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     telemetryRecorder,
     insightTelemetryStore,
     insightQueryService,
+    usageInsightService,
+    productTelemetryService,
     governanceBudgetService,
     securityPolicyService,
     governanceAuditQueryService,

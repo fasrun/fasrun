@@ -15,6 +15,20 @@
       "when": 1797306060000,
       "tag": "0001_insight_tables_rls_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797392400000,
+      "tag": "0002_create_usage_and_telemetry_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797392460000,
+      "tag": "0003_usage_telemetry_rls_triggers_comments",
+      "breakpoints": true
     }
   ]
 }
