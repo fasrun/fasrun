@@ -1,4 +1,5 @@
 export type {
+  ContextAssistantService,
   DocsService,
   EntryEventStreamHub,
   SearchProvider,
@@ -6,6 +7,22 @@ export type {
   TodoNotificationService,
   UnifiedSearchService,
 } from '@fasrun/plugin-entry-node';
+export {
+  registerEntryAssistantRoutes,
+  type RegisterEntryAssistantRoutesOptions,
+} from './application/assistant-routes.js';
+export {
+  createContextAssistantService,
+  type AssistantActionExecutionInput,
+  type AssistantActionExecutionResult,
+  type AssistantAuthzInput,
+  type AssistantBudgetCheckInput,
+  type AssistantBudgetCheckResult,
+  type AssistantReadableItem,
+  type AssistantSecurityPolicyCheckInput,
+  type AssistantTeamApiUsageRecord,
+  type CreateContextAssistantServiceOptions,
+} from './application/assistant-service.js';
 export {
   createHttpContractRegistry,
   createMcpToolRegistry,
@@ -74,6 +91,7 @@ export {
   type ExternalChannelSyncAdapter,
   type OutboxChannelDeliveryAdapter,
 } from './application/todo-notification-service.js';
+export { createEntryAssistantRepository, type AssistantRepository } from './infrastructure/assistant-repository.js';
 export {
   createEntryTodoNotificationRepository,
   type AtomicGateResolutionOutcome,

@@ -7,6 +7,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: [
+        'src/application/assistant-service.ts',
         'src/application/contract-registry.ts',
         'src/application/docs-service.ts',
         'src/application/event-stream-hub.ts',
@@ -21,6 +22,10 @@ export default defineConfig({
       exclude: ['src/**/*.test.ts', 'src/**/*.int.test.ts'],
       thresholds: {
         lines: 80,
+        'src/application/assistant-service.ts': {
+          branches: 90,
+          lines: 90,
+        },
         'src/application/docs-service.ts': {
           branches: 90,
           lines: 90,

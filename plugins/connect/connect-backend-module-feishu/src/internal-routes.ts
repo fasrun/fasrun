@@ -2,7 +2,12 @@
 // Strictly protected by X-Fasrun-Internal-Token; Feishu credentials stay decrypted only inside connect-svc memory.
 import { timingSafeEqual } from 'node:crypto';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
-import type { FeishuSendCardRequest, FeishuUpdateCardRequest } from '@fasrun/plugin-connect-common';
+import type {
+  FeishuMentionQuestionEvent,
+  FeishuQaHandlingResult,
+  FeishuSendCardRequest,
+  FeishuUpdateCardRequest,
+} from '@fasrun/plugin-connect-common';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FeishuConnectAdapter } from './feishu-client.js';
 
@@ -28,9 +33,10 @@ function verifyToken(request: FastifyRequest, expectedToken: string): void {
 export interface RegisterFeishuInternalRoutesOptions {
   readonly internalToken: string;
   readonly resolveAdapter: (orgId: string, integrationId: string) => Promise<FeishuConnectAdapter>;
+  readonly handleQaEvent?: (event: FeishuMentionQuestionEvent) => Promise<FeishuQaHandlingResult>;
 }
 
-/** Mounts `/internal/connect/v1/feishu/{send-card,update-card}` on `FASRUN-CONNECT-SVC`. */
+/** Mounts `/internal/connect/v1/feishu/{send-card,update-card,qa-event}` on `FASRUN-CONNECT-SVC`. */
 export function registerFeishuInternalRoutes(
   server: FastifyInstance,
   options: RegisterFeishuInternalRoutesOptions,
@@ -61,4 +67,14 @@ export function registerFeishuInternalRoutes(
     });
     return reply.status(200).send(result);
   });
+
+  if (options.handleQaEvent) {
+    const handleQa = options.handleQaEvent;
+    server.post('/internal/connect/v1/feishu/qa-event', async (request, reply) => {
+      verifyToken(request, options.internalToken);
+      const event = request.body as FeishuMentionQuestionEvent;
+      const result = await handleQa(event);
+      return reply.status(200).send(result);
+    });
+  }
 }

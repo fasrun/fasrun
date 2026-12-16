@@ -37,7 +37,9 @@ import {
 } from '@fasrun/plugin-connect-backend';
 import type { McpClientRegistryService } from '@fasrun/plugin-connect-node';
 import {
+  createContextAssistantService,
   createDocsService,
+  createEntryAssistantRepository,
   createEntryEventStreamHub,
   createEntrySearchRepository,
   createEntryTodoNotificationRepository,
@@ -49,9 +51,12 @@ import {
   createTodoNotificationService,
   createUnifiedSearchService,
   mountStatelessMcpRoutes,
+  registerEntryAssistantRoutes,
   registerEntryDocsRoutes,
   registerEntrySearchRoutes,
   registerEntryTodoNotificationRoutes,
+  type AssistantReadableItem,
+  type ContextAssistantService,
   type DocsService,
   type EntryEventStreamHub,
   type ExternalChannelSyncAdapter,
@@ -64,7 +69,11 @@ import {
   type TodoNotificationService,
   type UnifiedSearchService,
 } from '@fasrun/plugin-entry-backend';
-import { mapWorkStatusToMcpTaskStatus, tagUntrustedField } from '@fasrun/plugin-entry-common';
+import {
+  FeishuQaRequestInputSchema,
+  mapWorkStatusToMcpTaskStatus,
+  tagUntrustedField,
+} from '@fasrun/plugin-entry-common';
 import {
   createEnvironmentRepository,
   createExecutionScheduler,
@@ -271,6 +280,7 @@ export interface CoreHost {
   readonly specDriftDetectionService: SpecDriftDetectionService;
   readonly knowledgeService: KnowledgeGovernanceService;
   readonly docsService: DocsService;
+  readonly assistantService: ContextAssistantService;
   readonly mcpToolRegistry: McpToolRegistry;
   readonly mcpTimelineEvents: readonly McpTimelineEvent[];
   stop(): Promise<void>;
@@ -1255,6 +1265,512 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     docsService,
   });
 
+  // --- Context-Aware Assistant (B7) & Feishu Read-Only Q&A (SF-8 T009, D-9, R-entry-008) ---
+  const assistantRepo = createEntryAssistantRepository(entryDb);
+  const assistantService = createContextAssistantService({
+    repository: assistantRepo,
+    audit,
+    workbenchBaseUrl,
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+    resolveMemberTeamId: async (orgId, memberId) => {
+      const teams = await identityDirectoryRepo.listTeamsForMember(orgId, memberId);
+      return teams[0]?.id;
+    },
+    authorize: async (authInput) => {
+      let resource: Record<string, unknown> = authInput.resource ? { ...authInput.resource } : {};
+      const targetWorkId =
+        typeof resource['targetObject'] === 'string' && resource['targetObject'].startsWith('wrk_')
+          ? resource['targetObject']
+          : undefined;
+      if (targetWorkId) {
+        const work = await orchestrationRepository.findWorkById(authInput.orgId, targetWorkId);
+        if (work) {
+          resource = {
+            ...resource,
+            triggerMemberId: work.triggerMemberId,
+          };
+        }
+      }
+      const decision = await identityAuthzService.check({
+        orgId: authInput.orgId,
+        principalId: authInput.memberId,
+        principalKind: 'member',
+        permission: authInput.permission,
+        scope: {
+          orgId: authInput.orgId,
+          ...(authInput.teamId ? { teamId: authInput.teamId } : {}),
+        },
+        resource,
+        requestId: newId('req'),
+      });
+      return {
+        allowed: decision.allowed,
+        ...(decision.reason ? { reason: decision.reason } : {}),
+      };
+    },
+    evaluateSecurityPolicy: async (policyInput) => {
+      if (policyInput.category === 'model_provider') {
+        const res = await securityPolicyService.evaluateCheck({
+          orgId: policyInput.orgId,
+          category: 'model_provider',
+          ...(policyInput.provider ? { provider: policyInput.provider } : {}),
+          ...(policyInput.model ? { model: policyInput.model } : {}),
+          actorId: 'assistant',
+          requestId: newId('req'),
+        });
+        return { allowed: res.allowed, ...(res.reason ? { reason: res.reason } : {}) };
+      }
+      if (policyInput.repo) {
+        const repoRes = await securityPolicyService.evaluateCheck({
+          orgId: policyInput.orgId,
+          category: 'content_exclusion',
+          targetRepo: policyInput.repo,
+          actorId: 'assistant',
+          requestId: newId('req'),
+        });
+        if (!repoRes.allowed) {
+          return { allowed: false, ...(repoRes.reason ? { reason: repoRes.reason } : {}) };
+        }
+      }
+      if (policyInput.text) {
+        const activePolicies = await securityPolicyService.listActivePolicies(policyInput.orgId);
+        const lowerText = policyInput.text.toLowerCase();
+        for (const pol of activePolicies) {
+          if (pol.category !== 'content_exclusion') continue;
+          const excludedRepos = Array.isArray(pol.rulePayload['excludedRepos'])
+            ? (pol.rulePayload['excludedRepos'] as string[])
+            : [];
+          const excludedPaths = Array.isArray(pol.rulePayload['excludedPaths'])
+            ? (pol.rulePayload['excludedPaths'] as string[])
+            : [];
+          for (const repoName of excludedRepos) {
+            if (lowerText.includes(repoName.toLowerCase())) {
+              const res = await securityPolicyService.evaluateCheck({
+                orgId: policyInput.orgId,
+                category: 'content_exclusion',
+                targetRepo: repoName,
+                actorId: 'assistant',
+                requestId: newId('req'),
+              });
+              if (!res.allowed) {
+                return { allowed: false, ...(res.reason ? { reason: res.reason } : {}) };
+              }
+            }
+          }
+          for (const pathPattern of excludedPaths) {
+            const stem = pathPattern.replace(/\/?\*+$/g, '');
+            if (stem.length > 0 && lowerText.includes(stem.toLowerCase())) {
+              const res = await securityPolicyService.evaluateCheck({
+                orgId: policyInput.orgId,
+                category: 'content_exclusion',
+                targetPath: stem,
+                actorId: 'assistant',
+                requestId: newId('req'),
+              });
+              if (!res.allowed) {
+                return { allowed: false, ...(res.reason ? { reason: res.reason } : {}) };
+              }
+            }
+          }
+        }
+      }
+      return { allowed: true };
+    },
+    evaluateBudget: async (budgetInput) => {
+      const res = await governanceBudgetService.evaluateExecutionBudget({
+        orgId: budgetInput.orgId,
+        teamId: budgetInput.teamId,
+        memberId: budgetInput.memberId,
+        workId: newId('wrk'),
+        executionId: newId('run'),
+        callMode: 'team_api',
+        estimatedCostUsd: budgetInput.estimatedCostUsd,
+        allowDowngrade: true,
+        actorId: budgetInput.memberId,
+        requestId: newId('req'),
+      });
+      if (res.action === 'require_release') {
+        return { outcome: 'blocked', ...(res.reason ? { reason: res.reason } : {}) };
+      }
+      if (res.action === 'downgrade') {
+        return {
+          outcome: 'downgraded',
+          ...(res.downgradeModelProfile ? { effectiveModelProfile: res.downgradeModelProfile } : {}),
+          ...(res.reason ? { reason: res.reason } : {}),
+        };
+      }
+      if (res.action === 'warn') {
+        return { outcome: 'warned', ...(res.reason ? { reason: res.reason } : {}) };
+      }
+      return { outcome: 'allowed' };
+    },
+    recordTeamApiUsage: async (usage) => {
+      const now = options.entryClock ? options.entryClock() : new Date();
+      const created = await modelCallRepo.createRecord({
+        orgId: usage.orgId,
+        workId: newId('wrk'),
+        executionRunId: newId('run'),
+        callMode: 'team_api',
+        provider: usage.provider,
+        model: usage.model,
+        scopedKeyId: null,
+        status: 'active',
+        createdBy: usage.memberId,
+        now,
+      });
+      await modelCallRepo.finalizeRecord({
+        orgId: usage.orgId,
+        recordId: created.id,
+        status: 'completed',
+        revokedAt: now,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        estimatedCostCents: Math.max(1, Math.round(usage.estimatedCostUsd * 100)),
+        now,
+      });
+    },
+    listReadableItems: async ({ orgId, query, contextRef }) => {
+      const [works, todos, activePolicies, budgets, guidelines] = await Promise.all([
+        orchestrationRepository.listWorks(orgId),
+        todoNotificationService.listTodos({ orgId, status: 'pending' }),
+        securityPolicyService.listActivePolicies(orgId),
+        governanceBudgetService.listBudgetUsageSummaries(orgId),
+        knowledgeService.listGuidelines(orgId),
+      ]);
+
+      const allItems: AssistantReadableItem[] = [];
+      for (const w of works) {
+        allItems.push({
+          id: w.id,
+          entityType: 'work',
+          title: w.title,
+          summary: `状态：${w.status}，阶段：${w.phase}`,
+          url: `/workbench/works/${encodeURIComponent(w.id)}`,
+          requiredPermission: 'work.view',
+          ...(w.teamId ? { teamId: w.teamId } : {}),
+        });
+      }
+      for (const t of todos) {
+        allItems.push({
+          id: t.id,
+          entityType: 'todo',
+          title: t.title,
+          summary: `待办类型：${t.kind}，状态：${t.status}`,
+          url: `/workbench/todos/${encodeURIComponent(t.id)}`,
+          requiredPermission: 'work.view',
+          teamId: t.teamId,
+        });
+      }
+      for (const p of activePolicies) {
+        allItems.push({
+          id: p.id,
+          entityType: 'policy',
+          title: `安全策略：${p.name}`,
+          summary: `类别：${p.category}，范围：${p.scopeType}`,
+          url: '/admin/security-policies',
+          requiredPermission: 'policy.propose',
+        });
+      }
+      for (const b of budgets) {
+        allItems.push({
+          id: b.policy.id,
+          entityType: 'usage',
+          title: `预算使用：${b.policy.scopeType} (${b.policy.currency})`,
+          summary: `Team API 消耗 $${b.teamApiSpendUsd.toFixed(2)} / $${b.policy.monthlyLimit.toFixed(2)} (${b.usagePct.toFixed(1)}%)`,
+          url: '/admin/budgets',
+          requiredPermission: 'cost.view',
+        });
+      }
+      for (const g of guidelines) {
+        allItems.push({
+          id: g.id,
+          entityType: 'knowledge',
+          title: g.title,
+          summary: g.contentMarkdown.slice(0, 120),
+          url: '/workbench/knowledge',
+          requiredPermission: 'work.view',
+        });
+      }
+
+      if (contextRef?.workId) {
+        allItems.sort((a, b) => (a.id === contextRef.workId ? -1 : b.id === contextRef.workId ? 1 : 0));
+      }
+
+      const normQuery = query.trim().toLowerCase();
+      const isOverviewQuery =
+        normQuery.length === 0 ||
+        /(进度|状态|概览|汇总|所有|列表|情况|工作|待办|策略|预算|洞察|status|summary|overview|work|policy|budget|usage)/i.test(
+          normQuery,
+        );
+      if (isOverviewQuery) {
+        return allItems.slice(0, 12);
+      }
+      const matched = allItems.filter(
+        (item) =>
+          item.title.toLowerCase().includes(normQuery) ||
+          item.summary.toLowerCase().includes(normQuery) ||
+          item.id.toLowerCase().includes(normQuery),
+      );
+      if (matched.length > 0) return matched.slice(0, 10);
+
+      const docHits = docsService.searchDocs({ query, limit: 2 }).items;
+      if (docHits.length > 0) {
+        return docHits.map((d) => ({
+          id: d.slug,
+          entityType: 'doc' as const,
+          title: d.title,
+          summary: d.summary,
+          url: `/docs/${encodeURIComponent(d.slug)}`,
+          requiredPermission: 'work.view',
+        }));
+      }
+      return allItems.slice(0, 10);
+    },
+    executeConfirmedAction: async (actionInput) => {
+      const base = workbenchBaseUrl.replace(/\/$/, '');
+      const nowIso = (options.entryClock ? options.entryClock() : new Date()).toISOString();
+
+      if (
+        actionInput.toolName === 'orchestration.pause_work' ||
+        actionInput.toolName === 'orchestration.cancel_work' ||
+        actionInput.toolName === 'orchestration.resume_work'
+      ) {
+        const workId =
+          typeof actionInput.parameters['workId'] === 'string'
+            ? actionInput.parameters['workId']
+            : actionInput.targetObject;
+        const work = await orchestrationRepository.findWorkById(actionInput.orgId, workId);
+        if (!work) {
+          throw new FasrunError(ErrorCodes.NOT_FOUND, `Work "${workId}" not found`, {
+            workId,
+            problemCode: 'orchestration.work_not_found',
+          });
+        }
+        const nextStatus =
+          actionInput.toolName === 'orchestration.pause_work'
+            ? 'waiting_human_gate'
+            : actionInput.toolName === 'orchestration.cancel_work'
+              ? 'cancelled'
+              : 'executing';
+        await orchestrationRepository.updateWork({
+          orgId: actionInput.orgId,
+          workId: work.id,
+          status: nextStatus,
+          ...(nextStatus === 'waiting_human_gate'
+            ? {
+                pendingHumanItems: [
+                  ...work.pendingHumanItems,
+                  {
+                    id: newId('phi'),
+                    kind: 'late_message' as const,
+                    assigneeMemberId: actionInput.actorId,
+                    summary: `已由 ${actionInput.actorDisplay} 暂停工作`,
+                    createdAt: nowIso,
+                  },
+                ],
+              }
+            : {}),
+        });
+        await audit.record(
+          {
+            orgId: actionInput.orgId,
+            actorId: actionInput.actorId,
+            actorDisplay: actionInput.actorDisplay,
+            requestId: actionInput.requestId,
+          },
+          `orchestration.work_${nextStatus === 'waiting_human_gate' ? 'paused' : nextStatus}`,
+          {
+            workId: work.id,
+            viaAssistant: true,
+            actorDisplay: actionInput.actorDisplay,
+            toolName: actionInput.toolName,
+          },
+        );
+        return {
+          executed: true,
+          workbenchUrl: `${base}/workbench/works/${encodeURIComponent(work.id)}`,
+          result: { workId: work.id, status: nextStatus },
+        };
+      }
+
+      if (actionInput.toolName === 'governance.propose_security_policy') {
+        const rawCategory = actionInput.parameters['category'];
+        const category =
+          rawCategory === 'content_exclusion' ||
+          rawCategory === 'model_provider' ||
+          rawCategory === 'mcp_tool' ||
+          rawCategory === 'network_egress'
+            ? rawCategory
+            : 'content_exclusion';
+        // Dual-control invariant: assistant ONLY creates a 'proposed' proposal — NEVER confirms or activates it.
+        const proposal = await securityPolicyService.proposeChange({
+          orgId: actionInput.orgId,
+          proposedBy: actionInput.actorId,
+          requestId: actionInput.requestId,
+          payload: {
+            category,
+            scopeType: 'organization',
+            scopeRefId: actionInput.orgId,
+            name: `助手草拟安全策略变更 (${category})`,
+            rulePayload: {},
+          },
+        });
+        return {
+          executed: false,
+          proposalId: proposal.id,
+          workbenchUrl: `${base}/admin/security-policies`,
+          result: {
+            proposalId: proposal.id,
+            status: proposal.status,
+            category: proposal.category,
+            requiresSecondApprover: true,
+          },
+        };
+      }
+
+      if (actionInput.toolName === 'orchestration.start_work') {
+        const memberTeams = await identityDirectoryRepo.listTeamsForMember(actionInput.orgId, actionInput.actorId);
+        const teamId =
+          typeof actionInput.parameters['teamId'] === 'string'
+            ? actionInput.parameters['teamId']
+            : (memberTeams[0]?.id ?? actionInput.orgId);
+        const title =
+          typeof actionInput.parameters['title'] === 'string' ? actionInput.parameters['title'] : '助手发起的新工作';
+        const created = await teamOrchestrationService.createWorkFromWorkbench({
+          orgId: actionInput.orgId,
+          triggerMemberId: actionInput.actorId,
+          requestId: actionInput.requestId,
+          payload: {
+            teamId,
+            projectId: 'prj_assistant',
+            repo: 'org/assistant-work',
+            workType: 'feature',
+            title,
+            goal: title,
+            callMode: 'team_api',
+            maxReplans: 2,
+          },
+        });
+        return {
+          executed: true,
+          workbenchUrl: `${base}/workbench/works/${encodeURIComponent(created.work.id)}`,
+          result: { workId: created.work.id, status: created.work.status },
+        };
+      }
+
+      if (actionInput.toolName === 'entry.answer_todo') {
+        const todoId =
+          typeof actionInput.parameters['todoId'] === 'string'
+            ? actionInput.parameters['todoId']
+            : actionInput.targetObject;
+        const answerText =
+          typeof actionInput.parameters['answerText'] === 'string' ? actionInput.parameters['answerText'] : '已确认';
+        await todoNotificationService.resolveTodo({
+          orgId: actionInput.orgId,
+          todoId,
+          channel: 'workbench',
+          answerText,
+          actorId: actionInput.actorId,
+          actorName: actionInput.actorDisplay,
+          requestId: actionInput.requestId,
+        });
+        return {
+          executed: true,
+          workbenchUrl: `${base}/workbench/todos`,
+          result: { todoId, resolved: true },
+        };
+      }
+
+      return {
+        executed: false,
+        proposalId: newId('prp'),
+        workbenchUrl: `${base}/admin/plugins`,
+        result: { status: 'proposed', requiresSecondApprover: true },
+      };
+    },
+  });
+
+  registerEntryAssistantRoutes(assembled.server, {
+    prefix: '/api/entry/v1',
+    assistantService,
+    resolveActorName: async (orgId, memberId) => {
+      const m = await identityDirectoryRepo.getMemberById(orgId, memberId);
+      return m?.name;
+    },
+  });
+
+  if (internalToken) {
+    const verifyInternalHeader = (rawHeader: string | string[] | undefined): void => {
+      const provided = typeof rawHeader === 'string' ? rawHeader : Array.isArray(rawHeader) ? rawHeader[0] : undefined;
+      if (!provided) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Missing internal authentication token', {
+          problemCode: 'entry.internal_unauthorized',
+        });
+      }
+      const a = Buffer.from(provided, 'utf8');
+      const b = Buffer.from(internalToken, 'utf8');
+      if (a.length !== b.length || !timingSafeEqual(a, b)) {
+        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Invalid internal authentication token', {
+          problemCode: 'entry.internal_unauthorized',
+        });
+      }
+    };
+
+    const internalAssistantRouteConfig = {
+      fasrunAuth: {
+        permission: 'public',
+        risk: { readOnly: true, destructive: false, idempotent: true },
+        summary: 'Internal core-svc assistant Feishu Q&A bridge protected by X-Fasrun-Internal-Token',
+      },
+    } as const;
+
+    assembled.server.get(
+      '/internal/entry/v1/assistant/feishu-member',
+      { config: internalAssistantRouteConfig },
+      async (request, reply) => {
+        verifyInternalHeader(request.headers['x-fasrun-internal-token']);
+        const query = request.query as { orgId?: string; openId?: string };
+        if (!query.orgId || !query.openId) {
+          return reply.status(400).send({ error: 'orgId and openId are required' });
+        }
+        const link = await identityDirectoryRepo.findExternalAccountLink(query.orgId, 'feishu', query.openId);
+        if (!link || link.status !== 'linked' || !link.memberId) {
+          return reply.status(404).send({ error: 'Feishu account not linked' });
+        }
+        const memberRecord = await identityDirectoryRepo.getMemberById(query.orgId, link.memberId);
+        if (!memberRecord || memberRecord.deactivatedAt !== null) {
+          return reply.status(404).send({ error: 'Linked member not active' });
+        }
+        return reply.status(200).send({
+          memberId: memberRecord.id,
+          displayName: memberRecord.name,
+        });
+      },
+    );
+
+    assembled.server.post(
+      '/internal/entry/v1/assistant/feishu-qa',
+      { config: internalAssistantRouteConfig },
+      async (request, reply) => {
+        verifyInternalHeader(request.headers['x-fasrun-internal-token']);
+        const body = request.body as Record<string, unknown>;
+        const orgId = typeof body['orgId'] === 'string' ? body['orgId'] : '';
+        if (!orgId) {
+          return reply.status(400).send({ error: 'orgId is required' });
+        }
+        const rest: Record<string, unknown> = { ...body };
+        delete rest['orgId'];
+        const payload = FeishuQaRequestInputSchema.parse(rest);
+        const answer = await assistantService.answerFeishuQuestion({
+          orgId,
+          payload,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(answer);
+      },
+    );
+  }
+
   const mcpWorkTicketMetadata = new Map<
     string,
     {
@@ -1629,6 +2145,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     specDriftDetectionService,
     knowledgeService,
     docsService,
+    assistantService,
     mcpToolRegistry,
     mcpTimelineEvents,
     async stop() {

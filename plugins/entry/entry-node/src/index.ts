@@ -1,12 +1,18 @@
 // Cross-plugin HTTP contract & MCP tool extension points exported by entry-node (SF-5 T016, D-15, R-entry-001, R-entry-002).
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
+  AssistantConversationRecord,
+  AssistantMessageRecord,
+  ConfirmAssistantActionInput,
+  ConfirmAssistantActionResult,
   DocCategory,
   DocEntry,
   DocsSearchInput,
   DocsSearchResponse,
   EntrySseEvent,
   EntrySseEventType,
+  FeishuQaRequestInput,
+  FeishuQaResponse,
   HttpContractDefinition,
   LlmsDocArtifacts,
   McpToolDefinition,
@@ -22,6 +28,8 @@ import type {
   SearchDocumentRecord,
   SearchEntityType,
   SearchResultItem,
+  SendAssistantMessageInput,
+  SendAssistantMessageResult,
   TeamPendingCapacityResult,
   TeamPendingLimit,
   TodoChangeSummaryEntry,
@@ -295,5 +303,47 @@ export interface DocsService {
 
 export const docsServiceRef = createServiceRef<DocsService>({
   id: 'entry.docsService',
+  scope: 'root',
+});
+
+/** Context-aware assistant (B7) and Feishu read-only Q&A service (SF-8 T009, D-9, R-entry-008). */
+export interface ContextAssistantService {
+  listConversations(input: {
+    readonly orgId: string;
+    readonly ownerMemberId: string;
+  }): Promise<readonly AssistantConversationRecord[]>;
+  getConversation(input: {
+    readonly orgId: string;
+    readonly ownerMemberId: string;
+    readonly conversationId: string;
+  }): Promise<{
+    readonly conversation: AssistantConversationRecord;
+    readonly messages: readonly AssistantMessageRecord[];
+  }>;
+  sendMessage(input: {
+    readonly orgId: string;
+    readonly actorId: string;
+    readonly actorDisplay: string;
+    readonly payload: SendAssistantMessageInput;
+    readonly requestId: string;
+  }): Promise<SendAssistantMessageResult>;
+  confirmAction(input: {
+    readonly orgId: string;
+    readonly actorId: string;
+    readonly actorDisplay: string;
+    readonly actionId: string;
+    readonly payload: ConfirmAssistantActionInput;
+    readonly requestId: string;
+  }): Promise<ConfirmAssistantActionResult>;
+  answerFeishuQuestion(input: {
+    readonly orgId: string;
+    readonly payload: FeishuQaRequestInput;
+    readonly requestId: string;
+  }): Promise<FeishuQaResponse>;
+  purgeExpiredConversations(orgId: string, now?: Date): Promise<number>;
+}
+
+export const contextAssistantServiceRef = createServiceRef<ContextAssistantService>({
+  id: 'entry.contextAssistantService',
   scope: 'root',
 });
