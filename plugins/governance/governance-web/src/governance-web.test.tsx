@@ -1,0 +1,133 @@
+// @vitest-environment happy-dom
+// Unit, DOM & light/dark axe-core tests for @fasrun/plugin-governance-web (C6, C7, C8) (SF-8 T011, D-9, TC-UI-006).
+import axe from 'axe-core';
+import { act, type ReactElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { FasrunThemeProvider } from '@fasrun/ui';
+import { describe, expect, it } from 'vitest';
+import { AdminAuditPage, AdminBudgetsPage, AdminSecurityPoliciesPage, createGovernanceWebPlugin } from './index.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function renderElement(node: ReactElement): { container: HTMLDivElement; unmount: () => void } {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(node);
+  });
+  return {
+    container,
+    unmount: () => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    },
+  };
+}
+
+describe('@fasrun/plugin-governance-web C6/C7/C8', () => {
+  it('registers built-in governance plugin with C6/C7/C8 routes', () => {
+    const plugin = createGovernanceWebPlugin();
+    expect(plugin.id).toBe('fasrun.plugin.governance');
+    expect(plugin.isBuiltIn).toBe(true);
+    expect(plugin.extensions.length).toBe(6);
+  });
+
+  it('C6 renders hierarchical budgets, enforces child <= parent limit, shows zero money for personal subscription, and passes axe-core', async () => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <AdminBudgetsPage canManageBudgets />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      const personalCard = container.querySelector('[data-testid="c6-personal-sub-card"]')!;
+      expect(personalCard.textContent).toContain('个人订阅额度');
+      expect(personalCard.textContent).not.toMatch(/[$¥€£]/);
+
+      // Attempt setting team limit ($3000) above org parent limit ($2500) -> blocked
+      act(() => {
+        (container.querySelector('[data-testid="c6-edit-btn-bpol_team_platform"]') as HTMLButtonElement).click();
+      });
+      const limitInput = container.querySelector(
+        '[data-testid="c6-limit-input-bpol_team_platform"]',
+      ) as HTMLInputElement;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', '3000', limitInput);
+        limitInput.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        (container.querySelector('[data-testid="c6-save-btn-bpol_team_platform"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c6-validation-error"]')?.textContent).toContain('不可高于上级');
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+
+  it('C7 verifies hash-chain integrity, exports sanitized CSV with audit append, and passes dark axe-core', async () => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="dark">
+        <main>
+          <AdminAuditPage currentActorDisplay="赵明轩（平台审计员）" />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      act(() => {
+        (container.querySelector('[data-testid="c7-verify-chain-btn"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c7-verification-result"]')?.textContent).toContain(
+        '哈希链校验通过',
+      );
+
+      act(() => {
+        (container.querySelector('[data-testid="c7-export-csv-btn"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c7-export-preview"]')).not.toBeNull();
+      expect(container.textContent).toContain('governance.audit.exported');
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+
+  it('C8 enforces dual-control SoD (blocks self-confirmation, allows independent security_admin confirmation) and passes axe-core', async () => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <AdminSecurityPoliciesPage currentActorName="许知微" canPropose canConfirm />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      // sprop_02 was proposed by 许知微 -> must be SoD blocked
+      expect(container.querySelector('[data-testid="c8-sod-blocked-sprop_02"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="c8-confirm-btn-sprop_02"]')).toBeNull();
+
+      // sprop_01 was proposed by 陈明远 -> 许知微 can independently confirm
+      act(() => {
+        (container.querySelector('[data-testid="c8-confirm-btn-sprop_01"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c8-proposal-status-sprop_01"]')?.textContent).toContain(
+        '已双人确认生效',
+      );
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+});

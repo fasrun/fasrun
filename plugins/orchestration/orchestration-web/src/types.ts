@@ -191,6 +191,20 @@ export interface ExecutionStreamEvent {
 
 export type ExecutionEventSubscriber = (listener: (event: ExecutionStreamEvent) => void) => () => void;
 
+export interface BudgetReleaseRequestItem {
+  readonly id: string;
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly teamName: string;
+  readonly workKey: string;
+  readonly workTitle: string;
+  readonly policyScopeLabel: string;
+  readonly projectedSpendUsd: number;
+  readonly monthlyLimitUsd: number;
+  readonly reason: string;
+  readonly status: 'pending' | 'approved' | 'rejected';
+}
+
 export interface OrchestrationStateSnapshot {
   readonly orgId: string;
   readonly orgName: string;
@@ -201,6 +215,7 @@ export interface OrchestrationStateSnapshot {
   readonly dispatchQueue: readonly DispatchQueueItem[];
   readonly escalations: readonly EscalatedTodoAlert[];
   readonly teamBacklogs: readonly TeamPendingBacklogItem[];
+  readonly budgetReleases?: readonly BudgetReleaseRequestItem[];
 }
 
 export interface OrchestrationActions {
@@ -214,5 +229,7 @@ export interface OrchestrationActions {
     note?: string,
   ) => void;
   readonly onReleaseQueueItem: (queueItemId: string) => void;
+  readonly onReorderQueueItem?: (queueItemId: string, direction: 'up' | 'down') => void;
+  readonly onDecideBudgetRelease?: (releaseId: string, decision: 'approved' | 'rejected') => void;
   readonly onAuditDataRefRead: (workId: string, refId: string) => void;
 }

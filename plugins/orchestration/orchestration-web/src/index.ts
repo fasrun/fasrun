@@ -12,6 +12,7 @@ export {
 export { ExecutionDetailPage, type ExecutionDetailPageProps } from './ExecutionDetailPage.js';
 export { createOrchestrationWebPlugin, type CreateOrchestrationWebPluginOptions } from './plugin.js';
 export type {
+  BudgetReleaseRequestItem,
   ControlFlowDataRef,
   ControlFlowStep,
   DetailedWorkModel,
@@ -32,6 +33,7 @@ export type {
 export { WorkDetailPage, type WorkDetailPageProps, type WorkDetailTabKey } from './WorkDetailPage.js';
 export { WorkListPage, type WorkListPageProps } from './WorkListPage.js';
 export {
+  XINGHE_BUDGET_RELEASES,
   XINGHE_DETAILED_WORKS,
   XINGHE_DISPATCH_QUEUE,
   XINGHE_ESCALATIONS,

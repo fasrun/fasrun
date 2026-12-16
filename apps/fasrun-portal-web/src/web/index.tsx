@@ -9,9 +9,12 @@ const VALID_ROLES = new Set<PortalRolePreset>([
   'team_lead',
   'org_admin',
   'operator',
+  'security_admin',
+  'budget_admin',
+  'platform_auditor',
+  'env_template_admin',
   'member',
   'viewer',
-  'security_admin',
 ]);
 const VALID_TABS = new Set<WorkDetailTabKey>(['spec', 'plan', 'executions', 'review']);
 

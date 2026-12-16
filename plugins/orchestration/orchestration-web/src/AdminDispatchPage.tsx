@@ -79,7 +79,7 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
           </p>
         ) : (
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '10px' }}>
-            {state.dispatchQueue.map((item) => {
+            {state.dispatchQueue.map((item, idx) => {
               const prio = PRIORITY_META[item.priority];
               return (
                 <li
@@ -99,6 +99,12 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                 >
                   <div style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                      <span
+                        data-testid={`dispatch-queue-pos-${item.workKey}`}
+                        style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)', fontWeight: 600 }}
+                      >
+                        #<TabularNumber value={idx + 1} />
+                      </span>
                       <span
                         style={{
                           fontSize: '11px',
@@ -137,7 +143,29 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                  <div style={{ display: 'flex', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
+                    {actions.onReorderQueueItem ? (
+                      <>
+                        <Button
+                          variant="ghost"
+                          disabled={idx === 0}
+                          aria-label={`将 ${item.workKey} 排位上移`}
+                          data-testid={`queue-move-up-${item.workKey}`}
+                          onClick={() => actions.onReorderQueueItem?.(item.id, 'up')}
+                        >
+                          上移
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          disabled={idx === state.dispatchQueue.length - 1}
+                          aria-label={`将 ${item.workKey} 排位下移`}
+                          data-testid={`queue-move-down-${item.workKey}`}
+                          onClick={() => actions.onReorderQueueItem?.(item.id, 'down')}
+                        >
+                          下移
+                        </Button>
+                      </>
+                    ) : null}
                     <Button variant="ghost" onClick={() => actions.onOpenTraceForWork(item.workKey)}>
                       下钻链路
                     </Button>
@@ -156,6 +184,78 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
           </ul>
         )}
       </Card>
+
+      {/* M4 Budget-Exceeded Hard-Limit Release Approvals */}
+      {state.budgetReleases && state.budgetReleases.length > 0 ? (
+        <Card
+          title={`超预算强制上限放行审批（${state.budgetReleases.filter((r) => r.status === 'pending').length} 待审批）`}
+          subtitle="团队 API 达到硬上限且未配置降级模型时暂停派发，由团队负责人或预算管理员批准放行"
+          testId="dispatch-budget-releases-card"
+        >
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '10px' }}>
+            {state.budgetReleases.map((rel) => (
+              <li
+                key={rel.id}
+                data-testid={`budget-release-item-${rel.id}`}
+                style={{
+                  padding: '12px',
+                  borderRadius: 'var(--fasrun-radius-md)',
+                  border: '1px solid var(--fasrun-color-border)',
+                  backgroundColor: 'var(--fasrun-color-surface-elevated)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ display: 'grid', gap: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <TabularNumber value={rel.workKey} />
+                    <strong style={{ fontSize: '14px' }}>{rel.workTitle}</strong>
+                    <span style={{ fontSize: '11px', color: 'var(--fasrun-color-warning)', fontWeight: 600 }}>
+                      {rel.policyScopeLabel}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
+                    {rel.reason} · 预计消耗 $<TabularNumber value={rel.projectedSpendUsd.toFixed(2)} /> / 月上限 $
+                    <TabularNumber value={rel.monthlyLimitUsd.toFixed(2)} />
+                  </div>
+                </div>
+                {rel.status === 'pending' ? (
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <Button
+                      variant="primary"
+                      data-testid={`approve-budget-release-${rel.id}`}
+                      onClick={() => actions.onDecideBudgetRelease?.(rel.id, 'approved')}
+                    >
+                      批准超预算放行
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      data-testid={`reject-budget-release-${rel.id}`}
+                      onClick={() => actions.onDecideBudgetRelease?.(rel.id, 'rejected')}
+                    >
+                      拒绝
+                    </Button>
+                  </div>
+                ) : (
+                  <span
+                    data-testid={`budget-release-status-${rel.id}`}
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: rel.status === 'approved' ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-danger)',
+                    }}
+                  >
+                    {rel.status === 'approved' ? '已批准放行（已审计）' : '已拒绝放行'}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       {/* Bottom 2-column: L1/L2 Escalations + Team Pending Backlog */}
       <div

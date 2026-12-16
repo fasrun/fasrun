@@ -1,4 +1,4 @@
-// B1 Portal Application Chrome assembling all 5 built-in frontend plugins (entry, identity, orchestration, insight, environment) (SF-7 T008 & T009, D-1, D-8, TC-UI-002..004).
+// B1 Portal Application Chrome assembling all 9 built-in frontend plugins (entry, identity, orchestration, insight, environment, spec, knowledge, governance, connect) (SF-8 T011, D-9, TC-UI-006).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createFrontendAppRegistry } from '@fasrun/frontend-app';
 import {
@@ -8,6 +8,7 @@ import {
   type FrontendRuntimeContext,
   type FrontendSurface,
 } from '@fasrun/frontend-plugin-api';
+import { createConnectWebPlugin } from '@fasrun/plugin-connect-web';
 import type { NotificationItem, RecentSearchSummary, SearchEntityType, TodoItem } from '@fasrun/plugin-entry-common';
 import {
   CommandPaletteModal,
@@ -30,12 +31,15 @@ import {
 } from '@fasrun/plugin-entry-web';
 import {
   createEnvironmentWebPlugin,
+  XINGHE_ENV_TEMPLATES,
   XINGHE_MANAGED_NODES,
   XINGHE_MEMBER_OWNED_MACHINES,
   XINGHE_NODE_VERSION_POLICY,
   type EnvironmentNodesStateSnapshot,
+  type EnvTemplateAdminItem,
   type MemberMachineItem,
 } from '@fasrun/plugin-environment-web';
+import { createGovernanceWebPlugin } from '@fasrun/plugin-governance-web';
 import { createIdentityWebPlugin, formatRoleListZh, ScopeSwitcher, UserMenu } from '@fasrun/plugin-identity-web';
 import {
   createInsightWebPlugin,
@@ -55,11 +59,13 @@ import {
 } from '@fasrun/plugin-knowledge-web';
 import {
   createOrchestrationWebPlugin,
+  XINGHE_BUDGET_RELEASES,
   XINGHE_DETAILED_WORKS,
   XINGHE_DISPATCH_QUEUE,
   XINGHE_ESCALATIONS,
   XINGHE_EXECUTIONS,
   XINGHE_TEAM_BACKLOGS,
+  type BudgetReleaseRequestItem,
   type CreateWorkFormValues,
   type DetailedWorkModel,
   type DispatchQueueItem,
@@ -93,7 +99,16 @@ import {
   type ResolvedTheme,
 } from '@fasrun/ui';
 
-export type PortalRolePreset = 'team_lead' | 'org_admin' | 'operator' | 'member' | 'viewer' | 'security_admin';
+export type PortalRolePreset =
+  | 'team_lead'
+  | 'org_admin'
+  | 'operator'
+  | 'security_admin'
+  | 'budget_admin'
+  | 'platform_auditor'
+  | 'env_template_admin'
+  | 'member'
+  | 'viewer';
 
 interface RolePersonaConfig {
   readonly memberId: string;
@@ -110,7 +125,16 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     displayName: '周景行',
     email: 'zhou.jingxing@xinghe.tech',
     roleSummary: '团队负责人 / 设计评审人',
-    permissions: new Set(['work.view', 'work.create', 'observe.view', 'node.view', 'dispatch.view', 'team.manage']),
+    permissions: new Set([
+      'work.view',
+      'work.create',
+      'observe.view',
+      'node.view',
+      'dispatch.view',
+      'cost.view',
+      'budget.release',
+      'team.manage',
+    ]),
     hasTeamRole: true,
   },
   org_admin: {
@@ -124,6 +148,13 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'observe.view',
       'node.view',
       'dispatch.view',
+      'member.manage',
+      'service_account.manage',
+      'cost.view',
+      'audit.view',
+      'policy.propose',
+      'integration.manage',
+      'env_template.manage',
       'org.manage',
       'team.manage',
     ]),
@@ -142,7 +173,31 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     displayName: '许知微',
     email: 'xu.zhiwei@xinghe.tech',
     roleSummary: '安全管理员',
-    permissions: new Set(['work.view', 'security.manage']),
+    permissions: new Set(['work.view', 'audit.view', 'policy.propose', 'policy.confirm', 'security.manage']),
+    hasTeamRole: true,
+  },
+  budget_admin: {
+    memberId: 'mem_01J0XINGHE0000000000000007',
+    displayName: '林嘉言',
+    email: 'lin.jiayan@xinghe.tech',
+    roleSummary: '预算管理员',
+    permissions: new Set(['work.view', 'cost.view', 'budget.manage', 'budget.release']),
+    hasTeamRole: true,
+  },
+  platform_auditor: {
+    memberId: 'mem_01J0XINGHE0000000000000010',
+    displayName: '赵明轩',
+    email: 'zhao.mingxuan@xinghe.tech',
+    roleSummary: '平台审计员',
+    permissions: new Set(['work.view', 'observe.view', 'audit.view']),
+    hasTeamRole: true,
+  },
+  env_template_admin: {
+    memberId: 'mem_01J0XINGHE0000000000000011',
+    displayName: '吴思远',
+    email: 'wu.siyuan@xinghe.tech',
+    roleSummary: '环境模板管理员',
+    permissions: new Set(['work.view', 'env_template.manage']),
     hasTeamRole: true,
   },
   member: {
@@ -238,11 +293,17 @@ export function PortalWorkbenchApp({
   const [allDispatchQueue, setAllDispatchQueue] = useState<readonly DispatchQueueItem[]>(() => [
     ...XINGHE_DISPATCH_QUEUE,
   ]);
+  const [allBudgetReleases, setAllBudgetReleases] = useState<readonly BudgetReleaseRequestItem[]>(() => [
+    ...XINGHE_BUDGET_RELEASES,
+  ]);
   const [allDrifts, setAllDrifts] = useState<readonly SpecDriftFindingView[]>(() => [...XINGHE_SPEC_DRIFT_FINDINGS]);
   const [allGuidelines, setAllGuidelines] = useState<readonly OrgGuidelineView[]>(() => [...XINGHE_ORG_GUIDELINES]);
   const [allRepoSettings, setAllRepoSettings] = useState<readonly RepoSettingView[]>(() => [...XINGHE_REPO_SETTINGS]);
   const [allMemberMachines, setAllMemberMachines] = useState<readonly MemberMachineItem[]>(() => [
     ...XINGHE_MEMBER_OWNED_MACHINES,
+  ]);
+  const [allEnvTemplates, setAllEnvTemplates] = useState<readonly EnvTemplateAdminItem[]>(() => [
+    ...XINGHE_ENV_TEMPLATES,
   ]);
   const [recentSearch, setRecentSearch] = useState<RecentSearchSummary>(() => ({
     recentQueries: [...XINGHE_INITIAL_RECENT_SEARCH.recentQueries],
@@ -338,10 +399,11 @@ export function PortalWorkbenchApp({
       works: allDetailedWorks.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId)),
       executions: allExecutions.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
       dispatchQueue: allDispatchQueue.filter((q) => q.orgId === orgId && (teamId === null || q.teamId === teamId)),
+      budgetReleases: allBudgetReleases.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
       escalations: XINGHE_ESCALATIONS.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
       teamBacklogs: XINGHE_TEAM_BACKLOGS.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
     }),
-    [orgId, orgName, teamId, teamName, allDetailedWorks, allExecutions, allDispatchQueue],
+    [orgId, orgName, teamId, teamName, allDetailedWorks, allExecutions, allDispatchQueue, allBudgetReleases],
   );
 
   // Scoped Spec snapshot (B8)
@@ -600,6 +662,29 @@ export function PortalWorkbenchApp({
         );
         setNoticeBanner(`已由 ${persona.displayName} 放行优先调度（已写入治理审计）。`);
       },
+      onReorderQueueItem: (queueItemId, direction) => {
+        setAllDispatchQueue((prev) => {
+          const idx = prev.findIndex((item) => item.id === queueItemId);
+          if (idx === -1) return prev;
+          const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+          if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+          const copy = [...prev];
+          const [moved] = copy.splice(idx, 1);
+          copy.splice(targetIdx, 0, moved!);
+          return copy;
+        });
+        setNoticeBanner(`已调整待调度队列顺序（操作人：${persona.displayName}，已写入治理审计）。`);
+      },
+      onDecideBudgetRelease: (releaseId, decision) => {
+        setAllBudgetReleases((prev) =>
+          prev.map((item) => (item.id === releaseId ? { ...item, status: decision } : item)),
+        );
+        setNoticeBanner(
+          decision === 'approved'
+            ? `已由 ${persona.displayName} 批准超预算强制上限放行（已写入治理审计）。`
+            : `已由 ${persona.displayName} 拒绝超预算放行，任务将自动降级或保持挂起。`,
+        );
+      },
       onAuditDataRefRead: (workId, refId) => {
         setNoticeBanner(`已校验权限并记录数据引用 ${refId}（工作 ${workId}）的访问审计。`);
       },
@@ -680,6 +765,8 @@ export function PortalWorkbenchApp({
   knowledgeStateRef.current = scopedKnowledge;
   const memberMachinesRef = useRef(allMemberMachines);
   memberMachinesRef.current = allMemberMachines;
+  const envTemplatesRef = useRef(allEnvTemplates);
+  envTemplatesRef.current = allEnvTemplates;
   const settingsMetaRef = useRef({ orgName, memberEmail: persona.email, roleSummary: activeScopeRoleSummary });
   settingsMetaRef.current = { orgName, memberEmail: persona.email, roleSummary: activeScopeRoleSummary };
   const createWorkSubmitRef = useRef(handleCreateWorkSubmit);
@@ -720,6 +807,8 @@ export function PortalWorkbenchApp({
       onAnswerWaitingInput: (id, ans) => orchActionsRef.current.onAnswerWaitingInput(id, ans),
       onInterveneExecution: (id, act, note) => orchActionsRef.current.onInterveneExecution(id, act, note),
       onReleaseQueueItem: (id) => orchActionsRef.current.onReleaseQueueItem(id),
+      onReorderQueueItem: (id, dir) => orchActionsRef.current.onReorderQueueItem?.(id, dir),
+      onDecideBudgetRelease: (id, dec) => orchActionsRef.current.onDecideBudgetRelease?.(id, dec),
       onAuditDataRefRead: (wId, rId) => orchActionsRef.current.onAuditDataRefRead(wId, rId),
     };
 
@@ -766,6 +855,14 @@ export function PortalWorkbenchApp({
     const environmentPlugin = createEnvironmentWebPlugin({
       getState: () => envStateRef.current,
       getMemberMachines: () => memberMachinesRef.current,
+      getEnvTemplates: () => envTemplatesRef.current,
+      onBumpEnvTemplateVersion: (templateId) => {
+        setAllEnvTemplates((prev) =>
+          prev.map((t) =>
+            t.id === templateId ? { ...t, version: t.version + 1, updatedAt: new Date().toISOString() } : t,
+          ),
+        );
+      },
       onUpdateMemberMachine: (nodeId, patch) => {
         setAllMemberMachines((prev) =>
           prev.map((m) =>
@@ -844,6 +941,9 @@ export function PortalWorkbenchApp({
       ],
     });
 
+    const governancePlugin = createGovernanceWebPlugin();
+    const connectPlugin = createConnectWebPlugin();
+
     return createFrontendAppRegistry([
       entryPlugin,
       identityPlugin,
@@ -852,6 +952,8 @@ export function PortalWorkbenchApp({
       environmentPlugin,
       specPlugin,
       knowledgePlugin,
+      governancePlugin,
+      connectPlugin,
       portalCorePlugin,
     ]);
   }, [subscribeExecutionEvents, sseStreamUrl]);

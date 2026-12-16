@@ -7,6 +7,7 @@ import {
 } from '@fasrun/frontend-plugin-api';
 import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
 import { AboutFasrunPage } from './AboutFasrunPage.js';
+import { AdminMembersRolesPage, type AdminMembersRolesPageProps } from './AdminMembersRolesPage.js';
 import { PersonalSettingsPage } from './PersonalSettingsPage.js';
 
 export interface CreateIdentityWebPluginOptions {
@@ -16,6 +17,7 @@ export interface CreateIdentityWebPluginOptions {
     readonly memberEmail: string;
     readonly roleSummary: string;
   };
+  readonly getAdminMembersProps?: () => AdminMembersRolesPageProps;
   readonly onToggleTheme?: () => void;
   readonly onLogout?: () => void;
 }
@@ -69,6 +71,28 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
         title: '关于 Fasrun',
         requiredPermissions: [],
         render: () => <AboutFasrunPage about={options.getAboutData()} />,
+      }),
+      createNavItemExtension({
+        id: 'identity.nav.admin.members',
+        surface: 'admin',
+        group: 'main',
+        label: '成员与角色',
+        path: '/admin/members',
+        order: 40,
+        requiredPermissions: ['member.manage'],
+      }),
+      createPageExtension({
+        id: 'identity.page.admin.members',
+        surface: 'admin',
+        path: '/admin/members',
+        title: '成员与角色',
+        requiredPermissions: ['member.manage'],
+        render: (ctx) => (
+          <AdminMembersRolesPage
+            {...(options.getAdminMembersProps?.() ?? {})}
+            canManageServiceAccounts={ctx.effectivePermissions.has('service_account.manage')}
+          />
+        ),
       }),
     ],
   });
