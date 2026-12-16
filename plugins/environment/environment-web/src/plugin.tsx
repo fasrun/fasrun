@@ -5,6 +5,7 @@ import {
   createPageExtension,
   type FrontendPluginManifest,
 } from '@fasrun/frontend-plugin-api';
+import { AdminEnvTemplatesPage, XINGHE_ENV_TEMPLATES, type EnvTemplateAdminItem } from './AdminEnvTemplatesPage.js';
 import { AdminNodesPage } from './AdminNodesPage.js';
 import { MemberMachinesPage, XINGHE_MEMBER_OWNED_MACHINES, type MemberMachineItem } from './MemberMachinesPage.js';
 import type { EnvironmentNodesStateSnapshot } from './types.js';
@@ -12,6 +13,8 @@ import type { EnvironmentNodesStateSnapshot } from './types.js';
 export interface CreateEnvironmentWebPluginOptions {
   readonly getState: () => EnvironmentNodesStateSnapshot;
   readonly getMemberMachines?: () => readonly MemberMachineItem[];
+  readonly getEnvTemplates?: () => readonly EnvTemplateAdminItem[];
+  readonly onBumpEnvTemplateVersion?: (templateId: string) => void;
   readonly availableTeams?: readonly string[];
   readonly onUpdateMemberMachine?: (
     nodeId: string,
@@ -49,6 +52,16 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         badgeCount: () =>
           options.getState().nodes.filter((n) => n.status === 'offline' || n.status === 'incompatible').length,
       }),
+      createNavItemExtension({
+        id: 'environment.nav.admin.templates',
+        surface: 'admin',
+        group: 'main',
+        label: '执行环境与模板',
+        path: '/admin/env-templates',
+        order: 80,
+        requiredPermissions: ['env_template.manage'],
+        badgeCount: () => (options.getEnvTemplates?.() ?? XINGHE_ENV_TEMPLATES).length,
+      }),
       createPageExtension({
         id: 'environment.page.machines',
         surface: 'workbench',
@@ -72,6 +85,20 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         title: '机器与执行节点',
         requiredPermissions: ['node.view'],
         render: () => <AdminNodesPage state={options.getState()} />,
+      }),
+      createPageExtension({
+        id: 'environment.page.admin.templates',
+        surface: 'admin',
+        path: '/admin/env-templates',
+        title: '执行环境与模板',
+        requiredPermissions: ['env_template.manage'],
+        render: () => (
+          <AdminEnvTemplatesPage
+            orgName={options.getState().orgName}
+            templates={options.getEnvTemplates?.() ?? XINGHE_ENV_TEMPLATES}
+            {...(options.onBumpEnvTemplateVersion ? { onBumpTemplateVersion: options.onBumpEnvTemplateVersion } : {})}
+          />
+        ),
       }),
     ],
   });

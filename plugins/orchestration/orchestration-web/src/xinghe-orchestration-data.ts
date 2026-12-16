@@ -1,5 +1,6 @@
 // Canonical "星河科技" (Xinghe Tech) & "星河云研（分部）" orchestration dataset aligned with 1.6 Figma prototype (SF-7 T009, D-8, TC-UI-003, TC-UI-004).
 import type {
+  BudgetReleaseRequestItem,
   DetailedWorkModel,
   DispatchQueueItem,
   EscalatedTodoAlert,
@@ -813,5 +814,34 @@ export const XINGHE_TEAM_BACKLOGS: readonly TeamPendingBacklogItem[] = [
     pendingCount: 3,
     pendingLimit: 15,
     proactivePaused: false,
+  },
+];
+
+export const XINGHE_BUDGET_RELEASES: readonly BudgetReleaseRequestItem[] = [
+  {
+    id: 'brel_01J0XINGHE0000000000000001',
+    orgId: XINGHE_ORG_MAIN_ID,
+    teamId: XINGHE_TEAM_PLATFORM_ID,
+    teamName: '平台研发组',
+    workKey: 'SF-1050',
+    workTitle: '支持按组织隔离检索知识库文档',
+    policyScopeLabel: '平台研发组月度预算（强制上限）',
+    projectedSpendUsd: 842.5,
+    monthlyLimitUsd: 800,
+    status: 'pending',
+    reason: '组织隔离索引回归测试需继续调用旗舰模型完成高风险 SQL 验证。',
+  },
+  {
+    id: 'brel_01J0XINGHE0000000000000002',
+    orgId: XINGHE_ORG_MAIN_ID,
+    teamId: XINGHE_TEAM_INFRA_ID,
+    teamName: '基础设施与运维组',
+    workKey: 'SF-1052',
+    workTitle: '升级容器镜像基础层并验证连接池超时配置',
+    policyScopeLabel: '基础设施与运维组月度预算（强制上限）',
+    projectedSpendUsd: 620,
+    monthlyLimitUsd: 600,
+    status: 'approved',
+    reason: '高危 OpenSSL CVE 紧急修复已获预算放行。',
   },
 ];

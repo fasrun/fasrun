@@ -1,0 +1,29 @@
+// Shared UI view types for @fasrun/plugin-connect-web (C9 External Integrations & MCP Clients) (SF-8 T011, D-9, R-connect-008).
+import type { IntegrationHealthStatus, IntegrationProvider, McpClientGroup } from '@fasrun/plugin-connect-common';
+
+export interface ExternalIntegrationView {
+  readonly id: string;
+  readonly orgId: string;
+  readonly provider: IntegrationProvider | 'model_gateway';
+  readonly providerLabel: string;
+  readonly name: string;
+  readonly scope: readonly string[];
+  readonly healthStatus: IntegrationHealthStatus;
+  /** Envelope-encrypted key fingerprint ONLY — plaintext secret NEVER leaves connect gateway! */
+  readonly keyFingerprint: string;
+  readonly envelopeMode: string;
+  readonly lastSyncedAt: string;
+  readonly lastSyncSummary: string;
+}
+
+export interface McpClientView {
+  readonly id: string;
+  readonly orgId: string;
+  readonly clientId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly allowedScopes: readonly string[];
+  readonly allowedGroups: readonly McpClientGroup[];
+  readonly enabled: boolean;
+  readonly lastUsedAt: string | null;
+}

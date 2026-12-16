@@ -13,9 +13,11 @@
   "dependencies": {
     "@fasrun/frontend-app": "workspace:*",
     "@fasrun/frontend-plugin-api": "workspace:*",
+    "@fasrun/plugin-connect-web": "workspace:*",
     "@fasrun/plugin-entry-common": "workspace:*",
     "@fasrun/plugin-entry-web": "workspace:*",
     "@fasrun/plugin-environment-web": "workspace:*",
+    "@fasrun/plugin-governance-web": "workspace:*",
     "@fasrun/plugin-identity-common": "workspace:*",
     "@fasrun/plugin-identity-web": "workspace:*",
     "@fasrun/plugin-insight-web": "workspace:*",

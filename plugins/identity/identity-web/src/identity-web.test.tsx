@@ -6,7 +6,15 @@ import { createRoot } from 'react-dom/client';
 import type { AboutFasrunResponse, AccessibleScopesResponse } from '@fasrun/plugin-identity-common';
 import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
-import { AboutFasrunPage, createIdentityWebPlugin, formatRoleListZh, ScopeSwitcher, UserMenu } from './index.js';
+import {
+  AboutFasrunPage,
+  AdminMembersRolesPage,
+  createIdentityWebPlugin,
+  formatRoleListZh,
+  ScopeSwitcher,
+  UserMenu,
+  XINGHE_ORG_MEMBERS,
+} from './index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -208,6 +216,55 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       expect(container.textContent).toContain('zhou-mbp.local');
       expect(container.textContent).toContain('需升级');
       expect(container.textContent).toContain('fastify');
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+
+  it('renders C4 AdminMembersRolesPage with 5-step offboarding, directory sync, service account human-role guard, and 0 axe violations', async () => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <AdminMembersRolesPage />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.textContent).toContain('成员与角色');
+      expect(container.textContent).toContain('顾星辰');
+
+      // Trigger 5-step offboarding on 顾星辰
+      const gu = XINGHE_ORG_MEMBERS.find((m) => m.name === '顾星辰')!;
+      act(() => {
+        (container.querySelector(`[data-testid="c4-offboard-${gu.id}"]`) as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c4-offboarding-report"]')).not.toBeNull();
+      expect(container.textContent).toContain('第 1 步');
+      expect(container.textContent).toContain('第 5 步');
+
+      // Switch to service accounts tab and verify human-only role guard
+      const saTab = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('服务账号'),
+      ) as HTMLButtonElement;
+      act(() => {
+        saTab.click();
+      });
+      const nameInput = container.querySelector('[data-testid="c4-sa-name-input"]') as HTMLInputElement;
+      const roleSelect = container.querySelector('[data-testid="c4-sa-role-select"]') as HTMLSelectElement;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', 'sa-bad-approver', nameInput);
+        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+        Reflect.set(HTMLSelectElement.prototype, 'value', 'merge_approver', roleSelect);
+        roleSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      act(() => {
+        (container.querySelector('[data-testid="c4-sa-create-btn"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c4-sa-error"]')?.textContent).toContain('严禁授予人工审批');
 
       const results = await axe.run(container);
       const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
