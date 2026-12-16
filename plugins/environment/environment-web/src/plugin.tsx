@@ -6,10 +6,20 @@ import {
   type FrontendPluginManifest,
 } from '@fasrun/frontend-plugin-api';
 import { AdminNodesPage } from './AdminNodesPage.js';
+import { MemberMachinesPage, XINGHE_MEMBER_OWNED_MACHINES, type MemberMachineItem } from './MemberMachinesPage.js';
 import type { EnvironmentNodesStateSnapshot } from './types.js';
 
 export interface CreateEnvironmentWebPluginOptions {
   readonly getState: () => EnvironmentNodesStateSnapshot;
+  readonly getMemberMachines?: () => readonly MemberMachineItem[];
+  readonly availableTeams?: readonly string[];
+  readonly onUpdateMemberMachine?: (
+    nodeId: string,
+    patch: {
+      readonly servedTeams: readonly string[];
+      readonly enabledCallModes: readonly ('personal_subscription' | 'team_api')[];
+    },
+  ) => void;
 }
 
 export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOptions): FrontendPluginManifest {
@@ -20,6 +30,15 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
     isBuiltIn: true,
     extensions: [
       createNavItemExtension({
+        id: 'environment.nav.machines',
+        surface: 'workbench',
+        group: 'library',
+        label: '执行机器',
+        path: '/machines',
+        order: 40,
+        requiredPermissions: ['work.view'],
+      }),
+      createNavItemExtension({
         id: 'environment.nav.admin.nodes',
         surface: 'admin',
         group: 'main',
@@ -29,6 +48,22 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         requiredPermissions: ['node.view'],
         badgeCount: () =>
           options.getState().nodes.filter((n) => n.status === 'offline' || n.status === 'incompatible').length,
+      }),
+      createPageExtension({
+        id: 'environment.page.machines',
+        surface: 'workbench',
+        path: '/machines',
+        title: '我的执行机器',
+        requiredPermissions: ['work.view'],
+        render: (ctx) => (
+          <MemberMachinesPage
+            orgName={options.getState().orgName}
+            memberDisplayName={ctx.memberDisplayName}
+            availableTeams={options.availableTeams ?? ['平台研发组', '业务研发组', '基础设施与运维组']}
+            machines={options.getMemberMachines?.() ?? XINGHE_MEMBER_OWNED_MACHINES}
+            {...(options.onUpdateMemberMachine ? { onUpdateMachine: options.onUpdateMemberMachine } : {})}
+          />
+        ),
       }),
       createPageExtension({
         id: 'environment.page.admin.nodes',

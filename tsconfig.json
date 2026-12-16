@@ -168,6 +168,12 @@
     },
     {
       "path": "plugins/environment/environment-web"
+    },
+    {
+      "path": "plugins/spec/spec-web"
+    },
+    {
+      "path": "plugins/knowledge/knowledge-web"
     }
   ]
 }

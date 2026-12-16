@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AssistantPlaceholderDrawer,
   CommandPaletteModal,
+  ContextAssistantDrawer,
   createEntryWebPlugin,
   NotificationsPage,
   SearchResultsPage,
@@ -142,21 +143,54 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     }
   });
 
-  it('renders B17 NotificationsPage with separated failed-channel warning badge and B7 Assistant placeholder', () => {
+  it('renders B17 NotificationsPage with separated failed-channel warning badge and real B7 ContextAssistantDrawer', async () => {
     const state = buildMainOrgState();
     const actions = buildMockActions();
     const onNavigate = vi.fn();
+    const onActionConfirmed = vi.fn();
     const { container, unmount } = renderElement(
       <FasrunThemeProvider theme="light">
         <main>
           <NotificationsPage state={state} actions={actions} onNavigate={onNavigate} />
-          <AssistantPlaceholderDrawer open currentPageTitle="通知" onClose={vi.fn()} />
+          <ContextAssistantDrawer
+            open
+            surface="workbench"
+            currentPageTitle="通知"
+            currentPath="/notifications"
+            memberDisplayName="周景行"
+            effectivePermissions={new Set(['work.view', 'team.manage', 'policy.propose'])}
+            onClose={vi.fn()}
+            onNavigate={onNavigate}
+            onActionConfirmed={onActionConfirmed}
+          />
         </main>
       </FasrunThemeProvider>,
     );
     try {
       expect(container.textContent).toContain('飞书 · 未送达');
-      expect(container.textContent).toContain('需要平台管理员接入模型网关');
+      expect(container.querySelector('[data-testid="context-assistant-drawer"]')).not.toBeNull();
+      expect(container.textContent).toContain('周景行 经助手');
+      expect(container.textContent).not.toContain('需要平台管理员接入模型网关');
+
+      // Trigger mutating quick prompt ("暂停工作 SF-1051") -> shows confirmation card first -> confirms with "经助手"
+      const quickBtns = [
+        ...container.querySelectorAll('[data-testid="assistant-quick-prompt"]'),
+      ] as HTMLButtonElement[];
+      const pauseBtn = quickBtns.find((b) => b.textContent?.includes('暂停工作'));
+      expect(pauseBtn).toBeDefined();
+      await act(async () => {
+        pauseBtn!.click();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[data-testid="assistant-action-card-confirm_action"]')).not.toBeNull();
+      act(() => {
+        (container.querySelector('[data-testid="assistant-card-confirm-btn"]') as HTMLButtonElement).click();
+      });
+      expect(onActionConfirmed).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('[data-testid="assistant-card-status"]')?.textContent).toContain('周景行 经助手');
+
+      // Backward-compatible export still renders real drawer
+      expect(AssistantPlaceholderDrawer).toBeTypeOf('function');
 
       act(() => {
         (container.querySelector('[data-testid="mark-all-notifications-read"]') as HTMLButtonElement).click();

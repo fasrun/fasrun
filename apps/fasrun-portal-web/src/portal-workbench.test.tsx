@@ -153,13 +153,12 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       });
       expect(container.querySelector('[data-testid="page-about-fasrun"]')).not.toBeNull();
 
-      // Open B7 Assistant placeholder drawer
+      // Open B7 real Context-Aware Assistant drawer (replaced M3 placeholder in SF-8 T010)
       act(() => {
         (container.querySelector('[data-testid="topbar-assistant-btn"]') as HTMLButtonElement).click();
       });
-      expect(container.querySelector('[data-testid="assistant-placeholder-drawer"]')?.textContent).toContain(
-        '需要平台管理员接入模型网关',
-      );
+      expect(container.querySelector('[data-testid="context-assistant-drawer"]')).not.toBeNull();
+      expect(container.textContent).not.toContain('需要平台管理员接入模型网关');
 
       // Open B18 Command Palette via topbar trigger
       act(() => {

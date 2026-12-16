@@ -1,5 +1,14 @@
 // @fasrun/plugin-orchestration-web: B3 Work List, B4 Work Detail, B5 Execution Detail & C1 Admin Dispatch (SF-7 T009, D-8).
 export { AdminDispatchPage, type AdminDispatchPageProps } from './AdminDispatchPage.js';
+export {
+  CreateWorkPage,
+  type CreateWorkAutonomyLevel,
+  type CreateWorkFormValues,
+  type CreateWorkPageProps,
+  type CreateWorkRepoOption,
+  type CreateWorkTeamOption,
+  type CreateWorkTypeOption,
+} from './CreateWorkPage.js';
 export { ExecutionDetailPage, type ExecutionDetailPageProps } from './ExecutionDetailPage.js';
 export { createOrchestrationWebPlugin, type CreateOrchestrationWebPluginOptions } from './plugin.js';
 export type {

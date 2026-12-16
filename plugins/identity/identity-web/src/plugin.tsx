@@ -7,9 +7,17 @@ import {
 } from '@fasrun/frontend-plugin-api';
 import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
 import { AboutFasrunPage } from './AboutFasrunPage.js';
+import { PersonalSettingsPage } from './PersonalSettingsPage.js';
 
 export interface CreateIdentityWebPluginOptions {
   readonly getAboutData: () => AboutFasrunResponse;
+  readonly getSettingsMeta?: () => {
+    readonly orgName: string;
+    readonly memberEmail: string;
+    readonly roleSummary: string;
+  };
+  readonly onToggleTheme?: () => void;
+  readonly onLogout?: () => void;
 }
 
 export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions): FrontendPluginManifest {
@@ -27,6 +35,32 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
         path: '/about',
         order: 90,
         requiredPermissions: [],
+      }),
+      createPageExtension({
+        id: 'identity.page.settings',
+        surface: 'workbench',
+        path: '/settings',
+        title: '个人设置',
+        requiredPermissions: [],
+        render: (ctx) => {
+          const meta = options.getSettingsMeta?.() ?? {
+            orgName: '星河科技',
+            memberEmail: 'member@xinghe.tech',
+            roleSummary: '团队成员',
+          };
+          return (
+            <PersonalSettingsPage
+              orgName={meta.orgName}
+              memberDisplayName={ctx.memberDisplayName}
+              memberEmail={meta.memberEmail}
+              roleSummary={meta.roleSummary}
+              effectivePermissions={ctx.effectivePermissions}
+              theme={ctx.theme}
+              onToggleTheme={() => options.onToggleTheme?.()}
+              onLogout={() => options.onLogout?.()}
+            />
+          );
+        },
       }),
       createPageExtension({
         id: 'identity.page.about',
