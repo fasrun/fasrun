@@ -50,8 +50,12 @@ import {
 } from '@fasrun/plugin-identity-web';
 import {
   createInsightWebPlugin,
+  XINGHE_INITIAL_WORK_FEEDBACKS,
+  XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_OBSERVABLE_TRACES,
+  XINGHE_USAGE_TEAM_IDS,
   type InsightTracesStateSnapshot,
+  type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-web';
 import {
   createKnowledgeWebPlugin,
@@ -332,6 +336,9 @@ export function PortalWorkbenchApp({
   ]);
   const [allEnvTemplates, setAllEnvTemplates] = useState<readonly EnvTemplateAdminItem[]>(() => [
     ...XINGHE_ENV_TEMPLATES,
+  ]);
+  const [allWorkFeedbacks, setAllWorkFeedbacks] = useState<readonly WorkFeedbackRecord[]>(() => [
+    ...XINGHE_INITIAL_WORK_FEEDBACKS,
   ]);
   const [backupReport, setBackupReport] = useState<PlatformBackupHealthReport>(() => XINGHE_PLATFORM_BACKUP_REPORT);
   const [recentSearch, setRecentSearch] = useState<RecentSearchSummary>(() => ({
@@ -717,8 +724,50 @@ export function PortalWorkbenchApp({
       onAuditDataRefRead: (workId, refId) => {
         setNoticeBanner(`已校验权限并记录数据引用 ${refId}（工作 ${workId}）的访问审计。`);
       },
+      onSubmitWorkFeedback: (workId, rating, comment) => {
+        const now = new Date().toISOString();
+        const targetWork = allDetailedWorks.find((w) => w.id === workId);
+        const targetTeamId = targetWork?.teamId ?? XINGHE_USAGE_TEAM_IDS.product;
+        setAllDetailedWorks((prev) =>
+          prev.map((w) =>
+            w.id === workId
+              ? {
+                  ...w,
+                  feedback: {
+                    rating,
+                    comment: comment || null,
+                    submittedBy: persona.displayName,
+                    submittedAt: now,
+                  },
+                }
+              : w,
+          ),
+        );
+        setAllWorkFeedbacks((prev) => {
+          const rest = prev.filter((f) => !(f.workId === workId && f.memberId === persona.memberId));
+          return [
+            {
+              id: `wfb_${Date.now()}`,
+              orgId,
+              teamId: targetTeamId,
+              workId,
+              memberId: persona.memberId,
+              rating,
+              comment: comment || null,
+              createdAt: now,
+              updatedAt: now,
+              createdBy: persona.memberId,
+              version: 1,
+            },
+            ...rest,
+          ];
+        });
+        setNoticeBanner(
+          `已提交工作反馈（${rating === 'satisfied' ? '满意' : '不满意'}）：仅枚举评分已写入 product_event，备注仅用于洞察汇总与复盘。`,
+        );
+      },
     }),
-    [navigate, persona.displayName],
+    [allDetailedWorks, navigate, orgId, persona.displayName, persona.memberId],
   );
 
   const handleCreateWorkSubmit = useCallback(
@@ -816,6 +865,53 @@ export function PortalWorkbenchApp({
   traceWorkFilterRef.current = traceWorkFilter;
   const selectedTraceIdRef = useRef(selectedTraceId);
   selectedTraceIdRef.current = selectedTraceId;
+  const personalInsightScope = useMemo<{
+    readonly scopeMode: 'member' | 'team' | 'organization';
+    readonly allowedTeamIds: readonly string[] | null;
+    readonly scopeLabel: string;
+  }>(() => {
+    if (rolePreset === 'org_admin') {
+      return {
+        scopeMode: 'organization',
+        allowedTeamIds: teamId ? [teamId] : null,
+        scopeLabel: teamName,
+      };
+    }
+    if (rolePreset === 'team_lead') {
+      return {
+        scopeMode: 'team',
+        allowedTeamIds: [XINGHE_USAGE_TEAM_IDS.product],
+        scopeLabel: '业务研发组',
+      };
+    }
+    if (rolePreset === 'security_admin') {
+      return {
+        scopeMode: 'member',
+        allowedTeamIds: [XINGHE_USAGE_TEAM_IDS.security],
+        scopeLabel: '质量与安全组',
+      };
+    }
+    if (rolePreset === 'viewer') {
+      return {
+        scopeMode: 'member',
+        allowedTeamIds: [XINGHE_USAGE_TEAM_IDS.infra],
+        scopeLabel: '基础设施与运维组',
+      };
+    }
+    return {
+      scopeMode: 'member',
+      allowedTeamIds: [XINGHE_USAGE_TEAM_IDS.product],
+      scopeLabel: '业务研发组',
+    };
+  }, [rolePreset, teamId, teamName]);
+
+  const personalInsightScopeRef = useRef(personalInsightScope);
+  personalInsightScopeRef.current = personalInsightScope;
+  const workFeedbacksRef = useRef(allWorkFeedbacks);
+  workFeedbacksRef.current = allWorkFeedbacks;
+  const orgNameRef = useRef(orgName);
+  orgNameRef.current = orgName;
+
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const orchActionsRef = useRef(orchestrationActions);
@@ -841,6 +937,8 @@ export function PortalWorkbenchApp({
       onReorderQueueItem: (id, dir) => orchActionsRef.current.onReorderQueueItem?.(id, dir),
       onDecideBudgetRelease: (id, dec) => orchActionsRef.current.onDecideBudgetRelease?.(id, dec),
       onAuditDataRefRead: (wId, rId) => orchActionsRef.current.onAuditDataRefRead(wId, rId),
+      onSubmitWorkFeedback: (wId, rating, comment) =>
+        orchActionsRef.current.onSubmitWorkFeedback?.(wId, rating, comment),
     };
 
     const entryPlugin = createEntryWebPlugin({
@@ -896,11 +994,34 @@ export function PortalWorkbenchApp({
     const insightPlugin = createInsightWebPlugin({
       getState: () => insightStateRef.current,
       actions: {
-        onOpenWorkDetail: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'spec'),
+        onOpenWorkDetail: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'review'),
         onOpenExecutionDetail: (executionId) => orchActionsRef.current.onOpenExecutionDetail(executionId),
       },
       getInitialWorkFilter: () => traceWorkFilterRef.current,
       getInitialTraceId: () => selectedTraceIdRef.current,
+      getPersonalAnalyticsProps: () => ({
+        orgName: orgNameRef.current,
+        scopeMode: personalInsightScopeRef.current.scopeMode,
+        allowedTeamIds: personalInsightScopeRef.current.allowedTeamIds,
+        scopeLabel: personalInsightScopeRef.current.scopeLabel,
+        attributionRows: XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
+        feedbacks: workFeedbacksRef.current,
+      }),
+      getPersonalCostsProps: () => ({
+        orgName: orgNameRef.current,
+        scopeMode: personalInsightScopeRef.current.scopeMode,
+        allowedTeamIds: personalInsightScopeRef.current.allowedTeamIds,
+        scopeLabel: personalInsightScopeRef.current.scopeLabel,
+        attributionRows: XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
+      }),
+      getPersonalActivityProps: () => ({
+        orgName: orgNameRef.current,
+        scopeMode: personalInsightScopeRef.current.scopeMode,
+        allowedTeamIds: personalInsightScopeRef.current.allowedTeamIds,
+        scopeLabel: personalInsightScopeRef.current.scopeLabel,
+        attributionRows: XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
+        feedbacks: workFeedbacksRef.current,
+      }),
     });
 
     const environmentPlugin = createEnvironmentWebPlugin({
@@ -1026,6 +1147,7 @@ export function PortalWorkbenchApp({
   const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
   const platformNavItems = activeSurface === 'admin' ? registry.getVisiblePlatformNavItems(persona.permissions) : [];
   const mainNavItems = visibleNavItems.filter((item) => item.group === 'main');
+  const insightsNavItems = visibleNavItems.filter((item) => item.group === 'insights');
   const libraryNavItems = visibleNavItems.filter((item) => item.group === 'library');
   const footerNavItems = visibleNavItems.filter((item) => item.group === 'footer');
 
@@ -1136,6 +1258,25 @@ export function PortalWorkbenchApp({
             {mainNavItems.map(renderNavButton)}
           </ul>
         </nav>
+
+        {insightsNavItems.length > 0 ? (
+          <nav aria-label="洞察导航" data-testid="sidebar-insights-nav">
+            <div
+              style={{
+                fontSize: '11px',
+                fontWeight: 600,
+                color: 'var(--fasrun-color-text-muted)',
+                padding: '0 12px 6px',
+                letterSpacing: '0.04em',
+              }}
+            >
+              洞察
+            </div>
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
+              {insightsNavItems.map(renderNavButton)}
+            </ul>
+          </nav>
+        ) : null}
 
         {libraryNavItems.length > 0 ? (
           <nav aria-label="库导航" data-testid="sidebar-library-nav">
