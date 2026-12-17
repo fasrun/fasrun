@@ -31,6 +31,18 @@ export const BUILT_IN_RESERVED_PATHS: ReadonlySet<string> = new Set([
   '/admin/dispatch',
   '/admin/traces',
   '/admin/nodes',
+  '/admin/members',
+  '/admin/budgets',
+  '/admin/audit',
+  '/admin/security-policies',
+  '/admin/integrations',
+  '/admin/env-templates',
+  '/admin/usage-insights',
+  '/admin/platform/orgs',
+  '/admin/platform/settings',
+  '/admin/platform/telemetry',
+  '/admin/platform/releases',
+  '/admin/platform/backups',
 ]);
 
 /** Reserved built-in component/extension IDs that third-party plugins may NEVER override. */
@@ -55,6 +67,12 @@ export const BUILT_IN_PROTECTED_IDS: ReadonlySet<string> = new Set([
   'core.admin.dispatch',
   'core.admin.traces',
   'core.admin.nodes',
+  'core.admin.usage',
+  'core.platform.orgs',
+  'core.platform.settings',
+  'core.platform.telemetry',
+  'core.platform.releases',
+  'core.platform.backups',
 ]);
 
 export type PageResolution =
@@ -66,6 +84,7 @@ export interface FrontendAppRegistry {
   registerPlugin(manifest: FrontendPluginManifest): void;
   listPlugins(): readonly FrontendPluginManifest[];
   getVisibleNavItems(surface: FrontendSurface, effectivePermissions: ReadonlySet<string>): readonly NavItemExtension[];
+  getVisiblePlatformNavItems(effectivePermissions: ReadonlySet<string>): readonly NavItemExtension[];
   getVisibleWorkbenchCards(effectivePermissions: ReadonlySet<string>): readonly WorkbenchCardExtension[];
   getVisibleDetailTabs(
     target: DetailTargetKind,
@@ -73,6 +92,7 @@ export interface FrontendAppRegistry {
   ): readonly DetailTabExtension[];
   resolvePage(path: string, effectivePermissions: ReadonlySet<string>): PageResolution;
   canAccessAdminConsole(effectivePermissions: ReadonlySet<string>): boolean;
+  canAccessPlatformSettings(effectivePermissions: ReadonlySet<string>): boolean;
   canShowCreateWorkAction(effectivePermissions: ReadonlySet<string>): boolean;
   canShowGlobalStatusBar(effectivePermissions: ReadonlySet<string>, hasTeamRole: boolean): boolean;
   buildCspHeader(extraOrigins?: readonly string[]): string;
@@ -212,6 +232,16 @@ export function createFrontendAppRegistry(initialPlugins: readonly FrontendPlugi
         .filter((item) => item.surface === surface && hasAllPermissions(effectivePermissions, item.requiredPermissions))
         .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
     },
+    getVisiblePlatformNavItems(effectivePermissions) {
+      return navItems
+        .filter(
+          (item) =>
+            item.surface === 'admin' &&
+            item.group === 'platform' &&
+            hasAllPermissions(effectivePermissions, item.requiredPermissions),
+        )
+        .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+    },
     getVisibleWorkbenchCards(effectivePermissions) {
       return workbenchCards
         .filter((card) => hasAllPermissions(effectivePermissions, card.requiredPermissions))
@@ -235,6 +265,14 @@ export function createFrontendAppRegistry(initialPlugins: readonly FrontendPlugi
       if (ADMIN_CONSOLE_PERMISSIONS.some((p) => effectivePermissions.has(p))) return true;
       return navItems.some(
         (item) => item.surface === 'admin' && hasAllPermissions(effectivePermissions, item.requiredPermissions),
+      );
+    },
+    canAccessPlatformSettings(effectivePermissions) {
+      return navItems.some(
+        (item) =>
+          item.surface === 'admin' &&
+          item.group === 'platform' &&
+          hasAllPermissions(effectivePermissions, item.requiredPermissions),
       );
     },
     canShowCreateWorkAction(effectivePermissions) {

@@ -11,6 +11,10 @@ import {
   AdminMembersRolesPage,
   createIdentityWebPlugin,
   formatRoleListZh,
+  PlatformBackupsPage,
+  PlatformOrganizationsPage,
+  PlatformReleasesPage,
+  PlatformSettingsPage,
   ScopeSwitcher,
   UserMenu,
   XINGHE_ORG_MEMBERS,
@@ -265,6 +269,52 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
         (container.querySelector('[data-testid="c4-sa-create-btn"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="c4-sa-error"]')?.textContent).toContain('严禁授予人工审批');
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+
+  it('renders C14/C15/C17/C18 platform settings pages with retention floor, staging gate, WAL failure alert, and 0 axe violations', async () => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <PlatformOrganizationsPage />
+          <PlatformSettingsPage />
+          <PlatformReleasesPage />
+          <PlatformBackupsPage />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      // C15 retention floor validation (traces < 3 blocked)
+      const tracesInput = container.querySelector('[data-testid="c15-retention-traces"]') as HTMLInputElement;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', '1', tracesInput);
+        tracesInput.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        (container.querySelector('[data-testid="c15-save-retention-btn"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c15-retention-error"]')?.textContent).toContain('下限');
+
+      // C17 minor release 0.5.0 without staging acceptance -> blocked
+      act(() => {
+        (container.querySelector('[data-testid="c17-approve-0.5.0"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c17-gate-error"]')?.textContent).toContain('验证环境验收');
+
+      // C17 minor release 0.4.3 WITH staging acceptance -> approved
+      act(() => {
+        (container.querySelector('[data-testid="c17-approve-0.4.3"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c17-status-0.4.3"]')?.textContent).toContain('已批准放行');
+
+      // C18 WAL archive failure critical alert banner visible by default
+      expect(container.querySelector('[data-testid="c18-backup-alert-banner"]')?.textContent).toContain('WAL');
 
       const results = await axe.run(container);
       const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');

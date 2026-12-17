@@ -40,7 +40,14 @@ import {
   type MemberMachineItem,
 } from '@fasrun/plugin-environment-web';
 import { createGovernanceWebPlugin } from '@fasrun/plugin-governance-web';
-import { createIdentityWebPlugin, formatRoleListZh, ScopeSwitcher, UserMenu } from '@fasrun/plugin-identity-web';
+import type { PlatformBackupHealthReport } from '@fasrun/plugin-identity-common';
+import {
+  createIdentityWebPlugin,
+  formatRoleListZh,
+  ScopeSwitcher,
+  UserMenu,
+  XINGHE_PLATFORM_BACKUP_REPORT,
+} from '@fasrun/plugin-identity-web';
 import {
   createInsightWebPlugin,
   XINGHE_OBSERVABLE_TRACES,
@@ -83,6 +90,7 @@ import {
   type SpecWebStateSnapshot,
 } from '@fasrun/plugin-spec-web';
 import {
+  AlertTriangle,
   Bell,
   Button,
   FasrunThemeProvider,
@@ -107,6 +115,7 @@ export type PortalRolePreset =
   | 'budget_admin'
   | 'platform_auditor'
   | 'env_template_admin'
+  | 'platform_admin'
   | 'member'
   | 'viewer';
 
@@ -133,6 +142,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'dispatch.view',
       'cost.view',
       'budget.release',
+      'insight.usage_view',
       'team.manage',
     ]),
     hasTeamRole: true,
@@ -155,6 +165,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'policy.propose',
       'integration.manage',
       'env_template.manage',
+      'insight.usage_view',
       'org.manage',
       'team.manage',
     ]),
@@ -165,7 +176,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     displayName: '沈清河',
     email: 'shen.qinghe@xinghe.tech',
     roleSummary: '运维',
-    permissions: new Set(['work.view', 'observe.view', 'node.view', 'dispatch.view']),
+    permissions: new Set(['work.view', 'observe.view', 'node.view', 'dispatch.view', 'platform.backup_view']),
     hasTeamRole: true,
   },
   security_admin: {
@@ -199,6 +210,23 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     roleSummary: '环境模板管理员',
     permissions: new Set(['work.view', 'env_template.manage']),
     hasTeamRole: true,
+  },
+  platform_admin: {
+    memberId: 'mem_01J0PLATFORM00000000000001',
+    displayName: '陆沉舟',
+    email: 'lu.chenzhou@xinghe.tech',
+    roleSummary: '平台管理员',
+    // Strictly isolated: NO work.view, NO work.create, NO insight.usage_view!
+    permissions: new Set([
+      'org.provision',
+      'telemetry.manage',
+      'platform.upgrade',
+      'platform.backup_view',
+      'member.manage',
+      'integration.manage',
+      'platform.manage',
+    ]),
+    hasTeamRole: false,
   },
   member: {
     memberId: 'mem_01J0XINGHE0000000000000008',
@@ -305,6 +333,7 @@ export function PortalWorkbenchApp({
   const [allEnvTemplates, setAllEnvTemplates] = useState<readonly EnvTemplateAdminItem[]>(() => [
     ...XINGHE_ENV_TEMPLATES,
   ]);
+  const [backupReport, setBackupReport] = useState<PlatformBackupHealthReport>(() => XINGHE_PLATFORM_BACKUP_REPORT);
   const [recentSearch, setRecentSearch] = useState<RecentSearchSummary>(() => ({
     recentQueries: [...XINGHE_INITIAL_RECENT_SEARCH.recentQueries],
     recentVisits: [...XINGHE_INITIAL_RECENT_SEARCH.recentVisits],
@@ -767,6 +796,8 @@ export function PortalWorkbenchApp({
   memberMachinesRef.current = allMemberMachines;
   const envTemplatesRef = useRef(allEnvTemplates);
   envTemplatesRef.current = allEnvTemplates;
+  const backupReportRef = useRef(backupReport);
+  backupReportRef.current = backupReport;
   const settingsMetaRef = useRef({ orgName, memberEmail: persona.email, roleSummary: activeScopeRoleSummary });
   settingsMetaRef.current = { orgName, memberEmail: persona.email, roleSummary: activeScopeRoleSummary };
   const createWorkSubmitRef = useRef(handleCreateWorkSubmit);
@@ -821,6 +852,26 @@ export function PortalWorkbenchApp({
     const identityPlugin = createIdentityWebPlugin({
       getAboutData: () => XINGHE_ABOUT_DATA,
       getSettingsMeta: () => settingsMetaRef.current,
+      getPlatformBackupsProps: () => ({
+        report: backupReportRef.current,
+        onUpdateWalHealth: (healthy) => {
+          setBackupReport((prev) => ({
+            ...prev,
+            alertLevel: healthy ? 'ok' : 'critical',
+            alerts: healthy
+              ? []
+              : [
+                  'WAL 连续归档失败（已失败 3 次），存在 RPO 漂移风险，请立即核查 Barman Cloud 与 SeaweedFS SSE-S3 连通性',
+                ],
+            status: {
+              ...prev.status,
+              walArchiveHealthy: healthy,
+              walArchiveFailedCount: healthy ? 0 : 3,
+              updatedAt: new Date().toISOString(),
+            },
+          }));
+        },
+      }),
       onToggleTheme: () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light')),
       onLogout: () => setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。'),
     });
@@ -973,11 +1024,16 @@ export function PortalWorkbenchApp({
 
   const visibleNavItems = registry.getVisibleNavItems(activeSurface, persona.permissions);
   const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
+  const platformNavItems = activeSurface === 'admin' ? registry.getVisiblePlatformNavItems(persona.permissions) : [];
   const mainNavItems = visibleNavItems.filter((item) => item.group === 'main');
   const libraryNavItems = visibleNavItems.filter((item) => item.group === 'library');
   const footerNavItems = visibleNavItems.filter((item) => item.group === 'footer');
 
   const showAdminEntry = registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
+  const showBackupAlertStrip =
+    activeSurface === 'admin' &&
+    persona.permissions.has('platform.backup_view') &&
+    (backupReport.alertLevel === 'critical' || !backupReport.status.walArchiveHealthy);
   const showCreateWork = registry.canShowCreateWorkAction(persona.permissions);
   const showStatusBar = registry.canShowGlobalStatusBar(persona.permissions, persona.hasTeamRole);
   const resolution = registry.resolvePage(currentPath, persona.permissions);
@@ -1100,7 +1156,33 @@ export function PortalWorkbenchApp({
           </nav>
         ) : null}
 
-        {showAdminEntry ? (
+        {platformNavItems.length > 0 ? (
+          <nav
+            aria-label="平台设置二级导航"
+            data-testid="sidebar-platform-nav"
+            style={{
+              paddingTop: 'var(--fasrun-space-3)',
+              borderTop: '1px solid var(--fasrun-color-border)',
+            }}
+          >
+            <div
+              style={{
+                fontSize: '11px',
+                fontWeight: 600,
+                color: 'var(--fasrun-color-text-muted)',
+                padding: '0 12px 6px',
+                letterSpacing: '0.04em',
+              }}
+            >
+              平台设置
+            </div>
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
+              {platformNavItems.map(renderNavButton)}
+            </ul>
+          </nav>
+        ) : null}
+
+        {showAdminEntry && (activeSurface === 'workbench' || persona.permissions.has('work.view')) ? (
           <div
             style={{
               paddingTop: 'var(--fasrun-space-3)',
@@ -1412,6 +1494,44 @@ export function PortalWorkbenchApp({
                 gap: 'var(--fasrun-space-4)',
               }}
             >
+              {showBackupAlertStrip ? (
+                <div
+                  role="alert"
+                  data-testid="global-backup-alert-banner"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '12px',
+                    padding: '10px 14px',
+                    borderRadius: 'var(--fasrun-radius-md)',
+                    border: '1px solid var(--fasrun-color-danger)',
+                    backgroundColor: 'var(--fasrun-color-danger-bg)',
+                    color: 'var(--fasrun-color-danger)',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <span>
+                      平台备份告警：WAL 连续归档失败（累计 {backupReport.status.walArchiveFailedCount} 次），请立即排查
+                      Barman Cloud / SeaweedFS SSE-S3。
+                    </span>
+                  </span>
+                  {currentPath !== '/admin/platform/backups' ? (
+                    <Button
+                      variant="secondary"
+                      data-testid="global-backup-alert-goto"
+                      onClick={() => navigate('/admin/platform/backups')}
+                    >
+                      查看备份状态
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+
               {noticeBanner ? (
                 <div
                   role="status"
