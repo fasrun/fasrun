@@ -5,7 +5,7 @@ import type { PlanDocument, PlanPhase, PlanStepKind } from './plan.js';
 export const WORK_TYPES = ['feature', 'bug', 'maintenance', 'exploration'] as const;
 export type WorkType = (typeof WORK_TYPES)[number];
 
-export const WORK_SOURCES = ['external_ticket', 'workbench', 'scheduled', 'drift_remediation'] as const;
+export const WORK_SOURCES = ['external_ticket', 'workbench', 'scheduled', 'drift_remediation', 'proactive'] as const;
 export type WorkSource = (typeof WORK_SOURCES)[number];
 
 export const WORK_CALL_MODES = ['personal_subscription', 'team_api'] as const;

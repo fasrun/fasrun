@@ -1,0 +1,411 @@
+// PostgreSQL repository for orchestration.proactive_policy, orchestration.proactive_rule,
+// and orchestration.proactive_observation with forced org RLS via withOrg (SF-9 T003, D-3, R-orchestration-011).
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { newId } from '@fasrun/contracts-core';
+import type {
+  ProactiveConfidence,
+  ProactiveMode,
+  ProactiveObservationRecord,
+  ProactiveObservationStatus,
+  ProactivePolicyRecord,
+  ProactiveRuleRecord,
+  ProactiveScopeType,
+} from '@fasrun/plugin-orchestration-common';
+import { and, desc, eq } from 'drizzle-orm';
+import { proactiveObservation, proactivePolicy, proactiveRule } from './schema/index.js';
+
+function toPolicy(row: typeof proactivePolicy.$inferSelect): ProactivePolicyRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    scopeType: row.scopeType as ProactiveScopeType,
+    scopeRefId: row.scopeRefId,
+    mode: row.mode as ProactiveMode,
+    orgAdminConfirmedBy: row.orgAdminConfirmedBy,
+    orgAdminConfirmedAt: row.orgAdminConfirmedAt ? row.orgAdminConfirmedAt.toISOString() : null,
+    auditRequestId: row.auditRequestId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toRule(row: typeof proactiveRule.$inferSelect): ProactiveRuleRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    teamId: row.teamId,
+    projectId: row.projectId,
+    name: row.name,
+    sourceSystem: row.sourceSystem,
+    repoPattern: row.repoPattern,
+    matchLabels: [...row.matchLabels],
+    matchFields: { ...row.matchFields },
+    processTemplateId: row.processTemplateId,
+    priority: row.priority,
+    enabled: row.enabled,
+    preAuthorizedBy: row.preAuthorizedBy,
+    preAuthorizationRecordId: row.preAuthorizationRecordId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+function toObservation(row: typeof proactiveObservation.$inferSelect): ProactiveObservationRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    teamId: row.teamId,
+    ruleId: row.ruleId,
+    ruleName: row.ruleName,
+    sourceSystem: row.sourceSystem,
+    externalEventId: row.externalEventId,
+    repo: row.repo,
+    title: row.title,
+    predictedProcessTemplateId: row.predictedProcessTemplateId,
+    confidence: row.confidence as ProactiveConfidence,
+    status: row.status as ProactiveObservationStatus,
+    decidedBy: row.decidedBy,
+    decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+    decisionReason: row.decisionReason,
+    convertedWorkId: row.convertedWorkId,
+    payload: { ...row.payload },
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdBy: row.createdBy,
+    version: row.version,
+  };
+}
+
+export interface ProactiveWorkRepository {
+  listPolicies(orgId: string): Promise<readonly ProactivePolicyRecord[]>;
+  getPolicy(
+    orgId: string,
+    scopeType: ProactiveScopeType,
+    scopeRefId: string,
+  ): Promise<ProactivePolicyRecord | undefined>;
+  upsertPolicy(input: {
+    readonly orgId: string;
+    readonly scopeType: ProactiveScopeType;
+    readonly scopeRefId: string;
+    readonly mode: ProactiveMode;
+    readonly orgAdminConfirmedBy: string | null;
+    readonly orgAdminConfirmedAt: Date | null;
+    readonly auditRequestId: string | null;
+    readonly actorId: string;
+  }): Promise<ProactivePolicyRecord>;
+
+  listRules(orgId: string, filter?: { readonly teamId?: string }): Promise<readonly ProactiveRuleRecord[]>;
+  getRuleById(orgId: string, ruleId: string): Promise<ProactiveRuleRecord | undefined>;
+  insertRule(input: {
+    readonly orgId: string;
+    readonly teamId: string;
+    readonly projectId: string;
+    readonly name: string;
+    readonly sourceSystem: string;
+    readonly repoPattern: string;
+    readonly matchLabels: readonly string[];
+    readonly matchFields: Readonly<Record<string, string>>;
+    readonly processTemplateId: string | null;
+    readonly priority: number;
+    readonly enabled: boolean;
+    readonly preAuthorizedBy: string;
+    readonly preAuthorizationRecordId: string;
+    readonly createdBy: string;
+  }): Promise<ProactiveRuleRecord>;
+  updateRule(input: {
+    readonly orgId: string;
+    readonly ruleId: string;
+    readonly name?: string;
+    readonly repoPattern?: string;
+    readonly matchLabels?: readonly string[];
+    readonly matchFields?: Readonly<Record<string, string>>;
+    readonly processTemplateId?: string | null;
+    readonly priority?: number;
+    readonly enabled?: boolean;
+  }): Promise<ProactiveRuleRecord | undefined>;
+
+  listObservations(
+    orgId: string,
+    filter?: { readonly teamId?: string; readonly status?: ProactiveObservationStatus },
+  ): Promise<readonly ProactiveObservationRecord[]>;
+  getObservationById(orgId: string, observationId: string): Promise<ProactiveObservationRecord | undefined>;
+  getObservationByEvent(
+    orgId: string,
+    sourceSystem: string,
+    externalEventId: string,
+  ): Promise<ProactiveObservationRecord | undefined>;
+  insertObservation(input: {
+    readonly orgId: string;
+    readonly teamId: string;
+    readonly ruleId: string;
+    readonly ruleName: string;
+    readonly sourceSystem: string;
+    readonly externalEventId: string;
+    readonly repo: string;
+    readonly title: string;
+    readonly predictedProcessTemplateId: string | null;
+    readonly confidence: ProactiveConfidence;
+    readonly payload: Readonly<Record<string, unknown>>;
+    readonly createdBy: string;
+  }): Promise<ProactiveObservationRecord>;
+  updateObservationDecision(input: {
+    readonly orgId: string;
+    readonly observationId: string;
+    readonly status: 'converted' | 'ignored';
+    readonly decidedBy: string;
+    readonly decidedAt: Date;
+    readonly decisionReason: string | null;
+    readonly convertedWorkId: string | null;
+  }): Promise<ProactiveObservationRecord | undefined>;
+}
+
+export function createProactiveWorkRepository(db: OrgScopedDatabaseService): ProactiveWorkRepository {
+  return {
+    listPolicies(orgId) {
+      return db.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(proactivePolicy)
+          .where(eq(proactivePolicy.orgId, orgId))
+          .orderBy(desc(proactivePolicy.updatedAt));
+        return rows.map(toPolicy);
+      });
+    },
+
+    getPolicy(orgId, scopeType, scopeRefId) {
+      return db.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(proactivePolicy)
+          .where(
+            and(
+              eq(proactivePolicy.orgId, orgId),
+              eq(proactivePolicy.scopeType, scopeType),
+              eq(proactivePolicy.scopeRefId, scopeRefId),
+            ),
+          )
+          .limit(1);
+        return row ? toPolicy(row) : undefined;
+      });
+    },
+
+    upsertPolicy(input) {
+      return db.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(proactivePolicy)
+          .where(
+            and(
+              eq(proactivePolicy.orgId, input.orgId),
+              eq(proactivePolicy.scopeType, input.scopeType),
+              eq(proactivePolicy.scopeRefId, input.scopeRefId),
+            ),
+          )
+          .limit(1);
+        if (existing) {
+          const [updated] = await tx
+            .update(proactivePolicy)
+            .set({
+              mode: input.mode,
+              orgAdminConfirmedBy: input.orgAdminConfirmedBy,
+              orgAdminConfirmedAt: input.orgAdminConfirmedAt,
+              auditRequestId: input.auditRequestId,
+              updatedAt: new Date(),
+              version: existing.version + 1,
+            })
+            .where(and(eq(proactivePolicy.orgId, input.orgId), eq(proactivePolicy.id, existing.id)))
+            .returning();
+          return toPolicy(updated!);
+        }
+        const [inserted] = await tx
+          .insert(proactivePolicy)
+          .values({
+            id: newId('prp'),
+            orgId: input.orgId,
+            scopeType: input.scopeType,
+            scopeRefId: input.scopeRefId,
+            mode: input.mode,
+            orgAdminConfirmedBy: input.orgAdminConfirmedBy,
+            orgAdminConfirmedAt: input.orgAdminConfirmedAt,
+            auditRequestId: input.auditRequestId,
+            createdBy: input.actorId,
+          })
+          .returning();
+        return toPolicy(inserted!);
+      });
+    },
+
+    listRules(orgId, filter) {
+      return db.withOrg(orgId, async (tx) => {
+        const conds = [eq(proactiveRule.orgId, orgId)];
+        if (filter?.teamId) conds.push(eq(proactiveRule.teamId, filter.teamId));
+        const rows = await tx
+          .select()
+          .from(proactiveRule)
+          .where(and(...conds))
+          .orderBy(desc(proactiveRule.priority), desc(proactiveRule.createdAt));
+        return rows.map(toRule);
+      });
+    },
+
+    getRuleById(orgId, ruleId) {
+      return db.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(proactiveRule)
+          .where(and(eq(proactiveRule.orgId, orgId), eq(proactiveRule.id, ruleId)))
+          .limit(1);
+        return row ? toRule(row) : undefined;
+      });
+    },
+
+    insertRule(input) {
+      return db.withOrg(input.orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(proactiveRule)
+          .values({
+            id: newId('prr'),
+            orgId: input.orgId,
+            teamId: input.teamId,
+            projectId: input.projectId,
+            name: input.name,
+            sourceSystem: input.sourceSystem,
+            repoPattern: input.repoPattern,
+            matchLabels: [...input.matchLabels],
+            matchFields: { ...input.matchFields },
+            processTemplateId: input.processTemplateId,
+            priority: input.priority,
+            enabled: input.enabled,
+            preAuthorizedBy: input.preAuthorizedBy,
+            preAuthorizationRecordId: input.preAuthorizationRecordId,
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toRule(inserted!);
+      });
+    },
+
+    updateRule(input) {
+      return db.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(proactiveRule)
+          .where(and(eq(proactiveRule.orgId, input.orgId), eq(proactiveRule.id, input.ruleId)))
+          .limit(1);
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(proactiveRule)
+          .set({
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.repoPattern !== undefined ? { repoPattern: input.repoPattern } : {}),
+            ...(input.matchLabels !== undefined ? { matchLabels: [...input.matchLabels] } : {}),
+            ...(input.matchFields !== undefined ? { matchFields: { ...input.matchFields } } : {}),
+            ...(input.processTemplateId !== undefined ? { processTemplateId: input.processTemplateId } : {}),
+            ...(input.priority !== undefined ? { priority: input.priority } : {}),
+            ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+            updatedAt: new Date(),
+            version: existing.version + 1,
+          })
+          .where(and(eq(proactiveRule.orgId, input.orgId), eq(proactiveRule.id, input.ruleId)))
+          .returning();
+        return updated ? toRule(updated) : undefined;
+      });
+    },
+
+    listObservations(orgId, filter) {
+      return db.withOrg(orgId, async (tx) => {
+        const conds = [eq(proactiveObservation.orgId, orgId)];
+        if (filter?.teamId) conds.push(eq(proactiveObservation.teamId, filter.teamId));
+        if (filter?.status) conds.push(eq(proactiveObservation.status, filter.status));
+        const rows = await tx
+          .select()
+          .from(proactiveObservation)
+          .where(and(...conds))
+          .orderBy(desc(proactiveObservation.createdAt));
+        return rows.map(toObservation);
+      });
+    },
+
+    getObservationById(orgId, observationId) {
+      return db.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(proactiveObservation)
+          .where(and(eq(proactiveObservation.orgId, orgId), eq(proactiveObservation.id, observationId)))
+          .limit(1);
+        return row ? toObservation(row) : undefined;
+      });
+    },
+
+    getObservationByEvent(orgId, sourceSystem, externalEventId) {
+      return db.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(proactiveObservation)
+          .where(
+            and(
+              eq(proactiveObservation.orgId, orgId),
+              eq(proactiveObservation.sourceSystem, sourceSystem),
+              eq(proactiveObservation.externalEventId, externalEventId),
+            ),
+          )
+          .limit(1);
+        return row ? toObservation(row) : undefined;
+      });
+    },
+
+    insertObservation(input) {
+      return db.withOrg(input.orgId, async (tx) => {
+        const [inserted] = await tx
+          .insert(proactiveObservation)
+          .values({
+            id: newId('pro'),
+            orgId: input.orgId,
+            teamId: input.teamId,
+            ruleId: input.ruleId,
+            ruleName: input.ruleName,
+            sourceSystem: input.sourceSystem,
+            externalEventId: input.externalEventId,
+            repo: input.repo,
+            title: input.title,
+            predictedProcessTemplateId: input.predictedProcessTemplateId,
+            confidence: input.confidence,
+            status: 'pending',
+            payload: { ...input.payload },
+            createdBy: input.createdBy,
+          })
+          .returning();
+        return toObservation(inserted!);
+      });
+    },
+
+    updateObservationDecision(input) {
+      return db.withOrg(input.orgId, async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(proactiveObservation)
+          .where(and(eq(proactiveObservation.orgId, input.orgId), eq(proactiveObservation.id, input.observationId)))
+          .limit(1);
+        if (!existing) return undefined;
+        const [updated] = await tx
+          .update(proactiveObservation)
+          .set({
+            status: input.status,
+            decidedBy: input.decidedBy,
+            decidedAt: input.decidedAt,
+            decisionReason: input.decisionReason,
+            convertedWorkId: input.convertedWorkId,
+            updatedAt: new Date(),
+            version: existing.version + 1,
+          })
+          .where(and(eq(proactiveObservation.orgId, input.orgId), eq(proactiveObservation.id, input.observationId)))
+          .returning();
+        return updated ? toObservation(updated) : undefined;
+      });
+    },
+  };
+}

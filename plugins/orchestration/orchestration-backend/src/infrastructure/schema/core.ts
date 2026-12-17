@@ -60,7 +60,10 @@ export const work = orchestrationSchema.table(
     ),
     check('ck_work_title_length', sql`char_length(${t.title}) >= 1 and char_length(${t.title}) <= 500`),
     check('ck_work_work_type', sql`${t.workType} in ('feature', 'bug', 'maintenance', 'exploration')`),
-    check('ck_work_source', sql`${t.source} in ('external_ticket', 'workbench', 'scheduled', 'drift_remediation')`),
+    check(
+      'ck_work_source',
+      sql`${t.source} in ('external_ticket', 'workbench', 'scheduled', 'drift_remediation', 'proactive')`,
+    ),
     check('ck_work_call_mode', sql`${t.callMode} in ('personal_subscription', 'team_api')`),
     check(
       'ck_work_status',
