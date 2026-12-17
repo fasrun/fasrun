@@ -67,7 +67,7 @@ describe('naming and brand (R-platform-018)', () => {
 
   it('TC-PLATFORM-055 workspace packages use the new names', () => {
     const names = trackedFiles()
-      .filter((path) => path.endsWith('package.json'))
+      .filter((path) => path.endsWith('package.json') && !path.includes('/test/fixtures/'))
       .map((path) => [path, (JSON.parse(read(path)) as { name: string }).name] as const);
     for (const [path, name] of names) {
       if (path === 'package.json') expect(name).toBe('fasrun');
