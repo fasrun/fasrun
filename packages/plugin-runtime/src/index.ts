@@ -1,6 +1,8 @@
 export {
   createCapabilityRegistry,
+  parseContractMajor,
   type ContractTransitionAdapter,
+  type DeprecationNoticeSummary,
   type ExtendedCapabilityRegistry,
 } from './capability-registry.js';
 export {

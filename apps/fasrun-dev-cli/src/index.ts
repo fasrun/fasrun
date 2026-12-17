@@ -7,7 +7,12 @@ import Init from './commands/init.js';
 import Login from './commands/login.js';
 import Migrate from './commands/migrate.js';
 import NodeJoin from './commands/node-join.js';
+import PluginAdd from './commands/plugin-add.js';
+import PluginBuild from './commands/plugin-build.js';
+import PluginDev from './commands/plugin-dev.js';
 import PluginNew from './commands/plugin-new.js';
+import PluginPublish from './commands/plugin-publish.js';
+import PluginTest from './commands/plugin-test.js';
 import Seed from './commands/seed.js';
 import Setup from './commands/setup.js';
 import SpecArchive from './commands/spec-archive.js';
@@ -24,7 +29,12 @@ export const COMMANDS = {
   login: Login,
   migrate: Migrate,
   'node:join': NodeJoin,
+  'plugin:add': PluginAdd,
+  'plugin:build': PluginBuild,
+  'plugin:dev': PluginDev,
   'plugin:new': PluginNew,
+  'plugin:publish': PluginPublish,
+  'plugin:test': PluginTest,
   seed: Seed,
   setup: Setup,
   'spec:archive': SpecArchive,

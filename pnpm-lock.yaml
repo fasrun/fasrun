@@ -372,12 +372,24 @@ importers:
       '@fasrun/backend-defaults':
         specifier: workspace:*
         version: link:../../packages/backend-defaults
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/backend-plugin-api
       '@fasrun/cli-templates':
         specifier: workspace:*
         version: link:../../packages/cli-templates
+      '@fasrun/create-plugin':
+        specifier: workspace:*
+        version: link:../../packages/create-plugin
       '@fasrun/plugin-entry-common':
         specifier: workspace:*
         version: link:../../plugins/entry/entry-common
+      '@fasrun/plugin-runtime':
+        specifier: workspace:*
+        version: link:../../packages/plugin-runtime
+      '@fasrun/plugin-sdk-wasm':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk-wasm
       '@fasrun/plugin-spec-common':
         specifier: workspace:*
         version: link:../../plugins/spec/spec-common
@@ -648,6 +660,22 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/create-plugin:
+    dependencies:
+      '@fasrun/cli-templates':
+        specifier: workspace:*
+        version: link:../cli-templates
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/frontend-app:
     dependencies:
       '@fasrun/contracts-core':
@@ -731,6 +759,50 @@ importers:
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/plugin-sdk-container:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../contracts-core
+      '@grpc/grpc-js':
+        specifier: 1.14.7
+        version: 1.14.7
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/plugin-sdk-wasm:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../contracts-core
+    devDependencies:
+      '@fasrun/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
       tsdown:
         specifier: 0.23.5
         version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)

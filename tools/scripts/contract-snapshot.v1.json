@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 1,
+  "majorVersion": 1,
+  "minorVersion": 0,
+  "surfaces": {
+    "httpOpenApi": [
+      {
+        "id": "GET /api/v1/governance/plugins",
+        "responseFields": {
+          "items": { "type": "array", "required": true },
+          "count": { "type": "number", "required": true }
+        }
+      },
+      {
+        "id": "POST /api/v1/governance/plugins/requests",
+        "requestFields": {
+          "kind": { "type": "string", "required": true, "enumValues": ["install", "upgrade", "disable", "uninstall"] },
+          "source": { "type": "string", "required": true, "enumValues": ["npm", "oci", "offline_bundle"] },
+          "artifactRef": { "type": "string", "required": true },
+          "manifest": { "type": "object", "required": true }
+        },
+        "responseFields": {
+          "request": { "type": "object", "required": true }
+        }
+      },
+      {
+        "id": "POST /api/v1/governance/plugins/requests/:id/security-review",
+        "requestFields": {
+          "decision": { "type": "string", "required": true, "enumValues": ["approve", "reject"] },
+          "notes": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "request": { "type": "object", "required": true }
+        }
+      },
+      {
+        "id": "POST /api/v1/governance/plugins/requests/:id/approve",
+        "requestFields": {
+          "decision": { "type": "string", "required": true, "enumValues": ["approve", "reject"] },
+          "reason": { "type": "string", "required": false }
+        },
+        "responseFields": {
+          "request": { "type": "object", "required": true }
+        }
+      }
+    ],
+    "mcpTools": [
+      {
+        "id": "fasrun.work.start",
+        "requestFields": {
+          "title": { "type": "string", "required": true },
+          "description": { "type": "string", "required": false }
+        },
+        "responseFields": {
+          "workId": { "type": "string", "required": true },
+          "status": { "type": "string", "required": true }
+        }
+      },
+      {
+        "id": "fasrun.work.status",
+        "requestFields": {
+          "workId": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "workId": { "type": "string", "required": true },
+          "phase": { "type": "string", "required": true }
+        }
+      }
+    ],
+    "events": [
+      {
+        "id": "fasrun.work.status.changed",
+        "requestFields": {
+          "specversion": { "type": "string", "required": true, "enumValues": ["1.0"] },
+          "id": { "type": "string", "required": true },
+          "type": { "type": "string", "required": true },
+          "source": { "type": "string", "required": true },
+          "data": { "type": "object", "required": true }
+        }
+      },
+      {
+        "id": "fasrun.plugin.lifecycle.changed",
+        "requestFields": {
+          "pluginName": { "type": "string", "required": true },
+          "state": {
+            "type": "string",
+            "required": true,
+            "enumValues": ["installed", "enabled", "running", "stopped", "disabled", "uninstalled"]
+          }
+        }
+      }
+    ],
+    "extensionPoints": [
+      {
+        "id": "connect.ticket_system",
+        "signature": "fetchTicket(ticketKey)->TicketOutput",
+        "requestFields": {
+          "ticketKey": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "externalId": { "type": "string", "required": true },
+          "title": { "type": "string", "required": true },
+          "status": { "type": "string", "required": true }
+        }
+      },
+      {
+        "id": "connect.external_check",
+        "signature": "evaluateCheck(repo,commitSha)->ExternalCheckResult",
+        "requestFields": {
+          "repo": { "type": "string", "required": true },
+          "commitSha": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "status": { "type": "string", "required": true, "enumValues": ["pass", "warn", "fail"] },
+          "detailsUrl": { "type": "string", "required": true }
+        }
+      },
+      {
+        "id": "entry.workbench_card",
+        "signature": "renderCard(orgName)->WorkbenchCardOutput",
+        "requestFields": {
+          "orgName": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "cardId": { "type": "string", "required": true },
+          "title": { "type": "string", "required": true }
+        }
+      }
+    ],
+    "stepCatalog": [
+      {
+        "id": "orchestration.ai_review@1.0.0",
+        "requestFields": {
+          "workId": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "countsAsHumanApproval": { "type": "boolean", "required": true }
+        }
+      },
+      {
+        "id": "orchestration.check_pipeline@1.0.0",
+        "requestFields": {
+          "workId": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "passed": { "type": "boolean", "required": true }
+        }
+      }
+    ],
+    "wasmHostFunctions": [
+      { "id": "fasrun_config_get", "signature": "(i64)->(i64)" },
+      { "id": "fasrun_secret_resolve_ref", "signature": "(i64)->(i64)" },
+      { "id": "fasrun_log_write", "signature": "(i64)->(i32)" },
+      { "id": "fasrun_telemetry_emit", "signature": "(i64)->(i32)" },
+      { "id": "fasrun_db_query", "signature": "(i64)->(i64)" },
+      { "id": "fasrun_storage_op", "signature": "(i64)->(i64)" },
+      { "id": "fasrun_dataref_resolve", "signature": "(i64)->(i64)" },
+      { "id": "fasrun_auth_check", "signature": "(i64)->(i32)" },
+      { "id": "fasrun_audit_record", "signature": "(i64)->(i32)" },
+      { "id": "fasrun_event_dispatch", "signature": "(i64)->(i32)" },
+      { "id": "fasrun_outbound_fetch", "signature": "(i64)->(i64)" }
+    ],
+    "grpcServices": [
+      {
+        "id": "/fasrun.plugin.v1.CapabilityExecutor/Invoke",
+        "requestFields": {
+          "method": { "type": "string", "required": true },
+          "input": { "type": "any", "required": false },
+          "context": { "type": "object", "required": true }
+        },
+        "responseFields": {
+          "output": { "type": "any", "required": false }
+        }
+      },
+      {
+        "id": "/fasrun.plugin.v1.PluginLifecycle/RunHook",
+        "requestFields": {
+          "hook": { "type": "string", "required": true },
+          "orgId": { "type": "string", "required": true },
+          "requestId": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "ok": { "type": "boolean", "required": true }
+        }
+      },
+      {
+        "id": "/grpc.health.v1.Health/Check",
+        "requestFields": {
+          "service": { "type": "string", "required": false }
+        },
+        "responseFields": {
+          "status": { "type": "string", "required": true, "enumValues": ["SERVING", "NOT_SERVING"] }
+        }
+      },
+      {
+        "id": "/fasrun.plugin.v1.PlatformServices/Call",
+        "requestFields": {
+          "service": { "type": "string", "required": true },
+          "operation": { "type": "string", "required": true }
+        },
+        "responseFields": {
+          "result": { "type": "any", "required": false }
+        }
+      }
+    ],
+    "pluginManifest": [
+      {
+        "id": "PluginManifestSchema",
+        "requestFields": {
+          "name": { "type": "string", "required": true },
+          "version": { "type": "string", "required": true },
+          "publisher": { "type": "string", "required": true },
+          "runtimeMode": {
+            "type": "string",
+            "required": true,
+            "enumValues": ["in_process", "wasm_sandbox", "container"]
+          },
+          "capabilities": { "type": "array", "required": true },
+          "configSchema": { "type": "array", "required": true },
+          "permissionPoints": { "type": "array", "required": true },
+          "permissions": { "type": "object", "required": true },
+          "lifecycleHooks": {
+            "type": "array",
+            "required": true,
+            "enumValues": ["install", "enable", "start", "stop", "disable", "upgrade", "uninstall"]
+          },
+          "integrity": { "type": "object", "required": true }
+        }
+      }
+    ]
+  }
+}

@@ -16,22 +16,40 @@ export interface ContractTransitionAdapter {
   readonly adaptOutput?: (method: string, output: unknown) => unknown;
 }
 
+export interface DeprecationNoticeSummary {
+  readonly deprecated: boolean;
+  readonly extensionPoint?: string;
+  readonly pluginContractVersion?: string;
+  readonly currentContractVersion?: string;
+  readonly deprecationEndVersion?: string;
+  readonly message?: string;
+}
+
 export interface ExtendedCapabilityRegistry extends CapabilityRegistry {
   registerContractTransitionAdapter(adapter: ContractTransitionAdapter): void;
-  getDeprecationNotice(
-    extensionPoint: string,
-    contractVersion: string,
-  ): {
-    readonly deprecated: boolean;
-    readonly currentContractVersion?: string;
-    readonly deprecationEndVersion?: string;
-  };
+  setCurrentExtensionPointVersion(extensionPoint: string, contractVersion: string): void;
+  getDeprecationNotice(extensionPoint: string, contractVersion: string): DeprecationNoticeSummary;
+  getPluginDeprecationNotices(pluginName: string): readonly DeprecationNoticeSummary[];
+}
+
+export function parseContractMajor(contractVersion: string): number {
+  const cleaned = contractVersion.trim().replace(/^v/i, '');
+  const majorStr = cleaned.split('.')[0];
+  const parsed = majorStr !== undefined ? Number.parseInt(majorStr, 10) : Number.NaN;
+  if (Number.isNaN(parsed) || parsed < 0) {
+    throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `Invalid contract version "${contractVersion}"`, {
+      contractVersion,
+      problemCode: 'plugin.invalid_contract_version',
+    });
+  }
+  return parsed;
 }
 
 export function createCapabilityRegistry(): ExtendedCapabilityRegistry {
   const byExtensionPoint = new Map<string, Map<string, CapabilityRegistration>>();
   const policies = new Map<string, CapabilityDispatchPolicy>();
   const transitionAdapters = new Map<string, ContractTransitionAdapter>();
+  const currentVersions = new Map<string, string>();
 
   const adapterKey = (extensionPoint: string, fromVersion: string) => `${extensionPoint}::${fromVersion}`;
 
@@ -40,8 +58,25 @@ export function createCapabilityRegistry(): ExtendedCapabilityRegistry {
       policies.set(extensionPoint, policy);
     },
 
+    setCurrentExtensionPointVersion(extensionPoint, contractVersion) {
+      parseContractMajor(contractVersion);
+      currentVersions.set(extensionPoint, contractVersion);
+    },
+
     registerContractTransitionAdapter(adapter) {
+      const fromMajor = parseContractMajor(adapter.fromContractVersion);
+      const toMajor = parseContractMajor(adapter.toContractVersion);
+      if (toMajor - fromMajor !== 1) {
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          `Transition adapter must span exactly one major version (${adapter.fromContractVersion} -> ${adapter.toContractVersion})`,
+          { extensionPoint: adapter.extensionPoint, problemCode: 'plugin.transition_window_invalid' },
+        );
+      }
       transitionAdapters.set(adapterKey(adapter.extensionPoint, adapter.fromContractVersion), adapter);
+      if (!currentVersions.has(adapter.extensionPoint)) {
+        currentVersions.set(adapter.extensionPoint, adapter.toContractVersion);
+      }
     },
 
     getDeprecationNotice(extensionPoint, contractVersion) {
@@ -49,12 +84,44 @@ export function createCapabilityRegistry(): ExtendedCapabilityRegistry {
       if (!adapter) return { deprecated: false };
       return {
         deprecated: true,
+        extensionPoint,
+        pluginContractVersion: contractVersion,
         currentContractVersion: adapter.toContractVersion,
         deprecationEndVersion: adapter.deprecationEndVersion,
+        message: `Extension point "${extensionPoint}" contract ${contractVersion} is in transition to ${adapter.toContractVersion} and will be removed in Fasrun ${adapter.deprecationEndVersion}`,
       };
     },
 
+    getPluginDeprecationNotices(pluginName) {
+      const notices: DeprecationNoticeSummary[] = [];
+      for (const bucket of byExtensionPoint.values()) {
+        for (const reg of bucket.values()) {
+          if (reg.pluginName !== pluginName) continue;
+          const notice = this.getDeprecationNotice(reg.extensionPoint, reg.contractVersion);
+          if (notice.deprecated) notices.push(notice);
+        }
+      }
+      return notices;
+    },
+
     registerCapability(registration) {
+      const currentVer = currentVersions.get(registration.extensionPoint);
+      if (currentVer) {
+        const hostMajor = parseContractMajor(currentVer);
+        const pluginMajor = parseContractMajor(registration.contractVersion);
+        if (hostMajor - pluginMajor > 1) {
+          throw new FasrunError(
+            ErrorCodes.VALIDATION_FAILED,
+            `Capability "${registration.capabilityId}" uses contract ${registration.contractVersion}, which is beyond the single-major-version transition window of host contract ${currentVer}`,
+            {
+              extensionPoint: registration.extensionPoint,
+              pluginContractVersion: registration.contractVersion,
+              hostContractVersion: currentVer,
+              problemCode: 'plugin.contract_major_unsupported',
+            },
+          );
+        }
+      }
       let bucket = byExtensionPoint.get(registration.extensionPoint);
       if (!bucket) {
         bucket = new Map();

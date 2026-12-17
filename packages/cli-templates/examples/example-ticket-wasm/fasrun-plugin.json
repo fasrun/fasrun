@@ -1,0 +1,64 @@
+{
+  "name": "example-ticket-wasm",
+  "version": "1.0.0",
+  "publisher": "fasrun-examples",
+  "displayName": "Example Ticket Adapter (WASM Sandbox)",
+  "description": "Official WASM sandbox example plugin adapting an external ticket system via secretRef outbound proxy",
+  "packages": [
+    {
+      "name": "@fasrun-examples/example-ticket-wasm",
+      "role": "backend-module"
+    }
+  ],
+  "compatibility": {
+    "fasrunVersionRange": ">=1.0.0 <2.0.0"
+  },
+  "runtimeMode": "wasm_sandbox",
+  "capabilities": [
+    {
+      "capabilityId": "example-ticket-wasm.tickets",
+      "extensionPoint": "connect.ticket_system",
+      "contractVersion": "1.0",
+      "methodMap": {
+        "fetchTicket": "fetchTicket",
+        "postComment": "postComment"
+      }
+    }
+  ],
+  "configSchema": [
+    {
+      "key": "ticketApiBaseUrl",
+      "type": "string",
+      "description": "External ticket system API base URL",
+      "required": true,
+      "defaultValue": "https://tickets.xinghe.test",
+      "scopes": ["organization", "team", "project"],
+      "overridable": true
+    }
+  ],
+  "permissionPoints": [
+    {
+      "code": "example-ticket-wasm.sync",
+      "displayName": "Sync external tickets",
+      "description": "Allow reading and commenting on external tickets",
+      "suggestedRoles": ["team_lead", "member"]
+    }
+  ],
+  "permissions": {
+    "platformServices": ["config", "secrets", "logger", "audit", "outbound"],
+    "dataCategories": ["ticket"],
+    "dataLabels": ["untrusted"],
+    "outboundDomains": ["tickets.xinghe.test"],
+    "fileStorageQuotaBytes": 0,
+    "publishEvents": [],
+    "subscribeEvents": [],
+    "registeredSteps": [],
+    "extensionPoints": ["connect.ticket_system"]
+  },
+  "lifecycleHooks": ["install", "enable", "start", "stop", "disable", "uninstall"],
+  "integrity": {
+    "contentSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "publisherSignature": "example-signature",
+    "algorithm": "hmac-sha256"
+  }
+}
