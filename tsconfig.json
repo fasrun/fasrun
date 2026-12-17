@@ -29,6 +29,9 @@
       "path": "packages/backend-defaults"
     },
     {
+      "path": "packages/plugin-runtime"
+    },
+    {
       "path": "packages/test-utils"
     },
     {

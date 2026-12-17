@@ -29,6 +29,20 @@
       "when": 1797400001000,
       "tag": "0003_governance_budget_policy_rls_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0004_create_plugin_governance_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797600001000,
+      "tag": "0005_plugin_governance_rls_comments",
+      "breakpoints": true
     }
   ]
 }

@@ -19,6 +19,9 @@
       "path": "../../packages/contracts-core"
     },
     {
+      "path": "../../packages/plugin-runtime"
+    },
+    {
       "path": "../../packages/test-utils"
     },
     {

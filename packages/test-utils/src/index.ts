@@ -121,4 +121,12 @@ export {
   type SpecDrafterStubMode,
   type SpecDrafterStubOutput,
 } from './simulators/index.js';
+export {
+  createPluginTestHost,
+  type PluginTestHost,
+  type PluginTestHostOptions,
+  type RecordedPluginAuditEvent,
+  type RecordedPluginOutboundCall,
+  type RecordedPluginTelemetry,
+} from './plugin-test-host.js';
 export { startTestBackend, type StartTestBackendOptions, type TestBackend } from './test-backend.js';

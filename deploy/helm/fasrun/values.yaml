@@ -156,3 +156,18 @@ backup:
   retentionPolicy: 30d
   destinationPath: ''
   endpointURL: ''
+
+# M5: Per-plugin isolated runner containers (WASM sandbox & independent container Pods, R-platform-023).
+# Disabled by default so M0 k3d one-command deploy remains unaffected.
+pluginRunner:
+  enabled: false
+  port: 7021
+  plugins:
+    - name: example-sandbox-plugin
+      runtimeMode: wasm_sandbox
+      memoryLimit: 128Mi
+      cpuRequest: 50m
+      cpuLimit: 500m
+      image:
+        repository: ghcr.io/fasrun/fasrun-plugin-runner
+        tag: '0.1.0'
