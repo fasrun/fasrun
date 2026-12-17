@@ -4,12 +4,13 @@ import {
   CreateDriftFixWorkInputSchema,
   DRIFT_SOURCE_KINDS,
   DRIFT_STATUSES,
+  IndexArchivedDesignInputSchema,
   RunDriftScanInputSchema,
   type DriftSourceKind,
   type DriftStatus,
   type TestTraceEntry,
 } from '@fasrun/plugin-spec-common';
-import type { SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
+import type { ArchivedDesignIndexService, SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { ZodError } from 'zod';
 
@@ -25,6 +26,7 @@ export type ResolveRepoSpecSnapshotFn = (
 export interface RegisterSpecRoutesOptions {
   readonly prefix?: string;
   readonly driftService: SpecDriftDetectionService;
+  readonly archivedDesignIndexService?: ArchivedDesignIndexService | undefined;
   readonly resolveRepoSpecSnapshot?: ResolveRepoSpecSnapshotFn;
 }
 
@@ -190,4 +192,68 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
       }
     },
   );
+
+  if (options.archivedDesignIndexService) {
+    const designIdxSvc = options.archivedDesignIndexService;
+
+    server.get(
+      `${prefix}/archived-designs`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary:
+              'Queries archived historical design.md entries by capability domain as trusted read-only references',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        const q = request.query as { capability?: string; repo?: string; limit?: string };
+        const parsedLimit = q.limit ? Number(q.limit) : undefined;
+        const limit = parsedLimit && Number.isFinite(parsedLimit) ? parsedLimit : undefined;
+        const items = q.capability?.trim()
+          ? await designIdxSvc.queryByCapability(principal.orgId, q.capability.trim(), {
+              ...(q.repo ? { repo: q.repo } : {}),
+              ...(limit !== undefined ? { limit } : {}),
+            })
+          : await designIdxSvc.listArchivedDesigns(principal.orgId, {
+              ...(q.repo ? { repo: q.repo } : {}),
+              ...(limit !== undefined ? { limit } : {}),
+            });
+        return reply.status(200).send({ items, count: items.length });
+      },
+    );
+
+    server.post(
+      `${prefix}/archived-designs`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'spec.write',
+            risk: { readOnly: false, destructive: false, idempotent: true },
+            summary: 'Indexes an archived design.md document by capability domain for historical planning reference',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const payload = IndexArchivedDesignInputSchema.parse(request.body);
+          const entry = await designIdxSvc.indexArchivedDesign({
+            orgId: principal.orgId,
+            payload,
+            actorId: principal.memberId ?? principal.principalId,
+            requestId: String(request.headers['x-request-id'] ?? newId('req')),
+          });
+          return reply.status(201).send({ entry });
+        } catch (error) {
+          return sendSpecError(reply, error);
+        }
+      },
+    );
+  }
 }

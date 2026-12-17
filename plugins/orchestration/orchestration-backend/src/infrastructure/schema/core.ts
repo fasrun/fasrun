@@ -32,6 +32,8 @@ export const work = orchestrationSchema.table(
     processTemplateId: text('process_template_id'),
     scheduleRuleId: text('schedule_rule_id'),
     dispatchPriority: integer('dispatch_priority').notNull().default(0),
+    triageConfidence: text('triage_confidence'),
+    triageConfidenceReason: text('triage_confidence_reason'),
     status: text('status').notNull().default('pending'),
     phase: text('phase').notNull().default('front'),
     triggerMemberId: text('trigger_member_id').notNull(),
@@ -76,6 +78,14 @@ export const work = orchestrationSchema.table(
     ),
     check('ck_work_replan_count_nonneg', sql`${t.replanCount} >= 0`),
     check('ck_work_max_replans_nonneg', sql`${t.maxReplans} >= 0`),
+    check(
+      'ck_work_triage_confidence',
+      sql`${t.triageConfidence} is null or ${t.triageConfidence} in ('high', 'medium', 'low')`,
+    ),
+    check(
+      'ck_work_triage_confidence_reason_length',
+      sql`${t.triageConfidenceReason} is null or char_length(${t.triageConfidenceReason}) <= 1000`,
+    ),
     check('ck_work_version_positive', sql`${t.version} >= 1`),
     uniqueIndex('uq_work_org_source_event_key').on(t.orgId, t.sourceEventKey),
     index('ix_work_org_status').on(t.orgId, t.status),

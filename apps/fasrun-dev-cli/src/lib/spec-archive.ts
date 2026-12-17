@@ -3,7 +3,7 @@
 // and moves the change directory into `changes/archive/<date>-<change>`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { archiveSpecs } from '@fasrun/plugin-spec-common';
+import { ARCHIVED_DESIGN_INDEX_FILENAME, archiveSpecs, mergeArchivedDesignIndexFile } from '@fasrun/plugin-spec-common';
 import { CliError, CliErrorCodes } from '../errors.js';
 
 function collectSpecFiles(root: string, current = root, files = new Map<string, string>()): Map<string, string> {
@@ -21,6 +21,8 @@ export interface SpecArchiveOutput {
   archivedFrom: string;
   archivedTo: string;
   updatedSpecs: string[];
+  designIndexPath?: string | undefined;
+  indexedCapabilities?: string[] | undefined;
 }
 
 /** Resolves a change directory path (`.../changes/<name>`), merges deltas, and moves it to `changes/archive/`. */
@@ -59,10 +61,31 @@ export function runSpecArchive(changeDirInput: string, date?: string): SpecArchi
   mkdirSync(dirname(archiveTarget), { recursive: true });
   renameSync(changeFull, archiveTarget);
 
+  // Persist capability-domain archived design.md index atomically (R-spec-010, TC-KNW-003).
+  let designIndexPath: string | undefined;
+  let indexedCapabilities: string[] | undefined;
+  if (result.archivedDesignIndexEntry) {
+    const indexFullPath = join(specRoot, ARCHIVED_DESIGN_INDEX_FILENAME);
+    const existingIndexJson = existsSync(indexFullPath) ? readFileSync(indexFullPath, 'utf8') : undefined;
+    const mergedIndex = mergeArchivedDesignIndexFile(
+      existingIndexJson,
+      result.archivedDesignIndexEntry,
+      new Date().toISOString(),
+    );
+    mkdirSync(dirname(indexFullPath), { recursive: true });
+    const tmpIdx = `${indexFullPath}.tmp-${process.pid}-${Date.now()}`;
+    writeFileSync(tmpIdx, `${JSON.stringify(mergedIndex, null, 2)}\n`, 'utf8');
+    renameSync(tmpIdx, indexFullPath);
+    designIndexPath = ARCHIVED_DESIGN_INDEX_FILENAME;
+    indexedCapabilities = [...result.archivedDesignIndexEntry.capabilities];
+  }
+
   return {
     specRoot,
     archivedFrom: result.sourcePrefix,
     archivedTo: result.archivePrefix,
     updatedSpecs: updatedPaths,
+    ...(designIndexPath ? { designIndexPath } : {}),
+    ...(indexedCapabilities ? { indexedCapabilities } : {}),
   };
 }

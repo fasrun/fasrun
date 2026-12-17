@@ -1,5 +1,6 @@
 // Pure in-memory spec archival: validates, applies ADDED/MODIFIED/REMOVED/RENAMED deltas,
 // and re-validates the post-archive tree before any disk writes occur (SF-1 D-13, R-spec-004).
+import { extractArchivedDesignIndexEntry, type ArchivedDesignIndexEntry } from './archived-design-index.js';
 import { parseSpecFile } from './parser.js';
 import { validateSpecs } from './validate.js';
 
@@ -20,6 +21,8 @@ export interface ArchiveSpecResult {
   sourcePrefix: string;
   archivePrefix: string;
   updatedSpecs: Record<string, string>;
+  /** Extracted capability-domain design index entry for `design.md` (R-spec-010). */
+  archivedDesignIndexEntry?: ArchivedDesignIndexEntry | undefined;
 }
 
 interface RawSpecBlock {
@@ -307,5 +310,20 @@ export function archiveSpecs(options: ArchiveSpecOptions): ArchiveSpecResult {
     };
   }
 
-  return { ok: true, errors: [], sourcePrefix, archivePrefix, updatedSpecs };
+  const archivedDesignIndexEntry = extractArchivedDesignIndexEntry({
+    changeName,
+    sourcePrefix,
+    archivePrefix,
+    date,
+    files,
+  });
+
+  return {
+    ok: true,
+    errors: [],
+    sourcePrefix,
+    archivePrefix,
+    updatedSpecs,
+    ...(archivedDesignIndexEntry ? { archivedDesignIndexEntry } : {}),
+  };
 }

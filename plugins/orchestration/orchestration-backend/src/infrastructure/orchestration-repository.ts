@@ -14,9 +14,11 @@ import type {
   ScheduleRuleRecord,
   StepRunRecord,
   StepRunStatus,
+  TriageConfidenceLevel,
   WorkCallMode,
   WorkDiscussionLink,
   WorkRecord,
+  WorkSortMode,
   WorkSource,
   WorkStatus,
   WorkType,
@@ -47,6 +49,8 @@ function toWork(row: typeof work.$inferSelect): WorkRecord {
     processTemplateId: row.processTemplateId,
     scheduleRuleId: row.scheduleRuleId,
     dispatchPriority: row.dispatchPriority,
+    triageConfidence: (row.triageConfidence as TriageConfidenceLevel | null) ?? null,
+    triageConfidenceReason: row.triageConfidenceReason ?? null,
     status: row.status as WorkStatus,
     phase: row.phase as PlanPhase,
     triggerMemberId: row.triggerMemberId,
@@ -184,7 +188,7 @@ function toScheduleRule(row: typeof scheduleRule.$inferSelect): ScheduleRuleReco
 export interface OrchestrationRepository {
   findWorkBySourceEventKey(orgId: string, sourceEventKey: string): Promise<WorkRecord | undefined>;
   findWorkById(orgId: string, workId: string): Promise<WorkRecord | undefined>;
-  listWorks(orgId: string): Promise<readonly WorkRecord[]>;
+  listWorks(orgId: string, options?: { readonly sort?: WorkSortMode | undefined }): Promise<readonly WorkRecord[]>;
   listActiveWorksByTriggerMember(orgId: string, triggerMemberId: string): Promise<readonly WorkRecord[]>;
   insertWork(input: {
     readonly orgId: string;
@@ -199,6 +203,8 @@ export interface OrchestrationRepository {
     readonly processTemplateId?: string | null;
     readonly scheduleRuleId?: string | null;
     readonly dispatchPriority?: number;
+    readonly triageConfidence?: TriageConfidenceLevel | null;
+    readonly triageConfidenceReason?: string | null;
     readonly status: WorkStatus;
     readonly phase: PlanPhase;
     readonly triggerMemberId: string;
@@ -214,6 +220,8 @@ export interface OrchestrationRepository {
     readonly triggerMemberId?: string;
     readonly authorizationRecordId?: string;
     readonly dispatchPriority?: number;
+    readonly triageConfidence?: TriageConfidenceLevel | null;
+    readonly triageConfidenceReason?: string | null;
     readonly currentCfvId?: string;
     readonly replanCount?: number;
     readonly pendingHumanItems?: readonly PendingHumanItem[];
@@ -351,14 +359,24 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       });
     },
 
-    async listWorks(orgId) {
+    async listWorks(orgId, options) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
           .select()
           .from(work)
           .where(eq(work.orgId, orgId))
           .orderBy(desc(work.dispatchPriority), desc(work.createdAt), desc(work.id));
-        return rows.map(toWork);
+        const mapped = rows.map(toWork);
+        if (options?.sort === 'confidence') {
+          const rank: Readonly<Record<string, number>> = { low: 0, medium: 1, high: 2 };
+          return [...mapped].sort((a, b) => {
+            const ra = a.triageConfidence ? (rank[a.triageConfidence] ?? 3) : 3;
+            const rb = b.triageConfidence ? (rank[b.triageConfidence] ?? 3) : 3;
+            if (ra !== rb) return ra - rb;
+            return (b.dispatchPriority ?? 0) - (a.dispatchPriority ?? 0);
+          });
+        }
+        return mapped;
       });
     },
 
@@ -393,6 +411,10 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             ...(input.processTemplateId !== undefined ? { processTemplateId: input.processTemplateId } : {}),
             ...(input.scheduleRuleId !== undefined ? { scheduleRuleId: input.scheduleRuleId } : {}),
             ...(input.dispatchPriority !== undefined ? { dispatchPriority: input.dispatchPriority } : {}),
+            ...(input.triageConfidence !== undefined ? { triageConfidence: input.triageConfidence } : {}),
+            ...(input.triageConfidenceReason !== undefined
+              ? { triageConfidenceReason: input.triageConfidenceReason }
+              : {}),
             status: input.status,
             phase: input.phase,
             triggerMemberId: input.triggerMemberId,
@@ -417,6 +439,10 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
               ? { authorizationRecordId: input.authorizationRecordId }
               : {}),
             ...(input.dispatchPriority !== undefined ? { dispatchPriority: input.dispatchPriority } : {}),
+            ...(input.triageConfidence !== undefined ? { triageConfidence: input.triageConfidence } : {}),
+            ...(input.triageConfidenceReason !== undefined
+              ? { triageConfidenceReason: input.triageConfidenceReason }
+              : {}),
             ...(input.currentCfvId !== undefined ? { currentCfvId: input.currentCfvId } : {}),
             ...(input.replanCount !== undefined ? { replanCount: input.replanCount } : {}),
             ...(input.pendingHumanItems !== undefined ? { pendingHumanItems: [...input.pendingHumanItems] } : {}),

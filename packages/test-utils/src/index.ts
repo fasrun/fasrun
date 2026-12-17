@@ -68,6 +68,7 @@ export {
 } from './postgres.js';
 export {
   createExternalCheckSimulator,
+  createExternalContextSimulator,
   createFeishuSimulator,
   createGitHubSimulator,
   createJiraSimulator,
@@ -81,6 +82,9 @@ export {
   type ExternalCheckSimulator,
   type ExternalCheckSimulatorOptions,
   type ExternalCheckSimulatorRecordedRequest,
+  type ExternalContextSimulator,
+  type ExternalContextSimulatorOptions,
+  type ExternalContextSimulatorRecordedRequest,
   type FeishuRecordedRequest,
   type FeishuSimulator,
   type FeishuSimulatorOptions,
@@ -108,6 +112,7 @@ export {
   type SimulatedBranch,
   type SimulatedCiStatus,
   type SimulatedComment,
+  type SimulatedContextItem,
   type SimulatedExternalCheckStatus,
   type SimulatedExternalCheckVerdict,
   type SimulatedFeishuCardActionInput,

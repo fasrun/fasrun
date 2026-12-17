@@ -3,6 +3,18 @@ export const PLUGIN_ID = 'spec' as const;
 
 export { archiveSpecs, type ArchiveSpecOptions, type ArchiveSpecResult } from './archive.js';
 export {
+  ARCHIVED_DESIGN_INDEX_FILENAME,
+  extractArchivedDesignIndexEntry,
+  IndexArchivedDesignInputSchema,
+  mergeArchivedDesignIndexFile,
+  parseArchivedDesignDecisions,
+  type ArchivedDesignDecisionItem,
+  type ArchivedDesignIndexEntry,
+  type ArchivedDesignIndexFile,
+  type ArchivedDesignIndexRecord,
+  type IndexArchivedDesignInput,
+} from './archived-design-index.js';
+export {
   CreateDriftFixWorkInputSchema,
   DRIFT_SEVERITIES,
   DRIFT_SOURCE_KINDS,

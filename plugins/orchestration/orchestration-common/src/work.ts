@@ -11,6 +11,12 @@ export type WorkSource = (typeof WORK_SOURCES)[number];
 export const WORK_CALL_MODES = ['personal_subscription', 'team_api'] as const;
 export type WorkCallMode = (typeof WORK_CALL_MODES)[number];
 
+export const TRIAGE_CONFIDENCE_LEVELS = ['high', 'medium', 'low'] as const;
+export type TriageConfidenceLevel = (typeof TRIAGE_CONFIDENCE_LEVELS)[number];
+
+export const WORK_SORT_MODES = ['priority', 'confidence'] as const;
+export type WorkSortMode = (typeof WORK_SORT_MODES)[number];
+
 export type WorkStatus =
   | 'pending'
   | 'front_running'
@@ -29,7 +35,8 @@ export type DiscussionLinkRole = 'primary' | 'context';
 
 export interface PendingHumanItem {
   readonly id: string;
-  readonly kind: 'late_message' | 'replan_limit' | 'agent_replan_request' | 'gate_escalation' | 'work_transfer';
+  readonly kind:
+    'late_message' | 'replan_limit' | 'agent_replan_request' | 'gate_escalation' | 'work_transfer' | 'clarification';
   readonly assigneeMemberId: string;
   readonly summary: string;
   readonly dataRef?: string;
@@ -50,6 +57,8 @@ export interface WorkRecord {
   readonly processTemplateId?: string | null;
   readonly scheduleRuleId?: string | null;
   readonly dispatchPriority?: number;
+  readonly triageConfidence?: TriageConfidenceLevel | null;
+  readonly triageConfidenceReason?: string | null;
   readonly status: WorkStatus;
   readonly phase: PlanPhase;
   readonly triggerMemberId: string;
@@ -131,6 +140,23 @@ export interface OrchestrationDataObject {
   readonly createdBy: string;
 }
 
+export interface HistoricalDesignReference {
+  readonly changeId: string;
+  readonly archivedDate: string;
+  readonly archivePath: string;
+  readonly capabilities: readonly string[];
+  readonly dataRef: string;
+  readonly trust: 'trusted_reference';
+  readonly readOnly: true;
+  readonly mandatoryConstraint: false;
+  readonly summary: string;
+  readonly designItems: readonly {
+    readonly designId: string;
+    readonly title: string;
+    readonly summary: string;
+  }[];
+}
+
 /** Trusted-only input structure passed to the execution-phase planner (physically excludes all untrusted data, D-12). */
 export interface TrustedPlannerContext {
   readonly workId: string;
@@ -142,6 +168,8 @@ export interface TrustedPlannerContext {
     readonly trust: 'confirmed';
     readonly content: string;
   }[];
+  /** Archived historical design references loaded by capability domain (human-confirmed reference only, never mandatory constraint, R-spec-010). */
+  readonly historicalDesignRefs?: readonly HistoricalDesignReference[] | undefined;
   readonly authorization: {
     readonly recordId: string;
     readonly policyVersion: string;

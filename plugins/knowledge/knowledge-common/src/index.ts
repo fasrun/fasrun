@@ -1,6 +1,58 @@
 // Shared contracts for knowledge governance: org guidelines, versioned process & spec templates, read-only Fasfile cache, and repo settings (SF-8 T006, D-6, R-knowledge-001, TC-SPC-002).
 import { z } from 'zod';
 
+export {
+  CODE_MAP_SYMBOL_KINDS,
+  QueryCodeMapInputSchema,
+  UpdateCodeMapInputSchema,
+  type CodeMapModuleEntry,
+  type CodeMapQueryResult,
+  type CodeMapSymbol,
+  type CodeMapSymbolKind,
+  type QueryCodeMapInput,
+  type RepoCodeMapDocument,
+  type RepoCodeMapRecord,
+  type UpdateCodeMapInput,
+} from './code-map.js';
+export {
+  CONTEXT_SOURCE_KINDS,
+  DIAGNOSTIC_SOURCE_KINDS,
+  isDiagnosticSourceKind,
+  QueryExternalContextInputSchema,
+  RegisterContextSourceInputSchema,
+  type ContextCacheRecord,
+  type ContextSourceKind,
+  type ContextSourceRecord,
+  type ExternalContextItem,
+  type ExternalContextQueryResult,
+  type QueryExternalContextInput,
+  type RegisterContextSourceInput,
+  type TriageInvestigationReport,
+} from './context-sources.js';
+export {
+  CHANGE_PROPOSAL_STATUSES,
+  CHANGE_PROPOSAL_TARGET_KINDS,
+  CreateRetrospectiveInputSchema,
+  LEGACY_ONBOARDING_GATE_TIMEOUT_HOURS,
+  MarkEvalCandidateInputSchema,
+  MISSING_TEST_LABEL,
+  ReviewChangeProposalInputSchema,
+  RunLegacyOnboardingInputSchema,
+  RunWeeklyRetrospectiveInputSchema,
+  type CreateRetrospectiveInput,
+  type KnowledgeChangeProposalRecord,
+  type KnowledgeChangeProposalStatus,
+  type KnowledgeChangeProposalTargetKind,
+  type LegacyOnboardingCapabilityDraft,
+  type LegacyRepoOnboardingResult,
+  type MarkEvalCandidateInput,
+  type RetrospectiveRecord,
+  type ReviewChangeProposalInput,
+  type RunLegacyOnboardingInput,
+  type RunWeeklyRetrospectiveInput,
+  type WeeklyRetrospectiveReport,
+} from './onboarding-retrospective.js';
+
 export const KNOWLEDGE_PLUGIN_ID = 'knowledge' as const;
 
 export const KNOWLEDGE_AUTONOMY_LEVELS = ['L1', 'L2', 'L3'] as const;
@@ -86,6 +138,39 @@ export const BUILT_IN_DEFAULT_PROCESS_TEMPLATES: readonly CreateProcessTemplateI
     },
     gateTimeoutHours: 12,
     maxReplans: 2,
+  },
+  {
+    templateKey: 'legacy-repo-onboarding',
+    name: '存量项目接入流程（2.17 默认）',
+    description: '从已有仓库提取 Fasfile 草案、fasrun.yaml 与分能力现行规格草案（规格评审默认时限 72 小时）',
+    applicableWorkTypes: ['maintenance', 'exploration'],
+    frontPhaseDefinition: {
+      steps: [
+        'knowledge.analyze_legacy_repo',
+        'knowledge.draft_fasfile_pr',
+        'human.approve_fasfile_pr',
+        'knowledge.update_code_map',
+        'knowledge.draft_capability_specs_pr',
+        'human.approve_spec_pr',
+      ],
+      acceptsWorkBeforeCompletion: true,
+    },
+    gateTimeoutHours: 72,
+    maxReplans: 2,
+  },
+  {
+    templateKey: 'weekly-retrospective',
+    name: '周复盘流程（2.17 默认）',
+    description: '每周定时汇总工作复盘摘要与指标产出周报与采纳建议（不写代码、不开代码 PR）',
+    applicableWorkTypes: ['maintenance'],
+    frontPhaseDefinition: {
+      scheduled: true,
+      opensCodePr: false,
+      modifiesCode: false,
+      steps: ['knowledge.collect_retrospectives', 'knowledge.generate_weekly_report'],
+    },
+    gateTimeoutHours: 72,
+    maxReplans: 0,
   },
 ] as const;
 

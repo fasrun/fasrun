@@ -59,6 +59,7 @@ import {
   createM3EntryMcpTools,
   createM3SearchMcpTool,
   createM4McpTools,
+  createM5McpTools,
   createMcpToolRegistry,
   createTodoNotificationService,
   createUnifiedSearchService,
@@ -153,13 +154,23 @@ import {
   type ServiceAccountService,
 } from '@fasrun/plugin-identity-backend';
 import {
+  createCodeMapService,
+  createExternalContextSourceService,
   createKnowledgeGovernanceService,
   createKnowledgeRepository,
+  createM5KnowledgeRepository,
+  createOnboardingAndRetrospectiveService,
   registerKnowledgeRoutes,
+  registerM5KnowledgeRoutes,
+  type CodeMapService,
+  type ExternalContextSourceService,
   type KnowledgeGovernanceService,
+  type OnboardingAndRetrospectiveService,
 } from '@fasrun/plugin-knowledge-backend';
 import type { KnowledgeAutonomyLevel } from '@fasrun/plugin-knowledge-common';
 import {
+  createArchivedDesignIndexRepository,
+  createArchivedDesignIndexService,
   createDriftFindingRepository,
   createSpecDriftDetectionService,
   createSpecRepository,
@@ -167,7 +178,7 @@ import {
   type PeriodicDriftAuditRunner,
   type ResolveRepoSpecSnapshotFn,
 } from '@fasrun/plugin-spec-backend';
-import type { SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
+import type { ArchivedDesignIndexService, SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
 import {
   createOrchestrationRepository,
   createProactiveWorkRepository,
@@ -257,6 +268,7 @@ export interface CoreHostOptions {
   specPeriodicAuditRunner?: PeriodicDriftAuditRunner;
   resolveRepoSpecSnapshot?: ResolveRepoSpecSnapshotFn;
   resolveOrgMaxAutonomyLevel?: (orgId: string) => Promise<KnowledgeAutonomyLevel>;
+  resolveContextSourceGatewayCredential?: (orgId: string, integrationId: string) => Promise<string | undefined>;
   telemetrySinks?: readonly TelemetrySink[];
   productTelemetryTransport?: TelemetryHttpTransport;
   productTelemetryHmacSecret?: string;
@@ -307,7 +319,11 @@ export interface CoreHost {
   readonly externalCheckService: ExternalCheckService;
   readonly webhookSubscriptionService: WebhookSubscriptionService;
   readonly specDriftDetectionService: SpecDriftDetectionService;
+  readonly archivedDesignIndexService: ArchivedDesignIndexService;
   readonly knowledgeService: KnowledgeGovernanceService;
+  readonly codeMapService: CodeMapService;
+  readonly contextSourceService: ExternalContextSourceService;
+  readonly onboardingRetrospectiveService: OnboardingAndRetrospectiveService;
   readonly docsService: DocsService;
   readonly assistantService: ContextAssistantService;
   readonly mcpToolRegistry: McpToolRegistry;
@@ -1363,9 +1379,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return { workId: created.work.id };
     },
   });
+  const archivedDesignIndexRepo = createArchivedDesignIndexRepository(specDb);
+  const archivedDesignIndexService = createArchivedDesignIndexService({
+    repository: archivedDesignIndexRepo,
+    audit,
+  });
   registerSpecRoutes(assembled.server, {
     prefix: '/api/spec/v1',
     driftService: specDriftDetectionService,
+    archivedDesignIndexService,
     ...(options.resolveRepoSpecSnapshot ? { resolveRepoSpecSnapshot: options.resolveRepoSpecSnapshot } : {}),
   });
 
@@ -1385,9 +1407,56 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return 'L2';
       }),
   });
+  const m5KnowledgeRepo = createM5KnowledgeRepository(knowledgeDb);
+  const resolveOrgContentExclusions = async (orgId: string) => {
+    const policies = await securityPolicyService.listActivePolicies(orgId);
+    const excludedPaths: string[] = [];
+    const excludedRepos: string[] = [];
+    for (const pol of policies) {
+      if (pol.category !== 'content_exclusion') continue;
+      if (Array.isArray(pol.rulePayload['excludedPaths'])) {
+        for (const p of pol.rulePayload['excludedPaths']) {
+          if (typeof p === 'string') excludedPaths.push(p);
+        }
+      }
+      if (Array.isArray(pol.rulePayload['excludedRepos'])) {
+        for (const r of pol.rulePayload['excludedRepos']) {
+          if (typeof r === 'string') excludedRepos.push(r);
+        }
+      }
+    }
+    return { excludedPaths, excludedRepos };
+  };
+  const codeMapService = createCodeMapService({
+    repository: m5KnowledgeRepo,
+    audit,
+    resolveOrgExcludedPaths: async (orgId) => (await resolveOrgContentExclusions(orgId)).excludedPaths,
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+  });
+  const contextSourceService = createExternalContextSourceService({
+    repository: m5KnowledgeRepo,
+    audit,
+    resolveOrgExclusions: resolveOrgContentExclusions,
+    ...(options.resolveContextSourceGatewayCredential
+      ? { resolveGatewayCredential: options.resolveContextSourceGatewayCredential }
+      : {}),
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+  });
+  const onboardingRetrospectiveService = createOnboardingAndRetrospectiveService({
+    repository: m5KnowledgeRepo,
+    knowledgeGovernanceService: knowledgeService,
+    audit,
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+  });
   registerKnowledgeRoutes(assembled.server, {
     prefix: '/api/knowledge/v1',
     knowledgeService,
+  });
+  registerM5KnowledgeRoutes(assembled.server, {
+    prefix: '/api/knowledge/v1',
+    codeMapService,
+    contextSourceService,
+    onboardingRetrospectiveService,
   });
 
   // --- M4 IDE / CLI / MCP Full Entry Contract, Work Status Route & Versioned Docs (SF-8 T008, D-8, R-entry-007) ---
@@ -2145,6 +2214,27 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   })) {
     mcpToolRegistry.registerMcpTool(tool);
   }
+  for (const tool of createM5McpTools({
+    queryCodeMap: (orgId, query) => codeMapService.queryCodeMap(orgId, query),
+    queryExternalContext: (input) =>
+      contextSourceService.queryContext({
+        orgId: input.orgId,
+        payload: {
+          sourceId: input.sourceId,
+          operation: input.operation,
+          query: input.query,
+          ...(input.serviceName ? { serviceName: input.serviceName } : {}),
+          ...(input.workId ? { workId: input.workId } : {}),
+          bypassCache: false,
+        },
+        actorId: input.actorId,
+        requestId: input.requestId,
+      }),
+    queryArchivedDesigns: (orgId, capability, repo) =>
+      archivedDesignIndexService.queryByCapability(orgId, capability, repo ? { repo } : undefined),
+  })) {
+    mcpToolRegistry.registerMcpTool(tool);
+  }
 
   const effectiveMcpAuth: AuthService = wrappedHostAuth ?? {
     authenticate: async (credential) => {
@@ -2320,7 +2410,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     externalCheckService,
     webhookSubscriptionService,
     specDriftDetectionService,
+    archivedDesignIndexService,
     knowledgeService,
+    codeMapService,
+    contextSourceService,
+    onboardingRetrospectiveService,
     docsService,
     assistantService,
     mcpToolRegistry,
