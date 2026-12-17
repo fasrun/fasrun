@@ -1,0 +1,795 @@
+// Unit & HTTP route tests for ProactiveWorkService (SF-9 T003, D-3, R-orchestration-011, TC-ORCHESTRATION-011).
+import type { AuditService } from '@fasrun/backend-plugin-api';
+import { newId } from '@fasrun/contracts-core';
+import type { TeamPendingCapacityResult } from '@fasrun/plugin-entry-common';
+import type { AuthorizationService } from '@fasrun/plugin-identity-node';
+import type {
+  ProactiveObservationRecord,
+  ProactivePolicyRecord,
+  ProactiveRuleRecord,
+  WorkRecord,
+} from '@fasrun/plugin-orchestration-common';
+import Fastify from 'fastify';
+import { describe, expect, it } from 'vitest';
+import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
+import type { ProactiveWorkRepository } from '../infrastructure/proactive-work-repository.js';
+import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
+import {
+  createProactiveWorkService,
+  matchesRepoPattern,
+  resolveEffectiveProactiveMode,
+} from './proactive-work-service.js';
+
+function createInMemoryProactiveRepo(): ProactiveWorkRepository {
+  const policies = new Map<string, ProactivePolicyRecord>();
+  const rules = new Map<string, ProactiveRuleRecord>();
+  const observations = new Map<string, ProactiveObservationRecord>();
+
+  return {
+    listPolicies: (orgId) => Promise.resolve([...policies.values()].filter((p) => p.orgId === orgId)),
+    getPolicy: (orgId, scopeType, scopeRefId) => Promise.resolve(policies.get(`${orgId}:${scopeType}:${scopeRefId}`)),
+    upsertPolicy: (input) => {
+      const key = `${input.orgId}:${input.scopeType}:${input.scopeRefId}`;
+      const existing = policies.get(key);
+      const now = new Date().toISOString();
+      const rec: ProactivePolicyRecord = {
+        id: existing?.id ?? newId('prp'),
+        orgId: input.orgId,
+        scopeType: input.scopeType,
+        scopeRefId: input.scopeRefId,
+        mode: input.mode,
+        orgAdminConfirmedBy: input.orgAdminConfirmedBy,
+        orgAdminConfirmedAt: input.orgAdminConfirmedAt ? input.orgAdminConfirmedAt.toISOString() : null,
+        auditRequestId: input.auditRequestId,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        createdBy: existing?.createdBy ?? input.actorId,
+        version: (existing?.version ?? 0) + 1,
+      };
+      policies.set(key, rec);
+      return Promise.resolve(rec);
+    },
+    listRules: (orgId, filter) =>
+      Promise.resolve(
+        [...rules.values()]
+          .filter((r) => r.orgId === orgId && (!filter?.teamId || r.teamId === filter.teamId))
+          .sort((a, b) => b.priority - a.priority),
+      ),
+    getRuleById: (orgId, ruleId) => {
+      const f = rules.get(ruleId);
+      return Promise.resolve(f && f.orgId === orgId ? f : undefined);
+    },
+    insertRule: (input) => {
+      const now = new Date().toISOString();
+      const rec: ProactiveRuleRecord = {
+        id: newId('prr'),
+        orgId: input.orgId,
+        teamId: input.teamId,
+        projectId: input.projectId,
+        name: input.name,
+        sourceSystem: input.sourceSystem,
+        repoPattern: input.repoPattern,
+        matchLabels: [...input.matchLabels],
+        matchFields: { ...input.matchFields },
+        processTemplateId: input.processTemplateId,
+        priority: input.priority,
+        enabled: input.enabled,
+        preAuthorizedBy: input.preAuthorizedBy,
+        preAuthorizationRecordId: input.preAuthorizationRecordId,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: input.createdBy,
+        version: 1,
+      };
+      rules.set(rec.id, rec);
+      return Promise.resolve(rec);
+    },
+    updateRule: (input) => {
+      const existing = rules.get(input.ruleId);
+      if (!existing || existing.orgId !== input.orgId) return Promise.resolve(undefined);
+      const updated: ProactiveRuleRecord = {
+        ...existing,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.repoPattern !== undefined ? { repoPattern: input.repoPattern } : {}),
+        ...(input.matchLabels !== undefined ? { matchLabels: [...input.matchLabels] } : {}),
+        ...(input.matchFields !== undefined ? { matchFields: { ...input.matchFields } } : {}),
+        ...(input.processTemplateId !== undefined ? { processTemplateId: input.processTemplateId } : {}),
+        ...(input.priority !== undefined ? { priority: input.priority } : {}),
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        updatedAt: new Date().toISOString(),
+        version: existing.version + 1,
+      };
+      rules.set(updated.id, updated);
+      return Promise.resolve(updated);
+    },
+    listObservations: (orgId, filter) =>
+      Promise.resolve(
+        [...observations.values()].filter(
+          (o) =>
+            o.orgId === orgId &&
+            (!filter?.teamId || o.teamId === filter.teamId) &&
+            (!filter?.status || o.status === filter.status),
+        ),
+      ),
+    getObservationById: (orgId, id) => {
+      const f = observations.get(id);
+      return Promise.resolve(f && f.orgId === orgId ? f : undefined);
+    },
+    getObservationByEvent: (orgId, sourceSystem, externalEventId) =>
+      Promise.resolve(
+        [...observations.values()].find(
+          (o) => o.orgId === orgId && o.sourceSystem === sourceSystem && o.externalEventId === externalEventId,
+        ),
+      ),
+    insertObservation: (input) => {
+      const now = new Date().toISOString();
+      const rec: ProactiveObservationRecord = {
+        id: newId('pro'),
+        orgId: input.orgId,
+        teamId: input.teamId,
+        ruleId: input.ruleId,
+        ruleName: input.ruleName,
+        sourceSystem: input.sourceSystem,
+        externalEventId: input.externalEventId,
+        repo: input.repo,
+        title: input.title,
+        predictedProcessTemplateId: input.predictedProcessTemplateId,
+        confidence: input.confidence,
+        status: 'pending',
+        decidedBy: null,
+        decidedAt: null,
+        decisionReason: null,
+        convertedWorkId: null,
+        payload: { ...input.payload },
+        createdAt: now,
+        updatedAt: now,
+        createdBy: input.createdBy,
+        version: 1,
+      };
+      observations.set(rec.id, rec);
+      return Promise.resolve(rec);
+    },
+    updateObservationDecision: (input) => {
+      const existing = observations.get(input.observationId);
+      if (!existing || existing.orgId !== input.orgId) return Promise.resolve(undefined);
+      const updated: ProactiveObservationRecord = {
+        ...existing,
+        status: input.status,
+        decidedBy: input.decidedBy,
+        decidedAt: input.decidedAt.toISOString(),
+        decisionReason: input.decisionReason,
+        convertedWorkId: input.convertedWorkId,
+        updatedAt: new Date().toISOString(),
+        version: existing.version + 1,
+      };
+      observations.set(updated.id, updated);
+      return Promise.resolve(updated);
+    },
+  };
+}
+
+function createFakeOrchRepo(): { repo: OrchestrationRepository; works: WorkRecord[] } {
+  const works: WorkRecord[] = [];
+  const repo = {
+    insertWork(input: Parameters<OrchestrationRepository['insertWork']>[0]): Promise<WorkRecord> {
+      const now = new Date().toISOString();
+      const rec: WorkRecord = {
+        id: newId('wrk'),
+        orgId: input.orgId,
+        projectId: input.projectId,
+        sourceEventKey: input.sourceEventKey,
+        title: input.title,
+        workType: input.workType ?? 'feature',
+        source: input.source ?? 'proactive',
+        callMode: input.callMode ?? 'team_api',
+        teamId: input.teamId ?? null,
+        repo: input.repo ?? null,
+        processTemplateId: input.processTemplateId ?? null,
+        scheduleRuleId: input.scheduleRuleId ?? null,
+        dispatchPriority: input.dispatchPriority ?? 0,
+        status: input.status,
+        phase: input.phase,
+        triggerMemberId: input.triggerMemberId,
+        authorizationRecordId: input.authorizationRecordId,
+        currentCfvId: null,
+        replanCount: 0,
+        maxReplans: input.maxReplans ?? 3,
+        pendingHumanItems: [],
+        createdAt: now,
+        updatedAt: now,
+        createdBy: input.createdBy,
+        version: 1,
+      };
+      works.push(rec);
+      return Promise.resolve(rec);
+    },
+  } as unknown as OrchestrationRepository;
+  return { repo, works };
+}
+
+function createFakeAuthz(): AuthorizationService {
+  return {
+    createRecord: (input: Parameters<AuthorizationService['createRecord']>[0]) =>
+      Promise.resolve({
+        id: newId('auth'),
+        orgId: input.orgId,
+        policyVersion: input.policyVersion,
+        scopeType: input.scopeType,
+        scopeRefId: input.scopeRefId,
+        requestStrength: input.requestStrength,
+        matchedRule: input.matchedRule,
+        principalId: input.principalId,
+        source: input.source,
+        grantedPermissions: [...input.grantedPermissions],
+        receiveScope: [...input.receiveScope],
+        createdAt: new Date().toISOString(),
+        createdBy: input.actorId,
+      }),
+  } as unknown as AuthorizationService;
+}
+
+function createFakeAudit(): { audit: AuditService; actions: string[] } {
+  const actions: string[] = [];
+  const audit: AuditService = {
+    record(_ctx, action) {
+      actions.push(action);
+      return Promise.resolve();
+    },
+    verifyChain: () => Promise.resolve({ ok: true, checkedCount: actions.length }),
+  };
+  return { audit, actions };
+}
+
+describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestration-011)', () => {
+  it('enforces observe mode triage (convert/ignore), hierarchy ceiling, org_admin auto confirmation + audit, pending limit pause, and explicit request bypass', async () => {
+    expect(matchesRepoPattern('*', 'xinghe/payment')).toBe(true);
+    expect(matchesRepoPattern('xinghe/*', 'xinghe/payment')).toBe(true);
+    expect(matchesRepoPattern('xinghe/core', 'xinghe/payment')).toBe(false);
+    expect(resolveEffectiveProactiveMode('observe', 'auto')).toBe('observe');
+    expect(resolveEffectiveProactiveMode('auto', 'off')).toBe('off');
+    expect(resolveEffectiveProactiveMode(undefined, undefined)).toBe('observe');
+
+    const orgId = newId('org');
+    const teamId = newId('tem');
+    const proactiveRepository = createInMemoryProactiveRepo();
+    const { repo: orchestrationRepository, works } = createFakeOrchRepo();
+    const { audit, actions } = createFakeAudit();
+    let teamPendingFull = false;
+
+    const svc = createProactiveWorkService({
+      proactiveRepository,
+      orchestrationRepository,
+      authorizationService: createFakeAuthz(),
+      audit,
+      checkTeamPendingCapacity: (_o, tId, source): Promise<TeamPendingCapacityResult> =>
+        teamPendingFull && source === 'proactive'
+          ? Promise.resolve({
+              allowed: false,
+              status: 'paused_by_pending_limit',
+              teamId: tId,
+              pendingCount: 5,
+              maxPendingDecisions: 5,
+              triggerSource: source,
+              reason: 'Team pending decision limit reached',
+            })
+          : Promise.resolve({
+              allowed: true,
+              teamId: tId,
+              pendingCount: 1,
+              maxPendingDecisions: 5,
+              triggerSource: source,
+            }),
+    });
+
+    // Create proactive rule matching jira + xinghe/* + label auto-triage + field severity=P1
+    const rule = await svc.createRule({
+      orgId,
+      actorId: 'mem_lead',
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        projectId: 'prj_pay',
+        name: 'P1 Bug Auto Rule',
+        sourceSystem: 'jira',
+        repoPattern: 'xinghe/*',
+        matchLabels: ['auto-triage'],
+        matchFields: { severity: 'P1' },
+        processTemplateId: 'tpl_bugfix',
+        priority: 200,
+        enabled: true,
+      },
+    });
+    expect(await svc.listRules(orgId, { teamId })).toHaveLength(1);
+
+    // Non-matching events (wrong source / wrong repo / missing label / wrong field) -> unmatched
+    expect(
+      (
+        await svc.evaluateIncomingEvent({
+          orgId,
+          requestId: newId('req'),
+          payload: {
+            teamId,
+            sourceSystem: 'feishu',
+            externalEventId: 'E-0',
+            repo: 'xinghe/pay',
+            title: 'Ignore me',
+            labels: ['auto-triage'],
+            fields: { severity: 'P1' },
+            confidence: 'low',
+          },
+        })
+      ).decision,
+    ).toBe('unmatched');
+    expect(
+      (
+        await svc.evaluateIncomingEvent({
+          orgId,
+          requestId: newId('req'),
+          payload: {
+            teamId,
+            sourceSystem: 'jira',
+            externalEventId: 'E-0b',
+            repo: 'other/pay',
+            title: 'Wrong repo',
+            labels: ['auto-triage'],
+            fields: { severity: 'P1' },
+            confidence: 'low',
+          },
+        })
+      ).decision,
+    ).toBe('unmatched');
+    expect(
+      (
+        await svc.evaluateIncomingEvent({
+          orgId,
+          requestId: newId('req'),
+          payload: {
+            teamId,
+            sourceSystem: 'jira',
+            externalEventId: 'E-0c',
+            repo: 'xinghe/pay',
+            title: 'Missing label',
+            labels: [],
+            fields: { severity: 'P1' },
+            confidence: 'low',
+          },
+        })
+      ).decision,
+    ).toBe('unmatched');
+    expect(
+      (
+        await svc.evaluateIncomingEvent({
+          orgId,
+          requestId: newId('req'),
+          payload: {
+            teamId,
+            sourceSystem: 'jira',
+            externalEventId: 'E-0d',
+            repo: 'xinghe/pay',
+            title: 'Wrong severity',
+            labels: ['auto-triage'],
+            fields: { severity: 'P3' },
+            confidence: 'low',
+          },
+        })
+      ).decision,
+    ).toBe('unmatched');
+
+    // Default mode is 'observe' -> two matching events create 2 observations and 0 works
+    const obs1Res = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        sourceSystem: 'jira',
+        externalEventId: 'XH-101',
+        repo: 'xinghe/payment',
+        title: 'Payment timeout spike',
+        labels: ['auto-triage'],
+        fields: { severity: 'P1' },
+        confidence: 'high',
+      },
+    });
+    expect(obs1Res.decision).toBe('observed');
+    // Duplicate event idempotently returns existing observation
+    const obs1Dup = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        sourceSystem: 'jira',
+        externalEventId: 'XH-101',
+        repo: 'xinghe/payment',
+        title: 'Payment timeout spike',
+        labels: ['auto-triage'],
+        fields: { severity: 'P1' },
+        confidence: 'high',
+      },
+    });
+    expect(
+      obs1Dup.decision === 'observed' &&
+        obs1Res.decision === 'observed' &&
+        obs1Dup.observation.id === obs1Res.observation.id,
+    ).toBe(true);
+
+    const obs2Res = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        sourceSystem: 'jira',
+        externalEventId: 'XH-102',
+        repo: 'xinghe/payment',
+        title: 'Duplicate alert noise',
+        labels: ['auto-triage'],
+        fields: { severity: 'P1' },
+        confidence: 'low',
+      },
+    });
+    expect(obs2Res.decision).toBe('observed');
+    expect(works).toHaveLength(0);
+
+    // Convert obs1 -> creates work with immutable human auth record; Ignore obs2 -> marks ignored
+    const obs1Id = obs1Res.decision === 'observed' ? obs1Res.observation.id : '';
+    const obs2Id = obs2Res.decision === 'observed' ? obs2Res.observation.id : '';
+    const converted = await svc.convertObservation({
+      orgId,
+      observationId: obs1Id,
+      actorId: 'mem_lead',
+      requestId: newId('req'),
+      payload: { workType: 'bug', note: 'Confirmed real incident' },
+    });
+    expect(converted.observation.status).toBe('converted');
+    expect(converted.work.source).toBe('proactive');
+    expect(converted.authorizationRecordId).toMatch(/^auth_/);
+
+    // Re-converting decided observation -> 409 Conflict
+    await expect(
+      svc.convertObservation({
+        orgId,
+        observationId: obs1Id,
+        actorId: 'mem_lead',
+        requestId: newId('req'),
+        payload: { workType: 'bug' },
+      }),
+    ).rejects.toThrow(/already been decided/i);
+    await expect(
+      svc.convertObservation({
+        orgId,
+        observationId: 'pro_missing',
+        actorId: 'mem_lead',
+        requestId: newId('req'),
+        payload: { workType: 'bug' },
+      }),
+    ).rejects.toThrow(/not found/i);
+
+    const ignored = await svc.ignoreObservation({
+      orgId,
+      observationId: obs2Id,
+      actorId: 'mem_lead',
+      requestId: newId('req'),
+      payload: { reason: 'Duplicate alert' },
+    });
+    expect(ignored.status).toBe('ignored');
+    await expect(
+      svc.ignoreObservation({
+        orgId,
+        observationId: obs2Id,
+        actorId: 'mem_lead',
+        requestId: newId('req'),
+        payload: { reason: 'again' },
+      }),
+    ).rejects.toThrow(/already been decided/i);
+    await expect(
+      svc.ignoreObservation({
+        orgId,
+        observationId: 'pro_missing',
+        actorId: 'mem_lead',
+        requestId: newId('req'),
+        payload: { reason: 'missing' },
+      }),
+    ).rejects.toThrow(/not found/i);
+
+    // Hierarchy & org_admin confirmation guards
+    await expect(
+      svc.upsertPolicy({
+        orgId,
+        actorId: 'mem_lead',
+        actorRoles: ['team_lead'],
+        requestId: newId('req'),
+        payload: { scopeType: 'organization', scopeRefId: orgId, mode: 'auto', orgAdminConfirmed: true },
+      }),
+    ).rejects.toThrow(/organization administrators/i);
+
+    await expect(
+      svc.upsertPolicy({
+        orgId,
+        actorId: 'mem_lead',
+        actorRoles: ['team_lead'],
+        requestId: newId('req'),
+        payload: { scopeType: 'team', scopeRefId: teamId, mode: 'auto', orgAdminConfirmed: true },
+      }),
+    ).rejects.toThrow(/cannot be looser than organization ceiling/i);
+
+    // Org admin without explicit confirmation -> 403
+    await expect(
+      svc.upsertPolicy({
+        orgId,
+        actorId: 'mem_orgadmin',
+        actorRoles: ['org_admin'],
+        requestId: newId('req'),
+        payload: { scopeType: 'organization', scopeRefId: orgId, mode: 'auto', orgAdminConfirmed: false },
+      }),
+    ).rejects.toThrow(/explicit confirmation/i);
+
+    // Org admin confirms org=auto & team=auto -> audit recorded
+    await svc.upsertPolicy({
+      orgId,
+      actorId: 'mem_orgadmin',
+      actorRoles: ['org_admin'],
+      requestId: newId('req'),
+      payload: {
+        scopeType: 'organization',
+        scopeRefId: orgId,
+        mode: 'auto',
+        orgAdminConfirmed: true,
+        confirmReason: 'Pilot approved',
+      },
+    });
+    await svc.upsertPolicy({
+      orgId,
+      actorId: 'mem_orgadmin',
+      actorRoles: ['org_admin'],
+      requestId: newId('req'),
+      payload: { scopeType: 'team', scopeRefId: teamId, mode: 'auto', orgAdminConfirmed: true },
+    });
+    expect(actions).toContain('orchestration.proactive_mode.changed');
+
+    // Auto mode with capacity -> automatically creates work
+    const autoCreated = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        sourceSystem: 'jira',
+        externalEventId: 'XH-103',
+        repo: 'xinghe/payment',
+        title: 'Auto handled bug',
+        labels: ['auto-triage'],
+        fields: { severity: 'P1' },
+        confidence: 'high',
+      },
+    });
+    expect(autoCreated.decision).toBe('auto_work_created');
+
+    // Auto mode when team pending limit is FULL -> paused_by_pending_limit!
+    teamPendingFull = true;
+    const paused = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        sourceSystem: 'jira',
+        externalEventId: 'XH-104',
+        repo: 'xinghe/payment',
+        title: 'Paused by pending limit',
+        labels: ['auto-triage'],
+        fields: { severity: 'P1' },
+        confidence: 'high',
+      },
+    });
+    expect(paused.decision).toBe('paused_by_pending_limit');
+    expect(actions).toContain('orchestration.proactive.paused_by_pending_limit');
+
+    // Explicit human request is NEVER blocked by pending limit or mode='off'!
+    const explicit = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        sourceSystem: 'jira',
+        externalEventId: 'XH-105',
+        repo: 'xinghe/payment',
+        title: 'Explicitly assigned by Alice',
+        labels: [],
+        fields: {},
+        confidence: 'high',
+        explicitRequesterId: 'mem_alice',
+      },
+    });
+    expect(explicit.decision).toBe('explicit_request_accepted');
+
+    // Team switches to 'off' -> matching proactive event ignored_mode_off
+    await svc.upsertPolicy({
+      orgId,
+      actorId: 'mem_lead',
+      actorRoles: ['team_lead'],
+      requestId: newId('req'),
+      payload: { scopeType: 'team', scopeRefId: teamId, mode: 'off' },
+    });
+    const offRes = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        sourceSystem: 'jira',
+        externalEventId: 'XH-106',
+        repo: 'xinghe/payment',
+        title: 'Ignored while off',
+        labels: ['auto-triage'],
+        fields: { severity: 'P1' },
+        confidence: 'medium',
+      },
+    });
+    expect(offRes.decision).toBe('ignored_mode_off');
+
+    // Update rule (disable it) -> unmatched; updating missing rule -> 404
+    const updatedRule = await svc.updateRule({
+      orgId,
+      ruleId: rule.id,
+      actorId: 'mem_lead',
+      requestId: newId('req'),
+      payload: {
+        enabled: false,
+        priority: 50,
+        name: 'Disabled Rule',
+        repoPattern: '*',
+        matchLabels: [],
+        matchFields: {},
+        processTemplateId: null,
+      },
+    });
+    expect(updatedRule.enabled).toBe(false);
+    expect(
+      (
+        await svc.evaluateIncomingEvent({
+          orgId,
+          requestId: newId('req'),
+          payload: {
+            teamId,
+            sourceSystem: 'jira',
+            externalEventId: 'XH-107',
+            repo: 'xinghe/payment',
+            title: 'Rule disabled',
+            labels: ['auto-triage'],
+            fields: { severity: 'P1' },
+            confidence: 'low',
+          },
+        })
+      ).decision,
+    ).toBe('unmatched');
+    await expect(
+      svc.updateRule({
+        orgId,
+        ruleId: 'prr_missing',
+        actorId: 'mem_lead',
+        requestId: newId('req'),
+        payload: { enabled: true },
+      }),
+    ).rejects.toThrow(/not found/i);
+  });
+
+  it('exercises registerProactiveWorkRoutes HTTP endpoints and problem+json error handling', async () => {
+    const orgId = newId('org');
+    const teamId = newId('tem');
+    const svc = createProactiveWorkService({
+      proactiveRepository: createInMemoryProactiveRepo(),
+      orchestrationRepository: createFakeOrchRepo().repo,
+      authorizationService: createFakeAuthz(),
+      audit: createFakeAudit().audit,
+    });
+
+    const app = Fastify({ logger: false });
+    let actor: { orgId: string; memberId: string; roles: string[] } | undefined;
+    app.addHook('onRequest', (request, _reply, done) => {
+      if (actor) {
+        (request as unknown as { fasrunPrincipal?: unknown }).fasrunPrincipal = {
+          orgId: actor.orgId,
+          principalId: actor.memberId,
+          memberId: actor.memberId,
+          principalType: 'user',
+          roles: actor.roles,
+        };
+      }
+      done();
+    });
+    registerProactiveWorkRoutes(app, { prefix: '/api/orchestration/v1', proactiveWorkService: svc });
+    await app.ready();
+
+    try {
+      expect((await app.inject({ method: 'GET', url: '/api/orchestration/v1/proactive/policy' })).statusCode).toBe(401);
+
+      actor = { orgId, memberId: 'mem_lead', roles: ['team_lead'] };
+      expect(
+        (await app.inject({ method: 'PUT', url: '/api/orchestration/v1/proactive/policy', payload: { bad: true } }))
+          .statusCode,
+      ).toBe(422);
+
+      // Team tries auto under default observe ceiling -> 422
+      expect(
+        (
+          await app.inject({
+            method: 'PUT',
+            url: '/api/orchestration/v1/proactive/policy',
+            payload: { scopeType: 'team', scopeRefId: teamId, mode: 'auto' },
+          })
+        ).statusCode,
+      ).toBe(422);
+
+      const ruleRes = await app.inject({
+        method: 'POST',
+        url: '/api/orchestration/v1/proactive/rules',
+        payload: { teamId, projectId: 'prj_1', name: 'Route Rule', sourceSystem: 'jira', matchLabels: ['triage'] },
+      });
+      expect(ruleRes.statusCode).toBe(201);
+      const ruleId = ruleRes.json<{ rule: { id: string } }>().rule.id;
+
+      expect(
+        (await app.inject({ method: 'GET', url: `/api/orchestration/v1/proactive/rules?teamId=${teamId}` })).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await app.inject({
+            method: 'PATCH',
+            url: `/api/orchestration/v1/proactive/rules/${ruleId}`,
+            payload: { priority: 150 },
+          })
+        ).statusCode,
+      ).toBe(200);
+
+      const evalRes = await app.inject({
+        method: 'POST',
+        url: '/api/orchestration/v1/proactive/events/evaluate',
+        payload: {
+          teamId,
+          sourceSystem: 'jira',
+          externalEventId: 'RT-1',
+          repo: 'xinghe/app',
+          title: 'HTTP Observed Ticket',
+          labels: ['triage'],
+        },
+      });
+      expect(evalRes.statusCode).toBe(200);
+      const obsId = evalRes.json<{ observation: { id: string } }>().observation.id;
+
+      expect(
+        (
+          await app.inject({
+            method: 'GET',
+            url: `/api/orchestration/v1/proactive/observations?teamId=${teamId}&status=pending`,
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/api/orchestration/v1/proactive/observations/${obsId}/convert`,
+            payload: { workType: 'bug' },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/api/orchestration/v1/proactive/observations/${obsId}/ignore`,
+            payload: { reason: 'dup' },
+          })
+        ).statusCode,
+      ).toBe(409);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/api/orchestration/v1/proactive/observations/pro_missing/ignore',
+            payload: { reason: 'x' },
+          })
+        ).statusCode,
+      ).toBe(404);
+      expect((await app.inject({ method: 'GET', url: '/api/orchestration/v1/proactive/policy' })).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+});

@@ -157,10 +157,13 @@ import {
 import type { SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
 import {
   createOrchestrationRepository,
+  createProactiveWorkRepository,
+  createProactiveWorkService,
   createScheduleRuleService,
   createTeamOrchestrationService,
   registerOrchestrationRoutes,
   type OrchestrationRepository,
+  type ProactiveWorkService,
   type ScheduleRuleService,
   type TeamOrchestrationService,
 } from '@fasrun/plugin-orchestration-backend';
@@ -1203,10 +1206,26 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(options.entryClock ? { clock: options.entryClock } : {}),
   });
 
+  const proactiveWorkRepository = createProactiveWorkRepository(orchestrationDb);
+  const proactiveWorkService: ProactiveWorkService = createProactiveWorkService({
+    proactiveRepository: proactiveWorkRepository,
+    orchestrationRepository,
+    authorizationService: identityAuthorizationService,
+    audit,
+    resolveIsOrgAdmin: async (orgId, actorId) => {
+      const roles = await rbacRepo.listActiveRoleAssignments(orgId, actorId);
+      return roles.some((r) => r.roleCode === 'org_admin');
+    },
+    checkTeamPendingCapacity: (orgId, teamId, triggerSource) =>
+      todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource),
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+  });
+
   registerOrchestrationRoutes(assembled.server, {
     prefix: '/api/orchestration/v1',
     teamOrchestrationService,
     scheduleRuleService,
+    proactiveWorkService,
   });
 
   const specDb = createDatabaseService(pool, 'spec');

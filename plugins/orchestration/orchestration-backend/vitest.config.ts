@@ -24,6 +24,9 @@ export default defineConfig({
         'src/application/schedule-rule-service.ts': {
           branches: 90,
         },
+        'src/application/proactive-work-service.ts': {
+          branches: 90,
+        },
       },
     },
     projects: [

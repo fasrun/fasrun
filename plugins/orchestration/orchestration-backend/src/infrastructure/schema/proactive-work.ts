@@ -1,0 +1,153 @@
+// Drizzle schema for orchestration.proactive_policy, orchestration.proactive_rule, and orchestration.proactive_observation
+// (SF-9 T003, D-3, R-orchestration-011).
+import { idCheck } from '@fasrun/backend-defaults';
+import { sql } from 'drizzle-orm';
+import { boolean, check, index, integer, jsonb, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { orchestrationSchema } from './schema.js';
+
+export const proactivePolicy = orchestrationSchema.table(
+  'proactive_policy',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    scopeType: text('scope_type').notNull(),
+    scopeRefId: text('scope_ref_id').notNull(),
+    mode: text('mode').notNull().default('observe'),
+    orgAdminConfirmedBy: text('org_admin_confirmed_by'),
+    orgAdminConfirmedAt: timestamp('org_admin_confirmed_at', { withTimezone: true }),
+    auditRequestId: text('audit_request_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text('created_by').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_proactive_policy', columns: [t.id] }),
+    idCheck(t.id, 'prp'),
+    idCheck(t.orgId, 'org'),
+    check('ck_proactive_policy_scope_type', sql`${t.scopeType} in ('organization', 'team')`),
+    check(
+      'ck_proactive_policy_scope_ref_id_length',
+      sql`char_length(${t.scopeRefId}) >= 1 and char_length(${t.scopeRefId}) <= 128`,
+    ),
+    check('ck_proactive_policy_mode', sql`${t.mode} in ('off', 'observe', 'auto')`),
+    check('ck_proactive_policy_version_positive', sql`${t.version} >= 1`),
+    uniqueIndex('uq_proactive_policy_org_scope').on(t.orgId, t.scopeType, t.scopeRefId),
+  ],
+);
+
+export const proactiveRule = orchestrationSchema.table(
+  'proactive_rule',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    projectId: text('project_id').notNull(),
+    name: text('name').notNull(),
+    sourceSystem: text('source_system').notNull(),
+    repoPattern: text('repo_pattern').notNull().default('*'),
+    matchLabels: jsonb('match_labels')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    matchFields: jsonb('match_fields')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    processTemplateId: text('process_template_id'),
+    priority: integer('priority').notNull().default(100),
+    enabled: boolean('enabled').notNull().default(true),
+    preAuthorizedBy: text('pre_authorized_by').notNull(),
+    preAuthorizationRecordId: text('pre_authorization_record_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text('created_by').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_proactive_rule', columns: [t.id] }),
+    idCheck(t.id, 'prr'),
+    idCheck(t.orgId, 'org'),
+    idCheck(t.preAuthorizationRecordId, 'auth'),
+    check('ck_proactive_rule_team_id_length', sql`char_length(${t.teamId}) >= 1 and char_length(${t.teamId}) <= 128`),
+    check(
+      'ck_proactive_rule_project_id_length',
+      sql`char_length(${t.projectId}) >= 1 and char_length(${t.projectId}) <= 128`,
+    ),
+    check('ck_proactive_rule_name_length', sql`char_length(${t.name}) >= 1 and char_length(${t.name}) <= 200`),
+    check(
+      'ck_proactive_rule_source_system_length',
+      sql`char_length(${t.sourceSystem}) >= 1 and char_length(${t.sourceSystem}) <= 80`,
+    ),
+    check(
+      'ck_proactive_rule_repo_pattern_length',
+      sql`char_length(${t.repoPattern}) >= 1 and char_length(${t.repoPattern}) <= 256`,
+    ),
+    check('ck_proactive_rule_priority_range', sql`${t.priority} >= 0 and ${t.priority} <= 1000`),
+    check('ck_proactive_rule_version_positive', sql`${t.version} >= 1`),
+    uniqueIndex('uq_proactive_rule_org_team_name').on(t.orgId, t.teamId, t.name),
+    index('ix_proactive_rule_org_team_enabled').on(t.orgId, t.teamId, t.enabled),
+  ],
+);
+
+export const proactiveObservation = orchestrationSchema.table(
+  'proactive_observation',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    ruleId: text('rule_id').notNull(),
+    ruleName: text('rule_name').notNull(),
+    sourceSystem: text('source_system').notNull(),
+    externalEventId: text('external_event_id').notNull(),
+    repo: text('repo').notNull(),
+    title: text('title').notNull(),
+    predictedProcessTemplateId: text('predicted_process_template_id'),
+    confidence: text('confidence').notNull().default('medium'),
+    status: text('status').notNull().default('pending'),
+    decidedBy: text('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionReason: text('decision_reason'),
+    convertedWorkId: text('converted_work_id'),
+    payload: jsonb('payload')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text('created_by').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_proactive_observation', columns: [t.id] }),
+    idCheck(t.id, 'pro'),
+    idCheck(t.orgId, 'org'),
+    idCheck(t.ruleId, 'prr'),
+    check(
+      'ck_proactive_observation_team_id_length',
+      sql`char_length(${t.teamId}) >= 1 and char_length(${t.teamId}) <= 128`,
+    ),
+    check(
+      'ck_proactive_observation_rule_name_length',
+      sql`char_length(${t.ruleName}) >= 1 and char_length(${t.ruleName}) <= 200`,
+    ),
+    check(
+      'ck_proactive_observation_source_system_length',
+      sql`char_length(${t.sourceSystem}) >= 1 and char_length(${t.sourceSystem}) <= 80`,
+    ),
+    check(
+      'ck_proactive_observation_external_event_id_length',
+      sql`char_length(${t.externalEventId}) >= 1 and char_length(${t.externalEventId}) <= 200`,
+    ),
+    check('ck_proactive_observation_repo_length', sql`char_length(${t.repo}) >= 1 and char_length(${t.repo}) <= 256`),
+    check(
+      'ck_proactive_observation_title_length',
+      sql`char_length(${t.title}) >= 1 and char_length(${t.title}) <= 500`,
+    ),
+    check('ck_proactive_observation_confidence', sql`${t.confidence} in ('high', 'medium', 'low')`),
+    check('ck_proactive_observation_status', sql`${t.status} in ('pending', 'converted', 'ignored')`),
+    check('ck_proactive_observation_version_positive', sql`${t.version} >= 1`),
+    uniqueIndex('uq_proactive_observation_org_event').on(t.orgId, t.sourceSystem, t.externalEventId),
+    index('ix_proactive_observation_org_team_status').on(t.orgId, t.teamId, t.status),
+  ],
+);

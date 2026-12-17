@@ -1,8 +1,24 @@
-export type { ScheduleRuleService, TeamOrchestrationService } from '@fasrun/plugin-orchestration-node';
+export type {
+  ProactiveWorkService,
+  ScheduleRuleService,
+  TeamOrchestrationService,
+} from '@fasrun/plugin-orchestration-node';
 export {
   registerOrchestrationRoutes,
   type RegisterOrchestrationRoutesOptions,
 } from './application/orchestration-routes.js';
+export { registerProactiveWorkRoutes } from './application/proactive-work-routes.js';
+export {
+  createProactiveWorkService,
+  matchesProactiveRule,
+  matchesRepoPattern,
+  resolveEffectiveProactiveMode,
+  type CreateProactiveWorkServiceOptions,
+} from './application/proactive-work-service.js';
+export {
+  createProactiveWorkRepository,
+  type ProactiveWorkRepository,
+} from './infrastructure/proactive-work-repository.js';
 export {
   createScheduleRuleService,
   isValidCronExpression,

@@ -8,14 +8,20 @@ import {
   TransferWorkInputSchema,
   UpdateScheduleRuleInputSchema,
 } from '@fasrun/plugin-orchestration-common';
-import type { ScheduleRuleService, TeamOrchestrationService } from '@fasrun/plugin-orchestration-node';
+import type {
+  ProactiveWorkService,
+  ScheduleRuleService,
+  TeamOrchestrationService,
+} from '@fasrun/plugin-orchestration-node';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { ZodError } from 'zod';
+import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
 
 export interface RegisterOrchestrationRoutesOptions {
   readonly prefix?: string;
   readonly teamOrchestrationService: TeamOrchestrationService;
   readonly scheduleRuleService: ScheduleRuleService;
+  readonly proactiveWorkService?: ProactiveWorkService;
 }
 
 function sendOrchestrationError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -317,4 +323,8 @@ export function registerOrchestrationRoutes(
       }
     },
   );
+
+  if (options.proactiveWorkService) {
+    registerProactiveWorkRoutes(server, { prefix, proactiveWorkService: options.proactiveWorkService });
+  }
 }

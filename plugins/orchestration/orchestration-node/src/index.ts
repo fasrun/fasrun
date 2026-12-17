@@ -4,6 +4,9 @@ import type { DataLabels } from '@fasrun/contracts-core';
 import type {
   AiReviewFinding,
   AiReviewRuleInput,
+  ConvertProactiveObservationPayload,
+  ConvertProactiveObservationResult,
+  CreateProactiveRulePayload,
   CreateScheduleRulePayload,
   CreateWorkbenchWorkPayload,
   CreateWorkbenchWorkResult,
@@ -12,12 +15,21 @@ import type {
   DispatchBudgetReleaseResult,
   DispatchReorderPayload,
   DispatchReorderResult,
+  EvaluateProactiveEventPayload,
+  IgnoreProactiveObservationPayload,
   PlanStepKind,
+  ProactiveEventEvaluationResult,
+  ProactiveObservationRecord,
+  ProactiveObservationStatus,
+  ProactivePolicyRecord,
+  ProactiveRuleRecord,
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
   TransferWorkPayload,
   TransferWorkResult,
+  UpdateProactiveRulePayload,
   UpdateScheduleRulePayload,
+  UpsertProactivePolicyPayload,
   WorkRecord,
 } from '@fasrun/plugin-orchestration-common';
 
@@ -176,5 +188,59 @@ export interface ScheduleRuleService {
 
 export const scheduleRuleServiceRef = createServiceRef<ScheduleRuleService>({
   id: 'orchestration.scheduleRuleService',
+  scope: 'root',
+});
+
+/** Proactive work rules, three-tier reception mode (off/observe/auto), and observation triage service (SF-9 T003, D-3, R-orchestration-011). */
+export interface ProactiveWorkService {
+  listPolicies(orgId: string): Promise<readonly ProactivePolicyRecord[]>;
+  upsertPolicy(input: {
+    readonly orgId: string;
+    readonly payload: UpsertProactivePolicyPayload;
+    readonly actorId: string;
+    readonly actorRoles: readonly string[];
+    readonly requestId: string;
+  }): Promise<ProactivePolicyRecord>;
+  listRules(orgId: string, filter?: { readonly teamId?: string }): Promise<readonly ProactiveRuleRecord[]>;
+  createRule(input: {
+    readonly orgId: string;
+    readonly payload: CreateProactiveRulePayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ProactiveRuleRecord>;
+  updateRule(input: {
+    readonly orgId: string;
+    readonly ruleId: string;
+    readonly payload: UpdateProactiveRulePayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ProactiveRuleRecord>;
+  evaluateIncomingEvent(input: {
+    readonly orgId: string;
+    readonly payload: EvaluateProactiveEventPayload;
+    readonly requestId: string;
+  }): Promise<ProactiveEventEvaluationResult>;
+  listObservations(
+    orgId: string,
+    filter?: { readonly teamId?: string; readonly status?: ProactiveObservationStatus },
+  ): Promise<readonly ProactiveObservationRecord[]>;
+  convertObservation(input: {
+    readonly orgId: string;
+    readonly observationId: string;
+    readonly payload: ConvertProactiveObservationPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ConvertProactiveObservationResult>;
+  ignoreObservation(input: {
+    readonly orgId: string;
+    readonly observationId: string;
+    readonly payload: IgnoreProactiveObservationPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ProactiveObservationRecord>;
+}
+
+export const proactiveWorkServiceRef = createServiceRef<ProactiveWorkService>({
+  id: 'orchestration.proactiveWorkService',
   scope: 'root',
 });
