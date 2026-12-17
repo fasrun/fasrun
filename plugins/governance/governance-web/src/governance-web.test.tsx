@@ -5,7 +5,13 @@ import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it } from 'vitest';
-import { AdminAuditPage, AdminBudgetsPage, AdminSecurityPoliciesPage, createGovernanceWebPlugin } from './index.js';
+import {
+  AdminAuditPage,
+  AdminBudgetsPage,
+  AdminPluginsPage,
+  AdminSecurityPoliciesPage,
+  createGovernanceWebPlugin,
+} from './index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -27,12 +33,40 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
   };
 }
 
-describe('@fasrun/plugin-governance-web C6/C7/C8', () => {
-  it('registers built-in governance plugin with C6/C7/C8 routes', () => {
+describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
+  it('registers built-in governance plugin with C5/C6/C7/C8 routes', () => {
     const plugin = createGovernanceWebPlugin();
     expect(plugin.id).toBe('fasrun.plugin.governance');
     expect(plugin.isBuiltIn).toBe(true);
-    expect(plugin.extensions.length).toBe(6);
+    expect(plugin.extensions.length).toBe(8);
+  });
+
+  it('C5 renders installed plugins, enforces SoD on new permissions, and passes axe-core', async () => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <AdminPluginsPage canApprove canSecurityReview />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.querySelector('[data-testid="page-admin-plugins"]')?.textContent).toContain('插件管理');
+      const reqTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((b) =>
+        b.textContent?.includes('审批队列'),
+      )!;
+      act(() => {
+        reqTab.click();
+      });
+      const approveBtn = container.querySelector(
+        '[data-testid="c5-approve-btn-plr_01J0XINGHE0000000000000001"]',
+      ) as HTMLButtonElement;
+      expect(approveBtn.disabled).toBe(true);
+      const res = await axe.run(container);
+      const bad = res.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(bad).toEqual([]);
+    } finally {
+      unmount();
+    }
   });
 
   it('C6 renders hierarchical budgets, enforces child <= parent limit, shows zero money for personal subscription, and passes axe-core', async () => {

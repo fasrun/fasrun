@@ -147,6 +147,9 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'cost.view',
       'budget.release',
       'insight.usage_view',
+      'plugin.view',
+      'automation.manage',
+      'merge.auto_rule',
       'team.manage',
     ]),
     hasTeamRole: true,
@@ -170,6 +173,10 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'integration.manage',
       'env_template.manage',
       'insight.usage_view',
+      'plugin.view',
+      'plugin.approve',
+      'automation.manage',
+      'merge.auto_rule',
       'org.manage',
       'team.manage',
     ]),
@@ -188,7 +195,15 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     displayName: '许知微',
     email: 'xu.zhiwei@xinghe.tech',
     roleSummary: '安全管理员',
-    permissions: new Set(['work.view', 'audit.view', 'policy.propose', 'policy.confirm', 'security.manage']),
+    permissions: new Set([
+      'work.view',
+      'audit.view',
+      'policy.propose',
+      'policy.confirm',
+      'plugin.view',
+      'plugin.security_review',
+      'security.manage',
+    ]),
     hasTeamRole: true,
   },
   budget_admin: {
@@ -989,6 +1004,32 @@ export function PortalWorkbenchApp({
           defaultAutonomyLevel: r.autonomyLevel,
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
+      getProactiveProps: () => ({
+        onAuditNotice: (msg) => setNoticeBanner(msg),
+        onConvertObservationToWork: (obs, createdKey) => {
+          const workId = `wrk_pro_${Date.now()}`;
+          setAllPortalWorks((prev) => [
+            {
+              id: workId,
+              key: createdKey,
+              orgId,
+              teamId: 'tem_01J0XINGHE0000000000000002',
+              teamName: '业务研发组',
+              title: obs.title,
+              repository: obs.repository,
+              triggerMemberName: persona.displayName,
+              status: 'specifying',
+              autonomyLevel: 'L2',
+              lastExecutionFailed: false,
+              activeDurationMs: 0,
+            },
+            ...prev,
+          ]);
+        },
+      }),
+      getMergeRulesProps: () => ({
+        onAuditNotice: (msg) => setNoticeBanner(msg),
+      }),
     });
 
     const insightPlugin = createInsightWebPlugin({
@@ -999,6 +1040,9 @@ export function PortalWorkbenchApp({
       },
       getInitialWorkFilter: () => traceWorkFilterRef.current,
       getInitialTraceId: () => selectedTraceIdRef.current,
+      getUsageInsightsProps: () => ({
+        feedbacks: workFeedbacksRef.current,
+      }),
       getPersonalAnalyticsProps: () => ({
         orgName: orgNameRef.current,
         scopeMode: personalInsightScopeRef.current.scopeMode,
@@ -1113,7 +1157,11 @@ export function PortalWorkbenchApp({
       ],
     });
 
-    const governancePlugin = createGovernanceWebPlugin();
+    const governancePlugin = createGovernanceWebPlugin({
+      getPluginsProps: () => ({
+        onAuditNotice: (msg) => setNoticeBanner(msg),
+      }),
+    });
     const connectPlugin = createConnectWebPlugin();
 
     return createFrontendAppRegistry([

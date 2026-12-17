@@ -7,12 +7,14 @@ import {
 } from '@fasrun/frontend-plugin-api';
 import { AdminAuditPage, type AdminAuditPageProps } from './AdminAuditPage.js';
 import { AdminBudgetsPage, type AdminBudgetsPageProps } from './AdminBudgetsPage.js';
+import { AdminPluginsPage, type AdminPluginsPageProps } from './AdminPluginsPage.js';
 import { AdminSecurityPoliciesPage, type AdminSecurityPoliciesPageProps } from './AdminSecurityPoliciesPage.js';
 
 export interface CreateGovernanceWebPluginOptions {
   readonly getBudgetsProps?: () => AdminBudgetsPageProps;
   readonly getAuditProps?: () => AdminAuditPageProps;
   readonly getSecurityPoliciesProps?: () => AdminSecurityPoliciesPageProps;
+  readonly getPluginsProps?: () => AdminPluginsPageProps;
 }
 
 export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOptions = {}): FrontendPluginManifest {
@@ -22,6 +24,30 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
     version: '0.1.0',
     isBuiltIn: true,
     extensions: [
+      createNavItemExtension({
+        id: 'governance.nav.admin.plugins',
+        surface: 'admin',
+        group: 'main',
+        label: '插件管理',
+        path: '/admin/plugins',
+        order: 45,
+        requiredPermissions: ['plugin.view'],
+      }),
+      createPageExtension({
+        id: 'governance.page.admin.plugins',
+        surface: 'admin',
+        path: '/admin/plugins',
+        title: '插件管理',
+        requiredPermissions: ['plugin.view'],
+        render: (ctx) => (
+          <AdminPluginsPage
+            {...(options.getPluginsProps?.() ?? {})}
+            currentActorName={ctx.memberDisplayName}
+            canSecurityReview={ctx.effectivePermissions.has('plugin.security_review')}
+            canApprove={ctx.effectivePermissions.has('plugin.approve')}
+          />
+        ),
+      }),
       createNavItemExtension({
         id: 'governance.nav.admin.budgets',
         surface: 'admin',
