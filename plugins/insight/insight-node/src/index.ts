@@ -12,8 +12,14 @@ import {
   type GateMetricsQuery,
   type GateMetricsSummary,
   type HoursBaselineRecord,
+  type M5UsageAttributionSourceRecord,
   type NodeTelemetryState,
+  type PersonalActivityResponse,
+  type PersonalAnalyticsResponse,
+  type PersonalCostsResponse,
+  type PersonalInsightQuery,
   type ProductEventRecord,
+  type SubmitWorkFeedbackInput,
   type TelemetryConfigRecord,
   type TelemetryEnvelope,
   type TelemetryLogLevel,
@@ -28,12 +34,16 @@ import {
   type TraceSearchFilter,
   type TraceSummary,
   type UpsertHoursBaselinesInput,
+  type UsageAttributionDailyRecord,
   type UsageDailyRollupRecord,
   type UsageDailySourceRecord,
   type UsageInsightCsvExport,
   type UsageInsightQuery,
   type UsageInsightReport,
   type UpdateTelemetryConfigInput,
+  type WorkFeedbackRecord,
+  type WorkFeedbackSummary,
+  type WorkRetrospectiveFeedbackContext,
 } from '@fasrun/plugin-insight-common';
 import { metrics, SpanStatusCode, trace, type Attributes, type Histogram, type Tracer } from '@opentelemetry/api';
 
@@ -579,4 +589,68 @@ export interface ProductTelemetryService {
 
 export const productTelemetryServiceRef = createServiceRef<ProductTelemetryService>({
   id: 'insight.productTelemetryService',
+});
+
+/** Caller authorization scope for B13-B15 personal insights and work feedback (SF-9 T007, D-7, R-insight-005). */
+export interface PersonalInsightScopeContext {
+  readonly mode: 'member' | 'team' | 'organization' | 'forbidden';
+  readonly memberId: string;
+  readonly allowedTeamIds?: readonly string[];
+  readonly isOrgAdmin: boolean;
+  readonly isPurePlatformAdmin?: boolean;
+}
+
+/** Work completion and visibility check result resolved by the host before recording lightweight feedback. */
+export interface WorkFeedbackTargetInfo {
+  readonly workId: string;
+  readonly orgId: string;
+  readonly teamId: string;
+  readonly isCompleted: boolean;
+  readonly canView: boolean;
+}
+
+/** M5 extended insight service: daily attribution rollups, lightweight work feedback, and personal B13-B15 queries (SF-9 T007, D-7, R-insight-005). */
+export interface M5InsightService {
+  runAttributionDailyRollup(input: {
+    readonly orgId: string;
+    readonly records: readonly M5UsageAttributionSourceRecord[];
+    readonly actorId: string;
+  }): Promise<readonly UsageAttributionDailyRecord[]>;
+  submitWorkFeedback(input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly memberId: string;
+    readonly payload: SubmitWorkFeedbackInput;
+    readonly requestId: string;
+  }): Promise<WorkFeedbackRecord>;
+  getWorkFeedbackForRetrospective(input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly scope: PersonalInsightScopeContext;
+  }): Promise<WorkRetrospectiveFeedbackContext>;
+  getScopedFeedbackSummary(input: {
+    readonly orgId: string;
+    readonly scope: UsageInsightScopeContext;
+    readonly fromDate?: string;
+    readonly toDate?: string;
+  }): Promise<WorkFeedbackSummary>;
+  getPersonalAnalytics(input: {
+    readonly orgId: string;
+    readonly scope: PersonalInsightScopeContext;
+    readonly query?: PersonalInsightQuery;
+  }): Promise<PersonalAnalyticsResponse>;
+  getPersonalCosts(input: {
+    readonly orgId: string;
+    readonly scope: PersonalInsightScopeContext;
+    readonly query?: PersonalInsightQuery;
+  }): Promise<PersonalCostsResponse>;
+  getPersonalActivity(input: {
+    readonly orgId: string;
+    readonly scope: PersonalInsightScopeContext;
+    readonly query?: PersonalInsightQuery;
+  }): Promise<PersonalActivityResponse>;
+}
+
+export const m5InsightServiceRef = createServiceRef<M5InsightService>({
+  id: 'insight.m5InsightService',
 });

@@ -3,7 +3,9 @@
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  computeM5HabitsAndAttribution,
   computeUsageInsightReport,
+  computeWorkFeedbackSummary,
   DEFAULT_HOURS_BASELINES,
   formatUsageInsightCsv,
   resolveBaselineHours,
@@ -19,12 +21,14 @@ import {
   type UsageInsightReport,
 } from '@fasrun/plugin-insight-common';
 import type { UsageInsightScopeContext, UsageInsightService } from '@fasrun/plugin-insight-node';
+import type { M5InsightRepository } from '../infrastructure/m5-insight-repository.js';
 import type { UsageInsightRepository } from '../infrastructure/usage-repository.js';
 
 const METRIC_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface CreateUsageInsightServiceOptions {
   readonly repository: UsageInsightRepository;
+  readonly m5Repository?: M5InsightRepository;
   readonly audit: AuditService;
   readonly clock?: () => Date;
 }
@@ -115,7 +119,7 @@ export function createUsageInsightService(options: CreateUsageInsightServiceOpti
       ...(q.projectId ? { projectId: q.projectId } : {}),
     });
 
-    return computeUsageInsightReport({
+    const baseReport = computeUsageInsightReport({
       orgId,
       scope: {
         mode: resolvedScope.mode,
@@ -126,6 +130,38 @@ export function createUsageInsightService(options: CreateUsageInsightServiceOpti
       },
       rollups,
     });
+
+    if (!options.m5Repository) {
+      return baseReport;
+    }
+
+    const [attributionRows, feedbacks] = await Promise.all([
+      options.m5Repository.listAttributionDaily({
+        orgId,
+        ...(q.fromDate ? { fromDate: q.fromDate } : {}),
+        ...(q.toDate ? { toDate: q.toDate } : {}),
+        ...(resolvedScope.teamIds !== undefined ? { teamIds: resolvedScope.teamIds } : {}),
+        ...(q.projectId ? { projectId: q.projectId } : {}),
+      }),
+      options.m5Repository.listWorkFeedback({
+        orgId,
+        ...(resolvedScope.teamIds !== undefined ? { teamIds: resolvedScope.teamIds } : {}),
+        ...(q.fromDate ? { fromIso: `${q.fromDate}T00:00:00.000Z` } : {}),
+        ...(q.toDate ? { toIso: `${q.toDate}T23:59:59.999Z` } : {}),
+      }),
+    ]);
+
+    const { habits, attribution: m5Attribution } = computeM5HabitsAndAttribution({
+      rows: attributionRows,
+      ...(q.toDate ? { asOfDate: q.toDate } : {}),
+    });
+
+    return {
+      ...baseReport,
+      habits,
+      m5Attribution,
+      feedback: computeWorkFeedbackSummary(feedbacks),
+    };
   };
 
   return {

@@ -22,6 +22,9 @@ export {
   XINGHE_TEAM_IDS,
   XINGHE_TEAMS,
   XINGHE_EXPECTED_USAGE_METRICS,
+  XINGHE_M5_EXPECTED_INSIGHT_METRICS,
+  XINGHE_M5_USAGE_DATES,
+  XINGHE_M5_USAGE_SOURCE_RECORDS,
   XINGHE_TELEMETRY_GROUP_SNAPSHOTS,
   XINGHE_TIMESTAMP,
   XINGHE_ULID_TIME_PREFIX,
@@ -46,6 +49,7 @@ export {
   type XingheRoleAssignment,
   type XingheSecurityPolicy,
   type XingheTeam,
+  type XingheM5UsageSourceRecord,
   type XingheUsageSourceRecord,
   type XingheWork,
 } from './datasets/xinghe/index.js';

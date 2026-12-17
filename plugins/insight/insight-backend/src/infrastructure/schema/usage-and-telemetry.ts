@@ -113,6 +113,7 @@ export const productEvent = insightSchema.table(
     workScale: text('work_scale'),
     roleCode: text('role_code'),
     resultCode: text('result_code').notNull().default('ok'),
+    feedbackRating: text('feedback_rating'),
     durationMs: integer('duration_ms'),
     tokenCount: integer('token_count'),
     numericValue: numeric('numeric_value'),
@@ -144,6 +145,10 @@ export const productEvent = insightSchema.table(
     check(
       'ck_product_event_result_code',
       sql`${t.resultCode} in ('ok', 'needs_human', 'rejected', 'failed', 'cancelled')`,
+    ),
+    check(
+      'ck_product_event_feedback_rating',
+      sql`${t.feedbackRating} is null or ${t.feedbackRating} in ('satisfied', 'unsatisfied')`,
     ),
     check('ck_product_event_duration_non_negative', sql`${t.durationMs} is null or ${t.durationMs} >= 0`),
     check('ck_product_event_token_non_negative', sql`${t.tokenCount} is null or ${t.tokenCount} >= 0`),

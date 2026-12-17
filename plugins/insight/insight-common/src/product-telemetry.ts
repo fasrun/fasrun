@@ -33,8 +33,12 @@ export const PRODUCT_EVENT_NAMES = [
   'cli.command_executed',
   'schedule.triggered',
   'drift.scanned',
+  'work_feedback_submitted',
 ] as const;
 export type ProductEventName = (typeof PRODUCT_EVENT_NAMES)[number];
+
+export const PRODUCT_EVENT_FEEDBACK_RATINGS = ['satisfied', 'unsatisfied'] as const;
+export type ProductEventFeedbackRating = (typeof PRODUCT_EVENT_FEEDBACK_RATINGS)[number];
 
 export const PRODUCT_EVENT_CHANNELS = [
   'workbench',
@@ -86,6 +90,7 @@ export const ProductEventInputSchema = z
     workScale: z.enum(USAGE_WORK_SCALES).nullable().optional(),
     roleCode: z.enum(PRODUCT_EVENT_ROLE_CODES).nullable().optional(),
     resultCode: z.enum(PRODUCT_EVENT_RESULT_CODES).default('ok'),
+    feedbackRating: z.enum(PRODUCT_EVENT_FEEDBACK_RATINGS).nullable().optional(),
     durationMs: z.number().int().min(0).max(86_400_000).nullable().optional(),
     tokenCount: z.number().int().min(0).max(100_000_000).nullable().optional(),
     numericValue: z.number().finite().min(0).max(1_000_000_000).nullable().optional(),
@@ -107,6 +112,7 @@ export interface ProductEventRecord {
   readonly workScale: (typeof USAGE_WORK_SCALES)[number] | null;
   readonly roleCode: ProductEventRoleCode | null;
   readonly resultCode: ProductEventResultCode;
+  readonly feedbackRating?: ProductEventFeedbackRating | null;
   readonly durationMs: number | null;
   readonly tokenCount: number | null;
   readonly numericValue: number | null;
@@ -244,6 +250,7 @@ export interface PseudonymizedProductEvent {
   readonly workScale: (typeof USAGE_WORK_SCALES)[number] | null;
   readonly roleCode: ProductEventRoleCode | null;
   readonly resultCode: ProductEventResultCode;
+  readonly feedbackRating?: ProductEventFeedbackRating | null;
   readonly durationMs: number | null;
   readonly tokenCount: number | null;
   readonly numericValue: number | null;

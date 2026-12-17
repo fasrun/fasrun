@@ -1,6 +1,8 @@
 // Permission-filtered HTTP routes for insight traces, gate metrics, customer usage insights (C13), and 3-level product telemetry (C14) (SF-7 T007, SF-8 T007, D-7, R-insight-002, R-insight-003, R-insight-004).
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type {
+  PersonalInsightQuery,
+  SubmitWorkFeedbackInput,
   TelemetrySpanStatus,
   UpdateTelemetryConfigInput,
   UpsertHoursBaselinesInput,
@@ -8,6 +10,8 @@ import type {
 } from '@fasrun/plugin-insight-common';
 import type {
   InsightQueryService,
+  M5InsightService,
+  PersonalInsightScopeContext,
   ProductTelemetryService,
   UsageInsightScopeContext,
   UsageInsightService,
@@ -24,6 +28,11 @@ export type ResolveUsageInsightScopeFn = (input: {
   readonly principalId: string;
 }) => Promise<UsageInsightScopeContext> | UsageInsightScopeContext;
 
+export type ResolvePersonalInsightScopeFn = (input: {
+  readonly orgId: string;
+  readonly principalId: string;
+}) => Promise<PersonalInsightScopeContext> | PersonalInsightScopeContext;
+
 export interface RegisterInsightRoutesOptions {
   readonly prefix?: string;
   readonly insightQueryService: InsightQueryService;
@@ -32,6 +41,8 @@ export interface RegisterInsightRoutesOptions {
   readonly usageInsightService?: UsageInsightService;
   readonly resolveUsageScope?: ResolveUsageInsightScopeFn;
   readonly productTelemetryService?: ProductTelemetryService;
+  readonly m5InsightService?: M5InsightService;
+  readonly resolvePersonalScope?: ResolvePersonalInsightScopeFn;
 }
 
 function sendInsightError(reply: FastifyReply, err: unknown) {
@@ -505,6 +516,214 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
           const limit = q.limit && Number.isFinite(Number(q.limit)) ? Number(q.limit) : undefined;
           const items = await telemetryService.listTelemetryReports(limit);
           return reply.status(200).send({ items, count: items.length });
+        } catch (err) {
+          return sendInsightError(reply, err);
+        }
+      },
+    );
+  }
+
+  // --- M5 Lightweight Work Feedback & Personal Workbench Insights (B13-B15, R-insight-005) ---
+
+  if (options.m5InsightService) {
+    const m5Service = options.m5InsightService;
+
+    const getPersonalScope = async (orgId: string, principalId: string): Promise<PersonalInsightScopeContext> => {
+      if (options.resolvePersonalScope) {
+        return options.resolvePersonalScope({ orgId, principalId });
+      }
+      if (options.resolveUsageScope) {
+        const usageScope = await options.resolveUsageScope({ orgId, principalId });
+        if (usageScope.mode === 'forbidden' || usageScope.isPurePlatformAdmin) {
+          return {
+            mode: 'forbidden',
+            memberId: principalId,
+            isOrgAdmin: false,
+            isPurePlatformAdmin: true,
+          };
+        }
+        return {
+          mode: usageScope.mode === 'organization' ? 'organization' : 'team',
+          memberId: principalId,
+          ...(usageScope.allowedTeamIds ? { allowedTeamIds: usageScope.allowedTeamIds } : {}),
+          isOrgAdmin: usageScope.isOrgAdmin,
+        };
+      }
+      return { mode: 'organization', memberId: principalId, isOrgAdmin: true };
+    };
+
+    const parsePersonalQueryParams = (raw: Record<string, unknown>): PersonalInsightQuery => {
+      const fromDate = typeof raw['fromDate'] === 'string' && raw['fromDate'].length > 0 ? raw['fromDate'] : undefined;
+      const toDate = typeof raw['toDate'] === 'string' && raw['toDate'].length > 0 ? raw['toDate'] : undefined;
+      const limitRaw = raw['limit'];
+      const limit =
+        typeof limitRaw === 'string' && limitRaw.length > 0 && Number.isFinite(Number(limitRaw))
+          ? Number(limitRaw)
+          : typeof limitRaw === 'number' && Number.isFinite(limitRaw)
+            ? limitRaw
+            : undefined;
+      return {
+        ...(fromDate ? { fromDate } : {}),
+        ...(toDate ? { toDate } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      };
+    };
+
+    server.post(
+      `${prefix}/works/:id/feedback`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'insight.usage_view',
+            risk: { readOnly: false, destructive: false, idempotent: true },
+            summary:
+              'Submit lightweight satisfaction feedback for a completed work (free-text comment never enters product_event)',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const memberId = principal.memberId ?? principal.principalId;
+          const scope = await getPersonalScope(principal.orgId, memberId);
+          if (scope.mode === 'forbidden' || scope.isPurePlatformAdmin) {
+            return reply.status(403).send({
+              type: 'https://fasrun.dev/errors/insight.usage_platform_admin_forbidden',
+              title: 'Forbidden',
+              status: 403,
+              code: 'insight.usage_platform_admin_forbidden',
+              detail: 'Pure platform administrators cannot submit tenant work feedback',
+            });
+          }
+          const params = request.params as { id: string };
+          const feedback = await m5Service.submitWorkFeedback({
+            orgId: principal.orgId,
+            workId: params.id,
+            memberId,
+            payload: request.body as SubmitWorkFeedbackInput,
+            requestId: request.id,
+          });
+          return reply.status(201).send(feedback);
+        } catch (err) {
+          return sendInsightError(reply, err);
+        }
+      },
+    );
+
+    server.get(
+      `${prefix}/works/:id/feedback`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'insight.usage_view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'Read lightweight feedback summary and retrospective context for a work within authorized scope',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const memberId = principal.memberId ?? principal.principalId;
+          const scope = await getPersonalScope(principal.orgId, memberId);
+          const params = request.params as { id: string };
+          const ctx = await m5Service.getWorkFeedbackForRetrospective({
+            orgId: principal.orgId,
+            workId: params.id,
+            scope,
+          });
+          return reply.status(200).send(ctx);
+        } catch (err) {
+          return sendInsightError(reply, err);
+        }
+      },
+    );
+
+    server.get(
+      `${prefix}/me/analytics`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'insight.usage_view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary:
+              'B13 Personal workbench analytics (personal delivery and own-team summary, strictly scope-bounded)',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const memberId = principal.memberId ?? principal.principalId;
+          const scope = await getPersonalScope(principal.orgId, memberId);
+          const result = await m5Service.getPersonalAnalytics({
+            orgId: principal.orgId,
+            scope,
+            query: parsePersonalQueryParams((request.query ?? {}) as Record<string, unknown>),
+          });
+          return reply.status(200).send(result);
+        } catch (err) {
+          return sendInsightError(reply, err);
+        }
+      },
+    );
+
+    server.get(
+      `${prefix}/me/costs`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'insight.usage_view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary:
+              'B14 Personal workbench costs (personal and own-team API costs; personal subscriptions count-only with null cost)',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const memberId = principal.memberId ?? principal.principalId;
+          const scope = await getPersonalScope(principal.orgId, memberId);
+          const result = await m5Service.getPersonalCosts({
+            orgId: principal.orgId,
+            scope,
+            query: parsePersonalQueryParams((request.query ?? {}) as Record<string, unknown>),
+          });
+          return reply.status(200).send(result);
+        } catch (err) {
+          return sendInsightError(reply, err);
+        }
+      },
+    );
+
+    server.get(
+      `${prefix}/me/activity`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'insight.usage_view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'B15 Personal workbench activity timeline (personal and own-team recent work/PR/feedback events)',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const memberId = principal.memberId ?? principal.principalId;
+          const scope = await getPersonalScope(principal.orgId, memberId);
+          const result = await m5Service.getPersonalActivity({
+            orgId: principal.orgId,
+            scope,
+            query: parsePersonalQueryParams((request.query ?? {}) as Record<string, unknown>),
+          });
+          return reply.status(200).send(result);
         } catch (err) {
           return sendInsightError(reply, err);
         }

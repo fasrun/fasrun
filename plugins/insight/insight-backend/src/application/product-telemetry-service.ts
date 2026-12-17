@@ -264,6 +264,7 @@ export function createProductTelemetryService(options: CreateProductTelemetrySer
           workScale: ev.workScale,
           roleCode: ev.roleCode,
           resultCode: ev.resultCode,
+          ...(ev.feedbackRating !== undefined ? { feedbackRating: ev.feedbackRating } : {}),
           durationMs: ev.durationMs,
           tokenCount: ev.tokenCount,
           numericValue: ev.numericValue,

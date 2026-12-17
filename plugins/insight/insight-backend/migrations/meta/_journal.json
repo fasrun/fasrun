@@ -29,6 +29,20 @@
       "when": 1797392460000,
       "tag": "0003_usage_telemetry_rls_triggers_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797478800000,
+      "tag": "0004_create_m5_insight_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797478860000,
+      "tag": "0005_m5_insight_rls_and_comments",
+      "breakpoints": true
     }
   ]
 }

@@ -1,15 +1,24 @@
 export type {
   InsightQueryService,
+  M5InsightService,
+  PersonalInsightScopeContext,
   ProductTelemetryService,
   UsageInsightScopeContext,
   UsageInsightService,
+  WorkFeedbackTargetInfo,
 } from '@fasrun/plugin-insight-node';
 export {
   registerInsightRoutes,
   type RegisterInsightRoutesOptions,
   type ResolveAllowedObserveTeamsFn,
+  type ResolvePersonalInsightScopeFn,
   type ResolveUsageInsightScopeFn,
 } from './application/insight-routes.js';
+export {
+  createM5InsightService,
+  type CreateM5InsightServiceOptions,
+  type ResolveWorkFeedbackTargetFn,
+} from './application/m5-insight-service.js';
 export {
   aggregateTraceUsage,
   buildSpanTree,
@@ -37,6 +46,12 @@ export {
   createUsageInsightService,
   type CreateUsageInsightServiceOptions,
 } from './application/usage-insight-service.js';
+export {
+  createM5InsightRepository,
+  type M5InsightRepository,
+  type UpsertUsageAttributionDailyInput,
+  type UpsertWorkFeedbackInput,
+} from './infrastructure/m5-insight-repository.js';
 export {
   createPostgresInsightTelemetryStore,
   type PostgresInsightTelemetryStore,
