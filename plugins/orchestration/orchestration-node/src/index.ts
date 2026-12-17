@@ -32,11 +32,13 @@ import type {
   ScheduleTriggerOutcome,
   TransferWorkPayload,
   TransferWorkResult,
+  TriageConfidenceLevel,
   UpdateProactiveRulePayload,
   UpdateScheduleRulePayload,
   UpsertMergeAutoRulePayload,
   UpsertProactivePolicyPayload,
   WorkRecord,
+  WorkSortMode,
 } from '@fasrun/plugin-orchestration-common';
 
 export interface StepExecutionContext {
@@ -134,7 +136,20 @@ export const aiReviewerExtensionPoint = createExtensionPoint<AiReviewerExtension
 
 /** Team orchestration service for B6 workbench work start, offboarding work transfer, and C1 dispatch controls (SF-8 T004, D-4, R-orchestration-010). */
 export interface TeamOrchestrationService {
-  listWorks(orgId: string): Promise<readonly WorkRecord[]>;
+  listWorks(orgId: string, options?: { readonly sort?: WorkSortMode | undefined }): Promise<readonly WorkRecord[]>;
+  recordTriageConfidence(input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly confidence: TriageConfidenceLevel;
+    readonly reason: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<{
+    readonly work: WorkRecord;
+    readonly enteredClarificationLoop: boolean;
+    /** Invariant: untrusted triage confidence NEVER reduces required human/validation gates (R-knowledge-002). */
+    readonly canReduceRequiredGates: false;
+  }>;
   createWorkFromWorkbench(input: {
     readonly orgId: string;
     readonly payload: CreateWorkbenchWorkPayload;

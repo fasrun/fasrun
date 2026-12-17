@@ -71,6 +71,20 @@
       "when": 1796990001000,
       "tag": "0009_merge_risk_rls_and_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797050000000,
+      "tag": "0010_add_work_triage_confidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797050001000,
+      "tag": "0011_validate_work_triage_confidence",
+      "breakpoints": true
     }
   ]
 }

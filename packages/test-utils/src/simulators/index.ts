@@ -1,4 +1,11 @@
 export {
+  createExternalContextSimulator,
+  type ExternalContextSimulator,
+  type ExternalContextSimulatorOptions,
+  type ExternalContextSimulatorRecordedRequest,
+  type SimulatedContextItem,
+} from './external-context-simulator.js';
+export {
   createExternalCheckSimulator,
   createWebhookReceiverStub,
   type ExternalCheckSimulator,

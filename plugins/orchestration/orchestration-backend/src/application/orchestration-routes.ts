@@ -6,7 +6,10 @@ import {
   DispatchBudgetReleaseInputSchema,
   DispatchReorderInputSchema,
   TransferWorkInputSchema,
+  TRIAGE_CONFIDENCE_LEVELS,
   UpdateScheduleRuleInputSchema,
+  WORK_SORT_MODES,
+  type WorkSortMode,
 } from '@fasrun/plugin-orchestration-common';
 import type {
   ProactiveWorkService,
@@ -15,7 +18,12 @@ import type {
   TeamOrchestrationService,
 } from '@fasrun/plugin-orchestration-node';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
+
+const RecordTriageConfidenceInputSchema = z.object({
+  confidence: z.enum(TRIAGE_CONFIDENCE_LEVELS),
+  reason: z.string().trim().min(1).max(1000),
+});
 import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
 import { registerRiskMergeRoutes } from './risk-merge-routes.js';
 
@@ -89,8 +97,43 @@ export function registerOrchestrationRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await options.teamOrchestrationService.listWorks(principal.orgId);
+      const query = request.query as { sort?: string };
+      const sort = WORK_SORT_MODES.includes(query.sort as WorkSortMode) ? (query.sort as WorkSortMode) : undefined;
+      const items = await options.teamOrchestrationService.listWorks(principal.orgId, sort ? { sort } : undefined);
       return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.post(
+    `${prefix}/works/:id/triage-confidence`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.create',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary:
+            'Records structured clarification triage confidence (low confidence enters clarification loop without reducing gates)',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const params = request.params as { id: string };
+        const payload = RecordTriageConfidenceInputSchema.parse(request.body);
+        const result = await options.teamOrchestrationService.recordTriageConfidence({
+          orgId: principal.orgId,
+          workId: params.id,
+          confidence: payload.confidence,
+          reason: payload.reason,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(result);
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
     },
   );
 

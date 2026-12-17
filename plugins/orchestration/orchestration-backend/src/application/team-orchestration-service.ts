@@ -104,8 +104,61 @@ export function createTeamOrchestrationService(
   }
 
   return {
-    listWorks(orgId): Promise<readonly WorkRecord[]> {
-      return options.repository.listWorks(orgId);
+    listWorks(orgId, listOptions): Promise<readonly WorkRecord[]> {
+      return options.repository.listWorks(orgId, listOptions);
+    },
+
+    async recordTriageConfidence(input) {
+      const existing = await options.repository.findWorkById(input.orgId, input.workId);
+      if (!existing) {
+        throw new FasrunError(ErrorCodes.NOT_FOUND, `Work "${input.workId}" not found`, {
+          workId: input.workId,
+          problemCode: 'orchestration.work_not_found',
+        });
+      }
+      const trimmedReason = input.reason.trim().slice(0, 1000);
+      const enteredClarificationLoop = input.confidence === 'low';
+      const nextPendingItems = enteredClarificationLoop
+        ? [
+            ...existing.pendingHumanItems,
+            {
+              id: newId('phi'),
+              kind: 'clarification' as const,
+              assigneeMemberId: existing.triggerMemberId,
+              summary: `低置信度澄清请求：${trimmedReason || '需进一步确认需求边界'}`,
+              createdAt: new Date().toISOString(),
+            },
+          ]
+        : existing.pendingHumanItems;
+
+      const updated =
+        (await options.repository.updateWork({
+          orgId: input.orgId,
+          workId: existing.id,
+          triageConfidence: input.confidence,
+          triageConfidenceReason: trimmedReason,
+          ...(enteredClarificationLoop
+            ? { status: 'waiting_human_gate' as const, pendingHumanItems: nextPendingItems }
+            : {}),
+        })) ?? existing;
+
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'orchestration.triage_confidence.recorded',
+        {
+          workId: existing.id,
+          confidence: input.confidence,
+          reason: trimmedReason,
+          enteredClarificationLoop,
+          canReduceRequiredGates: false,
+        },
+      );
+
+      return {
+        work: updated,
+        enteredClarificationLoop,
+        canReduceRequiredGates: false as const,
+      };
     },
 
     async createWorkFromWorkbench(input): Promise<CreateWorkbenchWorkResult> {

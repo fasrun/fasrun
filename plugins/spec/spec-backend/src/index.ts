@@ -1,4 +1,12 @@
 export {
+  createArchivedDesignIndexService,
+  type CreateArchivedDesignIndexServiceOptions,
+} from './application/archived-design-index-service.js';
+export {
+  createArchivedDesignIndexRepository,
+  type ArchivedDesignIndexRepository,
+} from './infrastructure/archived-design-repository.js';
+export {
   createSpecDriftCheckStepEntry,
   createSpecDriftDetectionService,
   type CreateDriftFixWorkHook,

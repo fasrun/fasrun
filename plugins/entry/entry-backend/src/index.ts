@@ -69,6 +69,7 @@ export {
 } from './application/m1-mcp-tools.js';
 export { createM3EntryMcpTools, createM3SearchMcpTool } from './application/m3-mcp-tools.js';
 export { createM4McpTools, type M4McpToolDependencies } from './application/m4-mcp-tools.js';
+export { createM5McpTools, type M5McpToolDependencies } from './application/m5-mcp-tools.js';
 export {
   mountStatelessMcpRoutes,
   type McpAdminGroupAuthzInput,

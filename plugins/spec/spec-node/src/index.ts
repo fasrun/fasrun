@@ -1,10 +1,12 @@
 // Replaceable SpecDrafter agent contract and cross-plugin spec extension points (SF-5 T014, D-14, R-spec-005).
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
+  ArchivedDesignIndexRecord,
   ChangeProposalRecord,
   CreateDriftFixWorkInput,
   DriftSourceKind,
   DriftStatus,
+  IndexArchivedDesignInput,
   RunDriftScanInput,
   SpecCatalogResponse,
   SpecDrafterInput,
@@ -87,5 +89,29 @@ export interface SpecDriftDetectionService {
 
 export const specDriftDetectionServiceRef = createServiceRef<SpecDriftDetectionService>({
   id: 'spec.driftDetectionService',
+  scope: 'root',
+});
+
+/** Cross-plugin service indexing archived `design.md` decisions by capability domain for planning context reference (SF-9 T006, D-6, R-spec-010, TC-KNW-003). */
+export interface ArchivedDesignIndexService {
+  indexArchivedDesign(input: {
+    readonly orgId: string;
+    readonly payload: IndexArchivedDesignInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ArchivedDesignIndexRecord>;
+  queryByCapability(
+    orgId: string,
+    capability: string,
+    options?: { readonly repo?: string | undefined; readonly limit?: number | undefined },
+  ): Promise<readonly ArchivedDesignIndexRecord[]>;
+  listArchivedDesigns(
+    orgId: string,
+    options?: { readonly repo?: string | undefined; readonly limit?: number | undefined },
+  ): Promise<readonly ArchivedDesignIndexRecord[]>;
+}
+
+export const archivedDesignIndexServiceRef = createServiceRef<ArchivedDesignIndexService>({
+  id: 'spec.archivedDesignIndexService',
   scope: 'root',
 });

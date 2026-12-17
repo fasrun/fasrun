@@ -6,6 +6,7 @@ import {
   computeStructureSignature,
   WORK_COST_ESTIMATED_TOPIC,
   type ControlFlowVersion,
+  type HistoricalDesignReference,
   type LateMessageDisposition,
   type PendingHumanItem,
   type PlanDocument,
@@ -58,6 +59,8 @@ export interface ConfirmSpecAndPlanInput {
   readonly workflowVersion: string;
   readonly envTemplateVersion: string;
   readonly confirmedSpecRefs: readonly { readonly layer: string; readonly dataRef: string }[];
+  /** Capability domains touched by this work; automatically loads archived historical design references (R-spec-010). */
+  readonly capabilities?: readonly string[] | undefined;
   readonly fasfilePolicy?: Readonly<Record<string, unknown>>;
   readonly validationContext: PlanValidationContext;
   readonly actorId: string;
@@ -106,6 +109,7 @@ export interface TwoPhaseController {
     /** Optional work-associated data refs (e.g. ticket attachments); `media_attachment` refs are always stripped before planning. */
     readonly associatedDataRefs?:
       readonly { readonly kind?: string | undefined; readonly dataRef: string }[] | undefined;
+    readonly capabilities?: readonly string[] | undefined;
     readonly fasfilePolicy?: Readonly<Record<string, unknown>>;
     readonly trustedInstructions?: readonly {
       readonly memberId: string;
@@ -145,6 +149,10 @@ export function createTwoPhaseController(options: {
   readonly audit: AuditService;
   readonly events?: EventsService;
   readonly onCostEstimated?: (reminder: WorkCostEstimateReminder) => void | Promise<void>;
+  /** Optional hook loading archived historical design.md entries by capability domain as trusted read-only reference inputs (R-spec-010). */
+  readonly loadHistoricalDesignsByCapabilities?:
+    | ((orgId: string, capabilities: readonly string[], repo?: string) => Promise<readonly HistoricalDesignReference[]>)
+    | undefined;
   readonly clock?: () => Date;
 }): TwoPhaseController {
   const clock = options.clock ?? (() => new Date());
@@ -158,6 +166,7 @@ export function createTwoPhaseController(options: {
     /** Optional work-associated data refs (e.g. ticket attachments); `media_attachment` refs are always stripped before planning. */
     readonly associatedDataRefs?:
       readonly { readonly kind?: string | undefined; readonly dataRef: string }[] | undefined;
+    readonly capabilities?: readonly string[] | undefined;
     readonly fasfilePolicy?: Readonly<Record<string, unknown>>;
     readonly trustedInstructions?: readonly {
       readonly memberId: string;
@@ -217,11 +226,29 @@ export function createTwoPhaseController(options: {
       });
     }
 
+    let historicalDesignRefs: readonly HistoricalDesignReference[] | undefined;
+    if (options.loadHistoricalDesignsByCapabilities && input.capabilities && input.capabilities.length > 0) {
+      const loaded = await options.loadHistoricalDesignsByCapabilities(
+        input.orgId,
+        input.capabilities,
+        input.work.repo ?? undefined,
+      );
+      if (loaded.length > 0) {
+        historicalDesignRefs = loaded.map((ref) => ({
+          ...ref,
+          trust: 'trusted_reference' as const,
+          readOnly: true as const,
+          mandatoryConstraint: false as const,
+        }));
+      }
+    }
+
     return {
       workId: input.work.id,
       orgId: input.orgId,
       workflowVersion: input.workflowVersion,
       confirmedSpecs,
+      ...(historicalDesignRefs ? { historicalDesignRefs } : {}),
       authorization: {
         recordId: authRecord.id,
         policyVersion: authRecord.policyVersion,
@@ -262,6 +289,7 @@ export function createTwoPhaseController(options: {
         workflowVersion: input.workflowVersion,
         envTemplateVersion: input.envTemplateVersion,
         confirmedSpecRefs: input.confirmedSpecRefs,
+        ...(input.capabilities ? { capabilities: input.capabilities } : {}),
         ...(input.fasfilePolicy ? { fasfilePolicy: input.fasfilePolicy } : {}),
       });
 
