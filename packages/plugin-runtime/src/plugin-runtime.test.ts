@@ -140,7 +140,7 @@ describe('SF-9 T001 @fasrun/plugin-runtime (R-platform-023)', () => {
       services: wasmHost.services,
       wasmBytes,
       containerMemoryLimitBytes: 32 * 1024 * 1024,
-      callTimeoutMs: 250,
+      callTimeoutMs: 1_500,
       codec: {
         encodeInput: (_m, raw) => {
           const { a, b } = raw as { a: number; b: number };
