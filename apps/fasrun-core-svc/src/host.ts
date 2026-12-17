@@ -200,6 +200,8 @@ import {
   attachProductEventSubscriber,
   createInsightQueryService,
   createJaegerV3HttpAdapter,
+  createM5InsightRepository,
+  createM5InsightService,
   createPostgresInsightTelemetryStore,
   createProductTelemetryRepository,
   createProductTelemetryService,
@@ -207,6 +209,7 @@ import {
   createUsageInsightService,
   registerInsightRoutes,
   type InsightQueryService,
+  type M5InsightService,
   type PostgresInsightTelemetryStore,
   type ProductTelemetryService,
   type TelemetryHttpTransport,
@@ -311,6 +314,7 @@ export interface CoreHost {
   readonly insightTelemetryStore: PostgresInsightTelemetryStore;
   readonly insightQueryService: InsightQueryService;
   readonly usageInsightService: UsageInsightService;
+  readonly m5InsightService: M5InsightService;
   readonly productTelemetryService: ProductTelemetryService;
   readonly governanceBudgetService: BudgetEvaluator;
   readonly securityPolicyService: SecurityPolicyEvaluator;
@@ -896,8 +900,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
 
   const usageInsightRepo = createUsageInsightRepository(insightDb);
+  const m5InsightRepo = createM5InsightRepository(insightDb);
   const usageInsightService = createUsageInsightService({
     repository: usageInsightRepo,
+    m5Repository: m5InsightRepo,
     audit,
   });
   const productTelemetryRepo = createProductTelemetryRepository(insightDb);
@@ -931,10 +937,46 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     attachProductEventSubscriber(options.connectEvents, productTelemetryService);
   }
 
+  const resolveMemberTeams = async (orgId: string, principalId: string): Promise<string[]> => {
+    const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
+    const teamIds = new Set<string>();
+    for (const a of assignments) {
+      if (a.scopeType === 'team') teamIds.add(a.scopeRefId);
+    }
+    const memberTeams = await identityDirectoryRepo.listTeamsForMember(orgId, principalId);
+    for (const t of memberTeams) teamIds.add(t.id);
+    return [...teamIds];
+  };
+
+  const m5InsightService = createM5InsightService({
+    repository: m5InsightRepo,
+    usageRepository: usageInsightRepo,
+    productTelemetryService,
+    audit,
+    resolveWorkFeedbackTarget: async ({ orgId, workId, memberId }) => {
+      const work = await orchestrationRepository.findWorkById(orgId, workId);
+      if (!work) return undefined;
+      const assignments = await rbacRepo.listActiveRoleAssignments(orgId, memberId);
+      const isOrgAdmin = assignments.some((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin');
+      const allowedTeams = await resolveMemberTeams(orgId, memberId);
+      const teamId = work.teamId ?? allowedTeams[0];
+      if (!teamId) return undefined;
+      const canView = isOrgAdmin || work.triggerMemberId === memberId || allowedTeams.includes(teamId);
+      return {
+        workId: work.id,
+        orgId: work.orgId,
+        teamId,
+        isCompleted: work.status === 'completed',
+        canView,
+      };
+    },
+  });
+
   registerInsightRoutes(assembled.server, {
     prefix: '/api/insight/v1',
     insightQueryService,
     usageInsightService,
+    m5InsightService,
     productTelemetryService,
     resolveAllowedTeamIds: async ({ orgId, principalId }) => {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
@@ -945,13 +987,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       );
       if (hasOrgWideObserve) return undefined;
 
-      const teamIds = new Set<string>();
-      for (const a of assignments) {
-        if (a.scopeType === 'team') teamIds.add(a.scopeRefId);
-      }
-      const memberTeams = await identityDirectoryRepo.listTeamsForMember(orgId, principalId);
-      for (const t of memberTeams) teamIds.add(t.id);
-      return [...teamIds];
+      return resolveMemberTeams(orgId, principalId);
     },
     resolveUsageScope: async ({ orgId, principalId }) => {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
@@ -963,15 +999,28 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         (a) => a.roleCode === 'team_lead' || a.roleCode === 'member' || a.roleCode === 'viewer',
       );
       if (hasTenantUsageRole) {
-        const teamIds = new Set<string>();
-        for (const a of assignments) {
-          if (a.scopeType === 'team') teamIds.add(a.scopeRefId);
-        }
-        const memberTeams = await identityDirectoryRepo.listTeamsForMember(orgId, principalId);
-        for (const t of memberTeams) teamIds.add(t.id);
-        return { mode: 'team', allowedTeamIds: [...teamIds], isOrgAdmin: false };
+        const teamIds = await resolveMemberTeams(orgId, principalId);
+        return { mode: 'team', allowedTeamIds: teamIds, isOrgAdmin: false };
       }
       return { mode: 'forbidden', isOrgAdmin: false, isPurePlatformAdmin: true };
+    },
+    resolvePersonalScope: async ({ orgId, principalId }) => {
+      const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
+      const hasOrgAdmin = assignments.some((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin');
+      if (hasOrgAdmin) {
+        return { mode: 'organization', memberId: principalId, isOrgAdmin: true };
+      }
+      const hasTeamLead = assignments.some((a) => a.roleCode === 'team_lead');
+      if (hasTeamLead) {
+        const teamIds = await resolveMemberTeams(orgId, principalId);
+        return { mode: 'team', memberId: principalId, allowedTeamIds: teamIds, isOrgAdmin: false };
+      }
+      const hasMemberOrViewer = assignments.some((a) => a.roleCode === 'member' || a.roleCode === 'viewer');
+      if (hasMemberOrViewer) {
+        const teamIds = await resolveMemberTeams(orgId, principalId);
+        return { mode: 'member', memberId: principalId, allowedTeamIds: teamIds, isOrgAdmin: false };
+      }
+      return { mode: 'forbidden', memberId: principalId, isOrgAdmin: false, isPurePlatformAdmin: true };
     },
   });
 
@@ -2402,6 +2451,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     insightTelemetryStore,
     insightQueryService,
     usageInsightService,
+    m5InsightService,
     productTelemetryService,
     governanceBudgetService,
     securityPolicyService,

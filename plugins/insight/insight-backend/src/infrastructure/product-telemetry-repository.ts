@@ -4,6 +4,7 @@ import { newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   PRODUCT_TELEMETRY_ENDPOINT,
   type ProductEventChannel,
+  type ProductEventFeedbackRating,
   type ProductEventInput,
   type ProductEventName,
   type ProductEventRecord,
@@ -36,6 +37,7 @@ function toProductEventRecord(row: typeof productEvent.$inferSelect): ProductEve
     workScale: (row.workScale as UsageWorkScale | null) ?? null,
     roleCode: (row.roleCode as ProductEventRoleCode | null) ?? null,
     resultCode: row.resultCode as ProductEventResultCode,
+    feedbackRating: (row.feedbackRating as ProductEventFeedbackRating | null) ?? null,
     durationMs: row.durationMs,
     tokenCount: row.tokenCount,
     numericValue: row.numericValue !== null ? Number(row.numericValue) : null,
@@ -134,6 +136,7 @@ export function createProductTelemetryRepository(database: OrgScopedDatabaseServ
             workScale: input.workScale ?? null,
             roleCode: input.roleCode ?? null,
             resultCode: input.resultCode ?? 'ok',
+            feedbackRating: input.feedbackRating ?? null,
             durationMs: input.durationMs ?? null,
             tokenCount: input.tokenCount ?? null,
             numericValue:

@@ -1,6 +1,7 @@
 // Customer-side usage insights contracts & pure aggregation helpers (SF-8 T007, D-7, R-insight-003, TC-INS-001).
 // Strictly separated from OpenTelemetry operational observability (telemetry.ts).
 import { z } from 'zod';
+import type { M5AttributionMatrix, UsageHabitsAndAdoptionReport, WorkFeedbackSummary } from './m5-insights.js';
 
 export const USAGE_WORK_TYPES = ['feature', 'bug', 'maintenance', 'exploration'] as const;
 export type UsageWorkType = (typeof USAGE_WORK_TYPES)[number];
@@ -243,6 +244,12 @@ export interface UsageInsightReport {
     readonly teamApiCostUsd: number;
     readonly personalSubscriptionCalls: number;
   }[];
+  /** M5 extended habits, 7/30-day activation retention, and 5-stage funnel (SF-9 T007, R-insight-005). */
+  readonly habits?: UsageHabitsAndAdoptionReport;
+  /** M5 multi-dimensional attribution including personal subscription call counts with null monetary cost. */
+  readonly m5Attribution?: M5AttributionMatrix;
+  /** M5 aggregated lightweight work feedback satisfaction stats (comments excluded from product_event). */
+  readonly feedback?: WorkFeedbackSummary;
 }
 
 export interface UsageInsightCsvExport {

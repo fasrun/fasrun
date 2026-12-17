@@ -63,10 +63,14 @@ export { XINGHE_TEAM_IDS, XINGHE_TEAMS } from './teams.js';
 export type * from './types.js';
 export {
   XINGHE_EXPECTED_USAGE_METRICS,
+  XINGHE_M5_EXPECTED_INSIGHT_METRICS,
+  XINGHE_M5_USAGE_DATES,
+  XINGHE_M5_USAGE_SOURCE_RECORDS,
   XINGHE_TELEMETRY_GROUP_SNAPSHOTS,
   XINGHE_USAGE_DATES,
   XINGHE_USAGE_PROJECT_IDS,
   XINGHE_USAGE_SOURCE_RECORDS,
+  type XingheM5UsageSourceRecord,
   type XingheUsageSourceRecord,
 } from './usage-insights.js';
 export { XINGHE_WORK_IDS, XINGHE_WORKS } from './works.js';

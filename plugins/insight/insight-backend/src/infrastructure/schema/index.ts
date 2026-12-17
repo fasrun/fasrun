@@ -1,4 +1,5 @@
 export { insightSchema } from './schema.js';
+export { usageAttributionDaily, workFeedback } from './m5-insight.js';
 export { metricSample, telemetryLog, traceSpan } from './telemetry.js';
 export {
   hoursBaseline,
