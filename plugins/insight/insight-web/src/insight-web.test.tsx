@@ -7,7 +7,9 @@ import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AdminTracesPage,
+  AdminUsageInsightsPage,
   createInsightWebPlugin,
+  PlatformTelemetryPage,
   XINGHE_OBSERVABLE_TRACES,
   type InsightTracesStateSnapshot,
 } from './index.js';
@@ -74,6 +76,72 @@ describe('@fasrun/plugin-insight-web C2 Observable Traces', () => {
       });
       expect(container.textContent).toContain('SF-1052');
       expect(container.textContent).toContain('¥6.90');
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+
+  it('C13 renders all 4 usage insight groups, exports CSV, hides money for personal subscription, and passes axe-core', async () => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <main>
+          <AdminUsageInsightsPage />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.querySelector('[data-testid="c13-group-value"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="c13-group-reliance"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="c13-group-adoption"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="c13-group-cost"]')).not.toBeNull();
+
+      const personalBox = container.querySelector('[data-testid="c13-personal-sub-box"]')!;
+      expect(personalBox.textContent).toContain('个人订阅额度');
+      expect(personalBox.textContent).not.toMatch(/[$¥€£]/);
+
+      act(() => {
+        (container.querySelector('[data-testid="c13-export-csv-btn"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c13-csv-preview"]')?.textContent).toContain(
+        'personal_subscription_cost_usd',
+      );
+
+      const results = await axe.run(container);
+      const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(seriousOrCritical).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30_000);
+
+  it('C16 previews Level 1 payload suppressing <5 member groups, blocks Level 2 without dataAgreementRef, and passes dark axe-core', async () => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="dark">
+        <main>
+          <PlatformTelemetryPage />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      act(() => {
+        (container.querySelector('[data-testid="c16-preview-btn"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c16-level1-preview"]')?.textContent).toContain(
+        '"suppressedGroupCount": 1',
+      );
+
+      // Select level 2 without data agreement -> blocked
+      act(() => {
+        (container.querySelector('[data-testid="c16-level-radio-2"]') as HTMLInputElement).click();
+      });
+      act(() => {
+        (container.querySelector('[data-testid="c16-save-btn"]') as HTMLButtonElement).click();
+      });
+      expect(container.querySelector('[data-testid="c16-error"]')?.textContent).toContain('数据协议编号');
 
       const results = await axe.run(container);
       const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');

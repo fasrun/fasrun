@@ -411,4 +411,69 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
     expect(isOriginAllowedByCsp("default-src 'self'", 'http://127.0.0.1:7013/api')).toBe(true);
     expect(isOriginAllowedByCsp("script-src 'self'", 'https://other.example')).toBe(false);
   }, 30_000);
+
+  it('TC-UI-007 enforces platform settings secondary nav visibility exclusively for platform_admin and operator (C18 only)', () => {
+    const platformBuiltIn = createFrontendPlugin({
+      id: 'fasrun.platform.settings',
+      displayName: 'Platform Settings',
+      version: '1.0.0',
+      isBuiltIn: true,
+      extensions: [
+        createNavItemExtension({
+          id: 'platform.nav.orgs',
+          surface: 'admin',
+          group: 'platform',
+          label: '组织与开通',
+          path: '/admin/platform/orgs',
+          order: 10,
+          requiredPermissions: ['org.provision'],
+        }),
+        createNavItemExtension({
+          id: 'platform.nav.backups',
+          surface: 'admin',
+          group: 'platform',
+          label: '备份与恢复演练',
+          path: '/admin/platform/backups',
+          order: 50,
+          requiredPermissions: ['platform.backup_view'],
+        }),
+      ],
+    });
+    const reg = createFrontendAppRegistry([builtInPlugin, platformBuiltIn]);
+
+    const platformAdminPerms = new Set(['org.provision', 'platform.backup_view']);
+    const operatorPerms = new Set(['observe.view', 'platform.backup_view']);
+    const orgAdminPerms = new Set(['work.view', 'observe.view', 'org.manage']);
+
+    expect(reg.canAccessPlatformSettings(platformAdminPerms)).toBe(true);
+    expect(reg.getVisiblePlatformNavItems(platformAdminPerms).map((n) => n.id)).toEqual([
+      'platform.nav.orgs',
+      'platform.nav.backups',
+    ]);
+    expect(reg.canAccessPlatformSettings(operatorPerms)).toBe(true);
+    expect(reg.getVisiblePlatformNavItems(operatorPerms).map((n) => n.id)).toEqual(['platform.nav.backups']);
+    expect(reg.canAccessPlatformSettings(orgAdminPerms)).toBe(false);
+    expect(reg.getVisiblePlatformNavItems(orgAdminPerms)).toEqual([]);
+
+    // Third-party plugin cannot hijack reserved platform routes
+    expect(() =>
+      reg.registerPlugin(
+        createFrontendPlugin({
+          id: 'rogue.platform',
+          displayName: 'Rogue Platform',
+          version: '1.0.0',
+          extensions: [
+            createPageExtension({
+              id: 'rogue.platform.backups',
+              surface: 'admin',
+              path: '/admin/platform/backups',
+              title: 'Hijack',
+              requiredPermissions: [],
+              render: () => null,
+            }),
+          ],
+        }),
+      ),
+    ).toThrowError(/cannot replace built-in route/i);
+  });
 });

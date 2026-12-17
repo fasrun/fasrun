@@ -9,6 +9,10 @@ import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
 import { AboutFasrunPage } from './AboutFasrunPage.js';
 import { AdminMembersRolesPage, type AdminMembersRolesPageProps } from './AdminMembersRolesPage.js';
 import { PersonalSettingsPage } from './PersonalSettingsPage.js';
+import { PlatformBackupsPage, type PlatformBackupsPageProps } from './PlatformBackupsPage.js';
+import { PlatformOrganizationsPage, type PlatformOrganizationsPageProps } from './PlatformOrganizationsPage.js';
+import { PlatformReleasesPage, type PlatformReleasesPageProps } from './PlatformReleasesPage.js';
+import { PlatformSettingsPage, type PlatformSettingsPageProps } from './PlatformSettingsPage.js';
 
 export interface CreateIdentityWebPluginOptions {
   readonly getAboutData: () => AboutFasrunResponse;
@@ -18,6 +22,10 @@ export interface CreateIdentityWebPluginOptions {
     readonly roleSummary: string;
   };
   readonly getAdminMembersProps?: () => AdminMembersRolesPageProps;
+  readonly getPlatformOrgsProps?: () => PlatformOrganizationsPageProps;
+  readonly getPlatformSettingsProps?: () => PlatformSettingsPageProps;
+  readonly getPlatformReleasesProps?: () => PlatformReleasesPageProps;
+  readonly getPlatformBackupsProps?: () => PlatformBackupsPageProps;
   readonly onToggleTheme?: () => void;
   readonly onLogout?: () => void;
 }
@@ -93,6 +101,74 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
             canManageServiceAccounts={ctx.effectivePermissions.has('service_account.manage')}
           />
         ),
+      }),
+      createNavItemExtension({
+        id: 'identity.nav.platform.orgs',
+        surface: 'admin',
+        group: 'platform',
+        label: '组织与开通',
+        path: '/admin/platform/orgs',
+        order: 10,
+        requiredPermissions: ['org.provision'],
+      }),
+      createPageExtension({
+        id: 'identity.page.platform.orgs',
+        surface: 'admin',
+        path: '/admin/platform/orgs',
+        title: '组织与开通',
+        requiredPermissions: ['org.provision'],
+        render: () => <PlatformOrganizationsPage {...(options.getPlatformOrgsProps?.() ?? {})} />,
+      }),
+      createNavItemExtension({
+        id: 'identity.nav.platform.settings',
+        surface: 'admin',
+        group: 'platform',
+        label: '平台基础设置',
+        path: '/admin/platform/settings',
+        order: 20,
+        requiredPermissions: ['org.provision'],
+      }),
+      createPageExtension({
+        id: 'identity.page.platform.settings',
+        surface: 'admin',
+        path: '/admin/platform/settings',
+        title: '平台基础设置',
+        requiredPermissions: ['org.provision'],
+        render: () => <PlatformSettingsPage {...(options.getPlatformSettingsProps?.() ?? {})} />,
+      }),
+      createNavItemExtension({
+        id: 'identity.nav.platform.releases',
+        surface: 'admin',
+        group: 'platform',
+        label: '版本与升级放行',
+        path: '/admin/platform/releases',
+        order: 40,
+        requiredPermissions: ['platform.upgrade'],
+      }),
+      createPageExtension({
+        id: 'identity.page.platform.releases',
+        surface: 'admin',
+        path: '/admin/platform/releases',
+        title: '版本与升级放行',
+        requiredPermissions: ['platform.upgrade'],
+        render: () => <PlatformReleasesPage {...(options.getPlatformReleasesProps?.() ?? {})} />,
+      }),
+      createNavItemExtension({
+        id: 'identity.nav.platform.backups',
+        surface: 'admin',
+        group: 'platform',
+        label: '备份与恢复演练',
+        path: '/admin/platform/backups',
+        order: 50,
+        requiredPermissions: ['platform.backup_view'],
+      }),
+      createPageExtension({
+        id: 'identity.page.platform.backups',
+        surface: 'admin',
+        path: '/admin/platform/backups',
+        title: '备份与恢复演练',
+        requiredPermissions: ['platform.backup_view'],
+        render: () => <PlatformBackupsPage {...(options.getPlatformBackupsProps?.() ?? {})} />,
       }),
     ],
   });

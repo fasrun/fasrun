@@ -13,6 +13,7 @@ const VALID_ROLES = new Set<PortalRolePreset>([
   'budget_admin',
   'platform_auditor',
   'env_template_admin',
+  'platform_admin',
   'member',
   'viewer',
 ]);

@@ -177,6 +177,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
           'governance.nav.admin.security',
           'connect.nav.admin.integrations',
           'environment.nav.admin.templates',
+          'insight.nav.admin.usage',
         ],
       },
       {
@@ -197,7 +198,12 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       {
         role: 'operator',
         initialPath: '/admin/dispatch',
-        expectedNavIds: ['orchestration.nav.admin.dispatch', 'insight.nav.admin.traces', 'environment.nav.admin.nodes'],
+        expectedNavIds: [
+          'orchestration.nav.admin.dispatch',
+          'insight.nav.admin.traces',
+          'environment.nav.admin.nodes',
+          'identity.nav.platform.backups',
+        ],
       },
       {
         role: 'env_template_admin',

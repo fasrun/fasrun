@@ -18,7 +18,17 @@ export {
   type PersonalPatView,
   type PersonalSettingsPageProps,
 } from './PersonalSettingsPage.js';
+export { PlatformBackupsPage, type PlatformBackupsPageProps } from './PlatformBackupsPage.js';
+export { PlatformOrganizationsPage, type PlatformOrganizationsPageProps } from './PlatformOrganizationsPage.js';
+export { PlatformReleasesPage, type PlatformReleasesPageProps } from './PlatformReleasesPage.js';
+export { PlatformSettingsPage, type PlatformSettingsPageProps } from './PlatformSettingsPage.js';
 export { createIdentityWebPlugin, type CreateIdentityWebPluginOptions } from './plugin.js';
 export { formatRoleListZh, ROLE_LABELS_ZH } from './role-labels.js';
 export { ScopeSwitcher, type ScopeSwitcherProps } from './ScopeSwitcher.js';
 export { UserMenu, type UserMenuProps } from './UserMenu.js';
+export {
+  XINGHE_PLATFORM_BACKUP_REPORT,
+  XINGHE_PLATFORM_ORGANIZATIONS,
+  XINGHE_PLATFORM_RELEASES,
+  XINGHE_PLATFORM_SETTINGS,
+} from './xinghe-platform-data.js';
