@@ -139,6 +139,9 @@ export interface TeamOrchestrationService {
     readonly orgId: string;
     readonly payload: CreateWorkbenchWorkPayload;
     readonly triggerMemberId: string;
+    readonly principalKind?: 'member' | 'service' | undefined;
+    readonly grantedScopes?: readonly string[] | undefined;
+    readonly idempotencyKey?: string | undefined;
     readonly requestId: string;
   }): Promise<CreateWorkbenchWorkResult>;
   transferWork(input: {

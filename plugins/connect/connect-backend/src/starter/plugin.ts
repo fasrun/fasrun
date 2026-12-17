@@ -5,7 +5,12 @@ import { optionalDatabasePoolRef } from '@fasrun/backend-defaults';
 import { coreServices, createBackendPlugin } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { IntegrationProvider } from '@fasrun/plugin-connect-common';
-import { connectProviderExtensionPoint, type ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
+import {
+  connectProviderExtensionPoint,
+  externalCheckExtensionPoint,
+  type ConnectProviderAdapter,
+  type ExternalCheckAdapter,
+} from '@fasrun/plugin-connect-node';
 import {
   createConnectGatewayService,
   createHttpConnectStoreClient,
@@ -30,6 +35,20 @@ export const connectPlugin = createBackendPlugin({
           );
         }
         providers.set(adapter.provider, adapter);
+      },
+    });
+
+    const externalChecks = new Map<string, ExternalCheckAdapter>();
+    env.registerExtensionPoint(externalCheckExtensionPoint, {
+      registerExternalCheck(adapter) {
+        if (externalChecks.has(adapter.key)) {
+          throw new FasrunError(
+            ErrorCodes.FEATURE_CONFLICT,
+            `External check adapter "${adapter.key}" is already registered`,
+            { adapterKey: adapter.key },
+          );
+        }
+        externalChecks.set(adapter.key, adapter);
       },
     });
 
@@ -64,7 +83,10 @@ export const connectPlugin = createBackendPlugin({
           registerConnectGatewayRoutes(app, resolveGateway);
           return Promise.resolve();
         });
-        logger.info('connect gateway plugin initialised', { providers: [...providers.keys()] });
+        logger.info('connect gateway plugin initialised', {
+          providers: [...providers.keys()],
+          externalChecks: [...externalChecks.keys()],
+        });
       },
     });
   },
@@ -74,6 +96,20 @@ export const connectPlugin = createBackendPlugin({
 export const connectStorePlugin = createBackendPlugin({
   pluginId: 'connect-store',
   register(env) {
+    const externalChecks = new Map<string, ExternalCheckAdapter>();
+    env.registerExtensionPoint(externalCheckExtensionPoint, {
+      registerExternalCheck(adapter) {
+        if (externalChecks.has(adapter.key)) {
+          throw new FasrunError(
+            ErrorCodes.FEATURE_CONFLICT,
+            `External check adapter "${adapter.key}" is already registered`,
+            { adapterKey: adapter.key },
+          );
+        }
+        externalChecks.set(adapter.key, adapter);
+      },
+    });
+
     env.registerInit({
       deps: {
         logger: coreServices.logger,

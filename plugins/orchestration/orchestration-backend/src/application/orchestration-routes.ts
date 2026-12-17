@@ -110,12 +110,29 @@ export function registerOrchestrationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = CreateWorkbenchWorkInputSchema.parse(request.body);
+        const rawIdemHeader = request.headers['idempotency-key'];
+        const idempotencyKey =
+          typeof rawIdemHeader === 'string'
+            ? rawIdemHeader.trim() || undefined
+            : Array.isArray(rawIdemHeader)
+              ? rawIdemHeader[0]?.trim() || undefined
+              : undefined;
         const created = await options.teamOrchestrationService.createWorkFromWorkbench({
           orgId: principal.orgId,
           payload,
           triggerMemberId: principal.memberId ?? principal.principalId,
+          principalKind: principal.kind === 'service' ? 'service' : 'member',
+          ...(principal.scopes ? { grantedScopes: principal.scopes } : {}),
+          ...(idempotencyKey ? { idempotencyKey } : {}),
           requestId: String(request.headers['x-request-id'] ?? newId('req')),
         });
+        if (idempotencyKey) {
+          void reply.header('Idempotency-Key', idempotencyKey);
+        }
+        if (created.deduplicated) {
+          void reply.header('X-Idempotency-Replayed', 'true');
+          return reply.status(200).send(created);
+        }
         return reply.status(201).send(created);
       } catch (error) {
         return sendOrchestrationError(reply, error);

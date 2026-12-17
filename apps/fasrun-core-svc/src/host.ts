@@ -29,11 +29,23 @@ import {
   createConnectRepoSearchProvider,
   createConnectStoreRepository,
   createConnectWritebackRepository,
+  createExternalCheckService,
+  createHttpWebhookGatewayClient,
+  createLocalWebhookGatewayClient,
   createMcpClientRegistryService,
   createMcpClientRepository,
   createModelCallRepository,
+  createWebhookSubscriptionRepository,
+  createWebhookSubscriptionService,
+  parseMasterKeyring,
   registerConnectAdminRoutes,
+  registerConnectExtensibilityRoutes,
   registerConnectStoreInternalRoutes,
+  type DurableWebhookRetryRunner,
+  type ExternalCheckAdapter,
+  type ExternalCheckService,
+  type WebhookGatewayCryptoClient,
+  type WebhookSubscriptionService,
 } from '@fasrun/plugin-connect-backend';
 import type { McpClientRegistryService } from '@fasrun/plugin-connect-node';
 import {
@@ -129,6 +141,7 @@ import {
   registerOAuthWellKnownRoute,
   registerPersonalAndPlatformRoutes,
   registerScopesRoute,
+  SERVICE_ACCOUNT_TOKEN_PREFIX,
   type AboutService,
   type DeviceAuthService,
   type DirectorySyncService,
@@ -230,6 +243,10 @@ export interface CoreHostOptions {
   entryChannelSync?: ExternalChannelSyncAdapter;
   entryOutboxDelivery?: OutboxChannelDeliveryAdapter;
   onAutoApproveAndEnqueueMerge?: (input: AutoApproveAndEnqueueInput) => Promise<{ readonly enqueued: boolean }>;
+  externalCheckAdapters?: readonly ExternalCheckAdapter[];
+  webhookGatewayClient?: WebhookGatewayCryptoClient;
+  webhookRetrySleepFn?: (delayMs: number) => Promise<void>;
+  webhookDurableWorkflowRunner?: DurableWebhookRetryRunner;
   entryClock?: () => Date;
   workbenchBaseUrl?: string;
   onMcpTimelineEvent?: (event: McpTimelineEvent) => Promise<void> | void;
@@ -287,6 +304,8 @@ export interface CoreHost {
   readonly securityPolicyService: SecurityPolicyEvaluator;
   readonly governanceAuditQueryService: GovernanceAuditQueryService;
   readonly mcpClientRegistryService: McpClientRegistryService;
+  readonly externalCheckService: ExternalCheckService;
+  readonly webhookSubscriptionService: WebhookSubscriptionService;
   readonly specDriftDetectionService: SpecDriftDetectionService;
   readonly knowledgeService: KnowledgeGovernanceService;
   readonly docsService: DocsService;
@@ -381,9 +400,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   // A failed idle connection must not crash the process; readiness reports it instead.
   pool.on('error', (error) => logger.warn({ err: error }, 'database connection error'));
   const scopedPrincipalStore = new AsyncLocalStorage<{ principal?: AuthenticatedPrincipal }>();
+  const mcpRequestMetaStore = new AsyncLocalStorage<{ readonly idempotencyKey?: string | undefined }>();
   const principalClientIds = new WeakMap<AuthenticatedPrincipal, string>();
   const hostPersonalSettingsRef: { current?: PersonalSettingsService } = {};
   const hostMcpClientRegistryRef: { current?: McpClientRegistryService } = {};
+  const hostServiceAccountServiceRef: { current?: ServiceAccountService } = {};
+  const SERVICE_ACCOUNT_FORBIDDEN_APPROVAL_SCOPES = new Set([
+    'spec.approve',
+    'pr.approve',
+    'pr.merge',
+    'budget.approve',
+    'policy.approve',
+    'plugin.approve',
+  ]);
   const hostDirectoryRepoRef: {
     current?: {
       getMemberById(
@@ -399,6 +428,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session has been logged out and revoked', {
         problemCode: 'identity.session_revoked',
       });
+    }
+    if (credential.startsWith(SERVICE_ACCOUNT_TOKEN_PREFIX) && hostServiceAccountServiceRef.current) {
+      const verified = await hostServiceAccountServiceRef.current.verifyToken(credential);
+      return {
+        principalId: verified.serviceAccount.id,
+        orgId: verified.serviceAccount.orgId,
+        kind: 'service',
+        actorDisplay: verified.serviceAccount.name,
+        scopes: verified.scopes,
+      };
     }
     if (credential.startsWith(PAT_TOKEN_PREFIX) && hostPersonalSettingsRef.current) {
       const verified = await hostPersonalSettingsRef.current.verifyPat(credential);
@@ -456,6 +495,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ...(options.auth.authorize
           ? {
               authorize: async (input) => {
+                if (input.principal.kind === 'service') {
+                  if (input.permission === 'authenticated') return { allowed: true };
+                  if (SERVICE_ACCOUNT_FORBIDDEN_APPROVAL_SCOPES.has(input.permission)) {
+                    return {
+                      allowed: false,
+                      matchedRule: 'identity.service_account_approval_scope_forbidden',
+                      reason: `Service accounts are forbidden from approval permission "${input.permission}"`,
+                    };
+                  }
+                  const scopes = input.principal.scopes ?? [];
+                  if (scopes.includes(input.permission) || scopes.includes('*')) {
+                    return { allowed: true, matchedRule: 'identity.service_account_scope' };
+                  }
+                  return {
+                    allowed: false,
+                    matchedRule: 'identity.service_account_scope_denied',
+                    reason: `Service account token lacks required scope "${input.permission}"`,
+                  };
+                }
                 if (
                   input.principal.kind === 'member' &&
                   input.permission !== 'authenticated' &&
@@ -528,6 +586,33 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerConnectAdminRoutes(assembled.server, {
     prefix: '/api/connect/v1',
     mcpClientRegistryService,
+  });
+  const externalCheckService = createExternalCheckService({
+    adapters: options.externalCheckAdapters,
+    audit,
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+  });
+  const webhookSubscriptionRepo = createWebhookSubscriptionRepository(connectDb);
+  const connectGatewayUrl = config.get('CONNECT_URL');
+  const webhookGatewayClient: WebhookGatewayCryptoClient =
+    options.webhookGatewayClient ??
+    (connectGatewayUrl && internalToken
+      ? createHttpWebhookGatewayClient({ connectGatewayUrl, internalToken })
+      : createLocalWebhookGatewayClient({
+          keyring: parseMasterKeyring(config.get('WEBHOOK_MASTER_KEY') ?? randomBytes(32).toString('base64')),
+        }));
+  const webhookSubscriptionService = createWebhookSubscriptionService({
+    repository: webhookSubscriptionRepo,
+    gatewayClient: webhookGatewayClient,
+    audit,
+    ...(options.entryClock ? { clock: options.entryClock } : {}),
+    ...(options.webhookRetrySleepFn ? { sleepFn: options.webhookRetrySleepFn } : {}),
+    ...(options.webhookDurableWorkflowRunner ? { durableWorkflowRunner: options.webhookDurableWorkflowRunner } : {}),
+  });
+  registerConnectExtensibilityRoutes(assembled.server, {
+    prefix: '/api/connect/v1',
+    externalCheckService,
+    webhookSubscriptionService,
   });
   const modelCallRepo = createModelCallRepository(connectDb);
   let connectDataRef: DataRefService | undefined;
@@ -988,6 +1073,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: serviceAccountRepo,
     audit,
   });
+  hostServiceAccountServiceRef.current = serviceAccountService;
   const memberOffboardingService = createMemberOffboardingService({
     directoryRepository: identityDirectoryRepo,
     rbacRepository: rbacRepo,
@@ -1158,6 +1244,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     isMemberActive: async (orgId, memberId) => {
       const member = await identityDirectoryRepo.getMemberById(orgId, memberId);
       return member !== undefined && member.deactivatedAt === null;
+    },
+    isServiceAccountActive: async (orgId, serviceAccountId) => {
+      const sa = await serviceAccountService.getServiceAccount(orgId, serviceAccountId);
+      return sa !== undefined && sa.deactivatedAt === null;
     },
     onWorkTransferResolved: async ({ orgId, workId, action, actorId, requestId }) => {
       const pendingTodos = await todoNotificationService.listTodos({
@@ -1919,12 +2009,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   for (const tool of createM1McpTools({
     workbenchBaseUrl,
     startWork: async (input, ctx) => {
-      const memberTeams = await identityDirectoryRepo.listTeamsForMember(ctx.orgId, ctx.principalId);
+      const isServiceAccount = ctx.principalId.startsWith('sac_') || ctx.principalId.startsWith('svc_');
+      const memberTeams = isServiceAccount
+        ? []
+        : await identityDirectoryRepo.listTeamsForMember(ctx.orgId, ctx.principalId);
       const teamId = input.teamId ?? memberTeams[0]?.id ?? ctx.orgId;
       const repo = input.repo ?? `org/${input.projectId}`;
+      const idempotencyKey = mcpRequestMetaStore.getStore()?.idempotencyKey;
       const created = await teamOrchestrationService.createWorkFromWorkbench({
         orgId: ctx.orgId,
         triggerMemberId: ctx.principalId,
+        principalKind: isServiceAccount ? 'service' : 'member',
+        ...(isServiceAccount ? { grantedScopes: ['work.create', 'work.view'] } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
         requestId: ctx.requestId,
         payload: {
           teamId,
@@ -1933,7 +2030,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           workType: input.workType ?? 'feature',
           title: input.title,
           goal: input.goal ?? input.title,
-          callMode: input.callMode ?? 'personal_subscription',
+          callMode: input.callMode ?? (isServiceAccount ? 'team_api' : 'personal_subscription'),
           maxReplans: 2,
         },
       });
@@ -2059,6 +2156,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     authorize: async (input) => {
       if (input.permission === 'authenticated') return { allowed: true };
+      if (input.principal.kind === 'service') {
+        if (SERVICE_ACCOUNT_FORBIDDEN_APPROVAL_SCOPES.has(input.permission)) {
+          return {
+            allowed: false,
+            matchedRule: 'identity.service_account_approval_scope_forbidden',
+            reason: `Service accounts are forbidden from approval permission "${input.permission}"`,
+          };
+        }
+        const scopes = input.principal.scopes ?? [];
+        if (scopes.includes(input.permission) || scopes.includes('*')) {
+          return { allowed: true, matchedRule: 'identity.service_account_scope' };
+        }
+        return {
+          allowed: false,
+          matchedRule: 'identity.service_account_scope_denied',
+          reason: `Service account token lacks required scope "${input.permission}"`,
+        };
+      }
       const decision = await identityAuthzService.check({
         orgId: input.principal.orgId,
         principalId: input.principal.principalId,
@@ -2074,6 +2189,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       };
     },
   };
+
+  assembled.server.addHook('onRequest', (request, _reply, done) => {
+    const rawIdem = request.headers['idempotency-key'];
+    const idempotencyKey =
+      typeof rawIdem === 'string'
+        ? rawIdem.trim() || undefined
+        : Array.isArray(rawIdem)
+          ? rawIdem[0]?.trim() || undefined
+          : undefined;
+    if (idempotencyKey) {
+      mcpRequestMetaStore.enterWith({ idempotencyKey });
+    }
+    done();
+  });
 
   mountStatelessMcpRoutes(assembled.server, {
     toolRegistry: mcpToolRegistry,
@@ -2188,6 +2317,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     securityPolicyService,
     governanceAuditQueryService,
     mcpClientRegistryService,
+    externalCheckService,
+    webhookSubscriptionService,
     specDriftDetectionService,
     knowledgeService,
     docsService,

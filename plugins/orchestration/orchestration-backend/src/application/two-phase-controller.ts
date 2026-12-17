@@ -1,6 +1,6 @@
 // Two-phase control-flow controller: physical isolation of untrusted inputs from planner, trusted instruction replanning, replan limit -> needs_human, and late-message routing (SF-5 T011, D-12, R-orchestration-004, TC-CF-009..012, TC-SEC-001).
 import type { AuditService, EventsService } from '@fasrun/backend-plugin-api';
-import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, isDataRef, newId, parseDataRef } from '@fasrun/contracts-core';
 import type { AuthorizationService, AuthzService } from '@fasrun/plugin-identity-node';
 import {
   computeStructureSignature,
@@ -17,6 +17,36 @@ import type { OrchestrationRepository } from '../infrastructure/orchestration-re
 import { buildWorkCostEstimateReminder } from './cost-reminder.js';
 import type { DataFlowEngine } from './data-flow-engine.js';
 import { validatePlan, type PlanValidationContext } from './validator/validate-plan.js';
+
+export const MEDIA_ATTACHMENT_DATA_REF_KIND = 'media_attachment' as const;
+
+/** Returns true if a DataRef string points to an isolated `media_attachment` object (R-connect-009.S1). */
+export function isMediaAttachmentDataRef(dataRef: string): boolean {
+  if (!isDataRef(dataRef)) return false;
+  return parseDataRef(dataRef).kind === MEDIA_ATTACHMENT_DATA_REF_KIND;
+}
+
+/**
+ * Filters candidate context data references so rich-media attachments (`kind === 'media_attachment'`)
+ * can never enter the planning agent context (D-5, R-connect-009.S1, TC-EXT-001).
+ */
+export function filterPlanningContextRefs<T extends { readonly dataRef: string; readonly kind?: string | undefined }>(
+  refs: readonly T[],
+): {
+  readonly allowedRefs: readonly T[];
+  readonly excludedMediaRefs: readonly T[];
+} {
+  const allowedRefs: T[] = [];
+  const excludedMediaRefs: T[] = [];
+  for (const item of refs) {
+    if (item.kind === MEDIA_ATTACHMENT_DATA_REF_KIND || isMediaAttachmentDataRef(item.dataRef)) {
+      excludedMediaRefs.push(item);
+    } else {
+      allowedRefs.push(item);
+    }
+  }
+  return { allowedRefs, excludedMediaRefs };
+}
 
 export interface PlannerAdapter {
   plan(context: TrustedPlannerContext): Promise<PlanDocument>;
@@ -73,6 +103,9 @@ export interface TwoPhaseController {
     readonly workflowVersion: string;
     readonly envTemplateVersion: string;
     readonly confirmedSpecRefs: readonly { readonly layer: string; readonly dataRef: string }[];
+    /** Optional work-associated data refs (e.g. ticket attachments); `media_attachment` refs are always stripped before planning. */
+    readonly associatedDataRefs?:
+      readonly { readonly kind?: string | undefined; readonly dataRef: string }[] | undefined;
     readonly fasfilePolicy?: Readonly<Record<string, unknown>>;
     readonly trustedInstructions?: readonly {
       readonly memberId: string;
@@ -122,6 +155,9 @@ export function createTwoPhaseController(options: {
     readonly workflowVersion: string;
     readonly envTemplateVersion: string;
     readonly confirmedSpecRefs: readonly { readonly layer: string; readonly dataRef: string }[];
+    /** Optional work-associated data refs (e.g. ticket attachments); `media_attachment` refs are always stripped before planning. */
+    readonly associatedDataRefs?:
+      readonly { readonly kind?: string | undefined; readonly dataRef: string }[] | undefined;
     readonly fasfilePolicy?: Readonly<Record<string, unknown>>;
     readonly trustedInstructions?: readonly {
       readonly memberId: string;
@@ -151,7 +187,19 @@ export function createTwoPhaseController(options: {
       readonly content: string;
     }> = [];
 
+    // Explicitly filter out any rich-media attachment refs (`kind === 'media_attachment'`) attached to the work (R-connect-009.S1).
+    if (input.associatedDataRefs && input.associatedDataRefs.length > 0) {
+      filterPlanningContextRefs(input.associatedDataRefs);
+    }
+
     for (const refItem of input.confirmedSpecRefs) {
+      if (isMediaAttachmentDataRef(refItem.dataRef)) {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          `Planner isolation boundary violated: media attachment "${refItem.dataRef}" cannot enter planner context`,
+          { problemCode: 'orchestration.media_attachment_planner_input_rejected', dataRef: refItem.dataRef },
+        );
+      }
       const { object, content } = await options.dataFlowEngine.readObject(input.orgId, refItem.dataRef);
       // Physical isolation boundary: untrusted data objects can NEVER enter planner context (TC-CF-010, TC-SEC-001).
       if (object.trust !== 'confirmed') {

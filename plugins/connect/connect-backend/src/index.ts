@@ -3,6 +3,48 @@ export {
   type RegisterConnectAdminRoutesOptions,
 } from './application/connect-admin-routes.js';
 export {
+  registerConnectExtensibilityRoutes,
+  type RegisterConnectExtensibilityRoutesOptions,
+} from './application/connect-extensibility-routes.js';
+export {
+  createExternalCheckService,
+  createHttpExternalCheckAdapter,
+  registerExternalCheckInternalRoutes,
+  type CreateExternalCheckServiceOptions,
+  type CreateHttpExternalCheckAdapterOptions,
+} from './application/external-check-service.js';
+export type {
+  ExternalCheckAdapter,
+  ExternalCheckService,
+  WebhookSubscriptionService,
+} from '@fasrun/plugin-connect-node';
+export {
+  extractRichMediaFromText,
+  MEDIA_ATTACHMENT_DATA_REF_KIND,
+  persistRichMediaAttachments,
+  type ExtractedInlineMedia,
+  type RichMediaExtractionResult,
+} from './application/rich-media-isolation.js';
+export {
+  computeExponentialBackoffMs,
+  createHttpWebhookGatewayClient,
+  createLocalWebhookGatewayClient,
+  createWebhookSubscriptionService,
+  registerWebhookGatewayInternalRoutes,
+  signCloudEventPayload,
+  verifyCloudEventSignature,
+  type CreateWebhookSubscriptionServiceOptions,
+  type DurableWebhookRetryRunner,
+  type SignedWebhookDeliveryAttemptInput,
+  type SignedWebhookDeliveryAttemptResult,
+  type WebhookGatewayCryptoClient,
+} from './application/webhook-delivery-service.js';
+export {
+  createWebhookSubscriptionRepository,
+  type StoredWebhookSubscriptionWithEnvelope,
+  type WebhookSubscriptionRepository,
+} from './infrastructure/webhook-subscription-repository.js';
+export {
   createConnectGatewayService,
   createHttpConnectStoreClient,
   registerConnectGatewayInternalRoutes,

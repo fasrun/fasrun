@@ -39,6 +39,7 @@ export interface CreateTeamOrchestrationServiceOptions {
   readonly authorizationService: AuthorizationService;
   readonly audit: AuditService;
   readonly isMemberActive?: (orgId: string, memberId: string) => Promise<boolean>;
+  readonly isServiceAccountActive?: (orgId: string, serviceAccountId: string) => Promise<boolean>;
   readonly onWorkTransferResolved?: (input: {
     readonly orgId: string;
     readonly workId: string;
@@ -64,6 +65,43 @@ export function createTeamOrchestrationService(
   options: CreateTeamOrchestrationServiceOptions,
 ): TeamOrchestrationService {
   const isMemberActive = options.isMemberActive ?? (() => Promise.resolve(true));
+  const isServiceAccountActive = options.isServiceAccountActive ?? (() => Promise.resolve(true));
+
+  async function resolveExistingWorkResult(orgId: string, existing: WorkRecord): Promise<CreateWorkbenchWorkResult> {
+    let frontCfv = existing.currentCfvId
+      ? await options.repository.findControlFlowVersionById(orgId, existing.currentCfvId)
+      : undefined;
+    if (!frontCfv) {
+      const versions = await options.repository.listControlFlowVersions(orgId, existing.id);
+      frontCfv = versions[0];
+    }
+    if (!frontCfv) {
+      const fallbackPlan = buildDefaultFrontPhasePlan(existing.processTemplateId ?? 'wf-front-1.0.0');
+      frontCfv = {
+        id: existing.currentCfvId ?? newId('cfv'),
+        orgId,
+        workId: existing.id,
+        phase: 'front',
+        versionNumber: 1,
+        source: 'workflow',
+        planDocument: fallbackPlan,
+        validationOk: true,
+        validationIssues: [],
+        structureSignature: computeStructureSignature(fallbackPlan),
+        changeReason: 'idempotent_replay',
+        createdAt: existing.createdAt,
+        createdBy: existing.createdBy,
+      };
+    }
+    return {
+      work: existing,
+      frontControlFlow: frontCfv,
+      authorizationRecordId: existing.authorizationRecordId,
+      workType: existing.workType ?? 'feature',
+      callMode: existing.callMode ?? 'team_api',
+      deduplicated: true,
+    };
+  }
 
   return {
     listWorks(orgId): Promise<readonly WorkRecord[]> {
@@ -72,36 +110,93 @@ export function createTeamOrchestrationService(
 
     async createWorkFromWorkbench(input): Promise<CreateWorkbenchWorkResult> {
       const parsed = CreateWorkbenchWorkInputSchema.parse(input.payload);
-      const active = await isMemberActive(input.orgId, input.triggerMemberId);
-      if (!active) {
-        throw new FasrunError(ErrorCodes.FORBIDDEN, `Member "${input.triggerMemberId}" is deactivated`, {
-          memberId: input.triggerMemberId,
-          problemCode: 'identity.member_deactivated',
+      const principalKind = input.principalKind ?? 'member';
+
+      if (principalKind === 'service') {
+        const activeSa = await isServiceAccountActive(input.orgId, input.triggerMemberId);
+        if (!activeSa) {
+          throw new FasrunError(ErrorCodes.FORBIDDEN, `Service account "${input.triggerMemberId}" is deactivated`, {
+            serviceAccountId: input.triggerMemberId,
+            problemCode: 'identity.service_account_deactivated',
+          });
+        }
+        const scopes = input.grantedScopes ?? [];
+        if (!scopes.includes('work.create')) {
+          const decision = await options.authzService.check({
+            orgId: input.orgId,
+            principalId: input.triggerMemberId,
+            principalKind: 'service',
+            permission: 'work.create',
+            scope: {
+              orgId: input.orgId,
+              teamId: parsed.teamId,
+              projectId: parsed.projectId,
+            },
+            requestId: input.requestId,
+          });
+          if (!decision.allowed) {
+            throw new FasrunError(
+              ErrorCodes.FORBIDDEN,
+              decision.reason ??
+                `Service account "${input.triggerMemberId}" lacks work.create scope for project "${parsed.projectId}"`,
+              {
+                matchedRule: decision.matchedRule,
+                problemCode: 'orchestration.work_create_denied',
+              },
+            );
+          }
+        }
+      } else {
+        const active = await isMemberActive(input.orgId, input.triggerMemberId);
+        if (!active) {
+          throw new FasrunError(ErrorCodes.FORBIDDEN, `Member "${input.triggerMemberId}" is deactivated`, {
+            memberId: input.triggerMemberId,
+            problemCode: 'identity.member_deactivated',
+          });
+        }
+
+        const decision = await options.authzService.check({
+          orgId: input.orgId,
+          principalId: input.triggerMemberId,
+          principalKind: 'member',
+          permission: 'work.create',
+          scope: {
+            orgId: input.orgId,
+            teamId: parsed.teamId,
+            projectId: parsed.projectId,
+          },
+          requestId: input.requestId,
         });
+        if (!decision.allowed) {
+          throw new FasrunError(
+            ErrorCodes.FORBIDDEN,
+            decision.reason ??
+              `Member "${input.triggerMemberId}" lacks work.create permission for project "${parsed.projectId}"`,
+            {
+              matchedRule: decision.matchedRule,
+              problemCode: 'orchestration.work_create_denied',
+            },
+          );
+        }
       }
 
-      const decision = await options.authzService.check({
-        orgId: input.orgId,
-        principalId: input.triggerMemberId,
-        principalKind: 'member',
-        permission: 'work.create',
-        scope: {
-          orgId: input.orgId,
-          teamId: parsed.teamId,
-          projectId: parsed.projectId,
-        },
-        requestId: input.requestId,
-      });
-      if (!decision.allowed) {
-        throw new FasrunError(
-          ErrorCodes.FORBIDDEN,
-          decision.reason ??
-            `Member "${input.triggerMemberId}" lacks work.create permission for project "${parsed.projectId}"`,
-          {
-            matchedRule: decision.matchedRule,
-            problemCode: 'orchestration.work_create_denied',
-          },
-        );
+      // Idempotency-Key deduplication for Open API / MCP work creation (R-connect-009.S2, TC-EXT-002).
+      const normalizedIdemKey = input.idempotencyKey?.trim();
+      if (normalizedIdemKey !== undefined && normalizedIdemKey.length > 240) {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Idempotency-Key must be at most 240 characters', {
+          problemCode: 'orchestration.idempotency_key_invalid',
+        });
+      }
+      const sourceEventKey =
+        normalizedIdemKey && normalizedIdemKey.length > 0
+          ? `idempotency:${normalizedIdemKey}`
+          : `workbench:${newId('evt')}`;
+
+      if (normalizedIdemKey && normalizedIdemKey.length > 0) {
+        const existing = await options.repository.findWorkBySourceEventKey(input.orgId, sourceEventKey);
+        if (existing) {
+          return resolveExistingWorkResult(input.orgId, existing);
+        }
       }
 
       const authRecord = await options.authorizationService.createRecord({
@@ -110,34 +205,51 @@ export function createTeamOrchestrationService(
         scopeType: 'project',
         scopeRefId: parsed.projectId,
         requestStrength: 'explicit',
-        matchedRule: decision.matchedRule ?? 'builtin.work.create',
+        matchedRule: principalKind === 'service' ? 'identity.service_account_scope' : 'builtin.work.create',
         principalId: input.triggerMemberId,
-        source: 'workbench',
+        source: principalKind === 'service' ? 'open_api' : 'workbench',
         grantedPermissions: ['work.create', 'work.view'],
         receiveScope: [parsed.teamId, parsed.projectId],
         actorId: input.triggerMemberId,
         requestId: input.requestId,
       });
 
-      const sourceEventKey = `workbench:${newId('evt')}`;
-      const createdWork = await options.repository.insertWork({
-        orgId: input.orgId,
-        projectId: parsed.projectId,
-        sourceEventKey,
-        title: parsed.title,
-        workType: parsed.workType,
-        source: 'workbench',
-        callMode: parsed.callMode,
-        teamId: parsed.teamId,
-        repo: parsed.repo,
-        processTemplateId: parsed.processTemplateId ?? null,
-        status: 'front_running',
-        phase: 'front',
-        triggerMemberId: input.triggerMemberId,
-        authorizationRecordId: authRecord.id,
-        maxReplans: parsed.maxReplans,
-        createdBy: input.triggerMemberId,
-      });
+      let createdWork: WorkRecord;
+      try {
+        createdWork = await options.repository.insertWork({
+          orgId: input.orgId,
+          projectId: parsed.projectId,
+          sourceEventKey,
+          title: parsed.title,
+          workType: parsed.workType,
+          source: 'workbench',
+          callMode: parsed.callMode,
+          teamId: parsed.teamId,
+          repo: parsed.repo,
+          processTemplateId: parsed.processTemplateId ?? null,
+          status: 'front_running',
+          phase: 'front',
+          triggerMemberId: input.triggerMemberId,
+          authorizationRecordId: authRecord.id,
+          maxReplans: parsed.maxReplans,
+          createdBy: input.triggerMemberId,
+        });
+      } catch (err) {
+        if (
+          normalizedIdemKey &&
+          normalizedIdemKey.length > 0 &&
+          typeof err === 'object' &&
+          err !== null &&
+          'code' in err &&
+          (err as { code?: string }).code === '23505'
+        ) {
+          const existing = await options.repository.findWorkBySourceEventKey(input.orgId, sourceEventKey);
+          if (existing) {
+            return resolveExistingWorkResult(input.orgId, existing);
+          }
+        }
+        throw err;
+      }
 
       const frontPlan = buildDefaultFrontPhasePlan(parsed.processTemplateId ?? 'wf-front-1.0.0');
       const frontCfv = await options.repository.appendControlFlowVersion({

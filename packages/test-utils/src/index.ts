@@ -67,6 +67,7 @@ export {
   type TestPostgres,
 } from './postgres.js';
 export {
+  createExternalCheckSimulator,
   createFeishuSimulator,
   createGitHubSimulator,
   createJiraSimulator,
@@ -74,8 +75,12 @@ export {
   createModelGatewayStub,
   createPlannerStub,
   createSpecDrafterStub,
+  createWebhookReceiverStub,
   extractIdempotencyKey,
   IDEMPOTENCY_MARKER_RE,
+  type ExternalCheckSimulator,
+  type ExternalCheckSimulatorOptions,
+  type ExternalCheckSimulatorRecordedRequest,
   type FeishuRecordedRequest,
   type FeishuSimulator,
   type FeishuSimulatorOptions,
@@ -103,6 +108,8 @@ export {
   type SimulatedBranch,
   type SimulatedCiStatus,
   type SimulatedComment,
+  type SimulatedExternalCheckStatus,
+  type SimulatedExternalCheckVerdict,
   type SimulatedFeishuCardActionInput,
   type SimulatedFeishuMessage,
   type SimulatedFeishuReply,
@@ -120,6 +127,9 @@ export {
   type SpecDrafterStubInput,
   type SpecDrafterStubMode,
   type SpecDrafterStubOutput,
+  type WebhookReceiverAttempt,
+  type WebhookReceiverStub,
+  type WebhookReceiverStubOptions,
 } from './simulators/index.js';
 export {
   createPluginTestHost,

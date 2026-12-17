@@ -5,11 +5,16 @@ import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   createConnectGatewayService,
   createEphemeralTestAccountService,
+  createExternalCheckService,
   createHttpConnectStoreClient,
   decryptSecretEnvelope,
   parseMasterKeyring,
+  registerExternalCheckInternalRoutes,
   registerTestAccountInternalRoutes,
+  registerWebhookGatewayInternalRoutes,
   type EphemeralTestAccountService,
+  type ExternalCheckAdapter,
+  type ExternalCheckService,
 } from '@fasrun/plugin-connect-backend';
 import {
   createFeishuConnectAdapter,
@@ -33,6 +38,7 @@ export interface ConnectHostOptions {
   logger?: Logger;
   plugins?: readonly BackendFeature[];
   testAccountService?: EphemeralTestAccountService;
+  externalCheckAdapters?: readonly ExternalCheckAdapter[];
   resolveFeishuMemberByOpenId?: (
     orgId: string,
     openId: string,
@@ -48,6 +54,7 @@ export interface ConnectHost {
   /** Optional M2 TokenHub / model gateway base URL from FASRUN_CONNECT_MODEL_GATEWAY_URL. */
   readonly modelGatewayUrl?: string;
   readonly testAccountService?: EphemeralTestAccountService;
+  readonly externalCheckService?: ExternalCheckService;
   stop(): Promise<void>;
 }
 
@@ -76,11 +83,28 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       internalToken,
     });
   }
+  let externalCheckService: ExternalCheckService | undefined;
   if (internalToken && keyring) {
     const coreUrl = config.getRequired('CORE_URL').replace(/\/$/, '');
     const coreStore = createHttpConnectStoreClient({
       coreUrl,
       internalToken,
+    });
+    externalCheckService = createExternalCheckService({
+      adapters: options.externalCheckAdapters,
+      resolveCredential: async (orgId, integrationId) => {
+        const envelopes = await coreStore.listEnvelopes(orgId, integrationId);
+        const tokenEnvelope = envelopes.find((e) => e.secretKind === 'access_token') ?? envelopes[0];
+        return tokenEnvelope ? decryptSecretEnvelope(keyring, tokenEnvelope) : undefined;
+      },
+    });
+    registerExternalCheckInternalRoutes(backend.server, {
+      internalToken,
+      externalCheckService,
+    });
+    registerWebhookGatewayInternalRoutes(backend.server, {
+      internalToken,
+      keyring,
     });
     const resolveFeishuAdapter = async (orgId: string, integrationId: string) => {
       const [integration, envelopes] = await Promise.all([
@@ -167,6 +191,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
     hostname: config.get('HOST') ?? DEFAULT_HOST,
     ...(modelGatewayUrl ? { modelGatewayUrl } : {}),
     ...(testAccountService ? { testAccountService } : {}),
+    ...(externalCheckService ? { externalCheckService } : {}),
     stop: () => backend.stop(),
   };
 }
