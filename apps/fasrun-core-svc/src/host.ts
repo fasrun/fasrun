@@ -159,11 +159,15 @@ import {
   createOrchestrationRepository,
   createProactiveWorkRepository,
   createProactiveWorkService,
+  createRiskGradedMergeService,
+  createRiskMergeRepository,
   createScheduleRuleService,
   createTeamOrchestrationService,
   registerOrchestrationRoutes,
+  type AutoApproveAndEnqueueInput,
   type OrchestrationRepository,
   type ProactiveWorkService,
+  type RiskGradedMergeService,
   type ScheduleRuleService,
   type TeamOrchestrationService,
 } from '@fasrun/plugin-orchestration-backend';
@@ -225,6 +229,7 @@ export interface CoreHostOptions {
   listCandidateOrgIds?: () => Promise<readonly string[]> | readonly string[];
   entryChannelSync?: ExternalChannelSyncAdapter;
   entryOutboxDelivery?: OutboxChannelDeliveryAdapter;
+  onAutoApproveAndEnqueueMerge?: (input: AutoApproveAndEnqueueInput) => Promise<{ readonly enqueued: boolean }>;
   entryClock?: () => Date;
   workbenchBaseUrl?: string;
   onMcpTimelineEvent?: (event: McpTimelineEvent) => Promise<void> | void;
@@ -1221,11 +1226,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(options.entryClock ? { clock: options.entryClock } : {}),
   });
 
+  const riskMergeRepository = createRiskMergeRepository(orchestrationDb);
+  const riskGradedMergeService: RiskGradedMergeService = createRiskGradedMergeService({
+    repository: riskMergeRepository,
+    audit,
+    resolveIsOrgAdmin: async (orgId, actorId) => {
+      const roles = await rbacRepo.listActiveRoleAssignments(orgId, actorId);
+      return roles.some((r) => r.roleCode === 'org_admin');
+    },
+    ...(options.onAutoApproveAndEnqueueMerge
+      ? { onAutoApproveAndEnqueueMerge: options.onAutoApproveAndEnqueueMerge }
+      : {}),
+  });
+
   registerOrchestrationRoutes(assembled.server, {
     prefix: '/api/orchestration/v1',
     teamOrchestrationService,
     scheduleRuleService,
     proactiveWorkService,
+    riskGradedMergeService,
   });
 
   const specDb = createDatabaseService(pool, 'spec');

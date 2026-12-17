@@ -2,6 +2,7 @@
 export { controlFlowVersion, dataObject, stepRun, work, workDiscussionLink } from './core.js';
 export { planCache } from './plan-cache.js';
 export { proactiveObservation, proactivePolicy, proactiveRule } from './proactive-work.js';
+export { mergeAutoRule, mergeRiskAssessment } from './risk-merge.js';
 export { scheduleRule } from './schedule-rule.js';
 export { orchestrationSchema } from './schema.js';
 

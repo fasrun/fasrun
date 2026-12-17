@@ -135,6 +135,30 @@ export type WritebackActionPayload =
 
 export const MULTI_REPO_MERGE_SECTION_HEADER = '## Multi-Repo Merge Order';
 
+/**
+ * Renders the platform-account auto-merge approval explanation citing rule name, rule version,
+ * and final risk score breakdown (SF-9 T004, D-4, R-orchestration-012.S2, TC-MRG-003).
+ */
+export function renderRiskGradedAutoApprovalComment(input: {
+  readonly ruleName: string;
+  readonly ruleVersion: string;
+  readonly finalScore: number;
+  readonly deterministicFloor: number;
+  readonly aiDelta: number;
+  readonly maxRiskScore: number;
+  readonly repo: string;
+  readonly pullNumber: number;
+}): string {
+  return [
+    `## Platform Risk-Graded Auto-Merge Approval`,
+    '',
+    `- **Rule**: \`${input.ruleName}\` (v${input.ruleVersion})`,
+    `- **Pull Request**: \`${input.repo}#${String(input.pullNumber)}\``,
+    `- **Final Risk Score**: **${String(input.finalScore)} / 100** (threshold < ${String(input.maxRiskScore)}, deterministic floor=${String(input.deterministicFloor)}, AI delta=+${String(input.aiDelta)})`,
+    `- **Action**: Approved by platform automation account and enqueued into repository merge queue.`,
+  ].join('\n');
+}
+
 /** Renders `Depends-On: <repo>#<pr>` directives and an ordered cross-repo merge table for linked code PRs (D-8, R-connect-006). */
 export function renderMultiRepoDependenciesMarkdown(input: {
   readonly dependsOn?: readonly MultiRepoDependencyLink[];

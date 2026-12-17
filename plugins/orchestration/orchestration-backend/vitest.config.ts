@@ -27,6 +27,12 @@ export default defineConfig({
         'src/application/proactive-work-service.ts': {
           branches: 90,
         },
+        'src/application/risk-merge-engine.ts': {
+          branches: 90,
+        },
+        'src/application/risk-merge-service.ts': {
+          branches: 90,
+        },
       },
     },
     projects: [

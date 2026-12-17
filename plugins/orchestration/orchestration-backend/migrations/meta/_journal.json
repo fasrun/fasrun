@@ -57,6 +57,20 @@
       "when": 1796910001000,
       "tag": "0007_proactive_work_rls_and_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796990000000,
+      "tag": "0008_create_merge_auto_rule_and_assessment",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796990001000,
+      "tag": "0009_merge_risk_rls_and_comments",
+      "breakpoints": true
     }
   ]
 }

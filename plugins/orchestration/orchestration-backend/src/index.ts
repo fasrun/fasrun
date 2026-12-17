@@ -1,5 +1,6 @@
 export type {
   ProactiveWorkService,
+  RiskGradedMergeService,
   ScheduleRuleService,
   TeamOrchestrationService,
 } from '@fasrun/plugin-orchestration-node';
@@ -8,6 +9,25 @@ export {
   type RegisterOrchestrationRoutesOptions,
 } from './application/orchestration-routes.js';
 export { registerProactiveWorkRoutes } from './application/proactive-work-routes.js';
+export { registerRiskMergeRoutes } from './application/risk-merge-routes.js';
+export {
+  computeDeterministicRiskFloor,
+  createRiskScoreStepEntry,
+  evaluateAiReviewRiskAdjustment,
+  evaluateMandatoryManualGuards,
+  matchesHighRiskPattern,
+  RISK_SCORE_STEP_KEY,
+  RISK_SCORE_STEP_VERSION,
+  type AiReviewRiskAdjustment,
+  type DeterministicRiskInput,
+  type MandatoryManualGuardInput,
+} from './application/risk-merge-engine.js';
+export {
+  createRiskGradedMergeService,
+  type AutoApproveAndEnqueueInput,
+  type CreateRiskGradedMergeServiceOptions,
+} from './application/risk-merge-service.js';
+export { createRiskMergeRepository, type RiskMergeRepository } from './infrastructure/risk-merge-repository.js';
 export {
   createProactiveWorkService,
   matchesProactiveRule,
