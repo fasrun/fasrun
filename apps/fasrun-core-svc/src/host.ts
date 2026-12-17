@@ -92,6 +92,8 @@ import {
   createGovernanceAuditQueryService,
   createGovernanceBudgetService,
   createGovernanceRepository,
+  createPluginGovernanceRepository,
+  createPluginGovernanceService,
   createSecurityPolicyService,
   registerGovernanceRoutes,
   type GovernanceCostSourceFn,
@@ -725,11 +727,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: governanceRepo,
     audit,
   });
+  const pluginGovernanceRepo = createPluginGovernanceRepository(governanceDb);
+  const pluginGovernanceService = createPluginGovernanceService({
+    repository: pluginGovernanceRepo,
+    audit,
+  });
   registerGovernanceRoutes(assembled.server, {
     prefix: '/api/governance/v1',
     budgetService: governanceBudgetService,
     securityPolicyService,
     auditQueryService: governanceAuditQueryService,
+    pluginGovernanceService,
     isPlatformAuditor: async ({ orgId, principalId }) => {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
       return assignments.some((a) => a.roleCode === 'platform_auditor');

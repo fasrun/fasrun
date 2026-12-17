@@ -1,0 +1,34 @@
+{
+  "name": "@fasrun/plugin-runtime",
+  "version": "0.0.0",
+  "description": "Third-party plugin runtime: manifest validation, 3 execution modes (in-process, WASM sandbox runner, independent container), capability registry, and lifecycle/upgrade rollback",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@fasrun/source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@fasrun/backend-plugin-api": "workspace:*",
+    "@fasrun/contracts-core": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@fasrun/test-utils": "workspace:*",
+    "@types/node": "24.19.2",
+    "@vitest/coverage-v8": "4.1.12",
+    "tsdown": "0.23.5",
+    "vitest": "4.1.12"
+  }
+}

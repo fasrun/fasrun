@@ -1,0 +1,25 @@
+# Example per-plugin isolated runner container template (SF-9 T001, D-1, R-platform-023).
+# Binds strictly to 127.0.0.1; memory上限 enforced by container cgroup `mem_limit` so OOM restarts only this plugin.
+services:
+  plugin-runner-example:
+    build:
+      context: ../..
+      dockerfile: deploy/plugin-runner/Dockerfile
+    container_name: fasrun-plugin-runner-example
+    restart: on-failure
+    read_only: true
+    user: '10001:10001'
+    mem_limit: 128m
+    cpus: '0.50'
+    ports:
+      - '127.0.0.1:7021:7021'
+    environment:
+      FASRUN_PLUGIN_NAME: acme-ticket-sync
+      FASRUN_PLUGIN_RUNTIME_MODE: wasm_sandbox
+      FASRUN_PLUGIN_RUNNER_HOST: 127.0.0.1
+      FASRUN_PLUGIN_RUNNER_PORT: '7021'
+      FASRUN_CONNECT_EGRESS_PROXY_URL: http://127.0.0.1:7012/internal/connect/v1/egress
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

@@ -293,6 +293,9 @@ importers:
       '@fasrun/plugin-orchestration-backend':
         specifier: workspace:*
         version: link:../../plugins/orchestration/orchestration-backend
+      '@fasrun/plugin-runtime':
+        specifier: workspace:*
+        version: link:../../packages/plugin-runtime
       '@fasrun/plugin-spec-backend':
         specifier: workspace:*
         version: link:../../plugins/spec/spec-backend
@@ -700,6 +703,34 @@ importers:
       '@types/react':
         specifier: 19.3.0
         version: 19.3.0
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/plugin-runtime:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../contracts-core
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@fasrun/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      '@vitest/coverage-v8':
+        specifier: 4.1.12
+        version: 4.1.12(vitest@4.1.12)
       tsdown:
         specifier: 0.23.5
         version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)

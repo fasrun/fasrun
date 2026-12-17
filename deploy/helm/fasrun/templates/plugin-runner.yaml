@@ -1,0 +1,113 @@
+{{- if .Values.pluginRunner.enabled }}
+{{- range .Values.pluginRunner.plugins }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" $ }}-plugin-{{ .name }}
+  labels:
+    fasrun.dev/component: plugin-runner
+    fasrun.dev/plugin: {{ .name }}
+    fasrun.dev/runtime-mode: {{ .runtimeMode }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      fasrun.dev/component: plugin-runner
+      fasrun.dev/plugin: {{ .name }}
+  template:
+    metadata:
+      labels:
+        fasrun.dev/component: plugin-runner
+        fasrun.dev/plugin: {{ .name }}
+        fasrun.dev/runtime-mode: {{ .runtimeMode }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: runner
+          image: "{{ .image.repository }}:{{ .image.tag }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: rpc
+              containerPort: {{ $.Values.pluginRunner.port }}
+          env:
+            - name: FASRUN_PLUGIN_NAME
+              value: {{ .name | quote }}
+            - name: FASRUN_PLUGIN_RUNTIME_MODE
+              value: {{ .runtimeMode | quote }}
+            - name: FASRUN_PLUGIN_RUNNER_PORT
+              value: {{ $.Values.pluginRunner.port | quote }}
+          resources:
+            requests:
+              cpu: {{ .cpuRequest | default "50m" }}
+              memory: 64Mi
+            limits:
+              cpu: {{ .cpuLimit | default "500m" }}
+              memory: {{ .memoryLimit | default "128Mi" }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" $ }}-plugin-{{ .name }}
+  labels:
+    fasrun.dev/component: plugin-runner
+    fasrun.dev/plugin: {{ .name }}
+spec:
+  type: ClusterIP
+  selector:
+    fasrun.dev/component: plugin-runner
+    fasrun.dev/plugin: {{ .name }}
+  ports:
+    - name: rpc
+      port: {{ $.Values.pluginRunner.port }}
+      targetPort: rpc
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "fasrun.fullname" $ }}-plugin-{{ .name }}-netpol
+  labels:
+    fasrun.dev/component: plugin-runner
+    fasrun.dev/plugin: {{ .name }}
+spec:
+  podSelector:
+    matchLabels:
+      fasrun.dev/component: plugin-runner
+      fasrun.dev/plugin: {{ .name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              fasrun.dev/component: core
+      ports:
+        - protocol: TCP
+          port: {{ $.Values.pluginRunner.port }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              fasrun.dev/component: core
+        - podSelector:
+            matchLabels:
+              fasrun.dev/component: connect
+      ports:
+        - protocol: TCP
+          port: {{ $.Values.core.port }}
+        - protocol: TCP
+          port: {{ $.Values.connect.port }}
+---
+{{- end }}
+{{- end }}

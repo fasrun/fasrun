@@ -14,16 +14,19 @@ import {
 import type {
   BudgetEvaluator,
   GovernanceAuditQueryService,
+  PluginGovernanceService,
   SecurityPolicyEvaluator,
 } from '@fasrun/plugin-governance-node';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { ZodError } from 'zod';
+import { registerPluginGovernanceRoutes } from './plugin-governance-routes.js';
 
 export interface RegisterGovernanceRoutesOptions {
   readonly prefix?: string;
   readonly budgetService: BudgetEvaluator;
   readonly securityPolicyService: SecurityPolicyEvaluator;
   readonly auditQueryService: GovernanceAuditQueryService;
+  readonly pluginGovernanceService?: PluginGovernanceService;
   /** Resolves whether the authenticated principal holds the `platform_auditor` role. */
   readonly isPlatformAuditor?: (input: {
     readonly orgId: string;
@@ -468,4 +471,11 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
       }
     },
   );
+
+  if (options.pluginGovernanceService) {
+    registerPluginGovernanceRoutes(server, {
+      prefix,
+      pluginGovernanceService: options.pluginGovernanceService,
+    });
+  }
 }
