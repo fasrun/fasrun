@@ -6,6 +6,8 @@ import {
   type FrontendPluginManifest,
 } from '@fasrun/frontend-plugin-api';
 import { AdminDispatchPage } from './AdminDispatchPage.js';
+import { AdminMergeRulesPage, type AdminMergeRulesPageProps } from './AdminMergeRulesPage.js';
+import { AdminProactiveWorkPage, type AdminProactiveWorkPageProps } from './AdminProactiveWorkPage.js';
 import {
   CreateWorkPage,
   type CreateWorkFormValues,
@@ -28,6 +30,8 @@ export interface CreateOrchestrationWebPluginOptions {
   readonly getCreateWorkTeams?: () => readonly CreateWorkTeamOption[];
   readonly getCreateWorkRepos?: () => readonly CreateWorkRepoOption[];
   readonly onCreateWorkSubmit?: (values: CreateWorkFormValues) => void;
+  readonly getProactiveProps?: () => AdminProactiveWorkPageProps;
+  readonly getMergeRulesProps?: () => AdminMergeRulesPageProps;
 }
 
 export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPluginOptions): FrontendPluginManifest {
@@ -138,6 +142,53 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         title: '总控调度',
         requiredPermissions: ['dispatch.view'],
         render: () => <AdminDispatchPage state={options.getState()} actions={options.actions} />,
+      }),
+      createNavItemExtension({
+        id: 'orchestration.nav.admin.proactive',
+        surface: 'admin',
+        group: 'main',
+        label: '主动工作',
+        path: '/admin/proactive',
+        order: 76,
+        requiredPermissions: ['automation.manage'],
+      }),
+      createPageExtension({
+        id: 'orchestration.page.admin.proactive',
+        surface: 'admin',
+        path: '/admin/proactive',
+        title: '主动工作',
+        requiredPermissions: ['automation.manage'],
+        render: (ctx) => (
+          <AdminProactiveWorkPage
+            orgName={options.getState().orgName}
+            currentActorName={ctx.memberDisplayName}
+            isOrgAdmin={ctx.effectivePermissions.has('org.manage')}
+            {...(options.getProactiveProps?.() ?? {})}
+          />
+        ),
+      }),
+      createNavItemExtension({
+        id: 'orchestration.nav.admin.merge_rules',
+        surface: 'admin',
+        group: 'main',
+        label: '风险分级合并',
+        path: '/admin/merge-rules',
+        order: 82,
+        requiredPermissions: ['merge.auto_rule'],
+      }),
+      createPageExtension({
+        id: 'orchestration.page.admin.merge_rules',
+        surface: 'admin',
+        path: '/admin/merge-rules',
+        title: '风险分级合并',
+        requiredPermissions: ['merge.auto_rule'],
+        render: (ctx) => (
+          <AdminMergeRulesPage
+            orgName={options.getState().orgName}
+            currentActorName={ctx.memberDisplayName}
+            {...(options.getMergeRulesProps?.() ?? {})}
+          />
+        ),
       }),
     ],
   });

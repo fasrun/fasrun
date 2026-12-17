@@ -1,5 +1,23 @@
-// @fasrun/plugin-orchestration-web: B3 Work List, B4 Work Detail, B5 Execution Detail & C1 Admin Dispatch (SF-7 T009, D-8).
+// @fasrun/plugin-orchestration-web: B3 Work List, B4 Work Detail, B5 Execution Detail, C1 Dispatch, C10 Proactive Work & C12 Merge Rules (SF-7 T009, SF-9 T009).
 export { AdminDispatchPage, type AdminDispatchPageProps } from './AdminDispatchPage.js';
+export {
+  AdminMergeRulesPage,
+  XINGHE_MERGE_ASSESSMENTS,
+  XINGHE_MERGE_AUTO_RULES,
+  type AdminMergeRulesPageProps,
+  type MergeAutoRuleView,
+  type MergeRiskAssessmentView,
+  type MergeRuleModeView,
+} from './AdminMergeRulesPage.js';
+export {
+  AdminProactiveWorkPage,
+  XINGHE_PROACTIVE_OBSERVATIONS,
+  XINGHE_PROACTIVE_RULES,
+  type AdminProactiveWorkPageProps,
+  type ProactiveObservationView,
+  type ProactiveReceiveMode,
+  type ProactiveRuleView,
+} from './AdminProactiveWorkPage.js';
 export {
   CreateWorkPage,
   type CreateWorkAutonomyLevel,
