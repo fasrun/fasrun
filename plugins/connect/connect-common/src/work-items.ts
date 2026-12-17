@@ -6,6 +6,30 @@ export type WorkItemState = 'open' | 'closed' | 'merged';
 export type WebhookInboxStatus = 'received' | 'processed' | 'failed';
 export type DiscussionMessageKind = 'comment' | 'review';
 export type PullRequestReviewState = 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED';
+export type RichMediaKind = 'image' | 'video';
+
+export interface MediaAttachmentInput {
+  readonly mediaKind: RichMediaKind;
+  readonly sourceUrl?: string | undefined;
+  readonly mimeType?: string | undefined;
+  readonly filename?: string | undefined;
+  readonly altText?: string | undefined;
+  /** Optional raw content (text/base64/bytes) to persist directly in object storage instead of URL metadata. */
+  readonly rawContent?: string | undefined;
+}
+
+/** Immutable DataRef descriptor for ticket/comment rich-media attachments isolated from planner context (R-connect-009.S1). */
+export interface MediaAttachmentDataRef {
+  readonly dataRef: string;
+  readonly kind: 'media_attachment';
+  readonly trust: 'untrusted';
+  readonly mediaKind: RichMediaKind;
+  readonly mimeType: string;
+  readonly sha256: string;
+  readonly sourceUrl?: string | undefined;
+  readonly filename?: string | undefined;
+  readonly altText?: string | undefined;
+}
 
 export const CONNECT_EVENT_TOPICS = {
   WORK_ITEM_UPSERTED: 'connect.work_item.upserted',
@@ -97,6 +121,7 @@ export interface NormalizedWebhookWorkItemInput {
   readonly labels: readonly string[];
   readonly headBranch?: string | null;
   readonly baseBranch?: string | null;
+  readonly mediaAttachments?: readonly MediaAttachmentInput[] | undefined;
 }
 
 export interface NormalizedWebhookMessageInput {
@@ -107,6 +132,7 @@ export interface NormalizedWebhookMessageInput {
   readonly messageKind: DiscussionMessageKind;
   readonly reviewState?: PullRequestReviewState | null;
   readonly bodyText: string;
+  readonly mediaAttachments?: readonly MediaAttachmentInput[] | undefined;
 }
 
 export interface InternalInboxSubmitRequest {
@@ -129,6 +155,7 @@ export interface InternalInboxSubmitResult {
   readonly discussionId?: string;
   readonly messageId?: string;
   readonly bodyDataRef?: string;
+  readonly mediaAttachmentRefs?: readonly MediaAttachmentDataRef[] | undefined;
   readonly eventsEmitted: number;
 }
 
@@ -147,6 +174,7 @@ export interface NormalizedConnectDomainEvent {
   readonly authorExternalId: string;
   readonly assignees: readonly string[];
   readonly bodyDataRef: string;
+  readonly mediaAttachmentRefs?: readonly MediaAttachmentDataRef[] | undefined;
   readonly discussionId?: string;
   readonly messageId?: string;
   readonly reviewState?: PullRequestReviewState | null;

@@ -7,6 +7,7 @@ import type {
   AiReviewResult,
   AiReviewRuleInput,
   CheckPipelineOutcome,
+  ExternalCheckOutcomeItem,
 } from '@fasrun/plugin-orchestration-common';
 import type { AiReviewerAdapter, StepCatalogEntry, StepCatalogExtensionPoint } from '@fasrun/plugin-orchestration-node';
 
@@ -299,6 +300,10 @@ export interface RunCheckPipelineInput {
   readonly changedFileContents?: Readonly<Record<string, string>>;
   readonly reviewRules?: readonly AiReviewRuleInput[];
   readonly fasfileConstraintsSummary?: string;
+  /** Optional pre-evaluated external check outcomes or adapter keys to evaluate via externalCheckRunner (R-connect-009.S1). */
+  readonly externalChecks?: readonly ExternalCheckOutcomeItem[] | undefined;
+  readonly externalCheckAdapterKeys?: readonly string[] | undefined;
+  readonly externalCheckIntegrationId?: string | undefined;
 }
 
 export interface ExecutorChainSlot {
@@ -331,6 +336,8 @@ export interface RunRepairLoopInput {
   readonly expectedTestCases?: readonly string[];
   readonly reviewRules?: readonly AiReviewRuleInput[];
   readonly fasfileConstraintsSummary?: string;
+  readonly externalCheckAdapterKeys?: readonly string[] | undefined;
+  readonly externalCheckIntegrationId?: string | undefined;
   readonly runCodingAttempt: (ctx: {
     readonly attemptNumber: number;
     readonly executor: string;
@@ -357,13 +364,49 @@ export interface CheckPipelineService {
   runExecutionWithRepairLoop(input: RunRepairLoopInput): Promise<RunRepairLoopResult>;
 }
 
+export type ExternalCheckRunner = (input: {
+  readonly orgId: string;
+  readonly workId: string;
+  readonly repo: string;
+  readonly pullNumber?: number | undefined;
+  readonly changedFiles: readonly string[];
+  readonly adapterKeys?: readonly string[] | undefined;
+  readonly integrationId?: string | undefined;
+  readonly actorId: string;
+  readonly requestId: string;
+}) => Promise<readonly ExternalCheckOutcomeItem[]>;
+
+function renderExternalChecksMarkdown(results: readonly ExternalCheckOutcomeItem[]): string {
+  if (results.length === 0) return '## External Checks\n\nNo external checks configured.';
+  const blocked = results.some((r) => r.status === 'fail');
+  const lines = [
+    '## External Checks',
+    '',
+    blocked
+      ? '> **Status: BLOCKED** — External check failure blocks PR merge.'
+      : '> **Status: PASSED** — All external checks passed.',
+    '',
+    '| Check | Status | Summary | Details |',
+    '| --- | --- | --- | --- |',
+  ];
+  for (const r of results) {
+    const statusLabel = r.status === 'fail' ? 'FAIL' : r.status === 'warn' ? 'WARN' : 'PASS';
+    const summaryText = r.reason ? `${r.summary} (${r.reason})` : r.summary;
+    const link = r.detailsUrl ? `[View Details](${r.detailsUrl})` : '—';
+    lines.push(`| ${r.checkName} | **${statusLabel}** | ${summaryText} | ${link} |`);
+  }
+  return lines.join('\n');
+}
+
 /**
- * Orchestrates the execution check pipeline (CI + `spec.check_execution_scope@1.0.0` + `review.ai_review@1.0.0`)
- * and automatic repair loop along the executor chain (D-10, R-orchestration-008, TC-MRG-001).
+ * Orchestrates the execution check pipeline (CI + `spec.check_execution_scope@1.0.0` + `review.ai_review@1.0.0` + external checks)
+ * and automatic repair loop along the executor chain (D-10, R-orchestration-008, R-connect-009.S1, TC-MRG-001, TC-EXT-001).
  */
 export function createCheckPipelineService(deps: {
   readonly stepCatalog: StepCatalogExtensionPoint;
   readonly audit?: AuditService;
+  readonly externalCheckRunner?: ExternalCheckRunner | undefined;
+  readonly writeback?: ConnectWritebackService | undefined;
 }): CheckPipelineService {
   async function runCheckPipeline(input: RunCheckPipelineInput): Promise<CheckPipelineOutcome> {
     const baseHumanApprovalState = {
@@ -502,6 +545,63 @@ export function createCheckPipelineService(deps: {
       };
     }
 
+    // 4. Registered external governance / scorecard checks (R-connect-009.S1, TC-EXT-001)
+    let externalChecks: CheckPipelineOutcome['externalChecks'];
+    let externalResults: readonly ExternalCheckOutcomeItem[] = input.externalChecks ?? [];
+    if (externalResults.length === 0 && deps.externalCheckRunner) {
+      externalResults = await deps.externalCheckRunner({
+        orgId: input.orgId,
+        workId: input.workId,
+        repo: input.repo,
+        ...(input.pullNumber !== undefined ? { pullNumber: input.pullNumber } : {}),
+        changedFiles: input.changedFiles,
+        ...(input.externalCheckAdapterKeys ? { adapterKeys: input.externalCheckAdapterKeys } : {}),
+        ...(input.externalCheckIntegrationId ? { integrationId: input.externalCheckIntegrationId } : {}),
+        actorId: input.actorId,
+        requestId: input.requestId,
+      });
+    }
+    if (externalResults.length > 0) {
+      const failedExternal = externalResults.filter((r) => r.status === 'fail');
+      const ok = failedExternal.length === 0;
+      const summaryMarkdown = renderExternalChecksMarkdown(externalResults);
+      externalChecks = {
+        ok,
+        results: externalResults,
+        summaryMarkdown,
+      };
+      if (deps.writeback && input.integrationId && input.repo && input.pullNumber !== undefined) {
+        await deps.writeback.executeWriteback({
+          orgId: input.orgId,
+          integrationId: input.integrationId,
+          idempotencyKey: `ext-checks:${input.workId}:${input.repo}#${String(input.pullNumber)}:attempt-${String(input.attemptNumber)}`,
+          actorId: input.actorId,
+          payload: {
+            actionKind: 'issue_comment',
+            repo: input.repo,
+            issueNumber: input.pullNumber,
+            body: summaryMarkdown,
+          },
+        });
+      }
+      if (!ok) {
+        const failureSummary = failedExternal
+          .map((r) => `${r.checkName}: ${r.reason ?? r.summary}${r.detailsUrl ? ` (${r.detailsUrl})` : ''}`)
+          .join('; ');
+        return {
+          passed: false,
+          stage: 'external_checks',
+          requiresRepair: true,
+          repairFeedback: `External check(s) failed and block merge: ${failureSummary}`,
+          ciCheck,
+          ...(scopeCheck ? { scopeCheck } : {}),
+          aiReview,
+          externalChecks,
+          humanApprovalState: baseHumanApprovalState,
+        };
+      }
+    }
+
     // All checks passed: PR is ready for HUMAN independent review (AI review NEVER counts as human approval!).
     return {
       passed: true,
@@ -510,6 +610,7 @@ export function createCheckPipelineService(deps: {
       ciCheck,
       ...(scopeCheck ? { scopeCheck } : {}),
       aiReview,
+      ...(externalChecks ? { externalChecks } : {}),
       humanApprovalState: {
         aiCountsAsApproval: false,
         independentReviewerApproved: false,
@@ -570,6 +671,10 @@ export function createCheckPipelineService(deps: {
             ...(codingOut.changedFileContents ? { changedFileContents: codingOut.changedFileContents } : {}),
             ...(input.reviewRules ? { reviewRules: input.reviewRules } : {}),
             ...(input.fasfileConstraintsSummary ? { fasfileConstraintsSummary: input.fasfileConstraintsSummary } : {}),
+            ...(input.externalCheckAdapterKeys ? { externalCheckAdapterKeys: input.externalCheckAdapterKeys } : {}),
+            ...(input.externalCheckIntegrationId
+              ? { externalCheckIntegrationId: input.externalCheckIntegrationId }
+              : {}),
           });
 
           attempts.push({

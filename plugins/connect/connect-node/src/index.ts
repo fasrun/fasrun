@@ -2,8 +2,14 @@
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
   CreateMcpClientInput,
+  CreateWebhookSubscriptionInput,
+  DispatchWorkStatusEventInput,
   ExecuteWritebackRequest,
   ExecuteWritebackResult,
+  ExternalCheckAdapterDescriptor,
+  ExternalCheckEvaluationSummary,
+  ExternalCheckRequest,
+  ExternalCheckResult,
   ExternalIntegration,
   IntegrationHealthOverview,
   IntegrationHealthStatus,
@@ -26,6 +32,9 @@ import type {
   RevokeScopedModelKeyInput,
   RevokeTestAccountCredentialInput,
   UpdateMcpClientInput,
+  UpdateWebhookSubscriptionInput,
+  WebhookDeliveryRecord,
+  WebhookSubscriptionRecord,
   WritebackActionPayload,
 } from '@fasrun/plugin-connect-common';
 
@@ -204,5 +213,87 @@ export interface McpClientRegistryService {
 
 export const mcpClientRegistryServiceRef = createServiceRef<McpClientRegistryService>({
   id: 'connect.mcpClientRegistryService',
+  scope: 'root',
+});
+
+/** External governance / scorecard check adapter registered via extension point (SF-9 T005, D-5, R-connect-009.S1). */
+export interface ExternalCheckAdapter {
+  readonly key: string;
+  readonly displayName: string;
+  readonly description?: string | undefined;
+  evaluate(input: ExternalCheckRequest): Promise<ExternalCheckResult>;
+}
+
+/** Extension point allowing external check type modules to register into connect gateway/control plane. */
+export interface ExternalCheckExtensionPoint {
+  registerExternalCheck(adapter: ExternalCheckAdapter): void;
+}
+
+export const externalCheckExtensionPoint = createExtensionPoint<ExternalCheckExtensionPoint>({
+  id: 'connect.externalCheck',
+});
+
+/** Service executing registered external checks during PR check phase and returning standardized pass/warn/fail results. */
+export interface ExternalCheckService {
+  registerAdapter(adapter: ExternalCheckAdapter): void;
+  listAdapters(): readonly ExternalCheckAdapterDescriptor[];
+  evaluateChecks(input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly repo: string;
+    readonly pullNumber?: number | undefined;
+    readonly headSha?: string | undefined;
+    readonly branch?: string | undefined;
+    readonly changedFiles?: readonly string[] | undefined;
+    readonly adapterKeys?: readonly string[] | undefined;
+    readonly integrationId?: string | undefined;
+    readonly checkConfig?: Readonly<Record<string, unknown>> | undefined;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<ExternalCheckEvaluationSummary>;
+}
+
+export const externalCheckServiceRef = createServiceRef<ExternalCheckService>({
+  id: 'connect.externalCheckService',
+  scope: 'root',
+});
+
+/** Service managing CloudEvents 1.0 HMAC-SHA256 external webhook subscriptions and durable exponential-backoff deliveries (SF-9 T005, D-5, R-connect-009.S2). */
+export interface WebhookSubscriptionService {
+  createSubscription(input: {
+    readonly orgId: string;
+    readonly payload: CreateWebhookSubscriptionInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<WebhookSubscriptionRecord>;
+  listSubscriptions(
+    orgId: string,
+    options?: { readonly includeDisabled?: boolean | undefined },
+  ): Promise<readonly WebhookSubscriptionRecord[]>;
+  getSubscription(orgId: string, subscriptionId: string): Promise<WebhookSubscriptionRecord | undefined>;
+  updateSubscription(input: {
+    readonly orgId: string;
+    readonly subscriptionId: string;
+    readonly payload: UpdateWebhookSubscriptionInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<WebhookSubscriptionRecord>;
+  disableSubscription(input: {
+    readonly orgId: string;
+    readonly subscriptionId: string;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<WebhookSubscriptionRecord>;
+  listDeliveries(orgId: string, subscriptionId: string): Promise<readonly WebhookDeliveryRecord[]>;
+  dispatchWorkStatusChanged(input: {
+    readonly orgId: string;
+    readonly payload: DispatchWorkStatusEventInput;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<readonly WebhookDeliveryRecord[]>;
+}
+
+export const webhookSubscriptionServiceRef = createServiceRef<WebhookSubscriptionService>({
+  id: 'connect.webhookSubscriptionService',
   scope: 'root',
 });

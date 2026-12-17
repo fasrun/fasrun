@@ -1,4 +1,16 @@
 export {
+  createExternalCheckSimulator,
+  createWebhookReceiverStub,
+  type ExternalCheckSimulator,
+  type ExternalCheckSimulatorOptions,
+  type ExternalCheckSimulatorRecordedRequest,
+  type SimulatedExternalCheckStatus,
+  type SimulatedExternalCheckVerdict,
+  type WebhookReceiverAttempt,
+  type WebhookReceiverStub,
+  type WebhookReceiverStubOptions,
+} from './external-check-simulator.js';
+export {
   createFeishuSimulator,
   type FeishuRecordedRequest,
   type FeishuSimulator,

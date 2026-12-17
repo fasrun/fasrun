@@ -72,6 +72,7 @@ export {
   renderAiReviewMarkdown,
   type CheckPipelineService,
   type ExecutorChainSlot,
+  type ExternalCheckRunner,
   type RepairLoopAttemptOutput,
   type RunCheckPipelineInput,
   type RunRepairLoopInput,
@@ -116,6 +117,9 @@ export {
 } from './application/intake-service.js';
 export {
   createTwoPhaseController,
+  filterPlanningContextRefs,
+  isMediaAttachmentDataRef,
+  MEDIA_ATTACHMENT_DATA_REF_KIND,
   type ConfirmSpecAndPlanInput,
   type PlannerAdapter,
   type RuntimeMessageInput,

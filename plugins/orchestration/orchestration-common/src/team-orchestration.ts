@@ -52,6 +52,7 @@ export interface CreateWorkbenchWorkResult {
   readonly authorizationRecordId: string;
   readonly workType: WorkType;
   readonly callMode: WorkCallMode;
+  readonly deduplicated?: boolean | undefined;
 }
 
 export const CreateScheduleRuleInputSchema = z.object({

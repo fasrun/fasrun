@@ -9,6 +9,7 @@ import {
   type InternalCreateIntegrationRequest,
   type InternalInboxSubmitRequest,
   type InternalInboxSubmitResult,
+  type MediaAttachmentDataRef,
   type NormalizedConnectDomainEvent,
   type ReconcileRepositoryRequest,
   type ReconcileRepositoryResult,
@@ -22,6 +23,7 @@ import type { ConnectStoreRepository } from '../infrastructure/connect-store-rep
 import type { ConnectWritebackRepository } from '../infrastructure/connect-writeback-repository.js';
 import type { ModelCallRepository } from '../infrastructure/model-call-repository.js';
 import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-auth.js';
+import { persistRichMediaAttachments } from './rich-media-isolation.js';
 
 export function createConnectIntegrationService(options: {
   readonly repository: ConnectStoreRepository;
@@ -230,15 +232,28 @@ export function registerConnectStoreInternalRoutes(
     let discussionId: string | undefined;
     let messageId: string | undefined;
     let primaryBodyDataRef: string | undefined;
+    let mediaAttachmentRefs: MediaAttachmentDataRef[] = [];
     let eventsEmitted = 0;
 
     if (body.workItem) {
+      // Extract and isolate rich-media attachments (images/videos) into immutable `media_attachment` DataRefs (R-connect-009.S1).
+      const isolatedBody = await persistRichMediaAttachments({
+        orgId: body.orgId,
+        provider: body.provider,
+        eventType: body.eventType,
+        text: body.workItem.bodyText,
+        explicitAttachments: body.workItem.mediaAttachments,
+        dataRefService: options.dataRef,
+        createdBy: 'connect-gateway',
+      });
+      mediaAttachmentRefs = [...isolatedBody.mediaAttachmentRefs];
+
       // Every external issue/PR body is stored strictly as an untrusted data reference (R-connect-002.S2).
       const storedBody = await options.dataRef.write({
         orgId: body.orgId,
         plugin: 'connect',
         kind: `${body.workItem.kind}_body`,
-        content: body.workItem.bodyText,
+        content: isolatedBody.sanitizedText,
         labels: {
           trust: 'untrusted',
           source: `${body.provider}:webhook:${body.eventType}`,
@@ -269,11 +284,22 @@ export function registerConnectStoreInternalRoutes(
       workItemId = upsertedItem.id;
 
       if (body.message) {
+        const isolatedMsg = await persistRichMediaAttachments({
+          orgId: body.orgId,
+          provider: body.provider,
+          eventType: body.eventType,
+          text: body.message.bodyText,
+          explicitAttachments: body.message.mediaAttachments,
+          dataRefService: options.dataRef,
+          createdBy: 'connect-gateway',
+        });
+        mediaAttachmentRefs = [...mediaAttachmentRefs, ...isolatedMsg.mediaAttachmentRefs];
+
         const storedMsg = await options.dataRef.write({
           orgId: body.orgId,
           plugin: 'connect',
           kind: `${body.message.messageKind}_body`,
-          content: body.message.bodyText,
+          content: isolatedMsg.sanitizedText,
           labels: {
             trust: 'untrusted',
             source: `${body.provider}:webhook:${body.eventType}`,
@@ -324,6 +350,7 @@ export function registerConnectStoreInternalRoutes(
           authorExternalId: upsertedMsg.authorExternalId,
           assignees: upsertedItem.assignees,
           bodyDataRef: storedMsg.ref,
+          ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
           discussionId: upsertedDiscussion.id,
           messageId: upsertedMsg.id,
           reviewState: upsertedMsg.reviewState,
@@ -348,6 +375,7 @@ export function registerConnectStoreInternalRoutes(
           authorExternalId: upsertedItem.authorExternalId,
           assignees: upsertedItem.assignees,
           bodyDataRef: storedBody.ref,
+          ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
         };
         await options.events.publish(CONNECT_EVENT_TOPICS.WORK_ITEM_UPSERTED, domainEvent, {
           eventId: `evt:${body.deliveryId}:${CONNECT_EVENT_TOPICS.WORK_ITEM_UPSERTED}`,
@@ -367,6 +395,7 @@ export function registerConnectStoreInternalRoutes(
       ...(discussionId ? { discussionId } : {}),
       ...(messageId ? { messageId } : {}),
       ...(primaryBodyDataRef ? { bodyDataRef: primaryBodyDataRef } : {}),
+      ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
       eventsEmitted,
     };
     return reply.status(200).send(result);

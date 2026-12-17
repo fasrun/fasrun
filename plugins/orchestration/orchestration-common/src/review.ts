@@ -71,9 +71,19 @@ export interface PrHumanApprovalState {
   readonly readyForHumanReview: boolean;
 }
 
+export interface ExternalCheckOutcomeItem {
+  readonly adapterKey?: string | undefined;
+  readonly checkName: string;
+  readonly status: 'pass' | 'warn' | 'fail';
+  readonly summary: string;
+  readonly detailsUrl?: string | undefined;
+  readonly reason?: string | undefined;
+  readonly checkedAt?: string | undefined;
+}
+
 export interface CheckPipelineOutcome {
   readonly passed: boolean;
-  readonly stage: 'ci' | 'execution_scope' | 'ai_review' | 'completed';
+  readonly stage: 'ci' | 'execution_scope' | 'ai_review' | 'external_checks' | 'completed';
   readonly requiresRepair: boolean;
   readonly repairFeedback?: string;
   readonly ciCheck?: { readonly ok: boolean; readonly summary: string };
@@ -85,5 +95,10 @@ export interface CheckPipelineOutcome {
     readonly summary: string;
   };
   readonly aiReview?: AiReviewResult;
+  readonly externalChecks?: {
+    readonly ok: boolean;
+    readonly results: readonly ExternalCheckOutcomeItem[];
+    readonly summaryMarkdown: string;
+  };
   readonly humanApprovalState: PrHumanApprovalState;
 }

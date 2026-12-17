@@ -85,6 +85,20 @@
       "when": 1796770001000,
       "tag": "0011_mcp_client_rls_comments_and_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796780000000,
+      "tag": "0012_create_webhook_subscriptions_and_deliveries",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796780001000,
+      "tag": "0013_webhook_subscriptions_rls_and_comments",
+      "breakpoints": true
     }
   ]
 }

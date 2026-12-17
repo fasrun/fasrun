@@ -7,6 +7,7 @@ export {
   type AiReviewRuleInput,
   type AiReviewSeverity,
   type CheckPipelineOutcome,
+  type ExternalCheckOutcomeItem,
   type PrHumanApprovalState,
   type StepCostBreakdownEntry,
   type WorkCostEstimateReminder,
