@@ -1,0 +1,19 @@
+stages:
+  - test
+  - build
+
+plugin_test:
+  stage: test
+  image: node:24-slim
+  script:
+    - corepack enable
+    - pnpm install --frozen-lockfile
+    - pnpm test
+
+plugin_build:
+  stage: build
+  image: node:24-slim
+  script:
+    - corepack enable
+    - pnpm install --frozen-lockfile
+    - pnpm build

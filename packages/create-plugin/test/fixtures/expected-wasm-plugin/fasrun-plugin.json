@@ -1,0 +1,91 @@
+{
+  "name": "xinghe-ticket-sync",
+  "version": "0.1.0",
+  "publisher": "xinghe-dev",
+  "displayName": "xinghe-ticket-sync",
+  "description": "Fasrun third-party wasm_sandbox plugin (xinghe-ticket-sync)",
+  "packages": [
+    {
+      "name": "@xinghe-dev/xinghe-ticket-sync",
+      "role": "backend-module"
+    }
+  ],
+  "compatibility": {
+    "fasrunVersionRange": ">=1.0.0 <2.0.0"
+  },
+  "runtimeMode": "wasm_sandbox",
+  "capabilities": [
+    {
+      "capabilityId": "xinghe-ticket-sync.primary",
+      "extensionPoint": "connect.ticket_system",
+      "contractVersion": "1.0",
+      "methodMap": {
+        "fetchTicket": "fetchTicket"
+      }
+    }
+  ],
+  "configSchema": [
+    {
+      "key": "endpointUrl",
+      "type": "string",
+      "description": "Target external service endpoint URL",
+      "required": true,
+      "defaultValue": "https://api.example.test",
+      "scopes": [
+        "organization",
+        "team",
+        "project"
+      ],
+      "overridable": true
+    }
+  ],
+  "permissionPoints": [
+    {
+      "code": "xinghe-ticket-sync.use",
+      "displayName": "Use xinghe-ticket-sync",
+      "description": "Allow invoking capabilities provided by xinghe-ticket-sync",
+      "suggestedRoles": [
+        "member",
+        "team_lead"
+      ]
+    }
+  ],
+  "permissions": {
+    "platformServices": [
+      "config",
+      "secrets",
+      "logger",
+      "audit",
+      "outbound"
+    ],
+    "dataCategories": [
+      "work"
+    ],
+    "dataLabels": [
+      "untrusted"
+    ],
+    "outboundDomains": [
+      "api.example.test"
+    ],
+    "fileStorageQuotaBytes": 1048576,
+    "publishEvents": [],
+    "subscribeEvents": [],
+    "registeredSteps": [],
+    "extensionPoints": [
+      "connect.ticket_system"
+    ]
+  },
+  "lifecycleHooks": [
+    "install",
+    "enable",
+    "start",
+    "stop",
+    "disable",
+    "uninstall"
+  ],
+  "integrity": {
+    "contentSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "publisherSignature": "unsigned-local-dev",
+    "algorithm": "hmac-sha256"
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "name": "example-check-container",
+  "version": "1.0.0",
+  "publisher": "fasrun-examples",
+  "displayName": "Example External Check (Container)",
+  "description": "Official independent container example plugin implementing a custom external PR compliance check over gRPC",
+  "packages": [
+    {
+      "name": "@fasrun-examples/example-check-container",
+      "role": "backend-module"
+    }
+  ],
+  "compatibility": {
+    "fasrunVersionRange": ">=1.0.0 <2.0.0"
+  },
+  "runtimeMode": "container",
+  "capabilities": [
+    {
+      "capabilityId": "example-check-container.compliance",
+      "extensionPoint": "connect.external_check",
+      "contractVersion": "1.0",
+      "methodMap": {
+        "evaluateCheck": "evaluateCheck"
+      }
+    }
+  ],
+  "configSchema": [
+    {
+      "key": "strictMode",
+      "type": "boolean",
+      "description": "Fail PR check on any policy warning",
+      "defaultValue": true,
+      "scopes": ["organization", "team"],
+      "overridable": false
+    }
+  ],
+  "permissionPoints": [
+    {
+      "code": "example-check-container.run",
+      "displayName": "Run compliance check",
+      "description": "Trigger custom container compliance check",
+      "suggestedRoles": ["team_lead", "member"]
+    }
+  ],
+  "permissions": {
+    "platformServices": ["config", "logger", "audit", "outbound"],
+    "dataCategories": ["check"],
+    "dataLabels": ["untrusted"],
+    "outboundDomains": ["compliance.xinghe.test"],
+    "fileStorageQuotaBytes": 0,
+    "publishEvents": [],
+    "subscribeEvents": [],
+    "registeredSteps": [],
+    "extensionPoints": ["connect.external_check"]
+  },
+  "lifecycleHooks": ["install", "enable", "start", "stop", "disable", "uninstall"],
+  "integrity": {
+    "contentSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "publisherSignature": "example-signature",
+    "algorithm": "hmac-sha256"
+  }
+}

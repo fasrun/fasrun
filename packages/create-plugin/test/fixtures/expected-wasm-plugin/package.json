@@ -1,0 +1,21 @@
+{
+  "name": "@xinghe-dev/xinghe-ticket-sync",
+  "version": "0.1.0",
+  "description": "Fasrun third-party wasm_sandbox plugin (xinghe-ticket-sync)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "fasrun plugin build",
+    "test": "fasrun plugin test",
+    "dev": "fasrun plugin dev"
+  },
+  "dependencies": {
+    "@fasrun/plugin-sdk-wasm": "^1.0.0"
+  },
+  "devDependencies": {
+    "@fasrun/test-utils": "^1.0.0",
+    "typescript": "^6.0.0",
+    "vitest": "^4.1.12"
+  }
+}

@@ -13,7 +13,19 @@
       "path": "../../packages/backend-defaults"
     },
     {
+      "path": "../../packages/backend-plugin-api"
+    },
+    {
       "path": "../../packages/cli-templates"
+    },
+    {
+      "path": "../../packages/create-plugin"
+    },
+    {
+      "path": "../../packages/plugin-runtime"
+    },
+    {
+      "path": "../../packages/plugin-sdk-wasm"
     },
     {
       "path": "../../packages/test-utils"

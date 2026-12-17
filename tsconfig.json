@@ -32,6 +32,15 @@
       "path": "packages/plugin-runtime"
     },
     {
+      "path": "packages/plugin-sdk-wasm"
+    },
+    {
+      "path": "packages/plugin-sdk-container"
+    },
+    {
+      "path": "packages/create-plugin"
+    },
+    {
       "path": "packages/test-utils"
     },
     {

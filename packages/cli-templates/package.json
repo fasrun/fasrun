@@ -14,6 +14,8 @@
   "files": [
     "dist",
     "templates",
+    "examples",
+    "fixtures",
     "LICENSE"
   ],
   "scripts": {

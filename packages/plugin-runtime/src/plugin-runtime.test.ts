@@ -574,4 +574,73 @@ describe('SF-9 T001 @fasrun/plugin-runtime (R-platform-023)', () => {
       /not registered/i,
     );
   });
+
+  it('TC-PLG-006 executes previous-major-version contract plugin seamlessly during single-major transition period and exposes deprecationEndVersion notice (R-platform-024.S2)', async () => {
+    const orgId = newId('org');
+    const ctx = makeInvocationContext(orgId);
+    const registry = createCapabilityRegistry();
+
+    // Host upgrades connect.ticket_system from 1.0 -> 2.0 with a single-major transition adapter
+    registry.setCurrentExtensionPointVersion('connect.ticket_system', '2.0');
+    registry.registerContractTransitionAdapter({
+      extensionPoint: 'connect.ticket_system',
+      fromContractVersion: '1.0',
+      toContractVersion: '2.0',
+      deprecationEndVersion: '3.0.0',
+      adaptInput: (_method, input) => {
+        const v2 = input as { issueKey: string };
+        return { ticketKey: v2.issueKey };
+      },
+      adaptOutput: (_method, output) => {
+        const v1 = output as { externalId: string; title: string };
+        return { id: v1.externalId, summary: v1.title, adaptedFromMajor: 1 };
+      },
+    });
+
+    // Previous-major (1.0) plugin registers & executes cleanly on 2.0 host
+    registry.registerCapability({
+      pluginName: 'legacy-ticket-plugin',
+      pluginVersion: '1.4.2',
+      capabilityId: 'legacy.ticket',
+      extensionPoint: 'connect.ticket_system',
+      contractVersion: '1.0',
+      invoke: (_m, input) => {
+        const v1In = input as { ticketKey: string };
+        return Promise.resolve({ externalId: v1In.ticketKey, title: `Legacy ${v1In.ticketKey}` });
+      },
+    });
+
+    const out = await registry.invokeCapability<{ id: string; summary: string; adaptedFromMajor: number }>(
+      'connect.ticket_system',
+      'legacy.ticket',
+      'fetchTicket',
+      { issueKey: 'XH-900' },
+      ctx,
+    );
+    expect(out).toEqual({ id: 'XH-900', summary: 'Legacy XH-900', adaptedFromMajor: 1 });
+
+    // Admin console receives explicit deprecationEndVersion notice
+    const notices = registry.getPluginDeprecationNotices('legacy-ticket-plugin');
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      deprecated: true,
+      extensionPoint: 'connect.ticket_system',
+      pluginContractVersion: '1.0',
+      currentContractVersion: '2.0',
+      deprecationEndVersion: '3.0.0',
+    });
+    expect(notices[0]?.message).toContain('3.0.0');
+
+    // Two-major-versions-behind (0.1 on 2.0 host) is strictly rejected!
+    expect(() =>
+      registry.registerCapability({
+        pluginName: 'too-old-plugin',
+        pluginVersion: '0.5.0',
+        capabilityId: 'ancient.ticket',
+        extensionPoint: 'connect.ticket_system',
+        contractVersion: '0.1',
+        invoke: () => Promise.resolve({}),
+      }),
+    ).toThrow(/single-major-version transition window/i);
+  });
 });

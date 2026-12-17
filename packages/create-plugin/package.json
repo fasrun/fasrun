@@ -1,0 +1,34 @@
+{
+  "name": "@fasrun/create-plugin",
+  "version": "0.0.0",
+  "description": "Apache-2.0 standalone Fasrun third-party plugin project scaffold CLI (`npx @fasrun/create-plugin`)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "create-plugin": "./bin/create-plugin.js"
+  },
+  "exports": {
+    ".": {
+      "@fasrun/source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "bin",
+    "dist",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fasrun/cli-templates": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "tsdown": "0.23.5",
+    "vitest": "4.1.12"
+  }
+}

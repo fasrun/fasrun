@@ -8,7 +8,7 @@ import { parse } from 'yaml';
 export const APACHE = 'Apache-2.0';
 export const AGPL = 'AGPL-3.0-only';
 
-/** Base packages that plugin authors build against (tech plan 2.1, R-platform-016). */
+/** Base packages that plugin authors build against (tech plan 2.1, R-platform-016, R-platform-024). */
 const APACHE_BASE = [
   'backend-plugin-api',
   'frontend-plugin-api',
@@ -16,6 +16,9 @@ const APACHE_BASE = [
   'ui',
   'test-utils',
   'cli-templates',
+  'plugin-sdk-wasm',
+  'plugin-sdk-container',
+  'create-plugin',
 ];
 const APACHE_PLUGIN_ROLE = /^@fasrun\/plugin-.+-(common|node|react)$/;
 

@@ -95,3 +95,12 @@ export function renderPackage(plugin: string, role: ParsedRole): RenderedFile[] 
 export function packageDirectory(plugin: string, role: ParsedRole): string {
   return `plugins/${plugin}/${plugin}-${role.role}`;
 }
+
+export {
+  renderStandalonePlugin,
+  STANDALONE_PLUGIN_ROLES,
+  STANDALONE_RUNTIME_MODES,
+  type StandalonePluginOptions,
+  type StandalonePluginRole,
+  type StandaloneRuntimeMode,
+} from './standalone-plugin.js';

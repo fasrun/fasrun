@@ -1,0 +1,55 @@
+{
+  "name": "example-card-web",
+  "version": "1.0.0",
+  "publisher": "fasrun-examples",
+  "displayName": "Example Workbench Card (Web)",
+  "description": "Official frontend workbench card example plugin rendering release readiness summary",
+  "packages": [
+    {
+      "name": "@fasrun-examples/example-card-web",
+      "role": "web-module"
+    }
+  ],
+  "compatibility": {
+    "fasrunVersionRange": ">=1.0.0 <2.0.0"
+  },
+  "runtimeMode": "in_process",
+  "capabilities": [
+    {
+      "capabilityId": "example-card-web.release-card",
+      "extensionPoint": "entry.workbench_card",
+      "contractVersion": "1.0",
+      "methodMap": {
+        "renderCard": "renderCard"
+      }
+    }
+  ],
+  "configSchema": [
+    {
+      "key": "title",
+      "type": "string",
+      "description": "Workbench card title",
+      "defaultValue": "发布就绪度",
+      "scopes": ["organization", "team"],
+      "overridable": true
+    }
+  ],
+  "permissionPoints": [],
+  "permissions": {
+    "platformServices": ["config", "permissions"],
+    "dataCategories": ["work"],
+    "dataLabels": [],
+    "outboundDomains": [],
+    "fileStorageQuotaBytes": 0,
+    "publishEvents": [],
+    "subscribeEvents": [],
+    "registeredSteps": [],
+    "extensionPoints": ["entry.workbench_card"]
+  },
+  "lifecycleHooks": ["install", "enable", "disable", "uninstall"],
+  "integrity": {
+    "contentSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "publisherSignature": "example-signature",
+    "algorithm": "hmac-sha256"
+  }
+}
