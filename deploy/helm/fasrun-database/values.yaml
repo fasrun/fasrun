@@ -30,3 +30,15 @@ resources:
     memory: 256Mi
   limits:
     memory: 512Mi
+
+# Optional M4 Barman Cloud backup with mandatory SSE-S3 AES256 encryption (SF-8 T013, R-platform-022).
+# Disabled by default so M0 k3d deploy remains unaffected.
+backup:
+  enabled: false
+  retentionPolicy: 30d
+  destinationPath: ''
+  endpointURL: ''
+  endpointCASecretName: fasrun-backup-s3-ca
+  credentialsSecretName: fasrun-backup-s3-credentials
+  serverSideEncryption: AES256
+  walArchiveTimeout: 5min

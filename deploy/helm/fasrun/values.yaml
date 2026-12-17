@@ -136,10 +136,23 @@ observability:
       repository: victoriametrics/victoria-logs
       tag: 'v1.0.0-victorialogs'
 
-# M4: TokenHub model gateway and team API budget enforcement.
+# M4: TokenHub (Apache-2.0) internal-only model gateway and team API budget enforcement (R-platform-021).
+# Disabled by default so M0 k3d one-command deploy remains unaffected.
 tokenhub:
   enabled: false
+  port: 8088
+  openrouterBaseUrl: https://openrouter.ai/api/v1
+  secretName: fasrun-tokenhub-secrets
+  image:
+    repository: ghcr.io/fasrun/tokenhub
+    tag: '0.4.0'
 
-# M4: Scheduled CloudNativePG backups and object storage destination.
+# M4: Scheduled CloudNativePG backups and object storage destination (R-platform-022).
 backup:
   enabled: false
+  serverSideEncryption: AES256
+  schedule: '0 0 2 * * *'
+  archiveTimeout: 5min
+  retentionPolicy: 30d
+  destinationPath: ''
+  endpointURL: ''

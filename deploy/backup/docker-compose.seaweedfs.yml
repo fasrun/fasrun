@@ -1,0 +1,41 @@
+# SeaweedFS (Apache-2.0) S3-compatible Backup Storage with TLS & SSE-S3 AES256 (SF-8 T013, D-10, R-platform-022)
+# Bound strictly to loopback 127.0.0.1 / internal network; NEVER commit real S3 credentials or TLS private keys.
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.85
+    container_name: fasrun-backup-seaweedfs
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - '127.0.0.1:8333:8333'
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -s3.cert.file=/etc/seaweedfs/tls/tls.crt
+      - -s3.key.file=/etc/seaweedfs/tls/tls.key
+    environment:
+      AWS_SSE_ALGORITHM: AES256
+      SEAWEEDFS_SSE_S3_REQUIRED: 'true'
+    volumes:
+      - ./seaweedfs-s3.example.json:/etc/seaweedfs/s3.json:ro
+      - seaweedfs_backup_data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', '--no-check-certificate', 'https://127.0.0.1:8333/status']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - fasrun-backup-internal
+
+volumes:
+  seaweedfs_backup_data:
+
+networks:
+  fasrun-backup-internal:
+    internal: true

@@ -1,0 +1,40 @@
+# TokenHub (Apache-2.0) OpenRouter provider routing template (SF-8 T013, D-10, R-platform-021)
+# Strictly internal-only model gateway for Fasrun team_api calls. Personal subscriptions bypass TokenHub.
+server:
+  listen: '0.0.0.0:8088'
+  internalOnly: true
+  requestTimeoutSeconds: 120
+
+storage:
+  driver: sqlite
+  path: /data/tokenhub.db
+
+auth:
+  adminTokenEnv: TOKENHUB_ADMIN_TOKEN
+  scopedKeyDefaultTtlSeconds: 900
+  scopedKeyMaxTtlSeconds: 3600
+  revokeOnExecutionEnd: true
+
+providers:
+  - id: openrouter
+    type: openai-compatible
+    baseUrl: https://openrouter.ai/api/v1
+    apiKeyEnv: OPENROUTER_API_KEY
+    defaultHeaders:
+      HTTP-Referer: https://fasrun.dev
+      X-Title: Fasrun Team API Gateway
+    allowedModels:
+      - anthropic/claude-sonnet-4.5
+      - anthropic/claude-haiku-4.5
+      - openai/gpt-4.1
+      - openai/gpt-4.1-mini
+      - google/gemini-2.5-pro
+
+protocols:
+  openaiChatCompletions: /v1/chat/completions
+  anthropicMessages: /v1/messages
+
+accounting:
+  reportExactTokens: true
+  reportCostUsd: true
+  personalSubscriptionExcluded: true
