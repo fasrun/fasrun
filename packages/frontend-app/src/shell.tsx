@@ -55,50 +55,75 @@ export function FasrunPortalShell({
   };
 
   const visibleNavItems = registry.getVisibleNavItems(activeSurface, effectivePermissions);
+  const insightsNavItems =
+    activeSurface === 'workbench' ? visibleNavItems.filter((item) => item.group === 'insights') : [];
+  const primaryNavItems =
+    activeSurface === 'workbench' ? visibleNavItems.filter((item) => item.group !== 'insights') : visibleNavItems;
   const showAdminEntry = registry.canAccessAdminConsole(effectivePermissions);
   const showCreateWork = registry.canShowCreateWorkAction(effectivePermissions);
   const showStatusBar = registry.canShowGlobalStatusBar(effectivePermissions, hasTeamRole);
   const resolution = registry.resolvePage(currentPath, effectivePermissions);
 
+  const renderNavItem = (item: (typeof visibleNavItems)[number]) => {
+    const badge = item.badgeCount?.(ctx);
+    const active = currentPath === item.path;
+    return (
+      <li key={item.id}>
+        <button
+          type="button"
+          data-nav-item-id={item.id}
+          aria-current={active ? 'page' : undefined}
+          onClick={() => ctx.navigate(item.path)}
+          style={{
+            width: '100%',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '8px 10px',
+            border: 'none',
+            borderRadius: 'var(--fasrun-radius-md)',
+            backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
+            color: 'var(--fasrun-color-text-primary)',
+            fontWeight: active ? 600 : 400,
+            cursor: 'pointer',
+            textAlign: 'left',
+          }}
+        >
+          <span>{item.label}</span>
+          {badge !== undefined ? <span className="fasrun-tabular-nums">{badge}</span> : null}
+        </button>
+      </li>
+    );
+  };
+
   const navContent = (
-    <nav aria-label={activeSurface === 'admin' ? '管理控制台导航' : '个人工作台导航'}>
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
-        {visibleNavItems.map((item) => {
-          const badge = item.badgeCount?.(ctx);
-          const active = currentPath === item.path;
-          return (
-            <li key={item.id}>
-              <button
-                type="button"
-                data-nav-item-id={item.id}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => ctx.navigate(item.path)}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '8px 10px',
-                  border: 'none',
-                  borderRadius: 'var(--fasrun-radius-md)',
-                  backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
-                  color: 'var(--fasrun-color-text-primary)',
-                  fontWeight: active ? 600 : 400,
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                <span>{item.label}</span>
-                {badge !== undefined ? <span className="fasrun-tabular-nums">{badge}</span> : null}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+    <div style={{ display: 'grid', gap: 'var(--fasrun-space-3)' }}>
+      <nav aria-label={activeSurface === 'admin' ? '管理控制台导航' : '个人工作台导航'}>
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
+          {primaryNavItems.map(renderNavItem)}
+        </ul>
+      </nav>
+      {insightsNavItems.length > 0 ? (
+        <nav aria-label="洞察导航" data-testid="sidebar-insights-nav">
+          <div
+            style={{
+              fontSize: '11px',
+              fontWeight: 600,
+              color: 'var(--fasrun-color-text-muted)',
+              padding: '4px 10px',
+            }}
+          >
+            洞察
+          </div>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
+            {insightsNavItems.map(renderNavItem)}
+          </ul>
+        </nav>
+      ) : null}
       {showAdminEntry ? (
         <div
           style={{
-            marginTop: 'var(--fasrun-space-4)',
+            marginTop: 'var(--fasrun-space-2)',
             paddingTop: 'var(--fasrun-space-3)',
             borderTop: '1px solid var(--fasrun-color-border)',
           }}
@@ -112,7 +137,7 @@ export function FasrunPortalShell({
           </Button>
         </div>
       ) : null}
-    </nav>
+    </div>
   );
 
   return (

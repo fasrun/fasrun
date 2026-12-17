@@ -52,6 +52,10 @@ export interface ReviewPrItem {
   readonly mergeApprover: string;
   readonly riskScore: number;
   readonly riskLevel: 'low' | 'medium' | 'high';
+  readonly deterministicFloor?: number;
+  readonly aiReviewDelta?: number;
+  readonly aiBlockingIssuesCount?: number;
+  readonly fasfileReviewRulesApplied?: readonly string[];
   readonly riskSignals: readonly {
     readonly name: string;
     readonly value: string;
@@ -61,8 +65,15 @@ export interface ReviewPrItem {
     readonly ruleName: string;
     readonly ruleVersion: string;
     readonly decision: 'auto_eligible' | 'requires_human_approval';
+    readonly maxRiskThreshold?: number;
+    readonly guardReason?: string;
   };
-  readonly externalChecks: readonly { readonly name: string; readonly status: 'passed' | 'running' | 'failed' }[];
+  readonly externalChecks: readonly {
+    readonly name: string;
+    readonly status: 'passed' | 'warn' | 'running' | 'failed';
+    readonly detailsUrl?: string;
+    readonly summary?: string;
+  }[];
   readonly executionScopeCheck: {
     readonly passed: boolean;
     readonly changedFilesCount: number;
@@ -117,6 +128,13 @@ export interface ExecutionDetailModel {
   readonly logs: readonly ExecutionStepLogItem[];
 }
 
+export interface WorkLightweightFeedback {
+  readonly rating: 'satisfied' | 'unsatisfied';
+  readonly comment?: string | null;
+  readonly submittedBy: string;
+  readonly submittedAt: string;
+}
+
 export interface DetailedWorkModel {
   readonly id: string;
   readonly orgId: string;
@@ -137,6 +155,7 @@ export interface DetailedWorkModel {
   readonly specPrs: readonly SpecPrItem[];
   readonly planSteps: readonly ControlFlowStep[];
   readonly reviewPrs: readonly ReviewPrItem[];
+  readonly feedback?: WorkLightweightFeedback | null;
 }
 
 export interface DispatchQueueItem {
@@ -232,4 +251,5 @@ export interface OrchestrationActions {
   readonly onReorderQueueItem?: (queueItemId: string, direction: 'up' | 'down') => void;
   readonly onDecideBudgetRelease?: (releaseId: string, decision: 'approved' | 'rejected') => void;
   readonly onAuditDataRefRead: (workId: string, refId: string) => void;
+  readonly onSubmitWorkFeedback?: (workId: string, rating: 'satisfied' | 'unsatisfied', comment: string) => void;
 }

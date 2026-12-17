@@ -56,6 +56,13 @@ export function WorkDetailPage({
 }: WorkDetailPageProps) {
   const [activeTab, setActiveTab] = useState<WorkDetailTabKey>(initialTab);
   const [inspectedRefs, setInspectedRefs] = useState<Record<string, string>>({});
+  const [feedbackRating, setFeedbackRating] = useState<'satisfied' | 'unsatisfied'>('satisfied');
+  const [feedbackComment, setFeedbackComment] = useState('');
+  const [localSubmittedFeedback, setLocalSubmittedFeedback] = useState<{
+    readonly workId: string;
+    readonly rating: 'satisfied' | 'unsatisfied';
+    readonly comment: string;
+  } | null>(null);
 
   const work: DetailedWorkModel | undefined = state.works.find((w) => w.id === workId) ?? state.works[0];
 
@@ -559,6 +566,63 @@ export function WorkDetailPage({
                       <strong>{pr.mergeApprover}</strong>
                     </div>
 
+                    {/* M5 Deterministic Floor + AI Review Delta Breakdown (R-orchestration-012) */}
+                    {pr.deterministicFloor !== undefined ? (
+                      <div
+                        data-testid={`review-risk-breakdown-${pr.prNumber}`}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 'var(--fasrun-radius-sm)',
+                          backgroundColor: 'var(--fasrun-color-surface)',
+                          border: '1px solid var(--fasrun-color-border)',
+                          display: 'grid',
+                          gap: '6px',
+                          fontSize: '12px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                          <span>
+                            确定性信号下限：
+                            <strong>
+                              <TabularNumber value={pr.deterministicFloor} />
+                            </strong>
+                          </span>
+                          <span>
+                            AI 评审补充分（只增不减）：
+                            <strong>
+                              +<TabularNumber value={pr.aiReviewDelta ?? 0} />
+                            </strong>
+                          </span>
+                          <span>
+                            最终风险分：
+                            <strong>
+                              <TabularNumber value={pr.riskScore} />
+                            </strong>
+                            {pr.autoMergeRule?.maxRiskThreshold !== undefined ? (
+                              <span style={{ color: 'var(--fasrun-color-text-muted)' }}>
+                                {' '}
+                                / 自动合并阈值 &lt; <TabularNumber value={pr.autoMergeRule.maxRiskThreshold} />
+                              </span>
+                            ) : null}
+                          </span>
+                          <span style={{ color: 'var(--fasrun-color-text-muted)' }}>
+                            AI 评审意见不计为人工批准 · 严重阻断：
+                            <TabularNumber value={pr.aiBlockingIssuesCount ?? 0} /> 项
+                          </span>
+                        </div>
+                        {pr.fasfileReviewRulesApplied && pr.fasfileReviewRulesApplied.length > 0 ? (
+                          <div style={{ color: 'var(--fasrun-color-text-secondary)' }}>
+                            已执行 Fasfile 专门评审规则：{pr.fasfileReviewRulesApplied.join('、')}
+                          </div>
+                        ) : null}
+                        {pr.autoMergeRule?.guardReason ? (
+                          <div style={{ color: 'var(--fasrun-color-warning)', fontWeight: 600 }}>
+                            强人工拦截守卫：{pr.autoMergeRule.guardReason}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+
                     {/* Risk signals & Auto-merge rule */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
                       {pr.riskSignals.map((sig) => (
@@ -612,24 +676,50 @@ export function WorkDetailPage({
                           <span
                             key={chk.name}
                             style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
                               padding: '2px 7px',
                               borderRadius: 'var(--fasrun-radius-sm)',
                               backgroundColor:
                                 chk.status === 'passed'
                                   ? 'var(--fasrun-color-success-bg)'
-                                  : chk.status === 'running'
-                                    ? 'var(--fasrun-color-info-bg)'
-                                    : 'var(--fasrun-color-danger-bg)',
+                                  : chk.status === 'warn'
+                                    ? 'var(--fasrun-color-warning-bg)'
+                                    : chk.status === 'running'
+                                      ? 'var(--fasrun-color-info-bg)'
+                                      : 'var(--fasrun-color-danger-bg)',
                               color:
                                 chk.status === 'passed'
                                   ? 'var(--fasrun-color-success)'
-                                  : chk.status === 'running'
-                                    ? 'var(--fasrun-color-info)'
-                                    : 'var(--fasrun-color-danger)',
+                                  : chk.status === 'warn'
+                                    ? 'var(--fasrun-color-warning)'
+                                    : chk.status === 'running'
+                                      ? 'var(--fasrun-color-info)'
+                                      : 'var(--fasrun-color-danger)',
                             }}
                           >
-                            {chk.name} (
-                            {chk.status === 'passed' ? '通过' : chk.status === 'running' ? '运行中' : '失败'})
+                            <span>
+                              {chk.name} (
+                              {chk.status === 'passed'
+                                ? '通过'
+                                : chk.status === 'warn'
+                                  ? '警告'
+                                  : chk.status === 'running'
+                                    ? '运行中'
+                                    : '失败'}
+                              ){chk.summary ? ` · ${chk.summary}` : ''}
+                            </span>
+                            {chk.detailsUrl ? (
+                              <a
+                                href={chk.detailsUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ color: 'inherit', fontWeight: 600, textDecoration: 'underline' }}
+                              >
+                                详情 ↗
+                              </a>
+                            ) : null}
                           </span>
                         ))}
                       </div>
@@ -654,6 +744,115 @@ export function WorkDetailPage({
             )}
           </Card>
         </section>
+      ) : null}
+
+      {/* Completed-Work Lightweight Feedback Card (R-insight-005.S2, TC-UI-008) */}
+      {work.status === 'completed' ? (
+        <Card
+          title="轻量工作反馈"
+          subtitle="仅用于团队洞察汇总与归档复盘，备注文本绝不进入产品遥测事件（product_event）"
+          testId="work-feedback-card"
+        >
+          {(() => {
+            const effectiveFeedback =
+              work.feedback ??
+              (localSubmittedFeedback && localSubmittedFeedback.workId === work.id
+                ? {
+                    rating: localSubmittedFeedback.rating,
+                    comment: localSubmittedFeedback.comment,
+                    submittedBy: work.triggerMemberName,
+                    submittedAt: '刚刚',
+                  }
+                : null);
+
+            if (effectiveFeedback) {
+              return (
+                <div
+                  role="status"
+                  data-testid="work-feedback-submitted-banner"
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--fasrun-radius-sm)',
+                    backgroundColor: 'var(--fasrun-color-success-bg)',
+                    color: 'var(--fasrun-color-success)',
+                    fontSize: '13px',
+                    display: 'grid',
+                    gap: '4px',
+                  }}
+                >
+                  <strong>
+                    已收到工作反馈：{effectiveFeedback.rating === 'satisfied' ? '满意' : '不满意'}（仅枚举评分已写入
+                    product_event）
+                  </strong>
+                  {effectiveFeedback.comment ? <span>一句话备注：{effectiveFeedback.comment}</span> : null}
+                </div>
+              );
+            }
+
+            return (
+              <form
+                style={{ display: 'grid', gap: '10px' }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = feedbackComment.trim();
+                  setLocalSubmittedFeedback({ workId: work.id, rating: feedbackRating, comment: trimmed });
+                  actions.onSubmitWorkFeedback?.(work.id, feedbackRating, trimmed);
+                }}
+              >
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} role="group" aria-label="满意度选择">
+                  <Button
+                    type="button"
+                    variant={feedbackRating === 'satisfied' ? 'primary' : 'secondary'}
+                    data-testid="work-feedback-satisfied-btn"
+                    onClick={() => setFeedbackRating('satisfied')}
+                  >
+                    满意
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={feedbackRating === 'unsatisfied' ? 'primary' : 'secondary'}
+                    data-testid="work-feedback-unsatisfied-btn"
+                    onClick={() => setFeedbackRating('unsatisfied')}
+                  >
+                    不满意
+                  </Button>
+                </div>
+
+                <div style={{ display: 'grid', gap: '4px' }}>
+                  <label
+                    htmlFor={`work-feedback-comment-${work.id}`}
+                    style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}
+                  >
+                    一句话补充说明（可选，最多 500 字，仅用于复盘与洞察）
+                  </label>
+                  <input
+                    id={`work-feedback-comment-${work.id}`}
+                    data-testid="work-feedback-comment-input"
+                    type="text"
+                    maxLength={500}
+                    value={feedbackComment}
+                    onChange={(e) => setFeedbackComment(e.target.value)}
+                    placeholder="例如：规格评审准确，低风险自动合并节省了等待时间"
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 'var(--fasrun-radius-sm)',
+                      border: '1px solid var(--fasrun-color-border)',
+                      backgroundColor: 'var(--fasrun-color-surface)',
+                      color: 'var(--fasrun-color-text-primary)',
+                      fontSize: '13px',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <Button type="submit" variant="primary" data-testid="work-feedback-submit-btn">
+                    提交轻量反馈
+                  </Button>
+                </div>
+              </form>
+            );
+          })()}
+        </Card>
       ) : null}
     </div>
   );

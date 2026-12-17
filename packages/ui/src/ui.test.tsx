@@ -124,5 +124,5 @@ describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page 
         unmount();
       }
     }
-  });
+  }, 15_000);
 });

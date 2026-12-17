@@ -8,6 +8,13 @@ import {
 
 export const XINGHE_USAGE_ORG_ID = 'org_01J0XINGHE0000000000000001';
 
+export const XINGHE_USAGE_TEAM_IDS = {
+  platform: 'tem_01J0XINGHE0000000000000001',
+  product: 'tem_01J0XINGHE0000000000000002',
+  infra: 'tem_01J0XINGHE0000000000000003',
+  security: 'tem_01J0XINGHE0000000000000004',
+} as const;
+
 export const XINGHE_USAGE_DAILY_ROLLUPS: readonly UsageDailyRollupRecord[] = [
   {
     id: 'udr_01J0XINGHE0000000000000001',
