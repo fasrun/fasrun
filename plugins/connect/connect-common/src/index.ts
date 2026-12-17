@@ -115,6 +115,7 @@ export {
   IDEMPOTENCY_MARKER_REGEX,
   MULTI_REPO_MERGE_SECTION_HEADER,
   renderMultiRepoDependenciesMarkdown,
+  renderRiskGradedAutoApprovalComment,
   type ExecuteWritebackRequest,
   type ExecuteWritebackResult,
   type MultiRepoDependencyLink,

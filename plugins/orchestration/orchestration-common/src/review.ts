@@ -38,12 +38,12 @@ export interface AiReviewRuleInput {
 
 export interface AiReviewFinding {
   readonly file: string;
-  readonly line?: number;
+  readonly line?: number | undefined;
   readonly severity: AiReviewSeverity;
-  readonly ruleId?: string;
-  readonly domain?: string;
+  readonly ruleId?: string | undefined;
+  readonly domain?: string | undefined;
   readonly message: string;
-  readonly suggestion?: string;
+  readonly suggestion?: string | undefined;
 }
 
 /**

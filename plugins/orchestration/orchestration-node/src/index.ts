@@ -15,20 +15,26 @@ import type {
   DispatchBudgetReleaseResult,
   DispatchReorderPayload,
   DispatchReorderResult,
+  EvaluateMergeRiskPayload,
   EvaluateProactiveEventPayload,
   IgnoreProactiveObservationPayload,
+  MergeAutoRuleRecord,
+  MergeRiskAssessmentRecord,
+  MergeRiskEvaluationResult,
   PlanStepKind,
   ProactiveEventEvaluationResult,
   ProactiveObservationRecord,
   ProactiveObservationStatus,
   ProactivePolicyRecord,
   ProactiveRuleRecord,
+  RecordMergeOutcomeTrackingPayload,
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
   TransferWorkPayload,
   TransferWorkResult,
   UpdateProactiveRulePayload,
   UpdateScheduleRulePayload,
+  UpsertMergeAutoRulePayload,
   UpsertProactivePolicyPayload,
   WorkRecord,
 } from '@fasrun/plugin-orchestration-common';
@@ -242,5 +248,39 @@ export interface ProactiveWorkService {
 
 export const proactiveWorkServiceRef = createServiceRef<ProactiveWorkService>({
   id: 'orchestration.proactiveWorkService',
+  scope: 'root',
+});
+
+/** Risk-graded auto-merge engine service: deterministic floor, non-negative AI review delta, observation mode, and 5 mandatory human-approval guards (SF-9 T004, D-4, R-orchestration-012). */
+export interface RiskGradedMergeService {
+  listRules(orgId: string): Promise<readonly MergeAutoRuleRecord[]>;
+  upsertRule(input: {
+    readonly orgId: string;
+    readonly payload: UpsertMergeAutoRulePayload;
+    readonly actorId: string;
+    readonly actorRoles: readonly string[];
+    readonly requestId: string;
+  }): Promise<MergeAutoRuleRecord>;
+  listAssessments(
+    orgId: string,
+    filter?: { readonly teamId?: string; readonly workId?: string },
+  ): Promise<readonly MergeRiskAssessmentRecord[]>;
+  evaluatePullRequest(input: {
+    readonly orgId: string;
+    readonly payload: EvaluateMergeRiskPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<MergeRiskEvaluationResult>;
+  recordOutcomeTracking(input: {
+    readonly orgId: string;
+    readonly assessmentId: string;
+    readonly payload: RecordMergeOutcomeTrackingPayload;
+    readonly actorId: string;
+    readonly requestId: string;
+  }): Promise<MergeRiskAssessmentRecord>;
+}
+
+export const riskGradedMergeServiceRef = createServiceRef<RiskGradedMergeService>({
+  id: 'orchestration.riskGradedMergeService',
   scope: 'root',
 });
