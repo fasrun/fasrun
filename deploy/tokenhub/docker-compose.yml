@@ -1,0 +1,42 @@
+# TokenHub (Apache-2.0) Team API Model Gateway with OpenRouter Upstream (SF-8 T013, D-10, R-platform-021)
+# Runs strictly on loopback / internal Docker network (127.0.0.1:8088) with SQLite persistence.
+# NEVER commit real API keys; copy .env.example to .env and populate secrets locally.
+services:
+  tokenhub:
+    image: ghcr.io/fasrun/tokenhub:0.4.0
+    container_name: fasrun-tokenhub
+    restart: unless-stopped
+    user: '65532:65532'
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - '127.0.0.1:8088:8088'
+    environment:
+      TOKENHUB_LISTEN_ADDR: '0.0.0.0:8088'
+      TOKENHUB_DB_DRIVER: sqlite
+      TOKENHUB_DB_DSN: /data/tokenhub.db
+      TOKENHUB_CONFIG_FILE: /etc/tokenhub/config.yaml
+      TOKENHUB_ADMIN_TOKEN: '${TOKENHUB_ADMIN_TOKEN:?set TOKENHUB_ADMIN_TOKEN in .env}'
+      OPENROUTER_API_KEY: '${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in .env}'
+    volumes:
+      - ./config.example.yaml:/etc/tokenhub/config.yaml:ro
+      - tokenhub_sqlite_data:/data
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8088/healthz']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - fasrun-internal
+
+volumes:
+  tokenhub_sqlite_data:
+
+networks:
+  fasrun-internal:
+    internal: false

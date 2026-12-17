@@ -1,0 +1,56 @@
+# CloudNativePG Barman Cloud (Apache-2.0) Continuous Backup & WAL Archiving with Mandatory SSE-S3 AES256
+# (SF-8 T013, D-10, R-platform-022, TC-REL-005).
+# - Daily full base backup at 02:00 UTC
+# - Continuous WAL archiving with archive_timeout <= 5 minutes
+# - TLS transport + explicit serverSideEncryption: AES256 (SSE-S3)
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: fasrun-seaweedfs-backup-store
+  labels:
+    app.kubernetes.io/part-of: fasrun
+    fasrun.dev/backup-encryption: sse-s3-aes256
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://fasrun-pg-backups/prod
+    endpointURL: https://fasrun-backup-seaweedfs.fasrun.svc.cluster.local:8333
+    endpointCA:
+      name: fasrun-backup-s3-ca
+      key: ca.crt
+    s3Credentials:
+      accessKeyId:
+        name: fasrun-backup-s3-credentials
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: fasrun-backup-s3-credentials
+        key: SECRET_ACCESS_KEY
+    wal:
+      compression: gzip
+      encryption: AES256
+      maxParallel: 2
+    data:
+      compression: gzip
+      encryption: AES256
+      jobs: 2
+    # Explicit SSE-S3 AES256 encryption header requirement for every S3 upload
+    serverSideEncryption: AES256
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: fasrun-db-daily-full
+  labels:
+    app.kubernetes.io/part-of: fasrun
+spec:
+  schedule: '0 0 2 * * *'
+  backupOwnerReference: self
+  cluster:
+    name: fasrun-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+    parameters:
+      barmanObjectName: fasrun-seaweedfs-backup-store
+      serverSideEncryption: AES256
+      archiveTimeout: 5min

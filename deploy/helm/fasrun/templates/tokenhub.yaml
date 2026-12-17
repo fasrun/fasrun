@@ -1,0 +1,104 @@
+{{- if .Values.tokenhub.enabled }}
+# Optional internal-only TokenHub (Apache-2.0) model gateway for team_api calls (SF-8 T013, D-10, R-platform-021).
+# Exposed strictly as ClusterIP (no Ingress) and disabled by default so M0 k3d deploy remains unaffected.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "fasrun.fullname" . }}-tokenhub-config
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-tokenhub
+data:
+  config.yaml: |
+    server:
+      listen: "0.0.0.0:{{ .Values.tokenhub.port }}"
+      internalOnly: true
+    storage:
+      driver: sqlite
+      path: /data/tokenhub.db
+    auth:
+      adminTokenEnv: TOKENHUB_ADMIN_TOKEN
+      scopedKeyDefaultTtlSeconds: 900
+      revokeOnExecutionEnd: true
+    providers:
+      - id: openrouter
+        type: openai-compatible
+        baseUrl: {{ .Values.tokenhub.openrouterBaseUrl | quote }}
+        apiKeyEnv: OPENROUTER_API_KEY
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fasrun.fullname" . }}-tokenhub
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-tokenhub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fasrun-tokenhub
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "fasrun.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: fasrun-tokenhub
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: tokenhub
+          image: "{{ .Values.tokenhub.image.repository }}:{{ .Values.tokenhub.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: TOKENHUB_CONFIG_FILE
+              value: /etc/tokenhub/config.yaml
+            - name: TOKENHUB_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.tokenhub.secretName | quote }}
+                  key: admin-token
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.tokenhub.secretName | quote }}
+                  key: openrouter-api-key
+          ports:
+            - name: http
+              containerPort: {{ .Values.tokenhub.port }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/tokenhub
+              readOnly: true
+            - name: data
+              mountPath: /data
+          securityContext:
+            {{- include "fasrun.nonRootSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "fasrun.fullname" . }}-tokenhub-config
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "fasrun.fullname" . }}-tokenhub
+  labels:
+    {{- include "fasrun.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: fasrun-tokenhub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: fasrun-tokenhub
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.tokenhub.port }}
+      targetPort: http
+{{- end }}
