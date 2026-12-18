@@ -1226,6 +1226,10 @@ export function PortalWorkbenchApp({
 
     const orchestrationPlugin = createOrchestrationWebPlugin({
       getState: () => orchStateRef.current,
+      getPendingWorkIds: (memberId) =>
+        stateRef.current.todos
+          .filter((t) => t.status === 'pending' && t.assigneeMemberIds.includes(memberId))
+          .map((t) => t.workId),
       actions: stableOrchActions,
       getSelectedWorkId: () => selectedWorkIdRef.current,
       getSelectedWorkTab: () => selectedWorkTabRef.current,

@@ -22,6 +22,7 @@ import { WorkListPage } from './WorkListPage.js';
 export interface CreateOrchestrationWebPluginOptions {
   readonly getState: () => OrchestrationStateSnapshot;
   readonly actions: OrchestrationActions;
+  readonly getPendingWorkIds?: (memberId: string) => readonly string[];
   readonly getSelectedWorkId?: () => string | null;
   readonly getSelectedWorkTab?: () => WorkDetailTabKey;
   readonly getSelectedExecutionId?: () => string | null;
@@ -68,7 +69,17 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         path: '/works',
         title: '工作列表',
         requiredPermissions: ['work.view'],
-        render: () => <WorkListPage state={options.getState()} actions={options.actions} />,
+        render: (ctx) => (
+          <WorkListPage
+            key={JSON.stringify([ctx.memberId, ctx.orgId, ctx.teamId])}
+            state={options.getState()}
+            actions={options.actions}
+            memberName={ctx.memberDisplayName}
+            pendingIds={options.getPendingWorkIds?.(ctx.memberId) ?? []}
+            canViewCost={ctx.hasPermission('cost.view')}
+            openTodos={() => ctx.navigate('/todos')}
+          />
+        ),
       }),
       createPageExtension({
         id: 'orchestration.page.works.new',
