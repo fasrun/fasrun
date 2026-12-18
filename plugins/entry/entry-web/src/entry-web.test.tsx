@@ -284,7 +284,7 @@ describe('SF-10 T001 Workbench home', () => {
       });
     try {
       click('编辑卡片');
-      click('移除');
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="移除"]')!.click());
       expect(dirty).toHaveBeenLastCalledWith(true);
       expect(container.querySelector('[data-testid="workbench-card-running"]')).toBeNull();
       expect(container.querySelector('[data-testid="home-needs-you-list"]')).not.toBeNull();
@@ -295,4 +295,50 @@ describe('SF-10 T001 Workbench home', () => {
       unmount();
     }
   });
+});
+
+it('SF-10 T001 drags the entire editable card, highlights one target and reverts the order on cancel', () => {
+  const dirty = vi.fn();
+  const { container, unmount } = renderElement(
+    <WorkbenchHomePage
+      state={buildMainOrgState()}
+      actions={buildMockActions()}
+      onNavigate={vi.fn()}
+      onDirtyChange={dirty}
+    />,
+  );
+  try {
+    const cards = () => Array.from(container.querySelectorAll<HTMLElement>('.hb-card'));
+    const source = cards()[0]!,
+      target = cards()[1]!;
+    const dragEvent = (element: HTMLElement, type: string) =>
+      act(() => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'dataTransfer', { value: { setData: vi.fn() } });
+        element.dispatchEvent(event);
+      });
+    expect(source.getAttribute('draggable')).toBe('false');
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="workbench-edit-toggle"]')!.click());
+    expect(source.getAttribute('draggable')).toBe('true');
+    dragEvent(source, 'dragstart');
+    dragEvent(target, 'dragover');
+    expect(source.dataset.dragging).toBe('true');
+    expect(target.dataset.dragOver).toBe('true');
+    dragEvent(source, 'dragend');
+    expect(target.dataset.dragOver).toBe('false');
+    expect(dirty).not.toHaveBeenCalled();
+    dragEvent(source, 'dragstart');
+    dragEvent(target, 'dragover');
+    dragEvent(target, 'drop');
+    expect(cards()[1]).toBe(source);
+    expect(dirty).toHaveBeenCalledWith(true);
+    act(() =>
+      Array.from(container.querySelectorAll('button'))
+        .find((b) => b.textContent === '取消')!
+        .click(),
+    );
+    expect(cards()[0]).toBe(source);
+  } finally {
+    unmount();
+  }
 });

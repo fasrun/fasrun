@@ -14,6 +14,10 @@ import { WorkbenchHomePage, type WorkbenchHomePageProps } from './WorkbenchHomeP
 export interface CreateEntryWebPluginOptions {
   readonly getState: () => WorkbenchStateSnapshot;
   readonly actions: WorkbenchActions;
+  readonly getHomeRun?: (
+    workId: string,
+    canViewCost: boolean,
+  ) => ReturnType<NonNullable<WorkbenchHomePageProps['getRun']>>;
   readonly onHomeDirtyChange?: (dirty: boolean) => void;
   readonly getInitialSearchQuery?: () => string;
 }
@@ -72,6 +76,7 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <WorkbenchHomePage
+            getRun={(id) => options.getHomeRun?.(id, ctx.hasPermission('cost.view'))}
             memberName={ctx.memberDisplayName}
             onDirtyChange={options.onHomeDirtyChange}
             initialLayout={layout}

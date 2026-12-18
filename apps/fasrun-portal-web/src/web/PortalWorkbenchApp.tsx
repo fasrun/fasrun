@@ -117,6 +117,7 @@ import {
   Bell,
   Button,
   FasrunThemeProvider,
+  formatCostDisplay,
   Menu,
   Moon,
   Search,
@@ -1073,6 +1074,25 @@ export function PortalWorkbenchApp({
   actionsRef.current = actions;
   const orchActionsRef = useRef(orchestrationActions);
   orchActionsRef.current = orchestrationActions;
+  const getHomeRun = useCallback((workId: string, canViewCost: boolean) => {
+    const { works, executions } = orchStateRef.current;
+    const latest = works.find((work) => work.id === workId)?.latestExecutionId;
+    const run = executions.find((item) => item.workId === workId && item.id === latest && item.status === 'running');
+    if (!run) return undefined;
+    const step = run.steps.findIndex((item) => item.status === 'running');
+    return {
+      id: run.id,
+      durationMs: run.durationMs,
+      progress: step < 0 ? '执行中' : `执行 · ${step + 1}/${run.steps.length}`,
+      usage:
+        run.callMode === 'personal_subscription'
+          ? '个人订阅'
+          : canViewCost && run.costCents !== undefined
+            ? formatCostDisplay({ callMode: run.callMode, costCents: run.costCents }).displayText
+            : '',
+      open: () => orchActionsRef.current.onOpenExecutionDetail(run.id),
+    };
+  }, []);
 
   const registry = useMemo(() => {
     const stableActions: WorkbenchActions = {
@@ -1100,6 +1120,7 @@ export function PortalWorkbenchApp({
 
     const entryPlugin = createEntryWebPlugin({
       onHomeDirtyChange: markDirty,
+      getHomeRun,
       getState: () => stateRef.current,
       actions: stableActions,
       getInitialSearchQuery: () => searchQueryRef.current,
@@ -1319,7 +1340,7 @@ export function PortalWorkbenchApp({
       connectPlugin,
       portalCorePlugin,
     ]);
-  }, [subscribeExecutionEvents, sseStreamUrl, exit, markDirty]);
+  }, [subscribeExecutionEvents, sseStreamUrl, exit, markDirty, getHomeRun]);
 
   const ctx: FrontendRuntimeContext = {
     orgId,
@@ -2020,6 +2041,7 @@ export function PortalWorkbenchApp({
                 ) : (
                   <WorkbenchHomePage
                     memberName={persona.displayName}
+                    getRun={(id) => getHomeRun(id, persona.permissions.has('cost.view'))}
                     onDirtyChange={markDirty}
                     state={scopedState}
                     actions={actions}

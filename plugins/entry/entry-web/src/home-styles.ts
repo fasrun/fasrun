@@ -299,24 +299,162 @@ export const homeStyles = `
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
+.hb-grid {
+  align-items: start;
+}
 .hb-card {
-  padding: 18px;
-  gap: 10px;
+  --hb-running: #6d28d9;
+  gap: 0;
   border-radius: 12px;
+  container-type: inline-size;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    opacity 0.15s;
+}
+[data-theme="dark"] .hb-card {
+  --hb-running: #c4b5fd;
 }
 .hb-card[data-wide="true"] {
   grid-column: 1/-1;
 }
-.hb-card strong {
-  font-size: 14px;
+.hb-card-head {
+  padding: 13px 16px;
+  gap: 7px;
+  border-bottom: 1px solid var(--fasrun-border-subtle);
+}
+.hb-card-head strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.hb-card-head small {
+  font-size: 12px;
+  font-weight: 500;
+}
+.hb-card-body {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.hb-card-body > .hb-line:first-child {
+  padding-top: 0;
+  border: 0;
+}
+.hb-card[data-card="running"] .hb-card-head > svg,
+.hb-run-stats > span:first-child {
+  color: var(--hb-running);
+}
+.hb-card[data-card="running"] .hb-card-body {
+  gap: 2px;
+  padding: 6px 8px;
+}
+.hb-home .hb-card-head button,
+.hb-home button.hb-run {
+  padding: 0;
+  min-height: 0;
+  border: none;
+  background: transparent;
+  color: var(--hb-muted);
+}
+.hb-home .hb-card-head button:hover,
+.hb-home button.hb-run:hover {
+  background: var(--bg-hover, var(--hb-selected));
+  color: var(--fasrun-color-text-primary);
+}
+.hb-home .hb-card-head .hb-grip {
+  cursor: grab;
+  padding: 2px;
+  border-radius: 4px;
+}
+.hb-home .hb-card-head .hb-grip:hover {
+  color: var(--hb-blue);
+  background: var(--hb-selected);
+}
+.hb-home .hb-card-head .hb-grip:active {
+  cursor: grabbing;
+}
+.hb-controls {
+  gap: 4px;
+}
+.hb-controls button {
+  width: 26px;
+  height: 26px;
+}
+.hb-card-head .hb-more {
+  width: 28px;
+  height: 28px;
+}
+.hb-home .hb-controls button:last-child {
+  color: var(--fasrun-color-danger);
+}
+.hb-home .hb-controls button:last-child:hover {
+  background: var(--fasrun-color-danger-bg);
+}
+.hb-home button.hb-run {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  text-align: left;
+  line-height: 1.5;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fasrun-color-text-primary);
+}
+.hb-run-name,
+.hb-run-stats {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.hb-run-name span {
+  font-family: var(--fasrun-font-mono);
+  font-size: 12px;
+  color: var(--hb-muted);
+  min-width: 56px;
+}
+.hb-run-name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.hb-run-stats {
+  flex-shrink: 0;
+  gap: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fasrun-color-text-secondary);
+}
+.hb-run-stats > span:first-child {
+  font-weight: 500;
+}
+.hb-timer {
+  min-width: 66px;
+  text-align: right;
+}
+.hb-usage {
+  min-width: 44px;
+  text-align: right;
+  color: var(--hb-muted);
+}
+@container (max-width:450px) {
+  .hb-home button.hb-run {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .hb-run-name {
+    max-width: 100%;
+  }
+  .hb-run-stats {
+    flex-wrap: wrap;
+  }
 }
 .hb-line {
   padding-top: 10px;
   border-top: 1px solid var(--hb-border);
   font-size: 12.5px;
-}
-.hb-card button[draggable] {
-  cursor: grab;
 }
 .hb-card .hb-link {
   justify-self: start;
@@ -380,7 +518,13 @@ export const homeStyles = `
   flex-direction: row-reverse;
 }
 .hb-card[data-editing="true"] {
-  border: 1px dashed var(--hb-blue);
+  align-self: stretch;
+  border: 1.5px dashed var(--fasrun-brand-500);
+}
+.hb-card[data-drag-over="true"] {
+  border-style: solid;
+  border-color: var(--hb-blue);
+  box-shadow: 0 0 0 3px var(--brand-ring, var(--hb-selected));
 }
 .hb-card[data-dragging="true"] {
   opacity: 0.45;
@@ -394,7 +538,6 @@ export const homeStyles = `
     grid-template-columns: minmax(0, 1fr);
   }
   .hb-inbox,
-  .hb-card,
   .hb-decision {
     padding: 12px;
   }
