@@ -232,3 +232,67 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     }
   }, 30_000);
 });
+
+describe('SF-10 T001 Workbench home', () => {
+  it('submits an explicit alternative and keeps empty filters separate from the total', () => {
+    const state = buildMainOrgState();
+    const actions = buildMockActions();
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage state={state} actions={actions} onNavigate={vi.fn()} />,
+    );
+    try {
+      const todo = state.todos.find((t) => t.kind === 'waiting_input' && t.status === 'pending')!;
+      const row = container.querySelector(`[data-testid="home-todo-item-${todo.id}"]`)!;
+      const idx = todo.decisionCard.options.findIndex(
+        (o) => o.id !== todo.decisionCard.recommendedOptionId && !o.recommended,
+      );
+      act(() => {
+        row.querySelectorAll<HTMLButtonElement>('.hb-options button')[idx]!.click();
+      });
+      act(() => {
+        row.querySelector<HTMLButtonElement>('[data-testid^="home-adopt-"]')!.click();
+      });
+      expect(actions.resolveTodo).toHaveBeenCalledWith({
+        todoId: todo.id,
+        selectedOptionId: todo.decisionCard.options[idx]!.id,
+        adoptedRecommendation: false,
+      });
+      act(() => {
+        container.querySelector<HTMLButtonElement>('.hb-filters button:last-child')!.click();
+      });
+      expect(container.querySelector('[data-testid="home-todos-empty"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('3');
+    } finally {
+      unmount();
+    }
+  });
+  it('reverts a draft on cancel and keeps the fixed inbox when cards are removed', () => {
+    const dirty = vi.fn();
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage
+        state={buildMainOrgState()}
+        actions={buildMockActions()}
+        onDirtyChange={dirty}
+        onNavigate={vi.fn()}
+      />,
+    );
+    const click = (text: string) =>
+      act(() => {
+        Array.from(container.querySelectorAll('button'))
+          .find((b) => b.textContent === text)!
+          .click();
+      });
+    try {
+      click('编辑卡片');
+      click('移除');
+      expect(dirty).toHaveBeenLastCalledWith(true);
+      expect(container.querySelector('[data-testid="workbench-card-running"]')).toBeNull();
+      expect(container.querySelector('[data-testid="home-needs-you-list"]')).not.toBeNull();
+      click('取消');
+      expect(dirty).toHaveBeenLastCalledWith(false);
+      expect(container.querySelector('[data-testid="workbench-card-running"]')).not.toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+});

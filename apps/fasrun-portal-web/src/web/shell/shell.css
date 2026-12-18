@@ -1790,7 +1790,7 @@
 .fr-shell[data-surface='admin']:not([data-mobile='true']) .fr-body > main {
   padding: 20px 24px 72px;
 }
-.fr-shell .fr-content h1 {
+.fr-shell .fr-content h1:not(.hb-title) {
   font-size: 17px !important;
   letter-spacing: -0.015em;
   font-weight: 700;
