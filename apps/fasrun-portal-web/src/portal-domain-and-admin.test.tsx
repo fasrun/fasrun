@@ -28,6 +28,53 @@ function renderApp(node: ReactElement): { container: HTMLDivElement; unmount: ()
 }
 
 describe('TC-UI-003 B3 Work List, B4 4-Tab Work Detail & B5 Live SSE Execution Detail', () => {
+  it('TC-UI-003 keeps a searchable split view, switches by arrow keys and submits the assigned decision only once', () => {
+    const { container, unmount } = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="team_lead" />);
+    const find = (selector: string) => container.querySelector<HTMLElement>(selector);
+    const click = (selector: string) => act(() => find(selector)!.click());
+    const arrow = (key: string) =>
+      act(() => {
+        find('.wl-preview button')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      });
+    try {
+      click('button[aria-label="SF-1051 分屏预览"]');
+      expect(find('.wl-search input')).toBeTruthy();
+      expect(find('.wl-option[aria-pressed=true]')?.textContent).toContain('推荐');
+      arrow('ArrowDown');
+      expect(find('.wl-preview')?.textContent).toContain('SF-1052');
+      expect(find('.wl-alert button')?.textContent).toContain('查看失败日志');
+      arrow('ArrowDown');
+      expect(find('.wl-preview')?.textContent).toContain('SF-1049');
+      expect(find('.wl-focus button:disabled')?.textContent).toContain('一键批准并合并');
+      arrow('ArrowDown');
+      click('.wl-steps li button');
+      expect(find('.wl-steps pre')).toBeTruthy();
+      click('.wl-option:last-of-type');
+      expect(find('.wl-primary:disabled')).toBeTruthy();
+      click('.wl-option');
+      click('.wl-primary');
+      expect(find('[data-testid="portal-notice-banner"]')?.textContent).toContain('已采纳推荐项');
+      expect(find('[data-testid="work-row-SF-1051"]')).toBeNull();
+      expect(find('.wl-steps pre')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('TC-UI-003 keeps viewer decisions and execution logs restricted', () => {
+    const { container, unmount } = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="viewer" />);
+    const click = (selector: string) => act(() => container.querySelector<HTMLElement>(selector)!.click());
+    try {
+      click('.wl-controls .wl-scope button:last-child');
+      click('[data-testid="work-row-SF-1051"]');
+      expect(container.querySelector('.wl-option')).toBeNull();
+      click('.wl-steps li button');
+      expect(container.querySelector('.wl-steps pre')?.textContent).toContain('无日志查看权限');
+      expect(container.querySelector('.wl-preview')?.textContent).not.toMatch(/[¥￥$]/);
+    } finally {
+      unmount();
+    }
+  });
   it('TC-UI-003 navigates B3 split-pane -> B4 four tabs (spec/plan+audit/executions/review) -> B5 SSE live stream & interventions with personal subscription hiding money', () => {
     let emitSse: ((evt: ExecutionStreamEvent) => void) | null = null;
     const subscribeExecutionEvents = (listener: (evt: ExecutionStreamEvent) => void) => {

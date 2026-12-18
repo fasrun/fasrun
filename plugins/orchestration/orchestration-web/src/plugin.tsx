@@ -17,11 +17,13 @@ import {
 import { ExecutionDetailPage } from './ExecutionDetailPage.js';
 import type { ExecutionEventSubscriber, OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
 import { WorkDetailPage, type WorkDetailTabKey } from './WorkDetailPage.js';
+import type { WorkDecision } from './WorkListPanels.js';
 import { WorkListPage } from './WorkListPage.js';
 
 export interface CreateOrchestrationWebPluginOptions {
   readonly getState: () => OrchestrationStateSnapshot;
   readonly actions: OrchestrationActions;
+  readonly getWorkDecision?: (memberId: string, workId: string) => WorkDecision | undefined;
   readonly getPendingWorkIds?: (memberId: string) => readonly string[];
   readonly getSelectedWorkId?: () => string | null;
   readonly getSelectedWorkTab?: () => WorkDetailTabKey;
@@ -75,6 +77,10 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
             state={options.getState()}
             actions={options.actions}
             memberName={ctx.memberDisplayName}
+            getDecision={(id) =>
+              ctx.hasPermission('work.create') ? options.getWorkDecision?.(ctx.memberId, id) : undefined
+            }
+            canViewLogs={ctx.hasPermission('observe.view')}
             pendingIds={options.getPendingWorkIds?.(ctx.memberId) ?? []}
             canViewCost={ctx.hasPermission('cost.view')}
             openTodos={() => ctx.navigate('/todos')}

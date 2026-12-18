@@ -1,0 +1,6 @@
+---
+"@fasrun/plugin-orchestration-web": patch
+"@fasrun/fasrun-portal-web": patch
+---
+
+更新工作列表筛选与分屏导航，支持查看执行步骤和在授权范围内处理本人待办。导出和批量操作保留禁用提示。
