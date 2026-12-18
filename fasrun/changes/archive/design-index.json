@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-18T02:23:30.364Z",
+  "entries": [
+    {
+      "changeId": "SF-9",
+      "changeName": "SF-9-extensibility-and-insights",
+      "archivedDate": "2026-12-18",
+      "archivePath": "changes/archive/2026-12-18-SF-9-extensibility-and-insights",
+      "designPath": "changes/archive/2026-12-18-SF-9-extensibility-and-insights/design.md",
+      "capabilities": ["connect", "entry", "insight", "knowledge", "orchestration", "platform", "spec"],
+      "designItems": [
+        {
+          "designId": "D-1",
+          "title": "第三方插件运行时、三类运行方式隔离与分发治理",
+          "summary": "对应需求：R-platform-023 做法： **统一插件清单与平台服务契约**（扩展 `packages/backend-plugin-api` 与 `packages/backend-defaults`，并新增 `packages/plugin-runtime`（AGPL-3.0-only）提供三类运行方式宿主适配器与能力注册表）："
+        },
+        {
+          "designId": "D-2",
+          "title": "第三方插件开发包、全流程脚手架工具链与契约兼容性保障",
+          "summary": "对应需求：R-platform-024 做法： **新增三个 Apache-2.0 开发者包**（同步更新 `tools/scripts/src/license-check.ts` 的 `APACHE_BASE` 并附带各自 `LICENSE`，零新增外部 npm 依赖）："
+        },
+        {
+          "designId": "D-3",
+          "title": "主动工作规则、三级接收模式与观察记录研判闭环",
+          "summary": "对应需求：R-orchestration-011 做法： 在 `plugins/orchestration/orchestration-backend` 的 `orchestration` schema 新增表与向前迁移（强制组织 RLS、`idCheck`、`COMMENT`）："
+        },
+        {
+          "designId": "D-4",
+          "title": "风险分级自动合并引擎与人工强把关边界",
+          "summary": "对应需求：R-orchestration-012 做法： 在 `plugins/orchestration/orchestration-backend` 的 `orchestration` schema 新增表与向前迁移（强制组织 RLS、`idCheck`、`COMMENT`）："
+        },
+        {
+          "designId": "D-5",
+          "title": "外部检查集成、外部工作流服务账号接入、外部 Webhook 订阅与富媒体引用隔离",
+          "summary": "对应需求：R-connect-009 做法： **外部检查类型扩展点**（`plugins/connect/connect-common`、`connect-node`、`connect-backend` 与 `orchestration` 联动）："
+        },
+        {
+          "designId": "D-6",
+          "title": "主干代码地图、只读外部上下文源、存量项目接入、复盘沉淀与归档设计索引",
+          "summary": "对应需求：R-knowledge-002、R-knowledge-003、R-spec-010 做法： **主干代码地图与外部上下文源**（`plugins/knowledge/knowledge-backend` 新增 `knowledge.repo_code_map` `rcm_`、`knowledge.context_source` `cxs_`、`knowledge.context_cache` `cxc_` 表，强制组织 RLS）："
+        },
+        {
+          "designId": "D-7",
+          "title": "使用习惯与采纳分析、多维度产出归因、轻量工作反馈与个人洞察接口",
+          "summary": "对应需求：R-insight-005 做法： 在 `plugins/insight/insight-backend` 的 `insight` schema 扩展表结构与向前迁移（强制组织 RLS，严禁写入 OTel 表）："
+        },
+        {
+          "designId": "D-8",
+          "title": "对齐 1.6 Figma 原型的 M5 门户界面与全仓 M5 验收门槛",
+          "summary": "对应需求：R-entry-010、R-platform-023、R-orchestration-011、R-orchestration-012、R-connect-009、R-knowledge-002、R-knowledge-003、R-spec-010、R-insight-005 做法： **扩展既有前端插件包**（零新增前端宿主，全部仅由 `apps/fasrun-portal-web` 装配，遵循 `@fasrun/ui` 令牌、`tabular-nums`、浅色/深色主题与 `axe-core` 无障碍零严重/危急问题）："
+        }
+      ],
+      "summary": "设计：SF-9 M5 扩展与洞察: D-1 第三方插件运行时、三类运行方式隔离与分发治理; D-2 第三方插件开发包、全流程脚手架工具链与契约兼容性保障; D-3 主动工作规则、三级接收模式与观察记录研判闭环; D-4 风险分级自动合并引擎与人工强把关边界; D-5 外部检查集成、外部工作流服务账号接入、外部 Webhook 订阅与富媒体引用隔离; D-6 主干代码地图、只读外部上下文源、存量项目接入、复盘沉淀与归档设计索引; D-7 使用习惯与采纳分析、多维度产出归因、轻量工作反馈与个人洞察接口; D-8 对齐 1.6 Figma 原型的 M5 门户界面与全仓 M5 验收门槛"
+    }
+  ]
+}
