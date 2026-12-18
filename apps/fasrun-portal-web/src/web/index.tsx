@@ -41,6 +41,7 @@ function BrowserApp() {
 
   return (
     <PortalWorkbenchApp
+      previewSlot={params.get('slot') === 'pure'}
       initialPath={initialPath}
       initialTheme={initialTheme}
       initialOrgId={initialOrgId}
