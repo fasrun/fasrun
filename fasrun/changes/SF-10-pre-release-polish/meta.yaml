@@ -6,4 +6,6 @@ size: large
 template_version: 1
 layers:
   requirements:
+    status: approved
+  design:
     status: in_review
