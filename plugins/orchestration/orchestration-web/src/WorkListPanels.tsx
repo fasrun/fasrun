@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, ConfirmDialog, formatDurationChinese, WORK_STATUS_META, X } from '@fasrun/ui';
 import type { ExecutionDetailModel, OrchestrationActions } from './types.js';
-import { Badge, type Row } from './work-list-row.js';
+import { Badge, Initiator, type Row } from './work-list-row.js';
 
 export interface WorkDecision {
   readonly id: string;
@@ -158,10 +158,10 @@ function Timeline({ row, canViewLogs }: { row: Row; canViewLogs: boolean }) {
                 <button aria-expanded={open} onClick={() => setExpanded(open ? '' : s.stepId)}>
                   <b>{s.name}</b>
                   <small className="wl-end">
-                    {statuses[s.status]}{' '}
-                    {'durationMs' in s && s.durationMs !== undefined && formatDurationChinese(s.durationMs)}
+                    {statuses[s.status]}
+                    {'durationMs' in s && s.durationMs !== undefined && ' · ' + formatDurationChinese(s.durationMs)}
                   </small>
-                  <ChevronRight size={14} />
+                  {s.status !== 'completed' && <ChevronRight size={14} />}
                 </button>
                 {open && (
                   <pre>
@@ -179,6 +179,43 @@ function Timeline({ row, canViewLogs }: { row: Row; canViewLogs: boolean }) {
       ) : (
         <p>暂无步骤</p>
       )}
+    </section>
+  );
+}
+
+function ReviewCard({ pr, open }: { pr: Row['work']['reviewPrs'][number]; open: () => void }) {
+  const checks = pr.externalChecks;
+  const passed = checks.filter((c) => c.status === 'passed').length;
+  const allPassed = checks.length > 0 && passed === checks.length;
+  const ai = pr.aiBlockingIssuesCount;
+  const aiSignal = pr.riskSignals.find((s) => s.name === 'AI 评审意见');
+  return (
+    <section className="wl-focus" data-tone="review">
+      <div className="wl-flex">
+        <strong>
+          {pr.independentReviewers.length ? '等待独立评审' : '等待评审'} · PR #{pr.prNumber}
+        </strong>
+        <b className={'wl-end ' + (allPassed ? 'good' : checks.some((c) => c.status === 'failed') ? 'bad' : '')}>
+          {checks.length ? (allPassed ? '✓ ' : '') + '检查 ' + passed + '/' + checks.length + ' 通过' : '暂无检查结果'}
+        </b>
+      </div>
+      <p>
+        PR #{pr.prNumber}{' '}
+        {checks.length ? '检查 ' + passed + '/' + checks.length + (allPassed ? ' 全部通过' : ' 通过') : '暂无检查结果'}
+        ，
+        {ai !== undefined
+          ? ai === 0
+            ? 'AI 预审无阻断问题，'
+            : 'AI 预审有 ' + ai + ' 个阻断问题，'
+          : aiSignal && 'AI 评审意见为 ' + aiSignal.value + '，'}
+        {pr.independentReviewers.length ? '等待独立评审人确认' : '等待评审人确认'}。
+      </p>
+      <div className="wl-flex wl-actions">
+        <button disabled title="请在评审详情中按权限处理">
+          一键批准并合并
+        </button>
+        <button onClick={open}>查看评审详情</button>
+      </div>
     </section>
   );
 }
@@ -201,6 +238,7 @@ export function Preview({
   failedRun: ExecutionDetailModel | undefined;
 }) {
   const { work, run, stage, cost } = row;
+  const pendingPr = work.status === 'pending_review' && work.reviewPrs.find((pr) => pr.status === 'pending_review');
   const review = work.status === 'pending_review' || work.status === 'pending_merge' || work.status === 'spec_review';
   return (
     <section className="wl-preview" data-testid="work-list-right-preview" aria-label="工作预览">
@@ -213,10 +251,21 @@ export function Preview({
           data-testid="open-full-work-detail-btn"
           onClick={() => actions.onOpenWorkDetail(work.id, 'spec')}
         >
-          ↗ 打开完整工作详情
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" />
+          </svg>
+          打开完整工作详情
         </button>
         <button aria-label="关闭分屏" title="关闭分屏 (Esc)" onClick={close}>
-          <X size={16} />
+          <X size={14} />
         </button>
       </div>
       <div className="wl-detail">
@@ -226,10 +275,15 @@ export function Preview({
         </div>
         <p>{work.summary}</p>
         <dl>
+          <div>
+            <dt>发起人</dt>
+            <dd>
+              <Initiator name={work.triggerMemberName} />
+            </dd>
+          </div>
           {[
-            ['发起人', work.triggerMemberName],
             ['仓库', work.repository],
-            ['当前阶段', stage],
+            ['当前阶段', row.steps.length && row.steps.every((s) => s.status === 'completed') ? '已完成' : stage],
             ['本次成本', cost],
           ].map(([label, value]) => (
             <div key={label}>
@@ -252,6 +306,8 @@ export function Preview({
         )}
         {decision ? (
           <DecisionCard key={decision.id} decision={decision} todos={todos} />
+        ) : pendingPr ? (
+          <ReviewCard pr={pendingPr} open={() => actions.onOpenWorkDetail(work.id, 'review')} />
         ) : (
           <section className="wl-focus" data-tone={review ? 'review' : work.status}>
             <strong>{review ? '等待评审' : WORK_STATUS_META[work.status].label}</strong>
