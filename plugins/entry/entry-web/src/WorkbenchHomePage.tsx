@@ -380,9 +380,20 @@ function Content({
   }
 }
 
-function readLayout(key: string): Layout {
+function readLayout(key: string, memberId: string, orgId: string): Layout {
   try {
-    const raw = window.localStorage.getItem(key);
+    const storage = window.localStorage;
+    let raw = storage.getItem(key);
+    if (raw === null) {
+      // Older versions saved one layout per organization. Prefer the active organization.
+      const legacy = 'fasrun.workbench.layout.v1:';
+      raw = storage.getItem(legacy + JSON.stringify([memberId, orgId]));
+      if (raw === null) {
+        const prefix = legacy + '[' + JSON.stringify(memberId) + ',';
+        const previous = Object.keys(storage).find((k) => k.startsWith(prefix));
+        if (previous) raw = storage.getItem(previous);
+      }
+    }
     if (!raw) return defaults;
     const entries: unknown = JSON.parse(raw);
     if (!Array.isArray(entries) || entries.length > OPTIONAL_WORKBENCH_CARDS.length) return defaults;
@@ -407,17 +418,26 @@ function readLayout(key: string): Layout {
 }
 
 export function WorkbenchHomePage(props: WorkbenchHomePageProps) {
-  const storageKey = props.memberId
-    ? 'fasrun.workbench.layout.v1:' + JSON.stringify([props.memberId, props.state.orgId])
-    : '';
+  const storageKey = props.memberId ? 'fasrun.workbench.layout.v2:' + props.memberId : '';
   return <HomeLayout key={storageKey} {...props} storageKey={storageKey} />;
 }
 
 function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
   const { state, memberName, onDirtyChange, initialLayout, saveLayout, onNavigate } = props;
   const [saved, setSaved] = useState(
-    () => initialLayout ?? (props.storageKey ? readLayout(props.storageKey) : defaults),
+    () => initialLayout ?? (props.memberId ? readLayout(props.storageKey, props.memberId, state.orgId) : defaults),
   );
+  const { storageKey } = props;
+  useEffect(() => {
+    if (!storageKey || initialLayout || saveLayout || saved === defaults) return;
+    try {
+      // Promote a validated legacy layout once, without overwriting later edits.
+      if (window.localStorage.getItem(storageKey) === null)
+        window.localStorage.setItem(storageKey, JSON.stringify(saved));
+    } catch {
+      // Keep the loaded layout usable. Explicit saves report storage failures below.
+    }
+  }, [storageKey, saved, initialLayout, saveLayout]);
   const [saveError, setSaveError] = useState(false);
   const [draft, setDraft] = useState<Layout | null>(null);
   const [catalog, setCatalog] = useState(false);

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import axe from 'axe-core';
+import { XINGHE_ORG_BRANCH_ID } from '@fasrun/plugin-entry-web';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +40,7 @@ afterEach(() => {
 });
 
 describe('TC-UI-010 · R-entry-011.S1/S2', () => {
-  it('persists only completed card edits across mounts and isolates members', () => {
+  it('shares saved layouts across organizations but isolates accounts', () => {
     const rolePreset = 'team_lead';
     const first = mount({ rolePreset });
     try {
@@ -51,6 +52,15 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       first.click('workbench-edit-toggle');
       first.text('恢复默认');
       first.text('取消');
+      first.click('scope-switcher-trigger');
+      first.click('scope-option-' + XINGHE_ORG_BRANCH_ID + '-all');
+      expect(first.find('scope-switcher-label')?.textContent).toContain('星河云研');
+      expect(first.find('workbench-card-reviews')).toBeTruthy();
+      first.click('workbench-edit-toggle');
+      first.text('添加卡片');
+      first.click('toggle-card-activity');
+      key('Escape');
+      first.click('workbench-edit-toggle');
     } finally {
       first.unmount();
     }
@@ -63,10 +73,27 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     const restored = mount({ rolePreset });
     try {
       expect(restored.find('workbench-card-reviews')).toBeTruthy();
+      expect(restored.find('workbench-card-activity')).toBeTruthy();
     } finally {
       restored.unmount();
-      for (const k of Object.keys(window.localStorage))
-        if (k.startsWith('fasrun.workbench.layout.v1:')) window.localStorage.removeItem(k);
+      window.localStorage.removeItem('fasrun.workbench.layout.v2:mem_01J0XINGHE0000000000000003');
+    }
+  });
+
+  it('migrates a layout saved under another organization for the same account', () => {
+    const member = 'mem_01J0XINGHE0000000000000003';
+    const legacy = 'fasrun.workbench.layout.v1:' + JSON.stringify([member, XINGHE_ORG_BRANCH_ID]);
+    const account = 'fasrun.workbench.layout.v2:' + member;
+    const layout = JSON.stringify([{ id: 'reviews', wide: true }]);
+    window.localStorage.setItem(legacy, layout);
+    const app = mount({ rolePreset: 'team_lead' });
+    try {
+      expect(app.find('workbench-card-reviews')?.dataset.wide).toBe('true');
+      expect(window.localStorage.getItem(account)).toBe(layout);
+    } finally {
+      app.unmount();
+      window.localStorage.removeItem(legacy);
+      window.localStorage.removeItem(account);
     }
   });
 
