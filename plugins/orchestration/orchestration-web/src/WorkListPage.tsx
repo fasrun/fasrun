@@ -1,18 +1,7 @@
 import { Badge, Initiator, rowData } from './work-list-row.js';
 import { Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
 import { useEffect, useRef, useState } from 'react';
-import {
-  CircleHelp,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  SlidersHorizontal,
-  X,
-  PanelLeft,
-  List,
-  Users,
-  UserCheck,
-} from '@fasrun/ui';
+import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, X, PanelLeft, List, Users, UserCheck } from '@fasrun/ui';
 import type { DetailedWorkModel, OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
 import { workListStyles } from './work-list-styles.js';
 
@@ -33,7 +22,7 @@ const tabs = {
   review: '待评审',
   completed: '已完成',
   failed: '最近执行失败',
-  all: '全部',
+  all: '全部状态',
 };
 type Tab = keyof typeof tabs;
 const pageSize = 10;
@@ -235,7 +224,7 @@ export function WorkListPage({
   );
   const controls = (
     <div className="wl-flex wl-controls">
-      <div className="wl-tabs">
+      <div className="wl-tabs" role="group" aria-label={mine ? '我的工作状态' : '全部可见工作状态'}>
         {(Object.keys(tabs) as Tab[]).map((t) => (
           <button
             key={t}
@@ -316,9 +305,38 @@ export function WorkListPage({
                 <h1 className="wl-heading">工作列表</h1>
                 {!split && <span className="wl-team">{state.teamName}</span>}
               </div>
-              <div className="wl-sub" title="我的包含我发起的工作和分派给我的待办">
-                {!split && '统计口径：'}我的 <b>{personal.length}</b> 项 · 全部 <b>{state.works.length}</b> 项{' '}
-                {!split && <CircleHelp size={12} />}
+              <div className="wl-sub">
+                可见工作 <b>{state.works.length}</b> 项 · 我的 <b>{personal.length}</b> 项{' '}
+                {!split && (
+                  <span className="wl-help">
+                    <button
+                      aria-label="哪些工作属于我的？"
+                      aria-describedby="wl-scope-help"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                        }
+                      }}
+                    >
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 11v6M12 7v2" />
+                      </svg>
+                    </button>
+                    <span role="tooltip" id="wl-scope-help">
+                      我发起或需要我处理的工作，都在「我的」里。
+                    </span>
+                  </span>
+                )}
               </div>
             </div>
             {split ? (

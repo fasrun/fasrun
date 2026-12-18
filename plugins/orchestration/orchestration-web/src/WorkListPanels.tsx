@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, ConfirmDialog, formatDurationChinese, WORK_STATUS_META, X } from '@fasrun/ui';
+import { AlertTriangle, ChevronRight, ConfirmDialog, formatDurationChinese, WORK_STATUS_META, X } from '@fasrun/ui';
 import type { ExecutionDetailModel, OrchestrationActions } from './types.js';
 import { Badge, Initiator, type Row } from './work-list-row.js';
 
@@ -81,7 +81,7 @@ function DecisionCard({ decision: d, todos }: { decision: WorkDecision; todos: (
   const risky = /删除|清空|销毁|强制|永久|撤销授权/.test(label);
   return (
     <section className="wl-focus" data-tone={d.kind}>
-      <strong>{d.kind === 'waiting_input' ? '等待你的澄清确认' : '需要人工处理'}</strong>
+      <strong>{d.kind === 'waiting_input' ? '等待你的澄清确认' : '需要人工干预'}</strong>
       <p>{d.prompt}</p>
       {d.options.map((option, i) => (
         <button
@@ -168,7 +168,7 @@ function Timeline({ row, canViewLogs }: { row: Row; canViewLogs: boolean }) {
                     {!canViewLogs
                       ? '当前无日志查看权限'
                       : logs.length
-                        ? logs.map((log) => log.timestamp + ' ' + log.message).join('\n')
+                        ? logs.map((log) => '[' + log.timestamp + '] ' + log.message).join('\n')
                         : '暂无该步骤的日志'}
                   </pre>
                 )}
@@ -283,7 +283,10 @@ export function Preview({
           </div>
           {[
             ['仓库', work.repository],
-            ['当前阶段', row.steps.length && row.steps.every((s) => s.status === 'completed') ? '已完成' : stage],
+            [
+              '当前阶段',
+              row.steps.find((s) => s.status !== 'completed')?.name ?? (row.steps.length ? '已完成' : stage),
+            ],
             ['本次成本', cost],
           ].map(([label, value]) => (
             <div key={label}>
@@ -294,8 +297,15 @@ export function Preview({
         </dl>
         {work.lastExecutionFailed && (
           <div className="wl-alert wl-flex">
-            <strong>上次执行失败</strong>
-            {failedRun?.code} {canViewLogs && failedRun?.failureReason}
+            <AlertTriangle size={14} />
+            <span>
+              <strong>上次执行失败</strong>
+              {failedRun && (
+                <>
+                  ：{failedRun.code} {canViewLogs && failedRun.failureReason}
+                </>
+              )}
+            </span>
             {!failedRun && <small>暂无关联的失败执行记录</small>}
             {failedRun && canViewLogs && (
               <button className="wl-end" onClick={() => actions.onOpenExecutionDetail(failedRun.id)}>
