@@ -84,9 +84,9 @@ export function UserMenu({
             borderRadius: '50%',
             width: 32,
             height: 32,
-            fontSize: 14,
+            fontSize: compact ? 12.5 : 14,
             fontWeight: 600,
-            background: 'linear-gradient(135deg,#1e3a8a,#1b56c6)',
+            background: 'linear-gradient(135deg,#1e3a8a,var(--avatar-end,#1b56c6))',
             color: 'white',
           }}
         >
@@ -95,10 +95,10 @@ export function UserMenu({
             data-presence={presence}
             style={{
               position: 'absolute',
-              bottom: 0,
-              right: 0,
-              width: 9,
-              height: 9,
+              bottom: compact ? -2 : 0,
+              right: compact ? -2 : 0,
+              width: compact ? 10 : 9,
+              height: compact ? 10 : 9,
               border: '2px solid var(--fasrun-bg-surface)',
               borderRadius: '50%',
               background: colors[presence],

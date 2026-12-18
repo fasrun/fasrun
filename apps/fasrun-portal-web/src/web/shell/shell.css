@@ -200,6 +200,43 @@
   justify-content: space-between;
   gap: 16px;
 }
+/* Reserve the same space on both sides until the search reaches its minimum.
+   The actions keep their intrinsic width when the toolbar gets tighter. */
+@media (min-width: 951px) {
+  .fr-shell[data-mobile='false'] .topbar-inner {
+    container: toolbar / inline-size;
+    --toolbar-gap: 16px;
+    --side-space: calc(var(--actions-width, 0px) + var(--toolbar-gap));
+    display: grid;
+    grid-template-columns: minmax(80px, 1fr) clamp(150px, 100% - 2 * var(--side-space), 360px) 1fr;
+    gap: var(--toolbar-gap);
+    padding-inline: 18px;
+  }
+  .fr-shell .topbar-actions {
+    justify-self: end;
+    width: max-content;
+  }
+}
+@container toolbar (width < 1280px) {
+  .fr-shell .topbar-inner .topbar-actions {
+    gap: 4px;
+  }
+}
+@container toolbar (width < 1160px) {
+  .fr-shell .health-latency {
+    display: none;
+  }
+}
+@container toolbar (width < 1070px) {
+  .fr-shell .health-pill span:not(.health-dot) {
+    display: none;
+  }
+}
+@container toolbar (width < 930px) {
+  .fr-shell .fr-split > button span {
+    display: none;
+  }
+}
 .fr-shell .topbar-breadcrumb {
   display: flex;
   align-items: center;
@@ -917,6 +954,7 @@
 .fr-shell .breadcrumb-parent {
   display: flex;
   align-items: center;
+  max-width: 100%;
   gap: 4px;
 }
 .fr-shell .brand-wordmark {
@@ -1205,7 +1243,8 @@
   .fr-shell .breadcrumb-current {
     display: none;
   }
-  .fr-shell .topbar-inner {
+  .fr-shell[data-mobile='false'] .topbar-inner {
+    --toolbar-gap: 6px;
     gap: 6px;
     padding: 0 6px;
   }
@@ -1228,6 +1267,9 @@
   }
 }
 @media (max-width: 370px) {
+  .fr-shell[data-mobile='true'] .topbar-actions {
+    gap: 2px;
+  }
   .fr-shell .topbar-actions .tool-icon-btn {
     width: 25px;
   }
@@ -1445,12 +1487,28 @@
   color: var(--text-tertiary);
 }
 .fr-shell .fr-avatar {
+  --avatar-ring: var(--brand-ring);
+  --avatar-active: rgba(27, 86, 198, 0.34);
+  margin-left: 2px;
   border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--bg-surface),
+    0 0 0 3.5px var(--avatar-ring);
+  transition:
+    box-shadow var(--dur-fast),
+    transform var(--dur-fast);
 }
+.fr-shell[data-surface='admin'] .fr-avatar {
+  --avatar-end: #2563eb;
+  --avatar-ring: rgba(37, 99, 235, 0.16);
+  --avatar-active: rgba(37, 99, 235, 0.36);
+}
+.fr-shell .fr-avatar:hover,
 .fr-shell .fr-avatar[aria-expanded='true'] {
   box-shadow:
     0 0 0 2px var(--bg-surface),
-    0 0 0 3.5px #b3c6f5;
+    0 0 0 3.5px var(--avatar-active);
+  transform: scale(1.02);
 }
 .fr-shell .fr-account > section {
   padding: 8px 10px;
