@@ -1189,6 +1189,12 @@ export function PortalWorkbenchApp({
     };
 
     const entryPlugin = createEntryWebPlugin({
+      onOpenTodoWork: (id) => stableOrchActions.onOpenWorkDetail(id, 'spec'),
+      getTodoExecution: (id) => {
+        const { works, executions } = orchStateRef.current;
+        const latest = works.find((w) => w.id === id)?.latestExecutionId;
+        return executions.find((e) => e.workId === id && e.id === latest)?.code;
+      },
       onHomeDirtyChange: markDirty,
       getHomeRun,
       getHomeCards: () => cardsRef.current,
