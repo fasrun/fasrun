@@ -28,6 +28,30 @@ function renderApp(node: ReactElement): { container: HTMLDivElement; unmount: ()
 }
 
 describe('TC-UI-003 B3 Work List, B4 4-Tab Work Detail & B5 Live SSE Execution Detail', () => {
+  it('TC-UI-003 distinguishes visible works from scoped statuses and expands only the selected step log', () => {
+    const { container, unmount } = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="team_lead" />);
+    const find = (selector: string) => container.querySelector<HTMLElement>(selector);
+    const click = (selector: string) => act(() => find(selector)!.click());
+    try {
+      expect(find('.wl-sub')?.textContent).toContain('可见工作 5 项 · 我的 3 项');
+      const count = () => find('[data-testid="work-filter-all"] span')?.textContent;
+      expect(count()).toBe('3');
+      click('.wl-scope button:last-child');
+      expect(count()).toBe('5');
+      expect(container.querySelectorAll('.wl tbody tr')).toHaveLength(5);
+      click('[data-testid="work-row-SF-1049"]');
+      click('.wl-steps li:first-child button');
+      expect(find('.wl-steps pre')?.textContent).toBe('暂无该步骤的日志');
+      click('.wl-steps li:last-child button');
+      expect(find('.wl-steps pre')?.textContent).toContain('[16:16:20] PR #214');
+      expect(container.querySelectorAll('.wl-steps pre')).toHaveLength(1);
+      click('.wl-steps li:last-child button');
+      expect(find('.wl-steps pre')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
   it('TC-UI-003 keeps a searchable split view, switches by arrow keys and submits the assigned decision only once', () => {
     const { container, unmount } = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="team_lead" />);
     const find = (selector: string) => container.querySelector<HTMLElement>(selector);
