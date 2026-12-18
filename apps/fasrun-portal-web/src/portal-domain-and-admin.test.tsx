@@ -27,7 +27,7 @@ function renderApp(node: ReactElement): { container: HTMLDivElement; unmount: ()
   };
 }
 
-describe('TC-UI-003 B3 Work List, B4 4-Tab Work Detail & B5 Live SSE Execution Detail', () => {
+describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution Detail', () => {
   it('TC-UI-003 distinguishes visible works from scoped statuses and expands only the selected step log', () => {
     const { container, unmount } = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="team_lead" />);
     const find = (selector: string) => container.querySelector<HTMLElement>(selector);
@@ -99,7 +99,51 @@ describe('TC-UI-003 B3 Work List, B4 4-Tab Work Detail & B5 Live SSE Execution D
       unmount();
     }
   });
-  it('TC-UI-003 navigates B3 split-pane -> B4 four tabs (spec/plan+audit/executions/review) -> B5 SSE live stream & interventions with personal subscription hiding money', () => {
+  it('TC-UI-003 handles assigned decisions from overview and navigates five tabs by keyboard', () => {
+    const { container, unmount } = renderApp(
+      <PortalWorkbenchApp
+        initialPath="/works/detail"
+        initialWorkId="wrk_01J0XINGHE0000000000001051"
+        rolePreset="team_lead"
+      />,
+    );
+    const find = (sel: string) => container.querySelector<HTMLElement>(sel);
+    try {
+      expect(container.querySelectorAll('.wd-tabs button')).toHaveLength(5);
+      expect(find('.wd-focus .wl-option[aria-pressed=true]')?.textContent).toContain('推荐');
+      act(() => find('.wd-focus .wl-primary')!.click());
+      expect(find('[data-testid="portal-notice-banner"]')?.textContent).toContain('已采纳推荐项');
+      expect(find('.wd-focus .wl-primary')).toBeNull();
+      act(() => {
+        find('.wd-tabs button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      });
+      expect(find('.wd-tabs button:last-child')).toBe(document.activeElement);
+      expect(find('[data-testid="work-tab-activity"]')).not.toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('TC-UI-003 keeps work detail decisions, traces, logs and team charges restricted for viewers', () => {
+    const { container, unmount } = renderApp(
+      <PortalWorkbenchApp
+        initialPath="/works/detail"
+        initialWorkId="wrk_01J0XINGHE0000000000001052"
+        rolePreset="viewer"
+      />,
+    );
+    try {
+      expect(container.querySelector('.wd-focus .wl-primary')).toBeNull();
+      act(() => container.querySelector<HTMLElement>('.wd-tabs button:nth-child(3)')!.click());
+      const panel = container.querySelector('[data-testid="work-tab-executions"]')!;
+      expect(panel.textContent).toContain('EXE-1052');
+      expect(panel.textContent).not.toMatch(/[¥￥$]/);
+      expect(panel.querySelector('pre, [data-testid="work-detail-open-trace-btn"]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('TC-UI-003 navigates B3 split-pane -> B4 five tabs (spec/plan+audit/executions/review/activity) -> B5 SSE live stream & interventions with personal subscription hiding money', () => {
     let emitSse: ((evt: ExecutionStreamEvent) => void) | null = null;
     const subscribeExecutionEvents = (listener: (evt: ExecutionStreamEvent) => void) => {
       emitSse = listener;
@@ -147,6 +191,10 @@ describe('TC-UI-003 B3 Work List, B4 4-Tab Work Detail & B5 Live SSE Execution D
       expect(container.querySelector('[data-testid="review-pr-215"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="review-pr-216"]')?.textContent).toContain('依赖 PR #215');
 
+      act(() => findTab('活动时间线')?.click());
+      expect(container.querySelector('[data-testid="work-tab-activity"]')?.textContent).toContain('EXE-1051-3');
+      act(() => findTab('执行记录')?.click());
+      expect(container.querySelector('[data-testid="work-tab-executions"]')?.textContent).toContain('个人订阅');
       // Jump to B5 Execution Detail (EXE-1051-3, personal_subscription, waiting_input)
       act(() => {
         (container.querySelector('[data-testid="work-detail-open-latest-exec-btn"]') as HTMLButtonElement).click();
