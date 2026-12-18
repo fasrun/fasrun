@@ -537,10 +537,6 @@ export const workListStyles = `
   font-weight: 700;
   color: var(--ink);
 }
-.wl-sticky .wl-level {
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
 .wl-sticky button:last-child {
   width: 28px;
   height: 28px;
@@ -793,9 +789,26 @@ export const workListStyles = `
 .wl-steps {
   padding: 16px 18px;
 }
+.wl-level {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: var(--fasrun-bg-subtle);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+[data-theme="dark"] .wl-level {
+  border-color: var(--line);
+}
 .wl-steps code,
 .wl-team,
-.wl-level {
+.wl-subscription {
   display: inline-block;
   background: var(--soft);
   color: var(--muted);
@@ -1153,10 +1166,6 @@ export const workListStyles = `
   font-size: 13px;
   font-weight: 700;
   color: var(--ink);
-}
-.wl-sticky .wl-level {
-  border: 1px solid var(--line);
-  border-radius: 4px;
 }
 .wl-sticky button:last-child {
   width: 28px;
