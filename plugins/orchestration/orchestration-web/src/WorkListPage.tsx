@@ -520,7 +520,7 @@ export function WorkListPage({
                             </td>
                             <td className={checkTone}>{check}</td>
                             <td>
-                              <span className={cost === '订阅' ? 'wl-level' : undefined}>{cost}</span>
+                              <span className={cost === '订阅' ? 'wl-subscription' : undefined}>{cost}</span>
                             </td>
                             <td>
                               <Initiator name={work.triggerMemberName} />
