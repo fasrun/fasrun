@@ -96,6 +96,60 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     }
   });
 
+  it('starts in table mode, scopes mine to pending or initiated work, and clears selection on filtering', () => {
+    const state = buildState();
+    const pending = state.works.find((w) => w.key === 'SF-1051')!;
+    const actions = buildActions();
+    const { container, unmount } = renderElement(
+      <WorkListPage state={state} actions={actions} memberName="苏晚晴" pendingIds={[pending.id]} canViewCost />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLElement>(selector)!.click());
+    try {
+      expect(container.querySelector('aside,.wl-preview')).toBeNull();
+      expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
+      expect(container.querySelector('[data-testid="work-row-SF-1051"]')?.textContent).toContain('订阅');
+      expect(container.querySelector('table')?.textContent).not.toContain('12.80');
+      expect(container.querySelector('table')?.textContent).toContain('4.25');
+      click('tbody input');
+      expect(container.querySelector<HTMLInputElement>('thead input')?.indeterminate).toBe(true);
+      expect(container.querySelectorAll('.wl-batch button:disabled')).toHaveLength(4);
+      click('thead input');
+      expect(container.querySelectorAll('tbody input:checked')).toHaveLength(2);
+      click('.wl-scope button:last-child');
+      expect(container.querySelectorAll('tbody tr')).toHaveLength(state.works.length);
+      expect(container.querySelector('.wl-batch')).toBeNull();
+      click('[data-testid="work-filter-failed"]');
+      expect(container.querySelectorAll('tbody tr')).toHaveLength(
+        state.works.filter((w) => w.lastExecutionFailed).length,
+      );
+      click('[data-testid="work-row-SF-1051"]');
+      click('[data-testid="preview-open-execution-btn"]');
+      expect(actions.onOpenExecutionDetail).toHaveBeenCalledWith(pending.latestExecutionId);
+      click('[data-testid="open-full-work-detail-btn"]');
+      expect(actions.onOpenWorkDetail).toHaveBeenCalledWith(pending.id, 'spec');
+    } finally {
+      unmount();
+    }
+  });
+
+  it('paginates visible work without leaking selections or unauthorized API costs', () => {
+    const state = buildState();
+    const work = state.works.find((w) => w.key === 'SF-1050')!;
+    const works = [work, ...Array.from({ length: 10 }, (_, i) => ({ ...work, id: 'w' + i, key: 'T-' + i }))];
+    const { container, unmount } = renderElement(<WorkListPage state={{ ...state, works }} actions={buildActions()} />);
+    try {
+      expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
+      expect(container.querySelector('table')?.textContent).not.toContain('4.25');
+      act(() => container.querySelector<HTMLInputElement>('thead input')!.click());
+      expect(container.querySelectorAll('tbody input:checked')).toHaveLength(10);
+      act(() => container.querySelector<HTMLButtonElement>('footer button:last-child')!.click());
+      expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+      expect(container.querySelector('tbody')?.textContent).toContain('T-9');
+      expect(container.querySelector('.wl-batch')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
   it('renders B4 four tabs (spec, plan with data-ref audit, executions, review PR chain)', () => {
     const state = buildState();
     const actions = buildActions();
