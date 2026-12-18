@@ -1,0 +1,9 @@
+# Maintained by Fasrun (during bootstrap phase A: by hand).
+work: SF-10
+title: M5.5 发布前体验打磨与缺陷修复
+issue: https://github.com/fasrun/fasrun/issues/206
+size: large
+template_version: 1
+layers:
+  requirements:
+    status: in_review
