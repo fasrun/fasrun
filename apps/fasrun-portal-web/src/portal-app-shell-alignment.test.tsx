@@ -75,7 +75,10 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     const { container, find, click, unmount } = mount({ previewSlot: true });
     try {
       expect(find('shell-content-slot')).not.toBeNull();
+      act(() => find('topbar-assistant-btn')!.focus());
+      expect(container.querySelector('[role=tooltip]')?.textContent).toBe('AI 助手 ⌘J');
       click('help-trigger');
+      expect(container.querySelector('[role=tooltip]')).toBeNull();
       expect(container.querySelector('.fr-help')?.textContent).toContain('版本更新日志v2.4');
       key('Escape');
       key('k', true);
@@ -202,6 +205,10 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('health-trigger')?.className).toContain('degraded');
       expect(find('topbar-create-work')?.hasAttribute('disabled')).toBe(true);
       expect(find('global-backup-alert-banner')).not.toBeNull();
+      act(() => find('topbar-assistant-btn')!.focus());
+      expect(container.querySelector('[role=tooltip]')?.textContent).toBe('AI 运维助手 ⌘J');
+      key('Escape');
+      expect(container.querySelector('[role=tooltip]')).toBeNull();
       const bar = find('global-status-bar')!;
       act(() => [...bar.querySelectorAll('button')].find((b) => b.textContent?.includes('排队'))!.click());
       expect(find('status-detail')).not.toBeNull();

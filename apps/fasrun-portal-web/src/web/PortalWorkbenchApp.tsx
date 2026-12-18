@@ -355,7 +355,12 @@ export function PortalWorkbenchApp({
     logout,
     setCollapsed,
   } = shell;
-  const [tip, setTip] = useState<{ text: string; y: number } | null>(null);
+  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    const clear = () => setTip(null);
+    window.addEventListener('resize', clear);
+    return () => window.removeEventListener('resize', clear);
+  }, []);
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
   const [settingsTab, setSettingsTab] = useState('');
   const settingsRoot = useRef<HTMLDivElement>(null);
@@ -449,6 +454,7 @@ export function PortalWorkbenchApp({
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === 'Escape' || event.metaKey || event.ctrlKey || event.key === '?') setTip(null);
       const cmd = event.metaKey || event.ctrlKey;
       if (event.key === 'Escape') {
         if (dialog) setDialog(null);
@@ -1364,6 +1370,7 @@ export function PortalWorkbenchApp({
     ? 'offline'
     : (healthStatus ??
       (platformOnly ? 'healthy' : !onlineNodeCount ? 'offline' : onlineNodeCount * 2 < total ? 'degraded' : 'healthy'));
+  const latency = health === 'offline' ? '—' : admin ? '24ms' : '18ms';
   const healthLabel = (admin ? '集群' : '执行节点') + { healthy: '正常', offline: '离线', degraded: '降级' }[health];
   const budget = persona.permissions.has('cost.view')
     ? XINGHE_BUDGET_POLICIES.find(
@@ -1476,18 +1483,24 @@ export function PortalWorkbenchApp({
       }),
     );
   };
-  const showTip = (el: HTMLElement, text: string) => {
-    if (mini) {
-      const r = el.getBoundingClientRect();
-      setTip({ text, y: r.top + r.height / 2 });
-    }
-  };
-  const tooltip = (text: string) => ({
-    onMouseEnter: (ev: React.MouseEvent<HTMLElement>) => showTip(ev.currentTarget, text),
-    onFocus: (ev: React.FocusEvent<HTMLElement>) => showTip(ev.currentTarget, text),
-    onMouseLeave: () => setTip(null),
-    onBlur: () => setTip(null),
-  });
+  const assistantLabel = admin ? 'AI 运维助手 ⌘J' : 'AI 助手 ⌘J';
+  const helpLabel = admin ? '帮助与文档' : '帮助中心';
+  function showTip(event: React.MouseEvent | React.FocusEvent) {
+    if (!(event.target instanceof Element)) return;
+    const anchor = event.target.closest<HTMLElement>('[data-shell-tip]');
+    const text = anchor?.dataset.shellTip;
+    if (!anchor || !text || anchor.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) return;
+    const r = anchor.getBoundingClientRect();
+    const side = !!anchor.closest('.sidebar');
+    const x = side ? r.right + 10 : r.left + r.width / 2 - 50;
+    const y = side ? r.top + r.height / 2 - 14 : r.bottom + 8;
+    setTip({ text, x: Math.max(8, Math.min(innerWidth - 160, x)), y: y + 28 > innerHeight ? r.top - 36 : y });
+  }
+  function hideTip(event: React.MouseEvent | React.FocusEvent) {
+    if (!(event.target instanceof Element)) return;
+    const anchor = event.target.closest('[data-shell-tip]');
+    if (anchor && !(event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget))) setTip(null);
+  }
   const sidebar = (
     <aside className="sidebar" data-testid={isMobile ? 'mobile-nav-drawer' : 'desktop-sidebar'}>
       {!isMobile && (
@@ -1508,7 +1521,11 @@ export function PortalWorkbenchApp({
           <span className="edge-tooltip">{mini ? '展开侧栏' : '收起侧栏'} ⌘\</span>
         </div>
       )}
-      <div className="workspace-switcher-wrap" data-popup="workspace" {...tooltip(teamName)}>
+      <div
+        className="workspace-switcher-wrap"
+        data-popup="workspace"
+        data-shell-tip={mini && !popup ? teamName + ' · ' + orgName : undefined}
+      >
         <ScopeSwitcher
           {...workspace}
           {...expanded('workspace')}
@@ -1547,7 +1564,7 @@ export function PortalWorkbenchApp({
                     aria-current={active ? 'page' : undefined}
                     className={'nav-item' + (active ? ' active' : '')}
                     onClick={() => navigate(item.path)}
-                    {...tooltip(item.label)}
+                    data-shell-tip={mini ? label + (badge ? ' (' + badge + ')' : '') : undefined}
                   >
                     <Icon size={16} strokeWidth={1.75} />
                     <span className="nav-item-label">
@@ -1576,7 +1593,7 @@ export function PortalWorkbenchApp({
             className="console-entry-btn"
             data-testid="toggle-surface-btn"
             onClick={switchSurface}
-            {...tooltip(switchLabel)}
+            data-shell-tip={mini ? switchLabel : undefined}
           >
             {admin ? <ArrowLeft size={16} /> : <PanelLeft size={16} />}
             <span className="console-entry-text">{switchLabel}</span>
@@ -1593,7 +1610,13 @@ export function PortalWorkbenchApp({
               setDrawerOpen(false);
               shell.open('quota');
             }}
-            {...tooltip('配额 / 订阅')}
+            data-shell-tip={
+              mini
+                ? admin
+                  ? '企业版 · 执行节点配额 ' + onlineNodeCount + '/' + total
+                  : teamName + ' · ' + onlineNodeCount + '/' + total + ' 节点在线'
+                : undefined
+            }
           >
             {mini ? (
               <ShellIcon name="sparkle" size={16} />
@@ -1634,6 +1657,11 @@ export function PortalWorkbenchApp({
         data-theme={theme}
         data-surface={activeSurface}
         data-collapsed={mini}
+        onMouseOver={showTip}
+        onMouseOut={hideTip}
+        onFocus={showTip}
+        onBlur={hideTip}
+        onClickCapture={() => setTip(null)}
       >
         <header className="topbar">
           <div className="topbar-brand-zone" data-testid="brand-zone">
@@ -1651,6 +1679,7 @@ export function PortalWorkbenchApp({
             <button
               className="brand-lockup"
               aria-label="Fasrun 帆驭 Cloud"
+              data-shell-tip={'Fasrun 帆驭 Cloud ' + (admin ? '管理控制台' : '个人工作台')}
               data-testid="brand-home-btn"
               type="button"
               onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}
@@ -1681,7 +1710,7 @@ export function PortalWorkbenchApp({
                 className="search-trigger"
                 data-testid="topbar-search-trigger"
                 aria-label={isMobile ? '全局搜索与命令' : undefined}
-                title="全局搜索与命令"
+                data-shell-tip="全局搜索与命令 ⌘K"
                 onClick={() => setCommandPaletteOpen(true)}
               >
                 <Search size={16} />
@@ -1695,7 +1724,8 @@ export function PortalWorkbenchApp({
               <div className="fr-anchor" data-popup="health">
                 <button
                   type="button"
-                  title={healthLabel}
+                  data-shell-tip={healthLabel}
+                  aria-label={healthLabel + ' ' + latency}
                   className={'health-pill ' + health}
                   data-testid="health-trigger"
                   aria-expanded={popup === 'health'}
@@ -1703,7 +1733,7 @@ export function PortalWorkbenchApp({
                 >
                   <i className={'health-dot ' + health} />
                   <span>{healthLabel}</span>
-                  <span className="health-latency">{health === 'offline' ? '—' : admin ? '24ms' : '18ms'}</span>
+                  <span className="health-latency">{latency}</span>
                 </button>
                 {popup === 'health' && (
                   <div className="shell-pop">
@@ -1726,7 +1756,13 @@ export function PortalWorkbenchApp({
                 <div
                   className="fr-anchor fr-split"
                   data-popup="quick"
-                  title={showCreateWork ? '' : '只读角色无发起权限'}
+                  data-shell-tip={
+                    showCreateWork
+                      ? undefined
+                      : rolePreset === 'operator'
+                        ? '只读运维角色无发起权限'
+                        : '只读角色无发起权限'
+                  }
                 >
                   <button
                     type="button"
@@ -1777,7 +1813,8 @@ export function PortalWorkbenchApp({
               <button
                 type="button"
                 className="tool-icon-btn"
-                aria-label="AI 助手 ⌘J"
+                aria-label={assistantLabel}
+                data-shell-tip={assistantLabel}
                 data-testid="topbar-assistant-btn"
                 onClick={() => shell.open('assistant')}
               >
@@ -1787,7 +1824,8 @@ export function PortalWorkbenchApp({
                 <button
                   type="button"
                   className="tool-icon-btn"
-                  aria-label="帮助中心"
+                  aria-label={helpLabel}
+                  data-shell-tip={helpLabel}
                   data-testid="help-trigger"
                   aria-expanded={popup === 'help'}
                   onClick={() => shell.toggle('help')}
@@ -1834,6 +1872,7 @@ export function PortalWorkbenchApp({
                 type="button"
                 className="tool-icon-btn"
                 aria-label="切换浅色或深色主题"
+                data-shell-tip={theme === 'light' ? '切换深色主题' : '切换浅色主题'}
                 data-testid="topbar-theme-toggle"
                 onClick={toggleTheme}
               >
@@ -1845,6 +1884,7 @@ export function PortalWorkbenchApp({
                   className="tool-icon-btn"
                   aria-label={'通知中心 · ' + unreadNotificationCount + ' 条未读'}
                   data-testid="topbar-notifications-btn"
+                  data-shell-tip="通知中心"
                   onClick={() => shell.open('notifications')}
                 >
                   <Bell size={16} />
@@ -1855,7 +1895,10 @@ export function PortalWorkbenchApp({
                   )}
                 </button>
               )}
-              <div data-popup="user">
+              <div
+                data-popup="user"
+                data-shell-tip={popup === 'user' ? undefined : persona.displayName + ' · 个人信息中心'}
+              >
                 <UserMenu
                   {...expanded('user')}
                   organization={platformOnly ? '' : orgName}
@@ -1879,8 +1922,8 @@ export function PortalWorkbenchApp({
         {drawerOpen && isMobile && (
           <button type="button" className="fr-mobile-mask" aria-label="关闭导航" onClick={() => setDrawerOpen(false)} />
         )}
-        {tip && mini && (
-          <span role="tooltip" className="fr-tip" style={{ top: tip.y }}>
+        {tip && !commandPaletteOpen && !dialog && !shortcuts && !panel && (
+          <span role="tooltip" className="fr-tip" style={{ top: tip.y, left: tip.x }}>
             {tip.text}
           </span>
         )}

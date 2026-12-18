@@ -152,7 +152,13 @@ export function StatusBar({
           {selected.detail.length ? selected.detail.map((line, n) => <div key={n}>{line}</div>) : <div>暂无记录</div>}
         </div>
       )}
-      <button className="refresh-btn" type="button" aria-label={'刷新运行状态 · ' + refreshLabel} onClick={sync}>
+      <button
+        className="refresh-btn"
+        data-shell-tip="立即手动刷新"
+        type="button"
+        aria-label={'刷新运行状态 · ' + refreshLabel}
+        onClick={sync}
+      >
         <i />
         {refreshLabel}
         <ShellIcon name="refresh" size={14} />

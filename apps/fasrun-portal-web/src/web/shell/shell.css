@@ -1046,15 +1046,32 @@
 }
 .fr-shell .fr-tip {
   position: fixed;
-  left: 72px;
-  background: #0f172a;
-  color: white;
-  font-size: 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  z-index: 80;
+  z-index: 700;
   pointer-events: none;
-  transform: translateY(-50%);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  background: var(--bg-dark);
+  color: #f8fafc;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 5px 9px;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-dark);
+  animation: fr-tip-in 120ms var(--ease);
+}
+@keyframes fr-tip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.fr-shell .fr-split[data-shell-tip] > button:disabled {
+  pointer-events: none;
 }
 .fr-shell .fr-list {
   display: grid;
@@ -1680,11 +1697,12 @@
   position: fixed;
   inset: 0;
   z-index: 1100;
-  background: rgba(15, 23, 42, 0.32);
+  background: rgba(15, 23, 42, 0.34);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 10dvh 16px 0;
+  padding: calc(10vh + 20px) 20px 20px;
 }
 .fr-shell .fr-palette section {
   width: min(580px, 100%);
@@ -1722,7 +1740,7 @@
 .fr-shell .fr-palette [role='listbox'] {
   overflow-y: auto;
   overscroll-behavior: contain;
-  max-height: min(370px, calc(85dvh - 80px));
+  max-height: min(370px, calc(100dvh - 10vh - 120px));
   box-sizing: border-box;
   padding: 6px 8px;
 }
