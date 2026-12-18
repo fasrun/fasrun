@@ -34,7 +34,15 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       // Initial Xinghe Tech main org all-teams pending count MUST be 3 everywhere
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('3');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('3');
+      expect(container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
+      });
+      expect(container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="status-bar-pending-count"]')?.textContent).toContain('3');
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
+      });
       expect(container.querySelectorAll('[data-testid^="home-adopt-"]').length).toBe(3);
 
       // Adopt recommended option on SF-1051 directly from B2 Home
@@ -48,7 +56,15 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       // Every counter drops atomically from 3 -> 2
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('2');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('2');
+      expect(container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
+      });
+      expect(container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="status-bar-pending-count"]')?.textContent).toContain('2');
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
+      });
       expect(container.querySelectorAll('[data-testid^="home-adopt-"]').length).toBe(2);
 
       // Navigate to B16 Todo Inbox and verify pending tab shows 2 cards while completed tab includes SF-1051
@@ -126,7 +142,7 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
     }
   });
 
-  it('supports light/dark toggle, mobile drawer, B7 assistant placeholder, B18 ⌘K search, and dual UserMenu B20 navigation', () => {
+  it('supports light/dark toggle, mobile drawer, B7 assistant placeholder, B18 ⌘K search, and topbar UserMenu B20 navigation', () => {
     const { container, unmount } = renderApp(<PortalWorkbenchApp mobileViewport rolePreset="team_lead" />);
     try {
       const shell = container.querySelector('[data-testid="fasrun-portal-shell"]');
@@ -139,17 +155,17 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       });
       expect(shell?.getAttribute('data-theme')).toBe('dark');
 
-      // Open mobile drawer and navigate to B20 About via sidebar UserMenu
+      // Open mobile drawer and navigate to B20 About via topbar UserMenu
       act(() => {
         (container.querySelector('[data-testid="mobile-menu-toggle"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="mobile-nav-drawer"]')).not.toBeNull();
 
       act(() => {
-        (container.querySelector('[data-testid="user-menu-trigger-sidebar"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="user-menu-trigger-topbar"]') as HTMLButtonElement).click();
       });
       act(() => {
-        (container.querySelector('[data-testid="user-menu-about-sidebar"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="user-menu-about-topbar"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="page-about-fasrun"]')).not.toBeNull();
 

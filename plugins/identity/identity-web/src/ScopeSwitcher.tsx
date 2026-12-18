@@ -2,10 +2,15 @@
 import { useState } from 'react';
 import type { FrontendSurface } from '@fasrun/frontend-plugin-api';
 import type { AccessibleScopesResponse, ScopeOrganizationEntry } from '@fasrun/plugin-identity-common';
-import { Button, Layers, X } from '@fasrun/ui';
+import { Button, ChevronsUpDown, Layers, X } from '@fasrun/ui';
 import { formatRoleListZh } from './role-labels.js';
 
 export interface ScopeSwitcherProps {
+  readonly expanded?: boolean;
+  readonly onExpandedChange?: (open: boolean) => void;
+  readonly variant?: 'default' | 'workspace-card' | 'breadcrumb';
+  readonly collapsed?: boolean;
+  readonly roleLabel?: string;
   readonly scopes: AccessibleScopesResponse;
   readonly surface: FrontendSurface;
   readonly currentOrgId: string;
@@ -13,8 +18,24 @@ export interface ScopeSwitcherProps {
   readonly onSelectScope: (orgId: string, teamId: string | null) => void;
 }
 
-export function ScopeSwitcher({ scopes, surface, currentOrgId, currentTeamId, onSelectScope }: ScopeSwitcherProps) {
-  const [open, setOpen] = useState(false);
+export function ScopeSwitcher({
+  expanded,
+  onExpandedChange,
+  variant = 'default',
+  collapsed,
+  roleLabel,
+  scopes,
+  surface,
+  currentOrgId,
+  currentTeamId,
+  onSelectScope,
+}: ScopeSwitcherProps) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = expanded ?? localOpen;
+  const setOpen = (value: boolean) => {
+    setLocalOpen(value);
+    onExpandedChange?.(value);
+  };
   const availableOrgs: readonly ScopeOrganizationEntry[] =
     surface === 'admin' ? scopes.adminScopes : scopes.workbenchScopes;
   const activeOrg = availableOrgs.find((o) => o.orgId === currentOrgId) ?? availableOrgs[0];
@@ -28,61 +49,104 @@ export function ScopeSwitcher({ scopes, surface, currentOrgId, currentTeamId, on
         : Array.from(new Set(activeOrg.teams.flatMap((t) => t.roles)))
       : [];
 
+  const card = variant === 'workspace-card';
+  const prefix = variant === 'breadcrumb' ? 'breadcrumb-scope' : 'scope-switcher';
+  const org = activeOrg?.name ?? '星河科技',
+    team = activeTeam?.name ?? '全部团队';
+  const label = org + ' / ' + team;
   return (
-    <div
-      style={{ position: 'relative', display: 'inline-block', maxWidth: '100%', minWidth: 0 }}
-      data-testid="scope-switcher"
-    >
-      <button
-        type="button"
-        data-testid="scope-switcher-trigger"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen((prev) => !prev)}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          maxWidth: '100%',
-          gap: '8px',
-          padding: '6px 12px',
-          borderRadius: 'var(--fasrun-radius-md)',
-          border: '1px solid var(--fasrun-color-border)',
-          backgroundColor: 'var(--fasrun-color-surface-elevated)',
-          color: 'var(--fasrun-color-text-primary)',
-          fontSize: '13px',
-          fontWeight: 500,
-          cursor: 'pointer',
-        }}
-      >
-        <Layers size={15} aria-hidden="true" />
-        <span data-testid="scope-switcher-label">
-          {activeOrg?.name ?? '星河科技'} / {activeTeam ? activeTeam.name : '全部团队'}
-        </span>
-        <span
+    <div style={{ position: 'relative', minWidth: 0 }} data-testid={prefix}>
+      {variant !== 'default' ? (
+        <button
+          type="button"
+          className={card ? 'workspace-card' : 'breadcrumb-parent'}
+          data-testid={prefix + '-trigger'}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={collapsed ? label : undefined}
+          onClick={() => setOpen(!open)}
+        >
+          <span aria-hidden="true" className="fr-sr" data-testid={prefix + '-label'}>
+            {label}
+          </span>
+          {card ? (
+            <>
+              <span className="workspace-avatar">{org[0]}</span>
+              {!collapsed && (
+                <>
+                  <span className="workspace-meta">
+                    <span className="workspace-title">{team}</span>
+                    <span className="workspace-sub-row">
+                      <span className="workspace-sub">{org}</span>
+                      <span className="role-mini-badge">{roleLabel ?? formatRoleListZh(activeRoles)}</span>
+                    </span>
+                  </span>
+                  <ChevronsUpDown size={14} />
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {surface === 'admin' && !activeTeam ? org + ' · ' : ''}
+              {team}
+              <ChevronsUpDown size={12} />
+            </>
+          )}
+        </button>
+      ) : (
+        <button
+          type="button"
+          data-testid="scope-switcher-trigger"
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={() => setOpen(!open)}
           style={{
-            fontSize: '11px',
-            padding: '1px 6px',
-            borderRadius: 'var(--fasrun-radius-full)',
-            backgroundColor: 'var(--fasrun-color-info-bg)',
-            color: 'var(--fasrun-color-info)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            maxWidth: '100%',
+            gap: '8px',
+            padding: '6px 12px',
+            borderRadius: 'var(--fasrun-radius-md)',
+            border: '1px solid var(--fasrun-color-border)',
+            backgroundColor: 'var(--fasrun-color-surface-elevated)',
+            color: 'var(--fasrun-color-text-primary)',
+            fontSize: '13px',
+            fontWeight: 500,
+            cursor: 'pointer',
           }}
         >
-          {formatRoleListZh(activeRoles)}
-        </span>
-      </button>
+          <Layers size={15} aria-hidden="true" />
+          <span data-testid="scope-switcher-label">
+            {activeOrg?.name ?? '星河科技'} / {activeTeam ? activeTeam.name : '全部团队'}
+          </span>
+          <span
+            style={{
+              fontSize: '11px',
+              padding: '1px 6px',
+              borderRadius: 'var(--fasrun-radius-full)',
+              backgroundColor: 'var(--fasrun-color-info-bg)',
+              color: 'var(--fasrun-color-info)',
+            }}
+          >
+            {formatRoleListZh(activeRoles)}
+          </span>
+        </button>
+      )}
 
       {open ? (
         <div
           role="dialog"
           aria-label="切换组织与团队范围"
-          data-testid="scope-switcher-popover"
+          data-testid={prefix + '-popover'}
           style={{
             position: 'absolute',
             top: 'calc(100% + 6px)',
             left: 0,
             zIndex: 50,
             width: '340px',
+            maxHeight: '70dvh',
+            overflowY: 'auto',
             maxWidth: '90vw',
             borderRadius: 'var(--fasrun-radius-lg)',
             border: '1px solid var(--fasrun-color-border)',

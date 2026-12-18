@@ -1,7 +1,18 @@
 // Portal application shell hosting workbench/admin surfaces, role-gated navigation, and responsive drawer (SF-7 T001, D-1, R-platform-019).
 import { useState } from 'react';
 import type { FrontendRuntimeContext, FrontendSurface } from '@fasrun/frontend-plugin-api';
-import { Button, FasrunThemeProvider, Menu, Moon, Sun, X, type ResolvedTheme } from '@fasrun/ui';
+import { groupShellNav } from './shell-nav.js';
+import {
+  FasrunBrandMark,
+  PanelLeft,
+  Button,
+  FasrunThemeProvider,
+  Menu,
+  Moon,
+  Sun,
+  X,
+  type ResolvedTheme,
+} from '@fasrun/ui';
 import type { FrontendAppRegistry } from './registry.js';
 
 export interface FasrunPortalShellProps {
@@ -54,17 +65,20 @@ export function FasrunPortalShell({
     },
   };
 
-  const visibleNavItems = registry.getVisibleNavItems(activeSurface, effectivePermissions);
-  const insightsNavItems =
-    activeSurface === 'workbench' ? visibleNavItems.filter((item) => item.group === 'insights') : [];
-  const primaryNavItems =
-    activeSurface === 'workbench' ? visibleNavItems.filter((item) => item.group !== 'insights') : visibleNavItems;
+  const visibleNavItems =
+    activeSurface === 'admin' && effectivePermissions.has('platform.manage') && !effectivePermissions.has('work.view')
+      ? registry.getVisiblePlatformNavItems(effectivePermissions)
+      : registry.getVisibleNavItems(activeSurface, effectivePermissions);
+  const [collapsed, setCollapsed] = useState(false);
+  const mini = collapsed && !mobileViewport;
+  const width = mini ? 'var(--fasrun-sidebar-w-collapsed)' : 'var(--fasrun-sidebar-w)';
+  const groups = groupShellNav(visibleNavItems);
   const showAdminEntry = registry.canAccessAdminConsole(effectivePermissions);
   const showCreateWork = registry.canShowCreateWorkAction(effectivePermissions);
-  const showStatusBar = registry.canShowGlobalStatusBar(effectivePermissions, hasTeamRole);
+  const showStatusBar = activeSurface === 'admin' && showAdminEntry;
   const resolution = registry.resolvePage(currentPath, effectivePermissions);
 
-  const renderNavItem = (item: (typeof visibleNavItems)[number]) => {
+  const renderNavItem = ({ item, Icon, label }: (typeof groups)[number]['links'][number]) => {
     const badge = item.badgeCount?.(ctx);
     const active = currentPath === item.path;
     return (
@@ -72,25 +86,30 @@ export function FasrunPortalShell({
         <button
           type="button"
           data-nav-item-id={item.id}
+          aria-label={mini ? item.label : undefined}
+          title={item.label}
           aria-current={active ? 'page' : undefined}
           onClick={() => ctx.navigate(item.path)}
           style={{
             width: '100%',
             display: 'flex',
-            justifyContent: 'space-between',
+            justifyContent: mini ? 'center' : 'start',
+            gap: 8,
             alignItems: 'center',
+            boxShadow: active ? 'inset 3px 0 var(--fasrun-brand-600)' : undefined,
             padding: '8px 10px',
             border: 'none',
             borderRadius: 'var(--fasrun-radius-md)',
-            backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
+            backgroundColor: active ? 'var(--fasrun-brand-50)' : 'transparent',
             color: 'var(--fasrun-color-text-primary)',
             fontWeight: active ? 600 : 400,
             cursor: 'pointer',
             textAlign: 'left',
           }}
         >
-          <span>{item.label}</span>
-          {badge !== undefined ? <span className="fasrun-tabular-nums">{badge}</span> : null}
+          <Icon size={16} strokeWidth={1.75} />
+          {!mini && <span>{label}</span>}
+          {!mini && badge !== undefined ? <span className="fasrun-tabular-nums">{badge}</span> : null}
         </button>
       </li>
     );
@@ -98,28 +117,12 @@ export function FasrunPortalShell({
 
   const navContent = (
     <div style={{ display: 'grid', gap: 'var(--fasrun-space-3)' }}>
-      <nav aria-label={activeSurface === 'admin' ? '管理控制台导航' : '个人工作台导航'}>
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
-          {primaryNavItems.map(renderNavItem)}
-        </ul>
-      </nav>
-      {insightsNavItems.length > 0 ? (
-        <nav aria-label="洞察导航" data-testid="sidebar-insights-nav">
-          <div
-            style={{
-              fontSize: '11px',
-              fontWeight: 600,
-              color: 'var(--fasrun-color-text-muted)',
-              padding: '4px 10px',
-            }}
-          >
-            洞察
-          </div>
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
-            {insightsNavItems.map(renderNavItem)}
-          </ul>
+      {groups.map(({ group, testId, links }) => (
+        <nav key={group} aria-label={group + '导航'} data-testid={testId}>
+          {!mini && <small>{group}</small>}
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{links.map(renderNavItem)}</ul>
         </nav>
-      ) : null}
+      ))}
       {showAdminEntry ? (
         <div
           style={{
@@ -133,7 +136,13 @@ export function FasrunPortalShell({
             data-testid="toggle-surface-btn"
             onClick={() => setActiveSurface((prev) => (prev === 'workbench' ? 'admin' : 'workbench'))}
           >
-            {activeSurface === 'workbench' ? '进入管理控制台' : '返回个人工作台'}
+            {mini ? (
+              <PanelLeft aria-label="切换视角" size={16} />
+            ) : activeSurface === 'workbench' ? (
+              '进入管理控制台'
+            ) : (
+              '返回个人工作台'
+            )}
           </Button>
         </div>
       ) : null}
@@ -153,7 +162,9 @@ export function FasrunPortalShell({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: 'var(--fasrun-space-3) var(--fasrun-space-4)',
+            height: 'var(--fasrun-topbar-h)',
+            boxSizing: 'border-box',
+            paddingRight: 12,
             borderBottom: '1px solid var(--fasrun-color-border)',
             backgroundColor: 'var(--fasrun-color-surface)',
           }}
@@ -169,7 +180,33 @@ export function FasrunPortalShell({
                 {drawerOpen ? <X size={16} aria-hidden="true" /> : <Menu size={16} aria-hidden="true" />}
               </Button>
             ) : null}
-            <strong style={{ fontSize: '15px' }}>Fasrun 帆驭</strong>
+            <div
+              style={{
+                width: mobileViewport ? 'auto' : width,
+                transition: 'width .22s var(--fasrun-ease)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <FasrunBrandMark />
+              {!mini && !mobileViewport && (
+                <>
+                  <strong>Fasrun 帆驭</strong>
+                  <small
+                    style={{
+                      color: 'var(--fasrun-brand-600)',
+                      background: 'var(--fasrun-brand-50)',
+                      padding: '2px 6px',
+                      borderRadius: 12,
+                    }}
+                  >
+                    Cloud
+                  </small>
+                </>
+              )}
+            </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--fasrun-space-2)' }}>
             {showCreateWork ? (
@@ -193,12 +230,22 @@ export function FasrunPortalShell({
             <aside
               data-testid="desktop-sidebar"
               style={{
-                width: '240px',
+                width,
+                flexShrink: 0,
+                boxSizing: 'border-box',
+                transition: 'width .22s var(--fasrun-ease)',
                 padding: 'var(--fasrun-space-4)',
                 borderRight: '1px solid var(--fasrun-color-border)',
                 backgroundColor: 'var(--fasrun-color-surface)',
               }}
             >
+              <Button
+                variant="ghost"
+                aria-label={mini ? '展开侧栏' : '收起侧栏'}
+                onClick={() => setCollapsed(!collapsed)}
+              >
+                <PanelLeft size={16} />
+              </Button>
               {navContent}
             </aside>
           ) : drawerOpen ? (
@@ -238,7 +285,9 @@ export function FasrunPortalShell({
           <footer
             data-testid="global-status-bar"
             style={{
-              padding: 'var(--fasrun-space-2) var(--fasrun-space-4)',
+              height: 'var(--fasrun-statusbar-h)',
+              boxSizing: 'border-box',
+              padding: '6px 16px',
               borderTop: '1px solid var(--fasrun-color-border)',
               backgroundColor: 'var(--fasrun-color-surface)',
               fontSize: '12px',

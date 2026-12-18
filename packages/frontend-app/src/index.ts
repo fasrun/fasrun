@@ -7,3 +7,4 @@ export {
   type PageResolution,
 } from './registry.js';
 export { FasrunPortalShell, type FasrunPortalShellProps } from './shell.js';
+export { groupShellNav } from './shell-nav.js';

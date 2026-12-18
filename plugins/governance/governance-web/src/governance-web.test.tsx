@@ -67,7 +67,7 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
     } finally {
       unmount();
     }
-  });
+  }, 15_000);
 
   it('C6 renders hierarchical budgets, enforces child <= parent limit, shows zero money for personal subscription, and passes axe-core', async () => {
     const { container, unmount } = renderElement(

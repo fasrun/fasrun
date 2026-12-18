@@ -1,0 +1,231 @@
+// @vitest-environment happy-dom
+import axe from 'axe-core';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS } from '@fasrun/ui';
+import { PortalWorkbenchApp, type PortalWorkbenchAppProps } from './web/PortalWorkbenchApp.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const mount = (props: PortalWorkbenchAppProps = {}) => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  act(() => root.render(<PortalWorkbenchApp {...props} />));
+  const find = (id: string) => container.querySelector<HTMLElement>('[data-testid="' + id + '"]');
+  const click = (id: string) => act(() => find(id)!.click());
+  const text = (label: string) =>
+    act(() =>
+      Array.from(container.querySelectorAll('button'))
+        .find((el) => el.textContent?.includes(label))!
+        .click(),
+    );
+  const unmount = () => {
+    act(() => root.unmount());
+    container.remove();
+  };
+  return { container, find, click, text, unmount };
+};
+const key = (key: string, ctrlKey = false, target: Window | HTMLElement = window) =>
+  act(() => {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
+  });
+const advance = (ms: number) =>
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('TC-UI-010 · R-entry-011.S1/S2', () => {
+  it('keeps the two theme contracts, workbench groups and paired collapse state', () => {
+    for (const tokens of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) {
+      expect(
+        ['topbar-h', 'sidebar-w', 'sidebar-w-collapsed', 'statusbar-h'].map((k) => tokens['--fasrun-' + k]),
+      ).toEqual(['56px', '240px', '64px', '32px']);
+    }
+    const { container, find, click, unmount } = mount();
+    try {
+      expect(find('brand-zone')?.textContent).toContain('Fasrun 帆驭Cloud');
+      expect(find('user-menu-trigger-sidebar')).toBeNull();
+      expect(find('global-status-bar')).toBeNull();
+      expect([...container.querySelectorAll('.nav-group-title')].map((n) => n.textContent)).toEqual([
+        '工作',
+        '库',
+        '洞察',
+      ]);
+      expect(find('scope-switcher-trigger')?.className).toContain('workspace-card');
+      click('breadcrumb-scope-trigger');
+      expect(find('breadcrumb-scope-popover')).not.toBeNull();
+      key('Escape');
+      key('\\', true);
+      expect(find('fasrun-portal-shell')?.dataset.collapsed).toBe('true');
+      act(() => find('nav-item-entry.nav.todos')!.focus());
+      expect(container.querySelector('[role=tooltip]')?.textContent).toContain('待我处理');
+      click('sidebar-toggle');
+      expect(find('fasrun-portal-shell')?.dataset.collapsed).toBe('false');
+      click('quick-actions');
+      expect(container.textContent).toContain('注册执行机器');
+    } finally {
+      unmount();
+    }
+  });
+  it('runs self-check, pauses countdown and undoes scoped notification reads', () => {
+    vi.useFakeTimers();
+    const { container, find, click, text, unmount } = mount();
+    try {
+      click('health-trigger');
+      click('health-check');
+      expect(find('top-progress-bar')).not.toBeNull();
+      expect(container.querySelector('.fr-toast')?.getAttribute('data-tone')).toBe('loading');
+      advance(1200);
+      const item = container.querySelector('.fr-toast')!;
+      expect(item.getAttribute('data-tone')).toBe('success');
+      act(() => {
+        item.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
+      advance(5000);
+      expect(item.isConnected).toBe(true);
+      act(() => {
+        item.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+      });
+      advance(4501);
+      expect(item.isConnected).toBe(false);
+      const unread = find('topbar-unread-badge')!.textContent;
+      click('topbar-notifications-btn');
+      text('全部已读');
+      expect(find('topbar-unread-badge')).toBeNull();
+      text('撤销');
+      expect(find('topbar-unread-badge')?.textContent).toBe(unread);
+    } finally {
+      unmount();
+    }
+  });
+  it('coordinates four drawers, presence, command palette and layered Escape', () => {
+    const { find, click, container, text, unmount } = mount();
+    try {
+      click('user-menu-trigger-topbar');
+      for (const state of ['busy', 'dnd', 'online']) {
+        click('presence-' + state);
+        expect(container.querySelector('[data-presence]')?.getAttribute('data-presence')).toBe(state);
+      }
+      text('个人信息中心');
+      expect(find('profile-drawer')?.querySelectorAll('nav button')).toHaveLength(4);
+      key('j', true);
+      expect(find('profile-drawer')).toBeNull();
+      expect(find('context-assistant-drawer')).not.toBeNull();
+      key('k', true);
+      expect(find('command-palette-modal')).not.toBeNull();
+      key('Escape');
+      expect(find('command-palette-modal')).toBeNull();
+      expect(find('context-assistant-drawer')).not.toBeNull();
+      key('?', false, find('assistant-prompt-input')!);
+      expect(container.querySelector('.fr-dialog')).toBeNull();
+      key('?');
+      expect(container.querySelector('.fr-dialog')).not.toBeNull();
+      key('Escape');
+      key('Escape');
+      click('quota-trigger');
+      expect(find('quota-drawer')?.textContent).not.toMatch(/[¥$€]/);
+      click('topbar-notifications-btn');
+      expect(find('notifications-drawer')).not.toBeNull();
+      expect(container.querySelectorAll('.fr-drawer')).toHaveLength(1);
+    } finally {
+      unmount();
+    }
+  });
+  it('blocks dirty routes and requires the precise logout confirmation word', () => {
+    const { find, click, container, text, unmount } = mount({ initialPath: '/works/new' });
+    try {
+      act(() => {
+        find('create-work-title')!.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(container.querySelector('.draft-pill')).not.toBeNull();
+      click('nav-item-entry.nav.todos');
+      expect(find('shell-confirm')).not.toBeNull();
+      key('Escape');
+      expect(find('create-work-form')).not.toBeNull();
+      click('nav-item-entry.nav.todos');
+      text('放弃并离开');
+      expect(find('page-todo-inbox')).not.toBeNull();
+      click('user-menu-trigger-topbar');
+      text('退出登录');
+      const input = find('shell-confirm')!.querySelector('input')!;
+      const submit = find('shell-confirm')!.querySelector<HTMLButtonElement>('footer button:last-child')!;
+      for (const value of ['退', '退出']) {
+        act(() => {
+          Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(submit.disabled).toBe(value !== '退出');
+      }
+      act(() => submit.click());
+      expect(find('portal-notice-banner')?.textContent).toContain('OIDC');
+    } finally {
+      unmount();
+    }
+  });
+  it('refreshes admin metrics and cleans timers, retaining the read-only and warning boundaries', () => {
+    vi.useFakeTimers();
+    const { find, container, text, unmount } = mount({
+      rolePreset: 'operator',
+      initialPath: '/admin/dispatch',
+      healthStatus: 'degraded',
+    });
+    try {
+      expect(find('health-trigger')?.className).toContain('degraded');
+      expect(find('topbar-create-work')?.hasAttribute('disabled')).toBe(true);
+      expect(find('global-backup-alert-banner')).not.toBeNull();
+      const bar = find('global-status-bar')!;
+      act(() => [...bar.querySelectorAll('button')].find((b) => b.textContent?.includes('排队'))!.click());
+      expect(find('status-detail')).not.toBeNull();
+      key('Escape');
+      advance(29000);
+      expect(bar.textContent).toContain('29 秒前');
+      advance(1000);
+      expect(bar.textContent).toContain('0 秒前');
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="刷新运行状态"]')!.click());
+      advance(450);
+      expect(find('toast-stack')?.textContent).toContain('已刷新');
+      text('查看备份状态');
+      expect(find('page-platform-backups')).not.toBeNull();
+    } finally {
+      unmount();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('keeps platform-only navigation isolated and displays offline feedback', () => {
+    const { container, find, unmount } = mount({
+      rolePreset: 'platform_admin',
+      initialPath: '/admin/platform/orgs',
+      healthStatus: 'offline',
+    });
+    try {
+      expect(container.querySelectorAll('.nav-group')).toHaveLength(1);
+      expect(find('sidebar-platform-nav')).not.toBeNull();
+      expect(container.querySelector('.fr-banner[data-tone=offline]')).not.toBeNull();
+      expect(find('quota-trigger')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  for (const initialTheme of ['light', 'dark'] as const)
+    for (const mobileViewport of [false, true]) {
+      it(
+        'axe ' + initialTheme + ' mobile=' + mobileViewport,
+        async () => {
+          for (const initialPath of ['/', '/admin/dispatch']) {
+            const { container, unmount } = mount({ initialTheme, mobileViewport, initialPath });
+            try {
+              const results = await axe.run(container);
+              expect(results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+            } finally {
+              unmount();
+            }
+          }
+        },
+        30000,
+      );
+    }
+});
