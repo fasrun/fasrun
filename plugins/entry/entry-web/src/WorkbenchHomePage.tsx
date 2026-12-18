@@ -3,7 +3,8 @@ import {
   CheckCircle2,
   CircleHelp,
   Server,
-  Wallet,
+  ShellIcon,
+  AlertTriangle,
   Layers,
   LayoutDashboard,
   MessageCircleQuestion,
@@ -45,12 +46,25 @@ interface HomeRun {
   readonly usage: string;
   readonly open: () => void;
 }
+interface HomeCards {
+  readonly machines: ReadonlyMap<string, { teams: string; running: number; expiry: string | undefined }>;
+  readonly completed: readonly {
+    id: string;
+    key: string;
+    title: string;
+    pr: number | undefined;
+    mergedAt: string | undefined;
+  }[];
+  readonly costs: readonly { repo: string; usd: number }[] | null;
+}
 export interface WorkbenchHomePageProps {
+  readonly cards?: HomeCards | undefined;
   readonly getRun?: ((workId: string) => HomeRun | undefined) | undefined;
   readonly state: WorkbenchStateSnapshot;
   readonly actions: WorkbenchActions;
   readonly onNavigate: (path: string) => void;
   readonly memberName?: string;
+  readonly memberId?: string;
   readonly onDirtyChange?: ((dirty: boolean) => void) | undefined;
   readonly initialLayout?: Layout | undefined;
   readonly saveLayout?: (layout: Layout) => void;
@@ -153,12 +167,36 @@ function RunTimer({ durationMs }: { durationMs: number }) {
   );
 }
 
+function mergeTime(value: string) {
+  const date = new Date(value);
+  const today = new Date();
+  const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  if (date.toDateString() === today.toDateString()) return '今天 ' + time;
+  today.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return '昨天 ' + time;
+  return String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+}
+const moreLinks: Record<string, { path: string; label: string }> = {
+  running: { path: '/works', label: '查看更多执行中的工作' },
+  machines: { path: '/machines', label: '查看执行机器' },
+  completed: { path: '/works', label: '查看最近完成的工作' },
+  cost: { path: '/insights/costs', label: '查看成本与用量' },
+  reviews: { path: '/works', label: '查看评审工作' },
+  specs: { path: '/works', label: '查看规格待确认工作' },
+  recent_works: { path: '/works', label: '查看工作列表' },
+  connected_repos: { path: '/repos', label: '查看仓库' },
+  knowledge: { path: '/knowledge', label: '查看更多知识库更新' },
+  activity: { path: '/insights/activity', label: '查看更多团队动态' },
+  pending_limit: { path: '/todos', label: '查看待办' },
+  metrics: { path: '/insights/analytics', label: '查看分析' },
+};
 function Content({
   id,
   state,
   onNavigate,
   getRun,
-}: { id: string } & Pick<WorkbenchHomePageProps, 'state' | 'onNavigate' | 'getRun'>) {
+  cards,
+}: { id: string } & Pick<WorkbenchHomePageProps, 'state' | 'onNavigate' | 'getRun' | 'cards'>) {
   const link = (path: string, label: string) => (
     <button type="button" className="hb-link" onClick={() => onNavigate(path)}>
       {label} →
@@ -190,13 +228,55 @@ function Content({
         );
       });
     }
-    case 'cost':
+    case 'cost': {
+      const rows = cards?.costs;
+      if (!rows) return <small>当前权限不显示团队 API 成本</small>;
+      if (!rows.length) return <small>本周暂无团队 API 成本记录</small>;
+      const total = rows.reduce((sum, row) => sum + row.usd, 0);
       return (
-        <>
-          <small>个人订阅仅统计用量，团队 API 用量按授权范围展示。</small>
-          {link('/insights/costs', '查看成本与用量')}
-        </>
+        <div className="hb-cost">
+          <div>
+            <strong>${total.toFixed(2)}</strong>
+            <small>本周团队 API · 按仓库</small>
+          </div>
+          <div className="hb-cost-bar" aria-hidden="true">
+            {total > 0 && rows.map((row) => row.usd > 0 && <span key={row.repo} style={{ flex: row.usd }} />)}
+          </div>
+          <div>
+            {rows.map((row) => (
+              <div key={row.repo} className="hb-cost-row">
+                <span title={row.repo}>{row.repo}</span>
+                <b>${row.usd.toFixed(2)}</b>
+              </div>
+            ))}
+          </div>
+        </div>
       );
+    }
+    case 'completed': {
+      const rows =
+        cards?.completed ??
+        state.works
+          .filter((work) => work.status === 'completed')
+          .map((work) => ({ ...work, pr: undefined, mergedAt: undefined }));
+      if (!rows.length) return empty;
+      return rows.map((row) => (
+        <div key={row.id} className="hb-completed">
+          <span className="hb-run-name">
+            <span>{row.key}</span>
+            <b title={row.title}>{row.title}</b>
+          </span>
+          <span className="hb-result">
+            <span>{row.pr ? `PR #${row.pr} 已合并` : '已完成'}</span>
+            {row.mergedAt && (
+              <time dateTime={row.mergedAt} title={new Date(row.mergedAt).toLocaleString('zh-CN')}>
+                {mergeTime(row.mergedAt)}
+              </time>
+            )}
+          </span>
+        </div>
+      ));
+    }
     case 'activity':
       return link('/insights/activity', '查看团队动态');
     case 'knowledge':
@@ -226,22 +306,36 @@ function Content({
         </>
       );
     case 'machines':
-      return (
-        <>
-          {state.nodes.length
-            ? state.nodes.map((n) => (
-                <div key={n.id} className="hb-line">
-                  <b>{n.hostname}</b>
-                  <small>
-                    {n.ownerName} · 节点 {n.version}
-                  </small>
-                  <span className="hb-end">{{ online: '在线', busy: '忙碌', offline: '离线' }[n.status]}</span>
-                </div>
-              ))
-            : empty}
-          {link('/machines', '查看执行机器')}
-        </>
-      );
+      if (!state.nodes.length) return empty;
+      return state.nodes.map((node) => {
+        const details = cards?.machines.get(node.id);
+        const status = { online: '在线', busy: '忙碌', offline: '离线' }[node.status];
+        return (
+          <div key={node.id} className="hb-machine">
+            <span className="hb-machine-dot" data-status={node.status} role="img" aria-label={status} title={status} />
+            <div className="hb-machine-name">
+              <div title={node.hostname}>{node.hostname}</div>
+              <small title={details?.teams}>
+                {details?.teams ? '服务 ' + details.teams : node.ownerName}
+                {details?.running ? ' · 执行中 ' + details.running : ''}
+              </small>
+            </div>
+            {details?.expiry ? (
+              <button
+                type="button"
+                className="hb-machine-expiry"
+                data-shell-tip="查看节点证书"
+                onClick={() => onNavigate('/admin/nodes')}
+              >
+                <AlertTriangle size={13} aria-hidden="true" />
+                节点 {node.version} · {details.expiry.slice(5)} 到期
+              </button>
+            ) : (
+              <span className="hb-version">节点 {node.version}</span>
+            )}
+          </div>
+        );
+      });
     case 'connected_repos':
       return (
         <>
@@ -254,12 +348,10 @@ function Content({
               <span className="hb-end">{r.healthStatus === 'healthy' ? '健康' : '异常'}</span>
             </div>
           ))}
-          {link('/repos', '查看仓库')}
         </>
       );
     default: {
       const status: Record<string, string> = {
-        completed: 'completed',
         reviews: 'pending_review',
         specs: 'spec_review',
       };
@@ -282,16 +374,51 @@ function Content({
                 </div>
               ))
             : empty}
-          {link('/works', '查看工作列表')}
         </>
       );
     }
   }
 }
 
+function readLayout(key: string): Layout {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return defaults;
+    const entries: unknown = JSON.parse(raw);
+    if (!Array.isArray(entries) || entries.length > OPTIONAL_WORKBENCH_CARDS.length) return defaults;
+    const seen = new Set<string>();
+    const result = [];
+    for (const item of entries as unknown[]) {
+      if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string' || !('wide' in item))
+        return defaults;
+      if (
+        typeof item.wide !== 'boolean' ||
+        seen.has(item.id) ||
+        !OPTIONAL_WORKBENCH_CARDS.some((card) => card.id === item.id)
+      )
+        return defaults;
+      seen.add(item.id);
+      result.push({ id: item.id, wide: item.wide });
+    }
+    return result;
+  } catch {
+    return defaults;
+  }
+}
+
 export function WorkbenchHomePage(props: WorkbenchHomePageProps) {
+  const storageKey = props.memberId
+    ? 'fasrun.workbench.layout.v1:' + JSON.stringify([props.memberId, props.state.orgId])
+    : '';
+  return <HomeLayout key={storageKey} {...props} storageKey={storageKey} />;
+}
+
+function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
   const { state, memberName, onDirtyChange, initialLayout, saveLayout, onNavigate } = props;
-  const [saved, setSaved] = useState(initialLayout ?? defaults);
+  const [saved, setSaved] = useState(
+    () => initialLayout ?? (props.storageKey ? readLayout(props.storageKey) : defaults),
+  );
+  const [saveError, setSaveError] = useState(false);
   const [draft, setDraft] = useState<Layout | null>(null);
   const [catalog, setCatalog] = useState(false);
   const [drag, setDrag] = useState<{ source: string; target: string } | null>(null);
@@ -303,9 +430,16 @@ export function WorkbenchHomePage(props: WorkbenchHomePageProps) {
   };
   const finish = (save: boolean) => {
     if (save) {
+      try {
+        if (saveLayout) saveLayout(layout);
+        else if (props.storageKey) window.localStorage.setItem(props.storageKey, JSON.stringify(layout));
+      } catch {
+        setSaveError(true);
+        return;
+      }
       setSaved(layout);
-      saveLayout?.(layout);
     }
+    setSaveError(false);
     setDrag(null);
     setDraft(null);
     setCatalog(false);
@@ -364,14 +498,13 @@ export function WorkbenchHomePage(props: WorkbenchHomePageProps) {
           拖动手柄或使用左右方向键调整顺序，可调整宽度或移除卡片。「需要你处理」与计数卡固定显示。
         </div>
       )}
+      {saveError && <div role="alert">无法保存卡片布局，请检查浏览器存储权限后重试。</div>}
       <Metrics {...props} />
       <HomeInbox {...props} editing={editing} />
       <div className="hb-grid">
         {layout.map(({ id, wide }, index) => {
-          const Icon =
-            ({ running: Play, machines: Server, completed: CheckCircle2, cost: Wallet } as Record<string, typeof Play>)[
-              id
-            ] ?? Layers;
+          const more = moreLinks[id];
+          const Icon = ({ machines: Server, completed: CheckCircle2 } as Record<string, typeof Play>)[id] ?? Layers;
           const count =
             id === 'machines'
               ? state.nodes.length
@@ -446,7 +579,9 @@ export function WorkbenchHomePage(props: WorkbenchHomePageProps) {
                     </svg>
                   </button>
                 )}
-                {id === 'running' ? (
+                {id === 'cost' ? (
+                  <ShellIcon name="coin" />
+                ) : id === 'running' ? (
                   <svg
                     width="16"
                     height="16"
@@ -506,13 +641,13 @@ export function WorkbenchHomePage(props: WorkbenchHomePageProps) {
                     </button>
                   </div>
                 ) : (
-                  id === 'running' && (
+                  more && (
                     <button
                       type="button"
                       className="hb-end hb-more"
-                      aria-label="查看更多执行中的工作"
+                      aria-label={more.label}
                       data-shell-tip="查看更多"
-                      onClick={() => onNavigate('/works')}
+                      onClick={() => onNavigate(more.path)}
                     >
                       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                         <circle cx="3.5" cy="8" r="1.2" />
@@ -524,7 +659,7 @@ export function WorkbenchHomePage(props: WorkbenchHomePageProps) {
                 )}
               </div>
               <div className="hb-card-body">
-                <Content id={id} state={state} onNavigate={onNavigate} getRun={props.getRun} />
+                <Content id={id} state={state} onNavigate={onNavigate} getRun={props.getRun} cards={props.cards} />
               </div>
             </section>
           );

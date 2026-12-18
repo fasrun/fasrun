@@ -14,6 +14,7 @@ import { WorkbenchHomePage, type WorkbenchHomePageProps } from './WorkbenchHomeP
 export interface CreateEntryWebPluginOptions {
   readonly getState: () => WorkbenchStateSnapshot;
   readonly actions: WorkbenchActions;
+  readonly getHomeCards?: () => WorkbenchHomePageProps['cards'];
   readonly getHomeRun?: (
     workId: string,
     canViewCost: boolean,
@@ -23,7 +24,6 @@ export interface CreateEntryWebPluginOptions {
 }
 
 export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): FrontendPluginManifest {
-  let layout: WorkbenchHomePageProps['initialLayout'];
   return createFrontendPlugin({
     id: 'fasrun.plugin.entry',
     displayName: '个人工作台与待办通知',
@@ -76,13 +76,11 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <WorkbenchHomePage
+            cards={options.getHomeCards?.()}
             getRun={(id) => options.getHomeRun?.(id, ctx.hasPermission('cost.view'))}
             memberName={ctx.memberDisplayName}
             onDirtyChange={options.onHomeDirtyChange}
-            initialLayout={layout}
-            saveLayout={(next) => {
-              layout = next;
-            }}
+            memberId={ctx.memberId}
             state={options.getState()}
             actions={options.actions}
             onNavigate={(path) => ctx.navigate(path)}

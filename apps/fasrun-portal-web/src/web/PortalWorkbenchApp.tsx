@@ -29,6 +29,7 @@ import {
   XINGHE_PORTAL_WORKS,
   XINGHE_SEARCH_CORPUS,
   type WorkbenchActions,
+  type WorkbenchHomePageProps,
   type WorkbenchStateSnapshot,
   type WorkbenchWorkSummary,
 } from '@fasrun/plugin-entry-web';
@@ -1065,6 +1066,73 @@ export function PortalWorkbenchApp({
     };
   }, [rolePreset, teamId, teamName]);
 
+  // Workbench cards share the scope of the work list, node inventory and personal insights.
+  const day = new Date();
+  const today = day.toLocaleDateString('sv-SE');
+  day.setDate(day.getDate() - ((day.getDay() + 6) % 7));
+  const monday = day.toLocaleDateString('sv-SE');
+  const homeCards = useMemo<WorkbenchHomePageProps['cards']>(() => {
+    const machines = new Map(
+      scopedState.nodes.map((node) => {
+        const teams =
+          activeOrgScope?.teams
+            .filter((team) => node.teamIds.includes(team.teamId) && (!teamId || team.teamId === teamId))
+            .map((team) => team.name)
+            .join('、') ?? '';
+        const running = scopedOrchestration.executions.filter(
+          (run) => run.nodeHostname === node.hostname && run.status === 'running',
+        ).length;
+        const expires = persona.permissions.has('node.view')
+          ? scopedEnvironment.nodes.find((n) => n.nodeId === node.id)?.mtlsCertExpiresAt
+          : undefined;
+        const left = expires ? Date.parse(expires) - Date.parse(today) : NaN;
+        return [node.id, { teams, running, expiry: left >= 0 && left <= 30 * 86400000 ? expires : undefined }] as const;
+      }),
+    );
+    const { allowedTeamIds, scopeMode } = personalInsightScope;
+    const rows = XINGHE_M5_ATTRIBUTION_DAILY_RECORDS.filter(
+      (row) =>
+        row.orgId === orgId &&
+        (!teamId || row.teamId === teamId) &&
+        (!allowedTeamIds || allowedTeamIds.includes(row.teamId)) &&
+        (scopeMode !== 'member' || row.triggerMemberId === persona.memberId),
+    );
+    const spend = new Map<string, number>();
+    if (persona.permissions.has('cost.view')) {
+      for (const row of rows) {
+        if (row.metricDate < monday || row.metricDate > today) continue;
+        spend.set(row.repo, (spend.get(row.repo) ?? 0) + row.teamApiCostUsd);
+      }
+    }
+    const costs = persona.permissions.has('cost.view')
+      ? Array.from(spend, ([repo, usd]) => ({ repo, usd })).sort((a, b) => b.usd - a.usd)
+      : null;
+    const merges = rows.flatMap((row) => row.activityEntries).filter((event) => event.kind === 'pr_merged');
+    const completed = scopedState.works
+      .filter((work) => work.status === 'completed')
+      .map(({ id, key, title }) => {
+        const pr = scopedOrchestration.works
+          .find((work) => work.id === id)
+          ?.reviewPrs.find((item) => item.status === 'merged')?.prNumber;
+        const mergedAt = merges.find((event) => event.workId === id)?.occurredAt;
+        return { id, key, title, pr, mergedAt };
+      })
+      .sort((a, b) => (b.mergedAt ?? '').localeCompare(a.mergedAt ?? ''));
+    return { machines, completed, costs };
+  }, [
+    activeOrgScope,
+    orgId,
+    teamId,
+    persona,
+    personalInsightScope,
+    scopedState,
+    scopedEnvironment,
+    scopedOrchestration,
+    monday,
+    today,
+  ]);
+  const cardsRef = useRef(homeCards);
+  cardsRef.current = homeCards;
   const personalInsightScopeRef = useRef(personalInsightScope);
   personalInsightScopeRef.current = personalInsightScope;
   const workFeedbacksRef = useRef(allWorkFeedbacks);
@@ -1123,6 +1191,7 @@ export function PortalWorkbenchApp({
     const entryPlugin = createEntryWebPlugin({
       onHomeDirtyChange: markDirty,
       getHomeRun,
+      getHomeCards: () => cardsRef.current,
       getState: () => stateRef.current,
       actions: stableActions,
       getInitialSearchQuery: () => searchQueryRef.current,
@@ -2061,6 +2130,8 @@ export function PortalWorkbenchApp({
                   <section role="alert">无权限访问</section>
                 ) : (
                   <WorkbenchHomePage
+                    memberId={persona.memberId}
+                    cards={homeCards}
                     memberName={persona.displayName}
                     getRun={(id) => getHomeRun(id, persona.permissions.has('cost.view'))}
                     onDirtyChange={markDirty}
