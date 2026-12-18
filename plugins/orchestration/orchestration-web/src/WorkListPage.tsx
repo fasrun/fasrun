@@ -1,4 +1,4 @@
-import { Badge, rowData } from './work-list-row.js';
+import { Badge, Initiator, rowData } from './work-list-row.js';
 import { Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -176,8 +176,8 @@ export function WorkListPage({
     setPopup({
       trigger,
       ...(work ? { work } : {}),
-      left: Math.max(8, rect.right - (work ? 194 : 260)),
-      top: rect.bottom + height > window.innerHeight ? Math.max(4, rect.top - height) : rect.bottom + 5,
+      left: Math.max(8, rect.right - (work ? 220 : 260)),
+      top: rect.bottom + height > window.innerHeight ? Math.max(4, rect.top - height) : rect.bottom + (work ? 4 : 5),
     });
   }
   useEffect(() => {
@@ -505,22 +505,41 @@ export function WorkListPage({
                               <span className={cost === '订阅' ? 'wl-level' : undefined}>{cost}</span>
                             </td>
                             <td>
-                              <span className="wl-avatar">{work.triggerMemberName.slice(0, 1)}</span>
-                              {work.triggerMemberName}
+                              <Initiator name={work.triggerMemberName} />
                             </td>
                             <td title="暂无工作更新时间">—</td>
                             <td>
-                              <button aria-label={work.key + ' 分屏预览'} className="wl-dots" onClick={() => open(id)}>
-                                <PanelLeft size={15} />
-                              </button>
-                              <button
-                                className="wl-dots"
-                                aria-label={work.key + ' 更多操作'}
-                                aria-expanded={menuWork?.id === id}
-                                onClick={(e) => toggle(e.currentTarget, work)}
-                              >
-                                •••
-                              </button>
+                              <div className="wl-row-actions">
+                                <button
+                                  title="分屏预览"
+                                  aria-label={work.key + ' 分屏预览'}
+                                  className="wl-dots wl-preview-btn"
+                                  onClick={() => open(id)}
+                                >
+                                  <PanelLeft size={14} />
+                                </button>
+                                <button
+                                  className="wl-dots"
+                                  title="更多操作"
+                                  aria-label={work.key + ' 更多操作'}
+                                  aria-expanded={menuWork?.id === id}
+                                  onClick={(e) => toggle(e.currentTarget, work)}
+                                >
+                                  <svg
+                                    aria-hidden="true"
+                                    width="15"
+                                    height="15"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.75"
+                                  >
+                                    {[5, 12, 19].map((cx) => (
+                                      <circle key={cx} cx={cx} cy="12" r="1" />
+                                    ))}
+                                  </svg>
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -586,12 +605,13 @@ export function WorkListPage({
       {popup && (
         <div
           className="wl-box wl-pop"
+          data-row-menu={!!menuWork}
           ref={panel}
-          style={{ top: popup.top, left: popup.left, width: menuWork ? 194 : 260 }}
+          style={{ top: popup.top, left: popup.left, width: menuWork ? 220 : 260 }}
         >
           {menuWork ? (
             <>
-              <button onClick={() => open(menuWork.id)}>打开分屏预览</button>
+              <button onClick={() => open(menuWork.id)}>分屏预览</button>
               <button
                 onClick={() => {
                   setPopup(null);

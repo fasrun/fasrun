@@ -1,5 +1,29 @@
 import { formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
 import type { DetailedWorkModel, ExecutionDetailModel } from './types.js';
+
+const avatarColors = [
+  ['#E0F2FE', '#0369A1'],
+  ['#E0E7FF', '#3730A3'],
+  ['#FCE7F3', '#9D174D'],
+  ['#DCFCE7', '#166534'],
+  ['#DBEAFE', '#1E40AF'],
+] as const;
+
+export function Initiator({ name }: { name: string }) {
+  // Keep the same palette entry across sorting, filtering and split preview.
+  let hash = 0;
+  for (const char of name) hash = (Math.imul(hash, 37) + char.charCodeAt(0)) >>> 0;
+  const [background, color] = avatarColors[(hash >>> 5) % avatarColors.length] ?? avatarColors[0];
+  return (
+    <span className="wl-initiator">
+      <span aria-hidden="true" className="wl-avatar" style={{ background, color }}>
+        {Array.from(name)[0]}
+      </span>
+      <span>{name}</span>
+    </span>
+  );
+}
+
 export function rowData(work: DetailedWorkModel, run: ExecutionDetailModel | undefined, allowed: boolean) {
   const cents = allowed && run?.callMode === 'team_api' ? run.costCents : undefined;
   const cost =
