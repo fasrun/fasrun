@@ -150,8 +150,12 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         path: '/executions/detail',
         title: '执行详情',
         requiredPermissions: ['work.view'],
-        render: () => (
+        render: (ctx) => (
           <ExecutionDetailPage
+            key={ctx.memberId}
+            canIntervene={ctx.hasPermission('work.create')}
+            canViewLogs={ctx.hasPermission('observe.view')}
+            canViewCost={ctx.hasPermission('cost.view')}
             state={options.getState()}
             actions={options.actions}
             executionId={options.getSelectedExecutionId?.() ?? null}

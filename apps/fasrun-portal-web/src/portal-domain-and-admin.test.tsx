@@ -234,9 +234,15 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
       act(() => {
         (container.querySelector('[data-testid="btn-intervene-takeover"]') as HTMLButtonElement).click();
       });
+      expect(container.querySelector('dialog[open]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="execution-cancelled-banner"]')).toBeNull();
+      act(() => (container.querySelector('[data-testid="confirm-intervention"]') as HTMLButtonElement).click());
       act(() => {
         (container.querySelector('[data-testid="btn-intervene-cancel"]') as HTMLButtonElement).click();
       });
+      expect(container.querySelector('dialog[open]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="execution-cancelled-banner"]')).toBeNull();
+      act(() => (container.querySelector('[data-testid="confirm-intervention"]') as HTMLButtonElement).click());
       expect(container.querySelector('[data-testid="execution-cancelled-banner"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="btn-intervene-pause-resume"]')).toBeNull();
     } finally {

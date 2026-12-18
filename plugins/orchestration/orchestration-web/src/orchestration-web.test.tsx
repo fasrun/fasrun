@@ -214,6 +214,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
             state={state}
             actions={actions}
             executionId="exe_01J0XINGHE000000000010513"
+            canViewLogs
+            canIntervene
             subscribeEvents={subscribeEvents}
           />
         </main>
@@ -240,10 +242,17 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
         'SSE 心跳与增量日志已送达',
       );
 
+      const step = container.querySelector<HTMLButtonElement>('[data-testid="exec-step-s1"]')!;
+      act(() => step.click());
+      expect(container.querySelector('[data-testid="execution-logs-stream"]')?.textContent).not.toContain('SSE 心跳');
+      expect(step.getAttribute('aria-pressed')).toBe('true');
+      act(() => step.click());
+      expect(container.querySelector('[data-testid="execution-logs-stream"]')?.textContent).toContain('SSE 心跳');
       // Submit waiting-input answer
       act(() => {
         (container.querySelector('[data-testid="waiting-input-submit-btn"]') as HTMLButtonElement).click();
       });
+      act(() => (container.querySelector('[data-testid="waiting-input-submit-btn"]') as HTMLButtonElement).click());
       expect(actions.onAnswerWaitingInput).toHaveBeenCalledTimes(1);
     } finally {
       unmount();
@@ -262,6 +271,34 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(cancelledRender.container.querySelector('[data-testid="btn-intervene-pause-resume"]')).toBeNull();
     } finally {
       cancelledRender.unmount();
+    }
+  });
+
+  it('does not fall back to another execution or expose privileged controls in read-only mode', () => {
+    const actions = buildActions();
+    const state = buildState();
+    const missing = renderElement(<ExecutionDetailPage actions={actions} state={state} executionId="unknown" />);
+    try {
+      expect(missing.container.querySelector('[data-testid="page-execution-detail-empty"]')).not.toBeNull();
+      expect(missing.container.querySelector('button')).toBeNull();
+    } finally {
+      missing.unmount();
+    }
+    const limited = renderElement(
+      <ExecutionDetailPage actions={actions} state={state} executionId="exe_01J0XINGHE000000000010513" />,
+    );
+    try {
+      expect(limited.container.textContent).toContain('等待澄清输入');
+      for (const id of [
+        'execution-logs-stream',
+        'exec-open-trace-btn',
+        'execution-intervention-controls',
+        'waiting-input-submit-btn',
+      ]) {
+        expect(limited.container.querySelector('[data-testid="' + id + '"]')).toBeNull();
+      }
+    } finally {
+      limited.unmount();
     }
   });
 

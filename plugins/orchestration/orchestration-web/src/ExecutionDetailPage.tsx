@@ -1,22 +1,23 @@
-// B5 Execution Detail with Live SSE Updates, Waiting-Input Reply & Human Intervention Controls (SF-7 T009, D-8, 1.6 Figma 执行详情, TC-UI-003).
-import { useEffect, useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
-  AlertTriangle,
-  Button,
+  Activity,
+  ArrowLeft,
   Card,
-  CheckCircle2,
+  Copy,
   CostDisplay,
-  ExecutionStatusBadge,
+  EXECUTION_STATUS_META,
   formatDurationChinese,
+  GitBranch,
+  Layers,
   MessageCircleQuestion,
   PauseCircle,
   Play,
-  Server,
-  TabularNumber,
+  ShieldCheck,
   Terminal,
   UserCheck,
   XCircle,
 } from '@fasrun/ui';
+import { executionDetailStyles } from './execution-detail-styles.js';
 import type {
   ExecutionDetailModel,
   ExecutionEventSubscriber,
@@ -31,46 +32,49 @@ export interface ExecutionDetailPageProps {
   readonly actions: OrchestrationActions;
   readonly executionId?: string | null;
   readonly subscribeEvents?: ExecutionEventSubscriber;
+  readonly canViewLogs?: boolean;
+  readonly canIntervene?: boolean;
+  readonly canViewCost?: boolean;
   readonly sseStreamUrl?: string;
 }
 
-export function ExecutionDetailPage({
+export function ExecutionDetailPage(props: ExecutionDetailPageProps) {
+  const { state, executionId } = props;
+  const execution = executionId == null ? state.executions[0] : state.executions.find((e) => e.id === executionId);
+  if (!execution)
+    return (
+      <Card title="执行详情" testId="page-execution-detail-empty">
+        当前范围内没有可查看的执行记录。
+      </Card>
+    );
+  return <Execution key={execution.id} {...props} baseExecution={execution} />;
+}
+function Execution({
+  baseExecution,
   state,
   actions,
-  executionId,
   subscribeEvents,
   sseStreamUrl,
-}: ExecutionDetailPageProps) {
-  const baseExecution: ExecutionDetailModel | undefined =
-    state.executions.find((e) => e.id === executionId) ?? state.executions[0];
-
+  canViewLogs = false,
+  canViewCost = false,
+  canIntervene = false,
+}: ExecutionDetailPageProps & { baseExecution: ExecutionDetailModel }) {
   const [answerText, setAnswerText] = useState('');
   const [instructionText, setInstructionText] = useState('');
   const [liveLogs, setLiveLogs] = useState<readonly ExecutionStepLogItem[]>([]);
   const [stepOverrides, setStepOverrides] = useState<Record<string, ExecutionStepProgress['status']>>({});
   const [statusOverride, setStatusOverride] = useState<ExecutionDetailModel['status'] | null>(null);
-  const [sseConnected, setSseConnected] = useState(Boolean(subscribeEvents || sseStreamUrl));
+  const [streamConnected, setStreamConnected] = useState(false);
+  const sseConnected = Boolean(subscribeEvents || (sseStreamUrl && canViewLogs && streamConnected));
   const [paused, setPaused] = useState(false);
 
-  const activeExecId = baseExecution?.id ?? '';
-
-  // Reset per-execution live state when switching executionId
-  useEffect(() => {
-    setLiveLogs([]);
-    setStepOverrides({});
-    setStatusOverride(null);
-    setPaused(false);
-    setAnswerText('');
-    setInstructionText('');
-  }, [activeExecId]);
-
+  const activeExecId = baseExecution.id;
   // Subscribe to injected live event stream (for deterministic tests / portal EventBus)
   useEffect(() => {
     if (!subscribeEvents || !activeExecId) return;
-    setSseConnected(true);
     const unsubscribe = subscribeEvents((evt) => {
       if (evt.executionId !== activeExecId) return;
-      if (evt.type === 'log' && evt.message) {
+      if (canViewLogs && evt.type === 'log' && evt.message) {
         setLiveLogs((prev) => [
           ...prev,
           {
@@ -92,13 +96,14 @@ export function ExecutionDetailPage({
     return () => {
       unsubscribe();
     };
-  }, [subscribeEvents, activeExecId]);
+  }, [subscribeEvents, activeExecId, canViewLogs]);
 
   // Subscribe to native browser EventSource when sseStreamUrl is configured
   useEffect(() => {
-    if (!sseStreamUrl || !activeExecId || typeof EventSource === 'undefined') return;
+    if (!canViewLogs || !sseStreamUrl || !activeExecId || typeof EventSource === 'undefined') return;
     const source = new EventSource(sseStreamUrl);
-    source.onopen = () => setSseConnected(true);
+    source.onopen = () => setStreamConnected(true);
+    source.onerror = () => setStreamConnected(false);
     source.onmessage = (event) => {
       try {
         const parsed = JSON.parse(String(event.data)) as {
@@ -108,7 +113,7 @@ export function ExecutionDetailPage({
           message?: string;
           level?: 'info' | 'warn' | 'error';
         };
-        if (parsed.executionId === activeExecId && parsed.message) {
+        if (canViewLogs && parsed.executionId === activeExecId && parsed.message) {
           setLiveLogs((prev) => [
             ...prev,
             {
@@ -126,20 +131,13 @@ export function ExecutionDetailPage({
     };
     return () => {
       source.close();
+      setStreamConnected(false);
     };
-  }, [sseStreamUrl, activeExecId]);
+  }, [sseStreamUrl, activeExecId, canViewLogs]);
 
-  if (!baseExecution) {
-    return (
-      <Card title="执行详情" testId="page-execution-detail-empty">
-        <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-          当前范围内没有可查看的执行记录。
-        </p>
-      </Card>
-    );
-  }
-
-  const effectiveStatus = statusOverride ?? baseExecution.status;
+  const effectiveStatus = ['completed', 'failed', 'cancelled'].includes(baseExecution.status)
+    ? baseExecution.status
+    : (statusOverride ?? baseExecution.status);
   const mergedSteps = baseExecution.steps.map((step) => ({
     ...step,
     status: stepOverrides[step.stepId] ?? step.status,
@@ -147,387 +145,516 @@ export function ExecutionDetailPage({
   const mergedLogs = [...baseExecution.logs, ...liveLogs];
   const isTerminal = effectiveStatus === 'completed' || effectiveStatus === 'failed' || effectiveStatus === 'cancelled';
 
-  const handleSubmitAnswer = () => {
-    const trimmed = answerText.trim() || baseExecution.waitingQuestion?.recommendedOptionLabel || '';
-    if (!trimmed) return;
-    actions.onAnswerWaitingInput(baseExecution.id, trimmed);
-    setAnswerText('');
-  };
-
-  const handleSendInstruction = () => {
-    const trimmed = instructionText.trim();
-    if (!trimmed) return;
-    actions.onInterveneExecution(baseExecution.id, 'add_instruction', trimmed);
-    setInstructionText('');
-  };
-
+  const e = baseExecution;
+  const repository = state.works.find((work) => work.id === e.workId)?.repository;
+  const question = effectiveStatus === 'waiting_input' ? e.waitingQuestion : undefined;
+  const waiting = mergedSteps.findIndex((step) => step.status === 'waiting_input');
+  const current = mergedSteps.find((step) => step.status === effectiveStatus);
+  const answer = answerText.trim() || question?.recommendedOptionLabel?.trim();
+  const input = useRef<HTMLInputElement>(null);
+  const [submitted, setSubmitted] = useState<string>();
+  const [taken, setTaken] = useState(false);
+  const [confirm, setConfirm] = useState<'takeover' | 'cancel' | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(''), 2200);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setFeedback('已复制');
+    } catch {
+      setFeedback('无法复制，请检查剪贴板权限');
+    }
+  }
+  const meta = EXECUTION_STATUS_META[effectiveStatus];
+  const mode = !isTerminal && (taken ? 'takeover' : paused ? 'paused' : null);
+  const usage = e.tokenUsageSummary.match(/输入\s*([\d,]+)\s*\/\s*输出\s*([\d,]+)\s*tokens/i);
+  const inCount = Number(usage?.[1]?.replaceAll(',', '') ?? 0);
+  const outCount = Number(usage?.[2]?.replaceAll(',', '') ?? 0);
+  const cancel = confirm === 'cancel';
   return (
-    <div
-      data-testid="page-execution-detail"
-      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--fasrun-space-4)', minWidth: 0 }}
-    >
-      {/* Header with Agent Identity Bar (1.6 Figma rule) */}
-      <header style={{ display: 'grid', gap: '8px' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
-            <Button variant="ghost" onClick={() => actions.onOpenWorkDetail(baseExecution.workId, 'executions')}>
-              ← 返回工作 {baseExecution.workKey}
-            </Button>
-            <TabularNumber value={baseExecution.code} />
-            <ExecutionStatusBadge status={effectiveStatus} showPrimaryAction={effectiveStatus !== 'cancelled'} />
+    <div className="b5-execution" data-testid="page-execution-detail">
+      <style>{executionDetailStyles}</style>
+      <header>
+        <div className="ctx-row">
+          <div className="ctx-left">
+            <button className="btn btn-ghost btn-sm" onClick={() => actions.onOpenWorkDetail(e.workId, 'executions')}>
+              <ArrowLeft size={14} />
+              返回工作 {e.workKey}
+            </button>
+            <span className="ctx-sep" />
+            <button className="copy-id-pill" title="复制执行编号" onClick={() => void copy(e.code)}>
+              {e.code}
+              <Copy size={13} />
+            </button>
             <span
-              data-testid="sse-connection-indicator"
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                padding: '2px 8px',
-                borderRadius: 'var(--fasrun-radius-full)',
-                backgroundColor: sseConnected ? 'var(--fasrun-color-success-bg)' : 'var(--fasrun-color-neutral-bg)',
-                color: sseConnected ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-neutral)',
-              }}
+              className={'status-pill st-' + (mode || effectiveStatus)}
+              data-fasrun-status-layer="execution"
+              data-fasrun-status={effectiveStatus}
+              data-fasrun-allow-retry={String(meta.allowRetry)}
             >
-              {sseConnected ? 'SSE 实时流已连接' : '快照模式'}
+              {mode === 'takeover' ? '人工接管中' : mode === 'paused' ? '已暂停' : meta.label}
+              {!mode && !isTerminal && meta.primaryActionLabel && (
+                <span data-fasrun-primary-action={meta.primaryActionLabel}> · {meta.primaryActionLabel}</span>
+              )}
+            </span>
+            <span className="snapshot-pill" data-testid="sse-connection-indicator">
+              <Layers size={13} />
+              {sseConnected ? '实时连接' : '快照模式'}
             </span>
           </div>
-
-          <Button
-            variant="secondary"
-            data-testid="exec-open-trace-btn"
-            onClick={() => actions.onOpenTraceForWork(baseExecution.workKey, baseExecution.traceId)}
-          >
-            查看调用链路（C2）
-          </Button>
+          {canViewLogs && e.traceId && (
+            <button
+              className="btn btn-outline btn-sm"
+              data-testid="exec-open-trace-btn"
+              onClick={() => actions.onOpenTraceForWork(e.workKey, e.traceId)}
+            >
+              <Activity size={14} />
+              查看调用链路
+            </button>
+          )}
         </div>
-
-        <h1 style={{ margin: 0, fontSize: '21px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
-          {baseExecution.code} · {baseExecution.workTitle}
-        </h1>
-
-        {/* Agent Identity & Call Mode Bar */}
-        <div
-          data-testid="execution-agent-identity-bar"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: '12px',
-            padding: '10px 14px',
-            borderRadius: 'var(--fasrun-radius-md)',
-            border: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface)',
-            fontSize: '13px',
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
-            <UserCheck size={14} aria-hidden="true" />
-            <span>
-              {baseExecution.agentDisplayName} · 代表 {baseExecution.actingForMemberName}
+        <div className="title-row">
+          <h1 className="page-h1">
+            <span>{e.code}</span> · {e.workTitle}
+          </h1>
+          {repository && (
+            <span className="repo-chip">
+              <GitBranch size={13} />
+              {repository}
             </span>
-          </span>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              color: 'var(--fasrun-color-text-secondary)',
-            }}
-          >
-            <Server size={14} aria-hidden="true" />
-            <span>运行节点：{baseExecution.nodeHostname}</span>
-          </span>
-          <span data-testid="execution-cost-display">
-            <CostDisplay
-              callMode={baseExecution.callMode}
-              {...(baseExecution.costCents !== undefined ? { costCents: baseExecution.costCents } : {})}
-            />
-          </span>
-          <span style={{ color: 'var(--fasrun-color-text-muted)', fontSize: '12px' }}>
-            耗时：{formatDurationChinese(baseExecution.durationMs)} · {baseExecution.tokenUsageSummary}
-          </span>
+          )}
         </div>
       </header>
-
-      {/* Waiting Input Inline Reply Box (1.6 Figma: 可在 Fasrun 中回答，也可在原工单中回答) */}
-      {effectiveStatus === 'waiting_input' && baseExecution.waitingQuestion ? (
-        <Card
-          title="等待澄清输入"
-          subtitle="提问可在 Fasrun 工作台、飞书卡片或原工单中任一处回答，回答后三处同步更新"
-          testId="execution-waiting-input-card"
-        >
-          <div style={{ display: 'grid', gap: '10px' }}>
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius-md)',
-                backgroundColor: 'var(--fasrun-color-waiting-bg)',
-                color: 'var(--fasrun-color-waiting)',
-                fontSize: '13px',
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '8px',
-              }}
-            >
-              <MessageCircleQuestion size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span>{baseExecution.waitingQuestion.prompt}</span>
-            </div>
-
-            {baseExecution.waitingQuestion.recommendedOptionLabel ? (
-              <div style={{ fontSize: '12px', color: 'var(--fasrun-color-info)' }}>
-                Agent 推荐方案：{baseExecution.waitingQuestion.recommendedOptionLabel}
-              </div>
-            ) : null}
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              <input
-                type="text"
-                aria-label="回答澄清提问"
-                data-testid="waiting-input-answer-field"
-                value={answerText}
-                onChange={(e) => setAnswerText(e.target.value)}
-                placeholder="输入回答或留空直接采纳推荐方案..."
-                style={{
-                  flex: '1 1 260px',
-                  padding: '8px 12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                  color: 'var(--fasrun-color-text-primary)',
-                  fontSize: '13px',
-                }}
-              />
-              <Button variant="primary" data-testid="waiting-input-submit-btn" onClick={handleSubmitAnswer}>
-                提交回答并恢复执行
-              </Button>
-            </div>
-          </div>
-        </Card>
-      ) : null}
-
-      {/* Failure or Cancelled Notice */}
-      {effectiveStatus === 'failed' && baseExecution.failureReason ? (
-        <div
-          role="alert"
-          data-testid="execution-failure-banner"
-          style={{
-            padding: '12px 14px',
-            borderRadius: 'var(--fasrun-radius-md)',
-            backgroundColor: 'var(--fasrun-color-danger-bg)',
-            color: 'var(--fasrun-color-danger)',
-            fontSize: '13px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <AlertTriangle size={16} aria-hidden="true" />
-          <span>执行失败原因：{baseExecution.failureReason}</span>
+      <section className="telemetry-strip" data-testid="execution-agent-identity-bar">
+        <div className="tel-cell">
+          <span className="tel-label">执行器与委托人</span>
+          <strong className="tel-val">{e.agentDisplayName}</strong>
+          <span className="tel-sub">
+            <span className="mini-avatar" aria-hidden>
+              {e.actingForMemberName[0]}
+            </span>{' '}
+            代表 {e.actingForMemberName}
+          </span>
         </div>
-      ) : null}
-
-      {effectiveStatus === 'cancelled' ? (
-        <div
-          data-testid="execution-cancelled-banner"
-          style={{
-            padding: '12px 14px',
-            borderRadius: 'var(--fasrun-radius-md)',
-            backgroundColor: 'var(--fasrun-color-cancelled-bg)',
-            color: 'var(--fasrun-color-cancelled)',
-            fontSize: '13px',
-          }}
-        >
-          执行已取消：{baseExecution.cancelReason ?? '已由人工终止'}（按 1.6 规则，已取消状态不提供「重试」）
+        <div className="tel-cell">
+          <span className="tel-label">运行节点与通道</span>
+          <strong className="tel-val mono">{e.nodeHostname}</strong>
+          <span className="tel-sub">{e.teamName}</span>
         </div>
-      ) : null}
-
-      {/* Human Intervention Controls (Hidden retry when cancelled!) */}
-      <Card
-        title="人工介入控制"
-        subtitle="支持暂停/恢复、人工接管、取消与补充指示（所有介入动作均写入审计）"
-        testId="execution-intervention-controls"
-      >
-        <div style={{ display: 'grid', gap: '10px' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {!isTerminal ? (
-              <>
-                <Button
-                  variant="secondary"
-                  data-testid="btn-intervene-pause-resume"
-                  onClick={() => {
-                    const next = !paused;
-                    setPaused(next);
-                    actions.onInterveneExecution(baseExecution.id, next ? 'pause' : 'resume');
-                  }}
-                >
-                  {paused ? <Play size={14} aria-hidden="true" /> : <PauseCircle size={14} aria-hidden="true" />}
-                  <span>{paused ? '恢复执行' : '暂停执行'}</span>
-                </Button>
-
-                <Button
-                  variant="secondary"
-                  data-testid="btn-intervene-takeover"
-                  onClick={() => actions.onInterveneExecution(baseExecution.id, 'takeover')}
-                >
-                  <UserCheck size={14} aria-hidden="true" />
-                  <span>人工接管</span>
-                </Button>
-
-                <Button
-                  variant="danger"
-                  data-testid="btn-intervene-cancel"
-                  onClick={() => actions.onInterveneExecution(baseExecution.id, 'cancel')}
-                >
-                  <XCircle size={14} aria-hidden="true" />
-                  <span>取消执行</span>
-                </Button>
-              </>
+        <div className="tel-cell">
+          <span className="tel-label">执行耗时</span>
+          <strong className="tel-val mono">{formatDurationChinese(e.durationMs)}</strong>
+          <span className="tel-sub">
+            {!isTerminal && current?.durationMs != null
+              ? '当前阶段 ' + formatDurationChinese(current.durationMs)
+              : meta.label}
+          </span>
+        </div>
+        <div className="tel-cell">
+          <span className="tel-label">额度与 Token 消耗</span>
+          <span data-testid="execution-cost-display" className="quota">
+            {e.callMode === 'personal_subscription' ? (
+              '个人订阅额度 · 不计金额'
+            ) : canViewCost ? (
+              <CostDisplay callMode={e.callMode} {...(e.costCents !== undefined ? { costCents: e.costCents } : {})} />
             ) : (
-              <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-                {effectiveStatus === 'cancelled'
-                  ? '当前执行已取消，不提供重试操作。'
-                  : effectiveStatus === 'completed'
-                    ? '当前执行已完成。'
-                    : '当前执行已失败，请在工作详情中发起续修或人工接管。'}
-              </span>
+              '团队 API 预算'
+            )}
+          </span>
+          <span className="tel-sub">{usage?.[0] ?? e.tokenUsageSummary}</span>
+          {inCount + outCount > 0 && (
+            <div className="token-bar" aria-hidden>
+              <span className="token-in" style={{ flex: inCount }} />
+              <span className="token-out" style={{ flex: outCount }} />
+            </div>
+          )}
+        </div>
+      </section>
+      {question && (
+        <section className="hero-card clarify" data-testid="execution-waiting-input-card">
+          <div className="hero-head">
+            <div className="hero-title">
+              <MessageCircleQuestion size={16} />
+              等待澄清输入
+              {waiting >= 0 && <span className="status-pill st-waiting_input">步骤 {waiting + 1} 挂起中</span>}
+            </div>
+            {question.ticketReplySupported && (
+              <span className="sync-channels">可在工作台或原工单 {e.workKey} 回答</span>
             )}
           </div>
-
-          {!isTerminal ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          <div className="hero-body">
+            <div className="question-box">
+              <MessageCircleQuestion size={16} />
+              {question.prompt}
+            </div>
+            {canIntervene && question.recommendedOptionLabel && (
+              <div className="rec-row">
+                <div className="ctx-left">
+                  <span className="rec-tag">Agent 推荐方案</span>
+                  {question.recommendedOptionLabel}
+                </div>
+                <button
+                  className="quick-chip"
+                  onClick={() => {
+                    setAnswerText(question.recommendedOptionLabel ?? '');
+                    input.current?.focus();
+                  }}
+                >
+                  点击填入推荐
+                </button>
+              </div>
+            )}
+            {canIntervene && (
+              <form
+                className="reply-row"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!answer || submitted === question.gateId) return;
+                  setSubmitted(question.gateId);
+                  setStatusOverride(null);
+                  setStepOverrides({});
+                  actions.onAnswerWaitingInput(e.id, answer);
+                  setAnswerText('');
+                  setPaused(false);
+                }}
+              >
+                <input
+                  ref={input}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  className="text-input"
+                  aria-label="回答澄清提问"
+                  data-testid="waiting-input-answer-field"
+                  value={answerText}
+                  onChange={(event) => setAnswerText(event.target.value)}
+                  placeholder={
+                    question.recommendedOptionLabel
+                      ? '输入回答或留空直接采纳推荐方案…（⌘/Ctrl + Enter 提交）'
+                      : '输入回答…'
+                  }
+                />
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={!answer || submitted === question.gateId}
+                  data-testid="waiting-input-submit-btn"
+                >
+                  提交回答并恢复执行
+                </button>
+              </form>
+            )}
+          </div>
+        </section>
+      )}
+      {effectiveStatus === 'failed' && (
+        <div role="alert" className="status-banner danger" data-testid="execution-failure-banner">
+          执行失败 · {e.failureReason}
+        </div>
+      )}
+      {effectiveStatus === 'cancelled' && (
+        <div className="status-banner st-cancelled" data-testid="execution-cancelled-banner">
+          执行已取消 · {e.cancelReason}
+        </div>
+      )}
+      {effectiveStatus === 'completed' && <div className="status-banner ok">执行已完成</div>}
+      {!isTerminal && canIntervene && (
+        <section className="ctrl-card" data-testid="execution-intervention-controls">
+          <div className="ctrl-top">
+            <div className="ctrl-left">
+              <strong className="ctrl-title">
+                <ShieldCheck size={16} />
+                人工介入控制
+              </strong>
+              <span className="tel-label">所有介入动作均写入审计</span>
+            </div>
+            <div className="ctrl-btns">
+              <button
+                className="btn btn-outline btn-sm"
+                data-testid="btn-intervene-pause-resume"
+                disabled={taken}
+                onClick={() => {
+                  actions.onInterveneExecution(e.id, paused ? 'resume' : 'pause');
+                  setPaused(!paused);
+                }}
+              >
+                {paused ? <Play size={14} /> : <PauseCircle size={14} />}
+                {paused ? '恢复执行' : '暂停执行'}
+              </button>
+              <button
+                className="btn btn-outline btn-sm"
+                disabled={taken}
+                data-testid="btn-intervene-takeover"
+                onClick={() => {
+                  setConfirm('takeover');
+                  dialog.current?.showModal();
+                }}
+              >
+                <UserCheck size={14} />
+                人工接管
+              </button>
+              <button
+                className="btn btn-danger-outline btn-sm"
+                data-testid="btn-intervene-cancel"
+                onClick={() => {
+                  setConfirm('cancel');
+                  dialog.current?.showModal();
+                }}
+              >
+                <XCircle size={14} />
+                取消执行
+              </button>
+            </div>
+          </div>
+          <form
+            className="inject-row"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!instructionText.trim()) return;
+              actions.onInterveneExecution(e.id, 'add_instruction', instructionText.trim());
+              setInstructionText('');
+            }}
+          >
+            <label className="inject-input-wrap">
+              <span className="inject-prefix">注入上下文</span>
               <input
-                type="text"
                 aria-label="向执行中的 Agent 发送补充指示"
                 data-testid="intervene-instruction-input"
                 value={instructionText}
-                onChange={(e) => setInstructionText(e.target.value)}
-                placeholder="输入补充指示（将在下一个安全检查点注入 Agent 上下文）..."
-                style={{
-                  flex: '1 1 260px',
-                  padding: '7px 12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                  color: 'var(--fasrun-color-text-primary)',
-                  fontSize: '13px',
-                }}
+                onChange={(event) => setInstructionText(event.target.value)}
+                placeholder="输入补充指示（将在下一个安全检查点注入 Agent 上下文）…"
               />
-              <Button variant="secondary" data-testid="btn-send-instruction" onClick={handleSendInstruction}>
-                发送补充指示
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      </Card>
-
-      {/* Steps Progress + Live Sanitized Logs */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
-          gap: 'var(--fasrun-space-4)',
-          alignItems: 'start',
-        }}
-      >
-        <Card title="执行步骤进度" testId="execution-steps-card">
-          <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '8px' }}>
-            {mergedSteps.map((step, idx) => (
-              <li
-                key={step.stepId}
-                data-testid={`exec-step-${step.stepId}`}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px',
-                  borderRadius: 'var(--fasrun-radius-md)',
-                  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                  border: '1px solid var(--fasrun-color-border)',
-                }}
-              >
-                <div style={{ display: 'grid', gap: '2px', minWidth: 0 }}>
-                  <span style={{ fontSize: '13px', fontWeight: 600 }}>
-                    <TabularNumber value={`${idx + 1}.`} /> {step.name}
-                  </span>
-                  {step.durationMs !== undefined ? (
-                    <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                      耗时 {formatDurationChinese(step.durationMs)}
-                    </span>
-                  ) : null}
-                </div>
-                <div style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
-                  <ExecutionStatusBadge status={step.status} />
-                </div>
-              </li>
-            ))}
-          </ol>
-        </Card>
-
-        <Card
-          title="实时执行日志（已脱敏）"
-          subtitle="仅日志时间戳采用时刻格式（HH:mm:ss），严禁输出凭据与源码原文"
-          testId="execution-live-logs-card"
-        >
-          <div
-            data-testid="execution-logs-stream"
-            style={{
-              display: 'grid',
-              gap: '6px',
-              padding: '10px',
-              borderRadius: 'var(--fasrun-radius-md)',
-              backgroundColor: 'var(--fasrun-color-surface-elevated)',
-              fontFamily: 'var(--fasrun-font-mono)',
-              fontSize: '12px',
+            </label>
+            <button
+              className="btn btn-outline btn-sm"
+              type="submit"
+              disabled={!instructionText.trim()}
+              data-testid="btn-send-instruction"
+            >
+              发送补充指示
+            </button>
+          </form>
+          <dialog
+            ref={dialog}
+            aria-label={cancel ? '取消执行' : '人工接管'}
+            onClose={() => {
+              if (!dialog.current?.open) setConfirm(null);
             }}
           >
-            {mergedLogs.map((entry) => (
-              <div
-                key={entry.id}
-                data-testid={`exec-log-${entry.id}`}
-                style={{
-                  display: 'flex',
-                  gap: '8px',
-                  alignItems: 'baseline',
-                  lineHeight: 1.5,
-                  color:
-                    entry.level === 'error'
-                      ? 'var(--fasrun-color-danger)'
-                      : entry.level === 'warn'
-                        ? 'var(--fasrun-color-warning)'
-                        : 'var(--fasrun-color-text-primary)',
+            <strong>{cancel ? '确认取消执行？' : '确认人工接管？'}</strong>
+            <p>
+              {e.code} {cancel ? '取消后无法恢复本次执行。' : '将转为人工处理。'}
+            </p>
+            <div className="ctrl-btns">
+              <button className="btn btn-outline" onClick={() => dialog.current?.close()}>
+                返回
+              </button>
+              <button
+                className={cancel ? 'btn btn-danger' : 'btn btn-primary'}
+                data-testid="confirm-intervention"
+                onClick={() => {
+                  if (!confirm || !dialog.current?.open) return;
+                  dialog.current.close();
+                  actions.onInterveneExecution(e.id, confirm);
+                  if (!cancel) setTaken(true);
                 }}
               >
-                <Terminal size={12} aria-hidden="true" style={{ flexShrink: 0 }} />
-                <TabularNumber value={entry.timestamp} />
-                <span style={{ color: 'var(--fasrun-color-text-muted)', flexShrink: 0 }}>[{entry.stepName}]</span>
-                <span style={{ overflowWrap: 'anywhere' }}>{entry.message}</span>
-              </div>
-            ))}
-          </div>
-          {effectiveStatus === 'completed' ? (
-            <div
-              style={{
-                marginTop: '10px',
-                fontSize: '12px',
-                color: 'var(--fasrun-color-success)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-              }}
-            >
-              <CheckCircle2 size={14} aria-hidden="true" />
-              <span>所有步骤执行完毕且产物范围校验通过。</span>
+                {cancel ? '确认取消执行' : '确认接管'}
+              </button>
             </div>
-          ) : null}
-        </Card>
-      </div>
+          </dialog>
+        </section>
+      )}
+      <ExecutionPanels steps={mergedSteps} logs={mergedLogs} canViewLogs={canViewLogs} copy={copy} />
+      <span className="copy-result" role="status">
+        {feedback}
+      </span>
     </div>
+  );
+}
+
+function ExecutionPanels({
+  steps,
+  logs,
+  canViewLogs,
+  copy,
+}: {
+  steps: readonly ExecutionStepProgress[];
+  logs: readonly ExecutionStepLogItem[];
+  canViewLogs: boolean;
+  copy: (value: string) => Promise<void>;
+}) {
+  const [selected, select] = useState<string | null>(null);
+  const [query, search] = useState('');
+  const [dark, setDark] = useState(false);
+  const [auto, setAuto] = useState(true);
+  const stream = useRef<HTMLDivElement>(null);
+  const filter = steps.find((s) => s.stepId === selected);
+  const keyword = query.trim().toLowerCase();
+  const visible = canViewLogs
+    ? logs.filter(
+        (l) =>
+          (!filter || filter.name === l.stepName) &&
+          [l.timestamp, l.stepName, l.message].some((t) => t.toLowerCase().includes(keyword)),
+      )
+    : [];
+  const last = visible.at(-1)?.id;
+  useEffect(() => {
+    if (auto && stream.current) stream.current.scrollTop = stream.current.scrollHeight;
+  }, [auto, last, selected, query]);
+  return (
+    <section className="split-bottom">
+      <div className="panel-card" data-testid="execution-steps-card">
+        <div className="panel-head">
+          <strong className="panel-title">
+            执行步骤进度
+            <span className="snapshot-pill">
+              {steps.filter((s) => s.status === 'completed').length} / {steps.length} 步骤
+            </span>
+          </strong>
+          {canViewLogs &&
+            (filter ? (
+              <button className="btn btn-ghost btn-xs" onClick={() => select(null)}>
+                查看全部日志
+              </button>
+            ) : (
+              <span className="tel-label">点击步骤筛选日志</span>
+            ))}
+        </div>
+        <div className="panel-body step-list">
+          {!steps.length && '暂无执行步骤'}
+          {steps.map((s, i) => {
+            const active = filter?.stepId === s.stepId;
+            const state = {
+              completed: 'done',
+              failed: 'fail',
+              waiting_input: 'wait',
+              running: 'run',
+              queued: '',
+              cancelled: '',
+            }[s.status];
+            return (
+              <button
+                key={s.stepId}
+                disabled={!canViewLogs}
+                data-testid={'exec-step-' + s.stepId}
+                className={'step-card' + (active ? ' selected' : '')}
+                aria-pressed={active}
+                onClick={() => select(active ? null : s.stepId)}
+              >
+                <span className="step-left">
+                  <span className={'step-node ' + state} aria-hidden>
+                    {state === 'done' ? '✓' : state === 'fail' ? '×' : i + 1}
+                  </span>
+                  <span>
+                    <span className="step-name">
+                      {i + 1}. {s.name}
+                    </span>
+                    {s.durationMs != null && (
+                      <span className="step-meta">耗时 {formatDurationChinese(s.durationMs)}</span>
+                    )}
+                  </span>
+                </span>
+                <span
+                  data-fasrun-status-layer="execution"
+                  data-fasrun-status={s.status}
+                  className={'status-pill st-' + s.status}
+                >
+                  {EXECUTION_STATUS_META[s.status].label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="panel-card" data-testid="execution-live-logs-card">
+        <div className="panel-head">
+          <strong className="panel-title">
+            <Terminal size={15} />
+            实时执行日志{canViewLogs && <span className="security-pill">已脱敏 · 请勿输出凭据与源码原文</span>}
+          </strong>
+          {canViewLogs && (
+            <div className="log-tools">
+              <input
+                type="search"
+                className="log-search"
+                aria-label="筛选日志"
+                placeholder="筛选日志…"
+                value={query}
+                onChange={(event) => search(event.target.value)}
+              />
+              <button
+                className={'btn btn-xs ' + (auto ? 'btn-primary' : 'btn-outline')}
+                aria-pressed={auto}
+                onClick={() => setAuto(!auto)}
+              >
+                自动滚动
+              </button>
+              <button className="btn btn-xs btn-outline" aria-pressed={dark} onClick={() => setDark(!dark)}>
+                {dark ? '浅色终端' : '深色终端'}
+              </button>
+              <button
+                className="btn btn-xs btn-outline"
+                disabled={!visible.length}
+                onClick={() =>
+                  void copy(visible.map((l) => l.timestamp + ' [' + l.stepName + '] ' + l.message).join('\n'))
+                }
+              >
+                <Copy size={12} />
+                复制
+              </button>
+            </div>
+          )}
+        </div>
+        {!canViewLogs ? (
+          <div className="panel-body">暂无查看日志的权限</div>
+        ) : (
+          <>
+            {filter && (
+              <div className="log-filter-bar">
+                {filter.name}
+                <button className="btn btn-ghost btn-xs" onClick={() => select(null)}>
+                  显示全部
+                </button>
+              </div>
+            )}
+            <div
+              className={'log-console' + (dark ? ' dark' : '')}
+              ref={stream}
+              data-testid="execution-logs-stream"
+              tabIndex={0}
+              role="region"
+              aria-label="执行日志"
+            >
+              {!visible.length && (logs.length ? '没有匹配的日志' : '暂无日志')}
+              {visible.map((l) => (
+                <div
+                  key={l.id}
+                  className={'log-line ' + (l.level === 'error' ? 'err' : l.level)}
+                  data-testid={'exec-log-' + l.id}
+                >
+                  <span className="log-ts">{l.timestamp}</span>
+                  <span>
+                    <span className="log-step-tag">[{l.stepName}]</span>
+                    <span className="log-msg">{l.message}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="panel-foot">
+              显示 {visible.length} / {logs.length} 条日志
+            </div>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
