@@ -9,15 +9,17 @@ import { SearchResultsPage } from './CommandPaletteAndSearch.js';
 import { NotificationsPage } from './NotificationsPage.js';
 import { TodoInboxPage } from './TodoInboxPage.js';
 import type { WorkbenchActions, WorkbenchStateSnapshot } from './types.js';
-import { WorkbenchHomePage } from './WorkbenchHomePage.js';
+import { WorkbenchHomePage, type WorkbenchHomePageProps } from './WorkbenchHomePage.js';
 
 export interface CreateEntryWebPluginOptions {
   readonly getState: () => WorkbenchStateSnapshot;
   readonly actions: WorkbenchActions;
+  readonly onHomeDirtyChange?: (dirty: boolean) => void;
   readonly getInitialSearchQuery?: () => string;
 }
 
 export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): FrontendPluginManifest {
+  let layout: WorkbenchHomePageProps['initialLayout'];
   return createFrontendPlugin({
     id: 'fasrun.plugin.entry',
     displayName: '个人工作台与待办通知',
@@ -70,6 +72,12 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <WorkbenchHomePage
+            memberName={ctx.memberDisplayName}
+            onDirtyChange={options.onHomeDirtyChange}
+            initialLayout={layout}
+            saveLayout={(next) => {
+              layout = next;
+            }}
             state={options.getState()}
             actions={options.actions}
             onNavigate={(path) => ctx.navigate(path)}

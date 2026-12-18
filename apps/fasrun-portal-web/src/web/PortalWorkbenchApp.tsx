@@ -710,8 +710,8 @@ export function PortalWorkbenchApp({
         );
         setNoticeBanner(
           adoptedRecommendation
-            ? `已采纳推荐项并同步回写飞书卡片与外部工单（处理人：${persona.displayName}）`
-            : `已提交待办决策并同步回写飞书卡片与外部工单（处理人：${persona.displayName}）`,
+            ? `已采纳推荐项（处理人：${persona.displayName}）`
+            : `已提交待办决策（处理人：${persona.displayName}）`,
         );
       },
       markNotificationRead: (notificationId) => {
@@ -1099,6 +1099,7 @@ export function PortalWorkbenchApp({
     };
 
     const entryPlugin = createEntryWebPlugin({
+      onHomeDirtyChange: markDirty,
       getState: () => stateRef.current,
       actions: stableActions,
       getInitialSearchQuery: () => searchQueryRef.current,
@@ -1318,7 +1319,7 @@ export function PortalWorkbenchApp({
       connectPlugin,
       portalCorePlugin,
     ]);
-  }, [subscribeExecutionEvents, sseStreamUrl, exit]);
+  }, [subscribeExecutionEvents, sseStreamUrl, exit, markDirty]);
 
   const ctx: FrontendRuntimeContext = {
     orgId,
@@ -2017,7 +2018,13 @@ export function PortalWorkbenchApp({
                 ) : platformOnly ? (
                   <section role="alert">无权限访问</section>
                 ) : (
-                  <WorkbenchHomePage state={scopedState} actions={actions} onNavigate={navigate} />
+                  <WorkbenchHomePage
+                    memberName={persona.displayName}
+                    onDirtyChange={markDirty}
+                    state={scopedState}
+                    actions={actions}
+                    onNavigate={navigate}
+                  />
                 )}
               </div>
             )}
