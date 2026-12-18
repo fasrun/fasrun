@@ -1,26 +1,27 @@
+import { Badge, rowData } from './work-list-row.js';
+import { Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
 import { useEffect, useRef, useState } from 'react';
 import {
+  CircleHelp,
   ChevronLeft,
   ChevronRight,
   Search,
   SlidersHorizontal,
   X,
-  WORK_STATUS_META,
-  formatCostDisplay,
-  formatDurationChinese,
+  PanelLeft,
+  List,
+  Users,
+  UserCheck,
 } from '@fasrun/ui';
-import type {
-  DetailedWorkModel,
-  ExecutionDetailModel,
-  OrchestrationActions,
-  OrchestrationStateSnapshot,
-} from './types.js';
+import type { DetailedWorkModel, OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
 import { workListStyles } from './work-list-styles.js';
 
 export interface WorkListPageProps {
   readonly state: OrchestrationStateSnapshot;
   readonly actions: OrchestrationActions;
   readonly memberName?: string;
+  readonly canViewLogs?: boolean;
+  readonly getDecision?: (id: string) => WorkDecision | undefined;
   readonly pendingIds?: readonly string[];
   readonly canViewCost?: boolean;
   readonly openTodos?: () => void;
@@ -37,75 +38,6 @@ const tabs = {
 type Tab = keyof typeof tabs;
 const pageSize = 10;
 
-function rowData(work: DetailedWorkModel, run: ExecutionDetailModel | undefined, allowed: boolean) {
-  const cents = allowed && run?.callMode === 'team_api' ? run.costCents : undefined;
-  const cost =
-    run?.callMode === 'personal_subscription'
-      ? '订阅'
-      : cents === undefined
-        ? '—'
-        : formatCostDisplay({ callMode: 'team_api', costCents: cents }).displayText;
-  const steps = run?.steps.length ? run.steps : work.planSteps;
-  const active = steps.findIndex((s) => s.status !== 'completed');
-  const stage = steps.length
-    ? (active === -1 ? '已完成' : (steps[active]?.name ?? '—')) +
-      ' ' +
-      (active === -1 ? steps.length : active + 1) +
-      '/' +
-      steps.length
-    : '—';
-  const shortStage =
-    active < 0
-      ? stage
-      : {
-          running: '执行',
-          waiting_input: '等待',
-          failed: '失败',
-          cancelled: '取消',
-          queued: '排队',
-          pending: '待执行',
-          waiting: '等待',
-          completed: '完成',
-        }[steps[active]?.status ?? 'pending'] +
-        ' ' +
-        (active + 1) +
-        '/' +
-        steps.length;
-  const checks = work.reviewPrs.flatMap((pr) => pr.externalChecks);
-  const failed = checks.filter((c) => c.status === 'failed').length;
-  const passed = checks.filter((c) => c.status === 'passed').length;
-  const check = failed
-    ? '× ' + failed + ' 项未通过'
-    : checks.length
-      ? (passed === checks.length ? '✓ ' : '') + passed + '/' + checks.length
-      : '—';
-  return {
-    work,
-    run,
-    steps,
-    stage,
-    shortStage,
-    cents,
-    cost,
-    check,
-    checkTone: failed ? 'bad' : checks.length && passed === checks.length ? 'good' : '',
-  };
-}
-type Row = ReturnType<typeof rowData>;
-function Badge({ work }: { work: DetailedWorkModel }) {
-  const info = WORK_STATUS_META[work.status];
-  return (
-    <span
-      className="wl-badge"
-      data-fasrun-status-layer="work"
-      data-fasrun-status={work.status}
-      data-tone={info.tone}
-      title={info.description}
-    >
-      {info.label}
-    </span>
-  );
-}
 function Failure({ work }: { work: DetailedWorkModel }) {
   return work.lastExecutionFailed ? (
     <span className="wl-fail" data-testid={'work-failed-hint-' + work.key}>
@@ -113,120 +45,23 @@ function Failure({ work }: { work: DetailedWorkModel }) {
     </span>
   ) : null;
 }
-function Preview({
-  row,
-  actions,
-  close,
-  todos,
-}: {
-  row: Row;
-  actions: OrchestrationActions;
-  close: () => void;
-  todos: (() => void) | undefined;
-}) {
-  const { work, run, cost, stage, steps } = row;
-  return (
-    <section className="wl-preview" data-testid="work-list-right-preview" aria-label="工作预览">
-      <div className="wl-flex">
-        <code>{work.key}</code>
-        <button
-          className="wl-end"
-          data-testid="open-full-work-detail-btn"
-          onClick={() => actions.onOpenWorkDetail(work.id, 'spec')}
-        >
-          ↗ 打开完整工作详情
-        </button>
-        <button aria-label="关闭分屏" onClick={close}>
-          <X size={16} />
-        </button>
-      </div>
-      <h2>
-        {work.title} <Badge work={work} />
-      </h2>
-      <dl>
-        {[
-          ['发起人', work.triggerMemberName],
-          ['仓库', work.repository],
-          ['当前阶段', stage],
-          ['本次成本', cost],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {work.lastExecutionFailed && (
-        <div className="wl-alert">
-          <strong>最近一次执行失败</strong> {run?.failureReason}
-        </div>
-      )}
-      <p>{work.summary}</p>
-      {run?.waitingQuestion && <p className="wl-alert">{run.waitingQuestion.prompt}</p>}
-      <div className="wl-flex wl-actions">
-        {todos && (
-          <button className="wl-primary" onClick={todos}>
-            前往待我处理
-          </button>
-        )}
-        {run && (
-          <button data-testid="preview-open-execution-btn" onClick={() => actions.onOpenExecutionDetail(run.id)}>
-            查看执行详情
-          </button>
-        )}
-        <button onClick={() => actions.onOpenWorkDetail(work.id, 'plan')}>查看控制流计划</button>
-        <button onClick={() => actions.onOpenWorkDetail(work.id, 'review')}>查看评审 PR 链</button>
-      </div>
-      <div className="wl-box wl-steps">
-        <strong>{run?.steps.length ? '执行进度' : '计划进度'}</strong>
-        {run && (
-          <p>
-            {run.code} · {run.agentDisplayName} · {run.nodeHostname} · {formatDurationChinese(run.durationMs)}
-          </p>
-        )}
-        {steps.length ? (
-          <ol>
-            {steps.map((s) => (
-              <li key={s.stepId} data-step={s.status}>
-                <b>{s.name}</b>
-                <small>
-                  {
-                    {
-                      completed: '已完成',
-                      running: '执行中',
-                      waiting: '等待中',
-                      waiting_input: '等待输入',
-                      failed: '失败',
-                      pending: '待执行',
-                      cancelled: '已取消',
-                      queued: '排队中',
-                    }[s.status]
-                  }{' '}
-                  {'durationMs' in s && s.durationMs !== undefined && formatDurationChinese(s.durationMs)}
-                </small>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p>暂无步骤</p>
-        )}
-      </div>
-    </section>
-  );
-}
-
 type Popup = { work?: DetailedWorkModel; trigger: HTMLButtonElement; top: number; left: number };
 export function WorkListPage({
   state,
   actions,
   memberName,
   pendingIds = [],
+  getDecision,
+  canViewLogs = false,
   canViewCost = false,
   openTodos,
 }: WorkListPageProps) {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const [mine, setMine] = useState(Boolean(memberName));
+  const [showExport, setShowExport] = useState(false);
+  const [level, setLevel] = useState('');
+  const [onlyFailed, setOnlyFailed] = useState(false);
   const [repo, setRepo] = useState('');
   const [sort, setSort] = useState('default');
   const [page, setPage] = useState(0);
@@ -257,6 +92,8 @@ export function WorkListPage({
     .filter(
       (w) =>
         matches(w, tab) &&
+        (!level || w.autonomyLevel === level) &&
+        (!onlyFailed || w.lastExecutionFailed) &&
         (!repo || repo === w.repository) &&
         [w.key, w.title, w.repository, w.triggerMemberName].some((v) => v.toLowerCase().includes(search)),
     )
@@ -268,13 +105,47 @@ export function WorkListPage({
   const index = Math.min(page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
   const offset = index * pageSize;
   const visible = rows.slice(offset, offset + pageSize);
-  const active = rows.find((r) => r.work.id === preview);
+  const split = !!preview;
+  const active = split ? (rows.find((r) => r.work.id === preview) ?? rows[0]) : undefined;
+  const failedRun = active?.work.lastExecutionFailed
+    ? state.executions
+        .filter((e) => e.workId === active.work.id && e.status === 'failed')
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
+    : undefined;
+  const filters = [
+    { label: level && '分级：' + level, remove: () => setLevel('') },
+    { label: repo && '仓库：' + repo, remove: () => setRepo('') },
+    { label: onlyFailed ? '仅看最近一次执行失败' : '', remove: () => setOnlyFailed(false) },
+    { label: sort === 'cost' ? '按成本排序' : '', remove: () => setSort('default') },
+  ].filter((f) => f.label);
+  function clearFilters() {
+    setLevel('');
+    setOnlyFailed(false);
+    setSort('default');
+    setRepo('');
+    reset();
+  }
+  function restore() {
+    clearFilters();
+    setQuery('');
+    setMine(Boolean(memberName));
+    setTab('all');
+    setPreview('');
+  }
+  function choose(position: number) {
+    const row = rows[position];
+    if (!row) return;
+    if (Math.floor(position / pageSize) !== index) setSelected([]);
+    setPage(Math.floor(position / pageSize));
+    setLastOpened(row.work.id);
+    setPreview(row.work.id);
+  }
+
   const checked = visible.filter((r) => selected.includes(r.work.id));
   const all = visible.length > 0 && checked.length === visible.length;
   function reset() {
     setPage(0);
     setSelected([]);
-    setPreview('');
   }
   function open(id: string) {
     scroll.current = { top: root.current?.closest('main')?.scrollTop ?? 0, left: table.current?.scrollLeft ?? 0 };
@@ -283,6 +154,10 @@ export function WorkListPage({
     setPreview(id);
   }
   function close() {
+    if (active) {
+      setPage(Math.floor(rows.indexOf(active) / pageSize));
+      setLastOpened(active.work.id);
+    }
     setPreview('');
     requestAnimationFrame(() => {
       const main = root.current?.closest('main');
@@ -297,7 +172,7 @@ export function WorkListPage({
       return;
     }
     const rect = trigger.getBoundingClientRect();
-    const height = work ? 130 : 225;
+    const height = work ? 130 : 340;
     setPopup({
       trigger,
       ...(work ? { work } : {}),
@@ -331,11 +206,33 @@ export function WorkListPage({
   }, [notice]);
 
   useEffect(() => {
-    if (preview) {
-      root.current?.querySelector<HTMLElement>('.wl-preview button')?.focus();
+    if (split && !root.current?.contains(document.activeElement)) {
+      root.current?.querySelector<HTMLElement>('.wl-preview button')?.focus({ preventScroll: true });
     }
-  }, [preview]);
+  }, [split, active?.work.id]);
+  useEffect(() => {
+    if (split) root.current?.querySelector('.wl-compact[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [split, active?.work.id]);
   const menuWork = popup?.work;
+  const scope = (
+    <div className="wl-scope">
+      {[true, false].map((v) => (
+        <button
+          key={String(v)}
+          disabled={v && !memberName}
+          aria-pressed={mine === v}
+          onClick={() => {
+            setMine(v);
+            setRepo('');
+            reset();
+          }}
+        >
+          {!split && (v ? <UserCheck size={14} /> : <Users size={14} />)}
+          {v ? '我的' : '全部'}
+        </button>
+      ))}
+    </div>
+  );
   const controls = (
     <div className="wl-flex wl-controls">
       <div className="wl-tabs">
@@ -355,44 +252,29 @@ export function WorkListPage({
         ))}
       </div>
       <div className="wl-flex">
-        <div className="wl-scope">
-          {[true, false].map((v) => (
-            <button
-              key={String(v)}
-              disabled={v && !memberName}
-              aria-pressed={mine === v}
-              onClick={() => {
-                setMine(v);
-                setRepo('');
+        {!split && scope}
+        <>
+          <label className="wl-search">
+            <Search size={15} />
+            <input
+              type="search"
+              aria-label="搜索工作"
+              data-testid="work-list-search"
+              placeholder="搜索编号、标题、仓库"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
                 reset();
               }}
-            >
-              {v ? '我的' : '全部'}
-            </button>
-          ))}
-        </div>
-        {!active && (
-          <>
-            <label className="wl-search">
-              <Search size={15} />
-              <input
-                type="search"
-                aria-label="搜索工作"
-                data-testid="work-list-search"
-                placeholder="搜索编号、标题、仓库"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  reset();
-                }}
-              />
-            </label>
+            />
+          </label>
+          {!split && (
             <button className="wl-btn" aria-expanded={!!popup && !menuWork} onClick={(e) => toggle(e.currentTarget)}>
               <SlidersHorizontal size={14} />
-              筛选{(repo || sort !== 'default') && ' ·'}
+              筛选{filters.length > 0 && ' ' + filters.length}
             </button>
-          </>
-        )}
+          )}
+        </>
       </div>
     </div>
   );
@@ -402,30 +284,58 @@ export function WorkListPage({
       data-testid="page-work-list"
       ref={root}
       onKeyDown={(e) => {
+        if (
+          showExport ||
+          (e.target instanceof Element && e.target.closest('[role=dialog]')) ||
+          (e.target instanceof HTMLTextAreaElement && e.key !== 'Escape')
+        )
+          return;
+        if (split && active && ['ArrowDown', 'ArrowUp'].includes(e.key) && !(e.target instanceof HTMLInputElement)) {
+          e.preventDefault();
+          choose((rows.indexOf(active) + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
+          return;
+        }
         if (e.key !== 'Escape') return;
         if (popup) {
           e.stopPropagation();
           setPopup(null);
           popup.trigger.focus();
-        } else if (active) {
+        } else if (split) {
           e.stopPropagation();
           close();
         }
       }}
     >
       <style>{workListStyles}</style>
-      <div className={active ? 'wl-split' : ''} data-testid="work-list-split-pane">
+      {showExport && <ExportDialog count={rows.length} total={state.works.length} close={() => setShowExport(false)} />}
+      <div className={split ? 'wl-split' : ''} data-testid="work-list-split-pane">
         <div className="wl-left" data-testid="work-list-left-pane">
           <header className="wl-flex">
             <div>
-              <h1 className="wl-heading">工作列表</h1>
+              <div className="wl-flex">
+                <h1 className="wl-heading">工作列表</h1>
+                {!split && <span className="wl-team">{state.teamName}</span>}
+              </div>
               <div className="wl-sub" title="我的包含我发起的工作和分派给我的待办">
-                {!active && <>统计口径 · {state.teamName} · </>}我的 {personal.length} 项 · 全部 {state.works.length} 项
+                {!split && '统计口径：'}我的 <b>{personal.length}</b> 项 · 全部 <b>{state.works.length}</b> 项{' '}
+                {!split && <CircleHelp size={12} />}
               </div>
             </div>
-            {!active && (
-              <span className="wl-end" title="当前没有工作列表导出授权">
-                <button disabled className="wl-btn" aria-label="导出（当前没有工作列表导出授权）">
+            {split ? (
+              scope
+            ) : (
+              <span className="wl-end wl-flex">
+                <span className="wl-view">
+                  <button aria-pressed="true" onClick={() => setPreview('')}>
+                    <List size={14} />
+                    列表
+                  </button>
+                  <button aria-pressed="false" disabled={!rows.length} onClick={() => open(visible[0]?.work.id ?? '')}>
+                    <PanelLeft size={14} />
+                    分屏
+                  </button>
+                </span>
+                <button className="wl-btn" onClick={() => setShowExport(true)}>
                   <svg
                     width="15"
                     height="15"
@@ -443,30 +353,53 @@ export function WorkListPage({
             )}
           </header>
           {controls}
-          {active ? (
-            <div className="wl-box">
-              {rows.map(({ work, stage, check, cost }, position) => (
+          {filters.length > 0 && (
+            <div className="wl-flex wl-chips">
+              {filters.map((f) => (
+                <button
+                  key={f.label}
+                  onClick={() => {
+                    f.remove();
+                    reset();
+                  }}
+                >
+                  {f.label}
+                  <X size={12} />
+                </button>
+              ))}
+              <button onClick={clearFilters}>清除全部筛选</button>
+            </div>
+          )}
+          {split ? (
+            <div className="wl-rail">
+              {!rows.length && (
+                <button className="wl-btn" onClick={restore}>
+                  恢复默认视图
+                </button>
+              )}
+              {rows.map(({ work, shortStage, check, cost }, position) => (
                 <button
                   className="wl-compact"
-                  aria-pressed={work.id === preview}
+                  aria-pressed={work.id === active?.work.id}
                   data-testid={'work-row-' + work.key}
                   key={work.id}
-                  onClick={() => {
-                    if (Math.floor(position / pageSize) !== index) setSelected([]);
-                    setPage(Math.floor(position / pageSize));
-                    setLastOpened(work.id);
-                    setPreview(work.id);
-                  }}
+                  onClick={() => choose(position)}
                 >
                   <span className="wl-flex">
                     <code>{work.key}</code>
-                    <b>{work.title}</b>
+                    <span className="wl-level">{work.autonomyLevel}</span>
                     <span className="wl-end">
                       <Badge work={work} />
                     </span>
                   </span>
-                  <span className="wl-sub">
-                    {stage} · {check} · {cost} <Failure work={work} />
+                  <b>{work.title}</b>
+                  <span className="wl-flex wl-sub">
+                    {shortStage} · 检查 {check} · {cost}{' '}
+                    {work.lastExecutionFailed && (
+                      <span className="wl-fail wl-end" data-testid={'work-failed-hint-' + work.key}>
+                        上次失败
+                      </span>
+                    )}
                   </span>
                 </button>
               ))}
@@ -476,7 +409,7 @@ export function WorkListPage({
               {checked.length > 0 && (
                 <div className="wl-flex wl-batch">
                   <b>已选 {checked.length} 项</b>
-                  {['指派给…', '批量重试', '加入评审队列', '暂停'].map((label) => (
+                  {['指派负责人', '批量重试', '加入评审队列', '暂停'].map((label) => (
                     <button disabled key={label}>
                       {label}
                     </button>
@@ -492,7 +425,7 @@ export function WorkListPage({
                 <div className="wl-table" ref={table} role="region" aria-label="工作清单" tabIndex={0}>
                   <table>
                     <colgroup>
-                      {[42, undefined, 110, 168, 118, 76, 94, 88, 42].map((width, i) => (
+                      {[42, undefined, 112, 146, 82, 86, 106, 92, 74].map((width, i) => (
                         <col key={i} style={{ width }} />
                       ))}
                     </colgroup>
@@ -541,7 +474,8 @@ export function WorkListPage({
                             <td>
                               <button className="wl-title" data-return={id === lastOpened} onClick={() => open(id)}>
                                 {work.title}
-                              </button>
+                              </button>{' '}
+                              <span className="wl-level">{work.autonomyLevel}</span>
                               <div className="wl-meta">
                                 <button
                                   data-testid={i === 0 ? 'open-full-work-detail-btn' : undefined}
@@ -550,7 +484,7 @@ export function WorkListPage({
                                 >
                                   <code>{work.key}</code>
                                 </button>{' '}
-                                · {work.repository} · {work.autonomyLevel} <Failure work={work} />
+                                · {work.repository} <Failure work={work} />
                               </div>
                             </td>
                             <td>
@@ -567,13 +501,18 @@ export function WorkListPage({
                               </div>
                             </td>
                             <td className={checkTone}>{check}</td>
-                            <td>{cost}</td>
+                            <td>
+                              <span className={cost === '订阅' ? 'wl-level' : undefined}>{cost}</span>
+                            </td>
                             <td>
                               <span className="wl-avatar">{work.triggerMemberName.slice(0, 1)}</span>
                               {work.triggerMemberName}
                             </td>
                             <td title="暂无工作更新时间">—</td>
                             <td>
+                              <button aria-label={work.key + ' 分屏预览'} className="wl-dots" onClick={() => open(id)}>
+                                <PanelLeft size={15} />
+                              </button>
                               <button
                                 className="wl-dots"
                                 aria-label={work.key + ' 更多操作'}
@@ -592,17 +531,8 @@ export function WorkListPage({
                 {!visible.length && (
                   <p role="status" className="wl-empty">
                     当前范围暂无匹配的工作{' '}
-                    <button
-                      onClick={() => {
-                        setQuery('');
-                        setRepo('');
-                        setSort('default');
-                        setTab('all');
-                        setMine(false);
-                        reset();
-                      }}
-                    >
-                      查看全部
+                    <button className="wl-btn" onClick={restore}>
+                      恢复默认视图{' '}
                     </button>
                   </p>
                 )}
@@ -635,10 +565,18 @@ export function WorkListPage({
             </>
           )}
         </div>
+        {split && !active && (
+          <div className="wl-empty" role="status">
+            暂无匹配的工作 <button onClick={close}>关闭分屏</button>
+          </div>
+        )}
         {active && (
           <Preview
             key={active.work.id}
             row={active}
+            decision={getDecision?.(active.work.id)}
+            canViewLogs={canViewLogs}
+            failedRun={failedRun}
             actions={actions}
             close={close}
             todos={pending.has(active.work.id) ? openTodos : undefined}
@@ -682,6 +620,21 @@ export function WorkListPage({
           ) : (
             <>
               <label>
+                分级
+                <select
+                  value={level}
+                  onChange={(e) => {
+                    setLevel(e.target.value);
+                    reset();
+                  }}
+                >
+                  <option value="">全部分级</option>
+                  {['L1', 'L2', 'L3'].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
                 仓库筛选
                 <select
                   value={repo}
@@ -714,15 +667,18 @@ export function WorkListPage({
                   </option>
                 </select>
               </label>
-              <button
-                onClick={() => {
-                  setSort('default');
-                  setRepo('');
-                  reset();
-                }}
-              >
-                重置筛选
-              </button>
+              <label className="wl-only">
+                <input
+                  type="checkbox"
+                  checked={onlyFailed}
+                  onChange={(e) => {
+                    setOnlyFailed(e.target.checked);
+                    reset();
+                  }}
+                />
+                仅看最近一次执行失败
+              </label>
+              <button onClick={clearFilters}>重置筛选 </button>
             </>
           )}
         </div>

@@ -1226,6 +1226,45 @@ export function PortalWorkbenchApp({
 
     const orchestrationPlugin = createOrchestrationWebPlugin({
       getState: () => orchStateRef.current,
+      getWorkDecision: (memberId, workId) => {
+        const current = () =>
+          stateRef.current.todos.find(
+            (t) => t.workId === workId && t.status === 'pending' && t.assigneeMemberIds.includes(memberId),
+          );
+        const todo = current();
+        if (!todo || (todo.kind !== 'waiting_input' && todo.kind !== 'needs_human')) return;
+        const card = todo.decisionCard;
+        return {
+          id: todo.id,
+          kind: todo.kind,
+          prompt: card.blockingReason,
+          options: card.options,
+          recommended: card.recommendedOptionId ?? card.options.find((opt) => opt.recommended)?.id,
+          custom: card.allowFreeTextAnswer === true,
+          submit(answer) {
+            const latest = current();
+            if (latest?.id !== todo.id) return;
+            if ('selectedOptionId' in answer) {
+              const option = latest.decisionCard.options.find((opt) => opt.id === answer.selectedOptionId);
+              if (!option) return;
+              actionsRef.current.resolveTodo({
+                todoId: todo.id,
+                selectedOptionId: option.id,
+                adoptedRecommendation:
+                  option.id ===
+                  (latest.decisionCard.recommendedOptionId ??
+                    latest.decisionCard.options.find((opt) => opt.recommended)?.id),
+              });
+            } else if (latest.decisionCard.allowFreeTextAnswer && answer.freeTextAnswer.trim()) {
+              actionsRef.current.resolveTodo({
+                todoId: todo.id,
+                freeTextAnswer: answer.freeTextAnswer.trim(),
+                adoptedRecommendation: false,
+              });
+            }
+          },
+        };
+      },
       getPendingWorkIds: (memberId) =>
         stateRef.current.todos
           .filter((t) => t.status === 'pending' && t.assigneeMemberIds.includes(memberId))
