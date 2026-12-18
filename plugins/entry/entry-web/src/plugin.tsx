@@ -14,6 +14,8 @@ import { WorkbenchHomePage, type WorkbenchHomePageProps } from './WorkbenchHomeP
 export interface CreateEntryWebPluginOptions {
   readonly getState: () => WorkbenchStateSnapshot;
   readonly actions: WorkbenchActions;
+  readonly onOpenTodoWork?: (workId: string) => void;
+  readonly getTodoExecution?: (workId: string) => string | undefined;
   readonly getHomeCards?: () => WorkbenchHomePageProps['cards'];
   readonly getHomeRun?: (
     workId: string,
@@ -93,7 +95,20 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
         path: '/todos',
         title: '待我处理',
         requiredPermissions: ['work.view'],
-        render: () => <TodoInboxPage state={options.getState()} actions={options.actions} />,
+        render: (ctx) => {
+          const state = options.getState();
+          return (
+            <TodoInboxPage
+              key={JSON.stringify([ctx.memberId, state.orgId, state.teamId])}
+              state={state}
+              actions={options.actions}
+              memberId={ctx.memberId}
+              canDecide={ctx.hasPermission('work.create')}
+              onOpenWork={options.onOpenTodoWork}
+              getExecution={options.getTodoExecution}
+            />
+          );
+        },
       }),
       createPageExtension({
         id: 'entry.page.notifications',

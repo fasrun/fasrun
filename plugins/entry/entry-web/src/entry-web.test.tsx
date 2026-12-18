@@ -342,3 +342,47 @@ it('SF-10 T001 drags the entire editable card, highlights one target and reverts
     unmount();
   }
 });
+
+describe('SF-10 T001 todo inbox', () => {
+  it('keeps an alternative selection across density changes and resolves it once', () => {
+    const state = buildMainOrgState();
+    const todo = state.todos.find((t) => t.kind === 'waiting_input')!;
+    const actions = buildMockActions();
+    const { container, unmount } = renderElement(
+      <TodoInboxPage state={state} actions={actions} memberId={todo.assigneeMemberIds[0]!} canDecide />,
+    );
+    try {
+      const card = container.querySelector<HTMLElement>('[data-testid="todo-card-' + todo.id + '"]')!;
+      const radio = card.querySelectorAll<HTMLInputElement>('input[type=radio]')[1]!;
+      act(() => radio.click());
+      const density = container.querySelectorAll<HTMLButtonElement>('.density button');
+      act(() => density[1]!.click());
+      act(() => density[0]!.click());
+      const submit = card.querySelector<HTMLButtonElement>('[data-testid^=todo-submit-btn]')!;
+      act(() => {
+        submit.click();
+        submit.click();
+      });
+      expect(actions.resolveTodo).toHaveBeenCalledTimes(1);
+      expect(actions.resolveTodo).toHaveBeenCalledWith({
+        todoId: todo.id,
+        selectedOptionId: radio.value,
+        adoptedRecommendation: false,
+      });
+    } finally {
+      unmount();
+    }
+  });
+  it('keeps unassigned decisions read-only even with work creation permission', () => {
+    const { container, unmount } = renderElement(
+      <TodoInboxPage state={buildMainOrgState()} actions={buildMockActions()} memberId="unassigned" canDecide />,
+    );
+    try {
+      expect(container.querySelector('.btn-primary')).toBeNull();
+      expect(container.querySelector('input[type=radio]:enabled')).toBeNull();
+      expect(container.querySelector('.note-input')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+});
