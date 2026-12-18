@@ -410,6 +410,17 @@ export function PortalWorkbenchApp({
   }));
 
   const isMobile = mobileViewport ?? windowMobile;
+  const topbarActions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const actions = topbarActions.current;
+    if (!actions || typeof ResizeObserver === 'undefined') return;
+    // Role, scope and health changes can resize the controls without resizing the window.
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) actions.parentElement?.style.setProperty('--actions-width', entry.contentRect.width + 'px');
+    });
+    observer.observe(actions);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (mobileViewport !== undefined || typeof window === 'undefined') return;
@@ -1680,7 +1691,7 @@ export function PortalWorkbenchApp({
                 <kbd className="kbd-cap">⌘K</kbd>
               </button>
             </div>
-            <div className="topbar-actions">
+            <div ref={topbarActions} className="topbar-actions">
               <div className="fr-anchor" data-popup="health">
                 <button
                   type="button"
