@@ -39,6 +39,64 @@ afterEach(() => {
 });
 
 describe('TC-UI-010 · R-entry-011.S1/S2', () => {
+  it('persists only completed card edits across mounts and isolates members', () => {
+    const rolePreset = 'team_lead';
+    const first = mount({ rolePreset });
+    try {
+      first.click('workbench-edit-toggle');
+      first.text('添加卡片');
+      first.click('toggle-card-reviews');
+      key('Escape');
+      first.click('workbench-edit-toggle');
+      first.click('workbench-edit-toggle');
+      first.text('恢复默认');
+      first.text('取消');
+    } finally {
+      first.unmount();
+    }
+    const other = mount({ rolePreset: 'member' });
+    try {
+      expect(other.find('workbench-card-reviews')).toBeNull();
+    } finally {
+      other.unmount();
+    }
+    const restored = mount({ rolePreset });
+    try {
+      expect(restored.find('workbench-card-reviews')).toBeTruthy();
+    } finally {
+      restored.unmount();
+      for (const k of Object.keys(window.localStorage))
+        if (k.startsWith('fasrun.workbench.layout.v1:')) window.localStorage.removeItem(k);
+    }
+  });
+
+  it('scopes machine details, merged work and weekly team API costs on the home cards', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 18, 12));
+    const app = mount({ rolePreset: 'team_lead' });
+    try {
+      expect(app.find('workbench-card-machines')?.textContent).toContain('服务 平台研发组、业务研发组 · 执行中 1');
+      expect(app.find('workbench-card-completed')?.textContent).toContain('PR #204 已合并');
+      expect(app.find('workbench-card-cost')?.textContent).toContain('$7.20');
+      expect(app.container.querySelector('.hb-machine-expiry')).toBeNull();
+    } finally {
+      app.unmount();
+    }
+    vi.setSystemTime(new Date(2027, 4, 15, 12));
+    const lead = mount({ rolePreset: 'team_lead' });
+    try {
+      expect(lead.container.querySelector('.hb-machine-expiry')?.textContent).toContain('06-01 到期');
+    } finally {
+      lead.unmount();
+    }
+    const member = mount({ rolePreset: 'member' });
+    try {
+      expect(member.container.querySelector('.hb-machine-expiry')).toBeNull();
+      expect(member.find('workbench-card-cost')?.textContent).not.toMatch(/[$¥]/);
+    } finally {
+      member.unmount();
+    }
+  });
   it('keeps the two theme contracts, workbench groups and paired collapse state', () => {
     for (const tokens of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) {
       expect(
