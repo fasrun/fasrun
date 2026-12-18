@@ -247,9 +247,10 @@ export const executionDetailStyles = `
     display:grid;
     grid-template-columns:minmax(0,1fr);
     gap:16px;
-    max-width:1312px;
-    margin:-4px auto 0;
-    padding:0 2px 84px;
+    min-width:0;
+    justify-self:stretch;
+    margin-top:-4px;
+    padding-bottom:84px;
     overflow-wrap:anywhere;
     :where(button,input) {font:inherit;color:inherit;min-width:0}
     :where(button) {cursor:pointer;background:none;border:none;padding:0}
