@@ -37,19 +37,19 @@ function renderElement(node: ReactElement) {
 }
 
 describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
+  const state = {
+    orgId: 'org_01J0XINGHE0000000000000001',
+    orgName: '星河科技',
+    orgMaxAutonomyLevel: 'L2' as const,
+    guidelines: XINGHE_ORG_GUIDELINES,
+    processTemplates: XINGHE_PROCESS_TEMPLATES,
+    specTemplates: XINGHE_SPEC_TEMPLATES,
+    fasfiles: XINGHE_FASFILE_CACHES,
+    repoSettings: XINGHE_REPO_SETTINGS,
+  };
+
   it('TC-UI-005 renders B9 guidelines/processes/add-only spec templates/read-only Fasfile and B10 org autonomy ceiling with 0 axe violations', async () => {
     const updateRepoSetting = vi.fn();
-    const state = {
-      orgId: 'org_01J0XINGHE0000000000000001',
-      orgName: '星河科技',
-      orgMaxAutonomyLevel: 'L2' as const,
-      guidelines: XINGHE_ORG_GUIDELINES,
-      processTemplates: XINGHE_PROCESS_TEMPLATES,
-      specTemplates: XINGHE_SPEC_TEMPLATES,
-      fasfiles: XINGHE_FASFILE_CACHES,
-      repoSettings: XINGHE_REPO_SETTINGS,
-    };
-
     const plugin = createKnowledgeWebPlugin({ getState: () => state, actions: { updateRepoSetting } });
     expect(plugin.id).toBe('fasrun.plugin.knowledge');
     expect(plugin.isBuiltIn).toBe(true);
@@ -117,4 +117,61 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       b10.unmount();
     }
   }, 30_000);
+  it('opens the overview and distinguishes a missing cache from an undeclared Fasfile', () => {
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage state={state} actions={{ saveGuideline: vi.fn() }} canEditKnowledge={false} />,
+    );
+    try {
+      expect(container.querySelector('#tab-all')?.getAttribute('aria-selected')).toBe('true');
+      expect(container.querySelector('form')).toBeNull();
+      const repo = container.querySelector<HTMLButtonElement>('[title="xinghe/portal-web"]');
+      act(() => {
+        repo?.click();
+      });
+      expect(container.querySelector('.info-strip:last-child')?.textContent).toContain('暂无同步数据');
+      expect(container.querySelector('[data-testid^="fasfile-pr-link-"]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('validates headings in the edited draft even when the task identifier remains', () => {
+    const { container, unmount } = renderElement(<KnowledgeAndProcessesPage state={state} actions={{}} />);
+    try {
+      const click = (selector: string) =>
+        act(() => {
+          (container.querySelector(selector) as HTMLButtonElement).click();
+        });
+      click('#tab-spec_templates');
+      click('.template-item:nth-last-of-type(1)');
+      const editor = container.querySelector('details textarea') as HTMLTextAreaElement;
+      const validate = '[data-testid="spec-template-validate-btn"]';
+      const feedback = '[data-testid="spec-template-validation-msg"]';
+      click(validate);
+      expect(container.querySelector(feedback)?.textContent).toContain('校验通过');
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(editor, '## 验证说明\nT001');
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      click(validate);
+      expect(container.querySelector(feedback)?.textContent).toContain('校验失败');
+      expect(container.querySelector(feedback)?.textContent).toContain('任务');
+    } finally {
+      unmount();
+    }
+  });
+  it('renders an empty snapshot without phantom flows, templates or repositories', () => {
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage
+        state={{ ...state, guidelines: [], processTemplates: [], specTemplates: [], fasfiles: [], repoSettings: [] }}
+        actions={{}}
+      />,
+    );
+    try {
+      for (const label of ['暂无处理流程', '暂无关联仓库', '暂无组织规范', '暂无规格模板'])
+        expect(container.textContent).toContain(label);
+      expect(container.querySelector('form')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
 });
