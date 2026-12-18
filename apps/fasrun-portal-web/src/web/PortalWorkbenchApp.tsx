@@ -1,6 +1,9 @@
 // B1 Portal Application Chrome assembling all 9 built-in frontend plugins (entry, identity, orchestration, insight, environment, spec, knowledge, governance, connect) (SF-8 T011, D-9, TC-UI-006).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createFrontendAppRegistry } from '@fasrun/frontend-app';
+import './shell/shell.css';
+import { useShell } from './shell/use-shell.js';
+import { NotificationDrawer, ProfileDrawer, QuotaDrawer, StatusBar } from './shell/details.js';
+import { createFrontendAppRegistry, groupShellNav } from '@fasrun/frontend-app';
 import {
   createFrontendPlugin,
   createNavItemExtension,
@@ -39,7 +42,11 @@ import {
   type EnvTemplateAdminItem,
   type MemberMachineItem,
 } from '@fasrun/plugin-environment-web';
-import { createGovernanceWebPlugin } from '@fasrun/plugin-governance-web';
+import {
+  createGovernanceWebPlugin,
+  XINGHE_BUDGET_POLICIES,
+  XINGHE_PLUGIN_REVIEW_REQUESTS,
+} from '@fasrun/plugin-governance-web';
 import type { PlatformBackupHealthReport } from '@fasrun/plugin-identity-common';
 import {
   createIdentityWebPlugin,
@@ -94,20 +101,28 @@ import {
   type SpecWebStateSnapshot,
 } from '@fasrun/plugin-spec-web';
 import {
-  AlertTriangle,
+  FasrunBrandMark,
+  TopProgressBar,
+  ToastStack,
+  SystemBanner,
+  ConfirmDialog,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Plus,
+  ArrowLeft,
+  ArrowRight,
+  PanelLeft,
   Bell,
   Button,
   FasrunThemeProvider,
   Menu,
   Moon,
   Search,
-  Server,
-  ShieldCheck,
   Sparkles,
   Sun,
-  TabularNumber,
   UiSpecimenPage,
-  X,
   type ResolvedTheme,
 } from '@fasrun/ui';
 
@@ -266,6 +281,8 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
 };
 
 export interface PortalWorkbenchAppProps {
+  readonly initialDirty?: boolean;
+  readonly healthStatus?: 'healthy' | 'degraded' | 'offline';
   readonly initialPath?: string;
   readonly initialTheme?: ResolvedTheme;
   readonly initialOrgId?: string;
@@ -287,6 +304,8 @@ export interface PortalWorkbenchAppProps {
 
 export function PortalWorkbenchApp({
   initialPath = '/',
+  initialDirty = false,
+  healthStatus,
   initialTheme = 'light',
   initialOrgId = XINGHE_ORG_MAIN_ID,
   initialTeamId = null,
@@ -315,7 +334,33 @@ export function PortalWorkbenchApp({
   const [teamId, setTeamId] = useState<string | null>(initialTeamId);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(initialCommandPaletteOpen);
-  const [assistantOpen, setAssistantOpen] = useState(initialAssistantOpen);
+  const shell = useShell(initialAssistantOpen, initialDirty);
+  const {
+    panel,
+    setPanel,
+    popup,
+    setPopup,
+    dialog,
+    setDialog,
+    shortcuts,
+    setShortcuts,
+    guard,
+    markDirty,
+    dismiss,
+    progress,
+    toast,
+    logout,
+    setCollapsed,
+  } = shell;
+  const [tip, setTip] = useState<{ text: string; y: number } | null>(null);
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  const [settingsTab, setSettingsTab] = useState('');
+  const settingsRoot = useRef<HTMLDivElement>(null);
+  const exit = useCallback(
+    () =>
+      logout(() => setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。')),
+    [logout],
+  );
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(initialWorkId);
   const [selectedWorkTab, setSelectedWorkTab] = useState<WorkDetailTabKey>(initialWorkTab);
@@ -370,21 +415,78 @@ export function PortalWorkbenchApp({
     return () => window.removeEventListener('resize', onResize);
   }, [mobileViewport]);
 
-  // Global ⌘K / Ctrl+K shortcut opens B18 Command Palette
+  // B19 owns its tab state. Select the requested section only after navigation succeeds.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    if (currentPath === '/settings' && settingsTab) {
+      settingsRoot.current?.querySelector<HTMLButtonElement>('#tab-' + settingsTab)?.click();
+      setSettingsTab('');
+    }
+  }, [currentPath, settingsTab]);
+  useEffect(() => {
+    const online = () => setOffline(false),
+      lost = () => setOffline(true);
+    window.addEventListener('offline', lost);
+    window.addEventListener('online', online);
+    return () => {
+      window.removeEventListener('offline', lost);
+      window.removeEventListener('online', online);
+    };
+  }, []);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const cmd = event.metaKey || event.ctrlKey;
+      if (event.key === 'Escape') {
+        if (dialog) setDialog(null);
+        else if (shortcuts) setShortcuts(false);
+        else if (commandPaletteOpen) setCommandPaletteOpen(false);
+        else if (panel) setPanel(null);
+        else if (popup) setPopup('');
+        else setDrawerOpen(false);
+        return;
+      }
+      if (dialog || shortcuts) return;
+      if (cmd && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setCommandPaletteOpen((prev) => !prev);
-      } else if (event.key === 'Escape') {
+        setCommandPaletteOpen((v) => !v);
+        setPopup('');
+      } else if (cmd && event.key === '\\') {
+        event.preventDefault();
+        if (isMobile) setDrawerOpen((v) => !v);
+        else setCollapsed((v) => !v);
+        setTip(null);
+      } else if (cmd && event.key.toLowerCase() === 'j') {
+        event.preventDefault();
         setCommandPaletteOpen(false);
-        setAssistantOpen(false);
+        setPopup('');
+        setPanel((v) => (v === 'assistant' ? null : 'assistant'));
+      } else if (
+        event.key === '?' &&
+        !cmd &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')
+        )
+      ) {
+        event.preventDefault();
+        setShortcuts(true);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [
+    dialog,
+    shortcuts,
+    commandPaletteOpen,
+    panel,
+    popup,
+    isMobile,
+    setPanel,
+    setPopup,
+    setShortcuts,
+    setDialog,
+    setCollapsed,
+  ]);
 
   const activeOrgScope = useMemo(
     () =>
@@ -423,7 +525,10 @@ export function PortalWorkbenchApp({
       (node) => node.orgId === orgId && (teamId === null || node.teamIds.includes(teamId)),
     );
     const repos = XINGHE_PORTAL_REPOS.filter((repo) => repo.orgId === orgId);
-    const searchCorpus = XINGHE_SEARCH_CORPUS.filter((item) => item.orgId === orgId);
+    const searchCorpus = XINGHE_SEARCH_CORPUS.filter(
+      (item) =>
+        item.orgId === orgId && (!teamId || !allWorkIdsByOrg.has(item.entityId) || scopedWorkIds.has(item.entityId)),
+    );
 
     return {
       orgId,
@@ -511,34 +616,49 @@ export function PortalWorkbenchApp({
   const navigate = useCallback(
     (nextPath: string) => {
       const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
-      setCurrentPath(normalized);
-      setActiveSurface(normalized.startsWith('/admin') ? 'admin' : 'workbench');
-      setDrawerOpen(false);
-      if (syncBrowserUrl && typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        const querySuffix = params.toString() ? `?${params.toString()}` : '';
-        window.history.replaceState(null, '', `${normalized}${querySuffix}`);
-      }
+      guard(() => {
+        setCurrentPath(normalized);
+        progress('route', 320);
+        dismiss();
+        setTip(null);
+        setCommandPaletteOpen(false);
+        setActiveSurface(normalized.startsWith('/admin') ? 'admin' : 'workbench');
+        setDrawerOpen(false);
+        if (syncBrowserUrl && typeof window !== 'undefined') {
+          const params = new URLSearchParams(window.location.search);
+          const querySuffix = params.toString() ? `?${params.toString()}` : '';
+          window.history.replaceState(null, '', `${normalized}${querySuffix}`);
+        }
+      });
     },
-    [syncBrowserUrl],
+    [syncBrowserUrl, guard, progress, dismiss],
   );
 
   const handleSelectScope = useCallback(
     (nextOrgId: string, nextTeamId: string | null) => {
-      setOrgId(nextOrgId);
-      setTeamId(nextTeamId);
-      if (syncBrowserUrl && typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        params.set('org', nextOrgId);
-        if (nextTeamId) {
-          params.set('team', nextTeamId);
-        } else {
-          params.delete('team');
+      guard(() => {
+        dismiss();
+        setDrawerOpen(false);
+        setSelectedWorkId(null);
+        setSelectedExecutionId(null);
+        setSelectedTraceId(null);
+        setTraceWorkFilter('');
+        setNoticeBanner(null);
+        setOrgId(nextOrgId);
+        setTeamId(nextTeamId);
+        if (syncBrowserUrl && typeof window !== 'undefined') {
+          const params = new URLSearchParams(window.location.search);
+          params.set('org', nextOrgId);
+          if (nextTeamId) {
+            params.set('team', nextTeamId);
+          } else {
+            params.delete('team');
+          }
+          window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
         }
-        window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
-      }
+      });
     },
-    [syncBrowserUrl],
+    [syncBrowserUrl, guard, dismiss],
   );
 
   const actions = useMemo<WorkbenchActions>(
@@ -787,6 +907,7 @@ export function PortalWorkbenchApp({
 
   const handleCreateWorkSubmit = useCallback(
     (values: CreateWorkFormValues) => {
+      markDirty(false);
       const seq = allDetailedWorks.length + 1055;
       const key = `SF-${String(seq)}`;
       const workId = `wrk_01J0XINGHE${String(Date.now()).slice(-14)}`;
@@ -829,7 +950,7 @@ export function PortalWorkbenchApp({
       setAllDetailedWorks((prev) => [newDetailed, ...prev]);
       setNoticeBanner(`已发起工作 ${key}「${values.title}」（触发人：${persona.displayName}，已签发不可变授权记录）。`);
     },
-    [allDetailedWorks.length, orgId, persona.displayName],
+    [allDetailedWorks.length, orgId, persona.displayName, markDirty],
   );
 
   const handleCreateDriftFixWork = useCallback(
@@ -986,7 +1107,7 @@ export function PortalWorkbenchApp({
         },
       }),
       onToggleTheme: () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light')),
-      onLogout: () => setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。'),
+      onLogout: exit,
     });
 
     const orchestrationPlugin = createOrchestrationWebPlugin({
@@ -1176,7 +1297,7 @@ export function PortalWorkbenchApp({
       connectPlugin,
       portalCorePlugin,
     ]);
-  }, [subscribeExecutionEvents, sseStreamUrl]);
+  }, [subscribeExecutionEvents, sseStreamUrl, exit]);
 
   const ctx: FrontendRuntimeContext = {
     orgId,
@@ -1191,560 +1312,536 @@ export function PortalWorkbenchApp({
     navigate,
   };
 
-  const visibleNavItems = registry.getVisibleNavItems(activeSurface, persona.permissions);
+  const platformOnly = rolePreset === 'platform_admin';
+  const admin = activeSurface === 'admin';
+  const visibleNavItems = platformOnly
+    ? admin
+      ? registry.getVisiblePlatformNavItems(persona.permissions)
+      : []
+    : registry.getVisibleNavItems(activeSurface, persona.permissions);
+  const groups = groupShellNav(visibleNavItems);
   const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
-  const platformNavItems = activeSurface === 'admin' ? registry.getVisiblePlatformNavItems(persona.permissions) : [];
-  const mainNavItems = visibleNavItems.filter((item) => item.group === 'main');
-  const insightsNavItems = visibleNavItems.filter((item) => item.group === 'insights');
-  const libraryNavItems = visibleNavItems.filter((item) => item.group === 'library');
-  const footerNavItems = visibleNavItems.filter((item) => item.group === 'footer');
-
   const showAdminEntry = registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
   const showBackupAlertStrip =
     activeSurface === 'admin' &&
     persona.permissions.has('platform.backup_view') &&
     (backupReport.alertLevel === 'critical' || !backupReport.status.walArchiveHealthy);
   const showCreateWork = registry.canShowCreateWorkAction(persona.permissions);
-  const showStatusBar = registry.canShowGlobalStatusBar(persona.permissions, persona.hasTeamRole);
+  const showStatusBar = admin && showAdminEntry;
   const resolution = registry.resolvePage(currentPath, persona.permissions);
 
-  const pendingTodoCount = scopedState.todos.filter((t) => t.status === 'pending').length;
   const unreadNotificationCount = scopedState.notifications.filter((n) => n.readAt === null).length;
-  const activeWorkCount = scopedState.works.filter((w) => w.status !== 'completed' && w.status !== 'cancelled').length;
+
   const onlineNodeCount = scopedState.nodes.filter((n) => n.status === 'online' || n.status === 'busy').length;
 
-  const currentPageTitle = resolution.status === 'ok' ? resolution.page.title : '个人工作台';
+  const currentPageTitle =
+    groups.flatMap((g) => g.links).find((link) => link.item.path === currentPath)?.label ??
+    (resolution.status === 'ok' ? resolution.page.title : '个人工作台');
 
   const handleCreateWork = () => {
     navigate('/works/new');
   };
 
-  const renderNavButton = (item: (typeof visibleNavItems)[number]) => {
-    const badge = item.badgeCount?.(ctx);
-    const active =
-      currentPath === item.path ||
-      (item.path === '/works' && (currentPath === '/works/detail' || currentPath === '/executions/detail'));
-    return (
-      <li key={item.id}>
-        <button
-          type="button"
-          data-nav-item-id={item.id}
-          data-testid={`nav-item-${item.id}`}
-          aria-current={active ? 'page' : undefined}
-          onClick={() => navigate(item.path)}
-          style={{
-            width: '100%',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '8px 12px',
-            border: 'none',
-            borderLeft: active ? '3px solid var(--fasrun-color-accent)' : '3px solid transparent',
-            borderRadius: 'var(--fasrun-radius-md)',
-            backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
-            color: active ? 'var(--fasrun-color-text-primary)' : 'var(--fasrun-color-text-secondary)',
-            fontWeight: active ? 600 : 500,
-            fontSize: '13px',
-            cursor: 'pointer',
-            textAlign: 'left',
-          }}
-        >
-          <span>{item.label}</span>
-          {badge !== undefined && badge > 0 ? (
-            <span
-              data-testid={`nav-badge-${item.id}`}
-              style={{
-                padding: '1px 7px',
-                borderRadius: 'var(--fasrun-radius-full)',
-                backgroundColor:
-                  item.id === 'entry.nav.todos' ? 'var(--fasrun-color-warning-bg)' : 'var(--fasrun-color-info-bg)',
-                color: item.id === 'entry.nav.todos' ? 'var(--fasrun-color-warning)' : 'var(--fasrun-color-info)',
-                fontSize: '11px',
-                fontWeight: 700,
-              }}
-            >
-              <TabularNumber value={badge} />
-            </span>
-          ) : badge === 0 ? (
-            <span
-              data-testid={`nav-badge-${item.id}`}
-              style={{
-                padding: '1px 7px',
-                borderRadius: 'var(--fasrun-radius-full)',
-                backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                color: 'var(--fasrun-color-text-muted)',
-                fontSize: '11px',
-                fontWeight: 600,
-              }}
-            >
-              <TabularNumber value={0} />
-            </span>
-          ) : null}
-        </button>
-      </li>
+  const mini = shell.collapsed && !isMobile;
+  const visibleNodes = platformOnly ? [] : scopedState.nodes;
+  const total = visibleNodes.length;
+  const health = offline
+    ? 'offline'
+    : (healthStatus ??
+      (platformOnly ? 'healthy' : !onlineNodeCount ? 'offline' : onlineNodeCount * 2 < total ? 'degraded' : 'healthy'));
+  const healthLabel = (admin ? '集群' : '执行节点') + { healthy: '正常', offline: '离线', degraded: '降级' }[health];
+  const budget = persona.permissions.has('cost.view')
+    ? XINGHE_BUDGET_POLICIES.find(
+        (b) =>
+          b.orgId === orgId &&
+          (teamId ? b.scopeType === 'team' && b.scopeLabel === teamName : b.scopeType === 'organization'),
+      )
+    : undefined;
+  const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+  const switchLabel = admin ? '返回工作台' : '进入管理控制台';
+  const switchSurface = () =>
+    navigate(
+      admin
+        ? '/'
+        : ((platformOnly ? adminNavItems.find((n) => n.group === 'platform') : adminNavItems[0])?.path ??
+            '/admin/dispatch'),
+    );
+  const canSwitch = showAdminEntry && !(admin && platformOnly);
+  const expanded = (name: string) => ({
+    expanded: popup === name,
+    onExpandedChange: (value: boolean) => setPopup(value ? name : ''),
+  });
+  const workspace = {
+    scopes: platformOnly ? { ...XINGHE_PORTAL_SCOPES, adminScopes: [], workbenchScopes: [] } : XINGHE_PORTAL_SCOPES,
+    surface: activeSurface,
+    currentOrgId: orgId,
+    currentTeamId: teamId,
+    onSelectScope: handleSelectScope,
+  };
+  const scopes = admin ? XINGHE_PORTAL_SCOPES.adminScopes : XINGHE_PORTAL_SCOPES.workbenchScopes;
+  const commands = [
+    ...visibleNavItems.map((item) => ({ label: item.label, run: () => navigate(item.path) })),
+    ...(platformOnly
+      ? []
+      : scopes.flatMap((org) =>
+          org.teams.map((t) => ({
+            label: org.name + ' / ' + t.name,
+            run: () => handleSelectScope(org.orgId, t.teamId),
+          })),
+        )),
+    ...(canSwitch ? [{ label: switchLabel, run: switchSurface }] : []),
+    { label: 'AI 助手', run: () => shell.open('assistant') },
+  ];
+  const quick = admin
+    ? [
+        ['发起高优工作', '/works/new'],
+        ['下发节点巡检', '/admin/nodes'],
+        ['新增安全策略提议', '/admin/security-policies'],
+        ['登记团队预算放行', '/admin/budgets'],
+      ]
+    : [
+        ['发起新工作', '/works/new'],
+        ['导入规范文档', '/specs'],
+        ['接入代码仓库', '/repos'],
+        ['注册执行机器', '/machines'],
+      ];
+  const inspect = () => {
+    setPopup('');
+    toast({ id: 'check', tone: 'loading', message: '正在自检' + (admin ? '集群' : '执行节点') });
+    progress('check', 1200, () =>
+      toast({
+        id: 'check',
+        tone: health === 'healthy' ? 'success' : health === 'offline' ? 'error' : 'warning',
+        message: '自检完成 · ' + healthLabel,
+      }),
     );
   };
-
-  const sidebarContent = (
-    <div
-      style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between', gap: '16px' }}
-    >
-      <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-        <nav aria-label={activeSurface === 'admin' ? '管理控制台导航' : '个人工作台导航'}>
-          <div
-            style={{
-              fontSize: '11px',
-              fontWeight: 600,
-              color: 'var(--fasrun-color-text-muted)',
-              padding: '0 12px 6px',
-              letterSpacing: '0.04em',
+  const showTip = (el: HTMLElement, text: string) => {
+    if (mini) {
+      const r = el.getBoundingClientRect();
+      setTip({ text, y: r.top + r.height / 2 });
+    }
+  };
+  const tooltip = (text: string) => ({
+    onMouseEnter: (ev: React.MouseEvent<HTMLElement>) => showTip(ev.currentTarget, text),
+    onFocus: (ev: React.FocusEvent<HTMLElement>) => showTip(ev.currentTarget, text),
+    onMouseLeave: () => setTip(null),
+    onBlur: () => setTip(null),
+  });
+  const sidebar = (
+    <aside className="sidebar" data-testid={isMobile ? 'mobile-nav-drawer' : 'desktop-sidebar'}>
+      {!isMobile && (
+        <div className="sidebar-edge-wrap">
+          <button
+            type="button"
+            className="sidebar-edge-btn"
+            data-testid="sidebar-toggle"
+            aria-label={mini ? '展开侧栏' : '收起侧栏'}
+            aria-expanded={!mini}
+            onClick={() => {
+              setCollapsed(!mini);
+              setTip(null);
             }}
           >
-            {activeSurface === 'admin' ? '管理控制台' : '个人工作台'}
-          </div>
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
-            {mainNavItems.map(renderNavButton)}
-          </ul>
-        </nav>
-
-        {insightsNavItems.length > 0 ? (
-          <nav aria-label="洞察导航" data-testid="sidebar-insights-nav">
-            <div
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--fasrun-color-text-muted)',
-                padding: '0 12px 6px',
-                letterSpacing: '0.04em',
-              }}
-            >
-              洞察
-            </div>
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
-              {insightsNavItems.map(renderNavButton)}
-            </ul>
-          </nav>
-        ) : null}
-
-        {libraryNavItems.length > 0 ? (
-          <nav aria-label="库导航" data-testid="sidebar-library-nav">
-            <div
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--fasrun-color-text-muted)',
-                padding: '0 12px 6px',
-                letterSpacing: '0.04em',
-              }}
-            >
-              库
-            </div>
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
-              {libraryNavItems.map(renderNavButton)}
-            </ul>
-          </nav>
-        ) : null}
-
-        {platformNavItems.length > 0 ? (
-          <nav
-            aria-label="平台设置二级导航"
-            data-testid="sidebar-platform-nav"
-            style={{
-              paddingTop: 'var(--fasrun-space-3)',
-              borderTop: '1px solid var(--fasrun-color-border)',
-            }}
-          >
-            <div
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--fasrun-color-text-muted)',
-                padding: '0 12px 6px',
-                letterSpacing: '0.04em',
-              }}
-            >
-              平台设置
-            </div>
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' }}>
-              {platformNavItems.map(renderNavButton)}
-            </ul>
-          </nav>
-        ) : null}
-
-        {showAdminEntry && (activeSurface === 'workbench' || persona.permissions.has('work.view')) ? (
-          <div
-            style={{
-              paddingTop: 'var(--fasrun-space-3)',
-              borderTop: '1px solid var(--fasrun-color-border)',
-            }}
-          >
-            <Button
-              variant="secondary"
-              data-testid="toggle-surface-btn"
-              onClick={() => {
-                if (activeSurface === 'workbench') {
-                  navigate(adminNavItems[0]?.path ?? '/admin/dispatch');
-                } else {
-                  navigate('/');
-                }
-              }}
-              style={{ width: '100%', justifyContent: 'flex-start' }}
-            >
-              <ShieldCheck size={15} aria-hidden="true" />
-              <span>{activeSurface === 'workbench' ? '进入管理控制台' : '返回个人工作台'}</span>
-            </Button>
-          </div>
-        ) : null}
-      </div>
-
-      <div style={{ display: 'grid', gap: 'var(--fasrun-space-3)' }}>
-        {footerNavItems.length > 0 ? (
-          <nav aria-label="辅助导航">
-            <ul
-              style={{
-                listStyle: 'none',
-                margin: 0,
-                padding: 'var(--fasrun-space-3) 0 0',
-                borderTop: '1px solid var(--fasrun-color-border)',
-                display: 'grid',
-                gap: '4px',
-              }}
-            >
-              {footerNavItems.map(renderNavButton)}
-            </ul>
-          </nav>
-        ) : null}
-
-        <UserMenu
-          placement="sidebar"
-          memberDisplayName={persona.displayName}
-          memberEmail={persona.email}
-          roleSummary={activeScopeRoleSummary}
-          theme={theme}
-          onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-          onOpenAbout={() => navigate('/about')}
-          onOpenSettings={() => navigate('/settings')}
-          onLogout={() =>
-            setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。')
-          }
+            {mini ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+          </button>
+          <span className="edge-tooltip">{mini ? '展开侧栏' : '收起侧栏'} ⌘\</span>
+        </div>
+      )}
+      <div className="workspace-switcher-wrap" data-popup="workspace" {...tooltip(teamName)}>
+        <ScopeSwitcher
+          {...workspace}
+          {...expanded('workspace')}
+          variant="workspace-card"
+          roleLabel={activeScopeRoleSummary.split(' / ')[0] ?? activeScopeRoleSummary}
+          collapsed={mini}
         />
       </div>
-    </div>
+      <div className="sidebar-nav" onScroll={() => setTip(null)}>
+        {groups.map(({ group, testId, links }) => (
+          <nav key={group} aria-label={group + '导航'} data-testid={testId} className="nav-group">
+            <div className="nav-group-title">{group}</div>
+            {links
+              .slice()
+              .sort((a, b) => visibleNavItems.indexOf(a.item) - visibleNavItems.indexOf(b.item))
+              .map(({ item, label, Icon, order }) => {
+                const badge =
+                  item.badgeCount?.(ctx) ??
+                  (item.path === '/admin/plugins' && orgId === XINGHE_ORG_MAIN_ID
+                    ? XINGHE_PLUGIN_REVIEW_REQUESTS.filter((r) => r.status === 'pending_security_review').length
+                    : undefined);
+                const active =
+                  currentPath === item.path ||
+                  (item.path === '/works' &&
+                    ['/works/detail', '/executions/detail', '/works/new'].includes(currentPath));
+                return (
+                  <button
+                    type="button"
+                    key={item.id}
+                    style={{ order }}
+                    data-nav-item-id={item.id}
+                    data-testid={'nav-item-' + item.id}
+                    aria-label={mini ? item.label : undefined}
+                    aria-current={active ? 'page' : undefined}
+                    className={'nav-item' + (active ? ' active' : '')}
+                    onClick={() => navigate(item.path)}
+                    {...tooltip(item.label)}
+                  >
+                    <Icon size={16} strokeWidth={1.75} />
+                    <span className="nav-item-label">
+                      {item.path === '/specs' && <span className="fr-sr">现行</span>}
+                      {label}
+                    </span>
+                    {badge !== undefined && (
+                      <span className="nav-badge-gray" data-testid={'nav-badge-' + item.id}>
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+          </nav>
+        ))}
+      </div>
+      <div className="sidebar-footer">
+        {canSwitch && (
+          <button
+            type="button"
+            aria-label={switchLabel}
+            className="console-entry-btn"
+            data-testid="toggle-surface-btn"
+            onClick={switchSurface}
+            {...tooltip(switchLabel)}
+          >
+            {admin ? <ArrowLeft size={16} /> : <PanelLeft size={16} />}
+            <span className="console-entry-text">{switchLabel}</span>
+            {!admin && <ArrowRight className="console-entry-arrow" size={14} />}
+          </button>
+        )}
+        {!platformOnly && (
+          <button
+            type="button"
+            className={mini ? 'quota-mini-btn' : 'quota-card'}
+            data-testid="quota-trigger"
+            aria-label={mini ? (admin ? '企业版订阅' : '团队算力配额') : undefined}
+            onClick={() => {
+              setDrawerOpen(false);
+              shell.open('quota');
+            }}
+            {...tooltip('配额 / 订阅')}
+          >
+            {mini ? (
+              <Sparkles size={16} />
+            ) : (
+              <>
+                <span className="quota-row">
+                  <span className="quota-plan">
+                    <Sparkles size={14} />
+                    {admin ? '企业版' : teamName}
+                  </span>
+                  <span className="quota-link">{admin ? '管理订阅' : '查看详情'}</span>
+                </span>
+                <span className="quota-row">
+                  <span className="quota-label">{admin ? '执行节点配额' : '团队算力配额'}</span>
+                  <span className="quota-val">
+                    {onlineNodeCount} / {total} 节点在线
+                  </span>
+                </span>
+                <span className="quota-track">
+                  <span
+                    className="quota-fill"
+                    style={{ display: 'block', width: (100 * onlineNodeCount) / (total || 1) + '%' }}
+                  />
+                </span>
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    </aside>
   );
-
   return (
     <FasrunThemeProvider theme={theme}>
       <div
+        className={'fr-shell' + (mini ? ' sidebar-collapsed' : '') + (showStatusBar ? ' with-status' : '')}
         data-testid="fasrun-portal-shell"
-        data-surface={activeSurface}
-        data-theme={theme}
         data-mobile={String(isMobile)}
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          minHeight: '100vh',
-          overflowX: 'clip',
-          backgroundColor: 'var(--fasrun-color-bg)',
-          color: 'var(--fasrun-color-text-primary)',
-        }}
+        data-theme={theme}
+        data-surface={activeSurface}
+        data-collapsed={mini}
       >
-        <header
-          style={{
-            position: 'sticky',
-            top: 0,
-            zIndex: 40,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 'var(--fasrun-space-3)',
-            padding: '10px var(--fasrun-space-4)',
-            borderBottom: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 'var(--fasrun-space-2)',
-              flexWrap: 'wrap',
-              maxWidth: '100%',
-              minWidth: 0,
-            }}
-          >
-            {isMobile ? (
-              <Button
-                variant="ghost"
+        <header className="topbar">
+          <div className="topbar-brand-zone" data-testid="brand-zone">
+            {isMobile && (
+              <button
+                className="tool-icon-btn"
+                aria-label="打开导航菜单"
+                type="button"
                 data-testid="mobile-menu-toggle"
-                aria-label={drawerOpen ? '关闭导航菜单' : '打开导航菜单'}
-                aria-expanded={drawerOpen}
-                onClick={() => setDrawerOpen((prev) => !prev)}
+                onClick={() => setDrawerOpen(!drawerOpen)}
               >
-                {drawerOpen ? <X size={16} aria-hidden="true" /> : <Menu size={16} aria-hidden="true" />}
-              </Button>
-            ) : null}
-
+                <Menu size={16} />
+              </button>
+            )}
             <button
-              type="button"
+              className="brand-lockup"
+              aria-label="Fasrun 帆驭 Cloud"
               data-testid="brand-home-btn"
-              onClick={() => navigate('/')}
-              style={{
-                border: 'none',
-                backgroundColor: 'transparent',
-                color: 'var(--fasrun-color-text-primary)',
-                fontSize: '16px',
-                fontWeight: 700,
-                letterSpacing: '-0.01em',
-                padding: '4px 6px',
-                cursor: 'pointer',
-              }}
-            >
-              Fasrun 帆驭
-            </button>
-
-            <ScopeSwitcher
-              scopes={XINGHE_PORTAL_SCOPES}
-              surface={activeSurface}
-              currentOrgId={orgId}
-              currentTeamId={teamId}
-              onSelectScope={handleSelectScope}
-            />
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--fasrun-space-2)', flexWrap: 'wrap' }}>
-            <button
               type="button"
-              data-testid="topbar-search-trigger"
-              aria-label="打开全局搜索与命令面板"
-              onClick={() => setCommandPaletteOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '6px 12px',
-                borderRadius: 'var(--fasrun-radius-md)',
-                border: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                color: 'var(--fasrun-color-text-secondary)',
-                fontSize: '13px',
-                cursor: 'pointer',
-              }}
+              onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}
             >
-              <Search size={14} aria-hidden="true" />
-              {!isMobile ? <span>搜索工作、规格、仓库…</span> : null}
-              <kbd
-                style={{
-                  fontSize: '11px',
-                  fontFamily: 'var(--fasrun-font-mono)',
-                  padding: '1px 5px',
-                  borderRadius: 'var(--fasrun-radius-sm)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface)',
-                }}
-              >
-                ⌘K
-              </kbd>
+              <FasrunBrandMark />
+              <span className="brand-text-wrap">
+                <span className="brand-wordmark">Fasrun 帆驭</span>
+                <span className="brand-cloud-pill">Cloud</span>
+              </span>
             </button>
-
-            {showCreateWork ? (
-              <Button variant="primary" data-testid="topbar-create-work" onClick={handleCreateWork}>
-                + 发起工作
-              </Button>
-            ) : null}
-
-            <Button
-              variant="ghost"
-              data-testid="topbar-notifications-btn"
-              aria-label={`通知中心，当前 ${unreadNotificationCount} 条未读`}
-              onClick={() => navigate('/notifications')}
-            >
-              <Bell size={16} aria-hidden="true" />
-              {unreadNotificationCount > 0 ? (
-                <span
-                  data-testid="topbar-unread-badge"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '1px 5px',
-                    borderRadius: 'var(--fasrun-radius-full)',
-                    backgroundColor: 'var(--fasrun-color-info-bg)',
-                    color: 'var(--fasrun-color-info)',
-                  }}
-                >
-                  <TabularNumber value={unreadNotificationCount} />
-                </span>
-              ) : null}
-            </Button>
-
-            <Button
-              variant="ghost"
-              data-testid="topbar-assistant-btn"
-              aria-label="打开 Fasrun 助手"
-              onClick={() => setAssistantOpen(true)}
-            >
-              <Sparkles size={16} aria-hidden="true" />
-              {!isMobile ? <span>助手</span> : null}
-            </Button>
-
-            <Button
-              variant="ghost"
-              data-testid="topbar-theme-toggle"
-              aria-label="切换浅色或深色主题"
-              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-            >
-              {theme === 'light' ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
-            </Button>
-
-            {!isMobile ? (
-              <UserMenu
-                placement="topbar"
-                memberDisplayName={persona.displayName}
-                memberEmail={persona.email}
-                roleSummary={activeScopeRoleSummary}
-                theme={theme}
-                onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-                onOpenAbout={() => navigate('/about')}
-                onOpenSettings={() => navigate('/settings')}
-                onLogout={() =>
-                  setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。')
-                }
-              />
-            ) : null}
           </div>
-        </header>
-
-        <div style={{ display: 'flex', flex: 1, position: 'relative' }}>
-          {!isMobile ? (
-            <aside
-              data-testid="desktop-sidebar"
-              style={{
-                width: '248px',
-                flexShrink: 0,
-                padding: 'var(--fasrun-space-4) var(--fasrun-space-3)',
-                borderRight: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface)',
-              }}
-            >
-              {sidebarContent}
-            </aside>
-          ) : drawerOpen ? (
-            <div
-              style={{
-                position: 'fixed',
-                inset: 0,
-                zIndex: 80,
-                backgroundColor: 'rgba(15, 23, 42, 0.45)',
-                display: 'flex',
-              }}
-            >
-              <aside
-                data-testid="mobile-nav-drawer"
-                role="dialog"
-                aria-label="移动端导航抽屉"
-                style={{
-                  width: '272px',
-                  maxWidth: '85vw',
-                  height: '100%',
-                  padding: 'var(--fasrun-space-4) var(--fasrun-space-3)',
-                  borderRight: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface)',
-                  boxShadow: '8px 0 24px rgba(15, 23, 42, 0.2)',
-                }}
-              >
-                {sidebarContent}
-              </aside>
+          <div className="topbar-inner">
+            <div className="topbar-breadcrumb" data-popup="breadcrumb">
+              <ScopeSwitcher {...workspace} {...expanded('breadcrumb')} variant="breadcrumb" />
+              <span className="breadcrumb-slash">/</span>
+              <strong className="breadcrumb-current">{currentPageTitle}</strong>
+              {admin && !showCreateWork && <span className="role-mini-badge">只读</span>}
+              {shell.dirty && (
+                <span className="draft-pill">
+                  <span className="draft-dot" />
+                  未保存草稿
+                </span>
+              )}
+            </div>
+            <div className="topbar-search-wrap">
               <button
                 type="button"
-                aria-label="关闭导航遮罩"
-                onClick={() => setDrawerOpen(false)}
-                style={{ flex: 1, border: 'none', backgroundColor: 'transparent', cursor: 'pointer' }}
-              />
+                className="search-trigger"
+                data-testid="topbar-search-trigger"
+                aria-label={isMobile ? '全局搜索与命令' : undefined}
+                title="全局搜索与命令"
+                onClick={() => setCommandPaletteOpen(true)}
+              >
+                <Search size={16} />
+                <span className="search-trigger-text">
+                  {admin ? '搜索工作、节点、策略或命令...' : '搜索工作、规格、执行或输入命令...'}
+                </span>
+                <kbd className="kbd-cap">⌘K</kbd>
+              </button>
             </div>
-          ) : null}
-
+            <div className="topbar-actions">
+              <div className="fr-anchor" data-popup="health">
+                <button
+                  type="button"
+                  title={healthLabel}
+                  className={'health-pill ' + health}
+                  data-testid="health-trigger"
+                  aria-expanded={popup === 'health'}
+                  onClick={() => shell.toggle('health')}
+                >
+                  <i className={'health-dot ' + health} />
+                  <span>{healthLabel}</span>
+                  <span className="health-latency">{health === 'offline' ? '—' : admin ? '24ms' : '18ms'}</span>
+                </button>
+                {popup === 'health' && (
+                  <div className="shell-pop">
+                    <strong>{healthLabel} · 本地巡检</strong>
+                    {visibleNodes.map((n, index) => (
+                      <span key={n.id}>
+                        {n.hostname} ·{' '}
+                        {n.status === 'offline' || health === 'offline'
+                          ? '离线'
+                          : (n.status === 'busy' ? '忙碌' : '在线') + ' · ' + (18 + index * 3) + 'ms'}
+                      </span>
+                    ))}
+                    <button type="button" data-testid="health-check" onClick={inspect}>
+                      一键自检
+                    </button>
+                  </div>
+                )}
+              </div>
+              {(showCreateWork || admin) && (
+                <div
+                  className="fr-anchor fr-split"
+                  data-popup="quick"
+                  title={showCreateWork ? '' : '只读角色无发起权限'}
+                >
+                  <button
+                    type="button"
+                    disabled={!showCreateWork}
+                    className="primary-action-btn"
+                    aria-label={admin ? '快速发起' : '发起工作'}
+                    data-testid="topbar-create-work"
+                    onClick={handleCreateWork}
+                  >
+                    <Plus size={15} />
+                    <span>{admin ? '快速发起' : '发起工作'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!showCreateWork}
+                    data-testid="quick-actions"
+                    className="primary-action-btn"
+                    aria-label="更多发起操作"
+                    aria-expanded={popup === 'quick'}
+                    onClick={() => shell.toggle('quick')}
+                  >
+                    <ChevronDown size={14} />
+                  </button>
+                  {popup === 'quick' && (
+                    <div className="shell-pop">
+                      {quick.map(
+                        ([label, path]) =>
+                          path && (
+                            <button
+                              type="button"
+                              key={path}
+                              disabled={registry.resolvePage(path, persona.permissions).status !== 'ok'}
+                              onClick={() => navigate(path)}
+                            >
+                              {label}
+                            </button>
+                          ),
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              <span className="topbar-divider" />
+              <button
+                type="button"
+                className="tool-icon-btn"
+                aria-label="AI 助手 ⌘J"
+                data-testid="topbar-assistant-btn"
+                onClick={() => shell.open('assistant')}
+              >
+                <Sparkles size={16} />
+              </button>
+              <div className="fr-anchor" data-popup="help">
+                <button
+                  type="button"
+                  className="tool-icon-btn"
+                  aria-label="帮助中心"
+                  aria-expanded={popup === 'help'}
+                  onClick={() => shell.toggle('help')}
+                >
+                  <CircleHelp size={16} />
+                </button>
+                {popup === 'help' && (
+                  <div className="shell-pop">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPopup('');
+                        setNoticeBanner('快速上手 · 切换工作空间，按 ⌘K 搜索页面，按 ⌘J 打开助手。');
+                      }}
+                    >
+                      快速上手
+                    </button>
+                    <button type="button" onClick={() => setShortcuts(true)}>
+                      快捷键一览
+                    </button>
+                    <button type="button" onClick={() => navigate('/about')}>
+                      版本与关于
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPopup('');
+                        setNoticeBanner('问题反馈 · 请将页面路径、操作步骤及脱敏截图交给组织管理员。');
+                      }}
+                    >
+                      问题反馈
+                    </button>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                className="tool-icon-btn"
+                aria-label="切换浅色或深色主题"
+                data-testid="topbar-theme-toggle"
+                onClick={toggleTheme}
+              >
+                {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+              </button>
+              {!platformOnly && (
+                <button
+                  type="button"
+                  className="tool-icon-btn"
+                  aria-label={'通知中心 · ' + unreadNotificationCount + ' 条未读'}
+                  data-testid="topbar-notifications-btn"
+                  onClick={() => shell.open('notifications')}
+                >
+                  <Bell size={16} />
+                  {unreadNotificationCount > 0 && (
+                    <span className="notif-badge" data-testid="topbar-unread-badge">
+                      {unreadNotificationCount}
+                    </span>
+                  )}
+                </button>
+              )}
+              <div data-popup="user">
+                <UserMenu
+                  {...expanded('user')}
+                  memberDisplayName={persona.displayName}
+                  memberEmail={persona.email}
+                  roleSummary={activeScopeRoleSummary}
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onOpenAbout={() => navigate('/about')}
+                  onLogout={exit}
+                  onOpenSettings={() => shell.open('profile')}
+                  onShortcuts={() => setShortcuts(true)}
+                  {...(!platformOnly ? { onQuota: () => shell.open('quota') } : {})}
+                  {...(canSwitch ? { onSwitchSurface: switchSurface, surfaceLabel: switchLabel } : {})}
+                />
+              </div>
+            </div>
+          </div>
+        </header>
+        <TopProgressBar active={shell.busy} />
+        {(!isMobile || drawerOpen) && sidebar}
+        {drawerOpen && isMobile && (
+          <button type="button" className="fr-mobile-mask" aria-label="关闭导航" onClick={() => setDrawerOpen(false)} />
+        )}
+        {tip && mini && (
+          <span role="tooltip" className="fr-tip" style={{ top: tip.y }}>
+            {tip.text}
+          </span>
+        )}
+        <div className="fr-body">
+          {health === 'offline' && (
+            <SystemBanner tone="offline" action={<Button onClick={inspect}>重新检查</Button>}>
+              当前离线，节点暂不可用。
+            </SystemBanner>
+          )}
+          {showBackupAlertStrip && (
+            <SystemBanner
+              tone="warning"
+              testId="global-backup-alert-banner"
+              action={
+                currentPath !== '/admin/platform/backups' ? (
+                  <Button data-testid="global-backup-alert-goto" onClick={() => navigate('/admin/platform/backups')}>
+                    查看备份状态
+                  </Button>
+                ) : null
+              }
+            >
+              平台备份告警：WAL 连续归档失败（累计 {backupReport.status.walArchiveFailedCount} 次），请立即排查 Barman
+              Cloud / SeaweedFS SSE-S3。
+            </SystemBanner>
+          )}
+          {noticeBanner && (
+            <SystemBanner testId="portal-notice-banner" onClose={() => setNoticeBanner(null)}>
+              {noticeBanner}
+            </SystemBanner>
+          )}
           <main
-            style={{
-              flex: 1,
-              minWidth: 0,
-              maxWidth: '100%',
-              boxSizing: 'border-box',
-              padding: isMobile ? 'var(--fasrun-space-3)' : 'var(--fasrun-space-5) var(--fasrun-space-6)',
+            key={orgId + teamId}
+            onInput={(e) => {
+              if (currentPath === '/works/new' && e.target instanceof Element && e.target.closest('form'))
+                markDirty(true);
             }}
           >
-            <div
-              style={{
-                maxWidth: '1240px',
-                width: '100%',
-                minWidth: 0,
-                margin: '0 auto',
-                display: 'grid',
-                gridTemplateColumns: 'minmax(0, 1fr)',
-                gap: 'var(--fasrun-space-4)',
-              }}
-            >
-              {showBackupAlertStrip ? (
-                <div
-                  role="alert"
-                  data-testid="global-backup-alert-banner"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '12px',
-                    padding: '10px 14px',
-                    borderRadius: 'var(--fasrun-radius-md)',
-                    border: '1px solid var(--fasrun-color-danger)',
-                    backgroundColor: 'var(--fasrun-color-danger-bg)',
-                    color: 'var(--fasrun-color-danger)',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                    <AlertTriangle size={16} aria-hidden="true" />
-                    <span>
-                      平台备份告警：WAL 连续归档失败（累计 {backupReport.status.walArchiveFailedCount} 次），请立即排查
-                      Barman Cloud / SeaweedFS SSE-S3。
-                    </span>
-                  </span>
-                  {currentPath !== '/admin/platform/backups' ? (
-                    <Button
-                      variant="secondary"
-                      data-testid="global-backup-alert-goto"
-                      onClick={() => navigate('/admin/platform/backups')}
-                    >
-                      查看备份状态
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {noticeBanner ? (
-                <div
-                  role="status"
-                  data-testid="portal-notice-banner"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '12px',
-                    padding: '10px 14px',
-                    borderRadius: 'var(--fasrun-radius-md)',
-                    border: '1px solid var(--fasrun-color-border)',
-                    backgroundColor: 'var(--fasrun-color-info-bg)',
-                    color: 'var(--fasrun-color-info)',
-                    fontSize: '13px',
-                  }}
-                >
-                  <span>{noticeBanner}</span>
-                  <Button variant="ghost" aria-label="关闭提示" onClick={() => setNoticeBanner(null)}>
-                    <X size={14} aria-hidden="true" />
-                  </Button>
-                </div>
-              ) : null}
-
+            <div className="fr-content" ref={settingsRoot}>
               {resolution.status === 'ok' ? (
                 resolution.page.render(ctx)
               ) : resolution.status === 'forbidden' ? (
@@ -1752,55 +1849,111 @@ export function PortalWorkbenchApp({
                   <h1>无权限访问</h1>
                   <p>当前角色缺少访问「{resolution.page.title}」所需的权限。</p>
                 </section>
+              ) : platformOnly ? (
+                <section role="alert">无权限访问</section>
               ) : (
                 <WorkbenchHomePage state={scopedState} actions={actions} onNavigate={navigate} />
               )}
             </div>
           </main>
         </div>
-
-        {showStatusBar ? (
-          <footer
-            data-testid="global-status-bar"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 'var(--fasrun-space-3)',
-              padding: '8px var(--fasrun-space-4)',
-              borderTop: '1px solid var(--fasrun-color-border)',
-              backgroundColor: 'var(--fasrun-color-surface)',
-              fontSize: '12px',
-              color: 'var(--fasrun-color-text-secondary)',
+        {showStatusBar && (
+          <StatusBar
+            key={'status' + orgId + teamId}
+            shell={shell}
+            state={scopedState}
+            orchestration={scopedOrchestration}
+            environment={scopedEnvironment}
+            permissions={persona.permissions}
+            budget={budget}
+            scope={() => {
+              if (isMobile) setDrawerOpen(true);
+              shell.toggle('workspace');
+            }}
+          />
+        )}
+        {panel === 'profile' && (
+          <ProfileDrawer
+            name={persona.displayName}
+            email={persona.email}
+            summary={activeScopeRoleSummary}
+            theme={theme}
+            toggle={toggleTheme}
+            close={dismiss}
+            settings={(tab) => {
+              setSettingsTab(tab);
+              navigate('/settings');
+            }}
+            logout={exit}
+          />
+        )}
+        {panel === 'quota' && !platformOnly && (
+          <QuotaDrawer admin={admin} online={onlineNodeCount} total={total} budget={budget} close={dismiss} />
+        )}
+        {panel === 'notifications' && !platformOnly && (
+          <NotificationDrawer
+            state={scopedState}
+            close={dismiss}
+            navigate={navigate}
+            visit={(id) => orchestrationActions.onOpenWorkDetail(id)}
+            read={(ids) => {
+              const now = new Date().toISOString();
+              setAllNotifications((prev) =>
+                prev.map((n) => (ids.includes(n.id) && !n.readAt ? { ...n, readAt: now } : n)),
+              );
+              toast({
+                id: 'read',
+                tone: 'success',
+                message: '已读 ' + ids.length + ' 条通知',
+                undo: () =>
+                  setAllNotifications((prev) =>
+                    prev.map((n) => (ids.includes(n.id) && n.readAt === now ? { ...n, readAt: null } : n)),
+                  ),
+              });
+            }}
+          />
+        )}
+        {shortcuts && (
+          <ConfirmDialog
+            title="快捷键一览"
+            confirmLabel="知道了"
+            onClose={() => setShortcuts(false)}
+            onConfirm={() => setShortcuts(false)}
+          >
+            <p>⌘ / Ctrl + K 全局命令面板</p>
+            <p>⌘ / Ctrl + \ 折展侧栏</p>
+            <p>⌘ / Ctrl + J AI 助手</p>
+            <p>? 快捷键一览</p>
+            <p>Esc 关闭当前浮层</p>
+          </ConfirmDialog>
+        )}
+        {dialog && (
+          <ConfirmDialog
+            testId="shell-confirm"
+            title={dialog.title}
+            confirmLabel={dialog.confirmLabel}
+            {...(dialog.word ? { word: dialog.word } : {})}
+            onClose={() => setDialog(null)}
+            onConfirm={() => {
+              setDialog(null);
+              dialog.run();
             }}
           >
-            <span>
-              当前范围：{scopedState.orgName} / {scopedState.teamName}
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-              <span data-testid="status-bar-pending-count">
-                待我处理：
-                <TabularNumber value={pendingTodoCount} />
-              </span>
-              <span data-testid="status-bar-active-works">
-                活跃工作：
-                <TabularNumber value={activeWorkCount} />
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                <Server size={13} aria-hidden="true" />
-                <span>
-                  执行节点在线：
-                  <TabularNumber value={onlineNodeCount} /> / <TabularNumber value={scopedState.nodes.length} />
-                </span>
-              </span>
-            </div>
-          </footer>
-        ) : null}
-
+            <p>{dialog.message}</p>
+          </ConfirmDialog>
+        )}
+        <ToastStack
+          items={shell.toasts}
+          onDismiss={(id) => shell.setToasts((prev) => prev.filter((t) => t.id !== id))}
+        />
         <CommandPaletteModal
           open={commandPaletteOpen}
-          state={scopedState}
+          commands={commands}
+          state={
+            platformOnly
+              ? { ...scopedState, searchCorpus: [], todos: [], recentSearch: { recentQueries: [], recentVisits: [] } }
+              : scopedState
+          }
           actions={actions}
           canCreateWork={showCreateWork}
           onClose={() => setCommandPaletteOpen(false)}
@@ -1813,7 +1966,8 @@ export function PortalWorkbenchApp({
         />
 
         <ContextAssistantDrawer
-          open={assistantOpen}
+          key={orgId + teamId}
+          open={panel === 'assistant'}
           surface={activeSurface}
           currentPageTitle={currentPageTitle}
           currentPath={currentPath}
@@ -1821,7 +1975,7 @@ export function PortalWorkbenchApp({
           teamName={scopedState.teamName}
           memberDisplayName={persona.displayName}
           effectivePermissions={persona.permissions}
-          onClose={() => setAssistantOpen(false)}
+          onClose={() => setPanel(null)}
           onNavigate={navigate}
           onActionConfirmed={(card, actorDisplay) =>
             setNoticeBanner(

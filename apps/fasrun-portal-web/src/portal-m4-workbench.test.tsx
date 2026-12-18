@@ -146,13 +146,17 @@ describe('TC-UI-005 M4 Personal Workbench (B6, B7, B8-B11, B19) on Xinghe Tech d
 
       // B19 Personal Settings opened from UserMenu -> test 4 tabs & PAT <= 90d validation + one-time plaintext
       act(() => {
-        (container.querySelector('[data-testid="user-menu-trigger-sidebar"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="user-menu-trigger-topbar"]') as HTMLButtonElement).click();
       });
       const menuButtons = [...container.querySelectorAll('[role="menuitem"]')] as HTMLButtonElement[];
       const settingsBtn = menuButtons.find((b) => b.textContent?.includes('个人设置'));
       expect(settingsBtn).toBeDefined();
       act(() => {
         settingsBtn!.click();
+      });
+      const full = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('展开全屏设置页'));
+      act(() => {
+        full!.click();
       });
       expect(container.querySelector('[data-testid="page-personal-settings"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="settings-tab-profile"]')).not.toBeNull();

@@ -39,6 +39,7 @@ function groupByType(
 }
 
 export interface CommandPaletteModalProps {
+  readonly commands?: readonly { label: string; run: () => void }[];
   readonly open: boolean;
   readonly state: WorkbenchStateSnapshot;
   readonly actions: WorkbenchActions;
@@ -58,6 +59,7 @@ export function CommandPaletteModal({
   onNavigate,
   onSubmitFullSearch,
   onCreateWork,
+  commands = [],
 }: CommandPaletteModalProps) {
   const [query, setQuery] = useState('');
 
@@ -71,10 +73,29 @@ export function CommandPaletteModal({
       aria-modal="true"
       aria-label="全局命令面板与统一搜索"
       data-testid="command-palette-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+          return;
+        }
+        if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+        const options = Array.from(
+          e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled):not([aria-label="关闭命令面板"])'),
+        );
+        if (!options.length) return;
+        e.preventDefault();
+        const current = options.indexOf(e.target as HTMLElement);
+        const next = e.key === 'ArrowDown' ? current + 1 : current <= 0 ? options.length - 1 : current - 1;
+        options[next % options.length]?.focus();
+      }}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 100,
+        zIndex: 1100,
         backgroundColor: 'rgba(15, 23, 42, 0.5)',
         display: 'grid',
         placeItems: 'start center',
@@ -133,6 +154,24 @@ export function CommandPaletteModal({
             <X size={16} aria-hidden="true" />
           </Button>
         </form>
+        <div
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxHeight: '20vh', overflowY: 'auto', paddingInline: 12 }}
+        >
+          {commands
+            .filter((c) => c.label.includes(query.trim()))
+            .map((c) => (
+              <Button
+                key={c.label}
+                variant="ghost"
+                onClick={() => {
+                  onClose();
+                  c.run();
+                }}
+              >
+                {c.label}
+              </Button>
+            ))}
+        </div>
 
         <div
           style={{

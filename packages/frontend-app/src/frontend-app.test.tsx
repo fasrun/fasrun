@@ -253,7 +253,7 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
       renderedOrdinary.unmount();
     }
 
-    // Ops/admin member on mobile viewport: sidebar collapses into drawer, create-work & status bar visible
+    // Ops/admin member on mobile viewport: sidebar collapses into drawer, status bar only after switching to admin
     const adminPerms = new Set(['work.view', 'work.create', 'observe.view']);
     const renderedMobile = renderElement(
       <FasrunPortalShell
@@ -270,7 +270,7 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
       expect(renderedMobile.container.querySelector('[data-testid="desktop-sidebar"]')).toBeNull();
       expect(renderedMobile.container.querySelector('[data-testid="mobile-nav-drawer"]')).toBeNull();
       expect(renderedMobile.container.querySelector('[data-testid="topbar-create-work"]')).not.toBeNull();
-      expect(renderedMobile.container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
+      expect(renderedMobile.container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
       expect(renderedMobile.container.querySelector('[data-testid="partner-quality-page"]')).not.toBeNull();
 
       // Open mobile drawer via menu button
@@ -289,6 +289,7 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
       expect(
         renderedMobile.container.querySelector('[data-testid="fasrun-portal-shell"]')?.getAttribute('data-surface'),
       ).toBe('admin');
+      expect(renderedMobile.container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
       act(() => {
         (
           renderedMobile.container.querySelector('[data-nav-item-id="core.nav.admin.dispatch"]') as HTMLButtonElement

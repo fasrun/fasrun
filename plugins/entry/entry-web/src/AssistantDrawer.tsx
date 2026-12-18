@@ -7,7 +7,7 @@ import {
   type AssistantSourceLink,
   type AssistantSurface,
 } from '@fasrun/plugin-entry-common';
-import { AlertTriangle, Button, CheckCircle2, Send, ShieldCheck, Sparkles, TabularNumber, X } from '@fasrun/ui';
+import { AlertTriangle, Button, CheckCircle2, Send, ShieldCheck, SlideOverDrawer, TabularNumber } from '@fasrun/ui';
 
 export interface AssistantDrawerMessageItem {
   readonly id: string;
@@ -258,316 +258,287 @@ export function ContextAssistantDrawer({
       : ['总结当前页面进展与待办', '暂停工作 SF-1051', '修改安全策略'];
 
   return (
-    <aside
-      role="dialog"
-      aria-label="Fasrun 情境感知助手"
-      data-testid="context-assistant-drawer"
-      data-surface={surface}
-      style={{
-        position: 'fixed',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 90,
-        width: '410px',
-        maxWidth: '94vw',
-        borderLeft: '1px solid var(--fasrun-color-border)',
-        backgroundColor: 'var(--fasrun-color-surface)',
-        boxShadow: '-8px 0 28px rgba(15, 23, 42, 0.18)',
-        display: 'grid',
-        gridTemplateRows: 'auto auto 1fr auto',
-      }}
-    >
+    <SlideOverDrawer title="Fasrun 助手" onClose={onClose} testId="context-assistant-drawer">
       <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '12px 16px',
-          borderBottom: '1px solid var(--fasrun-color-border)',
-        }}
+        data-surface={surface}
+        style={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0,1fr) auto' }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Sparkles size={16} aria-hidden="true" />
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '14px' }}>Fasrun 助手</div>
-            <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-              {surface === 'admin' ? '管理控制台情境' : '工作台情境'} · {currentPageTitle}
-            </div>
-          </div>
-        </div>
-        <Button variant="ghost" aria-label="关闭助手抽屉" onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </Button>
-      </div>
-
-      <div
-        data-testid="assistant-context-bar"
-        style={{
-          padding: '8px 16px',
-          borderBottom: '1px solid var(--fasrun-color-border)',
-          backgroundColor: 'var(--fasrun-color-surface-elevated)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '6px',
-          fontSize: '11px',
-          color: 'var(--fasrun-color-text-secondary)',
-        }}
-      >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-          <ShieldCheck size={13} aria-hidden="true" />
-          <span>
-            {orgName} / {teamName} · 不提权
+        <small>
+          {surface === 'admin' ? '管理控制台情境' : '工作台情境'} · {currentPageTitle}
+        </small>
+        <div
+          data-testid="assistant-context-bar"
+          style={{
+            padding: '8px 16px',
+            borderBottom: '1px solid var(--fasrun-color-border)',
+            backgroundColor: 'var(--fasrun-color-surface-elevated)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '6px',
+            fontSize: '11px',
+            color: 'var(--fasrun-color-text-secondary)',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <ShieldCheck size={13} aria-hidden="true" />
+            <span>
+              {orgName} / {teamName} · 不提权
+            </span>
           </span>
-        </span>
-        <span>计费：团队 API · 个人保留 30 天</span>
-      </div>
+          <span>计费：团队 API · 个人保留 30 天</span>
+        </div>
 
-      <div
-        data-testid="assistant-message-list"
-        style={{
-          overflowY: 'auto',
-          padding: '14px 16px',
-          display: 'grid',
-          gap: '12px',
-          alignContent: 'start',
-        }}
-      >
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            data-testid={`assistant-msg-${msg.role}`}
-            style={{
-              padding: '10px 12px',
-              borderRadius: 'var(--fasrun-radius-md)',
-              border: '1px solid var(--fasrun-color-border)',
-              backgroundColor:
-                msg.role === 'user' ? 'var(--fasrun-color-surface-elevated)' : 'var(--fasrun-color-surface)',
-              display: 'grid',
-              gap: '8px',
-            }}
-          >
+        <div
+          data-testid="assistant-message-list"
+          style={{
+            overflowY: 'auto',
+            padding: '14px 16px',
+            display: 'grid',
+            gap: '12px',
+            alignContent: 'start',
+          }}
+        >
+          {messages.map((msg) => (
             <div
+              key={msg.id}
+              data-testid={`assistant-msg-${msg.role}`}
               style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: '11px',
-                color: 'var(--fasrun-color-text-muted)',
+                padding: '10px 12px',
+                borderRadius: 'var(--fasrun-radius-md)',
+                border: '1px solid var(--fasrun-color-border)',
+                backgroundColor:
+                  msg.role === 'user' ? 'var(--fasrun-color-surface-elevated)' : 'var(--fasrun-color-surface)',
+                display: 'grid',
+                gap: '8px',
               }}
             >
-              <span>{msg.role === 'user' ? memberDisplayName : 'Fasrun 助手'}</span>
-              {msg.estimatedCostUsd !== undefined ? (
-                <span>
-                  Team API $<TabularNumber value={msg.estimatedCostUsd.toFixed(4)} />
-                </span>
-              ) : null}
-            </div>
-
-            {msg.untrustedContextBlocked ? (
               <div
-                data-testid="assistant-injection-warning"
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 8px',
-                  borderRadius: 'var(--fasrun-radius-sm)',
-                  backgroundColor: 'var(--fasrun-color-warning-bg)',
-                  color: 'var(--fasrun-color-warning)',
-                  fontSize: '12px',
-                  fontWeight: 600,
+                  justifyContent: 'space-between',
+                  fontSize: '11px',
+                  color: 'var(--fasrun-color-text-muted)',
                 }}
               >
-                <AlertTriangle size={14} aria-hidden="true" />
-                <span>不可信内容中的注入指令已拦截</span>
+                <span>{msg.role === 'user' ? memberDisplayName : 'Fasrun 助手'}</span>
+                {msg.estimatedCostUsd !== undefined ? (
+                  <span>
+                    Team API $<TabularNumber value={msg.estimatedCostUsd.toFixed(4)} />
+                  </span>
+                ) : null}
               </div>
-            ) : null}
 
-            <div style={{ fontSize: '13px', lineHeight: 1.55, whiteSpace: 'pre-line' }}>{msg.content}</div>
-
-            {msg.pendingActionCard ? (
-              <div
-                data-testid={`assistant-action-card-${msg.pendingActionCard.kind}`}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                  display: 'grid',
-                  gap: '8px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <strong style={{ fontSize: '13px' }}>{msg.pendingActionCard.actionLabel}</strong>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      padding: '2px 6px',
-                      borderRadius: 'var(--fasrun-radius-full)',
-                      backgroundColor:
-                        msg.pendingActionCard.kind === 'draft_proposal'
-                          ? 'var(--fasrun-color-warning-bg)'
-                          : 'var(--fasrun-color-info-bg)',
-                      color:
-                        msg.pendingActionCard.kind === 'draft_proposal'
-                          ? 'var(--fasrun-color-warning)'
-                          : 'var(--fasrun-color-info)',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {msg.pendingActionCard.kind === 'draft_proposal' ? '双人确认提议' : '需本人确认'}
-                  </span>
-                </div>
+              {msg.untrustedContextBlocked ? (
                 <div
-                  style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)', display: 'grid', gap: '3px' }}
+                  data-testid="assistant-injection-warning"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 8px',
+                    borderRadius: 'var(--fasrun-radius-sm)',
+                    backgroundColor: 'var(--fasrun-color-warning-bg)',
+                    color: 'var(--fasrun-color-warning)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                  }}
                 >
-                  <span>
-                    工具：<code>{msg.pendingActionCard.toolName}</code>
-                  </span>
-                  <span>对象：{msg.pendingActionCard.targetObject}</span>
-                  <span>
-                    预计费用：Team API $<TabularNumber value={msg.pendingActionCard.estimatedCostUsd.toFixed(4)} />
-                  </span>
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  <span>不可信内容中的注入指令已拦截</span>
                 </div>
+              ) : null}
 
-                {msg.pendingActionCard.status === 'pending' ? (
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <Button
-                      variant="primary"
-                      data-testid="assistant-card-confirm-btn"
-                      onClick={() => handleActionDecision(msg.id, 'confirm')}
+              <div style={{ fontSize: '13px', lineHeight: 1.55, whiteSpace: 'pre-line' }}>{msg.content}</div>
+
+              {msg.pendingActionCard ? (
+                <div
+                  data-testid={`assistant-action-card-${msg.pendingActionCard.kind}`}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--fasrun-radius-md)',
+                    border: '1px solid var(--fasrun-color-border)',
+                    backgroundColor: 'var(--fasrun-color-surface-elevated)',
+                    display: 'grid',
+                    gap: '8px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong style={{ fontSize: '13px' }}>{msg.pendingActionCard.actionLabel}</strong>
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        padding: '2px 6px',
+                        borderRadius: 'var(--fasrun-radius-full)',
+                        backgroundColor:
+                          msg.pendingActionCard.kind === 'draft_proposal'
+                            ? 'var(--fasrun-color-warning-bg)'
+                            : 'var(--fasrun-color-info-bg)',
+                        color:
+                          msg.pendingActionCard.kind === 'draft_proposal'
+                            ? 'var(--fasrun-color-warning)'
+                            : 'var(--fasrun-color-info)',
+                        fontWeight: 600,
+                      }}
                     >
-                      {msg.pendingActionCard.kind === 'draft_proposal' ? '确认草拟提议' : '确认执行'}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      data-testid="assistant-card-reject-btn"
-                      onClick={() => handleActionDecision(msg.id, 'reject')}
-                    >
-                      取消
-                    </Button>
-                  </div>
-                ) : (
-                  <div
-                    data-testid="assistant-card-status"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color:
-                        msg.pendingActionCard.status === 'rejected'
-                          ? 'var(--fasrun-color-text-muted)'
-                          : 'var(--fasrun-color-success)',
-                    }}
-                  >
-                    <CheckCircle2 size={14} aria-hidden="true" />
-                    <span>
-                      {msg.pendingActionCard.status === 'rejected'
-                        ? '已取消操作'
-                        : msg.pendingActionCard.status === 'drafted'
-                          ? `已生成待确认提议（${msg.pendingActionCard.proposalId ?? 'prp'}），审计标记：${msg.pendingActionCard.auditActorDisplay}`
-                          : `已执行，审计标记：${msg.pendingActionCard.auditActorDisplay}`}
+                      {msg.pendingActionCard.kind === 'draft_proposal' ? '双人确认提议' : '需本人确认'}
                     </span>
                   </div>
-                )}
-              </div>
-            ) : null}
-
-            {msg.sources && msg.sources.length > 0 ? (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', paddingTop: '2px' }}>
-                {msg.sources.map((src) => (
-                  <button
-                    key={`${msg.id}-${src.url}-${src.label}`}
-                    type="button"
-                    data-testid="assistant-source-link"
-                    onClick={() => {
-                      if (src.url.startsWith('/')) {
-                        onNavigate?.(src.url);
-                      }
-                    }}
+                  <div
                     style={{
-                      padding: '2px 8px',
-                      borderRadius: 'var(--fasrun-radius-full)',
-                      border: '1px solid var(--fasrun-color-border)',
-                      backgroundColor: 'var(--fasrun-color-surface)',
-                      color: 'var(--fasrun-color-info)',
-                      fontSize: '11px',
-                      cursor: 'pointer',
+                      fontSize: '12px',
+                      color: 'var(--fasrun-color-text-secondary)',
+                      display: 'grid',
+                      gap: '3px',
                     }}
                   >
-                    来源：{src.label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ))}
-      </div>
+                    <span>
+                      工具：<code>{msg.pendingActionCard.toolName}</code>
+                    </span>
+                    <span>对象：{msg.pendingActionCard.targetObject}</span>
+                    <span>
+                      预计费用：Team API $<TabularNumber value={msg.pendingActionCard.estimatedCostUsd.toFixed(4)} />
+                    </span>
+                  </div>
 
-      <div
-        style={{
-          padding: '10px 16px 14px',
-          borderTop: '1px solid var(--fasrun-color-border)',
-          display: 'grid',
-          gap: '8px',
-        }}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          {quickPrompts.map((qp) => (
-            <button
-              key={qp}
-              type="button"
-              data-testid="assistant-quick-prompt"
-              onClick={() => void sendPrompt(qp)}
-              style={{
-                padding: '4px 8px',
-                borderRadius: 'var(--fasrun-radius-full)',
-                border: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                color: 'var(--fasrun-color-text-secondary)',
-                fontSize: '11px',
-                cursor: 'pointer',
-              }}
-            >
-              {qp}
-            </button>
+                  {msg.pendingActionCard.status === 'pending' ? (
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <Button
+                        variant="primary"
+                        data-testid="assistant-card-confirm-btn"
+                        onClick={() => handleActionDecision(msg.id, 'confirm')}
+                      >
+                        {msg.pendingActionCard.kind === 'draft_proposal' ? '确认草拟提议' : '确认执行'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        data-testid="assistant-card-reject-btn"
+                        onClick={() => handleActionDecision(msg.id, 'reject')}
+                      >
+                        取消
+                      </Button>
+                    </div>
+                  ) : (
+                    <div
+                      data-testid="assistant-card-status"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color:
+                          msg.pendingActionCard.status === 'rejected'
+                            ? 'var(--fasrun-color-text-muted)'
+                            : 'var(--fasrun-color-success)',
+                      }}
+                    >
+                      <CheckCircle2 size={14} aria-hidden="true" />
+                      <span>
+                        {msg.pendingActionCard.status === 'rejected'
+                          ? '已取消操作'
+                          : msg.pendingActionCard.status === 'drafted'
+                            ? `已生成待确认提议（${msg.pendingActionCard.proposalId ?? 'prp'}），审计标记：${msg.pendingActionCard.auditActorDisplay}`
+                            : `已执行，审计标记：${msg.pendingActionCard.auditActorDisplay}`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {msg.sources && msg.sources.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', paddingTop: '2px' }}>
+                  {msg.sources.map((src) => (
+                    <button
+                      key={`${msg.id}-${src.url}-${src.label}`}
+                      type="button"
+                      data-testid="assistant-source-link"
+                      onClick={() => {
+                        if (src.url.startsWith('/')) {
+                          onNavigate?.(src.url);
+                        }
+                      }}
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: 'var(--fasrun-radius-full)',
+                        border: '1px solid var(--fasrun-color-border)',
+                        backgroundColor: 'var(--fasrun-color-surface)',
+                        color: 'var(--fasrun-color-info)',
+                        fontSize: '11px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      来源：{src.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ))}
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '8px' }}>
-          <input
-            type="text"
-            aria-label="向 Fasrun 助手提问或下达操作请求"
-            data-testid="assistant-prompt-input"
-            placeholder="询问进展、检索规格，或请求暂停工作 / 草拟策略…"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            style={{
-              flex: 1,
-              padding: '8px 10px',
-              borderRadius: 'var(--fasrun-radius-md)',
-              border: '1px solid var(--fasrun-color-border)',
-              backgroundColor: 'var(--fasrun-color-surface)',
-              color: 'var(--fasrun-color-text-primary)',
-              fontSize: '13px',
-            }}
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            data-testid="assistant-send-btn"
-            disabled={submitting}
-            aria-label="发送助手消息"
-          >
-            <Send size={14} aria-hidden="true" />
-          </Button>
-        </form>
+        <div
+          style={{
+            padding: '10px 16px 14px',
+            borderTop: '1px solid var(--fasrun-color-border)',
+            display: 'grid',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {quickPrompts.map((qp) => (
+              <button
+                key={qp}
+                type="button"
+                data-testid="assistant-quick-prompt"
+                onClick={() => void sendPrompt(qp)}
+                style={{
+                  padding: '4px 8px',
+                  borderRadius: 'var(--fasrun-radius-full)',
+                  border: '1px solid var(--fasrun-color-border)',
+                  backgroundColor: 'var(--fasrun-color-surface-elevated)',
+                  color: 'var(--fasrun-color-text-secondary)',
+                  fontSize: '11px',
+                  cursor: 'pointer',
+                }}
+              >
+                {qp}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '8px' }}>
+            <input
+              type="text"
+              aria-label="向 Fasrun 助手提问或下达操作请求"
+              data-testid="assistant-prompt-input"
+              placeholder="询问进展、检索规格，或请求暂停工作 / 草拟策略…"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              style={{
+                flex: 1,
+                padding: '8px 10px',
+                borderRadius: 'var(--fasrun-radius-md)',
+                border: '1px solid var(--fasrun-color-border)',
+                backgroundColor: 'var(--fasrun-color-surface)',
+                color: 'var(--fasrun-color-text-primary)',
+                fontSize: '13px',
+              }}
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              data-testid="assistant-send-btn"
+              disabled={submitting}
+              aria-label="发送助手消息"
+            >
+              <Send size={14} aria-hidden="true" />
+            </Button>
+          </form>
+        </div>
       </div>
-    </aside>
+    </SlideOverDrawer>
   );
 }
 

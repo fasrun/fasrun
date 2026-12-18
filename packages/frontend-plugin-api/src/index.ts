@@ -33,6 +33,9 @@ export interface PageExtension extends BaseFrontendExtension {
 }
 
 export interface NavItemExtension extends BaseFrontendExtension {
+  readonly icon?: string;
+  readonly semanticGroup?: string;
+  readonly hiddenInSidebar?: boolean;
   readonly kind: 'nav_item';
   readonly surface: FrontendSurface;
   readonly group: string;

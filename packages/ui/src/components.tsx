@@ -1,4 +1,6 @@
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
+import { useState, useEffect, useRef, useId } from 'react';
+import { X, Loader2, CheckCircle2, AlertTriangle, Activity } from './icons.js';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { formatCostDisplay } from './formatters.js';
 import { FASRUN_TOKENS_CSS, type ResolvedTheme } from './tokens.js';
@@ -219,5 +221,209 @@ export function CostDisplay({ callMode, costCents, quotaLabel }: CostDisplayProp
     >
       {formatted.displayText}
     </span>
+  );
+}
+
+export function TopProgressBar({ active }: { active: boolean }) {
+  return active ? (
+    <div className="fr-progress" role="progressbar" aria-label="正在加载" data-testid="top-progress-bar">
+      <span />
+    </div>
+  ) : null;
+}
+
+export function SystemBanner({
+  tone = 'info',
+  children,
+  action,
+  onClose,
+  testId,
+}: {
+  tone?: 'info' | 'warning' | 'offline';
+  children: ReactNode;
+  action?: ReactNode;
+  onClose?: () => void;
+  testId?: string;
+}) {
+  return (
+    <div className="fr-banner" data-tone={tone} data-testid={testId} role={tone === 'info' ? 'status' : 'alert'}>
+      <span>{children}</span>
+      {action}
+      {onClose && (
+        <Button variant="ghost" aria-label="关闭横幅" onClick={onClose}>
+          <X size={16} />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export interface ShellToast {
+  id: string;
+  message: string;
+  tone: 'success' | 'info' | 'warning' | 'error' | 'loading';
+  duration?: number;
+  undo?: () => void;
+}
+function Toast({ item, dismiss }: { item: ShellToast; dismiss: (id: string) => void }) {
+  const [paused, setPaused] = useState(false);
+  const callback = useRef(dismiss);
+  useEffect(() => {
+    callback.current = dismiss;
+  }, [dismiss]);
+  const duration = item.duration ?? 4500;
+  const remaining = useRef(duration);
+  useEffect(() => {
+    if (paused || item.tone === 'loading') return;
+    const start = Date.now();
+    const timer = setTimeout(() => callback.current(item.id), remaining.current);
+    return () => {
+      clearTimeout(timer);
+      remaining.current -= Date.now() - start;
+    };
+  }, [item.id, item.tone, paused]);
+  const Icon =
+    item.tone === 'loading'
+      ? Loader2
+      : item.tone === 'success'
+        ? CheckCircle2
+        : item.tone === 'info'
+          ? Activity
+          : AlertTriangle;
+  return (
+    <div
+      className="fr-toast"
+      data-tone={item.tone}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <Icon size={17} />
+      <span>{item.message}</span>
+      {item.undo && (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            dismiss(item.id);
+            item.undo?.();
+          }}
+        >
+          撤销
+        </Button>
+      )}
+      <Button variant="ghost" aria-label="关闭提示" onClick={() => dismiss(item.id)}>
+        <X size={14} />
+      </Button>
+      {item.tone !== 'loading' && (
+        <i style={{ animationDuration: duration + 'ms', animationPlayState: paused ? 'paused' : 'running' }} />
+      )}
+    </div>
+  );
+}
+export function ToastStack({ items, onDismiss }: { items: readonly ShellToast[]; onDismiss: (id: string) => void }) {
+  const entries = new Map(items.map((item) => [item.id, item]));
+  return (
+    <div className="fr-toasts" aria-live="polite" data-testid="toast-stack">
+      {[...entries.values()].slice(-4).map((item) => (
+        <Toast key={item.id} item={item} dismiss={onDismiss} />
+      ))}
+    </div>
+  );
+}
+
+type OverlayProps = { title: string; children: ReactNode; onClose: () => void; testId?: string };
+function Overlay({
+  title,
+  children,
+  onClose,
+  testId,
+  drawer = false,
+  actions,
+}: { drawer?: boolean; actions?: ReactNode } & OverlayProps) {
+  const panel = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const before = document.activeElement;
+    panel.current?.focus();
+    return () => {
+      if (before instanceof HTMLElement) before.focus();
+    };
+  }, []);
+  return (
+    <div
+      className="fr-backdrop"
+      data-drawer={drawer}
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={panel}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        data-testid={testId}
+        className={drawer ? 'fr-drawer' : 'fr-dialog'}
+        onKeyDown={(ev) => {
+          if (ev.key === 'Escape') {
+            ev.stopPropagation();
+            onClose();
+          }
+          if (ev.key === 'Tab') {
+            const list = ev.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled),a[href],input:not(:disabled),select,textarea,[tabindex="0"]',
+            );
+            const first = list[0],
+              last = list[list.length - 1];
+            if (ev.shiftKey && (ev.target === first || ev.target === ev.currentTarget)) {
+              ev.preventDefault();
+              last?.focus();
+            } else if (!ev.shiftKey && ev.target === last) {
+              ev.preventDefault();
+              first?.focus();
+            }
+          }
+        }}
+      >
+        <header>
+          <strong id={id}>{title}</strong>
+          {actions}
+          <Button variant="ghost" aria-label={'关闭' + title} onClick={onClose}>
+            <X size={16} />
+          </Button>
+        </header>
+        <div className="fr-overlay-content">{children}</div>
+      </div>
+    </div>
+  );
+}
+export function SlideOverDrawer(props: OverlayProps & { actions?: ReactNode }) {
+  return <Overlay {...props} drawer />;
+}
+export function ConfirmDialog({
+  onConfirm,
+  word,
+  confirmLabel = '确认',
+  ...props
+}: OverlayProps & { onConfirm: () => void; word?: string; confirmLabel?: string }) {
+  const [value, setValue] = useState('');
+  return (
+    <Overlay {...props}>
+      {props.children}
+      {word && (
+        <label>
+          输入「{word}」以确认
+          <input autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
+        </label>
+      )}
+      <footer>
+        <Button onClick={props.onClose}>取消</Button>
+        <Button variant={word ? 'danger' : 'primary'} disabled={!!word && word !== value} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </footer>
+    </Overlay>
   );
 }

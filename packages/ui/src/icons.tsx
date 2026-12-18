@@ -1,7 +1,39 @@
 // Icon set: Lucide React icons + custom Lucide-spec NeedsHumanIcon (SF-7 T001, D-1, 1.6 编码阶段须知).
-import type { SVGProps } from 'react';
+import { useId, type SVGProps } from 'react';
 
 export {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  CircleHelp,
+  Keyboard,
+  PanelLeft,
+  RefreshCw,
+  House,
+  List,
+  GitBranch,
+  LayoutDashboard,
+  ListChecks,
+  ChartNoAxesCombined,
+  Wallet,
+  Users,
+  Plug,
+  Boxes,
+  Network,
+  ScrollText,
+  Radio,
+  DatabaseBackup,
+  Building2,
+  CreditCard,
+  ArrowLeft,
+  ArrowRight,
+  Workflow,
+  ShieldAlert,
+  ChartPie,
+  Cloud,
+  Package,
+  History,
   Activity,
   AlertTriangle,
   Ban,
@@ -71,6 +103,35 @@ export function NeedsHumanIcon({ size = 16, ...rest }: NeedsHumanIconProps) {
       <path d="M6 14a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4v-3" />
       <line x1="20" y1="3" x2="20" y2="8" />
       <circle cx="20" cy="11" r="0.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function FasrunBrandMark() {
+  const id = useId();
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x2="0" y2="1">
+          <stop stopColor="#2563eb" />
+          <stop offset="1" stopColor="#1B56C6" />
+        </linearGradient>
+      </defs>
+      <rect width="28" height="28" rx="7" fill={`url(#${id})`} />
+      <rect
+        x="0.5"
+        y="0.5"
+        width="27"
+        height="27"
+        rx="6.5"
+        fill="none"
+        stroke="rgba(255,255,255,0.22)"
+        strokeWidth="1"
+      />
+      <path
+        fill="white"
+        d="M9.8 6.5H21L19.9 10.6H13.2L12.6 13H16.3V11L20.8 14.9L16.3 18.8V16.8H11.6L10.2 21.7H5.9L9.8 6.5Z"
+      />
     </svg>
   );
 }

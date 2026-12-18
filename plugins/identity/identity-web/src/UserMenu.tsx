@@ -3,6 +3,12 @@ import { useState } from 'react';
 import { Moon, ShieldCheck, Sun, UserCheck, type ResolvedTheme } from '@fasrun/ui';
 
 export interface UserMenuProps {
+  readonly expanded?: boolean;
+  readonly onExpandedChange?: (open: boolean) => void;
+  readonly onQuota?: () => void;
+  readonly onShortcuts?: () => void;
+  readonly onSwitchSurface?: () => void;
+  readonly surfaceLabel?: string;
   readonly memberDisplayName: string;
   readonly memberEmail: string;
   readonly roleSummary: string;
@@ -15,6 +21,12 @@ export interface UserMenuProps {
 }
 
 export function UserMenu({
+  expanded,
+  onExpandedChange,
+  onQuota,
+  onShortcuts,
+  onSwitchSurface,
+  surfaceLabel,
   memberDisplayName,
   memberEmail,
   roleSummary,
@@ -25,8 +37,15 @@ export function UserMenu({
   onOpenSettings,
   onLogout,
 }: UserMenuProps) {
-  const [open, setOpen] = useState(false);
-  const initials = memberDisplayName.slice(-2);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = expanded ?? localOpen;
+  const setOpen = (value: boolean) => {
+    setLocalOpen(value);
+    onExpandedChange?.(value);
+  };
+  const [presence, setPresence] = useState<'online' | 'busy' | 'dnd'>('online');
+  const states = { online: '在线', busy: '忙碌', dnd: '免打扰' } as const;
+  const initials = memberDisplayName.slice(0, 1);
 
   return (
     <div style={{ position: 'relative' }} data-testid={`user-menu-${placement}`}>
@@ -35,45 +54,53 @@ export function UserMenu({
         data-testid={`user-menu-trigger-${placement}`}
         aria-expanded={open}
         aria-haspopup="menu"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => setOpen(!open)}
+        aria-label={memberDisplayName + ' · ' + states[presence]}
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: '8px',
-          width: placement === 'sidebar' ? '100%' : 'auto',
-          padding: placement === 'sidebar' ? '8px 10px' : '4px 10px',
-          borderRadius: 'var(--fasrun-radius-md)',
-          border: '1px solid var(--fasrun-color-border)',
-          backgroundColor: 'var(--fasrun-color-surface)',
-          color: 'var(--fasrun-color-text-primary)',
+          gap: 8,
+          background: 'none',
+          color: 'inherit',
+          border: 0,
+          padding: 0,
           cursor: 'pointer',
-          textAlign: 'left',
         }}
       >
         <span
-          aria-hidden="true"
           style={{
-            width: '28px',
-            height: '28px',
-            borderRadius: 'var(--fasrun-radius-full)',
-            backgroundColor: 'var(--fasrun-color-accent)',
-            color: 'var(--fasrun-color-accent-contrast)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '12px',
+            position: 'relative',
+            display: 'grid',
+            placeItems: 'center',
+            borderRadius: '50%',
+            width: 32,
+            height: 32,
+            fontSize: 14,
             fontWeight: 600,
-            flexShrink: 0,
+            background: '#1b56c6',
+            color: 'white',
           }}
         >
           {initials}
+          <i
+            data-presence={presence}
+            style={{
+              position: 'absolute',
+              bottom: 0,
+              right: 0,
+              width: 9,
+              height: 9,
+              border: '2px solid var(--fasrun-bg-surface)',
+              borderRadius: '50%',
+              background: { online: '#059669', busy: '#d97706', dnd: '#dc2626' }[presence],
+            }}
+          />
         </span>
-        <span style={{ display: 'grid', lineHeight: 1.25 }}>
-          <span style={{ fontSize: '13px', fontWeight: 600 }}>{memberDisplayName}</span>
-          {placement === 'sidebar' ? (
-            <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>{roleSummary}</span>
-          ) : null}
-        </span>
+        {placement === 'sidebar' && (
+          <span>
+            {memberDisplayName} · {roleSummary}
+          </span>
+        )}
       </button>
 
       {open ? (
@@ -87,7 +114,9 @@ export function UserMenu({
               ? { bottom: 'calc(100% + 6px)', left: 0 }
               : { top: 'calc(100% + 6px)', right: 0 }),
             zIndex: 60,
-            width: '236px',
+            width: '256px',
+            maxHeight: '80dvh',
+            overflowY: 'auto',
             borderRadius: 'var(--fasrun-radius-lg)',
             border: '1px solid var(--fasrun-color-border)',
             backgroundColor: 'var(--fasrun-color-surface)',
@@ -111,6 +140,48 @@ export function UserMenu({
             <div style={{ fontSize: '11px', color: 'var(--fasrun-color-info)', marginTop: '2px' }}>{roleSummary}</div>
           </div>
 
+          <div role="group" aria-label="在线状态" style={{ display: 'flex', gap: 3 }}>
+            {(['online', 'busy', 'dnd'] as const).map((key) => (
+              <button
+                type="button"
+                key={key}
+                role="menuitemradio"
+                aria-checked={presence === key}
+                data-testid={'presence-' + key}
+                style={{
+                  ...menuItemStyle,
+                  padding: 6,
+                  fontSize: 12,
+                  justifyContent: 'center',
+                  background: presence === key ? 'var(--fasrun-brand-50)' : 'transparent',
+                }}
+                onClick={() => setPresence(key)}
+              >
+                {states[key]}
+              </button>
+            ))}
+          </div>
+          {[
+            { label: '配额 / 订阅', run: onQuota },
+            { label: '快捷键一览', run: onShortcuts },
+            { label: surfaceLabel, run: onSwitchSurface },
+          ].map(
+            ({ label, run }) =>
+              run && (
+                <button
+                  key={label}
+                  role="menuitem"
+                  type="button"
+                  style={menuItemStyle}
+                  onClick={() => {
+                    setOpen(false);
+                    run();
+                  }}
+                >
+                  {label}
+                </button>
+              ),
+          )}
           <button
             type="button"
             role="menuitem"
@@ -121,7 +192,7 @@ export function UserMenu({
             style={menuItemStyle}
           >
             <UserCheck size={14} aria-hidden="true" />
-            <span>个人设置</span>
+            <span>个人信息中心 · 个人设置</span>
           </button>
 
           <button
