@@ -5,9 +5,7 @@ export const homeStyles = `
   --hb-muted: var(--fasrun-color-text-muted);
   --hb-blue: var(--fasrun-color-accent);
   --hb-selected: color-mix(in srgb, var(--hb-blue) 7%, var(--hb-surface));
-  margin-inline: auto;
   width: 100%;
-  max-width: 1180px;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
