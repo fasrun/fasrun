@@ -45,9 +45,12 @@ function createMemoryRepo(): {
     OrchestrationRepository,
     | 'insertWork'
     | 'findWorkById'
+    | 'findWorkBySourceEventKey'
     | 'listWorks'
     | 'updateWork'
     | 'appendControlFlowVersion'
+    | 'findControlFlowVersionById'
+    | 'listControlFlowVersions'
     | 'insertScheduleRule'
     | 'getScheduleRuleById'
     | 'listScheduleRules'
@@ -89,6 +92,8 @@ function createMemoryRepo(): {
       const w = works.get(workId);
       return Promise.resolve(w && w.orgId === orgId ? w : undefined);
     },
+    findWorkBySourceEventKey: (orgId, sourceEventKey) =>
+      Promise.resolve([...works.values()].find((w) => w.orgId === orgId && w.sourceEventKey === sourceEventKey)),
     listWorks: (orgId) =>
       Promise.resolve(
         [...works.values()]
@@ -108,6 +113,8 @@ function createMemoryRepo(): {
         ...(input.triggerMemberId !== undefined ? { triggerMemberId: input.triggerMemberId } : {}),
         ...(input.authorizationRecordId !== undefined ? { authorizationRecordId: input.authorizationRecordId } : {}),
         ...(input.dispatchPriority !== undefined ? { dispatchPriority: input.dispatchPriority } : {}),
+        ...(input.triageConfidence !== undefined ? { triageConfidence: input.triageConfidence } : {}),
+        ...(input.triageConfidenceReason !== undefined ? { triageConfidenceReason: input.triageConfidenceReason } : {}),
         updatedAt: now(),
         version: existing.version + 1,
       };
@@ -133,6 +140,10 @@ function createMemoryRepo(): {
       cfvs.push(cfv);
       return Promise.resolve(cfv);
     },
+    findControlFlowVersionById: (orgId, cfvId) =>
+      Promise.resolve(cfvs.find((c) => c.orgId === orgId && c.id === cfvId)),
+    listControlFlowVersions: (orgId, workId) =>
+      Promise.resolve(cfvs.filter((c) => c.orgId === orgId && c.workId === workId)),
     insertScheduleRule: (input) => {
       const r: ScheduleRuleRecord = {
         id: newId('scr'),
@@ -1113,5 +1124,195 @@ describe('registerOrchestrationRoutes HTTP contract & error mapping', () => {
     ).toBe(500);
 
     await server.close();
+  });
+
+  it('TC-EXT-002 & TC-KNW-001 covers service-account work creation, Idempotency-Key deduplication/race, and triage confidence recording', async () => {
+    const { repo, works, cfvs } = createMemoryRepo();
+    const { audit } = createMemoryAudit();
+    const { authzService, authorizationService } = createAuthMocks(true);
+    let serviceActive = true;
+    const svc = createTeamOrchestrationService({
+      repository: repo,
+      authzService,
+      authorizationService,
+      audit,
+      isServiceAccountActive: () => Promise.resolve(serviceActive),
+    });
+    const orgId = 'org_m5_cov';
+    const basePayload = {
+      teamId: 'tem_001',
+      projectId: 'prj_001',
+      repo: 'xinghe/billing-api',
+      title: 'Open API idempotent work',
+      goal: 'Verify idempotent service-account work creation',
+      workType: 'feature' as const,
+      callMode: 'team_api' as const,
+      maxReplans: 2,
+    };
+
+    // Deactivated service account rejected
+    serviceActive = false;
+    await expect(
+      svc.createWorkFromWorkbench({
+        orgId,
+        triggerMemberId: 'svc_001',
+        principalKind: 'service',
+        payload: basePayload,
+        requestId: 'req_sa_1',
+      }),
+    ).rejects.toMatchObject({ code: ErrorCodes.FORBIDDEN });
+    serviceActive = true;
+
+    // Service account without grantedScopes falls back to authzService (denied case)
+    const deniedAuth = createAuthMocks(false);
+    const deniedSvc = createTeamOrchestrationService({
+      repository: repo,
+      authzService: deniedAuth.authzService,
+      authorizationService: deniedAuth.authorizationService,
+      audit,
+    });
+    await expect(
+      deniedSvc.createWorkFromWorkbench({
+        orgId,
+        triggerMemberId: 'svc_002',
+        principalKind: 'service',
+        payload: basePayload,
+        requestId: 'req_sa_2',
+      }),
+    ).rejects.toMatchObject({ code: ErrorCodes.FORBIDDEN });
+
+    // Service account without grantedScopes allowed via authzService fallback
+    const saFallback = await svc.createWorkFromWorkbench({
+      orgId,
+      triggerMemberId: 'svc_003',
+      principalKind: 'service',
+      payload: basePayload,
+      requestId: 'req_sa_3',
+    });
+    expect(saFallback.work.id).toMatch(/^wrk_/);
+
+    // Idempotency-Key > 240 chars rejected
+    await expect(
+      svc.createWorkFromWorkbench({
+        orgId,
+        triggerMemberId: 'svc_001',
+        principalKind: 'service',
+        grantedScopes: ['work.create'],
+        idempotencyKey: 'k'.repeat(241),
+        payload: basePayload,
+        requestId: 'req_sa_long',
+      }),
+    ).rejects.toMatchObject({ code: ErrorCodes.VALIDATION_FAILED });
+
+    // Service account with grantedScopes + Idempotency-Key creates once and replays idempotently
+    const first = await svc.createWorkFromWorkbench({
+      orgId,
+      triggerMemberId: 'svc_001',
+      principalKind: 'service',
+      grantedScopes: ['work.create'],
+      idempotencyKey: 'idem-ext-001',
+      payload: basePayload,
+      requestId: 'req_idem_1',
+    });
+    const replay1 = await svc.createWorkFromWorkbench({
+      orgId,
+      triggerMemberId: 'svc_001',
+      principalKind: 'service',
+      grantedScopes: ['work.create'],
+      idempotencyKey: 'idem-ext-001',
+      payload: basePayload,
+      requestId: 'req_idem_2',
+    });
+    expect(replay1.deduplicated).toBe(true);
+    expect(replay1.work.id).toBe(first.work.id);
+
+    // Replay fallback when currentCfvId is missing -> reads listControlFlowVersions, and then fallback plan if empty
+    const stored = works.get(first.work.id)!;
+    works.set(first.work.id, { ...stored, currentCfvId: null });
+    const replay2 = await svc.createWorkFromWorkbench({
+      orgId,
+      triggerMemberId: 'svc_001',
+      principalKind: 'service',
+      grantedScopes: ['work.create'],
+      idempotencyKey: 'idem-ext-001',
+      payload: basePayload,
+      requestId: 'req_idem_3',
+    });
+    expect(replay2.deduplicated).toBe(true);
+    cfvs.splice(0, cfvs.length);
+    const replay3 = await svc.createWorkFromWorkbench({
+      orgId,
+      triggerMemberId: 'svc_001',
+      principalKind: 'service',
+      grantedScopes: ['work.create'],
+      idempotencyKey: 'idem-ext-001',
+      payload: basePayload,
+      requestId: 'req_idem_4',
+    });
+    expect(replay3.frontControlFlow.changeReason).toBe('idempotent_replay');
+
+    // Simulate concurrent unique constraint 23505 race on insertWork
+    const findSpy = vi.spyOn(repo, 'findWorkBySourceEventKey');
+    findSpy.mockResolvedValueOnce(undefined).mockResolvedValueOnce(works.get(first.work.id));
+    vi.spyOn(repo, 'insertWork').mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: '23505' }));
+    const raced = await svc.createWorkFromWorkbench({
+      orgId,
+      triggerMemberId: 'svc_001',
+      principalKind: 'service',
+      grantedScopes: ['work.create'],
+      idempotencyKey: 'idem-ext-001',
+      payload: basePayload,
+      requestId: 'req_idem_race',
+    });
+    expect(raced.deduplicated).toBe(true);
+
+    // Non-23505 error rethrows
+    vi.spyOn(repo, 'findWorkBySourceEventKey').mockResolvedValueOnce(undefined);
+    vi.spyOn(repo, 'insertWork').mockRejectedValueOnce(new Error('db_down'));
+    await expect(
+      svc.createWorkFromWorkbench({
+        orgId,
+        triggerMemberId: 'svc_001',
+        principalKind: 'service',
+        grantedScopes: ['work.create'],
+        idempotencyKey: 'idem-ext-err',
+        payload: basePayload,
+        requestId: 'req_idem_err',
+      }),
+    ).rejects.toThrow('db_down');
+
+    // recordTriageConfidence: not found, high, low (with blank reason & custom reason)
+    await expect(
+      svc.recordTriageConfidence({
+        orgId,
+        workId: 'wrk_missing',
+        confidence: 'high',
+        reason: 'ok',
+        actorId: 'usr_1',
+        requestId: 'req_tc_0',
+      }),
+    ).rejects.toMatchObject({ code: ErrorCodes.NOT_FOUND });
+
+    const highRes = await svc.recordTriageConfidence({
+      orgId,
+      workId: first.work.id,
+      confidence: 'high',
+      reason: 'Clear spec and tests',
+      actorId: 'usr_1',
+      requestId: 'req_tc_1',
+    });
+    expect(highRes.enteredClarificationLoop).toBe(false);
+    expect(highRes.canReduceRequiredGates).toBe(false);
+
+    const lowRes = await svc.recordTriageConfidence({
+      orgId,
+      workId: first.work.id,
+      confidence: 'low',
+      reason: '   ',
+      actorId: 'usr_1',
+      requestId: 'req_tc_2',
+    });
+    expect(lowRes.enteredClarificationLoop).toBe(true);
+    expect(lowRes.work.status).toBe('waiting_human_gate');
   });
 });

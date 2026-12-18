@@ -834,4 +834,96 @@ describe('insight HTTP routes for C13 usage insights & C14 product telemetry', (
 
     await server.close();
   });
+
+  it('TC-INS-003 enriches queryUsageInsight with M5 habits, attribution, and feedback when m5Repository is wired', async () => {
+    const repo = createInMemoryUsageRepo();
+    const audit = createFakeAudit();
+    const m5Repo = {
+      upsertAttributionDaily: () => Promise.reject(new Error('not used')),
+      listAttributionDaily: () =>
+        Promise.resolve([
+          {
+            id: newId('uad'),
+            orgId: XINGHE_ORG_ID,
+            teamId: 'tem_biz',
+            projectId: 'prj_billing',
+            repo: 'xinghe/billing-api',
+            triggerMemberId: 'mem_alice',
+            triggerRoleCode: 'member',
+            ticketRef: 'XINGHE-101',
+            metricDate: '2026-12-10',
+            receivedWorkCount: 2,
+            specConfirmedWorkCount: 2,
+            executionCompletedWorkCount: 2,
+            acceptedWorkCount: 2,
+            completedWorkCount: 2,
+            systemCompletedWorkCount: 2,
+            mergedPrCount: 2,
+            estimatedSavedHours: 6,
+            teamApiCostUsd: 12.5,
+            personalSubscriptionCalls: 3,
+            entryChannelCounts: { workbench: 1, ticket: 1 },
+            workTypeCounts: { feature: 2 },
+            activeMemberIds: ['mem_alice'],
+            activityEntries: [],
+            createdAt: '2026-12-10T10:00:00.000Z',
+            updatedAt: '2026-12-10T10:00:00.000Z',
+            createdBy: 'system:rollup',
+            version: 1,
+          },
+        ]),
+      upsertWorkFeedback: () => Promise.reject(new Error('not used')),
+      listWorkFeedback: () =>
+        Promise.resolve([
+          {
+            id: newId('wfb'),
+            orgId: XINGHE_ORG_ID,
+            workId: newId('wrk'),
+            teamId: 'tem_biz',
+            memberId: 'mem_alice',
+            rating: 'satisfied' as const,
+            comment: 'Great turnaround',
+            createdAt: '2026-12-10T12:00:00.000Z',
+            updatedAt: '2026-12-10T12:00:00.000Z',
+            createdBy: 'mem_alice',
+            version: 1,
+          },
+        ]),
+    };
+
+    const service = createUsageInsightService({
+      repository: repo,
+      m5Repository: m5Repo,
+      audit,
+      clock: () => new Date('2026-12-12T10:00:00.000Z'),
+    });
+
+    await service.runDailyRollup({
+      orgId: XINGHE_ORG_ID,
+      metricDate: '2026-12-10',
+      records: [
+        {
+          ...XINGHE_USAGE_SOURCE_RECORDS[0]!,
+          participantMemberIds: ['mem_reviewer_extra'],
+        },
+      ],
+      actorId: 'system:rollup',
+    });
+
+    const filtered = await service.queryUsageInsight({
+      orgId: XINGHE_ORG_ID,
+      query: { fromDate: '2026-12-01', toDate: '2026-12-12', teamId: 'tem_biz', projectId: 'prj_billing' },
+      scope: { mode: 'organization', isOrgAdmin: true, isPurePlatformAdmin: false },
+    });
+    expect(filtered.habits?.activeMemberCount).toBeGreaterThanOrEqual(1);
+    expect(filtered.m5Attribution?.byTeam.length).toBe(1);
+    expect(filtered.feedback?.satisfiedCount).toBe(1);
+
+    const unfiltered = await service.queryUsageInsight({
+      orgId: XINGHE_ORG_ID,
+      query: {},
+      scope: { mode: 'organization', isOrgAdmin: true, isPurePlatformAdmin: false },
+    });
+    expect(unfiltered.feedback?.totalCount).toBe(1);
+  });
 });
