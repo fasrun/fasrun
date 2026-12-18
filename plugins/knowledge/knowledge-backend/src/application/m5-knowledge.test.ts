@@ -12,8 +12,10 @@ import {
   type RetrospectiveRecord,
 } from '@fasrun/plugin-knowledge-common';
 import { createExternalContextSimulator } from '@fasrun/test-utils';
+import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import type { M5KnowledgeRepository } from '../infrastructure/m5-knowledge-repository.js';
+import { registerM5KnowledgeRoutes } from './m5-knowledge-routes.js';
 import {
   buildOrUpdateCodeMapDocument,
   createCodeMapService,
@@ -601,5 +603,238 @@ describe('SF-9 T006 M5 knowledge unit suite', () => {
     expect(weekly.totalRetrospectives).toBe(1);
     expect(weekly.evalCandidateCount).toBe(1);
     expect(weekly.topRepairReasons[0]?.reason).toBe('Missing migration RLS check');
+  });
+
+  it('TC-KNW-001 TC-KNW-002 TC-EXT-003 exercises registerM5KnowledgeRoutes HTTP contract and error mapping', async () => {
+    const repo = createInMemoryM5Repo();
+    const { audit } = createMemoryAudit();
+    const sim = await createExternalContextSimulator({ expectedBearerToken: 'gw-diag-token' });
+    try {
+      const codeMapService = createCodeMapService({ repository: repo, audit });
+      const contextSourceService = createExternalContextSourceService({
+        repository: repo,
+        audit,
+        resolveGatewayCredential: () => Promise.resolve('gw-diag-token'),
+      });
+      const mockGov = {
+        createProcessTemplate: (input: {
+          orgId: string;
+          actorId: string;
+          payload: { templateKey: string; name: string };
+        }) =>
+          Promise.resolve({
+            id: newId('prc'),
+            orgId: input.orgId,
+            templateKey: input.payload.templateKey,
+            templateVersion: 2,
+            name: input.payload.name,
+            description: null,
+            applicableWorkTypes: ['feature'],
+            frontPhaseDefinition: {},
+            gateTimeoutHours: 24,
+            maxReplans: 2,
+            isBuiltinDefault: false,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            createdBy: input.actorId,
+            version: 1,
+          }),
+      } as unknown as KnowledgeGovernanceService;
+      const onboardingRetrospectiveService = createOnboardingAndRetrospectiveService({
+        repository: repo,
+        knowledgeGovernanceService: mockGov,
+        audit,
+      });
+
+      const orgId = newId('org');
+      const actorId = newId('usr');
+      let authenticated = true;
+      const server = Fastify();
+      server.addHook('onRequest', (req, _reply, done) => {
+        if (authenticated) {
+          req.fasrunPrincipal = {
+            kind: 'member',
+            principalId: actorId,
+            memberId: actorId,
+            orgId,
+            scopes: [],
+          };
+        }
+        done();
+      });
+
+      registerM5KnowledgeRoutes(server, {
+        prefix: '/api/knowledge/v1',
+        codeMapService,
+        contextSourceService,
+        onboardingRetrospectiveService,
+      });
+
+      // 401 when unauthenticated
+      authenticated = false;
+      expect((await server.inject({ method: 'GET', url: '/api/knowledge/v1/code-map?repo=xinghe/a' })).statusCode).toBe(
+        401,
+      );
+      authenticated = true;
+
+      // 422 validation error on code-map update
+      expect(
+        (await server.inject({ method: 'POST', url: '/api/knowledge/v1/code-map/update', payload: {} })).statusCode,
+      ).toBe(422);
+
+      // Code map update & query
+      const updRes = await server.inject({
+        method: 'POST',
+        url: '/api/knowledge/v1/code-map/update',
+        payload: {
+          repo: 'xinghe/billing-api',
+          branch: 'main',
+          commitSha: 'c0ffee01',
+          files: { 'src/app.ts': 'export const ok = true;' },
+        },
+      });
+      expect(updRes.statusCode).toBe(200);
+      expect(
+        (await server.inject({ method: 'GET', url: '/api/knowledge/v1/code-map?repo=xinghe/billing-api' })).statusCode,
+      ).toBe(200);
+      expect((await server.inject({ method: 'GET', url: '/api/knowledge/v1/code-map' })).statusCode).toBe(422);
+
+      // Context source register, list, query & write-rejection 403
+      const srcRes = await server.inject({
+        method: 'POST',
+        url: '/api/knowledge/v1/context-sources',
+        payload: {
+          name: 'Prod Error Diagnostics',
+          sourceKind: 'diagnostic_errors',
+          adapterKey: 'http-readonly',
+          endpointUrl: sim.diagnosticUrl,
+          integrationId: newId('int'),
+          readOnly: true,
+          cacheTtlSeconds: 60,
+          config: {},
+        },
+      });
+      expect(srcRes.statusCode).toBe(201);
+      const sourceId = srcRes.json<{ source: { id: string } }>().source.id;
+      expect(
+        (await server.inject({ method: 'GET', url: '/api/knowledge/v1/context-sources?sourceKind=diagnostic_errors' }))
+          .statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await server.inject({
+            method: 'POST',
+            url: '/api/knowledge/v1/context-sources/query',
+            payload: { sourceId, query: 'CheckoutController', operation: 'read', bypassCache: false },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await server.inject({
+            method: 'POST',
+            url: '/api/knowledge/v1/context-sources/query',
+            payload: { sourceId, query: 'drop', operation: 'write', bypassCache: false },
+          })
+        ).statusCode,
+      ).toBe(403);
+
+      // Legacy onboarding draft
+      const onbRes = await server.inject({
+        method: 'POST',
+        url: '/api/knowledge/v1/onboarding/draft',
+        payload: {
+          repo: 'xinghe/billing-api',
+          commitSha: 'c0ffee01',
+          files: { 'README.md': '# Billing', 'src/app.ts': 'export const ok = true;' },
+        },
+      });
+      expect(onbRes.statusCode).toBe(200);
+
+      // Retrospectives create, list, eval-candidate, weekly-report, and change-proposals list/approve/reject
+      const retroRes = await server.inject({
+        method: 'POST',
+        url: '/api/knowledge/v1/retrospectives',
+        payload: {
+          workId: newId('wrk'),
+          repo: 'xinghe/billing-api',
+          workTitle: 'Archive retro',
+          repairReasons: ['flaky test'],
+          clarificationQuestions: ['Verify tax rounding?'],
+          rejectionReasons: [],
+          stageDurationsMs: { front: 1000, execution: 2500 },
+          evalCandidate: false,
+          proposals: [
+            {
+              targetKind: 'process_template',
+              targetRef: 'tpl_1',
+              title: 'Adjust gate',
+              rationale: 'clarity',
+              proposedPayload: { gateTimeoutHours: 24 },
+            },
+            {
+              targetKind: 'fasfile',
+              targetRef: 'xinghe/billing-api',
+              title: 'Reject me',
+              rationale: 'test reject',
+              proposedPayload: { fasfilePatch: 'x: 1' },
+            },
+          ],
+        },
+      });
+      expect(retroRes.statusCode).toBe(201);
+      const retroBody = retroRes.json<{
+        retrospective: { id: string };
+        proposals: Array<{ id: string }>;
+      }>();
+      expect((await server.inject({ method: 'GET', url: '/api/knowledge/v1/retrospectives' })).statusCode).toBe(200);
+      expect(
+        (
+          await server.inject({
+            method: 'POST',
+            url: `/api/knowledge/v1/retrospectives/${retroBody.retrospective.id}/eval-candidate`,
+            payload: { evalCandidate: true },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (await server.inject({ method: 'POST', url: '/api/knowledge/v1/retrospectives/weekly-report', payload: {} }))
+          .statusCode,
+      ).toBe(200);
+      expect(
+        (await server.inject({ method: 'GET', url: '/api/knowledge/v1/change-proposals?status=proposed' })).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await server.inject({
+            method: 'POST',
+            url: `/api/knowledge/v1/change-proposals/${retroBody.proposals[0]!.id}/approve`,
+            payload: { reviewNote: 'approved' },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await server.inject({
+            method: 'POST',
+            url: `/api/knowledge/v1/change-proposals/${retroBody.proposals[1]!.id}/reject`,
+            payload: { reviewNote: 'not needed' },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await server.inject({
+            method: 'POST',
+            url: '/api/knowledge/v1/change-proposals/kcp_missing/approve',
+            payload: {},
+          })
+        ).statusCode,
+      ).toBe(404);
+
+      await server.close();
+    } finally {
+      await sim.close();
+    }
   });
 });
