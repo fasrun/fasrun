@@ -1,7 +1,7 @@
 // B18 Command Palette (⌘K) and Full Search Results Page (SF-7 T008, D-5, D-8, R-entry-005, 1.6 Figma 搜索).
-import { useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useMemo, useState } from 'react';
 import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@fasrun/plugin-entry-common';
-import { Button, Card, Search, TabularNumber, X } from '@fasrun/ui';
+import { Button, Card, Search, TabularNumber, Plus } from '@fasrun/ui';
 import type { WorkbenchActions, WorkbenchSearchCorpusItem, WorkbenchStateSnapshot } from './types.js';
 
 export const SEARCH_TYPE_LABELS: Readonly<Record<SearchEntityType, string>> = {
@@ -38,8 +38,17 @@ function groupByType(
   return groups;
 }
 
+interface PaletteCommand {
+  label: string;
+  run: () => void;
+  section?: string;
+  hint?: string;
+  icon?: ReactNode;
+  testId?: string;
+  keepOpen?: boolean;
+}
 export interface CommandPaletteModalProps {
-  readonly commands?: readonly { label: string; run: () => void }[];
+  readonly commands?: readonly PaletteCommand[];
   readonly open: boolean;
   readonly state: WorkbenchStateSnapshot;
   readonly actions: WorkbenchActions;
@@ -50,8 +59,10 @@ export interface CommandPaletteModalProps {
   readonly onCreateWork?: () => void;
 }
 
-export function CommandPaletteModal({
-  open,
+export function CommandPaletteModal(props: CommandPaletteModalProps) {
+  return props.open ? <Palette {...props} /> : null;
+}
+function Palette({
   state,
   actions,
   canCreateWork,
@@ -63,250 +74,168 @@ export function CommandPaletteModal({
 }: CommandPaletteModalProps) {
   const [query, setQuery] = useState('');
 
-  const grouped = useMemo(() => groupByType(filterCorpus(state.searchCorpus, query)), [state.searchCorpus, query]);
-
-  if (!open) return null;
-
+  const [selected, setSelected] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const q = query.trim();
+  const rows: PaletteCommand[] = commands.filter(
+    (c) => (q || c.section !== '其他页面') && c.label.toLowerCase().includes(q.toLowerCase()),
+  );
+  if (canCreateWork && '发起新工作'.includes(q))
+    rows.push({
+      label: '发起新工作',
+      testId: 'cmd-create-work',
+      hint: '新建',
+      icon: <Plus size={16} />,
+      run: () => onCreateWork?.(),
+    });
+  if (!q) {
+    for (const visit of state.recentSearch.recentVisits) {
+      const match = state.searchCorpus.find(
+        (item) => item.entityId === visit.entityId && item.entityType === visit.entityType,
+      );
+      if (match)
+        rows.push({
+          section: '最近访问',
+          label: visit.entityTitle ?? match.title,
+          hint: SEARCH_TYPE_LABELS[match.entityType],
+          run: () => onNavigate(match.path ?? '/search'),
+        });
+    }
+    for (const recent of state.recentSearch.recentQueries) {
+      const text = recent.queryText;
+      if (text) rows.push({ section: '最近搜索（仅本人可见）', label: text, keepOpen: true, run: () => update(text) });
+    }
+  } else {
+    for (const group of groupByType(filterCorpus(state.searchCorpus, q))) {
+      for (const item of group.items) {
+        const label = item.code + ' ' + item.title;
+        rows.push({
+          section: SEARCH_TYPE_LABELS[item.entityType],
+          label,
+          hint: item.status ?? '',
+          run: () => {
+            actions.recordEntityVisit(item.entityType, item.entityId, label);
+            onNavigate(item.path ?? '/search');
+          },
+        });
+      }
+    }
+    rows.push({
+      section: '统一搜索',
+      label: '查看全部结果「' + q + '」',
+      run: () => {
+        actions.recordSearchQuery(q);
+        onSubmitFullSearch(q);
+      },
+    });
+  }
+  function update(value: string) {
+    setQuery(value);
+    setSelected(0);
+    if (list.current) list.current.scrollTop = 0;
+    input.current?.focus();
+  }
+  function execute(row: PaletteCommand) {
+    if (!row.keepOpen) onClose();
+    row.run();
+  }
+  useEffect(() => {
+    const previous = document.activeElement;
+    input.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, []);
+  const active = Math.min(selected, rows.length - 1);
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="全局命令面板与统一搜索"
       data-testid="command-palette-modal"
+      className="fr-palette"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === 'Escape') {
           e.stopPropagation();
+          e.preventDefault();
           onClose();
           return;
         }
-        if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
-        const options = Array.from(
-          e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled):not([aria-label="关闭命令面板"])'),
-        );
-        if (!options.length) return;
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          (e.target === input.current ? e.currentTarget.querySelector('button') : input.current)?.focus();
+          return;
+        }
+        if (e.target !== input.current || !rows.length) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const row = rows[active];
+          if (row) execute(row);
+          return;
+        }
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
         e.preventDefault();
-        const current = options.indexOf(e.target as HTMLElement);
-        const next = e.key === 'ArrowDown' ? current + 1 : current <= 0 ? options.length - 1 : current - 1;
-        options[next % options.length]?.focus();
-      }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1100,
-        backgroundColor: 'rgba(15, 23, 42, 0.5)',
-        display: 'grid',
-        placeItems: 'start center',
-        paddingTop: '10vh',
-        paddingInline: '16px',
+        const next = (active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+        setSelected(next);
+        list.current?.querySelectorAll('[role=option]')[next]?.scrollIntoView?.({ block: 'nearest' });
       }}
     >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '640px',
-          borderRadius: 'var(--fasrun-radius-lg)',
-          border: '1px solid var(--fasrun-color-border)',
-          backgroundColor: 'var(--fasrun-color-surface)',
-          boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)',
-          overflow: 'hidden',
-        }}
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const trimmed = query.trim();
-            if (trimmed) {
-              actions.recordSearchQuery(trimmed);
-              onSubmitFullSearch(trimmed);
-              onClose();
-            }
-          }}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '12px 14px',
-            borderBottom: '1px solid var(--fasrun-color-border)',
-          }}
-        >
-          <Search size={16} aria-hidden="true" />
+      <section>
+        <header>
+          <Search size={16} strokeWidth={1.75} />
           <input
-            type="search"
-            autoFocus
+            ref={input}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={id}
+            aria-activedescendant={active >= 0 ? id + '-' + active : undefined}
             aria-label="搜索工作、规格、执行、仓库、成员或命令"
             data-testid="command-palette-input"
-            placeholder="搜索编号或中文标题（如 SF-1051、脱敏、R-entry-005）… 回车进入结果页"
+            placeholder="搜索工作、规格、执行或输入命令..."
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            style={{
-              flex: 1,
-              border: 'none',
-              outline: 'none',
-              backgroundColor: 'transparent',
-              color: 'var(--fasrun-color-text-primary)',
-              fontSize: '14px',
-            }}
+            onChange={(e) => update(e.target.value)}
           />
-          <Button variant="ghost" aria-label="关闭命令面板" onClick={onClose}>
-            <X size={16} aria-hidden="true" />
-          </Button>
-        </form>
-        <div
-          style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxHeight: '20vh', overflowY: 'auto', paddingInline: 12 }}
-        >
-          {commands
-            .filter((c) => c.label.includes(query.trim()))
-            .map((c) => (
-              <Button
-                key={c.label}
-                variant="ghost"
-                onClick={() => {
-                  onClose();
-                  c.run();
-                }}
+          <button type="button" className="kbd-cap" aria-label="ESC 关闭命令面板" onClick={onClose}>
+            ESC
+          </button>
+        </header>
+        <div id={id} ref={list} role="listbox" aria-label="命令与结果">
+          {rows.map((row, i) => (
+            <div role="presentation" key={i}>
+              {(!i || rows[i - 1]?.section !== row.section) && (
+                <div aria-hidden="true" className="fr-command-title">
+                  {row.section ?? '切换团队与快捷操作'}
+                </div>
+              )}
+              <button
+                type="button"
+                tabIndex={-1}
+                role="option"
+                id={id + '-' + i}
+                data-testid={row.testId}
+                aria-selected={i === active}
+                onMouseMove={() => setSelected(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => execute(row)}
               >
-                {c.label}
-              </Button>
-            ))}
-        </div>
-
-        <div
-          style={{
-            maxHeight: '420px',
-            overflowY: 'auto',
-            padding: 'var(--fasrun-space-3)',
-            display: 'grid',
-            gap: 'var(--fasrun-space-3)',
-          }}
-        >
-          {query.trim().length === 0 ? (
-            <>
-              {canCreateWork ? (
-                <div style={{ display: 'grid', gap: '6px' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--fasrun-color-text-muted)' }}>
-                    快捷命令
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="cmd-create-work"
-                    onClick={() => {
-                      onCreateWork?.();
-                      onClose();
-                    }}
-                    style={paletteRowStyle}
-                  >
-                    <span>+ 发起工作</span>
-                    <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>work.create</span>
-                  </button>
-                </div>
-              ) : null}
-
-              <div style={{ display: 'grid', gap: '6px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--fasrun-color-text-muted)' }}>
-                  最近搜索（仅本人可见）
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {state.recentSearch.recentQueries.map((rq) => (
-                    <button
-                      key={rq.id}
-                      type="button"
-                      onClick={() => setQuery(rq.queryText ?? '')}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: 'var(--fasrun-radius-full)',
-                        border: '1px solid var(--fasrun-color-border)',
-                        backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                        color: 'var(--fasrun-color-text-primary)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {rq.queryText}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gap: '6px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--fasrun-color-text-muted)' }}>
-                  最近访问
-                </div>
-                {state.recentSearch.recentVisits.map((rv) => (
-                  <button
-                    key={rv.id}
-                    type="button"
-                    onClick={() => {
-                      onNavigate('/todos');
-                      onClose();
-                    }}
-                    style={paletteRowStyle}
-                  >
-                    <span>{rv.entityTitle}</span>
-                    <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                      {rv.entityType ? SEARCH_TYPE_LABELS[rv.entityType] : ''}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : grouped.length === 0 ? (
-            <div
-              style={{
-                padding: '16px',
-                textAlign: 'center',
-                fontSize: '13px',
-                color: 'var(--fasrun-color-text-muted)',
-              }}
-            >
-              未在当前授权范围找到「{query}」的元数据匹配结果。
+                {row.icon ?? <Search size={16} />}
+                <span>{row.label}</span>
+                <small>{row.hint}</small>
+              </button>
             </div>
-          ) : (
-            grouped.map((group) => (
-              <div key={group.entityType} data-search-group={group.entityType} style={{ display: 'grid', gap: '4px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--fasrun-color-text-muted)' }}>
-                  {SEARCH_TYPE_LABELS[group.entityType]}（<TabularNumber value={group.items.length} />）
-                </div>
-                {group.items.map((item) => (
-                  <button
-                    key={`${item.entityType}:${item.entityId}`}
-                    type="button"
-                    onClick={() => {
-                      actions.recordEntityVisit(item.entityType, item.entityId, `${item.code} ${item.title}`);
-                      onNavigate(item.path ?? '/search');
-                      onClose();
-                    }}
-                    style={paletteRowStyle}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                      <TabularNumber value={item.code} />
-                      <span>{item.title}</span>
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>{item.status}</span>
-                  </button>
-                ))}
-              </div>
-            ))
-          )}
+          ))}
         </div>
-
-        <div
-          style={{
-            padding: '8px 14px',
-            borderTop: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface-elevated)',
-            fontSize: '11px',
-            color: 'var(--fasrun-color-text-muted)',
-            display: 'flex',
-            justifyContent: 'space-between',
-          }}
-        >
-          <span>仅索引元数据（编号、标题、状态），严禁索引工单正文与源代码</span>
-          <span>按 Enter 查看全部结果</span>
-        </div>
-      </div>
+        <footer>
+          <span>↑↓ 选择 · Enter 执行</span>
+          <span>共 {rows.length} 项</span>
+        </footer>
+      </section>
     </div>
   );
 }

@@ -120,7 +120,7 @@ import {
   Menu,
   Moon,
   Search,
-  Sparkles,
+  ShellIcon,
   Sun,
   UiSpecimenPage,
   type ResolvedTheme,
@@ -289,6 +289,7 @@ export interface PortalWorkbenchAppProps {
   readonly initialTeamId?: string | null;
   readonly rolePreset?: PortalRolePreset;
   readonly mobileViewport?: boolean;
+  readonly previewSlot?: boolean;
   readonly initialCommandPaletteOpen?: boolean;
   readonly initialAssistantOpen?: boolean;
   readonly initialSearchQuery?: string;
@@ -311,6 +312,7 @@ export function PortalWorkbenchApp({
   initialTeamId = null,
   rolePreset = 'team_lead',
   mobileViewport,
+  previewSlot = false,
   initialCommandPaletteOpen = false,
   initialAssistantOpen = false,
   initialSearchQuery = '',
@@ -325,6 +327,7 @@ export function PortalWorkbenchApp({
 }: PortalWorkbenchAppProps) {
   const persona = ROLE_PERSONAS[rolePreset];
 
+  const [pure, setPure] = useState(previewSlot);
   const [currentPath, setCurrentPath] = useState(initialPath || '/');
   const [activeSurface, setActiveSurface] = useState<FrontendSurface>(
     initialPath.startsWith('/admin') ? 'admin' : 'workbench',
@@ -617,6 +620,7 @@ export function PortalWorkbenchApp({
     (nextPath: string) => {
       const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
       guard(() => {
+        setPure(false);
         setCurrentPath(normalized);
         progress('route', 320);
         dismiss();
@@ -1372,6 +1376,19 @@ export function PortalWorkbenchApp({
     onExpandedChange: (value: boolean) => setPopup(value ? name : ''),
   });
   const workspace = {
+    teamHint: (id: string | null) => {
+      if (!admin)
+        return (
+          '待办 ' +
+          allTodos.filter((t) => t.orgId === orgId && (!id || t.teamId === id) && t.status === 'pending').length
+        );
+      if (!persona.permissions.has('node.view')) return '';
+      const nodes = XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (!id || n.teamIds.includes(id)));
+      return nodes.filter((n) => ['busy', 'online'].includes(n.status)).length + '/' + nodes.length + ' 节点';
+    },
+    ...(admin && !platformOnly && persona.permissions.has('team.manage')
+      ? { onCreateTeam: () => setNoticeBanner('创建新团队 / 工作空间 · 请联系组织管理员配置团队成员与权限。') }
+      : {}),
     scopes: platformOnly ? { ...XINGHE_PORTAL_SCOPES, adminScopes: [], workbenchScopes: [] } : XINGHE_PORTAL_SCOPES,
     surface: activeSurface,
     currentOrgId: orgId,
@@ -1380,31 +1397,63 @@ export function PortalWorkbenchApp({
   };
   const scopes = admin ? XINGHE_PORTAL_SCOPES.adminScopes : XINGHE_PORTAL_SCOPES.workbenchScopes;
   const commands = [
-    ...visibleNavItems.map((item) => ({ label: item.label, run: () => navigate(item.path) })),
+    ...groups.flatMap(({ group, links }) =>
+      links.map(({ item, Icon, label }) => ({
+        label,
+        section: admin ? '管理台导航' : '工作台导航',
+        hint: group,
+        icon: <Icon size={16} strokeWidth={1.75} />,
+        run: () => navigate(item.path),
+      })),
+    ),
+    ...(!admin && !platformOnly
+      ? scopedState.works.slice(0, 5).map((work) => ({
+          label: work.key + ' · ' + work.title,
+          section: '近期工作项',
+          hint: '工作',
+          icon: <ShellIcon name="inbox" />,
+          run: () => orchestrationActions.onOpenWorkDetail(work.id),
+        }))
+      : []),
     ...(platformOnly
       ? []
       : scopes.flatMap((org) =>
           org.teams.map((t) => ({
-            label: org.name + ' / ' + t.name,
+            label: '切换团队：' + t.name,
+            hint: org.name,
+            icon: <ShellIcon name="home" />,
             run: () => handleSelectScope(org.orgId, t.teamId),
           })),
         )),
-    ...(canSwitch ? [{ label: switchLabel, run: switchSurface }] : []),
-    { label: 'AI 助手', run: () => shell.open('assistant') },
+    ...(canSwitch ? [{ label: switchLabel, icon: <ArrowLeft size={16} />, run: switchSurface }] : []),
+    {
+      label: admin ? '打开 AI 运维助手' : '打开 AI 助手',
+      hint: '⌘J',
+      icon: <ShellIcon name="sparkle" />,
+      run: () => shell.open('assistant'),
+    },
+    ...visibleNavItems
+      .filter((item) => !groups.some((g) => g.links.some((l) => l.item === item)))
+      .map((item) => ({ label: item.label, section: '其他页面', run: () => navigate(item.path) })),
   ];
   const quick = admin
-    ? [
-        ['发起高优工作', '/works/new'],
-        ['下发节点巡检', '/admin/nodes'],
-        ['新增安全策略提议', '/admin/security-policies'],
-        ['登记团队预算放行', '/admin/budgets'],
-      ]
-    : [
-        ['发起新工作', '/works/new'],
-        ['导入规范文档', '/specs'],
-        ['接入代码仓库', '/repos'],
-        ['注册执行机器', '/machines'],
-      ];
+    ? ([
+        ['发起高优工作', '投递至当前团队执行队列', '/works/new', <Plus key="plus" size={16} />],
+        ['下发节点巡检', '查看机器与执行节点', '/admin/nodes', <ShellIcon key="server" name="server" />],
+        [
+          '新增安全策略提议',
+          '查看组织安全策略',
+          '/admin/security-policies',
+          <ShellIcon key="shield" name="shieldCheck" />,
+        ],
+        ['登记团队预算放行', '查看团队预算与成本', '/admin/budgets', <ShellIcon key="coin" name="coin" />],
+      ] as const)
+    : ([
+        ['新建执行工作', '投递至当前团队执行队列', '/works/new', <Plus key="plus" size={16} />],
+        ['从规格模板创建', '复用团队标准规格与验收清单', '/specs', <ShellIcon key="spec" name="fileText" />],
+        ['发起代码评审 (PR)', '触发 AI 预审与端到端验证', '/repos', <ShellIcon key="pr" name="gitBranch" />],
+        ['接入执行机器', '绑定个人开发机或团队 Runner', '/machines', <ShellIcon key="runner" name="server" />],
+      ] as const);
   const inspect = () => {
     setPopup('');
     toast({ id: 'check', tone: 'loading', message: '正在自检' + (admin ? '集群' : '执行节点') });
@@ -1468,7 +1517,9 @@ export function PortalWorkbenchApp({
                 const badge =
                   item.badgeCount?.(ctx) ??
                   (item.path === '/admin/plugins' && orgId === XINGHE_ORG_MAIN_ID
-                    ? XINGHE_PLUGIN_REVIEW_REQUESTS.filter((r) => r.status === 'pending_security_review').length
+                    ? XINGHE_PLUGIN_REVIEW_REQUESTS.filter(
+                        (r) => r.status === 'pending_security_review' || r.status === 'security_reviewed',
+                      ).length
                     : undefined);
                 const active =
                   currentPath === item.path ||
@@ -1492,8 +1543,11 @@ export function PortalWorkbenchApp({
                       {item.path === '/specs' && <span className="fr-sr">现行</span>}
                       {label}
                     </span>
-                    {badge !== undefined && (
-                      <span className="nav-badge-gray" data-testid={'nav-badge-' + item.id}>
+                    {badge !== undefined && badge > 0 && (
+                      <span
+                        className={item.path === '/admin/plugins' ? 'nav-badge-gray fr-alert-count' : 'nav-badge-gray'}
+                        data-testid={'nav-badge-' + item.id}
+                      >
                         {badge}
                       </span>
                     )}
@@ -1531,12 +1585,12 @@ export function PortalWorkbenchApp({
             {...tooltip('配额 / 订阅')}
           >
             {mini ? (
-              <Sparkles size={16} />
+              <ShellIcon name="sparkle" size={16} />
             ) : (
               <>
                 <span className="quota-row">
                   <span className="quota-plan">
-                    <Sparkles size={14} />
+                    <ShellIcon name="sparkle" size={14} />
                     {admin ? '企业版' : teamName}
                   </span>
                   <span className="quota-link">{admin ? '管理订阅' : '查看详情'}</span>
@@ -1686,9 +1740,9 @@ export function PortalWorkbenchApp({
                     <ChevronDown size={14} />
                   </button>
                   {popup === 'quick' && (
-                    <div className="shell-pop">
+                    <div className="shell-pop fr-quick">
                       {quick.map(
-                        ([label, path]) =>
+                        ([label, hint, path, icon]) =>
                           path && (
                             <button
                               type="button"
@@ -1696,7 +1750,11 @@ export function PortalWorkbenchApp({
                               disabled={registry.resolvePage(path, persona.permissions).status !== 'ok'}
                               onClick={() => navigate(path)}
                             >
-                              {label}
+                              {icon}
+                              <span>
+                                <b>{label}</b>
+                                <small>{hint}</small>
+                              </span>
                             </button>
                           ),
                       )}
@@ -1712,35 +1770,43 @@ export function PortalWorkbenchApp({
                 data-testid="topbar-assistant-btn"
                 onClick={() => shell.open('assistant')}
               >
-                <Sparkles size={16} />
+                <ShellIcon name="sparkle" size={16} />
               </button>
               <div className="fr-anchor" data-popup="help">
                 <button
                   type="button"
                   className="tool-icon-btn"
                   aria-label="帮助中心"
+                  data-testid="help-trigger"
                   aria-expanded={popup === 'help'}
                   onClick={() => shell.toggle('help')}
                 >
                   <CircleHelp size={16} />
                 </button>
                 {popup === 'help' && (
-                  <div className="shell-pop">
+                  <div className="shell-pop fr-help">
                     <button
                       type="button"
                       onClick={() => {
                         setPopup('');
-                        setNoticeBanner('快速上手 · 切换工作空间，按 ⌘K 搜索页面，按 ⌘J 打开助手。');
+                        setNoticeBanner('使用指南 · 切换工作空间，按 ⌘K 搜索页面，按 ⌘J 打开助手。');
                       }}
                     >
-                      快速上手
+                      使用指南
                     </button>
-                    <button type="button" onClick={() => setShortcuts(true)}>
-                      快捷键一览
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPopup('');
+                        setShortcuts(true);
+                      }}
+                    >
+                      快捷键一览<kbd className="kbd-cap">?</kbd>
                     </button>
                     <button type="button" onClick={() => navigate('/about')}>
-                      版本与关于
+                      版本更新日志<small>v2.4</small>
                     </button>
+                    <hr />
                     <button
                       type="button"
                       onClick={() => {
@@ -1781,6 +1847,7 @@ export function PortalWorkbenchApp({
               <div data-popup="user">
                 <UserMenu
                   {...expanded('user')}
+                  organization={platformOnly ? '' : orgName}
                   memberDisplayName={persona.displayName}
                   memberEmail={persona.email}
                   roleSummary={activeScopeRoleSummary}
@@ -1791,7 +1858,6 @@ export function PortalWorkbenchApp({
                   onOpenSettings={() => shell.open('profile')}
                   onShortcuts={() => setShortcuts(true)}
                   {...(!platformOnly ? { onQuota: () => shell.open('quota') } : {})}
-                  {...(canSwitch ? { onSwitchSurface: switchSurface, surfaceLabel: switchLabel } : {})}
                 />
               </div>
             </div>
@@ -1835,26 +1901,72 @@ export function PortalWorkbenchApp({
             </SystemBanner>
           )}
           <main
+            className="app-content-slot"
             key={orgId + teamId}
             onInput={(e) => {
               if (currentPath === '/works/new' && e.target instanceof Element && e.target.closest('form'))
                 markDirty(true);
             }}
           >
-            <div className="fr-content" ref={settingsRoot}>
-              {resolution.status === 'ok' ? (
-                resolution.page.render(ctx)
-              ) : resolution.status === 'forbidden' ? (
-                <section role="alert" data-testid="page-forbidden">
-                  <h1>无权限访问</h1>
-                  <p>当前角色缺少访问「{resolution.page.title}」所需的权限。</p>
+            {pure && resolution.status === 'ok' ? (
+              <>
+                {admin && (
+                  <header className="fr-slot-header">
+                    <h1>{currentPageTitle}</h1>
+                    <span>App Shell Content Slot</span>
+                    <button type="button" onClick={() => setPure(false)}>
+                      返回业务页面
+                    </button>
+                  </header>
+                )}
+                <section className="fr-blueprint" data-testid="shell-content-slot">
+                  {admin ? (
+                    <>
+                      <div>
+                        {[
+                          'routeId: ' + resolution.page.id,
+                          'mountPath: ' + currentPath,
+                          'scope: ' + orgName + ' / ' + teamName,
+                          'role: ' + activeScopeRoleSummary,
+                          'safePadding: 20px 24px',
+                        ].map((label) => (
+                          <code key={label}>{label}</code>
+                        ))}
+                      </div>
+                      <strong>Fasrun 帆驭 Cloud · 纯空白内容插槽</strong>
+                      <p>
+                        业务模块将挂载于此独立插槽内。可在此检查通栏顶栏、侧栏边缘收缩控件、分组导航与底部 32px 状态栏。
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <strong>
+                        内容插槽 · {teamName} / {currentPageTitle}
+                      </strong>
+                      <p>当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。</p>
+                      <button type="button" onClick={() => setPure(false)}>
+                        返回业务页面
+                      </button>
+                    </>
+                  )}
                 </section>
-              ) : platformOnly ? (
-                <section role="alert">无权限访问</section>
-              ) : (
-                <WorkbenchHomePage state={scopedState} actions={actions} onNavigate={navigate} />
-              )}
-            </div>
+              </>
+            ) : (
+              <div className="fr-content" ref={settingsRoot}>
+                {resolution.status === 'ok' ? (
+                  resolution.page.render(ctx)
+                ) : resolution.status === 'forbidden' ? (
+                  <section role="alert" data-testid="page-forbidden">
+                    <h1>无权限访问</h1>
+                    <p>当前角色缺少访问「{resolution.page.title}」所需的权限。</p>
+                  </section>
+                ) : platformOnly ? (
+                  <section role="alert">无权限访问</section>
+                ) : (
+                  <WorkbenchHomePage state={scopedState} actions={actions} onNavigate={navigate} />
+                )}
+              </div>
+            )}
           </main>
         </div>
         {showStatusBar && (
@@ -1892,6 +2004,7 @@ export function PortalWorkbenchApp({
         )}
         {panel === 'notifications' && !platformOnly && (
           <NotificationDrawer
+            admin={admin}
             state={scopedState}
             close={dismiss}
             navigate={navigate}

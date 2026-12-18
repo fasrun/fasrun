@@ -2,10 +2,12 @@
 import { useState } from 'react';
 import type { FrontendSurface } from '@fasrun/frontend-plugin-api';
 import type { AccessibleScopesResponse, ScopeOrganizationEntry } from '@fasrun/plugin-identity-common';
-import { Button, ChevronsUpDown, Layers, X } from '@fasrun/ui';
+import { Button, Check, ChevronsUpDown, Layers, X } from '@fasrun/ui';
 import { formatRoleListZh } from './role-labels.js';
 
 export interface ScopeSwitcherProps {
+  readonly teamHint?: (id: string | null) => string;
+  readonly onCreateTeam?: () => void;
   readonly expanded?: boolean;
   readonly onExpandedChange?: (open: boolean) => void;
   readonly variant?: 'default' | 'workspace-card' | 'breadcrumb';
@@ -19,6 +21,8 @@ export interface ScopeSwitcherProps {
 }
 
 export function ScopeSwitcher({
+  teamHint,
+  onCreateTeam,
   expanded,
   onExpandedChange,
   variant = 'default',
@@ -54,6 +58,13 @@ export function ScopeSwitcher({
   const org = activeOrg?.name ?? '星河科技',
     team = activeTeam?.name ?? '全部团队';
   const label = org + ' / ' + team;
+  function choose(id: string | null, orgId = currentOrgId) {
+    onSelectScope(orgId, id);
+    setOpen(false);
+  }
+  const teams = activeOrg
+    ? [...(activeOrg.allTeamsOption ? [{ teamId: null, name: '全部团队' }] : []), ...activeOrg.teams]
+    : [];
   return (
     <div style={{ position: 'relative', minWidth: 0 }} data-testid={prefix}>
       {variant !== 'default' ? (
@@ -134,7 +145,75 @@ export function ScopeSwitcher({
         </button>
       )}
 
-      {open ? (
+      {open && variant !== 'default' ? (
+        <div
+          role="dialog"
+          aria-label="切换组织与团队范围"
+          data-testid={prefix + '-popover'}
+          className="shell-pop fr-scope"
+        >
+          {activeOrg ? (
+            <>
+              <h3>{surface === 'admin' ? '切换团队视角' : '切换团队工作空间'}</h3>
+              {teams.map(({ teamId, name }) => (
+                <button
+                  type="button"
+                  key={teamId ?? 'all'}
+                  data-testid={'scope-option-' + activeOrg.orgId + '-' + (teamId ?? 'all')}
+                  aria-pressed={teamId === currentTeamId}
+                  onClick={() => choose(teamId, activeOrg.orgId)}
+                >
+                  {name}
+                  <small>
+                    {teamHint?.(teamId)}
+                    {teamId === currentTeamId && <Check size={14} />}
+                  </small>
+                </button>
+              ))}
+              <hr />
+              <h3>切换所属组织</h3>
+              {availableOrgs.map((o) => (
+                <button
+                  key={o.orgId}
+                  type="button"
+                  data-scope-org-id={o.orgId}
+                  data-testid={
+                    o.orgId !== activeOrg.orgId && o.allTeamsOption ? 'scope-option-' + o.orgId + '-all' : undefined
+                  }
+                  aria-pressed={currentOrgId === o.orgId}
+                  disabled={!o.allTeamsOption && !o.teams.length}
+                  onClick={() =>
+                    choose(
+                      o.orgId === currentOrgId ? currentTeamId : o.allTeamsOption ? null : (o.teams[0]?.teamId ?? null),
+                      o.orgId,
+                    )
+                  }
+                >
+                  {o.name}
+                  {o.orgId === currentOrgId && <Check size={14} />}
+                </button>
+              ))}
+              {onCreateTeam && (
+                <>
+                  <hr />
+                  <button
+                    className="fr-create-team"
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onCreateTeam();
+                    }}
+                  >
+                    + 创建新团队 / 工作空间
+                  </button>
+                </>
+              )}
+            </>
+          ) : (
+            <p>当前账号在此视图暂无可切换的授权范围。</p>
+          )}
+        </div>
+      ) : open ? (
         <div
           role="dialog"
           aria-label="切换组织与团队范围"

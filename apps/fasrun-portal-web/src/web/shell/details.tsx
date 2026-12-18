@@ -1,15 +1,5 @@
-import { useEffect, useState } from 'react';
-import {
-  Activity,
-  Clock,
-  Server,
-  AlertTriangle,
-  Wallet,
-  Inbox,
-  RefreshCw,
-  SlideOverDrawer,
-  ChevronsUpDown,
-} from '@fasrun/ui';
+import { Fragment, useEffect, useState } from 'react';
+import { ShellIcon, SlideOverDrawer } from '@fasrun/ui';
 import type { WorkbenchStateSnapshot } from '@fasrun/plugin-entry-web';
 import type { OrchestrationStateSnapshot } from '@fasrun/plugin-orchestration-web';
 import type { EnvironmentNodesStateSnapshot } from '@fasrun/plugin-environment-web';
@@ -72,14 +62,14 @@ export function StatusBar({
   const metrics = [
     {
       title: '排队',
-      Icon: Clock,
+      icon: 'clock' as const,
       show: permissions.has('dispatch.view'),
       value: orchestration.dispatchQueue.length,
       detail: orchestration.dispatchQueue.map((q) => q.workKey + ' · ' + q.queueReason),
     },
     {
       title: '执行中',
-      Icon: Activity,
+      icon: 'play' as const,
       show: observe,
       value: running.length,
       detail: running.map((e) => e.code),
@@ -87,7 +77,7 @@ export function StatusBar({
     },
     {
       title: '等待人',
-      Icon: Inbox,
+      icon: 'chat' as const,
       show: permissions.has('work.view'),
       value: pending.length,
       detail: pending.map((t) => t.title),
@@ -95,7 +85,7 @@ export function StatusBar({
     },
     {
       title: '执行失败 24h',
-      Icon: AlertTriangle,
+      icon: 'xCircle' as const,
       show: observe,
       value: failed.length,
       detail: failed.map((e) => e.code),
@@ -103,14 +93,14 @@ export function StatusBar({
     },
     {
       title: '机器在线',
-      Icon: Server,
+      icon: 'server' as const,
       show: nodes,
       value: online.length + '/' + environment.nodes.length,
       detail: environment.nodes.map((n) => n.hostname + ' · ' + n.status),
     },
     {
       title: '本月额度',
-      Icon: Wallet,
+      icon: 'coin' as const,
       show: permissions.has('cost.view'),
       value:
         budget && budget.monthlyLimitUsd > 0
@@ -119,34 +109,39 @@ export function StatusBar({
       detail: budget ? [budget.scopeLabel, '团队 API 调用 ' + budget.teamApiCallCount + ' 次'] : ['当前范围未配置额度'],
     },
     {
-      title: '即将到期节点',
-      Icon: Clock,
-      show: nodes,
+      title: '节点即将到期',
+      icon: 'alertTriangle' as const,
+      show: nodes && expiring.length > 0,
       value: expiring.length,
       detail: expiring.map((n) => n.hostname + ' · ' + n.mtlsCertExpiresAt),
       color: expiring.length ? 'var(--fasrun-color-warning)' : undefined,
     },
   ].filter((m) => m.show);
+  const refreshLabel = seconds + ' 秒前更新 · 30 秒自动刷新';
   const selected = metrics.find((m) => shell.popup === m.title);
   return (
     <footer className="statusbar" data-testid="global-status-bar" data-popup={selected?.title}>
       <div className="status-left">
         <button type="button" onClick={scope}>
-          <ChevronsUpDown size={14} />
-          {state.teamName}
+          <strong>{state.teamId === null ? '全组织' : state.teamName}</strong>
         </button>
-        {metrics.map(({ title, Icon, value, color, id }) => (
-          <button
-            type="button"
-            key={title}
-            style={{ color }}
-            aria-expanded={selected?.title === title}
-            onClick={() => shell.toggle(title)}
-          >
-            <Icon size={14} />
-            {title}
-            <b data-testid={id}>{value}</b>
-          </button>
+        <span className="status-sep" />
+        {metrics.map(({ title, icon, value, color, id }) => (
+          <Fragment key={title}>
+            {(icon === 'server' || icon === 'alertTriangle') && <span className="status-sep" />}
+            <button
+              type="button"
+              className={icon === 'alertTriangle' ? 'warning' : ''}
+              aria-expanded={selected?.title === title}
+              onClick={() => shell.toggle(title)}
+            >
+              <ShellIcon name={icon} size={icon === 'server' || icon === 'coin' ? 16 : 14} />
+              {title}
+              <strong style={icon === 'xCircle' ? { color } : undefined} data-testid={id}>
+                {value}
+              </strong>
+            </button>
+          </Fragment>
         ))}
       </div>
       {selected && (
@@ -157,13 +152,11 @@ export function StatusBar({
           {selected.detail.length ? selected.detail.map((line, n) => <div key={n}>{line}</div>) : <div>暂无记录</div>}
         </div>
       )}
-      <aside>
-        <i className="health-dot healthy" />
-        {seconds} 秒前更新 · 30 秒自动刷新
-        <button type="button" aria-label="刷新运行状态" onClick={sync}>
-          <RefreshCw size={14} />
-        </button>
-      </aside>
+      <button className="refresh-btn" type="button" aria-label={'刷新运行状态 · ' + refreshLabel} onClick={sync}>
+        <i />
+        {refreshLabel}
+        <ShellIcon name="refresh" size={14} />
+      </button>
     </footer>
   );
 }
@@ -179,13 +172,23 @@ function Tabs({ titles, index, change }: { titles: string[]; index: number; chan
     </nav>
   );
 }
+function relativeTime(value: string) {
+  const minutes = Math.floor((Date.now() - Date.parse(value)) / 60000);
+  if (!Number.isFinite(minutes)) return value;
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return minutes + ' 分钟前';
+  if (minutes < 1440) return Math.floor(minutes / 60) + ' 小时前';
+  return Math.floor(minutes / 1440) + ' 天前';
+}
 export function NotificationDrawer({
+  admin,
   state,
   close,
   read,
   visit,
   navigate,
 }: {
+  admin: boolean;
   state: WorkbenchStateSnapshot;
   close: () => void;
   read: (ids: string[]) => void;
@@ -194,44 +197,60 @@ export function NotificationDrawer({
 }) {
   const [index, change] = useState(0);
   const list = state.notifications.filter((n) => index === 0 || (index === 1 ? !n.readAt : n.severity === 'error'));
+  const unread = state.notifications.filter((n) => !n.readAt);
   return (
-    <SlideOverDrawer title="通知中心" testId="notifications-drawer" onClose={close}>
-      <div className="fr-list">
-        <Tabs titles={['全部', '未读', '严重告警']} index={index} change={change} />
+    <SlideOverDrawer
+      title="通知中心"
+      testId="notifications-drawer"
+      onClose={close}
+      actions={
         <button
+          className="fr-read-all"
           type="button"
-          disabled={!state.notifications.some((n) => !n.readAt)}
-          onClick={() => read(state.notifications.filter((n) => !n.readAt).map((n) => n.id))}
+          disabled={!unread.length}
+          onClick={() => read(unread.map((n) => n.id))}
         >
-          全部已读
+          全部标为已读
         </button>
-        {list.length === 0 && <p>暂无通知</p>}
-        {list.map((n) => (
-          <article key={n.id}>
-            <button
-              type="button"
-              onClick={() => {
-                if (!n.readAt) read([n.id]);
-                if (n.workId && state.works.some((w) => w.id === n.workId)) visit(n.workId);
-                else navigate('/notifications');
-              }}
-            >
-              <strong>
-                {!n.readAt ? '● ' : ''}
-                {n.title}
-              </strong>
-            </button>
-            <p>{n.summary}</p>
-            {!n.readAt && (
-              <button type="button" onClick={() => read([n.id])}>
-                标记已读
+      }
+    >
+      <div className="fr-list fr-notifications">
+        <Tabs
+          titles={[
+            '全部 (' + state.notifications.length + ')',
+            '未读 (' + unread.length + ')',
+            ...(admin ? ['严重告警'] : []),
+          ]}
+          index={index}
+          change={change}
+        />
+        <section>
+          {!list.length && <p>{index === 1 ? '暂无未读通知' : '暂无通知'}</p>}
+          {list.map((n) => (
+            <article key={n.id} data-unread={!n.readAt}>
+              <header>
+                <strong>{n.title}</strong>
+                <time dateTime={n.createdAt}>{relativeTime(n.createdAt)}</time>
+              </header>
+              <p>{n.summary}</p>
+              {!n.readAt && (
+                <button type="button" onClick={() => read([n.id])}>
+                  标为已读
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (!n.readAt) read([n.id]);
+                  if (n.workId && state.works.some((w) => w.id === n.workId)) visit(n.workId);
+                  else navigate('/notifications');
+                }}
+              >
+                前往查看 →
               </button>
-            )}
-          </article>
-        ))}
-        <button type="button" onClick={() => navigate('/notifications')}>
-          在完整页面查看 →
-        </button>
+            </article>
+          ))}
+        </section>
       </div>
     </SlideOverDrawer>
   );

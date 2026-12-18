@@ -1,5 +1,7 @@
+import { createElement } from 'react';
 import type { NavItemExtension } from '@fasrun/frontend-plugin-api';
 import {
+  ShellIcon,
   House,
   List,
   Inbox,
@@ -62,30 +64,35 @@ const icons = {
   Cloud,
   PanelLeft,
 };
-const items: readonly [string, string, keyof typeof icons][] = [
-  ['/', '工作', 'House'],
-  ['/works', '工作', 'List'],
-  ['/todos', '工作', 'Inbox'],
-  ['/specs', '库', 'FileText'],
-  ['/knowledge', '库', 'BookOpen'],
-  ['/repos', '库', 'GitBranch'],
-  ['/machines', '库', 'Server'],
-  ['/insights/analytics', '洞察', 'ChartNoAxesCombined'],
-  ['/insights/costs', '洞察', 'Wallet'],
-  ['/insights/activity', '洞察', 'Activity'],
-  ['/admin/dispatch', '运行', 'Workflow'],
-  ['/admin/traces', '运行', 'Network'],
-  ['/admin/nodes', '运行', 'Boxes'],
-  ['/admin/members', '组织', 'Users'],
-  ['/admin/plugins', '治理', 'Package'],
-  ['/admin/env-templates', '治理', 'Layers'],
-  ['/admin/security-policies', '治理', 'ShieldCheck'],
+function shellIcon(name: Parameters<typeof ShellIcon>[0]['name']) {
+  return function NavIcon(props: { size?: number; strokeWidth?: number }) {
+    return createElement(ShellIcon, { name, ...props });
+  };
+}
+const items: readonly [string, string, keyof typeof icons | ReturnType<typeof shellIcon>][] = [
+  ['/', '工作', shellIcon('home')],
+  ['/works', '工作', shellIcon('list')],
+  ['/todos', '工作', shellIcon('inbox')],
+  ['/specs', '库', shellIcon('fileText')],
+  ['/knowledge', '库', shellIcon('book')],
+  ['/repos', '库', shellIcon('gitBranch')],
+  ['/machines', '库', shellIcon('server')],
+  ['/insights/analytics', '洞察', shellIcon('barChart')],
+  ['/insights/costs', '洞察', shellIcon('coin')],
+  ['/insights/activity', '洞察', shellIcon('activity')],
+  ['/admin/dispatch', '运行', shellIcon('grid')],
+  ['/admin/traces', '运行', shellIcon('traces')],
+  ['/admin/nodes', '运行', shellIcon('server')],
+  ['/admin/members', '组织', shellIcon('users')],
+  ['/admin/plugins', '治理', shellIcon('box')],
+  ['/admin/env-templates', '治理', shellIcon('terminal')],
+  ['/admin/security-policies', '治理', shellIcon('shieldCheck')],
   ['/admin/integrations', '治理', 'Plug'],
-  ['/admin/proactive', '治理', 'Radio'],
-  ['/admin/merge-rules', '治理', 'GitMerge'],
-  ['/admin/budgets', '治理', 'CreditCard'],
-  ['/admin/usage-insights', '治理', 'ChartPie'],
-  ['/admin/audit', '治理', 'ScrollText'],
+  ['/admin/proactive', '治理', shellIcon('inbox')],
+  ['/admin/merge-rules', '治理', shellIcon('gitMerge')],
+  ['/admin/budgets', '治理', shellIcon('coin')],
+  ['/admin/usage-insights', '治理', shellIcon('barChart')],
+  ['/admin/audit', '治理', shellIcon('activity')],
   ['/admin/platform/orgs', '平台设置', 'Building2'],
   ['/admin/platform/settings', '平台设置', 'Settings'],
   ['/admin/platform/telemetry', '平台设置', 'Cloud'],
@@ -116,7 +123,8 @@ export function groupShellNav(visible: readonly NavItemExtension[]) {
             ? item.semanticGroup
             : '扩展');
       const key = item.icon ?? spec?.icon ?? 'PanelLeft';
-      const Icon = Object.hasOwn(icons, key) ? icons[key as keyof typeof icons] : PanelLeft;
+      const Icon =
+        typeof key === 'function' ? key : Object.hasOwn(icons, key) ? icons[key as keyof typeof icons] : PanelLeft;
       const label = shellLabels[item.path] ?? item.label;
       return { item, group, Icon, label, order: spec?.order ?? items.length + (item.order ?? 100) };
     })

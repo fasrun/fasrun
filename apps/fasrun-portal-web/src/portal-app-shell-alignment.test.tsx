@@ -66,7 +66,31 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       click('sidebar-toggle');
       expect(find('fasrun-portal-shell')?.dataset.collapsed).toBe('false');
       click('quick-actions');
-      expect(container.textContent).toContain('注册执行机器');
+      expect(container.textContent).toContain('接入执行机器');
+    } finally {
+      unmount();
+    }
+  });
+  it('uses the grouped palette, compact help and permission-scoped console menus', () => {
+    const { container, find, click, unmount } = mount({ previewSlot: true });
+    try {
+      expect(find('shell-content-slot')).not.toBeNull();
+      click('help-trigger');
+      expect(container.querySelector('.fr-help')?.textContent).toContain('版本更新日志v2.4');
+      key('Escape');
+      key('k', true);
+      const input = find('command-palette-input')!;
+      const rows = container.querySelectorAll('[role=option]');
+      expect(rows[0]?.textContent).toBe('工作台工作');
+      key('ArrowDown', false, input);
+      expect(rows[1]?.getAttribute('aria-selected')).toBe('true');
+      key('Enter', false, input);
+      expect(find('command-palette-modal')).toBeNull();
+      expect(find('shell-content-slot')).toBeNull();
+      click('toggle-surface-btn');
+      expect(container.querySelector('.fr-alert-count')?.textContent).toBe('2');
+      click('scope-switcher-trigger');
+      expect(find('scope-switcher-popover')?.textContent).toContain('切换所属组织');
     } finally {
       unmount();
     }
@@ -94,7 +118,8 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(item.isConnected).toBe(false);
       const unread = find('topbar-unread-badge')!.textContent;
       click('topbar-notifications-btn');
-      text('全部已读');
+      expect(find('notifications-drawer')?.querySelectorAll('nav button')).toHaveLength(2);
+      text('全部标为已读');
       expect(find('topbar-unread-badge')).toBeNull();
       text('撤销');
       expect(find('topbar-unread-badge')?.textContent).toBe(unread);
@@ -185,7 +210,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(bar.textContent).toContain('29 秒前');
       advance(1000);
       expect(bar.textContent).toContain('0 秒前');
-      act(() => container.querySelector<HTMLButtonElement>('[aria-label="刷新运行状态"]')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label^="刷新运行状态"]')!.click());
       advance(450);
       expect(find('toast-stack')?.textContent).toContain('已刷新');
       text('查看备份状态');

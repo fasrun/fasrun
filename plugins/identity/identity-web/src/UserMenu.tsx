@@ -1,8 +1,9 @@
 // Shared User Menu opened from topbar avatar and sidebar footer card (SF-7 T008, D-8, 1.6 Figma 个人设置).
 import { useState } from 'react';
-import { Moon, ShieldCheck, Sun, UserCheck, type ResolvedTheme } from '@fasrun/ui';
+import { ChevronRight, ShellIcon, Moon, ShieldCheck, Sun, UserCheck, type ResolvedTheme } from '@fasrun/ui';
 
 export interface UserMenuProps {
+  readonly organization?: string;
   readonly expanded?: boolean;
   readonly onExpandedChange?: (open: boolean) => void;
   readonly onQuota?: () => void;
@@ -21,6 +22,7 @@ export interface UserMenuProps {
 }
 
 export function UserMenu({
+  organization,
   expanded,
   onExpandedChange,
   onQuota,
@@ -47,12 +49,19 @@ export function UserMenu({
   const states = { online: '在线', busy: '忙碌', dnd: '免打扰' } as const;
   const initials = memberDisplayName.slice(0, 1);
 
+  const colors = { online: '#059669', busy: '#d97706', dnd: '#94a3b8' };
+  const compact = organization !== undefined;
+  function select(run?: () => void) {
+    setOpen(false);
+    run?.();
+  }
   return (
     <div style={{ position: 'relative' }} data-testid={`user-menu-${placement}`}>
       <button
         type="button"
         data-testid={`user-menu-trigger-${placement}`}
         aria-expanded={open}
+        className={compact ? 'fr-avatar' : undefined}
         aria-haspopup="menu"
         onClick={() => setOpen(!open)}
         aria-label={memberDisplayName + ' · ' + states[presence]}
@@ -77,7 +86,7 @@ export function UserMenu({
             height: 32,
             fontSize: 14,
             fontWeight: 600,
-            background: '#1b56c6',
+            background: 'linear-gradient(135deg,#1e3a8a,#1b56c6)',
             color: 'white',
           }}
         >
@@ -92,7 +101,7 @@ export function UserMenu({
               height: 9,
               border: '2px solid var(--fasrun-bg-surface)',
               borderRadius: '50%',
-              background: { online: '#059669', busy: '#d97706', dnd: '#dc2626' }[presence],
+              background: colors[presence],
             }}
           />
         </span>
@@ -103,7 +112,75 @@ export function UserMenu({
         )}
       </button>
 
-      {open ? (
+      {open && compact ? (
+        <div
+          role="menu"
+          className="shell-pop fr-account"
+          aria-label="用户菜单"
+          data-testid={`user-menu-popover-${placement}`}
+        >
+          <section>
+            <div className="fr-account-info">
+              <span>
+                {initials}
+                <i style={{ background: colors[presence] }} />
+              </span>
+              <div>
+                <strong>{memberDisplayName}</strong>
+                <button
+                  role="menuitem"
+                  className="brand-cloud-pill"
+                  type="button"
+                  title="关于 Fasrun"
+                  data-testid={`user-menu-about-${placement}`}
+                  onClick={() => select(onOpenAbout)}
+                >
+                  {organization && organization + ' · '}
+                  {roleSummary.split(' / ')[0]}
+                </button>
+                <small>{memberEmail}</small>
+              </div>
+            </div>
+            <div role="group" aria-label="在线状态">
+              {(['online', 'busy', 'dnd'] as const).map((key) => (
+                <button
+                  key={key}
+                  role="menuitemradio"
+                  aria-checked={presence === key}
+                  type="button"
+                  data-testid={'presence-' + key}
+                  onClick={() => setPresence(key)}
+                >
+                  <i style={{ background: colors[key] }} />
+                  {states[key]}
+                </button>
+              ))}
+            </div>
+          </section>
+          <button type="button" role="menuitem" onClick={() => select(onOpenSettings)}>
+            <span>
+              个人信息中心<span className="fr-sr"> · 个人设置</span>
+            </span>
+            <ChevronRight size={14} />
+          </button>
+          {onQuota && (
+            <button type="button" role="menuitem" onClick={() => select(onQuota)}>
+              团队与个人配额
+              <ShellIcon name="sparkle" />
+            </button>
+          )}
+          {onShortcuts && (
+            <button type="button" role="menuitem" onClick={() => select(onShortcuts)}>
+              快捷键一览<kbd className="kbd-cap">?</kbd>
+            </button>
+          )}
+          <hr />
+          <button type="button" role="menuitem" className="fr-logout" onClick={() => select(onLogout)}>
+            退出登录
+            <ShellIcon name="xCircle" />
+          </button>
+        </div>
+      ) : open ? (
         <div
           role="menu"
           aria-label="用户菜单"
