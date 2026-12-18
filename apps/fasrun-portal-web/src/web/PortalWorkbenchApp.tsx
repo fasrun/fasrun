@@ -115,7 +115,6 @@ import {
   ArrowRight,
   PanelLeft,
   Bell,
-  Button,
   FasrunThemeProvider,
   formatCostDisplay,
   Menu,
@@ -376,7 +375,7 @@ export function PortalWorkbenchApp({
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(initialExecutionId);
   const [traceWorkFilter, setTraceWorkFilter] = useState(initialTraceFilter);
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(initialTraceId);
-  const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
+  const [noticeBanner, setNoticeBanner] = useState<string | { title: string; message: string } | null>(null);
   const [windowMobile, setWindowMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
@@ -879,7 +878,10 @@ export function PortalWorkbenchApp({
         );
       },
       onAuditDataRefRead: (workId, refId) => {
-        setNoticeBanner(`已校验权限并记录数据引用 ${refId}（工作 ${workId}）的访问审计。`);
+        setNoticeBanner({
+          title: '访问审计',
+          message: `已校验权限并记录数据引用 ${refId}（工作 ${workId}）的访问审计。`,
+        });
       },
       onSubmitWorkFeedback: (workId, rating, comment) => {
         const now = new Date().toISOString();
@@ -1951,29 +1953,48 @@ export function PortalWorkbenchApp({
         )}
         <div className="fr-body">
           {health === 'offline' && (
-            <SystemBanner tone="offline" action={<Button onClick={inspect}>重新检查</Button>}>
-              当前离线，节点暂不可用。
+            <SystemBanner
+              tone="offline"
+              title="当前离线"
+              action={
+                <button type="button" onClick={inspect}>
+                  重新检查
+                </button>
+              }
+            >
+              节点暂不可用。
             </SystemBanner>
           )}
           {showBackupAlertStrip && (
             <SystemBanner
               tone="warning"
+              title="平台备份告警"
               testId="global-backup-alert-banner"
               action={
                 currentPath !== '/admin/platform/backups' ? (
-                  <Button data-testid="global-backup-alert-goto" onClick={() => navigate('/admin/platform/backups')}>
+                  <button
+                    type="button"
+                    data-testid="global-backup-alert-goto"
+                    onClick={() => navigate('/admin/platform/backups')}
+                  >
                     查看备份状态
-                  </Button>
+                  </button>
                 ) : null
               }
             >
-              平台备份告警：WAL 连续归档失败（累计 {backupReport.status.walArchiveFailedCount} 次），请立即排查 Barman
-              Cloud / SeaweedFS SSE-S3。
+              WAL 连续归档失败（累计 {backupReport.status.walArchiveFailedCount} 次），请立即排查 Barman Cloud /
+              SeaweedFS SSE-S3。
             </SystemBanner>
           )}
           {noticeBanner && (
-            <SystemBanner testId="portal-notice-banner" onClose={() => setNoticeBanner(null)}>
-              {noticeBanner}
+            <SystemBanner
+              testId="portal-notice-banner"
+              role="status"
+              tone={typeof noticeBanner === 'string' ? 'info' : 'warning'}
+              title={typeof noticeBanner === 'string' ? '系统提示' : noticeBanner.title}
+              onClose={() => setNoticeBanner(null)}
+            >
+              {typeof noticeBanner === 'string' ? noticeBanner : noticeBanner.message}
             </SystemBanner>
           )}
           <main

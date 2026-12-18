@@ -150,11 +150,28 @@ export const FASRUN_TOKENS_CSS = [
   `.fr-progress{position:fixed;top:var(--fasrun-topbar-h);height:2px;left:0;right:0;overflow:hidden;z-index:1500}
 .fr-progress span{display:block;height:100%;width:45%;background:linear-gradient(90deg,transparent,var(--fasrun-brand-500),transparent);animation:fr-flow 1s linear infinite}
 @keyframes fr-flow{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
-.fr-banner,.fr-toast,.fr-drawer>header,.fr-dialog>header,.fr-dialog footer{display:flex;align-items:center;gap:10px;padding:8px 18px;font-size:13px}
-.fr-banner{background:var(--fasrun-color-info-bg);color:var(--fasrun-color-info);animation:fr-in .2s}
-.fr-banner[data-tone=warning]{background:var(--fasrun-color-warning-bg);color:var(--fasrun-color-warning)}
-.fr-banner[data-tone=offline]{background:var(--fasrun-color-danger-bg);color:var(--fasrun-color-danger)}
-.fr-banner span,.fr-toast span,.fr-drawer>header strong,.fr-dialog>header strong{flex:1}
+.fr-toast,.fr-drawer>header,.fr-dialog>header,.fr-dialog footer{display:flex;align-items:center;gap:10px;padding:8px 18px;font-size:13px}
+.fr-banner{box-sizing:border-box;min-height:42px;display:flex;align-items:center;justify-content:space-between;flex:none;gap:12px;padding:8px 20px;font-size:12.5px;line-height:1.5;border-bottom:1px solid var(--info-border,#bfdbfe);background:#eff6ff;color:var(--fasrun-brand-700);animation:fr-in 180ms var(--ease,var(--fasrun-ease))}
+.fr-banner[data-tone=warning]{background:var(--warning-soft,#fffbeb);border-color:var(--warning-border,#fde68a);color:#92400e}
+.fr-banner[data-tone=danger]{background:var(--danger-soft,#fef2f2);border-color:var(--danger-border,#fecaca);color:#991b1b}
+.fr-banner[data-tone=offline]{background:#0f172a;border-color:#1e293b;color:#f8fafc}
+[data-theme=dark] .fr-banner[data-tone=info]{background:var(--fasrun-color-info-bg);color:var(--fasrun-color-info);border-color:var(--fasrun-color-border)}
+[data-theme=dark] .fr-banner[data-tone=warning]{background:var(--fasrun-color-warning-bg);color:var(--fasrun-color-warning);border-color:var(--fasrun-color-border)}
+[data-theme=dark] .fr-banner[data-tone=danger]{background:var(--fasrun-color-danger-bg);color:var(--fasrun-color-danger);border-color:var(--fasrun-color-border)}
+.fr-banner-copy,.fr-banner-actions{display:flex;align-items:center;gap:9px;min-width:0}
+.fr-banner-copy>svg,.fr-banner-copy>strong{flex:none}
+.fr-banner-copy>strong{font-weight:600}
+.fr-banner-copy>span{opacity:.92;overflow-wrap:anywhere}
+.fr-banner-actions{flex:none;gap:8px}
+.fr-banner-actions button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font:inherit;color:inherit;white-space:nowrap}
+.fr-banner-actions button:not(.fr-banner-close){padding:3px 10px;font-size:12px;line-height:17px;font-weight:500;border-radius:6px;border:1px solid rgba(15,23,42,.12);background:rgba(255,255,255,.85)}
+[data-theme=dark] .fr-banner-actions button:not(.fr-banner-close){background:var(--fasrun-color-surface);border-color:var(--fasrun-color-border)}
+.fr-banner[data-tone=offline] .fr-banner-actions button:not(.fr-banner-close){background:var(--fasrun-brand-600);color:var(--fasrun-color-accent-contrast);border-color:transparent}
+.fr-banner-close{padding:0;width:24px;height:24px;border:0;border-radius:8px;background:transparent}
+.fr-banner-actions button:hover{box-shadow:inset 0 0 0 24px rgba(15,23,42,.07)}
+@media(max-width:720px){.fr-banner{flex-wrap:wrap;padding:8px 12px;gap:6px}.fr-banner-copy{flex-wrap:wrap;gap:4px 9px;flex:1 1 200px}.fr-banner-copy>strong+span{flex-basis:100%}.fr-banner-actions{margin-left:auto}}
+@media(prefers-reduced-motion:reduce){.fr-banner{animation:none}}
+.fr-toast span,.fr-drawer>header strong,.fr-dialog>header strong{flex:1}
 .fr-toasts{position:fixed;bottom:44px;right:16px;display:grid;gap:8px;z-index:1600}
 .fr-toast,.fr-drawer,.fr-dialog{box-sizing:border-box;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-lg);border-radius:12px;overflow:hidden}
 .fr-toast{position:relative;width:min(360px,92vw);animation:fr-in .2s;transition:color .2s}

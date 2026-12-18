@@ -1,6 +1,6 @@
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
 import { useState, useEffect, useRef, useId } from 'react';
-import { X, Loader2, CheckCircle2, AlertTriangle, Activity } from './icons.js';
+import { X, XCircle, Loader2, CheckCircle2, AlertTriangle, Activity } from './icons.js';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { formatCostDisplay } from './formatters.js';
 import { FASRUN_TOKENS_CSS, type ResolvedTheme } from './tokens.js';
@@ -234,25 +234,55 @@ export function TopProgressBar({ active }: { active: boolean }) {
 
 export function SystemBanner({
   tone = 'info',
+  title,
+  role = tone === 'info' ? 'status' : 'alert',
   children,
   action,
   onClose,
   testId,
 }: {
-  tone?: 'info' | 'warning' | 'offline';
+  tone?: 'info' | 'warning' | 'offline' | 'danger';
+  title?: string;
+  role?: 'status' | 'alert';
   children: ReactNode;
   action?: ReactNode;
   onClose?: () => void;
   testId?: string;
 }) {
   return (
-    <div className="fr-banner" data-tone={tone} data-testid={testId} role={tone === 'info' ? 'status' : 'alert'}>
-      <span>{children}</span>
-      {action}
-      {onClose && (
-        <Button variant="ghost" aria-label="关闭横幅" onClick={onClose}>
-          <X size={16} />
-        </Button>
+    <div className="fr-banner" data-tone={tone} data-testid={testId} role={role}>
+      <div className="fr-banner-copy">
+        {tone === 'info' ? (
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 11v5m0-9v.1" />
+          </svg>
+        ) : tone === 'warning' ? (
+          <AlertTriangle size={14} aria-hidden="true" />
+        ) : (
+          <XCircle size={14} aria-hidden="true" />
+        )}
+        {title && <strong>{title}</strong>}
+        <span>{children}</span>
+      </div>
+      {(action || onClose) && (
+        <div className="fr-banner-actions">
+          {action}
+          {onClose && (
+            <button type="button" className="fr-banner-close" aria-label="关闭横幅" onClick={onClose}>
+              <X size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
