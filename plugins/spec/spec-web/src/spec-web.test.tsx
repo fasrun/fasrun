@@ -94,3 +94,69 @@ describe('@fasrun/plugin-spec-web B8 CurrentSpecsPage', () => {
     }
   }, 30_000);
 });
+
+describe('现行规格筛选与修正确认', () => {
+  const state = {
+    orgId: XINGHE_ORG_MAIN_SPEC_ID,
+    orgName: '星河科技',
+    requirements: XINGHE_CURRENT_REQUIREMENTS,
+    drifts: XINGHE_SPEC_DRIFT_FINDINGS,
+  };
+  it('keeps read-only access and distinguishes resolved, dismissed and work created', () => {
+    const drifts = state.drifts.map((d, i) => ({
+      ...d,
+      status: (['resolved', 'dismissed', 'work_created'] as const)[i] ?? d.status,
+    }));
+    const { container, unmount } = renderElement(
+      <CurrentSpecsPage
+        state={{ ...state, drifts }}
+        actions={{ createDriftFixWork: vi.fn() }}
+        canCreateFixWork={false}
+      />,
+    );
+    try {
+      expect(container.querySelector('[data-testid^="drift-start-fix-"]')).toBeNull();
+      expect(container.textContent).toContain('已解决');
+      expect(container.textContent).toContain('已忽略');
+      expect(container.textContent).toContain('修正工作进行中');
+      expect(container.querySelectorAll('.bar-ok')).toHaveLength(1);
+    } finally {
+      unmount();
+    }
+  });
+  it('shows empty states without invalid coverage or write actions', () => {
+    const { container, unmount } = renderElement(
+      <CurrentSpecsPage state={{ ...state, drifts: [], requirements: [] }} actions={{ createDriftFixWork: vi.fn() }} />,
+    );
+    try {
+      expect(container.textContent).toContain('暂无现行规格');
+      expect(container.textContent).toContain('暂无漂移记录');
+      expect(container.textContent).not.toContain('NaN');
+    } finally {
+      unmount();
+    }
+  });
+  it('supports cancellation and ignores double submit', () => {
+    const createDriftFixWork = vi.fn();
+    const { container, unmount } = renderElement(<CurrentSpecsPage state={state} actions={{ createDriftFixWork }} />);
+    const click = (selector: string) =>
+      act(() => {
+        (container.querySelector(selector) as HTMLButtonElement).click();
+      });
+    try {
+      click('.dr-right button');
+      click('.confirm-box .btn-outline');
+      expect(createDriftFixWork).not.toHaveBeenCalled();
+      click('.dr-right button');
+      const submit = container.querySelector('.confirm-box .btn-primary') as HTMLButtonElement;
+      act(() => {
+        submit.click();
+        submit.click();
+      });
+      expect(createDriftFixWork).toHaveBeenCalledTimes(1);
+      expect(createDriftFixWork).toHaveBeenCalledWith(state.drifts[0]);
+    } finally {
+      unmount();
+    }
+  });
+});
