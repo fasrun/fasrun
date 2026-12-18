@@ -127,11 +127,19 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <WorkDetailPage
+            key={JSON.stringify([ctx.memberId, options.getSelectedWorkId?.(), options.getSelectedWorkTab?.()])}
+            hasPermission={(permission) => ctx.hasPermission(permission)}
             state={options.getState()}
             actions={options.actions}
             workId={options.getSelectedWorkId?.() ?? null}
             initialTab={options.getSelectedWorkTab?.() ?? 'spec'}
             canReadDataRef={ctx.hasPermission('work.view')}
+            canViewLogs={ctx.hasPermission('observe.view')}
+            canViewCost={ctx.hasPermission('cost.view')}
+            getDecision={(id) =>
+              ctx.hasPermission('work.create') ? options.getWorkDecision?.(ctx.memberId, id) : undefined
+            }
+            openTodos={() => ctx.navigate('/todos')}
             onBackToList={() => ctx.navigate('/works')}
           />
         ),

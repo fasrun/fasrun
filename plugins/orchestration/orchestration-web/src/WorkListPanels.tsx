@@ -65,7 +65,15 @@ export function ExportDialog({ count, total, close }: { count: number; total: nu
   );
 }
 
-function DecisionCard({ decision: d, todos }: { decision: WorkDecision; todos: (() => void) | undefined }) {
+export function DecisionCard({
+  decision: d,
+  todos,
+  stage,
+}: {
+  stage?: string | undefined;
+  decision: WorkDecision;
+  todos: (() => void) | undefined;
+}) {
   const [choice, setChoice] = useState(d.recommended ?? d.options[0]?.id);
   const [answer, setAnswer] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -81,7 +89,9 @@ function DecisionCard({ decision: d, todos }: { decision: WorkDecision; todos: (
   const risky = /删除|清空|销毁|强制|永久|撤销授权/.test(label);
   return (
     <section className="wl-focus" data-tone={d.kind}>
-      <strong>{d.kind === 'waiting_input' ? '等待你的澄清确认' : '需要人工干预'}</strong>
+      <strong>
+        {d.kind === 'waiting_input' ? (stage ? '需要你回答 · ' + stage : '等待你的澄清确认') : '需要人工干预'}
+      </strong>
       <p>{d.prompt}</p>
       {d.options.map((option, i) => (
         <button
@@ -183,7 +193,7 @@ function Timeline({ row, canViewLogs }: { row: Row; canViewLogs: boolean }) {
   );
 }
 
-function ReviewCard({ pr, open }: { pr: Row['work']['reviewPrs'][number]; open: () => void }) {
+export function ReviewCard({ pr, open }: { pr: Row['work']['reviewPrs'][number]; open: () => void }) {
   const checks = pr.externalChecks;
   const passed = checks.filter((c) => c.status === 'passed').length;
   const allPassed = checks.length > 0 && passed === checks.length;
