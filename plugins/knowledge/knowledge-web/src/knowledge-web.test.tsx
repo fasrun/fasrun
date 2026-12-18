@@ -174,4 +174,42 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       unmount();
     }
   });
+  it('hides editing for viewers and clears stale repository details when filtering', () => {
+    const { container, unmount } = renderElement(
+      <RepositoriesPage state={state} actions={{ updateRepoSetting: vi.fn() }} canEditRepoSettings={false} />,
+    );
+    try {
+      expect(container.querySelector('[data-testid^="repo-edit-btn-"]')).toBeNull();
+      expect(container.querySelectorAll('.repo-table tbody tr')).toHaveLength(state.repoSettings.length);
+      expect(container.querySelector('.inspector-card')).not.toBeNull();
+      const cards = container.querySelectorAll<HTMLButtonElement>('.kpi-card');
+      act(() => {
+        cards[1]!.click();
+      });
+      expect(container.querySelector('.inspector-card')).toBeNull();
+      expect(container.querySelector('.empty')?.textContent).toContain('暂无仓库');
+      act(() => {
+        cards[0]!.click();
+      });
+      expect(container.querySelector('.inspector-card')).not.toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('shows zero repositories without an editor for an empty snapshot', () => {
+    const { container, unmount } = renderElement(
+      <RepositoriesPage
+        state={{ ...state, repoSettings: [] }}
+        actions={{ updateRepoSetting: vi.fn() }}
+        canEditRepoSettings
+      />,
+    );
+    try {
+      expect(container.querySelector('.kpi-val')?.textContent).toBe('0');
+      expect(container.querySelector('[data-testid^="repo-edit-btn-"]')).toBeNull();
+      expect(container.querySelector('.empty')?.textContent).toContain('暂无仓库');
+    } finally {
+      unmount();
+    }
+  });
 });
