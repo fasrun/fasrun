@@ -8,4 +8,6 @@ layers:
   requirements:
     status: approved
   design:
+    status: approved
+  tasks:
     status: in_review
