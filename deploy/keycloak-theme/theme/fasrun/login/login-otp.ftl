@@ -1,16 +1,14 @@
 <#import "template.ftl" as layout>
-<@layout.registrationLayout>
+<@layout.registrationLayout step="fasrunMfaTitle" number="3"; section>
   <#if section == "form">
-    <h2 class="fasrun-auth-subtitle">${msg("fasrunMfaTitle")}</h2>
-    <p class="fasrun-auth-subtitle">${msg("fasrunMfaSubtitle")}</p>
+    <div class="view-header"><h1 class="view-title">${msg("fasrunMfaTitle")}</h1><p class="view-subtitle">${msg("fasrunMfaSubtitle")}</p></div>
     <form id="kc-otp-login-form" action="${url.loginAction}" method="post">
-      <div class="fasrun-field">
-        <label for="otp">${msg("loginOtpOneTime")}</label>
-        <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" class="fasrun-tabular-nums" />
+      <label class="field-label" for="otp">${msg("fasrunOtp")}</label>
+      <div class="otp-wrap">
+        <input class="field-input" id="otp" name="otp" type="text" inputmode="numeric" required autocomplete="one-time-code" />
+        <div class="otp-grid" aria-hidden="true" hidden><span class="otp-box"></span><span class="otp-box"></span><span class="otp-box"></span><span class="otp-box"></span><span class="otp-box"></span><span class="otp-box"></span></div>
       </div>
-      <div class="fasrun-field">
-        <button id="kc-login-otp" class="fasrun-btn-primary" type="submit">${msg("doLogIn")}</button>
-      </div>
+      <button id="kc-login-otp" class="btn btn-primary btn-full" type="submit">${msg("fasrunVerify")}</button>
     </form>
   </#if>
 </@layout.registrationLayout>
