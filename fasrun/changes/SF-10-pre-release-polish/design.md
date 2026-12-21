@@ -66,18 +66,74 @@
 - **Headless Chrome 实机对照截图**：
   - 每次 UI 代码 PR 提交前，构建并运行 `apps/fasrun-portal-web`，使用本地 Headless Chrome 分别截取个人工作台（展开态、折叠态、浅色、深色、顶栏菜单/抽屉/命令面板）与管理控制台（含 32px 实时底部状态栏、指标明细浮层与权限视角），推送至 `origin/assets/pr-screenshots/SF-10-T<nnn>/` 并内嵌到 PR 正文，同时重启本地预览服务供人工实测。
 
+### D-5 初装 `fasrun startup` 幂等引导服务与「灵控智能」组织/权限初始化（Wave 2）
+对应需求：R-identity-010、R-identity-003、R-identity-009
+做法：
+- **可复用初装引导服务**（新增 `plugins/identity/identity-backend/src/application/startup-bootstrap.ts` 并由 `@fasrun/plugin-identity-backend` 导出，复用既有 `identity` schema 表，零新增数据库迁移）：
+  - 定义确定性 `StartupBootstrapPlan` 与 `runStartupBootstrap(input, deps)`：默认组织名为 **「灵控智能」**（`slug: "lingkong-ai"`，可通过参数覆盖）、默认团队「核心研发组」（`slug: "core-engineering"`）；
+  - 创建/幂等对齐四类初始账号与角色分配（全部经 `withOrg` 与既有 `IdentityDirectoryRepository` / `RbacRepository` / `PlatformAdminService` 落库并写入只追加审计链）：
+    1. **超级管理员**（平台管理员 `platform_admin` + 应急本地管理员记录 `local_admin` 带 `scrypt` 密码哈希与 AES-256-GCM 加密的 TOTP 密钥，初始化输出一次性 TOTP 绑定 URI 与安全提醒，绝不同时授予 `platform_auditor` 保持职责分离）；
+    2. **首位组织管理员**（`org_admin`，归属「灵控智能」组织，支持通过飞书外部主体精确关联）；
+    3. **初始团队负责人与普通成员**（`team_lead`、`member`、`viewer` 示例或指定账号），统一按 `IDENTITY_PERMISSION_MATRIX_BASE_DATA`（2.17 内置 14 角色权限矩阵）求值生效；
+  - 同步在 `identity.platform_config` 写入身份提供方状态（Keycloak Issuer URL、`realm: "fasrun"`、`feishu` IdP 启用状态与回调地址），严禁在数据库明文列、配置文件或日志中写入飞书 `App Secret` 或管理员明文密码。
+- **CLI 命令 `fasrun startup`**（新增 `apps/fasrun-dev-cli/src/commands/startup.ts` 与 `apps/fasrun-dev-cli/src/lib/startup.ts`，并与 `fasrun setup` 衔接）：
+  - 遵循与 `fasrun setup` 相同的确认门禁：未传 `--confirm` 时仅输出 `--plan-only` 引导计划（零磁盘写入、零数据库写入）；传入 `--confirm` 后按序幂等执行：① 校验输入参数（组织名默认「灵控智能」、门户地址默认 `http://127.0.0.1:7013`、Keycloak 地址默认 `http://127.0.0.1:8080/realms/fasrun`、飞书 App ID 与 Secret 环境变量名引用）；② 生成 Keycloak Realm 导入清单（D-6）与本地联调 `.env.example`（权限 `0600`，仅含占位符或 env 引用）；③ 若提供 `FASRUN_DATABASE_URL` 则以 `fasrun_app` 幂等写入「灵控智能」组织/团队/超管/成员权限与平台配置；④ 可选输出冒烟验证摘要，重复执行完全幂等。
+
+### D-6 Keycloak 26 Realm 清单、飞书 Identity Provider 配置与本地零外网模拟器（Wave 2）
+对应需求：R-identity-010、R-identity-001、R-identity-006
+做法：
+- **标准 Keycloak 26 Realm 声明式构建器**（新增 `deploy/keycloak/realm-builder.mjs` 与 `deploy/keycloak/docker-compose.yml`，并在 `deploy/helm/fasrun/templates/keycloak.yaml` 与 `values.yaml` 保持向后兼容的可选 `realmImport` 挂载）：
+  - 生成标准 Keycloak Realm JSON（`realm: "fasrun"`、`displayName: "灵控智能"`、`loginTheme: "fasrun"`、`internationalizationEnabled: true`、`defaultLocale: "zh-CN"`）：
+    - OIDC 客户端 `fasrun-web`（`publicClient: false` 或 PKCE `S256`、`standardFlowEnabled: true`、`directAccessGrantsEnabled: false`、`redirectUris: ["<portalUrl>/auth/callback"]`、`webOrigins: ["<portalUrl>"]`、Protocol Mappers 注入 `org_id`、`member_id`、`roles` 声明）；
+    - OIDC 设备授权客户端 `fasrun-cli`（`oauth2.device.authorization.grant.enabled: true`）延续 `R-identity-001.S2` / `R-identity-006.S1`；
+    - **飞书 Identity Provider**（`alias: "feishu"`、`providerId: "oidc"`、`displayName: "飞书"`、`enabled: true`、`firstBrokerLoginFlowAlias: "first broker login"`）：默认指向飞书开放平台 OIDC 端点（`authorizationUrl: "${FEISHU_AUTH_BASE_URL:-https://open.feishu.cn}/open-apis/authen/v1/authorize"`、`tokenUrl`、`userInfoUrl`），`clientId` 与 `clientSecret` 采用 `${env.FASRUN_FEISHU_APP_ID}` / `${env.FASRUN_FEISHU_APP_SECRET}` 环境变量占位，零真实凭据入仓；
+    - 初始超级管理员与默认成员用户映射（对应 `login.ftl` 中 `#social-feishu` 主按钮与 `details.fasrun-local-emergency` 平台管理员应急登录，确保登录页标题自动渲染「登录到 灵控智能」）。
+  - `deploy/keycloak/docker-compose.yml` 仅绑定 `127.0.0.1:8080`，挂载 `deploy/keycloak-theme/theme/fasrun` 登录主题与生成的 `realm-fasrun.json` 支持本机一键拉起真实 Keycloak 26。
+- **本地零外网 Keycloak + 飞书 OIDC 模拟器**（新增至 `packages/test-utils/src/oidc-feishu-simulator.ts`，仅绑定 `127.0.0.1`，基于既有 `jose` 签发真实 RS256 JWT 与 JWKS）：
+  - 完整暴露 `/.well-known/openid-configuration`、`/protocol/openid-connect/certs`（JWKS）、`/protocol/openid-connect/auth`（直接复用 `deploy/keycloak-theme/src/theme-builder.mjs` 渲染与 Keycloak 像素一致的「登录到 灵控智能」登录页，含「使用飞书登录」主 CTA 与平台管理员应急登录表单）、`/broker/feishu/login`（模拟飞书授权回调与精确外部账号映射）、`/protocol/openid-connect/token`（严格校验 PKCE `code_verifier` S256 与 `redirect_uri`）、`/protocol/openid-connect/logout`；
+  - 既支撑自动化测试 `TC-PRF-003` / `TC-UI-011` 零外网稳定运行，也可在无 Docker 环境下供开发者一键本机实测完整「登录页 → 飞书登录 → 个人工作台」浏览器闭环与 Headless Chrome 截图！
+
+### D-7 `FASRUN-PORTAL-WEB` BFF OIDC 登录会话、安全校验与个人工作台真实身份接入（Wave 2）
+对应需求：R-identity-010、R-identity-001、R-identity-006、R-identity-008
+做法：
+- **BFF OIDC Authorization Code + PKCE (`S256`) 会话层**（新增 `apps/fasrun-portal-web/src/auth.ts` 并在 `apps/fasrun-portal-web/src/host.ts` 集成，零新增外部依赖，复用 Node `node:crypto` 与既有 `jose`）：
+  - 触发条件：通过环境变量 `FASRUN_OIDC_ISSUER`（及 `FASRUN_OIDC_CLIENT_ID`、可选 `FASRUN_OIDC_CLIENT_SECRET`、`FASRUN_PORTAL_BASE_URL`、`FASRUN_PORTAL_SESSION_SECRET`）或 `PortalHostOptions.oidc` 显式开启；**未配置时完全保持既有演示模式行为**，确保现有 `host.test.ts` 与 `TC-UI-001`–`TC-UI-010` 零破坏；
+  - 路由与安全边界：
+    1. `GET /auth/login`：校验并净化 `returnTo`（仅允许以单 `/` 开头且非 `//` 的站内相对路径，彻底阻断 Open Redirect），生成 `state`、`nonce`、`code_verifier`（`S256` `code_challenge`），写入 `HttpOnly; SameSite=Lax; Path=/` 短期事务 Cookie，302 跳转 Keycloak 授权端点（支持 `?idp_hint=feishu` 透传 `kc_idp_hint=feishu`）；
+    2. `GET /auth/callback`：严格比对回调 `state` 与事务 Cookie（不匹配返回 `400` 拒绝 CSRF），向 Keycloak Token 端点换取 Token，使用 `jose` 校验 `id_token` 签名、发行方、受众与 `nonce`，解析真实身份（`org_id`、`member_id`、`sub`、`name`、`email`、`roles`、登录来源 `feishu | local_admin`），如有配置 `FASRUN_PORTAL_CORE_URL` 则进一步拉取权威有效权限与可访问范围；签发加密/签名 `HttpOnly; SameSite=Lax; Path=/` 会话 Cookie 并清除事务 Cookie，302 跳转至安全 `returnTo`（默认 `/` 个人工作台）；
+    3. `GET /auth/session`：已登录返回脱敏会话快照（含组织名「灵控智能」、团队、成员姓名/邮箱/外部连接状态、角色列表、有效权限数组、可访问范围与身份提供方；绝不向浏览器暴露 `refresh_token` 或明文 `access_token`），未登录返回 `401`；
+    4. `POST /auth/logout`：清除本地 BFF 会话 Cookie，若配置了 `coreUrl` 则通知 `POST /api/identity/v1/me/logout` 仅撤销当前会话（绝不影响 PAT 与已授权客户端），返回 Keycloak `end_session_endpoint` 登出跳转 URL（带 `post_logout_redirect_uri`）；
+    5. 门户受保护 HTML 页面拦截：OIDC 模式开启且请求非 `/auth/*`、`/healthz`、`/readyz`、`/static/*` 的浏览器导航无有效会话 Cookie 时，自动 302 重定向到 `/auth/login?returnTo=<encodedPath>`；
+    6. `/api/*` 反向代理：自动从当前 BFF 会话注入 `Authorization: Bearer <access_token>` 与当前组织/团队范围头转发至 `FASRUN-CORE-SVC`。
+- **前端真实会话水合与退出闭环**（更新 `apps/fasrun-portal-web/src/web/index.tsx` 与 `PortalWorkbenchApp.tsx`）：
+  - 在 `PortalWorkbenchApp` 新增可选 `authSession`（真实登录会话快照）与 `onLogoutConfirmed` 回调：当传入真实 `authSession` 时，动态以当前登录用户、真实组织（「灵控智能」及所属团队）与服务端有效权限集合驱动整个 App Shell（顶栏头像、工作空间卡片、面包屑、侧栏权限裁剪、管理控制台入口与 B19 个人资料）；
+  - 浏览器入口 `BrowserApp` 在挂载时探测 `/auth/session`（仅当 `authMode === 'oidc'` 或服务端存在有效会话时接管；401 时引导跳转 `/auth/login`；无 OIDC 配置时继续零改动走演示模式）；
+  - 顶栏「退出登录」确认后在 OIDC 模式下调用 `POST /auth/logout` 并跳转到返回的 Keycloak 登出地址，回到「登录到 灵控智能」登录页。
+
+### D-8 Wave 2 端到端测试（`TC-PRF-003`、`TC-UI-011`）与实机截图验收
+对应需求：R-identity-010、R-identity-001、R-identity-006、R-identity-008
+做法：
+- **`TC-PRF-003` 初装引导与 OIDC/飞书安全闭环测试**（分布于 `apps/fasrun-dev-cli/src/startup.test.ts` 与 `apps/fasrun-portal-web/src/auth-oidc.test.ts`）：
+  - 验证 `fasrun startup` 确认门禁（无 `--confirm` 零写入）、`--confirm` 生成「灵控智能」组织/默认团队/超管/成员与 Keycloak Realm（`loginTheme: "fasrun"`、`displayName: "灵控智能"`、`alias: "feishu"` 飞书 IdP、零明文密钥）及二次执行完全幂等；
+  - 验证职责分离（超管不同时拥有 `platform_auditor`）、飞书外部账号精确映射（不按相似用户名猜测）、PKCE `S256` 校验、非法 `state` 400 拒绝、跨站 `returnTo` 防 Open Redirect 拒绝/回落，以及退出登录使会话 Cookie 立即失效而 PAT 持续可用。
+- **`TC-UI-011` 登录页 → 飞书登录 → 个人工作台端到端 UI 验收**（新增 `apps/fasrun-portal-web/src/portal-oidc-login-flow.test.tsx`）：
+  - 启动本地零外网 Keycloak/飞书模拟器 + `FASRUN-PORTAL-WEB`（OIDC 模式），验证未登录访问 `/` → 302 至展示「登录到 灵控智能」与「使用飞书登录」的登录页 → 飞书登录回调 → 302 进入个人工作台渲染真实「灵控智能」组织、登录成员姓名与服务端有效权限（普通成员隐藏管理控制台、组织管理员/超管可见对应入口）→ 点击退出登录回到登录页，且浅色/深色 `axe-core` 零 serious/critical。
+- **Headless Chrome 实机截图验收**：
+  - Wave 2 代码 PR 由 AGY 在本机拉起零外网 Keycloak/飞书模拟器 + `FASRUN-PORTAL-WEB`（OIDC 模式），用 Headless Chrome 依次截取：① Keycloak「登录到 灵控智能」登录页（含飞书 SSO 主 CTA 与应急登录折叠入口）、② 飞书登录后跳转进入的「灵控智能」个人工作台、③ 管理员视角管理控制台，推送至 `origin/assets/pr-screenshots/SF-10-T002/` 并内嵌至 PR 正文。
+
 ## 接口与数据的变化
-- **无后端数据库表结构、迁移或公开 HTTP / MCP / CLI 契约变更**（本波次纯前端设计系统与门户壳层对齐，零新增外部 npm 依赖）。
-- **内部前端包类型与组件增量导出**（全量向后兼容）：
-  - `@fasrun/ui`：新增语义 CSS 变量令牌、`FasrunBrandMark` 与补充线性图标、`TopProgressBar`、`SystemBanner`、`ToastStack`、`SlideOverDrawer`、`ConfirmDialog`。
-  - `@fasrun/frontend-plugin-api`：`NavItemExtension` 新增可选 `icon?: string`、`semanticGroup?: string`、`hiddenInSidebar?: boolean`。
-  - `@fasrun/frontend-app`：新增 `shell-nav.ts` 静态语义分组与图标映射辅助导出，增强 `FasrunPortalShell` 支持折展侧栏与管理控制台专属 32px 底栏。
-  - `@fasrun/plugin-identity-web`：`ScopeSwitcher` 新增 `variant="workspace-card"` 与折叠态渲染；`UserMenu` 新增三态 presence 状态（`online | busy | dnd`）、个人中心/配额/快捷键/切换控制台扩展回调与退出确认集成。
+- **零新增后端数据库表结构与迁移、零新增外部 npm 依赖**（Wave 1 与 Wave 2 均复用既有 `identity` schema 与 `jose` / `node:crypto`）。
+- **Wave 1 内部前端包增量导出**（已由 PR #210 交付）：
+  - `@fasrun/ui`、`@fasrun/frontend-plugin-api`、`@fasrun/frontend-app`、`@fasrun/plugin-identity-web` 壳层与令牌增量导出。
+- **Wave 2 新增 CLI、内部服务、BFF 路由与部署资产**：
+  - CLI：`fasrun startup`（支持 `--org-name` 默认「灵控智能」、`--org-slug`、`--portal-url`、`--keycloak-url`、`--feishu-app-id`、`--feishu-secret-env`、`--output-dir`、`--plan-only`、`--confirm`）。
+  - 内部服务与模拟器：`@fasrun/plugin-identity-backend` 新增 `runStartupBootstrap`；`@fasrun/test-utils` 新增 `createOidcFeishuSimulator`（仅绑定 `127.0.0.1`）。
+  - 门户 BFF 路由（OIDC 模式启用）：`GET /auth/login`、`GET /auth/callback`、`GET /auth/session`、`POST /auth/logout`。
+  - 部署编排：`deploy/keycloak/realm-builder.mjs`、`deploy/keycloak/docker-compose.yml`（绑定 `127.0.0.1:8080`）及 `deploy/helm/fasrun/` 可选 Realm 导入挂载。
 
 ## 影响范围
-- 设计系统与前端平台包：`packages/ui`、`packages/frontend-plugin-api`、`packages/frontend-app`。
-- 前端插件包：`plugins/identity/identity-web`、`plugins/entry/entry-web`、`plugins/governance/governance-web`（单测超时加固）。
-- 门户宿主：`apps/fasrun-portal-web`。
+- Wave 1（已合入）：`packages/ui`、`packages/frontend-plugin-api`、`packages/frontend-app`、`plugins/identity/identity-web`、`plugins/entry/entry-web`、`plugins/governance/governance-web`、`apps/fasrun-portal-web`、`deploy/keycloak-theme`。
+- Wave 2：`plugins/identity/identity-backend`、`packages/test-utils`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`、`deploy/keycloak/`、`deploy/keycloak-theme/`、`deploy/helm/fasrun/`。
 
 ## 风险与回退
 | 风险 | 应对 |
@@ -86,8 +142,11 @@
 | 多个浮层（Popover）、420px 抽屉与模态弹窗同时触发导致层级冲突或 `ESC` 关闭顺序混乱 | 统一在门户壳层维护互斥状态机（Popover 互斥、Drawer 互斥、`ESC` 严格按 Modal → Drawer → Popover 逐层关闭）并在 `TC-UI-010` 中覆盖回归 |
 | 品牌蓝浅晕底、折叠提示与 32px 状态栏在浅色/深色模式下出现对比度不足 | 在 `packages/ui/src/tokens.css` 统一管理双主题语义色并在 `TC-UI-010` 对工作台与管理台浅/深双模式跑 `axe-core`（含色彩对比度）零 serious/critical 校验 |
 | 管理控制台 30 秒状态栏刷新定时器或键盘监听在组件卸载后泄漏 | 在 `useEffect` 中严格返回 `clearInterval` / `removeEventListener` 清理函数，单测 unmount 后校验无残留告警 |
+| 门户开启 OIDC 登录拦截后破坏既有无 OIDC 环境变量的本地预览与 `TC-UI-001`–`TC-UI-010` 回归测试 | OIDC 会话拦截仅在显式配置 `FASRUN_OIDC_ISSUER` 或 `PortalHostOptions.oidc` 时激活；未配置时 100% 沿用演示模式，零影响旧测试 |
+| OIDC 登录回调遭遇 CSRF、Open Redirect、明文 Token 泄露给前端脚本或凭据写入 Git | 强制校验 PKCE `S256` + `state` + `nonce`；`returnTo` 严格限制单 `/` 站内路径；Token 仅存 BFF `HttpOnly; SameSite=Lax` 会话且 `/auth/session` 不返回明文令牌；飞书 Secret 仅走环境变量引用并经 `gitleaks` 校验 |
+| `fasrun startup` 重复执行产生重复组织/用户或破坏职责分离 | 所有写入按固定 slug/外部主体做幂等 upsert；超管强制校验不与 `platform_auditor` 冲突；无 `--confirm` 严禁任何落盘/写库操作 |
 
-- 回退：每个任务独立分支与独立 PR；不涉及数据库迁移或后端 API 改动，可按任务 PR 粒度安全回退而零影响既有 M0–M5 核心功能与数据。
+- 回退：每个任务独立分支与独立 PR；不涉及数据库迁移或破坏性 API 改动；OIDC 模式与 Helm Realm 导入均默认按开关/环境变量启用，可按任务 PR 粒度安全回退而零影响既有 M0–M5 与 Wave 1 功能。
 
 ## 项目长期约束检查
 对照根目录 [Fasfile](../../../Fasfile) 逐项检查：
