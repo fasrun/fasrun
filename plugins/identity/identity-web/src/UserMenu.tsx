@@ -129,7 +129,7 @@ export function UserMenu({
                 <strong>{memberDisplayName}</strong>
                 <button
                   role="menuitem"
-                  className="brand-cloud-pill"
+                  className="brand-edition-pill"
                   type="button"
                   title="关于 Fasrun"
                   data-testid={`user-menu-about-${placement}`}

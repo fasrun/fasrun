@@ -214,7 +214,7 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       </FasrunThemeProvider>,
     );
     try {
-      expect(container.textContent).toContain('Fasrun 帆驭');
+      expect(container.textContent).toContain('Fasrun 帆驭 Team');
       expect(container.textContent).toContain('AGPL-3.0-only');
       expect(container.textContent).toContain('https://fasrun.dev');
       expect(container.textContent).toContain('zhou-mbp.local');
