@@ -1,7 +1,16 @@
 // B20 "关于 Fasrun" read-only page accessible to all authenticated roles (SF-7 T008, D-2, D-8, R-identity-006.S2, 1.6 Figma).
 import { useMemo, useState } from 'react';
 import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
-import { Card, CheckCircle2, FileText, Server, ShieldCheck, TabularNumber, AlertTriangle } from '@fasrun/ui';
+import {
+  FASRUN_EDITION,
+  Card,
+  CheckCircle2,
+  FileText,
+  Server,
+  ShieldCheck,
+  TabularNumber,
+  AlertTriangle,
+} from '@fasrun/ui';
 
 export interface AboutFasrunPageProps {
   readonly about: AboutFasrunResponse;
@@ -26,7 +35,7 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
     <div data-testid="page-about-fasrun" style={{ display: 'grid', gap: 'var(--fasrun-space-4)', maxWidth: '960px' }}>
       <header style={{ display: 'grid', gap: '4px' }}>
         <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
-          关于 {about.productName}
+          关于 {about.productName} {FASRUN_EDITION}
         </h1>
         <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
           只读版本、许可与本机执行节点兼容性信息（所有已登录角色均可查看）
@@ -44,7 +53,9 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
           <dl style={{ margin: 0, display: 'grid', gap: '10px', fontSize: '13px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
               <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>产品名称</dt>
-              <dd style={{ margin: 0, fontWeight: 600 }}>{about.productName}</dd>
+              <dd style={{ margin: 0, fontWeight: 600 }}>
+                {about.productName} {FASRUN_EDITION}
+              </dd>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
               <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>当前版本</dt>

@@ -102,6 +102,7 @@ import {
   type SpecWebStateSnapshot,
 } from '@fasrun/plugin-spec-web';
 import {
+  FASRUN_EDITION,
   FasrunBrandMark,
   TopProgressBar,
   ToastStack,
@@ -1747,7 +1748,7 @@ export function PortalWorkbenchApp({
             type="button"
             className={mini ? 'quota-mini-btn' : 'quota-card'}
             data-testid="quota-trigger"
-            aria-label={mini ? (admin ? '企业版订阅' : '团队算力配额') : undefined}
+            aria-label={mini ? (admin ? `${FASRUN_EDITION} 版订阅` : '团队算力配额') : undefined}
             onClick={() => {
               setDrawerOpen(false);
               shell.open('quota');
@@ -1755,7 +1756,7 @@ export function PortalWorkbenchApp({
             data-shell-tip={
               mini
                 ? admin
-                  ? '企业版 · 执行节点配额 ' + onlineNodeCount + '/' + total
+                  ? `${FASRUN_EDITION} 版 · 执行节点配额 ` + onlineNodeCount + '/' + total
                   : teamName + ' · ' + onlineNodeCount + '/' + total + ' 节点在线'
                 : undefined
             }
@@ -1767,7 +1768,7 @@ export function PortalWorkbenchApp({
                 <span className="quota-row">
                   <span className="quota-plan">
                     <ShellIcon name="sparkle" size={14} />
-                    {admin ? '企业版' : teamName}
+                    {admin ? `${FASRUN_EDITION} 版` : teamName}
                   </span>
                   <span className="quota-link">{admin ? '管理订阅' : '查看详情'}</span>
                 </span>
@@ -1820,8 +1821,8 @@ export function PortalWorkbenchApp({
             )}
             <button
               className="brand-lockup"
-              aria-label="Fasrun 帆驭 Cloud"
-              data-shell-tip={'Fasrun 帆驭 Cloud ' + (admin ? '管理控制台' : '个人工作台')}
+              aria-label={`Fasrun 帆驭 ${FASRUN_EDITION}`}
+              data-shell-tip={`Fasrun 帆驭 ${FASRUN_EDITION} ` + (admin ? '管理控制台' : '个人工作台')}
               data-testid="brand-home-btn"
               type="button"
               onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}
@@ -1829,7 +1830,7 @@ export function PortalWorkbenchApp({
               <FasrunBrandMark />
               <span className="brand-text-wrap">
                 <span className="brand-wordmark">Fasrun 帆驭</span>
-                <span className="brand-cloud-pill">Cloud</span>
+                <span className="brand-edition-pill">{FASRUN_EDITION}</span>
               </span>
             </button>
           </div>
@@ -2148,7 +2149,7 @@ export function PortalWorkbenchApp({
                           <code key={label}>{label}</code>
                         ))}
                       </div>
-                      <strong>Fasrun 帆驭 Cloud · 纯空白内容插槽</strong>
+                      <strong>Fasrun 帆驭 {FASRUN_EDITION} · 纯空白内容插槽</strong>
                       <p>
                         业务模块将挂载于此独立插槽内。可在此检查通栏顶栏、侧栏边缘收缩控件、分组导航与底部 32px 状态栏。
                       </p>

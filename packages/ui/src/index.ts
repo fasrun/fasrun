@@ -46,3 +46,5 @@ export {
   type ResolvedTheme,
   type ThemePreference,
 } from './tokens.js';
+
+export const FASRUN_EDITION = 'Team';

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { FrontendRuntimeContext, FrontendSurface } from '@fasrun/frontend-plugin-api';
 import { groupShellNav } from './shell-nav.js';
 import {
+  FASRUN_EDITION,
   FasrunBrandMark,
   PanelLeft,
   Button,
@@ -202,7 +203,7 @@ export function FasrunPortalShell({
                       borderRadius: 12,
                     }}
                   >
-                    Cloud
+                    {FASRUN_EDITION}
                   </small>
                 </>
               )}

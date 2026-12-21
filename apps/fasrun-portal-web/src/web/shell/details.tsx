@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { ShellIcon, SlideOverDrawer } from '@fasrun/ui';
+import { FASRUN_EDITION, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
 import type { WorkbenchStateSnapshot } from '@fasrun/plugin-entry-web';
 import type { OrchestrationStateSnapshot } from '@fasrun/plugin-orchestration-web';
 import type { EnvironmentNodesStateSnapshot } from '@fasrun/plugin-environment-web';
@@ -347,7 +347,7 @@ export function QuotaDrawer({
   close: () => void;
 }) {
   return (
-    <SlideOverDrawer title={admin ? '企业版订阅' : '团队算力配额'} testId="quota-drawer" onClose={close}>
+    <SlideOverDrawer title={admin ? `${FASRUN_EDITION} 版订阅` : '团队算力配额'} testId="quota-drawer" onClose={close}>
       <div className="fr-list">
         <article>
           执行节点 · {online} / {total} 在线

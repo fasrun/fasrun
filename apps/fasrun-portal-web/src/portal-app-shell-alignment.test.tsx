@@ -132,7 +132,9 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     }
     const { container, find, click, unmount } = mount();
     try {
-      expect(find('brand-zone')?.textContent).toContain('Fasrun 帆驭Cloud');
+      expect(find('brand-zone')?.textContent).toContain('Fasrun 帆驭Team');
+      expect(find('brand-home-btn')?.getAttribute('aria-label')).toBe('Fasrun 帆驭 Team');
+      expect(find('brand-home-btn')?.getAttribute('data-shell-tip')).toBe('Fasrun 帆驭 Team 个人工作台');
       expect(find('user-menu-trigger-sidebar')).toBeNull();
       expect(find('global-status-bar')).toBeNull();
       expect([...container.querySelectorAll('.nav-group-title')].map((n) => n.textContent)).toEqual([
@@ -287,6 +289,8 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       healthStatus: 'degraded',
     });
     try {
+      expect(find('brand-home-btn')?.getAttribute('data-shell-tip')).toBe('Fasrun 帆驭 Team 管理控制台');
+      expect(container.querySelector('.quota-card')?.textContent).toContain('Team 版');
       expect(find('health-trigger')?.className).toContain('degraded');
       expect(find('topbar-create-work')?.hasAttribute('disabled')).toBe(true);
       expect(find('global-backup-alert-banner')).not.toBeNull();
