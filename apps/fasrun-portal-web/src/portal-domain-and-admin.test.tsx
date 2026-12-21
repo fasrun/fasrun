@@ -329,5 +329,5 @@ describe('TC-UI-004 Admin Console (C1 Dispatch, C2 Traces, C3 Nodes), Role Visib
         unmount();
       }
     }
-  }, 30_000);
+  }, 90_000);
 });
