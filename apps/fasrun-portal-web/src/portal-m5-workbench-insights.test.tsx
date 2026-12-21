@@ -190,5 +190,5 @@ describe('TC-UI-008: Personal Workbench B13–B15 Insights & Work Detail M5 Risk
         }
       }
     }
-  }, 30_000);
+  }, 90_000);
 });

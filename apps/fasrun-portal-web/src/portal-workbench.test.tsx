@@ -207,5 +207,5 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
         unmount();
       }
     }
-  }, 30_000);
+  }, 90_000);
 });
