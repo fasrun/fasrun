@@ -1,16 +1,11 @@
 <#import "template.ftl" as layout>
-<@layout.registrationLayout>
+<@layout.registrationLayout step="fasrunDeviceVerifyTitle" number="1"; section>
   <#if section == "form">
-    <h2 class="fasrun-auth-subtitle">${msg("fasrunDeviceVerifyTitle")}</h2>
-    <p class="fasrun-auth-subtitle">${msg("fasrunDeviceVerifySubtitle")}</p>
+    <div class="view-header"><h1 class="view-title">${msg("fasrunDeviceVerifyTitle")}</h1><p class="view-subtitle">${msg("fasrunDeviceVerifySubtitle")}</p></div>
     <form id="kc-user-verify-device-user-code-form" action="${url.oauth2DeviceVerificationAction}" method="post">
-      <div class="fasrun-field">
-        <label for="device-user-code">${msg("fasrunDeviceConfirmCodeLabel")}</label>
-        <input id="device-user-code" name="device_user_code" type="text" autocomplete="off" class="fasrun-tabular-nums" />
-      </div>
-      <div class="fasrun-field">
-        <button class="fasrun-btn-primary" type="submit">${msg("doSubmit")}</button>
-      </div>
+      <label class="field-label" for="device-user-code">${msg("fasrunDeviceConfirmCodeLabel")}</label>
+      <input class="field-input mono" id="device-user-code" name="device_user_code" type="text" required autocomplete="off" />
+      <button id="kc-submit" class="btn btn-primary btn-full" type="submit">${msg("fasrunVerify")}</button>
     </form>
   </#if>
 </@layout.registrationLayout>

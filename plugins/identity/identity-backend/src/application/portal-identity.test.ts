@@ -40,6 +40,11 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
       'template.ftl',
       'login.ftl',
       'login-otp.ftl',
+      'login-page-expired.ftl',
+      'resources/js/auth.js',
+      'resources/img/fasrun.svg',
+      'resources/img/feishu.png',
+      'resources/img/server.svg',
       'error.ftl',
       'login-oauth2-device-verify-user-code.ftl',
       'login-oauth-grant.ftl',
@@ -48,6 +53,19 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
       expect(existsSync(join(THEME_LOGIN_DIR, rel)), `missing theme file ${rel}`).toBe(true);
     }
 
+    const template = readFileSync(join(THEME_LOGIN_DIR, 'template.ftl'), 'utf8');
+    expect(template).toContain('class="brand-team-badge">Team');
+    expect(template).toContain('lang.url');
+    for (const page of requiredFiles.filter((name) => name.endsWith('.ftl') && name !== 'template.ftl')) {
+      expect(readFileSync(join(THEME_LOGIN_DIR, page), 'utf8')).toContain('; section>');
+    }
+    const login = readFileSync(join(THEME_LOGIN_DIR, 'login.ftl'), 'utf8');
+    expect(login).toContain('realm.password');
+    expect(login).toContain('p.loginUrl');
+    expect(login).toContain('url.loginAction');
+    const grant = readFileSync(join(THEME_LOGIN_DIR, 'login-oauth-grant.ftl'), 'utf8');
+    expect(grant).toContain('url.oauthAction');
+    for (const name of ['code', 'accept', 'cancel']) expect(grant).toContain(`name="${name}"`);
     const uiTokensCss = readFileSync(UI_TOKENS_CSS_PATH, 'utf8');
     const themeTokensCss = readFileSync(join(THEME_LOGIN_DIR, 'resources/css/fasrun-tokens.css'), 'utf8');
     expect(themeTokensCss).toBe(uiTokensCss);
@@ -73,9 +91,16 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
     expect(loginLightHtml).not.toMatch(/<img\b|<svg\b/i);
     expect(loginLightHtml).toContain('--fasrun-color-bg');
     expect(loginLightHtml).toContain('id="social-feishu"');
-    expect(loginLightHtml).toContain('使用飞书账号登录');
+    expect(loginLightHtml).toContain('使用飞书登录');
+    expect(loginLightHtml).toContain('使用组织的飞书账号登录');
+    expect(loginLightHtml).toContain('data:image/png;base64,');
     expect(loginLightHtml).toContain('<details class="fasrun-local-emergency"');
 
+    const mfaHtml = themeBuilder.renderThemePreviewHtml({ page: 'mfa' });
+    expect(mfaHtml.match(/name="otp"/g)).toHaveLength(1);
+    expect(mfaHtml).toContain('autocomplete="one-time-code"');
+    expect(mfaHtml.match(/class="otp-box"/g)).toHaveLength(6);
+    expect(mfaHtml).not.toContain('maxlength=');
     const deviceDarkHtml = themeBuilder.renderThemePreviewHtml({
       page: 'device_confirm',
       themeMode: 'dark',

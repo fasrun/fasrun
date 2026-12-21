@@ -22,375 +22,276 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
+// Static resources live alongside the checked-in templates. Copy them unchanged for custom outputs.
+const assets = ['js/auth.js', 'img/server.svg', 'img/fasrun.svg', 'img/feishu.png', 'img/shield.svg'];
+const resource = (name) =>
+  readFileSync(join(DEFAULT_THEME_OUTPUT_DIR, 'resources', name), name.endsWith('.png') ? null : 'utf8');
 export function buildLoginCss() {
-  return `/* Fasrun A0 Keycloakify Theme Styles — consumes @fasrun/ui --fasrun-* semantic tokens */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --fasrun-color-bg: #0b1120;
-    --fasrun-color-surface: #111827;
-    --fasrun-color-surface-elevated: #1e293b;
-    --fasrun-color-border: #334155;
-    --fasrun-color-text-primary: #f8fafc;
-    --fasrun-color-text-secondary: #cbd5e1;
-    --fasrun-color-text-muted: #94a3b8;
-    --fasrun-color-accent: #60a5fa;
-    --fasrun-color-accent-contrast: #0b1120;
-  }
+  return resource('css/fasrun-login.css');
 }
-
-* {
-  box-sizing: border-box;
-}
-
-body.fasrun-auth-body {
-  margin: 0;
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--fasrun-space-6);
-  background: var(--fasrun-color-bg);
-  color: var(--fasrun-color-text-primary);
-  font-family: var(--fasrun-font-sans);
-  line-height: 1.5;
-}
-
-.fasrun-auth-card {
-  width: 100%;
-  max-width: 440px;
-  background: var(--fasrun-color-surface);
-  border: 1px solid var(--fasrun-color-border);
-  border-radius: var(--fasrun-radius-lg);
-  padding: var(--fasrun-space-8);
-}
-
-.fasrun-auth-brand {
-  margin: 0 0 var(--fasrun-space-2);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--fasrun-color-text-primary);
-}
-
-.fasrun-auth-subtitle {
-  margin: 0 0 var(--fasrun-space-6);
-  font-size: 14px;
-  color: var(--fasrun-color-text-secondary);
-}
-
-.fasrun-btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: var(--fasrun-space-3) var(--fasrun-space-4);
-  border: 1px solid transparent;
-  border-radius: var(--fasrun-radius-md);
-  background: var(--fasrun-color-accent);
-  color: var(--fasrun-color-accent-contrast);
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.fasrun-btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: var(--fasrun-space-3) var(--fasrun-space-4);
-  border: 1px solid var(--fasrun-color-border);
-  border-radius: var(--fasrun-radius-md);
-  background: var(--fasrun-color-surface-elevated);
-  color: var(--fasrun-color-text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.fasrun-local-emergency {
-  margin-top: var(--fasrun-space-6);
-  padding-top: var(--fasrun-space-4);
-  border-top: 1px solid var(--fasrun-color-border);
-}
-
-.fasrun-local-emergency > summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--fasrun-color-text-muted);
-}
-
-.fasrun-field {
-  margin-top: var(--fasrun-space-4);
-}
-
-.fasrun-field label {
-  display: block;
-  margin-bottom: var(--fasrun-space-1);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--fasrun-color-text-secondary);
-}
-
-.fasrun-field input {
-  width: 100%;
-  padding: var(--fasrun-space-2) var(--fasrun-space-3);
-  border: 1px solid var(--fasrun-color-border);
-  border-radius: var(--fasrun-radius-md);
-  background: var(--fasrun-color-bg);
-  color: var(--fasrun-color-text-primary);
-  font-size: 14px;
-}
-
-.fasrun-device-code {
-  display: inline-block;
-  margin: var(--fasrun-space-2) 0 var(--fasrun-space-4);
-  padding: var(--fasrun-space-2) var(--fasrun-space-4);
-  border-radius: var(--fasrun-radius-md);
-  background: var(--fasrun-color-surface-elevated);
-  border: 1px solid var(--fasrun-color-border);
-  font-family: var(--fasrun-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--fasrun-color-text-primary);
-}
-
-.fasrun-scope-list {
-  margin: var(--fasrun-space-3) 0 var(--fasrun-space-5);
-  padding-left: var(--fasrun-space-5);
-  color: var(--fasrun-color-text-secondary);
-  font-size: 14px;
-}
-
-.fasrun-alert-error {
-  margin-bottom: var(--fasrun-space-4);
-  padding: var(--fasrun-space-3);
-  border-radius: var(--fasrun-radius-md);
-  background: var(--fasrun-color-danger-bg);
-  color: var(--fasrun-color-danger);
-  font-size: 13px;
-}
-
-.fasrun-actions-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--fasrun-space-3);
-  margin-top: var(--fasrun-space-4);
-}
+export function buildThemeProperties() {
+  return `parent=keycloak.v2
+import=common/keycloak
+styles=css/fasrun-tokens.css css/fasrun-login.css
+locales=zh-CN,en
 `;
 }
 
-export function buildThemeProperties() {
-  return [
-    'parent=keycloak.v2',
-    'import=common/keycloak',
-    'styles=css/fasrun-tokens.css css/fasrun-login.css',
-    'locales=zh-CN,en',
-    '',
-  ].join('\n');
-}
+const messages = {
+  Brand: [THEME_BRAND_NAME, THEME_BRAND_NAME],
+  Auth: ['身份认证', 'Authentication'],
+  Managed: ['身份认证由 Keycloak 提供', 'Identity powered by Keycloak'],
+  Sso: ['飞书 SSO 登录', 'Feishu SSO'],
+  SignIn: ['登录', 'Sign in'],
+  Org: ['登录到 {0}', 'Sign in to {0}'],
+  LoginSubtitle: ['使用组织的飞书账号快速进入工作台', 'Access your workspace with your organization Feishu account'],
+  FeishuLogin: ['使用飞书登录', 'Sign in with Feishu'],
+  Caption: ['使用组织的飞书账号登录', 'Use your organization Feishu account'],
+  Or: ['或', 'or'],
+  LocalEmergencySummary: ['平台管理员应急登录', 'Platform Admin Emergency Sign-In'],
+  Local: ['本地账号登录', 'Local Account Sign-In'],
+  Account: ['账号', 'Account'],
+  Username: ['请输入平台管理员账号', 'Enter your administrator account'],
+  Password: ['密码', 'Password'],
+  PassHint: ['请输入密码', 'Enter your password'],
+  Show: ['显示', 'Show'],
+  Hide: ['隐藏', 'Hide'],
+  Emergency: ['仅限平台管理员应急使用', 'For emergency use by platform administrators only'],
+  Back: ['返回登录', 'Back to sign-in'],
+  MfaTitle: ['多因素认证', 'Multi-Factor Authentication'],
+  MfaSubtitle: ['打开身份验证器应用，输入当前显示的动态码', 'Enter the current code from your authenticator app'],
+  Otp: ['动态验证码', 'One-time code'],
+  Verify: ['验证', 'Verify'],
+  ErrorTitle: ['无法完成登录', 'Unable to sign in'],
+  Expired: ['会话已过期', 'Session expired'],
+  Restart: ['重新登录', 'Sign in again'],
+  Return: ['返回应用', 'Back to application'],
+  DeviceVerifyTitle: ['设备授权验证', 'Device Authorization'],
+  DeviceVerifySubtitle: ['请输入 CLI 或 IDE 显示的设备码', 'Enter the device code shown in your CLI or IDE'],
+  DeviceConfirmTitle: ['确认设备授权', 'Confirm Device Authorization'],
+  DeviceConfirmClientLabel: ['请求客户端', 'Requesting client'],
+  DeviceConfirmCodeLabel: ['设备码', 'Device code'],
+  DeviceConfirmScopesLabel: ['申请的权限范围', 'Requested permissions'],
+  Check: [
+    '请核对客户端和权限。如非本人发起，请拒绝。',
+    'Check the client and permissions. Deny requests you did not initiate.',
+  ],
+  NoScopes: ['未列出权限', 'No permissions listed'],
+  Copy: ['复制', 'Copy'],
+  Copied: ['已复制', 'Copied'],
+  Manual: ['请手动复制', 'Copy manually'],
+  DeviceApprove: ['确认授权', 'Approve authorization'],
+  DeviceDeny: ['拒绝', 'Deny'],
+};
+const bundle = (i) =>
+  Object.entries(messages)
+    .map(([key, pair]) => 'fasrun' + key + '=' + pair[i])
+    .join('\n') + '\n';
+export const buildMessagesZhCn = () => bundle(0);
+export const buildMessagesEn = () => bundle(1);
 
-export function buildMessagesZhCn() {
-  return [
-    `fasrunBrand=${THEME_BRAND_NAME}`,
-    'fasrunLoginSubtitle=登录到团队软件交付控制平面',
-    'fasrunFeishuLogin=使用飞书账号登录',
-    'fasrunLocalEmergencySummary=应急本地管理员账号登录',
-    'fasrunMfaTitle=多因素认证',
-    'fasrunMfaSubtitle=请输入验证器应用生成的 6 位动态验证码',
-    'fasrunErrorTitle=会话已过期或请求无效',
-    'fasrunDeviceVerifyTitle=设备授权验证',
-    'fasrunDeviceVerifySubtitle=请输入 CLI 或 IDE 显示的设备码',
-    'fasrunDeviceConfirmTitle=确认设备授权',
-    'fasrunDeviceConfirmClientLabel=请求客户端',
-    'fasrunDeviceConfirmCodeLabel=设备码',
-    'fasrunDeviceConfirmScopesLabel=申请的权限范围',
-    'fasrunDeviceApprove=确认授权',
-    'fasrunDeviceDeny=拒绝',
-    '',
-  ].join('\n');
+// Use the same skeleton and controls in Keycloak and the offline preview.
+const msg = (key) => '${msg("fasrun' + key + '")}';
+const pages = {
+  login: ['Sso', 1],
+  mfa: ['MfaTitle', 3],
+  expired: ['Expired', '!'],
+  error: ['ErrorTitle', '!'],
+  device_verify: ['DeviceVerifyTitle', 1],
+  device_confirm: ['DeviceConfirmTitle', 2],
+};
+function shell(t, step, number, org, language, content, footer = '') {
+  return `<div class="split-shell">
+  <aside class="studio-panel">
+    <header class="brand-bar">
+      <span class="brand-icon-box" aria-hidden="true"></span>
+      <span class="brand-wordmark">${THEME_BRAND_NAME}</span>
+      <span class="brand-team-badge">Team</span>
+    </header>
+    <div class="hardware-stage" aria-hidden="true"><div class="hardware-rig"></div></div>
+    <div class="context-stack">
+      <div class="context-row"><span class="context-row-left"><span class="context-check">✓</span>${org}</span></div>
+      <div class="context-row"><span class="context-row-left"><span class="node-live-dot"></span>${t('Managed')}</span></div>
+      <div class="context-row is-active"><span class="context-row-left"><span class="context-step-badge" id="number">${number}</span><span id="step" data-local="${t('LocalEmergencySummary')}">${step}</span></span></div>
+    </div>
+  </aside>
+  <main class="auth-panel" aria-label="${t('Auth')}">
+    <div class="auth-topbar">${language}</div>
+    <div class="auth-center"><div class="auth-slot view-animate">${content}</div></div>
+    <footer class="auth-footer">Fasrun · ${t('Managed')}${footer}</footer>
+  </main>
+</div>`;
 }
-
-export function buildMessagesEn() {
-  return [
-    `fasrunBrand=${THEME_BRAND_NAME}`,
-    'fasrunLoginSubtitle=Sign in to the AI Agent software delivery control plane',
-    'fasrunFeishuLogin=Sign in with Feishu',
-    'fasrunLocalEmergencySummary=Emergency local administrator sign-in',
-    'fasrunMfaTitle=Multi-Factor Authentication',
-    'fasrunMfaSubtitle=Enter the 6-digit code from your authenticator app',
-    'fasrunErrorTitle=Session Expired or Request Error',
-    'fasrunDeviceVerifyTitle=Device Authorization',
-    'fasrunDeviceVerifySubtitle=Enter the device code shown in your CLI or IDE',
-    'fasrunDeviceConfirmTitle=Confirm Device Authorization',
-    'fasrunDeviceConfirmClientLabel=Requesting client',
-    'fasrunDeviceConfirmCodeLabel=Device code',
-    'fasrunDeviceConfirmScopesLabel=Requested permission scopes',
-    'fasrunDeviceApprove=Approve authorization',
-    'fasrunDeviceDeny=Deny',
-    '',
-  ].join('\n');
-}
-
+const alert = `<#if message?has_content><div class="alert alert-error" role="alert">\${kcSanitize(message.summary)?no_esc}</div></#if>`;
 export function buildTemplateFtl() {
-  return `<#macro registrationLayout bodyClass="" displayMessage=true>
+  const language = `<#if realm.internationalizationEnabled && locale?? && locale.supported?size gt 1>
+      <nav class="lang-switch" aria-label="\${locale.current}">
+        <#list locale.supported as lang>
+          <a class="lang-btn<#if lang.languageTag == locale.currentLanguageTag> is-active</#if>" href="\${lang.url}" hreflang="\${lang.languageTag}"><#if lang.languageTag == "en">EN<#elseif lang.languageTag?starts_with("zh")>中文<#else>\${lang.label}</#if></a>
+        </#list>
+      </nav>
+    </#if>`;
+  return `<#macro registrationLayout bodyClass="" displayMessage=true step="fasrunAuth" number="1">
 <!DOCTYPE html>
-<html lang="\${locale.currentLanguageTag!'zh-CN'}" data-theme="light">
+<html lang="\${(locale.currentLanguageTag)!'zh-CN'}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>\${msg("fasrunBrand")}</title>
-  <#if properties.styles?has_content>
-    <#list properties.styles?split(' ') as style>
-      <link href="\${url.resourcesPath}/\${style}" rel="stylesheet" />
-    </#list>
-  </#if>
+  <title>\${msg("fasrunBrand")} · Team \${msg("fasrunAuth")}</title>
+  <#list properties.styles?split(' ') as style>
+    <link href="\${url.resourcesPath}/\${style}" rel="stylesheet" />
+  </#list>
+  <script src="\${url.resourcesPath}/js/auth.js" defer></script>
 </head>
 <body class="fasrun-auth-body \${bodyClass}">
-  <main class="fasrun-auth-card" role="main" aria-label="\${msg('fasrunBrand')}">
-    <h1 class="fasrun-auth-brand">${THEME_BRAND_NAME}</h1>
-    <#if displayMessage && message?has_content>
-      <div class="fasrun-alert-error" role="alert">\${kcSanitize(message.summary)?no_esc}</div>
-    </#if>
-    <#nested "form">
-  </main>
+${shell(msg, '${msg(step)}', '${number}', '<#if realm.displayName?has_content>${realm.displayName}<#else>Fasrun Team</#if>', language, '<#if displayMessage>' + alert + '</#if><#nested "form">', '<#if realm.internationalizationEnabled && locale?? && locale.supported?size == 2><#list locale.supported as lang><#if lang.languageTag != locale.currentLanguageTag> · <a class="footer-lang-link" href="${lang.url}">${locale.current}</a></#if></#list></#if>')}
 </body>
 </html>
 </#macro>
 `;
 }
-
+function layout(page, body) {
+  const [key, number] = pages[page];
+  return `<#import "template.ftl" as layout>
+<@layout.registrationLayout step="fasrun${key}" number="${number}"; section>
+  <#if section == "form">
+    ${body}
+  </#if>
+</@layout.registrationLayout>
+`;
+}
+const heading = (title, subtitle = '') =>
+  `<div class="view-header"><h1 class="view-title">${title}</h1>${subtitle ? '<p class="view-subtitle">' + subtitle + '</p>' : ''}</div>`;
+const submit = (id, text) => `<button id="${id}" class="btn btn-primary btn-full" type="submit">${text}</button>`;
+function providers(t, title, links, hasFeishu) {
+  return `<div class="providers">
+      ${heading(title, hasFeishu ? t('LoginSubtitle') : '')}
+      ${links}
+      ${hasFeishu ? '<p class="soft-caption">' + t('Caption') + '</p>' : ''}
+      <div class="divider">${t('Or')}</div>
+    </div>`;
+}
+function localLogin(t, action, username, open) {
+  return `<details class="fasrun-local-emergency" data-testid="local-emergency-login"${open}>
+      <summary class="btn btn-ghost-entry btn-full">${t('LocalEmergencySummary')}</summary>
+      ${heading(t('Local'))}
+      <form id="kc-form-login" action="${action}" method="post">
+        <div class="field-group">
+          <label class="field-label" for="username">${t('Account')}</label>
+          <input class="field-input" id="username" name="username" type="text" autocomplete="username" required value="${username}" placeholder="${t('Username')}" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="password">${t('Password')}</label>
+          <div class="input-wrap">
+            <input class="field-input has-suffix" id="password" name="password" type="password" required autocomplete="current-password" placeholder="${t('PassHint')}" />
+            <button type="button" hidden id="reveal" class="input-suffix-btn" aria-controls="password" aria-pressed="false" data-show="${t('Show')}" data-hide="${t('Hide')}">${t('Show')}</button>
+          </div>
+        </div>
+        ${submit('kc-login', t('SignIn'))}
+      </form>
+      <p class="alert alert-warning">${t('Emergency')}</p>
+      <button hidden type="button" id="back" class="btn btn-link btn-full">← ${t('Back')}</button>
+    </details>`;
+}
 export function buildLoginFtl() {
-  return `<#import "template.ftl" as layout>
-<@layout.registrationLayout>
-  <#if section == "form">
-    <p class="fasrun-auth-subtitle">\${msg("fasrunLoginSubtitle")}</p>
-    <#if social.providers??>
-      <#list social.providers as p>
-        <a id="social-\${p.alias}" class="fasrun-btn-primary" href="\${p.loginUrl}">
-          <#if p.alias == "feishu">\${msg("fasrunFeishuLogin")}<#else>\${p.displayName!p.alias}</#if>
-        </a>
-      </#list>
-    <#else>
-      <a id="social-feishu" class="fasrun-btn-primary" href="\${url.loginUrl}">\${msg("fasrunFeishuLogin")}</a>
-    </#if>
-
-    <#if realm.password>
-      <details class="fasrun-local-emergency" data-testid="local-emergency-login">
-        <summary>\${msg("fasrunLocalEmergencySummary")}</summary>
-        <form id="kc-form-login" action="\${url.loginAction}" method="post">
-          <div class="fasrun-field">
-            <label for="username">\${msg("usernameOrEmail")}</label>
-            <input id="username" name="username" type="text" autocomplete="username" value="\${(login.username!'')}" />
-          </div>
-          <div class="fasrun-field">
-            <label for="password">\${msg("password")}</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" />
-          </div>
-          <div class="fasrun-field">
-            <button id="kc-login" class="fasrun-btn-secondary" type="submit">\${msg("doLogIn")}</button>
-          </div>
-        </form>
-      </details>
-    </#if>
-  </#if>
-</@layout.registrationLayout>
-`;
-}
-
-export function buildLoginOtpFtl() {
-  return `<#import "template.ftl" as layout>
-<@layout.registrationLayout>
-  <#if section == "form">
-    <h2 class="fasrun-auth-subtitle">\${msg("fasrunMfaTitle")}</h2>
-    <p class="fasrun-auth-subtitle">\${msg("fasrunMfaSubtitle")}</p>
-    <form id="kc-otp-login-form" action="\${url.loginAction}" method="post">
-      <div class="fasrun-field">
-        <label for="otp">\${msg("loginOtpOneTime")}</label>
-        <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" class="fasrun-tabular-nums" />
-      </div>
-      <div class="fasrun-field">
-        <button id="kc-login-otp" class="fasrun-btn-primary" type="submit">\${msg("doLogIn")}</button>
-      </div>
-    </form>
-  </#if>
-</@layout.registrationLayout>
-`;
-}
-
-export function buildErrorFtl() {
-  return `<#import "template.ftl" as layout>
-<@layout.registrationLayout displayMessage=false>
-  <#if section == "form">
-    <h2 class="fasrun-auth-subtitle">\${msg("fasrunErrorTitle")}</h2>
-    <div class="fasrun-alert-error" role="alert">\${kcSanitize(message.summary)?no_esc}</div>
-    <#if client?? && client.baseUrl?has_content>
-      <a class="fasrun-btn-secondary" href="\${client.baseUrl}">\${msg("backToApplication")}</a>
-    </#if>
-  </#if>
-</@layout.registrationLayout>
-`;
-}
-
-export function buildDeviceVerifyUserCodeFtl() {
-  return `<#import "template.ftl" as layout>
-<@layout.registrationLayout>
-  <#if section == "form">
-    <h2 class="fasrun-auth-subtitle">\${msg("fasrunDeviceVerifyTitle")}</h2>
-    <p class="fasrun-auth-subtitle">\${msg("fasrunDeviceVerifySubtitle")}</p>
-    <form id="kc-user-verify-device-user-code-form" action="\${url.oauth2DeviceVerificationAction}" method="post">
-      <div class="fasrun-field">
-        <label for="device-user-code">\${msg("fasrunDeviceConfirmCodeLabel")}</label>
-        <input id="device-user-code" name="device_user_code" type="text" autocomplete="off" class="fasrun-tabular-nums" />
-      </div>
-      <div class="fasrun-field">
-        <button class="fasrun-btn-primary" type="submit">\${msg("doSubmit")}</button>
-      </div>
-    </form>
-  </#if>
-</@layout.registrationLayout>
-`;
-}
-
-export function buildOAuthGrantFtl() {
-  return `<#import "template.ftl" as layout>
-<@layout.registrationLayout>
-  <#if section == "form">
-    <h2 class="fasrun-auth-subtitle">\${msg("fasrunDeviceConfirmTitle")}</h2>
-    <div class="fasrun-field">
-      <label>\${msg("fasrunDeviceConfirmClientLabel")}</label>
-      <strong data-testid="device-client-name">\${client.name!client.clientId}</strong>
-    </div>
-    <#if oauth.userCode?has_content>
-      <div class="fasrun-field">
-        <label>\${msg("fasrunDeviceConfirmCodeLabel")}</label>
-        <div class="fasrun-device-code" data-testid="device-user-code">\${oauth.userCode}</div>
-      </div>
-    </#if>
-    <div class="fasrun-field">
-      <label>\${msg("fasrunDeviceConfirmScopesLabel")}</label>
-      <ul class="fasrun-scope-list" data-testid="device-scopes">
-        <#list oauth.clientScopesRequested as clientScope>
-          <li>\${advancedMsg(clientScope.consentScreenText)}</li>
+  const links = `<#if (social.providers)?has_content>
+        <#list social.providers as p>
+          <a id="social-\${p.alias}" class="btn btn-full <#if p.alias == 'feishu'>btn-primary feishu<#else>btn-secondary</#if>" href="\${p.loginUrl}">
+            <#if p.alias == 'feishu'>\${msg("fasrunFeishuLogin")}<#else>\${p.displayName!p.alias}</#if>
+          </a>
         </#list>
-      </ul>
-    </div>
-    <form action="\${url.oauthAction}" method="post">
-      <input type="hidden" name="code" value="\${oauth.code}" />
-      <div class="fasrun-actions-row">
-        <button id="kc-cancel" name="cancel" class="fasrun-btn-secondary" type="submit">\${msg("fasrunDeviceDeny")}</button>
-        <button id="kc-login" name="accept" class="fasrun-btn-primary" type="submit">\${msg("fasrunDeviceApprove")}</button>
-      </div>
-    </form>
-  </#if>
-</@layout.registrationLayout>
-`;
+      <#else>
+        <a id="social-feishu" class="btn btn-primary btn-full feishu" href="\${url.loginUrl}">\${msg("fasrunFeishuLogin")}</a>
+      </#if>`;
+  const title = `<#if realm.displayName?has_content>\${msg("fasrunOrg",realm.displayName)}<#else>\${msg("fasrunSignIn")}</#if>`;
+  const t = (key) => (['LoginSubtitle', 'Caption'].includes(key) ? `<#if hasFeishu>${msg(key)}</#if>` : msg(key));
+  return layout(
+    'login',
+    `<#assign hasFeishu = !((social.providers)?has_content)>
+    <#list (social.providers)![] as provider><#if provider.alias == "feishu"><#assign hasFeishu=true></#if></#list>
+    ${providers(t, title, links, true)}
+    <#if realm.password>
+      ${localLogin(msg, '${url.loginAction}', "${(login.username)!''}", '<#if message?has_content && message.type == "error" && (login.username)?has_content> open</#if>')}
+    </#if>`,
+  );
 }
-
+function otp(t, action) {
+  return `${heading(t('MfaTitle'), t('MfaSubtitle'))}
+    <form id="kc-otp-login-form" action="${action}" method="post">
+      <label class="field-label" for="otp">${t('Otp')}</label>
+      <div class="otp-wrap">
+        <input class="field-input" id="otp" name="otp" type="text" inputmode="numeric" required autocomplete="one-time-code" />
+        <div class="otp-grid" aria-hidden="true" hidden>${'<span class="otp-box"></span>'.repeat(6)}</div>
+      </div>
+      ${submit('kc-login-otp', t('Verify'))}
+    </form>`;
+}
+export const buildLoginOtpFtl = () => layout('mfa', otp(msg, '${url.loginAction}'));
+export const buildErrorFtl = () =>
+  layout(
+    'error',
+    `${heading('<#if message?has_content && (message.summary == msg("expiredCodeMessage") || message.summary == msg("loginTimeout"))>${msg("fasrunExpired")}<#else>${msg("fasrunErrorTitle")}</#if>')}
+    <#if !(skipLink?? && skipLink)>
+      <#if client?? && client.baseUrl?has_content>
+        <a class="btn btn-primary btn-full" href="\${client.baseUrl}">\${msg("fasrunReturn")}</a>
+      </#if>
+    </#if>`,
+  );
+export const buildExpiredFtl = () =>
+  layout(
+    'expired',
+    `${heading(msg('Expired'))}
+    <#if url.loginRestartFlowUrl?has_content>
+      <a class="btn btn-primary btn-full" href="\${url.loginRestartFlowUrl}">${msg('Restart')}</a>
+    </#if>`,
+  );
+function deviceVerify(t, action) {
+  return `${heading(t('DeviceVerifyTitle'), t('DeviceVerifySubtitle'))}
+    <form id="kc-user-verify-device-user-code-form" action="${action}" method="post">
+      <label class="field-label" for="device-user-code">${t('DeviceConfirmCodeLabel')}</label>
+      <input class="field-input mono" id="device-user-code" name="device_user_code" type="text" required autocomplete="off" />
+      ${submit('kc-submit', t('Verify'))}
+    </form>`;
+}
+export const buildDeviceVerifyUserCodeFtl = () =>
+  layout('device_verify', deviceVerify(msg, '${url.oauth2DeviceVerificationAction}'));
+function deviceCode(t, code) {
+  return `<div class="device-code-wrap">
+        <div class="field-label">${t('DeviceConfirmCodeLabel')}</div>
+        <div class="device-code-box">
+          <span class="device-code-value" data-testid="device-user-code">${code}</span>
+          <button hidden type="button" class="copy-code-btn" aria-live="polite" id="copy" data-done="${t('Copied')}" data-manual="${t('Manual')}">${t('Copy')}</button>
+        </div>
+      </div>`;
+}
+function confirmDevice(t, client, scopes, code, action, fields) {
+  return `${heading(t('DeviceConfirmTitle'))}
+    <div class="meta-card">
+      <div class="meta-row"><span class="meta-key">${t('DeviceConfirmClientLabel')}</span><strong class="meta-val" data-testid="device-client-name">${client}</strong></div>
+      <div class="meta-row"><span class="meta-key">${t('DeviceConfirmScopesLabel')}</span><ul class="scope-list meta-val" data-testid="device-scopes">${scopes}</ul></div>
+    </div>
+    ${code}
+    <p class="alert alert-warning">${t('Check')}</p>
+    <form action="${action}" method="post">
+      ${fields}
+      <div class="btn-row-2">
+        <button id="kc-cancel" name="cancel" class="btn btn-danger-outline" type="submit">${t('DeviceDeny')}</button>
+        <button id="kc-login" name="accept" class="btn btn-primary" type="submit">${t('DeviceApprove')}</button>
+      </div>
+    </form>`;
+}
+export const buildOAuthGrantFtl = () =>
+  layout(
+    'device_confirm',
+    confirmDevice(
+      msg,
+      '${client.name!client.clientId}',
+      `<#list oauth.clientScopesRequested as scope><li>\${advancedMsg(scope.consentScreenText)}</li><#else><li>${msg('NoScopes')}</li></#list>`,
+      `<#if oauth.userCode?has_content>${deviceCode(msg, '${oauth.userCode}')}</#if>`,
+      '${url.oauthAction}',
+      '<input type="hidden" name="code" value="${oauth.code}" />',
+    ),
+  );
 /**
  * Generates all files for the Keycloak 26 `fasrun` login theme in memory (and optionally writes them to `outputDir`).
  */
@@ -398,6 +299,7 @@ export function buildKeycloakTheme(options = {}) {
   const tokensCssPath = options.tokensCssPath ?? DEFAULT_UI_TOKENS_CSS_PATH;
   const tokensCss = options.tokensCss ?? readFileSync(tokensCssPath, 'utf8');
   const files = {
+    ...Object.fromEntries(assets.map((name) => ['resources/' + name, resource(name)])),
     'theme.properties': buildThemeProperties(),
     'resources/css/fasrun-tokens.css': tokensCss,
     'resources/css/fasrun-login.css': buildLoginCss(),
@@ -407,6 +309,7 @@ export function buildKeycloakTheme(options = {}) {
     'login.ftl': buildLoginFtl(),
     'login-otp.ftl': buildLoginOtpFtl(),
     'error.ftl': buildErrorFtl(),
+    'login-page-expired.ftl': buildExpiredFtl(),
     'login-oauth2-device-verify-user-code.ftl': buildDeviceVerifyUserCodeFtl(),
     'login-oauth-grant.ftl': buildOAuthGrantFtl(),
   };
@@ -415,6 +318,12 @@ export function buildKeycloakTheme(options = {}) {
     const outputDir = options.outputDir ?? DEFAULT_THEME_OUTPUT_DIR;
     for (const [relativePath, content] of Object.entries(files)) {
       const fullPath = join(outputDir, relativePath);
+      if (
+        resolve(outputDir) === DEFAULT_THEME_OUTPUT_DIR &&
+        (relativePath === 'resources/css/fasrun-login.css' ||
+          assets.some((name) => relativePath === 'resources/' + name))
+      )
+        continue;
       mkdirSync(dirname(fullPath), { recursive: true });
       writeFileSync(fullPath, content, 'utf8');
     }
@@ -428,93 +337,70 @@ export function buildKeycloakTheme(options = {}) {
 }
 
 /**
- * Renders an A0 preview HTML document for automated DOM and accessibility checks (TC-PRF-001).
+ * Offline preview. No credentials, authorization decisions or redirects are simulated.
  */
 export function renderThemePreviewHtml(options) {
-  const themeMode = options.themeMode === 'dark' ? 'dark' : 'light';
-  const tokensCss = options.tokensCss ?? readFileSync(DEFAULT_UI_TOKENS_CSS_PATH, 'utf8');
-  const loginCss = buildLoginCss();
-
-  let bodyHtml;
-  if (options.page === 'login') {
-    bodyHtml = `
-      <p class="fasrun-auth-subtitle">登录到团队软件交付控制平面</p>
-      <a id="social-feishu" class="fasrun-btn-primary" href="/realms/fasrun/broker/feishu/login">使用飞书账号登录</a>
-      <details class="fasrun-local-emergency" data-testid="local-emergency-login">
-        <summary>应急本地管理员账号登录</summary>
-        <form id="kc-form-login" method="post" action="/realms/fasrun/login-actions/authenticate">
-          <div class="fasrun-field">
-            <label for="username">用户名或邮箱</label>
-            <input id="username" name="username" type="text" autocomplete="username" />
-          </div>
-          <div class="fasrun-field">
-            <label for="password">密码</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" />
-          </div>
-          <div class="fasrun-field">
-            <button id="kc-login" class="fasrun-btn-secondary" type="submit">登录</button>
-          </div>
-        </form>
-      </details>`;
-  } else if (options.page === 'device_confirm') {
-    const clientName = escapeHtml(options.clientName ?? 'Fasrun CLI');
-    const userCode = escapeHtml(options.userCode ?? 'ABCD-EFGH');
-    const scopes = Array.isArray(options.scopes) ? options.scopes : ['work.view'];
-    const scopeItems = scopes.map((scope) => `<li>${escapeHtml(scope)}</li>`).join('');
-    bodyHtml = `
-      <h2 class="fasrun-auth-subtitle">确认设备授权</h2>
-      <div class="fasrun-field">
-        <label>请求客户端</label>
-        <strong data-testid="device-client-name">${clientName}</strong>
-      </div>
-      <div class="fasrun-field">
-        <label>设备码</label>
-        <div class="fasrun-device-code" data-testid="device-user-code">${userCode}</div>
-      </div>
-      <div class="fasrun-field">
-        <label>申请的权限范围</label>
-        <ul class="fasrun-scope-list" data-testid="device-scopes">${scopeItems}</ul>
-      </div>
-      <form method="post" action="/api/identity/v1/device-auth/confirm">
-        <div class="fasrun-actions-row">
-          <button id="kc-cancel" name="decision" value="deny" class="fasrun-btn-secondary" type="submit">拒绝</button>
-          <button id="kc-login" name="decision" value="approve" class="fasrun-btn-primary" type="submit">确认授权</button>
-        </div>
-      </form>`;
-  } else if (options.page === 'mfa') {
-    bodyHtml = `
-      <h2 class="fasrun-auth-subtitle">多因素认证</h2>
-      <p class="fasrun-auth-subtitle">请输入验证器应用生成的 6 位动态验证码</p>
-      <form id="kc-otp-login-form" method="post" action="/realms/fasrun/login-actions/authenticate">
-        <div class="fasrun-field">
-          <label for="otp">一次性验证码</label>
-          <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" class="fasrun-tabular-nums" />
-        </div>
-        <div class="fasrun-field">
-          <button id="kc-login-otp" class="fasrun-btn-primary" type="submit">验证并登录</button>
-        </div>
-      </form>`;
-  } else {
-    const errorMessage = escapeHtml(options.errorMessage ?? '登录会话已过期，请重新登录。');
-    bodyHtml = `
-      <h2 class="fasrun-auth-subtitle">会话已过期或请求无效</h2>
-      <div class="fasrun-alert-error" role="alert">${errorMessage}</div>
-      <a class="fasrun-btn-secondary" href="/">返回工作台</a>`;
+  const {
+    page,
+    themeMode = 'light',
+    locale = 'zh-CN',
+    clientName = 'Fasrun CLI',
+    userCode = 'ABCD-EFGH',
+    scopes = ['work.view'],
+  } = options;
+  const t = (key) => messages[key][locale === 'en' ? 1 : 0];
+  const [key, number] = pages[page];
+  const action = '/realms/fasrun/login-actions/authenticate';
+  let body;
+  switch (page) {
+    case 'login':
+      body =
+        providers(
+          t,
+          t('SignIn'),
+          `<a id="social-feishu" class="btn btn-primary btn-full feishu" href="/realms/fasrun/broker/feishu/login">${t('FeishuLogin')}</a>`,
+          true,
+        ) + localLogin(t, action, '', '');
+      break;
+    case 'mfa':
+      body = otp(t, action);
+      break;
+    case 'device_verify':
+      body = deviceVerify(t, action);
+      break;
+    case 'device_confirm':
+      body = confirmDevice(
+        t,
+        escapeHtml(clientName),
+        scopes.map((scope) => `<li>${escapeHtml(scope)}</li>`).join(''),
+        deviceCode(t, escapeHtml(userCode)),
+        '/realms/fasrun/login-actions/consent',
+        '',
+      );
+      break;
+    case 'expired':
+      body = heading(t('Expired'));
+      break;
+    case 'error':
+      body =
+        heading(t('ErrorTitle')) +
+        `<div class="alert alert-error" role="alert">${escapeHtml(options.errorMessage ?? t('Expired'))}</div>`;
+      break;
+    default:
+      throw new Error('Unknown authentication page');
   }
-
-  return `<!DOCTYPE html>
-<html lang="zh-CN" data-theme="${themeMode}">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${THEME_BRAND_NAME}</title>
-  <style>${tokensCss}\n${loginCss}</style>
-</head>
-<body class="fasrun-auth-body">
-  <main class="fasrun-auth-card" role="main" aria-label="${THEME_BRAND_NAME}">
-    <h1 class="fasrun-auth-brand">${THEME_BRAND_NAME}</h1>
-    ${bodyHtml}
-  </main>
-</body>
-</html>`;
+  const css = buildLoginCss().replace(
+    /\.\.\/img\/[\w-]+\.(?:svg|png)/g,
+    (path) =>
+      'data:image/' +
+      (path.endsWith('.png') ? 'png' : 'svg+xml') +
+      ';base64,' +
+      Buffer.from(resource(path.slice(3))).toString('base64'),
+  );
+  return `<!doctype html><html lang="${escapeHtml(locale)}" data-theme="${themeMode === 'dark' ? 'dark' : 'light'}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${THEME_BRAND_NAME} · Team ${t('Auth')}</title>
+<style>${options.tokensCss ?? readFileSync(DEFAULT_UI_TOKENS_CSS_PATH, 'utf8')}\n${css}</style></head>
+<body class="fasrun-auth-body">${shell(t, t(key), number, 'Fasrun Team', '', body)}
+<script>${resource('js/auth.js')}</script></body></html>`;
 }
