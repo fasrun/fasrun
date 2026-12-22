@@ -88,6 +88,14 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     const key = readFileSync(keyFile, 'utf8');
     expect(statSync(keyFile).mode & 0o777).toBe(0o600);
     const login = await (await fetch(origin)).text();
+    const checkGuide = (page: string, step: number) => {
+      const items = page.match(/<li class="guide-step [^>]*>/g) ?? [];
+      expect(items).toHaveLength(5);
+      expect(items.findIndex((item) => item.includes('aria-current="step"'))).toBe(step - 1);
+      expect(items.filter((item) => item.includes('is-complete'))).toHaveLength(step === 5 ? 5 : step - 1);
+      expect(page.includes('data-deadline=')).toBe(step !== 5);
+    };
+    checkGuide(login, 1);
     expect(login).toContain('解锁 Fasrun');
     expect(login).not.toContain(key);
     const post = (path: string, data: Record<string, string>, cookie = '', from = origin) =>
@@ -129,8 +137,11 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
       keycloakUrl: 'http://127.0.0.1:8080/realms/fasrun',
     };
     const select = await post('/accounts', accountData, cookie);
-    expect(await select.text()).toContain('返回上一步');
+    const linkPage = await select.text();
+    checkGuide(linkPage, 3);
+    expect(linkPage).toContain('返回上一步');
     const back = await (await post('/back', {}, cookie)).text();
+    checkGuide(back, 2);
     expect(back).toContain('李明');
     expect(back).toContain('value="LingKong-AI"');
     await post('/accounts', accountData, cookie);
@@ -146,12 +157,15 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
       cookie,
     );
     const html = await review.text();
+    checkGuide(html, 4);
     expect(html).toContain('李明 → 暂不关联');
     expect(html).toContain('LingKong-AI');
     expect(existsSync(outputDir)).toBe(false);
     const confirm = html.match(/name="confirm" value="([^"]+)"/)![1]!;
     const result = await post('/apply', { confirm }, cookie);
-    expect(await result.text()).toContain('配置文件已生成');
+    const finished = await result.text();
+    checkGuide(finished, 5);
+    expect(finished).toContain('配置文件已生成');
     const localRealm = JSON.parse(readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8')) as {
       users: { username: string }[];
       identityProviders: unknown[];
