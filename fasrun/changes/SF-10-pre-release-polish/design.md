@@ -117,21 +117,72 @@
 - **`TC-UI-011` 登录页 → 飞书登录 → 个人工作台端到端 UI 验收**（新增 `apps/fasrun-portal-web/src/portal-oidc-login-flow.test.tsx`）：
   - 在离线单测中通过本地 OIDC 协议测试桩配合 `FASRUN-PORTAL-WEB`（OIDC 模式），验证未登录访问 `/` → 302 至展示「登录到 灵控智能」与「使用飞书登录」的登录页 → 飞书 OIDC 回调 → 302 进入个人工作台渲染真实「灵控智能」组织、登录成员姓名与服务端有效权限（普通成员隐藏管理控制台、组织管理员/超管可见对应入口）→ 点击退出登录回到登录页，且浅色/深色 `axe-core` 零 serious/critical。
 - **Headless Chrome 实机截图验收**：
-  - Wave 2 代码 PR 由 AGY 在本机拉起真实 Keycloak 26（挂载 `fasrun` 主题与「灵控智能」Realm + 真实飞书 IdP）与 `FASRUN-PORTAL-WEB`（OIDC 模式），用 Headless Chrome 依次截取：① 真实 Keycloak「登录到 灵控智能」登录页（含直连飞书开放平台的「使用飞书登录」主 CTA 与应急登录折叠入口）、② 登录后跳转进入的「灵控智能」个人工作台、③ 管理员视角管理控制台，推送至 `origin/assets/pr-screenshots/SF-10-T002/` 并内嵌至 PR 正文。
+  - Wave 2 代码 PR 由 AGY 在本机拉起真实 Keycloak 26（挂载 `fasrun` 主题与「灵控智能」Realm + 真实飞书 IdP）与 `FASRUN-PORTAL-WEB`（OIDC 模式），用 Headless Chrome 依次截取：① 真实 Keycloak「登录到 灵控智能」登录页（含直连飞书开放平台的「使用飞书登录」主 CTA 与应急登录折叠入口）、② 登录后跳转进入的「灵控智能」个人工作台、③ 管理员视角管理控制台，推送至 `origin/assets/pr-screenshots/SF-10-T002/` 并内嵌至 PR 正文（已由 PR #213 交付）。
+
+### D-9 统一多租户组织默认业务基础数据幂等初始化（Wave 3）
+对应需求：R-orchestration-013、R-knowledge-001
+做法：
+- **统一组织基础数据初始化器**（新增 `plugins/knowledge/knowledge-backend/src/application/org-defaults-bootstrap.ts` 并在 `apps/fasrun-core-svc/src/host.ts`、`plugins/identity/identity-backend/src/application/startup-bootstrap.ts` / `apps/fasrun-dev-cli/src/lib/startup.ts` 中联动调用，复用既有 PostgreSQL 表，**零新增数据库迁移**）：
+  - 每次新组织经 `fasrun startup` 创建、由平台管理员经 `POST /api/identity/v1/platform/organizations` 开通，或首次在 `fasrun-core-svc` 中触发组织初始化检查时，严格在 `withOrg(orgId)` 事务内按稳定业务键（`slug` / `key` / `name`）执行幂等 `ON CONFLICT DO NOTHING` 初始化：
+    1. **内置处理流程模板（`knowledge.process_template`）**：`std-feature-flow`（标准功能开发）、`fast-bugfix-flow`（缺陷快速修复）、`legacy-onboarding-flow`（存量项目接入）；
+    2. **默认规格模板与组织研发规范（`knowledge.spec_template`、`knowledge.org_guideline`）**：标准需求/设计/任务三层模板与默认安全/代码评审规范基线；
+    3. **默认执行环境模板（`environment.env_template`）**：默认 Node 24 标准沙箱模板（供仓库配置与发起工作下拉选用）；
+    4. **默认组织安全策略与预算基线（`governance.security_policy`、`governance.budget_limit`）**：默认组织自主等级上限 `L2` 与默认告警阈值（不阻断初始体验，管理员可在管理台随时调整）；
+  - 严格遵守多租户 RLS 隔离，重复执行绝不产生重复行且不覆盖组织后续自定义内容。
+
+### D-10 真实 GitHub 仓库接入、`Fasfile` 与 `fasrun/specs/` 现行规格同步（Wave 3）
+对应需求：R-orchestration-013、R-connect-001、R-spec-009
+做法：
+- **GitHub 仓库集成登记与凭据信封加密**（扩展 `plugins/connect/connect-backend/src/application/connect-admin-routes.ts`、`connect-gateway-service.ts` 与 `apps/fasrun-core-svc/src/host.ts`）：
+  - 新增 `POST /api/connect/v1/integrations/github`（权限 `integration.manage`）与 `POST /api/connect/v1/integrations/:id/verify`：支持以真实 GitHub Fine-grained PAT（或 GitHub App Installation 凭据）登记连接，凭据经既有 AES-256-GCM 信封加密存入 `connect.external_integration`（严禁明文入库、入日志或返回前端，响应仅返回脱敏摘要与健康状态）；
+  - 新增 `POST /api/knowledge/v1/repos/connect`（权限 `repo.settings`）与 `POST /api/knowledge/v1/repos/sync`（权限 `repo.settings`）：
+    - 校验 `owner/repo` 格式（例如直接接入 `fasrun/fasrun`），绑定默认团队、处理流程模板、执行环境模板与受组织上限约束的自主等级写入 `knowledge.repo_setting`；
+    - 通过接入网关或已授权 GitHub API 拉取该仓库默认分支的 `Fasfile`（解析校验后只读缓存至 `knowledge.fasfile_cache`，保留只读边界不提供编辑写回）与 `fasrun/specs/**/spec.md`（使用既有 `@fasrun/plugin-spec-common` 解析并同步至 `spec` 现行规格视图，使「现行规格（B8）」「知识与流程（B9）」「仓库（B10）」立即可见该仓库真实规格与约束）。
+
+### D-11 面向已接入仓库的双通道工单/问题真实受理闭环（Wave 3）
+对应需求：R-orchestration-013、R-orchestration-001、R-connect-002
+做法：
+- **通道 1：工作台 B6 直提真实落库**（补齐 `plugins/orchestration/orchestration-backend/src/application/orchestration-routes.ts` 与 `apps/fasrun-core-svc/src/host.ts` 联动）：
+  - `POST /api/orchestration/v1/works` 校验目标仓库已在当前组织纳管且调用者具备 `work.create`，签发不可变 `auth_` 授权记录并持久化写入 `orchestration.work`，同步生成一条初始待办/受理确认通知（`entry.todo` / `entry.notification`）与只追加审计事件；`GET /api/orchestration/v1/works` 与 `GET /api/orchestration/v1/works/:id` 完整返回当前组织真实工作列表与详情（含来源渠道、授权记录、关联外部工单链接与状态）。
+- **通道 2：GitHub Issue Webhook 推送 + 主动拉取同步**（扩展 `plugins/connect/connect-backend`、`apps/fasrun-connect-svc` 与 `apps/fasrun-core-svc`）：
+  - **Webhook 推送**：沿用并贯通 `fasrun-connect-svc` 的 `POST /webhooks/github`（HMAC-SHA256 验签 + `connect.webhook_inbox` 幂等去重）→ 标准化为统一工单讨论事件 → 转发 `fasrun-core-svc` 两层受理引擎创建真实工作与待办；
+  - **主动拉取同步（面向本机无公网回调地址场景）**：新增 `POST /api/connect/v1/integrations/:id/sync-issues`（权限 `integration.manage` 或 `work.create`，支持传入 `repo: "owner/repo"` 与可选标签过滤），通过接入网关向真实 GitHub REST API（`GET /repos/{owner}/{repo}/issues?state=open`）拉取仓库未关闭 Issue，对每条 Issue 以 `github:issue:<owner>/<repo>#<number>` 为幂等外键写入收件箱并送入两层受理引擎：
+    - 外部提交者按 `identity` 精确外部账号关联解析成员（绝不按用户名猜测，未关联时标记待管理员确认或保留明确未关联提示）；
+    - 已受理过的 Issue 重复同步严格幂等跳过，绝不重复创建工作；新受理的 Issue 自动签发 `auth_` 授权记录、创建真实 `Work` 与关联 `Todo` 并记审计。
+
+### D-12 `FASRUN-PORTAL-WEB` 全面接入多租户真实 API 与 Wave 3 验收（`TC-ONB-001`、`TC-UI-012`）
+对应需求：R-orchestration-013、R-entry-006、R-entry-009、R-entry-010
+做法：
+- **统一多租户门户 API 数据层**（新增 `apps/fasrun-portal-web/src/web/api/portal-api.ts` 并在 `PortalWorkbenchApp.tsx` 接入）：
+  - 在 `/auth/session` 返回会话上下文时附带 `apiBacked: boolean`（当 `FASRUN_PORTAL_CORE_URL` 已配置即为 `true`）；当连接后端 Core 时，前端**完全不再使用写死的 `XINGHE_*` 业务数据**，而是统一通过 `/api/*`（经 BFF 自动注入会话 Bearer Token 与 `x-fasrun-org-id` / `x-fasrun-team-id`）加载与提交：
+    - 组织与团队范围：`/api/identity/v1/me/scopes`、`/api/identity/v1/me/profile`、`/api/identity/v1/me/permissions`；
+    - 工作台与工单受理：`/api/orchestration/v1/works`（B2/B3/B4/B6）、`/api/entry/v1/todos` 与 `/api/entry/v1/todos/:id/resolve`（B2/B16）、`/api/entry/v1/notifications`（B17）；
+    - 仓库、知识与规格：`/api/knowledge/v1/{repo-settings,repos/connect,repos/sync,processes,spec-templates,guidelines,fasfile}`（B9/B10）、`/api/spec/v1/current`（B8）；
+    - 外部接入与 Issue 同步：`/api/connect/v1/integrations`、`POST /api/connect/v1/integrations/github`、`POST /api/connect/v1/integrations/:id/sync-issues`（C9 / B10 快捷入口）；
+  - 切换组织范围或刷新浏览器时重新拉取对应租户的真实数据，新组织未接仓库/未建工作前展示清晰空态引导（「接入第一个开发仓库」/「发起第一项工作」），绝不混入星河演示条目；
+  - 离线组件单测（无 Core 上游时）仍可通过显式静态夹具 props 运行，保持既有 `TC-UI-001`–`TC-UI-011` 100% 通过。
+- **Wave 3 自动化验收与实机截图**：
+  - **`TC-ONB-001`**（新增 `apps/fasrun-core-svc/src/wave3-onboarding-repo-intake.int.test.ts`）：在 Testcontainers PostgreSQL 上验证：① `startup` / 组织开通自动初始化「灵控智能」默认业务基础数据且与组织 B 严格 RLS 隔离、二次执行幂等；② 接入 GitHub 仓库（单测内用 `127.0.0.1` 本地 GitHub HTTP 协议桩返回 `Fasfile`、`fasrun/specs/` 与 Open Issues，零真实外网调用与零明文密钥），验证信封加密存储、`Fasfile` 只读缓存与现行规格同步；③ 工作台 `POST /api/orchestration/v1/works`、Webhook 推送、以及主动 `sync-issues`（含重复拉取）均幂等生成真实 Work + `auth_` 授权记录 + Todo，且组织 B 完全不可见；
+  - **`TC-UI-012`**（新增 `apps/fasrun-portal-web/src/portal-live-tenant-flow.test.tsx`）：验证门户连接真实多租户 API 后，展示「灵控智能」真实基础数据（绝不出现星河科技假数据）、在界面完成仓库接入与规格/Issue 同步、发起工作并刷新页面持久化、切换组织数据隔离，且浅色/深色 `axe-core` 零 serious/critical；
+  - **Headless Chrome 实机截图**：由 AGY 在本机跑通真实多租户流程并截取（组织工作台真实空态/数据、接入 `fasrun/fasrun` 仓库及 `Fasfile`/现行规格视图、发起工作与接收 Issue 后的工作列表/工作详情/待我处理），推送至 `origin/assets/pr-screenshots/SF-10-T003/` 内嵌 PR 正文。
 
 ## 接口与数据的变化
 - **零新增后端数据库表结构与迁移、零新增外部 npm 依赖**（Wave 1 与 Wave 2 均复用既有 `identity` schema 与 `jose` / `node:crypto`）。
 - **Wave 1 内部前端包增量导出**（已由 PR #210 交付）：
   - `@fasrun/ui`、`@fasrun/frontend-plugin-api`、`@fasrun/frontend-app`、`@fasrun/plugin-identity-web` 壳层与令牌增量导出。
-- **Wave 2 新增 CLI、内部服务、BFF 路由与部署资产**：
-  - CLI：`fasrun startup`（支持 `--org-name` 默认「灵控智能」、`--org-slug`、`--portal-url`、`--keycloak-url`、`--feishu-app-id`、`--feishu-secret-env`、`--output-dir`、`--plan-only`、`--confirm`）。
-  - 内部服务：`@fasrun/plugin-identity-backend` 新增 `runStartupBootstrap`（零运行时模拟飞书服务）。
-  - 门户 BFF 路由（OIDC 模式启用）：`GET /auth/login`、`GET /auth/callback`、`GET /auth/session`、`POST /auth/logout`。
-  - 部署编排：`deploy/keycloak/realm-builder.mjs`、`deploy/keycloak/docker-compose.yml`（绑定 `127.0.0.1:8080`，直连真实 `https://open.feishu.cn`）及 `deploy/helm/fasrun/` 可选 Realm 导入挂载。
+- **Wave 2 新增 CLI、内部服务、BFF 路由与部署资产**（已由 PR #213 交付）：
+  - CLI：`fasrun startup`；`@fasrun/plugin-identity-backend` `runStartupBootstrap`；门户 BFF OIDC 路由；`deploy/keycloak/` 与 Helm 可选导入。
+- **Wave 3 新增内部服务与 HTTP 路由**（零新增数据库迁移、零新增外部 npm 依赖）：
+  - 后端服务：`@fasrun/plugin-knowledge-backend` 新增 `bootstrapOrganizationDefaults` 幂等组织业务基础数据初始化器。
+  - HTTP 接口（均声明权限点、RFC 9457、组织 RLS）：
+    - `POST /api/connect/v1/integrations/github`、`POST /api/connect/v1/integrations/:id/verify`、`POST /api/connect/v1/integrations/:id/sync-issues`
+    - `POST /api/knowledge/v1/repos/connect`、`POST /api/knowledge/v1/repos/sync`
+  - 门户数据层：`apps/fasrun-portal-web/src/web/api/portal-api.ts` 统一多租户 API 客户端接入 B2/B3/B4/B6/B8/B9/B10/B16/B17/C9。
 
 ## 影响范围
 - Wave 1（已合入）：`packages/ui`、`packages/frontend-plugin-api`、`packages/frontend-app`、`plugins/identity/identity-web`、`plugins/entry/entry-web`、`plugins/governance/governance-web`、`apps/fasrun-portal-web`、`deploy/keycloak-theme`。
-- Wave 2：`plugins/identity/identity-backend`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`、`deploy/keycloak/`、`deploy/keycloak-theme/`、`deploy/helm/fasrun/`。
+- Wave 2（已合入）：`plugins/identity/identity-backend`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`、`deploy/keycloak/`、`deploy/keycloak-theme/`、`deploy/helm/fasrun/`。
+- Wave 3：`plugins/knowledge/`、`plugins/spec/`、`plugins/connect/`、`plugins/orchestration/`、`plugins/entry/`、`plugins/identity/identity-backend`、`apps/fasrun-core-svc`、`apps/fasrun-connect-svc`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`。
 
 ## 风险与回退
 | 风险 | 应对 |
@@ -140,9 +191,11 @@
 | 多个浮层（Popover）、420px 抽屉与模态弹窗同时触发导致层级冲突或 `ESC` 关闭顺序混乱 | 统一在门户壳层维护互斥状态机（Popover 互斥、Drawer 互斥、`ESC` 严格按 Modal → Drawer → Popover 逐层关闭）并在 `TC-UI-010` 中覆盖回归 |
 | 品牌蓝浅晕底、折叠提示与 32px 状态栏在浅色/深色模式下出现对比度不足 | 在 `packages/ui/src/tokens.css` 统一管理双主题语义色并在 `TC-UI-010` 对工作台与管理台浅/深双模式跑 `axe-core`（含色彩对比度）零 serious/critical 校验 |
 | 管理控制台 30 秒状态栏刷新定时器或键盘监听在组件卸载后泄漏 | 在 `useEffect` 中严格返回 `clearInterval` / `removeEventListener` 清理函数，单测 unmount 后校验无残留告警 |
-| 门户开启 OIDC 登录拦截后破坏既有无 OIDC 环境变量的本地预览与 `TC-UI-001`–`TC-UI-010` 回归测试 | OIDC 会话拦截仅在显式配置 `FASRUN_OIDC_ISSUER` 或 `PortalHostOptions.oidc` 时激活；未配置时 100% 沿用演示模式，零影响旧测试 |
+| 门户开启 OIDC 登录拦截后破坏既有无 OIDC 环境变量的本地预览与 `TC-UI-001`–`TC-UI-010` 回归测试 | OIDC 会话拦截仅在显式配置 `FASRUN_OIDC_ISSUER` 或 `PortalHostOptions.oidc` 时激活；未配置时 100% 沿用静态夹具，零影响旧测试 |
 | OIDC 登录回调遭遇 CSRF、Open Redirect、明文 Token 泄露给前端脚本或凭据写入 Git | 强制校验 PKCE `S256` + `state` + `nonce`；`returnTo` 严格限制单 `/` 站内路径；Token 仅存 BFF `HttpOnly; SameSite=Lax` 会话且 `/auth/session` 不返回明文令牌；飞书 Secret 仅走环境变量引用并经 `gitleaks` 校验 |
 | `fasrun startup` 重复执行产生重复组织/用户或破坏职责分离 | 所有写入按固定 slug/外部主体做幂等 upsert；超管强制校验不与 `platform_auditor` 冲突；无 `--confirm` 严禁任何落盘/写库操作 |
+| 门户接入真实 API 后在新组织数据为空时残留硬编码星河科技条目，或跨租户切换缓存未清理导致串数据 | 连接 Core 时强制以空态 + API 返回值驱动全量状态，切换 `orgId`/`teamId` 时清空并重新拉取对应租户数据，在 `TC-UI-012` 中严格断言零星河残留与跨组织隔离 |
+| GitHub PAT / App 凭据在同步仓库或 Issue 时泄露到响应、日志或审计载荷，或重复拉取产生重复工作 | 凭据统一经信封加密仅存接入网关，返回与审计仅记脱敏指纹；Issue 同步以 `github:issue:<owner>/<repo>#<number>` 经收件箱表幂等去重，外部提交者精确关联绝不按用户名猜测 |
 
 - 回退：每个任务独立分支与独立 PR；不涉及数据库迁移或破坏性 API 改动；OIDC 模式与 Helm Realm 导入均默认按开关/环境变量启用，可按任务 PR 粒度安全回退而零影响既有 M0–M5 与 Wave 1 功能。
 
