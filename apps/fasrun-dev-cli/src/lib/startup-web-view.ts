@@ -29,45 +29,25 @@ const steps = [
   {
     label: t('解锁', 'Unlock'),
     title: t('解锁安装向导', 'Unlock setup'),
-    description: t(
-      '在安装 Fasrun 的电脑上获取一次性解锁码，验证管理员身份。',
-      'Use the one-time code from the installation computer to confirm you can set up Fasrun.',
-    ),
   },
   {
     label: t('系统账号', 'Accounts'),
     title: t('设置组织与团队账号', 'Set up your organization and accounts'),
-    description: t(
-      '填写组织名称，为管理员和团队成员设置显示名称，也可沿用默认值。',
-      'Name your organization and choose display names for the administrator and team members, or keep the defaults.',
-    ),
   },
   {
     label: t('登录关联', 'Sign-in'),
     title: t('关联飞书或 Slack', 'Link Feishu or Slack'),
-    description: t(
-      '同步通讯录，按姓名为团队成员关联登录账号。也可以稍后再关联。',
-      'Sync your directory and match each account to a person by name. You can also link accounts later.',
-    ),
   },
   {
     label: t('确认', 'Review'),
     title: t('核对并保存设置', 'Review and save your settings'),
-    description: t(
-      '检查组织、成员和登录方式。如需修改，可以在保存前返回上一步。',
-      'Check your organization, members and sign-in method. Go back to make changes before saving.',
-    ),
   },
   {
     label: t('完成', 'Done'),
     title: t('查看结果与登录指引', 'Check the results and sign-in instructions'),
-    description: t(
-      '查看配置结果和工作台地址，按提示完成首次登录前的准备。',
-      'See what’s ready, follow any remaining instructions and find the link to your workbench.',
-    ),
   },
 ] as const;
-export const head = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭 · Team 初始配置向导</title><style>${styles}</style></head><body>`;
+export const head = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭 · Team 系统初始化向导</title><style>${styles}</style></head><body>`;
 
 export function progress(completed: number, total: number, stage: string, failed = false) {
   const label = failed ? stage + '准备失败，请检查本机安装后重试。' : stage ? '正在准备' + stage : '准备就绪';
@@ -82,12 +62,12 @@ export function page(step: number, title: string, body: string, deadline: number
   const color = error ? '#DC2626' : done ? '#16A34A' : step === 0 ? '#D97706' : '#1B56C6';
   const countdown = !done && deadline > 0;
   const guide = steps
-    .map(({ title, description }, idx) => {
+    .map(({ title }, idx) => {
       const active = idx === step;
       const complete = idx < step || done;
       return `<li class="guide-step ${complete ? 'is-complete' : active ? 'is-current' : ''}" ${active ? 'aria-current="step"' : ''}>
-      <span class="guide-marker">${complete ? i.checkSm : idx + 1}</span>
-      <div><strong>${title}</strong><p>${description}</p></div>
+      <span class="guide-marker" aria-hidden="true">${complete ? i.checkSm : active ? '' : idx + 1}</span>
+      <strong>${title}</strong>
     </li>`;
     })
     .join('');
@@ -116,13 +96,15 @@ export function page(step: number, title: string, body: string, deadline: number
     </details>
   </section>
   <main class="wizard-panel">
-    <div class="wizard-topbar"><span class="topbar-meta-pill"><span class="topbar-meta-dot"></span>${t('本机初始化向导', 'Local setup')}</span>
+    <header class="wizard-header">
+    <div class="wizard-topbar"><span class="topbar-meta-pill"><span class="topbar-meta-dot"></span>${t('系统初始化向导', 'System setup')}</span>
     <div class="lang-switch" role="group" aria-label="Language"><button type="button" class="lang-btn is-active" data-language="zh-CN">中文</button><button class="lang-btn" type="button" data-language="en">EN</button></div></div>
-    <div class="wizard-center">
       <nav class="wizard-stepper" aria-label="配置步骤">${nav}</nav>
+    </header>
+    <div class="wizard-center">
       <div class="wizard-slot view-animate">${done ? '<div class="status-badge-circle ok">' + i.checkCircle + '</div>' : ''}<h1 class="view-title">${title}</h1>${body}</div>
     </div>
-    <footer class="wizard-footer">${i.lock}${countdown ? t('本机安装向导 · 15 分钟后自动关闭', 'Local setup · Closes after 15 minutes') + `<span class="footer-countdown-pill">${t('剩余', 'Left')} <time class="mono" data-deadline="${deadline}"></time></span>` : t('本机安装向导已关闭', 'Local setup closed')}</footer>
+    <footer class="wizard-footer">${i.lock}${countdown ? t('系统初始化向导 · 15 分钟后自动关闭', 'System setup · Closes after 15 minutes') + `<span class="footer-countdown-pill">${t('剩余', 'Left')} <time class="mono" data-deadline="${deadline}"></time></span>` : t('系统初始化向导已关闭', 'System setup closed')}</footer>
   </main></div><script>${script}</script></body></html>`;
 }
 
@@ -148,7 +130,7 @@ export function unlockView(deadline: number, command: string, invalid = false, s
     0,
     t('解锁 Fasrun', 'Unlock Fasrun'),
     `
-  <div class="view-header"><p class="view-subtitle">${t('请在启动向导的电脑上获取一次性解锁码，粘贴到下方后继续。', 'Get the one-time code on the computer running setup and paste it below.')}</p></div>
+  <div class="view-header"><p class="view-subtitle">${t('请在启动向导的终端上获取一次性解锁码，粘贴到下方后继续。', 'Get the one-time code from the terminal where you started setup, then paste it below to continue.')}</p></div>
   <form method="post" action="/unlock">
   ${password(t('初始解锁码', 'Initial unlock code'), 'key', '粘贴一次性解锁码', 'Paste the one-time code', 'required')}
   ${
