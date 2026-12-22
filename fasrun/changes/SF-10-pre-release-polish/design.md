@@ -79,19 +79,17 @@
 - **CLI 命令 `fasrun startup`**（新增 `apps/fasrun-dev-cli/src/commands/startup.ts` 与 `apps/fasrun-dev-cli/src/lib/startup.ts`，并与 `fasrun setup` 衔接）：
   - 遵循与 `fasrun setup` 相同的确认门禁：未传 `--confirm` 时仅输出 `--plan-only` 引导计划（零磁盘写入、零数据库写入）；传入 `--confirm` 后按序幂等执行：① 校验输入参数（组织名默认「灵控智能」、门户地址默认 `http://127.0.0.1:7013`、Keycloak 地址默认 `http://127.0.0.1:8080/realms/fasrun`、飞书 App ID 与 Secret 环境变量名引用）；② 生成 Keycloak Realm 导入清单（D-6）与本地联调 `.env.example`（权限 `0600`，仅含占位符或 env 引用）；③ 若提供 `FASRUN_DATABASE_URL` 则以 `fasrun_app` 幂等写入「灵控智能」组织/团队/超管/成员权限与平台配置；④ 可选输出冒烟验证摘要，重复执行完全幂等。
 
-### D-6 Keycloak 26 Realm 清单、飞书 Identity Provider 配置与本地零外网模拟器（Wave 2）
+### D-6 Keycloak 26 Realm 清单、真实飞书开放平台 Identity Provider 配置与本机联调编排（Wave 2）
 对应需求：R-identity-010、R-identity-001、R-identity-006
 做法：
 - **标准 Keycloak 26 Realm 声明式构建器**（新增 `deploy/keycloak/realm-builder.mjs` 与 `deploy/keycloak/docker-compose.yml`，并在 `deploy/helm/fasrun/templates/keycloak.yaml` 与 `values.yaml` 保持向后兼容的可选 `realmImport` 挂载）：
-  - 生成标准 Keycloak Realm JSON（`realm: "fasrun"`、`displayName: "灵控智能"`、`loginTheme: "fasrun"`、`internationalizationEnabled: true`、`defaultLocale: "zh-CN"`）：
-    - OIDC 客户端 `fasrun-web`（`publicClient: false` 或 PKCE `S256`、`standardFlowEnabled: true`、`directAccessGrantsEnabled: false`、`redirectUris: ["<portalUrl>/auth/callback"]`、`webOrigins: ["<portalUrl>"]`、Protocol Mappers 注入 `org_id`、`member_id`、`roles` 声明）；
+  - 生成标准 Keycloak 26 Realm JSON（`realm: "fasrun"`、`displayName: "灵控智能"`、`loginTheme: "fasrun"`、`internationalizationEnabled: true`、`defaultLocale: "zh-CN"`）：
+    - OIDC 客户端 `fasrun-web`（Authorization Code + PKCE `S256`、`standardFlowEnabled: true`、`directAccessGrantsEnabled: false`、`redirectUris: ["<portalUrl>/auth/callback"]`、`webOrigins: ["<portalUrl>"]`、Protocol Mappers 注入 `org_id`、`member_id`、`roles` 声明）；
     - OIDC 设备授权客户端 `fasrun-cli`（`oauth2.device.authorization.grant.enabled: true`）延续 `R-identity-001.S2` / `R-identity-006.S1`；
-    - **飞书 Identity Provider**（`alias: "feishu"`、`providerId: "oidc"`、`displayName: "飞书"`、`enabled: true`、`firstBrokerLoginFlowAlias: "first broker login"`）：默认指向飞书开放平台 OIDC 端点（`authorizationUrl: "${FEISHU_AUTH_BASE_URL:-https://open.feishu.cn}/open-apis/authen/v1/authorize"`、`tokenUrl`、`userInfoUrl`），`clientId` 与 `clientSecret` 采用 `${env.FASRUN_FEISHU_APP_ID}` / `${env.FASRUN_FEISHU_APP_SECRET}` 环境变量占位，零真实凭据入仓；
-    - 初始超级管理员与默认成员用户映射（对应 `login.ftl` 中 `#social-feishu` 主按钮与 `details.fasrun-local-emergency` 平台管理员应急登录，确保登录页标题自动渲染「登录到 灵控智能」）。
-  - `deploy/keycloak/docker-compose.yml` 仅绑定 `127.0.0.1:8080`，挂载 `deploy/keycloak-theme/theme/fasrun` 登录主题与生成的 `realm-fasrun.json` 支持本机一键拉起真实 Keycloak 26。
-- **本地零外网 Keycloak + 飞书 OIDC 模拟器**（新增至 `packages/test-utils/src/oidc-feishu-simulator.ts`，仅绑定 `127.0.0.1`，基于既有 `jose` 签发真实 RS256 JWT 与 JWKS）：
-  - 完整暴露 `/.well-known/openid-configuration`、`/protocol/openid-connect/certs`（JWKS）、`/protocol/openid-connect/auth`（直接复用 `deploy/keycloak-theme/src/theme-builder.mjs` 渲染与 Keycloak 像素一致的「登录到 灵控智能」登录页，含「使用飞书登录」主 CTA 与平台管理员应急登录表单）、`/broker/feishu/login`（模拟飞书授权回调与精确外部账号映射）、`/protocol/openid-connect/token`（严格校验 PKCE `code_verifier` S256 与 `redirect_uri`）、`/protocol/openid-connect/logout`；
-  - 既支撑自动化测试 `TC-PRF-003` / `TC-UI-011` 零外网稳定运行，也可在无 Docker 环境下供开发者一键本机实测完整「登录页 → 飞书登录 → 个人工作台」浏览器闭环与 Headless Chrome 截图！
+    - **真实飞书开放平台 Identity Provider**（`alias: "feishu"`、`providerId: "oidc"`、`displayName: "飞书"`、`enabled: true`、`firstBrokerLoginFlowAlias: "first broker login"`）：直接对接真实飞书开放平台企业自建应用端点（`authorizationUrl: "https://open.feishu.cn/open-apis/authen/v1/authorize"`、`tokenUrl: "https://open.feishu.cn/open-apis/authen/v1/oidc/access_token"`、`userInfoUrl: "https://open.feishu.cn/open-apis/authen/v1/user_info"`，不走运行时模拟器），同时生成清晰标注的回调地址（`<keycloakUrl>/realms/fasrun/broker/feishu/endpoint`）供在飞书开放平台后台「安全设置 → 重定向 URL」中直接配置；`clientId` 与 `clientSecret` 采用环境变量注入（`FASRUN_FEISHU_APP_ID` / `FASRUN_FEISHU_APP_SECRET`），零真实凭据入仓；
+    - 初始超级管理员与默认成员用户映射（对应 `login.ftl` 中 `#social-feishu` 主按钮直连真实飞书登录，以及 `details.fasrun-local-emergency` 平台管理员应急登录，确保登录页标题自动渲染「登录到 灵控智能」）。
+  - `deploy/keycloak/docker-compose.yml` 仅绑定 `127.0.0.1:8080`，挂载 `deploy/keycloak-theme/theme/fasrun` 登录主题与生成的 `realm-fasrun.json`，读取本机未入库环境变量（`FASRUN_FEISHU_APP_ID` / `FASRUN_FEISHU_APP_SECRET`）支持本机一键启动真实 Keycloak 26 直连真实「灵控智能」飞书组织。
+  - **严格区分运行时与离线 CI 测试**：运行时零模拟飞书服务，全部直连真实飞书开放平台；仅在 Vitest 自动化单测文件内部使用轻量 OIDC 协议测试桩（`127.0.0.1` 临时端口 + `jose` RS256 签名）保证离线 CI 零外网凭据稳定通过。
 
 ### D-7 `FASRUN-PORTAL-WEB` BFF OIDC 登录会话、安全校验与个人工作台真实身份接入（Wave 2）
 对应需求：R-identity-010、R-identity-001、R-identity-006、R-identity-008
@@ -117,9 +115,9 @@
   - 验证 `fasrun startup` 确认门禁（无 `--confirm` 零写入）、`--confirm` 生成「灵控智能」组织/默认团队/超管/成员与 Keycloak Realm（`loginTheme: "fasrun"`、`displayName: "灵控智能"`、`alias: "feishu"` 飞书 IdP、零明文密钥）及二次执行完全幂等；
   - 验证职责分离（超管不同时拥有 `platform_auditor`）、飞书外部账号精确映射（不按相似用户名猜测）、PKCE `S256` 校验、非法 `state` 400 拒绝、跨站 `returnTo` 防 Open Redirect 拒绝/回落，以及退出登录使会话 Cookie 立即失效而 PAT 持续可用。
 - **`TC-UI-011` 登录页 → 飞书登录 → 个人工作台端到端 UI 验收**（新增 `apps/fasrun-portal-web/src/portal-oidc-login-flow.test.tsx`）：
-  - 启动本地零外网 Keycloak/飞书模拟器 + `FASRUN-PORTAL-WEB`（OIDC 模式），验证未登录访问 `/` → 302 至展示「登录到 灵控智能」与「使用飞书登录」的登录页 → 飞书登录回调 → 302 进入个人工作台渲染真实「灵控智能」组织、登录成员姓名与服务端有效权限（普通成员隐藏管理控制台、组织管理员/超管可见对应入口）→ 点击退出登录回到登录页，且浅色/深色 `axe-core` 零 serious/critical。
+  - 在离线单测中通过本地 OIDC 协议测试桩配合 `FASRUN-PORTAL-WEB`（OIDC 模式），验证未登录访问 `/` → 302 至展示「登录到 灵控智能」与「使用飞书登录」的登录页 → 飞书 OIDC 回调 → 302 进入个人工作台渲染真实「灵控智能」组织、登录成员姓名与服务端有效权限（普通成员隐藏管理控制台、组织管理员/超管可见对应入口）→ 点击退出登录回到登录页，且浅色/深色 `axe-core` 零 serious/critical。
 - **Headless Chrome 实机截图验收**：
-  - Wave 2 代码 PR 由 AGY 在本机拉起零外网 Keycloak/飞书模拟器 + `FASRUN-PORTAL-WEB`（OIDC 模式），用 Headless Chrome 依次截取：① Keycloak「登录到 灵控智能」登录页（含飞书 SSO 主 CTA 与应急登录折叠入口）、② 飞书登录后跳转进入的「灵控智能」个人工作台、③ 管理员视角管理控制台，推送至 `origin/assets/pr-screenshots/SF-10-T002/` 并内嵌至 PR 正文。
+  - Wave 2 代码 PR 由 AGY 在本机拉起真实 Keycloak 26（挂载 `fasrun` 主题与「灵控智能」Realm + 真实飞书 IdP）与 `FASRUN-PORTAL-WEB`（OIDC 模式），用 Headless Chrome 依次截取：① 真实 Keycloak「登录到 灵控智能」登录页（含直连飞书开放平台的「使用飞书登录」主 CTA 与应急登录折叠入口）、② 登录后跳转进入的「灵控智能」个人工作台、③ 管理员视角管理控制台，推送至 `origin/assets/pr-screenshots/SF-10-T002/` 并内嵌至 PR 正文。
 
 ## 接口与数据的变化
 - **零新增后端数据库表结构与迁移、零新增外部 npm 依赖**（Wave 1 与 Wave 2 均复用既有 `identity` schema 与 `jose` / `node:crypto`）。
@@ -127,13 +125,13 @@
   - `@fasrun/ui`、`@fasrun/frontend-plugin-api`、`@fasrun/frontend-app`、`@fasrun/plugin-identity-web` 壳层与令牌增量导出。
 - **Wave 2 新增 CLI、内部服务、BFF 路由与部署资产**：
   - CLI：`fasrun startup`（支持 `--org-name` 默认「灵控智能」、`--org-slug`、`--portal-url`、`--keycloak-url`、`--feishu-app-id`、`--feishu-secret-env`、`--output-dir`、`--plan-only`、`--confirm`）。
-  - 内部服务与模拟器：`@fasrun/plugin-identity-backend` 新增 `runStartupBootstrap`；`@fasrun/test-utils` 新增 `createOidcFeishuSimulator`（仅绑定 `127.0.0.1`）。
+  - 内部服务：`@fasrun/plugin-identity-backend` 新增 `runStartupBootstrap`（零运行时模拟飞书服务）。
   - 门户 BFF 路由（OIDC 模式启用）：`GET /auth/login`、`GET /auth/callback`、`GET /auth/session`、`POST /auth/logout`。
-  - 部署编排：`deploy/keycloak/realm-builder.mjs`、`deploy/keycloak/docker-compose.yml`（绑定 `127.0.0.1:8080`）及 `deploy/helm/fasrun/` 可选 Realm 导入挂载。
+  - 部署编排：`deploy/keycloak/realm-builder.mjs`、`deploy/keycloak/docker-compose.yml`（绑定 `127.0.0.1:8080`，直连真实 `https://open.feishu.cn`）及 `deploy/helm/fasrun/` 可选 Realm 导入挂载。
 
 ## 影响范围
 - Wave 1（已合入）：`packages/ui`、`packages/frontend-plugin-api`、`packages/frontend-app`、`plugins/identity/identity-web`、`plugins/entry/entry-web`、`plugins/governance/governance-web`、`apps/fasrun-portal-web`、`deploy/keycloak-theme`。
-- Wave 2：`plugins/identity/identity-backend`、`packages/test-utils`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`、`deploy/keycloak/`、`deploy/keycloak-theme/`、`deploy/helm/fasrun/`。
+- Wave 2：`plugins/identity/identity-backend`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`、`deploy/keycloak/`、`deploy/keycloak-theme/`、`deploy/helm/fasrun/`。
 
 ## 风险与回退
 | 风险 | 应对 |
