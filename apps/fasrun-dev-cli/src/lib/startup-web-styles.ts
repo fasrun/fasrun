@@ -398,12 +398,16 @@ a {
 }
 .wizard-center {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   padding: 16px var(--panel-inset) 32px;
 }
 .wizard-slot {
+  /* Auto margins center short forms and collapse when the form needs to scroll. */
+  flex: none;
   width: 100%;
   max-width: 528px;
-  margin-inline: auto;
+  margin: auto;
 }
 .wizard-stepper {
   width: 100%;
