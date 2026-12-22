@@ -4,6 +4,7 @@ import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-d
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   createConnectGatewayService,
+  registerGithubOnboarding,
   createEphemeralTestAccountService,
   createExternalCheckService,
   createHttpConnectStoreClient,
@@ -23,6 +24,7 @@ import {
   registerFeishuInternalRoutes,
   type FeishuQaAnswerPayload,
 } from '@fasrun/plugin-connect-backend-module-feishu';
+import { GITHUB_PROVIDER_ADAPTER } from '@fasrun/plugin-connect-backend-module-github';
 import { JIRA_PROVIDER_ADAPTER, registerJiraInternalRoutes } from '@fasrun/plugin-connect-backend-module-jira';
 import { pino, type Logger } from 'pino';
 import { registerHostRoutes } from './http.js';
@@ -34,6 +36,7 @@ export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 7011;
 
 export interface ConnectHostOptions {
+  githubFetch?: typeof fetch;
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
   plugins?: readonly BackendFeature[];
@@ -170,15 +173,25 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       handleQaEvent: (event) => feishuQaHandler.handleMentionQuestion(event),
     });
 
-    const jiraGateway = createConnectGatewayService({
+    const providerGateway = createConnectGatewayService({
       keyring,
       storeClient: coreStore,
-      providers: new Map([['jira', JIRA_PROVIDER_ADAPTER]]),
+      providers: new Map([
+        ['jira', JIRA_PROVIDER_ADAPTER],
+        ['github', GITHUB_PROVIDER_ADAPTER],
+      ]),
+    });
+    registerGithubOnboarding(backend.server, {
+      gateway: providerGateway,
+      store: coreStore,
+      adapter: GITHUB_PROVIDER_ADAPTER,
+      internalToken,
+      ...(options.githubFetch ? { fetchFn: options.githubFetch } : {}),
     });
     registerJiraInternalRoutes(backend.server, {
       internalToken,
-      executeWriteback: (req) => jiraGateway.executeWriteback(req),
-      reconcileRepository: (req) => jiraGateway.reconcileRepository(req),
+      executeWriteback: (req) => providerGateway.executeWriteback(req),
+      reconcileRepository: (req) => providerGateway.reconcileRepository(req),
     });
   }
 

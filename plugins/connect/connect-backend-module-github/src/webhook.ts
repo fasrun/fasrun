@@ -114,7 +114,13 @@ export function normalizeGitHubWebhookPayload(
     return {
       eventType,
       ...(action ? { action } : {}),
-      payloadSummary: { repo, number, kind: 'issue', action: action ?? 'unknown' },
+      payloadSummary: {
+        repo,
+        number,
+        githubUserId: asIdString(asRecord(issue.user).id, ''),
+        kind: 'issue',
+        action: action ?? 'unknown',
+      },
       workItem,
     };
   }
@@ -148,7 +154,13 @@ export function normalizeGitHubWebhookPayload(
     return {
       eventType,
       ...(action ? { action } : {}),
-      payloadSummary: { repo, number, commentId, action: action ?? 'created' },
+      payloadSummary: {
+        repo,
+        number,
+        githubUserId: asIdString(asRecord(comment.user).id, ''),
+        commentId,
+        action: action ?? 'created',
+      },
       workItem,
       message,
     };

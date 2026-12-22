@@ -2,10 +2,14 @@
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import { CreateMcpClientInputSchema, UpdateMcpClientInputSchema } from '@fasrun/plugin-connect-common';
 import type { McpClientRegistryService } from '@fasrun/plugin-connect-node';
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import { ZodError } from 'zod';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { githubRegistration, githubRepo, type githubClient } from './github-onboarding.js';
+import { z, ZodError } from 'zod';
 
 export interface RegisterConnectAdminRoutesOptions {
+  github?: ReturnType<typeof githubClient>;
+  recordGithubHealth?: (orgId: string, id: string, status: 'healthy' | 'degraded') => Promise<void>;
+  authorizePull?: (request: FastifyRequest, repo: string, id: string) => Promise<void>;
   readonly prefix?: string;
   readonly mcpClientRegistryService: McpClientRegistryService;
 }
@@ -54,6 +58,52 @@ function sendConnectAdminError(reply: FastifyReply, error: unknown): FastifyRepl
 export function registerConnectAdminRoutes(server: FastifyInstance, options: RegisterConnectAdminRoutesOptions): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
+  const github = options.github;
+  if (github)
+    for (const action of ['register', 'verify', 'issues'] as const) {
+      const path = action === 'register' ? 'github' : action === 'verify' ? ':id/verify' : ':id/sync-issues';
+      server.post(
+        prefix + '/integrations/' + path,
+        {
+          config: {
+            fasrunAuth: {
+              permission: action === 'issues' ? 'authenticated' : 'integration.manage',
+              risk: { readOnly: false, destructive: false, idempotent: action !== 'register' },
+              summary: 'GitHub ' + action,
+            },
+          },
+        },
+        async (request, reply) => {
+          const principal = request.fasrunPrincipal;
+          if (!principal) return reply.status(401).send();
+          const actor = principal.memberId ?? principal.principalId;
+          try {
+            if (action === 'register') {
+              const parsed = githubRegistration.safeParse(request.body);
+              if (!parsed.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查仓库和 GitHub 凭据。');
+              return reply.status(201).send(await github(principal.orgId, actor, { action, payload: parsed.data }));
+            }
+            const { id } = request.params as { id: string };
+            if (action === 'verify') {
+              const result = await github(principal.orgId, actor, { action, id }).catch(async (error: unknown) => {
+                await options.recordGithubHealth?.(principal.orgId, id, 'degraded');
+                throw error;
+              });
+              await options.recordGithubHealth?.(principal.orgId, id, 'healthy');
+              return reply.send(result);
+            }
+            const { repo, labels } = z
+              .object({ repo: githubRepo, labels: z.array(z.string().trim().min(1).max(50)).max(20).optional() })
+              .parse(request.body);
+            if (!options.authorizePull) throw new FasrunError(ErrorCodes.FORBIDDEN, '缺少同步权限');
+            await options.authorizePull(request, repo, id);
+            return reply.send(await github(principal.orgId, actor, { action, id, repo, labels }));
+          } catch (error) {
+            return sendConnectAdminError(reply, error);
+          }
+        },
+      );
+    }
   server.get(
     `${prefix}/integrations`,
     {

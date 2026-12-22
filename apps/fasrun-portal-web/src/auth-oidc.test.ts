@@ -180,6 +180,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       expect((await get('/', cookie)).body).toContain('fasrun-auth');
       const result = await get('/auth/session', cookie);
       expect(result.json()).toMatchObject({
+        apiBacked: true,
         orgName: '灵控智能',
         roles: ['viewer'],
         permissions: ['work.view'],

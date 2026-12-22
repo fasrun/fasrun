@@ -8,11 +8,25 @@ import {
   UpsertRepoSettingInputSchema,
   type SpecTemplateLayer,
 } from '@fasrun/plugin-knowledge-common';
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import { ZodError } from 'zod';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { z, ZodError } from 'zod';
 import type { KnowledgeGovernanceService } from './knowledge-service.js';
 
+const repositoryInput = UpsertRepoSettingInputSchema.partial().extend({
+  repo: z.string().trim().min(1),
+  integrationId: z.string().optional(),
+});
 export interface RegisterKnowledgeRoutesOptions {
+  syncRepository?: (
+    orgId: string,
+    actorId: string,
+    requestId: string,
+    input: z.infer<typeof repositoryInput>,
+    connect: boolean,
+    team?: string | null,
+  ) => Promise<unknown>;
+  repoOptions?: (orgId: string, repos: ReadonlySet<string>) => Promise<object>;
+  teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly prefix?: string;
   readonly knowledgeService: KnowledgeGovernanceService;
 }
@@ -232,9 +246,22 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const query = request.query as { repo?: string };
+      const team = options.teamScope?.(request);
+      const allowed = team
+        ? new Set(
+            (await options.knowledgeService.listRepoSettings(principal.orgId))
+              .filter((r) => r.teamId === team)
+              .map((r) => r.repo),
+          )
+        : undefined;
+      // Spec sources are provided by the current catalog, not the Fasfile view.
+      const publicCache = (cache: Awaited<ReturnType<KnowledgeGovernanceService['listFasfileCaches']>>[number]) => ({
+        ...cache,
+        parsedSummary: { ...cache.parsedSummary, specFiles: undefined },
+      });
       if (query.repo) {
         const latest = await options.knowledgeService.getLatestFasfileCache(principal.orgId, query.repo);
-        if (!latest) {
+        if (!latest || (allowed && !allowed.has(query.repo))) {
           return sendKnowledgeError(
             reply,
             new FasrunError(ErrorCodes.NOT_FOUND, `No cached main-branch Fasfile found for repo "${query.repo}"`, {
@@ -243,13 +270,48 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
             }),
           );
         }
-        return reply.status(200).send({ fasfile: latest, readOnly: true });
+        return reply.status(200).send({ fasfile: publicCache(latest), readOnly: true });
       }
-      const items = await options.knowledgeService.listFasfileCaches(principal.orgId);
+      const items = (await options.knowledgeService.listFasfileCaches(principal.orgId))
+        .filter((r) => !allowed || allowed.has(r.repo))
+        .map(publicCache);
       return reply.status(200).send({ items, count: items.length, readOnly: true });
     },
   );
 
+  const sync = options.syncRepository;
+  if (sync)
+    for (const action of ['connect', 'sync']) {
+      server.post(
+        prefix + '/repos/' + action,
+        {
+          config: {
+            fasrunAuth: {
+              permission: 'repo.settings',
+              risk: { readOnly: false, destructive: false, idempotent: true },
+              summary: 'GitHub repository ' + action,
+            },
+          },
+        },
+        async (request, reply) => {
+          const principal = request.fasrunPrincipal;
+          if (!principal) return reply.status(401).send();
+          try {
+            const result = await sync(
+              principal.orgId,
+              principal.memberId ?? principal.principalId,
+              request.id,
+              repositoryInput.parse(request.body),
+              action === 'connect',
+              options.teamScope?.(request),
+            );
+            return reply.send(result);
+          } catch (error) {
+            return sendKnowledgeError(reply, error);
+          }
+        },
+      );
+    }
   // --- Repository Project Settings (Default Process, Env Template, Bounded Autonomy Level) ---
   server.get(
     `${prefix}/repo-settings`,
@@ -268,7 +330,7 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       const query = request.query as { repo?: string };
       if (query.repo) {
         const setting = await options.knowledgeService.getRepoSetting(principal.orgId, query.repo);
-        if (!setting) {
+        if (!setting || (options.teamScope?.(request) && options.teamScope(request) !== setting.teamId)) {
           return sendKnowledgeError(
             reply,
             new FasrunError(ErrorCodes.NOT_FOUND, `Repository setting for "${query.repo}" not found`, {
@@ -280,7 +342,14 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
         return reply.status(200).send({ setting });
       }
       const items = await options.knowledgeService.listRepoSettings(principal.orgId);
-      return reply.status(200).send({ items, count: items.length });
+      const visible = items.filter(
+        (item) => !options.teamScope?.(request) || options.teamScope?.(request) === item.teamId,
+      );
+      return reply.send({
+        items: visible,
+        count: visible.length,
+        ...(await options.repoOptions?.(principal.orgId, new Set(visible.map((item) => item.repo)))),
+      });
     },
   );
 

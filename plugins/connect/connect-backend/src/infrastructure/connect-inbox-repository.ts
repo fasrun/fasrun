@@ -81,9 +81,17 @@ export interface ConnectInboxRepository {
     readonly eventType: string;
     readonly payloadSummary: Readonly<Record<string, unknown>>;
     readonly createdBy: string;
-  }): Promise<{ readonly inserted: true; readonly inboxId: string } | { readonly inserted: false }>;
+  }): Promise<
+    | { readonly inserted: true; readonly inboxId: string }
+    | { readonly inserted: false; readonly pending?: { inboxId: string; discussionId: string } }
+  >;
 
-  markInboxProcessed(orgId: string, inboxId: string, processedAt: Date): Promise<void>;
+  markInboxProcessed(
+    orgId: string,
+    inboxId: string,
+    processedAt: Date,
+    issue?: { discussionId: string; intake: string },
+  ): Promise<void>;
 
   upsertWorkItem(input: {
     readonly orgId: string;
@@ -152,18 +160,44 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
           .returning({ id: webhookInbox.id });
 
         if (inserted.length === 0) {
+          // Only resume a pending issue for the original immutable GitHub author and repository.
+          if (input.provider === 'github' && input.eventType === 'issues') {
+            const [prior] = await tx
+              .select()
+              .from(webhookInbox)
+              .where(
+                and(
+                  eq(webhookInbox.orgId, input.orgId),
+                  eq(webhookInbox.integrationId, input.integrationId),
+                  eq(webhookInbox.deliveryId, input.deliveryId),
+                ),
+              );
+            const original = prior?.payloadSummary;
+            if (
+              prior &&
+              original?.intake === 'pending' &&
+              typeof original.discussionId === 'string' &&
+              original.githubUserId === input.payloadSummary.githubUserId &&
+              original.number === input.payloadSummary.number &&
+              original.repo === input.payloadSummary.repo
+            )
+              return { inserted: false, pending: { inboxId: prior.id, discussionId: original.discussionId } };
+          }
           return { inserted: false };
         }
         return { inserted: true, inboxId: inserted[0]!.id };
       });
     },
 
-    async markInboxProcessed(orgId, inboxId, processedAt) {
+    async markInboxProcessed(orgId, inboxId, processedAt, issue) {
       await database.withOrg(orgId, async (tx) => {
         await tx
           .update(webhookInbox)
           .set({
             status: 'processed',
+            ...(issue
+              ? { payloadSummary: sql`${webhookInbox.payloadSummary} || ${JSON.stringify(issue)}::jsonb` }
+              : {}),
             processedAt,
             updatedAt: processedAt,
             version: sql`${webhookInbox.version} + 1`,
@@ -174,37 +208,6 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
 
     async upsertWorkItem(input) {
       return database.withOrg(input.orgId, async (tx) => {
-        const [existing] = await tx
-          .select()
-          .from(workItem)
-          .where(
-            and(
-              eq(workItem.orgId, input.orgId),
-              eq(workItem.integrationId, input.integrationId),
-              eq(workItem.repo, input.repo),
-              eq(workItem.kind, input.kind),
-              eq(workItem.externalId, input.externalId),
-            ),
-          );
-        if (existing) {
-          const [updated] = await tx
-            .update(workItem)
-            .set({
-              title: input.title,
-              bodyDataRef: input.bodyDataRef,
-              state: input.state,
-              assignees: [...input.assignees],
-              labels: [...input.labels],
-              headBranch: input.headBranch ?? existing.headBranch,
-              baseBranch: input.baseBranch ?? existing.baseBranch,
-              updatedAt: new Date(),
-              version: existing.version + 1,
-            })
-            .where(eq(workItem.id, existing.id))
-            .returning();
-          return toWorkItem(updated!);
-        }
-
         const [created] = await tx
           .insert(workItem)
           .values({
@@ -226,6 +229,20 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
             baseBranch: input.baseBranch ?? null,
             createdBy: input.createdBy,
           })
+          .onConflictDoUpdate({
+            target: [workItem.orgId, workItem.integrationId, workItem.repo, workItem.kind, workItem.externalId],
+            set: {
+              title: input.title,
+              bodyDataRef: input.bodyDataRef,
+              state: input.state,
+              assignees: [...input.assignees],
+              labels: [...input.labels],
+              headBranch: input.headBranch ?? sql`${workItem.headBranch}`,
+              baseBranch: input.baseBranch ?? sql`${workItem.baseBranch}`,
+              updatedAt: new Date(),
+              version: sql`${workItem.version} + 1`,
+            },
+          })
           .returning();
         return toWorkItem(created!);
       });
@@ -233,29 +250,6 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
 
     async upsertDiscussion(input) {
       return database.withOrg(input.orgId, async (tx) => {
-        const [existing] = await tx
-          .select()
-          .from(discussion)
-          .where(
-            and(
-              eq(discussion.orgId, input.orgId),
-              eq(discussion.workItemId, input.workItemId),
-              eq(discussion.externalThreadId, input.externalThreadId),
-            ),
-          );
-        if (existing) {
-          const [updated] = await tx
-            .update(discussion)
-            .set({
-              topic: input.topic,
-              updatedAt: new Date(),
-              version: existing.version + 1,
-            })
-            .where(eq(discussion.id, existing.id))
-            .returning();
-          return toDiscussion(updated!);
-        }
-
         const [created] = await tx
           .insert(discussion)
           .values({
@@ -266,6 +260,10 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
             externalThreadId: input.externalThreadId,
             topic: input.topic,
             createdBy: input.createdBy,
+          })
+          .onConflictDoUpdate({
+            target: [discussion.orgId, discussion.workItemId, discussion.externalThreadId],
+            set: { topic: input.topic, updatedAt: new Date(), version: sql`${discussion.version} + 1` },
           })
           .returning();
         return toDiscussion(created!);

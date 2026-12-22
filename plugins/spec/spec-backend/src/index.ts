@@ -54,5 +54,5 @@ export {
 } from './application/spec-workflow-service.js';
 export { createSpecSearchProvider, type SearchableSpecMetadata } from './application/search-provider.js';
 export { createDriftFindingRepository, type DriftFindingRepository } from './infrastructure/drift-repository.js';
-export { createSpecRepository, type SpecRepository } from './infrastructure/spec-repository.js';
+export { syncCurrentSpecs, createSpecRepository, type SpecRepository } from './infrastructure/spec-repository.js';
 export { specOrchestrationStepsModule, specPlugin as default, specPlugin } from './starter/plugin.js';

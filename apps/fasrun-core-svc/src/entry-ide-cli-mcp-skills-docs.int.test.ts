@@ -571,6 +571,12 @@ describe('SF-8 T008 IDE / CLI / MCP complete entry contract, Agent Skills & vers
     const baseUrl = `http://127.0.0.1:${String(port)}`;
 
     // 1) CLI `fasrun work start --json` vs MCP `orchestration.get_work` parity!
+    await host.knowledgeService.upsertRepoSetting({
+      orgId: org.id,
+      actorId: devMember.id,
+      requestId: 'test-intake',
+      payload: { teamId: team.id, repo: 'xinghe/payments', autonomyLevel: 'L1' },
+    });
     const cliStart = await runCli(
       [
         'work',

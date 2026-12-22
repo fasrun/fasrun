@@ -239,30 +239,31 @@ export function registerScopesRoute(
   options: { readonly prefix?: string } = {},
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
-  server.get(
-    `${prefix}/scopes`,
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'authenticated',
-          risk: { readOnly: true, destructive: false, idempotent: true },
-          summary: 'Lists organizations and teams the authenticated member can access in workbench and admin scopes',
+  for (const path of ['/scopes', '/me/scopes'])
+    server.get(
+      prefix + path,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'authenticated',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'Lists organizations and teams the authenticated member can access in workbench and admin scopes',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) {
-        return reply.status(401).send({ status: 401, code: 'identity.unauthorized', detail: 'Missing principal' });
-      }
-      const scopes = await scopeService.listAccessibleScopes({
-        principalId: principal.memberId ?? principal.principalId,
-        currentOrgId: principal.orgId,
-        currentTeamId: request.fasrunScope?.teamId ?? null,
-      });
-      return reply.status(200).send(scopes);
-    },
-  );
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) {
+          return reply.status(401).send({ status: 401, code: 'identity.unauthorized', detail: 'Missing principal' });
+        }
+        const scopes = await scopeService.listAccessibleScopes({
+          principalId: principal.memberId ?? principal.principalId,
+          currentOrgId: principal.orgId,
+          currentTeamId: request.fasrunScope?.teamId ?? null,
+        });
+        return reply.status(200).send(scopes);
+      },
+    );
 }
 
 /** Registers read-only `GET /about` (B20) visible to any authenticated role (SF-7 T002, D-2, R-identity-006.S2). */

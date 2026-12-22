@@ -9,7 +9,9 @@ import type {
   SpecLayerRecord,
   SpecLayerStatus,
 } from '@fasrun/plugin-spec-common';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { parseSpecFile } from '@fasrun/plugin-spec-common';
+import { createHash } from 'node:crypto';
+import { and, notInArray, asc, desc, eq, sql } from 'drizzle-orm';
 import { changeProposal, currentSpecIndex, specLayer } from './schema/index.js';
 
 function toSpecLayer(row: typeof specLayer.$inferSelect): SpecLayerRecord {
@@ -311,4 +313,44 @@ export function createSpecRepository(database: OrgScopedDatabaseService): SpecRe
       });
     },
   };
+}
+
+export async function syncCurrentSpecs(
+  database: OrgScopedDatabaseService,
+  orgId: string,
+  repo: string,
+  files: Record<string, string>,
+  sha: string,
+  createdBy: string,
+) {
+  const specs = Object.entries(files).map(([path, text]) => {
+    const capability = path.slice('fasrun/specs/'.length, -'/spec.md'.length);
+    const parsed = parseSpecFile(path, capability, text);
+    return {
+      orgId,
+      repo,
+      capability: parsed.capability,
+      specPath: path,
+      specVersion: sha,
+      createdBy,
+      contentHash: createHash('sha256').update(text).digest('hex'),
+    };
+  });
+  return database.withOrg(orgId, async (tx) => {
+    const repository = createSpecRepository({ ...database, withOrg: (_, run) => run(tx) });
+    for (const spec of specs) await repository.upsertCurrentSpecIndex(spec);
+    await tx.delete(currentSpecIndex).where(
+      and(
+        eq(currentSpecIndex.orgId, orgId),
+        eq(currentSpecIndex.repo, repo),
+        specs.length
+          ? notInArray(
+              currentSpecIndex.capability,
+              specs.map((s) => s.capability),
+            )
+          : undefined,
+      ),
+    );
+    return specs.length;
+  });
 }

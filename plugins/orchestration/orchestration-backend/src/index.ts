@@ -5,6 +5,7 @@ export type {
   TeamOrchestrationService,
 } from '@fasrun/plugin-orchestration-node';
 export {
+  githubIssueUrl,
   registerOrchestrationRoutes,
   type RegisterOrchestrationRoutesOptions,
 } from './application/orchestration-routes.js';

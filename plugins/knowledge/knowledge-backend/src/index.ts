@@ -38,3 +38,4 @@ export {
 export { createKnowledgeRepository, type KnowledgeRepository } from './infrastructure/knowledge-repository.js';
 export { createM5KnowledgeRepository, type M5KnowledgeRepository } from './infrastructure/m5-knowledge-repository.js';
 export { knowledgePlugin as default, knowledgePlugin } from './starter/plugin.js';
+export { withOrganizationLock, bootstrapOrganizationDefaults } from './application/org-defaults-bootstrap.js';

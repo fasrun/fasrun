@@ -2,6 +2,8 @@
 import type { PortalAuthSession } from '../auth.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
+import { TenantPage } from './TenantPage.js';
+import { livePaths } from './api/portal-api.js';
 import { useShell } from './shell/use-shell.js';
 import { NotificationDrawer, ProfileDrawer, QuotaDrawer, StatusBar } from './shell/details.js';
 import { createFrontendAppRegistry, groupShellNav } from '@fasrun/frontend-app';
@@ -335,6 +337,8 @@ export function PortalWorkbenchApp({
   const rolePreset = authSession
     ? (authSession.roles.find((r): r is PortalRolePreset => Object.hasOwn(ROLE_PERSONAS, r)) ?? 'viewer')
     : demoRole;
+  const live = authSession?.apiBacked === true;
+  const [liveUnread, setLiveUnread] = useState(0);
   const portalScopes = authSession?.scopes ?? XINGHE_PORTAL_SCOPES;
   const persona = authSession
     ? {
@@ -1563,24 +1567,33 @@ export function PortalWorkbenchApp({
 
   const platformOnly = rolePreset === 'platform_admin';
   const admin = activeSurface === 'admin';
-  const visibleNavItems = platformOnly
-    ? admin
-      ? registry.getVisiblePlatformNavItems(persona.permissions)
-      : []
-    : registry.getVisibleNavItems(activeSurface, persona.permissions);
+  const visibleNavItems = live
+    ? registry
+        .getVisibleNavItems(activeSurface, persona.permissions)
+        .filter(
+          (item) =>
+            livePaths.includes(item.path) || item.path === '/admin/platform/orgs' || item.path === '/admin/members',
+        )
+    : platformOnly
+      ? admin
+        ? registry.getVisiblePlatformNavItems(persona.permissions)
+        : []
+      : registry.getVisibleNavItems(activeSurface, persona.permissions);
   const groups = groupShellNav(visibleNavItems);
   const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
-  const showAdminEntry = registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
+  const showAdminEntry = live
+    ? persona.permissions.has('integration.manage') || persona.permissions.has('org.provision')
+    : registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
   const showBackupAlertStrip =
     !authSession &&
     activeSurface === 'admin' &&
     persona.permissions.has('platform.backup_view') &&
     (backupReport.alertLevel === 'critical' || !backupReport.status.walArchiveHealthy);
   const showCreateWork = registry.canShowCreateWorkAction(persona.permissions);
-  const showStatusBar = admin && showAdminEntry;
+  const showStatusBar = !live && admin && showAdminEntry;
   const resolution = registry.resolvePage(currentPath, persona.permissions);
 
-  const unreadNotificationCount = scopedState.notifications.filter((n) => n.readAt === null).length;
+  const unreadNotificationCount = live ? liveUnread : scopedState.notifications.filter((n) => n.readAt === null).length;
 
   const onlineNodeCount = scopedState.nodes.filter((n) => n.status === 'online' || n.status === 'busy').length;
 
@@ -1611,12 +1624,14 @@ export function PortalWorkbenchApp({
   const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
   const switchLabel = admin ? '返回工作台' : '进入管理控制台';
   const switchSurface = () =>
-    navigate(
-      admin
-        ? '/'
-        : ((platformOnly ? adminNavItems.find((n) => n.group === 'platform') : adminNavItems[0])?.path ??
-            '/admin/dispatch'),
-    );
+    live
+      ? navigate(admin ? '/' : '/admin/integrations')
+      : navigate(
+          admin
+            ? '/'
+            : ((platformOnly ? adminNavItems.find((n) => n.group === 'platform') : adminNavItems[0])?.path ??
+                '/admin/dispatch'),
+        );
   const canSwitch = showAdminEntry && !(admin && platformOnly);
   const expanded = (name: string) => ({
     expanded: popup === name,
@@ -1624,6 +1639,7 @@ export function PortalWorkbenchApp({
   });
   const workspace = {
     teamHint: (id: string | null) => {
+      if (live) return '';
       if (!admin)
         return (
           '待办 ' +
@@ -1636,7 +1652,16 @@ export function PortalWorkbenchApp({
     ...(admin && !platformOnly && persona.permissions.has('team.manage')
       ? { onCreateTeam: () => setNoticeBanner('创建新团队 / 工作空间 · 请联系组织管理员配置团队成员与权限。') }
       : {}),
-    scopes: platformOnly ? { ...portalScopes, adminScopes: [], workbenchScopes: [] } : portalScopes,
+    scopes: live
+      ? {
+          ...portalScopes,
+          adminScopes: portalScopes.adminScopes.some((o) => o.orgId === orgId)
+            ? portalScopes.adminScopes
+            : portalScopes.workbenchScopes,
+        }
+      : platformOnly
+        ? { ...portalScopes, adminScopes: [], workbenchScopes: [] }
+        : portalScopes,
     surface: activeSurface,
     currentOrgId: orgId,
     currentTeamId: teamId,
@@ -1829,7 +1854,7 @@ export function PortalWorkbenchApp({
             {!admin && <ArrowRight className="console-entry-arrow" size={14} />}
           </button>
         )}
-        {!platformOnly && (
+        {!live && !platformOnly && (
           <button
             type="button"
             className={mini ? 'quota-mini-btn' : 'quota-card'}
@@ -1950,38 +1975,40 @@ export function PortalWorkbenchApp({
               </button>
             </div>
             <div ref={topbarActions} className="topbar-actions">
-              <div className="fr-anchor" data-popup="health">
-                <button
-                  type="button"
-                  data-shell-tip={healthLabel}
-                  aria-label={healthLabel + ' ' + latency}
-                  className={'health-pill ' + health}
-                  data-testid="health-trigger"
-                  aria-expanded={popup === 'health'}
-                  onClick={() => shell.toggle('health')}
-                >
-                  <i className={'health-dot ' + health} />
-                  <span>{healthLabel}</span>
-                  <span className="health-latency">{latency}</span>
-                </button>
-                {popup === 'health' && (
-                  <div className="shell-pop">
-                    <strong>{healthLabel} · 本地巡检</strong>
-                    {visibleNodes.map((n, index) => (
-                      <span key={n.id}>
-                        {n.hostname} ·{' '}
-                        {n.status === 'offline' || health === 'offline'
-                          ? '离线'
-                          : (n.status === 'busy' ? '忙碌' : '在线') + ' · ' + (18 + index * 3) + 'ms'}
-                      </span>
-                    ))}
-                    <button type="button" data-testid="health-check" onClick={inspect}>
-                      一键自检
-                    </button>
-                  </div>
-                )}
-              </div>
-              {(showCreateWork || admin) && (
+              {!live && (
+                <div className="fr-anchor" data-popup="health">
+                  <button
+                    type="button"
+                    data-shell-tip={healthLabel}
+                    aria-label={healthLabel + ' ' + latency}
+                    className={'health-pill ' + health}
+                    data-testid="health-trigger"
+                    aria-expanded={popup === 'health'}
+                    onClick={() => shell.toggle('health')}
+                  >
+                    <i className={'health-dot ' + health} />
+                    <span>{healthLabel}</span>
+                    <span className="health-latency">{latency}</span>
+                  </button>
+                  {popup === 'health' && (
+                    <div className="shell-pop">
+                      <strong>{healthLabel} · 本地巡检</strong>
+                      {visibleNodes.map((n, index) => (
+                        <span key={n.id}>
+                          {n.hostname} ·{' '}
+                          {n.status === 'offline' || health === 'offline'
+                            ? '离线'
+                            : (n.status === 'busy' ? '忙碌' : '在线') + ' · ' + (18 + index * 3) + 'ms'}
+                        </span>
+                      ))}
+                      <button type="button" data-testid="health-check" onClick={inspect}>
+                        一键自检
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {(showCreateWork || (admin && !live)) && (
                 <div
                   className="fr-anchor fr-split"
                   data-popup="quick"
@@ -2114,7 +2141,7 @@ export function PortalWorkbenchApp({
                   aria-label={'通知中心 · ' + unreadNotificationCount + ' 条未读'}
                   data-testid="topbar-notifications-btn"
                   data-shell-tip="通知中心"
-                  onClick={() => shell.open('notifications')}
+                  onClick={() => (live ? navigate('/notifications') : shell.open('notifications'))}
                 >
                   <Bell size={16} />
                   {unreadNotificationCount > 0 && (
@@ -2140,7 +2167,7 @@ export function PortalWorkbenchApp({
                   onLogout={exit}
                   onOpenSettings={() => shell.open('profile')}
                   onShortcuts={() => setShortcuts(true)}
-                  {...(!platformOnly ? { onQuota: () => shell.open('quota') } : {})}
+                  {...(!live && !platformOnly ? { onQuota: () => shell.open('quota') } : {})}
                 />
               </div>
             </div>
@@ -2157,7 +2184,7 @@ export function PortalWorkbenchApp({
           </span>
         )}
         <div className="fr-body">
-          {health === 'offline' && (
+          {!live && health === 'offline' && (
             <SystemBanner
               tone="offline"
               title="当前离线"
@@ -2255,7 +2282,32 @@ export function PortalWorkbenchApp({
               </>
             ) : (
               <div className="fr-content" ref={settingsRoot}>
-                {resolution.status === 'ok' ? (
+                {live && livePaths.includes(currentPath) ? (
+                  <TenantPage
+                    key={[orgId, teamId, currentPath, selectedWorkId].join('/')}
+                    session={authSession}
+                    path={currentPath}
+                    workId={selectedWorkId}
+                    navigate={navigate}
+                    onUnread={setLiveUnread}
+                    openWork={(id) => {
+                      markDirty(false);
+                      if (syncBrowserUrl) {
+                        const url = new URL(window.location.href);
+                        url.searchParams.set('work', id);
+                        window.history.replaceState(null, '', url);
+                      }
+                      orchestrationActions.onOpenWorkDetail(id);
+                    }}
+                  />
+                ) : live && !['/settings', '/admin/platform/orgs', '/admin/members'].includes(currentPath) ? (
+                  <section>
+                    <h1>当前页面暂不可用</h1>
+                    <button type="button" onClick={() => navigate('/')}>
+                      返回工作台
+                    </button>
+                  </section>
+                ) : resolution.status === 'ok' ? (
                   resolution.page.render(ctx)
                 ) : resolution.status === 'forbidden' ? (
                   <section role="alert" data-testid="page-forbidden">

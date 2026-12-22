@@ -384,9 +384,18 @@ importers:
       '@fasrun/plugin-entry-common':
         specifier: workspace:*
         version: link:../../plugins/entry/entry-common
+      '@fasrun/plugin-environment-backend':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-backend
+      '@fasrun/plugin-governance-backend':
+        specifier: workspace:*
+        version: link:../../plugins/governance/governance-backend
       '@fasrun/plugin-identity-backend':
         specifier: workspace:*
         version: link:../../plugins/identity/identity-backend
+      '@fasrun/plugin-knowledge-backend':
+        specifier: workspace:*
+        version: link:../../plugins/knowledge/knowledge-backend
       '@fasrun/plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime

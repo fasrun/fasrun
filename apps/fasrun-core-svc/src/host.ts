@@ -16,6 +16,7 @@ import {
 } from '@fasrun/backend-plugin-api';
 import {
   createBackend,
+  type OrgScopedDatabaseService,
   createDatabaseService,
   createDataRefService,
   createEventsService,
@@ -38,6 +39,9 @@ import {
   createWebhookSubscriptionRepository,
   createWebhookSubscriptionService,
   parseMasterKeyring,
+  githubClient,
+  githubRepo,
+  type GithubSnapshot,
   registerConnectAdminRoutes,
   registerConnectExtensibilityRoutes,
   registerConnectStoreInternalRoutes,
@@ -159,6 +163,8 @@ import {
 import {
   createCodeMapService,
   createExternalContextSourceService,
+  withOrganizationLock,
+  bootstrapOrganizationDefaults,
   createKnowledgeGovernanceService,
   createKnowledgeRepository,
   createM5KnowledgeRepository,
@@ -177,6 +183,7 @@ import {
   createDriftFindingRepository,
   createSpecDriftDetectionService,
   createSpecRepository,
+  syncCurrentSpecs,
   registerSpecRoutes,
   type PeriodicDriftAuditRunner,
   type ResolveRepoSpecSnapshotFn,
@@ -190,6 +197,8 @@ import {
   createRiskMergeRepository,
   createScheduleRuleService,
   createTeamOrchestrationService,
+  githubIssueUrl,
+  createWorkIntakeService,
   registerOrchestrationRoutes,
   type AutoApproveAndEnqueueInput,
   type OrchestrationRepository,
@@ -637,7 +646,33 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
   });
   hostMcpClientRegistryRef.current = mcpClientRegistryService;
+  const github = githubClient(config.get('CONNECT_URL'), internalToken);
   registerConnectAdminRoutes(assembled.server, {
+    github,
+    recordGithubHealth: (orgId, id, status) => connectRepo.recordGithubHealth(orgId, id, status),
+    async authorizePull(request, repo, id) {
+      const principal = request.fasrunPrincipal!;
+      const teamId = request.fasrunScope?.teamId;
+      const setting = await knowledgeRepo.getRepoSetting(principal.orgId, repo);
+      const cache = await knowledgeRepo.getLatestFasfileCache(principal.orgId, repo);
+      if (!setting || cache?.parsedSummary.integrationId !== id || (teamId && teamId !== setting.teamId))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '请先在当前团队接入该仓库');
+      for (const permission of ['integration.manage', 'work.create']) {
+        const team = permission === 'work.create' ? setting.teamId : null;
+        if (
+          (
+            await wrappedHostAuth?.authorize?.({
+              principal,
+              permission,
+              scopeType: team ? 'team' : 'organization',
+              scopeId: team ?? principal.orgId,
+            })
+          )?.allowed
+        )
+          return;
+      }
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '缺少同步权限');
+    },
     prefix: '/api/connect/v1',
     mcpClientRegistryService,
   });
@@ -680,6 +715,58 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     registerConnectStoreInternalRoutes(assembled.server, {
       repository: connectRepo,
       inboxRepository: inboxRepo,
+      async onIssue(body, discussionId) {
+        const { orgId, workItem } = body;
+        const repo = githubRepo.safeParse(workItem?.repo);
+        if (!repo.success || !workItem) return 'unmanaged';
+        const integration = await connectRepo.findIntegrationById(orgId, body.integrationId);
+        const setting = await knowledgeRepo.getRepoSetting(orgId, repo.data);
+        const cache = await knowledgeRepo.getLatestFasfileCache(orgId, repo.data);
+        if (
+          !setting?.teamId ||
+          integration?.disabledAt ||
+          !integration?.scope.includes(repo.data) ||
+          cache?.parsedSummary.integrationId !== body.integrationId
+        )
+          return 'unmanaged';
+        const sourceEventKey = `github:issue:${repo.data}#${workItem.externalNumber}`;
+        const externalId = body.payloadSummary.githubUserId;
+        const link =
+          typeof externalId === 'string' && /^\d+$/.test(externalId)
+            ? await identityDirectoryRepo.findExternalAccountLink(orgId, 'github', externalId)
+            : undefined;
+        if (!link?.memberId || link.status !== 'linked') {
+          await audit.record(
+            { orgId, actorId: 'connect-gateway', requestId: body.deliveryId },
+            'connect.issue_link_pending',
+            { sourceEventKey, reason: 'unlinked_github_account' },
+          );
+          return 'pending';
+        }
+        const memberId = link.memberId;
+        const teamId = setting.teamId;
+        return withOrganizationLock(orchestrationDb, orgId, sourceEventKey, async (db) => {
+          const member = await identityDirectoryRepo.getMemberById(orgId, memberId);
+          const result = await createWorkIntakeService({ ...intakeServices(db), authz: identityAuthzService }).intake({
+            orgId,
+            source: 'github',
+            sourceEventKey,
+            title: workItem.title,
+            projectId: setting.id,
+            teamId,
+            repo: repo.data,
+            processTemplateId: setting.defaultProcessTemplateId,
+            discussionId,
+            triggerMemberId: memberId,
+            memberActive: member?.deactivatedAt === null,
+            requestId: body.deliveryId,
+          });
+          if (!result.accepted) return 'pending' as const;
+          if (result.deduplicated) return 'duplicate' as const;
+          await notifyIntake(db('entry'), result.work, teamId, body.deliveryId);
+          return 'accepted' as const;
+        });
+      },
       writebackRepository: writebackRepo,
       modelCallRepository: modelCallRepo,
       dataRef: connectDataRef,
@@ -712,11 +799,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(oidcIssuer ? { issuer: oidcIssuer } : {}),
     ...(oidcAudience ? { defaultAudience: oidcAudience } : {}),
   });
+  const knowledgeDb = createDatabaseService(pool, 'knowledge');
+  const initializeDefaults = (orgId: string, limit?: number) =>
+    bootstrapOrganizationDefaults(
+      knowledgeDb,
+      orgId,
+      { createEnvironmentRepository, createGovernanceRepository },
+      limit,
+    );
   const scopeService = createScopeService({
     directoryRepository: identityDirectoryRepo,
     rbacRepository: rbacRepo,
     audit,
-    ...(options.listCandidateOrgIds ? { listCandidateOrgIds: options.listCandidateOrgIds } : {}),
+    listCandidateOrgIds:
+      options.listCandidateOrgIds ??
+      (async () => ((await hostPlatformAdminRef.current?.listOrganizations()) ?? []).map((o) => o.orgId)),
   });
   const productVersion = config.get('PRODUCT_VERSION');
   const sourceRef = config.get('SOURCE_REF');
@@ -746,6 +843,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     });
   }
+  assembled.server.addHook('preHandler', async (request) => {
+    if (request.routeOptions.url !== '/api/identity/v1/me/scopes') return;
+    const orgId = request.fasrunPrincipal?.orgId;
+    if (orgId && (await identityDirectoryRepo.getOrganization(orgId))) await initializeDefaults(orgId);
+  });
   registerDeviceAuthRoutes(assembled.server, deviceAuthService, { prefix: '/api/identity/v1' });
   registerScopesRoute(assembled.server, scopeService, { prefix: '/api/identity/v1' });
   registerAboutRoute(assembled.server, aboutService, { prefix: '/api/identity/v1' });
@@ -1142,6 +1244,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         actorId,
         requestId,
       });
+      await initializeDefaults(orgId, monthlyLimitUsd);
     },
   });
   hostPlatformAdminRef.current = platformAdminService;
@@ -1412,7 +1515,90 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       : {}),
   });
 
+  function intakeServices(db: (schema: string) => OrgScopedDatabaseService) {
+    return {
+      repository: createOrchestrationRepository(db('orchestration')),
+      authorizationService: createAuthorizationService({
+        repository: createAuthorizationRepository(db('identity')),
+        audit,
+      }),
+      audit,
+    };
+  }
+  async function notifyIntake(
+    db: OrgScopedDatabaseService,
+    work: { orgId: string; id: string; title: string; triggerMemberId: string },
+    teamId: string,
+    requestId: string,
+    goal?: string,
+  ) {
+    const entry = createTodoNotificationService({ repository: createEntryTodoNotificationRepository(db), audit });
+    const { orgId, id: workId, triggerMemberId: actorId } = work;
+    const title = '确认受理 · ' + work.title;
+    await entry.createTodo({
+      orgId,
+      workId,
+      gateId: 'intake:' + workId,
+      teamId,
+      kind: 'waiting_input',
+      title,
+      assigneeMemberIds: [actorId],
+      decisionCard: {
+        blockingReason: goal || '请确认工作目标与受理信息。',
+        options: [{ id: 'confirm', label: '确认', value: 'confirmed', recommended: true }],
+        recommendedOptionId: 'confirm',
+        allowFreeTextAnswer: true,
+      },
+      actorId,
+      requestId,
+    });
+    await entry.createNotification({
+      orgId,
+      workId,
+      recipientMemberId: actorId,
+      topic: 'intake.' + workId,
+      severity: 'info',
+      title: '工作已受理',
+      summary: work.title,
+      actorId,
+    });
+  }
   registerOrchestrationRoutes(assembled.server, {
+    teamScope: (request) => request.fasrunScope?.teamId,
+    async createManagedWork(input) {
+      const { orgId, payload } = input;
+      const repo = payload.repo.toLowerCase();
+      const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
+      if (!setting) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先接入目标仓库');
+      if (setting.teamId && setting.teamId !== payload.teamId)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库所属团队不匹配');
+      return withOrganizationLock(
+        orchestrationDb,
+        orgId,
+        'workbench:' + (input.idempotencyKey ?? input.requestId),
+        async (db) => {
+          const service = createTeamOrchestrationService({
+            ...intakeServices(db),
+            authzService: identityAuthzService,
+            isMemberActive: async (org, id) =>
+              (await identityDirectoryRepo.getMemberById(org, id))?.deactivatedAt === null,
+            isServiceAccountActive: async (org, id) =>
+              (await serviceAccountService.getServiceAccount(org, id))?.deactivatedAt === null,
+          });
+          const result = await service.createWorkFromWorkbench({
+            ...input,
+            payload: {
+              ...payload,
+              repo,
+              processTemplateId: payload.processTemplateId ?? setting.defaultProcessTemplateId,
+            },
+          });
+          if (!result.deduplicated)
+            await notifyIntake(db('entry'), result.work, payload.teamId, input.requestId, payload.goal);
+          return result;
+        },
+      );
+    },
     prefix: '/api/orchestration/v1',
     teamOrchestrationService,
     scheduleRuleService,
@@ -1455,24 +1641,29 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     prefix: '/api/spec/v1',
     driftService: specDriftDetectionService,
     archivedDesignIndexService,
-    ...(options.resolveRepoSpecSnapshot ? { resolveRepoSpecSnapshot: options.resolveRepoSpecSnapshot } : {}),
+    resolveRepoSpecSnapshot:
+      options.resolveRepoSpecSnapshot ??
+      (async (orgId, repo) => {
+        const files = (await knowledgeRepo.getLatestFasfileCache(orgId, repo))?.parsedSummary.specFiles;
+        return { specFiles: (files ?? {}) as Record<string, string> };
+      }),
   });
 
-  const knowledgeDb = createDatabaseService(pool, 'knowledge');
   const knowledgeRepo = createKnowledgeRepository(knowledgeDb);
+  const resolveOrgMaxAutonomyLevel: (orgId: string) => Promise<KnowledgeAutonomyLevel> =
+    options.resolveOrgMaxAutonomyLevel ??
+    (async (orgId) => {
+      const policies = await securityPolicyService.listActivePolicies(orgId);
+      for (const pol of policies) {
+        const ceiling = pol.rulePayload['maxAutonomyLevel'];
+        if (ceiling === 'L1' || ceiling === 'L2' || ceiling === 'L3') return ceiling;
+      }
+      return 'L2';
+    });
   const knowledgeService = createKnowledgeGovernanceService({
     repository: knowledgeRepo,
     audit,
-    resolveOrgMaxAutonomyLevel:
-      options.resolveOrgMaxAutonomyLevel ??
-      (async (orgId) => {
-        const policies = await securityPolicyService.listActivePolicies(orgId);
-        for (const pol of policies) {
-          const ceiling = pol.rulePayload['maxAutonomyLevel'];
-          if (ceiling === 'L1' || ceiling === 'L2' || ceiling === 'L3') return ceiling;
-        }
-        return 'L2';
-      }),
+    resolveOrgMaxAutonomyLevel,
   });
   const m5KnowledgeRepo = createM5KnowledgeRepository(knowledgeDb);
   const resolveOrgContentExclusions = async (orgId: string) => {
@@ -1518,6 +1709,79 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerKnowledgeRoutes(assembled.server, {
     prefix: '/api/knowledge/v1',
     knowledgeService,
+    teamScope: (request) => request.fasrunScope?.teamId,
+    async repoOptions(orgId, repos) {
+      const environments = (await environmentRepository.listEnvTemplates(orgId)).map(({ id, name }) => ({ id, name }));
+      const integrations = Object.fromEntries(
+        (await knowledgeRepo.listFasfileCaches(orgId))
+          .filter((f) => repos.has(f.repo) && f.parsedSummary.integrationId)
+          .map((f) => [f.repo, f.parsedSummary.integrationId]),
+      );
+      return { environments, integrations };
+    },
+    async syncRepository(orgId, actorId, requestId, input, connect, team) {
+      const repo = githubRepo.parse(input.repo);
+      await initializeDefaults(orgId);
+      const previous = await knowledgeRepo.getRepoSetting(orgId, repo);
+      if (!connect && !previous) throw new FasrunError(ErrorCodes.NOT_FOUND, '请先接入仓库');
+      const current = (await knowledgeRepo.getLatestFasfileCache(orgId, repo))?.parsedSummary.integrationId;
+      const id = (connect && input.integrationId) || current;
+      const integration = (await connectRepo.listIntegrations(orgId)).find(
+        (item) =>
+          item.provider === 'github' && !item.disabledAt && item.scope.includes(repo) && (!id || id === item.id),
+      );
+      if (!integration) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先在外部接入中登记该仓库的 GitHub 凭据');
+      const teams = await identityDirectoryRepo.listTeams(orgId);
+      const teamId = (connect && input.teamId) || previous?.teamId || team || teams[0]?.id;
+      if (
+        !teamId ||
+        !teams.some((t) => t.id === teamId) ||
+        (team && (team !== teamId || (previous?.teamId && team !== previous.teamId)))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
+      const environments = await environmentRepository.listEnvTemplates(orgId);
+      const defaultEnvTemplateId = input.defaultEnvTemplateId ?? previous?.defaultEnvTemplateId ?? environments[0]?.id;
+      if (!defaultEnvTemplateId || !environments.some((e) => e.id === defaultEnvTemplateId))
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '环境模板无效');
+      const processes = await knowledgeRepo.listProcessTemplates(orgId);
+      const defaultProcessTemplateId =
+        input.defaultProcessTemplateId ??
+        previous?.defaultProcessTemplateId ??
+        processes.find((p) => p.templateKey === 'std-feature-flow')?.id;
+      const autonomyLevel = input.autonomyLevel ?? previous?.autonomyLevel ?? 'L1';
+      const snapshot = await github<GithubSnapshot>(orgId, actorId, { action: 'snapshot', id: integration.id, repo });
+      return withOrganizationLock(knowledgeDb, orgId, 'repo:' + repo, async (db) => {
+        const service = createKnowledgeGovernanceService({
+          repository: createKnowledgeRepository(db('knowledge')),
+          audit,
+          resolveOrgMaxAutonomyLevel,
+        });
+        const setting = connect
+          ? await service.upsertRepoSetting({
+              orgId,
+              actorId,
+              requestId,
+              payload: { repo, teamId, defaultEnvTemplateId, defaultProcessTemplateId, autonomyLevel },
+            })
+          : previous;
+        const { branch, sha, fasfile, specFiles } = snapshot;
+        const cached = await service.syncFasfileCache({
+          orgId,
+          actorId,
+          requestId,
+          payload: {
+            repo,
+            branch,
+            commitSha: sha,
+            rawContent: fasfile,
+            sourceUrl: 'https://github.com/' + repo + '/blob/' + sha + '/Fasfile',
+          },
+          snapshot: { integrationId: integration.id, specFiles },
+        });
+        const specCount = await syncCurrentSpecs(db('spec'), orgId, repo, specFiles, sha, actorId);
+        return { setting, specCount, branch, commitSha: cached.commitSha };
+      });
+    },
   });
   registerM5KnowledgeRoutes(assembled.server, {
     prefix: '/api/knowledge/v1',
@@ -2091,7 +2355,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const params = request.params as { id: string };
       const work = await orchestrationRepository.findWorkById(principal.orgId, params.id);
-      if (!work) {
+      if (!work || (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)) {
         return reply
           .status(404)
           .type('application/problem+json')
@@ -2106,6 +2370,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const summary = toMcpWorkSummary(work)!;
       const taskStatus = mapWorkStatusToMcpTaskStatus(summary.status);
       return reply.status(200).send({
+        ...work,
+        externalUrl: githubIssueUrl(work.sourceEventKey),
+        authorization: await identityAuthorizationRepo.findAuthorizationRecordById(
+          principal.orgId,
+          work.authorizationRecordId,
+        ),
         id: summary.id,
         projectId: summary.projectId,
         teamId: summary.teamId ?? null,

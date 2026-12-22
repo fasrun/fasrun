@@ -130,6 +130,7 @@ export interface CreateExecutionRunInput {
 
 export interface EnvironmentRepository {
   createEnvTemplate(input: {
+    readonly insertOnly?: boolean;
     readonly orgId: string;
     readonly template: ExecutionEnvTemplateInput;
     readonly createdBy: string;
@@ -191,28 +192,38 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
   return {
     async createEnvTemplate(input) {
       return database.withOrg(input.orgId, async (tx) => {
-        const [created] = await tx
-          .insert(executionEnvTemplate)
-          .values({
-            id: newId('env'),
-            orgId: input.orgId,
-            name: input.template.name,
-            templateVersion: input.template.templateVersion,
-            executorChain: [...input.template.executorChain],
-            callModePreference: input.template.callModePreference,
-            allowApiFallback: input.template.allowApiFallback,
-            requiredLabels: { ...input.template.requiredLabels },
-            allowedDomains: [...input.template.allowedDomains],
-            allowedTools: [...input.template.allowedTools],
-            allowedModels: [...input.template.allowedModels],
-            preHooks: [...input.template.preHooks],
-            postHooks: [...input.template.postHooks],
-            e2eConfig: input.template.e2eConfig ? { ...input.template.e2eConfig } : null,
-            timeoutSeconds: input.template.timeoutSeconds,
-            createdBy: input.createdBy,
-          })
-          .returning();
-        return toEnvTemplateRecord(created!);
+        const insert = tx.insert(executionEnvTemplate).values({
+          id: newId('env'),
+          orgId: input.orgId,
+          name: input.template.name,
+          templateVersion: input.template.templateVersion,
+          executorChain: [...input.template.executorChain],
+          callModePreference: input.template.callModePreference,
+          allowApiFallback: input.template.allowApiFallback,
+          requiredLabels: { ...input.template.requiredLabels },
+          allowedDomains: [...input.template.allowedDomains],
+          allowedTools: [...input.template.allowedTools],
+          allowedModels: [...input.template.allowedModels],
+          preHooks: [...input.template.preHooks],
+          postHooks: [...input.template.postHooks],
+          e2eConfig: input.template.e2eConfig ? { ...input.template.e2eConfig } : null,
+          timeoutSeconds: input.template.timeoutSeconds,
+          createdBy: input.createdBy,
+        });
+        const [created] = await (input.insertOnly ? insert.onConflictDoNothing() : insert).returning();
+        if (created) return toEnvTemplateRecord(created);
+        const [saved] = await tx
+          .select()
+          .from(executionEnvTemplate)
+          .where(
+            and(
+              eq(executionEnvTemplate.orgId, input.orgId),
+              eq(executionEnvTemplate.name, input.template.name),
+              eq(executionEnvTemplate.templateVersion, input.template.templateVersion),
+            ),
+          );
+        if (!saved) throw new Error('Missing organization baseline after conflict');
+        return toEnvTemplateRecord(saved);
       });
     },
 

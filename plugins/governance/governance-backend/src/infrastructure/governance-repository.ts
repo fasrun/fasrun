@@ -121,6 +121,7 @@ export interface GovernanceRepository {
   listBudgetPolicies(orgId: string): Promise<readonly BudgetPolicyRecord[]>;
   findBudgetPolicyById(orgId: string, policyId: string): Promise<BudgetPolicyRecord | undefined>;
   upsertBudgetPolicy(input: {
+    readonly insertOnly?: boolean;
     readonly orgId: string;
     readonly scopeType: BudgetScopeType;
     readonly scopeRefId: string;
@@ -230,6 +231,7 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
           );
         const now = new Date();
         if (existing) {
+          if (input.insertOnly) return toBudgetPolicy(existing);
           const [updated] = await tx
             .update(budgetPolicy)
             .set({
@@ -248,26 +250,36 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
           return toBudgetPolicy(updated!);
         }
 
-        const [created] = await tx
-          .insert(budgetPolicy)
-          .values({
-            id: newId('bdg'),
-            orgId: input.orgId,
-            scopeType: input.scopeType,
-            scopeRefId: input.scopeRefId,
-            parentPolicyId: input.parentPolicyId,
-            currency: input.currency,
-            monthlyLimit: input.monthlyLimit.toFixed(6),
-            mode: input.mode,
-            warnThresholdPct: input.warnThresholdPct,
-            hardThresholdPct: input.hardThresholdPct,
-            downgradeModelProfile: input.downgradeModelProfile,
-            createdAt: now,
-            updatedAt: now,
-            createdBy: input.actorId,
-          })
-          .returning();
-        return toBudgetPolicy(created!);
+        const insert = tx.insert(budgetPolicy).values({
+          id: newId('bdg'),
+          orgId: input.orgId,
+          scopeType: input.scopeType,
+          scopeRefId: input.scopeRefId,
+          parentPolicyId: input.parentPolicyId,
+          currency: input.currency,
+          monthlyLimit: input.monthlyLimit.toFixed(6),
+          mode: input.mode,
+          warnThresholdPct: input.warnThresholdPct,
+          hardThresholdPct: input.hardThresholdPct,
+          downgradeModelProfile: input.downgradeModelProfile,
+          createdAt: now,
+          updatedAt: now,
+          createdBy: input.actorId,
+        });
+        const [created] = await (input.insertOnly ? insert.onConflictDoNothing() : insert).returning();
+        if (created) return toBudgetPolicy(created);
+        const [saved] = await tx
+          .select()
+          .from(budgetPolicy)
+          .where(
+            and(
+              eq(budgetPolicy.orgId, input.orgId),
+              eq(budgetPolicy.scopeType, input.scopeType),
+              eq(budgetPolicy.scopeRefId, input.scopeRefId),
+            ),
+          );
+        if (!saved) throw new Error('Missing organization baseline after conflict');
+        return toBudgetPolicy(saved);
       });
     },
 

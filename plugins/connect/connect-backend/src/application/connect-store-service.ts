@@ -78,6 +78,10 @@ export function registerConnectStoreInternalRoutes(
   server: FastifyInstance,
   options: {
     readonly repository: ConnectStoreRepository;
+    onIssue?: (
+      body: InternalInboxSubmitRequest,
+      discussionId: string,
+    ) => Promise<NonNullable<InternalInboxSubmitResult['intake']>>;
     readonly inboxRepository?: ConnectInboxRepository;
     readonly writebackRepository?: ConnectWritebackRepository;
     readonly modelCallRepository?: ModelCallRepository;
@@ -219,7 +223,23 @@ export function registerConnectStoreInternalRoutes(
       createdBy: 'connect-gateway',
     });
 
+    const issue =
+      body.provider === 'github' &&
+      body.eventType === 'issues' &&
+      body.workItem?.kind === 'issue' &&
+      body.workItem.state === 'open' &&
+      ['opened', 'reopened'].includes(String(body.action));
     if (!inboxRes.inserted) {
+      const pending = inboxRes.pending;
+      if (pending && issue && options.onIssue) {
+        const intake = await options.onIssue(body, pending.discussionId);
+        if (intake !== 'pending')
+          await options.inboxRepository.markInboxProcessed(body.orgId, pending.inboxId, clock(), {
+            intake,
+            discussionId: pending.discussionId,
+          });
+        return reply.send({ inserted: false, duplicate: true, intake, eventsEmitted: 0 });
+      }
       const duplicateResult: InternalInboxSubmitResult = {
         inserted: false,
         duplicate: true,
@@ -385,9 +405,35 @@ export function registerConnectStoreInternalRoutes(
       }
     }
 
-    await options.inboxRepository.markInboxProcessed(body.orgId, inboxRes.inboxId, clock());
+    let intake: InternalInboxSubmitResult['intake'];
+    if (issue && body.workItem && workItemId && options.onIssue) {
+      discussionId = (
+        await options.inboxRepository.upsertDiscussion({
+          orgId: body.orgId,
+          integrationId: body.integrationId,
+          workItemId,
+          externalThreadId: body.workItem.externalId,
+          topic: body.workItem.title,
+          createdBy: 'connect-gateway',
+        })
+      ).id;
+      // A failed admission can be resumed without republishing the normalized discussion.
+      await options.inboxRepository.markInboxProcessed(body.orgId, inboxRes.inboxId, clock(), {
+        discussionId,
+        intake: 'pending',
+      });
+      intake = await options.onIssue(body, discussionId);
+    }
+    if (intake !== 'pending')
+      await options.inboxRepository.markInboxProcessed(
+        body.orgId,
+        inboxRes.inboxId,
+        clock(),
+        discussionId && intake ? { discussionId, intake } : undefined,
+      );
 
     const result: InternalInboxSubmitResult = {
+      ...(intake ? { intake } : {}),
       inserted: true,
       duplicate: false,
       inboxId: inboxRes.inboxId,

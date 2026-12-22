@@ -19,6 +19,10 @@ export const GITHUB_PROVIDER_ADAPTER: ConnectProviderAdapter = {
     if (scope.length === 0) {
       errors.push('GitHub integration scope must include at least one repository or organization');
     }
+    if (config.credentialType === 'pat') {
+      if (!providedSecretKinds.includes('access_token')) errors.push('GitHub token required');
+      return errors.length ? { valid: false, errors } : { valid: true };
+    }
     const appId = config.appId;
     if (
       (typeof appId !== 'string' || appId.trim().length === 0) &&
@@ -41,7 +45,7 @@ export const GITHUB_PROVIDER_ADAPTER: ConnectProviderAdapter = {
     if (!providedSecretKinds.includes('private_key')) {
       errors.push('GitHub App integration requires a private_key secret');
     }
-    if (!providedSecretKinds.includes('webhook_secret')) {
+    if (config.credentialType !== 'app' && !providedSecretKinds.includes('webhook_secret')) {
       errors.push('GitHub App integration requires a webhook_secret secret');
     }
     return errors.length === 0 ? { valid: true } : { valid: false, errors };

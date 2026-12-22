@@ -387,6 +387,12 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     // =========================================================================
     // PART 2 (TC-TEAM-001): B6 Workbench Work Start -> Offboarding Pause -> Work Transfer
     // =========================================================================
+    await host.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+      payload: { repo: 'xinghe/billing-api', teamId: teamCore.id, autonomyLevel: 'L1' },
+    });
     const wb1Res = await server.inject({
       method: 'POST',
       url: '/api/orchestration/v1/works',

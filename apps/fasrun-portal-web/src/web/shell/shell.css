@@ -1887,3 +1887,125 @@
   border-radius: 999px;
   overflow-wrap: anywhere;
 }
+
+/* Tenant pages share the shell palette and standard 36px form controls. */
+.fr-shell .tenant-page {
+  width: min(100%, 1080px);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  --action: #1b56c6;
+}
+.fr-shell[data-theme='dark'] .tenant-page {
+  --action: #94bcff;
+}
+.tenant-page :is(h1, h2, h3, p, fieldset) {
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+  border: 0;
+}
+.tenant-page :is(fieldset, article, form, section) {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tenant-page :is(article, form) {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  padding: 20px;
+  background: var(--bg-surface);
+}
+.tenant-page :is(h2, h3) {
+  font-size: 14px;
+  font-weight: 600;
+}
+.tenant-page :is(p, span) {
+  color: var(--text-secondary);
+}
+.tenant-page :is(pre, code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.7 var(--font-mono);
+}
+.tenant-page :is(details, form label) {
+  min-width: 0;
+}
+.tenant-page :is(details, pre) {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+.tenant-page summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.tenant-page summary,
+.tenant-page a {
+  color: var(--action);
+}
+.tenant-page form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 18px;
+}
+.tenant-page form > :is(h2, button, p, label:has(textarea)) {
+  grid-column: 1/-1;
+}
+.tenant-page label {
+  display: grid;
+  gap: 6px;
+  font-weight: 500;
+}
+.tenant-page :is(input, select, textarea, button) {
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border-radius: var(--radius-md);
+  padding: 7px 12px;
+  min-height: 36px;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+}
+.tenant-page button {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+.tenant-page button:hover {
+  background: var(--bg-hover);
+}
+.tenant-page button.primary {
+  background: #1b56c6;
+  border-color: #1b56c6;
+  color: white;
+}
+.tenant-page button.primary:hover {
+  background: #174597;
+}
+.tenant-page :focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+.tenant-page .tenant-actions,
+.tenant-page .tenant-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.tenant-page .tenant-heading {
+  justify-content: space-between;
+}
+.tenant-page > .tenant-heading {
+  margin-bottom: 18px;
+}
+.tenant-page [role] {
+  margin-block: 14px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border-inline-start: 3px solid var(--action);
+}
+.tenant-page [role='alert'] {
+  border-color: var(--danger);
+}
