@@ -10,7 +10,7 @@ import type {
   IntegrationProvider,
   IntegrationSecretKind,
 } from '@fasrun/plugin-connect-common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { externalIntegration, integrationSecret } from './schema/index.js';
 
 function toExternalIntegration(
@@ -70,6 +70,7 @@ export interface ConnectStoreRepository {
   }): Promise<ExternalIntegration>;
   findIntegrationById(orgId: string, integrationId: string): Promise<ExternalIntegration | undefined>;
   listIntegrations(orgId: string): Promise<readonly ExternalIntegration[]>;
+  recordGithubHealth(orgId: string, integrationId: string, status: 'healthy' | 'degraded'): Promise<void>;
   disableIntegration(orgId: string, integrationId: string, disabledAt: Date): Promise<ExternalIntegration | undefined>;
   listEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]>;
 }
@@ -150,6 +151,22 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
           byIntegration.set(env.integrationId, list);
         }
         return rows.map((row) => toExternalIntegration(row, byIntegration.get(row.id) ?? []));
+      });
+    },
+
+    async recordGithubHealth(orgId, integrationId, status) {
+      await database.withOrg(orgId, async (tx) => {
+        await tx
+          .update(externalIntegration)
+          .set({ healthStatus: status, updatedAt: new Date(), version: sql`${externalIntegration.version} + 1` })
+          .where(
+            and(
+              eq(externalIntegration.orgId, orgId),
+              eq(externalIntegration.id, integrationId),
+              eq(externalIntegration.provider, 'github'),
+              isNull(externalIntegration.disabledAt),
+            ),
+          );
       });
     },
 

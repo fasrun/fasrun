@@ -1,0 +1,194 @@
+import type { PortalAuthSession } from '../../auth.js';
+import type { MemberPermissionsResponse, MemberProfileResponse } from '@fasrun/plugin-identity-common';
+
+export const livePaths = [
+  '/',
+  '/works',
+  '/works/detail',
+  '/works/new',
+  '/repos',
+  '/specs',
+  '/knowledge',
+  '/todos',
+  '/notifications',
+  '/admin/integrations',
+];
+export interface Work {
+  id: string;
+  title: string;
+  repo: string;
+  status: string;
+  phase: string;
+  source: string;
+  authorizationRecordId: string;
+  externalUrl: string | null;
+}
+export interface Repository {
+  id: string;
+  repo: string;
+  teamId: string;
+  defaultProcessTemplateId: string;
+  defaultEnvTemplateId: string;
+  autonomyLevel: string;
+}
+interface Template {
+  id: string;
+  name: string;
+  description?: string;
+  bodyMarkdown?: string;
+}
+interface Options {
+  items: Repository[];
+  environments: Template[];
+  integrations: Record<string, string>;
+}
+interface Todo {
+  id: string;
+  title: string;
+  workId: string;
+  teamId: string;
+  status: string;
+  decisionCard: { blockingReason: string; options: { id: string; label: string; value: string }[] };
+}
+interface Notice {
+  id: string;
+  title: string;
+  workId?: string;
+  summary: string;
+  readAt: string | null;
+}
+interface Capability {
+  capability: string;
+  specPath: string;
+  requirements: { id: string; title: string; body: string; scenarios: { id: string; title: string }[] }[];
+}
+interface Cache {
+  repo: string;
+  branch: string;
+  commitSha: string;
+  rawContent: string;
+  parsedSummary: { constraintsSummary?: unknown };
+}
+interface Integration {
+  id: string;
+  provider: string;
+  name: string;
+  healthStatus: string;
+  scope: string[];
+  disabledAt: string | null;
+}
+
+const works = '/api/orchestration/v1/works',
+  knowledge = '/api/knowledge/v1/',
+  entry = '/api/entry/v1/',
+  integrations = '/api/connect/v1/integrations',
+  me = '/api/identity/v1/me/';
+async function request<T>(url: string, signal?: AbortSignal, body?: object, key?: string): Promise<T> {
+  const response = await fetch(url, {
+    cache: 'no-store',
+    redirect: 'error',
+    ...(signal ? { signal } : {}),
+    ...(body
+      ? {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    if (response.status === 401) throw Error('登录已过期，请刷新页面重新登录。');
+    if (response.status === 403) throw Error('当前账号无此操作权限。');
+    const detail = response.headers.get('content-type')?.includes('json')
+      ? (JSON.parse(text) as { detail?: string }).detail
+      : undefined;
+    throw Error(detail || '请求失败，请检查接入配置后重试。');
+  }
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+export const portalApi = {
+  async load(session: PortalAuthSession, path: string, id: string | null, signal: AbortSignal) {
+    const get = <T>(url: string) => request<T>(url, signal);
+    const list = async <T>(url: string, enabled: boolean) => (enabled ? (await get<{ items: T[] }>(url)).items : []);
+    const team = session.teamId ? '?teamId=' + encodeURIComponent(session.teamId) : '';
+    const [scopes, profile, access] = await Promise.all([
+      get<PortalAuthSession['scopes']>(me + 'scopes'),
+      get<MemberProfileResponse>(me + 'profile'),
+      get<MemberPermissionsResponse>(me + 'permissions' + team),
+    ]);
+    if (
+      access.orgId !== session.orgId ||
+      access.memberId !== session.user.memberId ||
+      profile.member.orgId !== session.orgId
+    )
+      throw Error('组织范围已更改，请刷新页面。');
+    const permissions = new Set(access.effective.permissions.filter((p) => p.allowed).map((p) => p.permission));
+    const view = permissions.has('work.view');
+    const repoPage = ['/repos', '/knowledge', '/specs', '/admin/integrations'].includes(path);
+    const catalog = path === '/knowledge' || path === '/repos' || path === '/works/new';
+    const [settings, workList, work, todos, notifications, processes, templates, guidelines, caches, connections] =
+      await Promise.all([
+        view && (repoPage || path === '/' || path === '/works/new' || path === '/works')
+          ? get<Options>(knowledge + 'repo-settings')
+          : undefined,
+        list<Work>(works, view && (path === '/' || path === '/works')),
+        view && path === '/works/detail' && id ? get<Work>(works + '/' + encodeURIComponent(id)) : undefined,
+        list<Todo>(entry + 'todos' + team, view && (path === '/' || path === '/todos')),
+        list<Notice>(entry + 'notifications', true),
+        list<Template>(knowledge + 'processes', view && catalog),
+        list<Template>(knowledge + 'spec-templates', view && path === '/knowledge'),
+        list<{ title: string; contentMarkdown: string }>(knowledge + 'guidelines', view && path === '/knowledge'),
+        list<Cache>(knowledge + 'fasfile', view && repoPage),
+        list<Integration>(integrations, permissions.has('integration.manage') && repoPage),
+      ]);
+    const repos = settings?.items ?? [];
+    const specs =
+      path === '/specs'
+        ? await Promise.all(
+            repos.map((r) =>
+              get<{ repo: string; capabilities: Capability[] }>(
+                '/api/spec/v1/current?repo=' + encodeURIComponent(r.repo),
+              ),
+            ),
+          )
+        : [];
+    return {
+      permissions,
+      teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
+      member: profile.member.name,
+      repos,
+      envs: settings?.environments ?? [],
+      bindings: settings?.integrations ?? {},
+      workList,
+      work,
+      todos,
+      notifications,
+      processes,
+      templates,
+      guidelines,
+      caches,
+      connections,
+      specs,
+    };
+  },
+  register: (input: object) => request<{ id: string }>(integrations + '/github', undefined, input),
+  verify: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/verify', undefined, {}),
+  connect: (input: object) => request<{ specCount: number }>(knowledge + 'repos/connect', undefined, input),
+  sync: (repo: string) => request<{ specCount: number }>(knowledge + 'repos/sync', undefined, { repo }),
+  pull: (id: string, repo: string) =>
+    request<{ accepted: number; pending: number; duplicates: number }>(
+      integrations + '/' + encodeURIComponent(id) + '/sync-issues',
+      undefined,
+      { repo },
+    ),
+  create: (input: object, key: string) => request<{ work: Work }>(works, undefined, input, key),
+  resolve: (id: string, selectedOptionId: string, decision: string) =>
+    request(entry + 'todos/' + encodeURIComponent(id) + '/resolve', undefined, {
+      selectedOptionId,
+      decision: ['approve', 'reject', 'adopt_recommendation'].includes(decision) ? decision : 'answer',
+      channel: 'workbench',
+    }),
+  read: (id: string) => request(entry + 'notifications/' + encodeURIComponent(id) + '/read', undefined, {}),
+};
+export type TenantData = Awaited<ReturnType<typeof portalApi.load>>;

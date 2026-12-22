@@ -127,7 +127,13 @@ export type StartupBootstrapPlan = ReturnType<typeof startupPlan>;
 
 export async function runStartupBootstrap(
   input: StartupInput,
-  deps: { database: OrgScopedDatabaseService; audit: AuditService; password?: string; masterKey32?: Buffer },
+  deps: {
+    database: OrgScopedDatabaseService;
+    audit: AuditService;
+    password?: string;
+    masterKey32?: Buffer;
+    initializeDefaults?: (db: OrgScopedDatabaseService, orgId: string) => Promise<void>;
+  },
 ) {
   const plan = startupPlan(input);
   const { organization, team, accounts, identityProvider } = plan;
@@ -259,6 +265,7 @@ export async function runStartupBootstrap(
         changed = true;
       }
     }
+    await deps.initializeDefaults?.(database, orgId);
     // platform_setting is the existing key/value store for identity.platform_config.
     const settingKey = 'platform_config';
     const config = await repository.getPlatformSetting(settingKey);

@@ -56,7 +56,7 @@ function parseCurrentSpecMap(specFiles: Readonly<Record<string, string>>): Parse
   const parsed: ParsedSpecFile[] = [];
   for (const [rawPath, text] of Object.entries(specFiles).sort(([a], [b]) => a.localeCompare(b))) {
     const normalized = rawPath.replaceAll('\\', '/').replace(/^\.\//, '');
-    const match = /^(?:[^/]+\/)?specs\/([^/]+)\/spec\.md$/.exec(normalized);
+    const match = /^(?:[^/]+\/)?specs\/(.+)\/spec\.md$/.exec(normalized);
     if (!match?.[1]) continue;
     parsed.push(parseSpecFile(normalized, match[1], text));
   }

@@ -148,6 +148,7 @@ export interface InternalInboxSubmitRequest {
 }
 
 export interface InternalInboxSubmitResult {
+  readonly intake?: 'accepted' | 'pending' | 'duplicate' | 'unmanaged';
   readonly inserted: boolean;
   readonly duplicate: boolean;
   readonly inboxId?: string;

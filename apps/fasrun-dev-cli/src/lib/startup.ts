@@ -1,3 +1,6 @@
+import { bootstrapOrganizationDefaults } from '@fasrun/plugin-knowledge-backend';
+import { createEnvironmentRepository } from '@fasrun/plugin-environment-backend';
+import { createGovernanceRepository } from '@fasrun/plugin-governance-backend';
 import { constants } from 'node:fs';
 import { lstat, open, readFile, mkdir, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -184,6 +187,8 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
     if (result.rows[0]?.role !== 'fasrun_app') throw new Error('FASRUN_DATABASE_URL requires fasrun_app');
     const bootstrap = await runStartupBootstrap(options, {
       database: createDatabaseService(pool, 'identity'),
+      initializeDefaults: (db, orgId) =>
+        bootstrapOrganizationDefaults(db, orgId, { createEnvironmentRepository, createGovernanceRepository }),
       audit: createPostgresAuditService(pool),
       ...(env.FASRUN_STARTUP_ADMIN_PASSWORD ? { password: env.FASRUN_STARTUP_ADMIN_PASSWORD } : {}),
       ...(env.FASRUN_TOTP_MASTER_KEY ? { masterKey32: Buffer.from(env.FASRUN_TOTP_MASTER_KEY, 'base64') } : {}),

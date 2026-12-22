@@ -377,10 +377,10 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
     async listFasfileCaches(orgId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
-          .select()
+          .selectDistinctOn([fasfileCache.repo])
           .from(fasfileCache)
           .where(eq(fasfileCache.orgId, orgId))
-          .orderBy(desc(fasfileCache.syncedAt));
+          .orderBy(fasfileCache.repo, desc(fasfileCache.syncedAt));
         return rows.map(toFasfileCache);
       });
     },

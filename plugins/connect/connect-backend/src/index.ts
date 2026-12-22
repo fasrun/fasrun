@@ -114,3 +114,9 @@ export {
   type ModelCallRepository,
 } from './infrastructure/model-call-repository.js';
 export { connectPlugin as default, connectPlugin, connectStorePlugin } from './starter/plugin.js';
+export {
+  githubClient,
+  githubRepo,
+  registerGithubOnboarding,
+  type GithubSnapshot,
+} from './application/github-onboarding.js';

@@ -21,6 +21,7 @@ export interface PortalOidcOptions {
 }
 export interface PortalAuthSession {
   authMode: 'oidc';
+  apiBacked?: boolean;
   provider: 'feishu' | 'slack' | 'local_admin';
   user: { sub: string; memberId: string; name: string; email: string };
   orgId: string;
@@ -100,7 +101,7 @@ async function snapshot(payload: JWTPayload, token: string, core: string | null)
       return res.json() as Promise<unknown>;
     };
     const [accessible, access] = await Promise.all([
-      get('/scopes'),
+      get('/me/scopes'),
       get('/me/permissions' + (teamId ? '?teamId=' + encodeURIComponent(teamId) : '')),
     ]);
     scopes = accessible as AccessibleScopesResponse;
@@ -145,6 +146,7 @@ async function snapshot(payload: JWTPayload, token: string, core: string | null)
     throw new Error('No eligible scope');
   return {
     authMode: 'oidc',
+    apiBacked: Boolean(core),
     provider:
       payload.identity_provider === 'slack'
         ? 'slack'

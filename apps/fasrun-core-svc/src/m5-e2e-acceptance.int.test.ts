@@ -1039,6 +1039,12 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
       workType: 'feature',
       callMode: 'team_api',
     };
+    await coreHost.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+      payload: { repo: saWorkPayload.repo, teamId: saWorkPayload.teamId, autonomyLevel: 'L1' },
+    });
     const saWork1 = await server.inject({
       method: 'POST',
       url: '/api/orchestration/v1/works',

@@ -57,6 +57,7 @@ export interface KnowledgeGovernanceService {
   syncFasfileCache(input: {
     readonly orgId: string;
     readonly payload: SyncFasfileCacheInput;
+    readonly snapshot?: { integrationId: string; specFiles: Record<string, string> };
     readonly actorId: string;
     readonly requestId: string;
   }): Promise<FasfileCacheRecord>;
@@ -230,10 +231,12 @@ export function createKnowledgeGovernanceService(
     async syncFasfileCache(input) {
       const parsed = SyncFasfileCacheInputSchema.parse(input.payload);
       const fasfileResult = parseAndValidateFasfile(parsed.rawContent);
+      if (input.snapshot && !fasfileResult.ok) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Fasfile 校验失败');
       const parsedSummary: Record<string, unknown> =
         fasfileResult.ok && fasfileResult.document
           ? {
               valid: true,
+              ...input.snapshot,
               maxAutonomyLevel: fasfileResult.document.security_overrides?.max_autonomy_level ?? null,
               reviewRuleCount: fasfileResult.document.review_rules.length,
               constraintsSummary: buildFasfileConstraintsSummary(fasfileResult.document),

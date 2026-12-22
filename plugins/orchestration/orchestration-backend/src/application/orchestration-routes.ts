@@ -17,7 +17,7 @@ import type {
   ScheduleRuleService,
   TeamOrchestrationService,
 } from '@fasrun/plugin-orchestration-node';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z, ZodError } from 'zod';
 
 const RecordTriageConfidenceInputSchema = z.object({
@@ -28,6 +28,8 @@ import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
 import { registerRiskMergeRoutes } from './risk-merge-routes.js';
 
 export interface RegisterOrchestrationRoutesOptions {
+  createManagedWork?: TeamOrchestrationService['createWorkFromWorkbench'];
+  teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly prefix?: string;
   readonly teamOrchestrationService: TeamOrchestrationService;
   readonly scheduleRuleService: ScheduleRuleService;
@@ -76,6 +78,10 @@ function sendOrchestrationError(reply: FastifyReply, error: unknown): FastifyRep
   throw error;
 }
 
+export function githubIssueUrl(sourceEventKey: string) {
+  const match = /^github:issue:([\w.-]+\/[\w.-]+)#(\d+)$/.exec(sourceEventKey);
+  return match ? 'https://github.com/' + match[1] + '/issues/' + match[2] : null;
+}
 export function registerOrchestrationRoutes(
   server: FastifyInstance,
   options: RegisterOrchestrationRoutesOptions,
@@ -99,7 +105,10 @@ export function registerOrchestrationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const query = request.query as { sort?: string };
       const sort = WORK_SORT_MODES.includes(query.sort as WorkSortMode) ? (query.sort as WorkSortMode) : undefined;
-      const items = await options.teamOrchestrationService.listWorks(principal.orgId, sort ? { sort } : undefined);
+      const works = await options.teamOrchestrationService.listWorks(principal.orgId, sort ? { sort } : undefined);
+      const items = works
+        .filter((w) => !options.teamScope?.(request) || w.teamId === options.teamScope?.(request))
+        .map((work) => ({ ...work, externalUrl: githubIssueUrl(work.sourceEventKey) }));
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -160,7 +169,9 @@ export function registerOrchestrationRoutes(
             : Array.isArray(rawIdemHeader)
               ? rawIdemHeader[0]?.trim() || undefined
               : undefined;
-        const created = await options.teamOrchestrationService.createWorkFromWorkbench({
+        if (options.teamScope?.(request) && options.teamScope?.(request) !== payload.teamId)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
+        const created = await (options.createManagedWork ?? options.teamOrchestrationService.createWorkFromWorkbench)({
           orgId: principal.orgId,
           payload,
           triggerMemberId: principal.memberId ?? principal.principalId,

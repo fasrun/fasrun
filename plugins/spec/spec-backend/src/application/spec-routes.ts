@@ -74,35 +74,36 @@ function sendSpecError(reply: FastifyReply, error: unknown): FastifyReply {
 export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpecRoutesOptions): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
-  server.get(
-    `${prefix}/catalog`,
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'work.view',
-          risk: { readOnly: true, destructive: false, idempotent: true },
-          summary: 'Returns B8 current-spec capability tree, scenario details, and test traceability status',
+  for (const path of ['catalog', 'current'])
+    server.get(
+      prefix + '/' + path,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'Returns B8 current-spec capability tree, scenario details, and test traceability status',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const query = request.query as { repo?: string };
-      const repo = query.repo?.trim() || 'default';
-      const snapshot = options.resolveRepoSpecSnapshot
-        ? await options.resolveRepoSpecSnapshot(principal.orgId, repo)
-        : { specFiles: {} };
-      const catalog = await options.driftService.getSpecCatalog({
-        orgId: principal.orgId,
-        repo,
-        specFiles: snapshot.specFiles,
-        ...(snapshot.testFileSources ? { testFileSources: snapshot.testFileSources } : {}),
-        ...(snapshot.testTraces ? { testTraces: snapshot.testTraces } : {}),
-      });
-      return reply.status(200).send(catalog);
-    },
-  );
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        const query = request.query as { repo?: string };
+        const repo = query.repo?.trim() || 'default';
+        const snapshot = options.resolveRepoSpecSnapshot
+          ? await options.resolveRepoSpecSnapshot(principal.orgId, repo)
+          : { specFiles: {} };
+        const catalog = await options.driftService.getSpecCatalog({
+          orgId: principal.orgId,
+          repo,
+          specFiles: snapshot.specFiles,
+          ...(snapshot.testFileSources ? { testFileSources: snapshot.testFileSources } : {}),
+          ...(snapshot.testTraces ? { testTraces: snapshot.testTraces } : {}),
+        });
+        return reply.status(200).send(catalog);
+      },
+    );
 
   server.get(
     `${prefix}/drifts`,

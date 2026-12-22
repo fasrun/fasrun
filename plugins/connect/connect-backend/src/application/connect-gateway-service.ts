@@ -81,6 +81,7 @@ export function createHttpConnectStoreClient(options: {
       },
     });
     if (response.status === 404) {
+      await response.text();
       throw new FasrunError(ErrorCodes.NOT_FOUND, 'Connect store resource not found', {
         problemCode: 'connect.integration_not_found',
       });
@@ -406,6 +407,17 @@ export function createConnectGatewayService(options: {
       }
 
       const normalized = adapter.normalizeWebhook(eventType, parsedPayload);
+      const binding = await options.storeClient.getIntegration(orgId, input.integrationId);
+      if (
+        !binding ||
+        binding.disabledAt ||
+        binding.provider !== 'github' ||
+        (binding.config.credentialType &&
+          normalized.workItem &&
+          !binding.scope.includes(normalized.workItem.repo.toLowerCase()))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid GitHub repository binding');
+
       return options.storeClient.submitInbox({
         orgId,
         integrationId: input.integrationId,

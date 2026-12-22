@@ -426,6 +426,12 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
       workType: 'maintenance',
       callMode: 'team_api',
     };
+    await coreHost.knowledgeService.upsertRepoSetting({
+      orgId: orgId,
+      actorId: 'sys',
+      requestId: newId('req'),
+      payload: { repo: workPayload.repo, teamId: workPayload.teamId, autonomyLevel: 'L1' },
+    });
     const firstCreate = await coreHost.backend.server.inject({
       method: 'POST',
       url: '/api/orchestration/v1/works',

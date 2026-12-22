@@ -112,6 +112,10 @@ describe('fasrun-portal-web', () => {
     });
     const portalAddress = await host.server.listen({ host: '127.0.0.1', port: 0 });
     try {
+      const page = await host.server.inject({ method: 'GET', url: '/' });
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain('请配置门户身份认证');
+      expect(page.body).not.toContain('<script');
       const jsonRes = await fetch(`${portalAddress}/api/entry/v1/todos?status=pending`, {
         headers: { 'x-fasrun-org-id': 'org_01J0XINGHE0000000000000001' },
       });

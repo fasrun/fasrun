@@ -32,6 +32,7 @@ const FORWARDED_REQUEST_HEADERS = [
   'authorization',
   'content-type',
   'cookie',
+  'idempotency-key',
   'last-event-id',
   'x-fasrun-org-id',
   'x-fasrun-team-id',
@@ -196,6 +197,13 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     if (contentType.startsWith('text/html')) {
       reply.header('content-security-policy', cspHeader);
       reply.header('x-content-type-options', 'nosniff');
+      if (coreUrl && !auth)
+        return reply
+          .header('cache-control', 'no-store')
+          .type(contentType)
+          .send(
+            '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fasrun 帆驭</title><main><h1>Fasrun 帆驭</h1><p>请配置门户身份认证后访问工作台。</p></main></html>',
+          );
       if (auth) {
         reply.header('cache-control', 'no-store');
         if (!(await auth.current(request))) {

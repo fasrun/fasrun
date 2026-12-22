@@ -17,6 +17,9 @@ export interface WorkIntakeRequest {
   readonly sourceEventKey: string;
   readonly source: string;
   readonly title: string;
+  readonly teamId?: string;
+  readonly repo?: string;
+  readonly processTemplateId?: string | null;
   readonly discussionId: string;
   readonly triggerMemberId: string;
   readonly memberActive: boolean;
@@ -157,7 +160,11 @@ export function createWorkIntakeService(options: {
         orgId: request.orgId,
         principalId: request.triggerMemberId,
         permission: 'work.create',
-        scope: { orgId: request.orgId, projectId: request.projectId },
+        scope: {
+          orgId: request.orgId,
+          ...(request.teamId ? { teamId: request.teamId } : {}),
+          projectId: request.projectId,
+        },
         requestId: request.requestId,
       });
 
@@ -225,6 +232,14 @@ export function createWorkIntakeService(options: {
       });
 
       const createdWork = await options.repository.insertWork({
+        ...(request.repo
+          ? {
+              source: 'external_ticket',
+              repo: request.repo,
+              teamId: request.teamId ?? null,
+              processTemplateId: request.processTemplateId ?? null,
+            }
+          : {}),
         orgId: request.orgId,
         projectId: request.projectId,
         sourceEventKey: request.sourceEventKey,

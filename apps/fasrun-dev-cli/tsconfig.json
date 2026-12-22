@@ -37,7 +37,16 @@
       "path": "../../plugins/entry/entry-common"
     },
     {
+      "path": "../../plugins/environment/environment-backend"
+    },
+    {
+      "path": "../../plugins/governance/governance-backend"
+    },
+    {
       "path": "../../plugins/identity/identity-backend"
+    },
+    {
+      "path": "../../plugins/knowledge/knowledge-backend"
     },
     {
       "path": "../../plugins/spec/spec-common"
