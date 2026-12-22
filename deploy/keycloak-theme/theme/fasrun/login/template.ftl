@@ -22,7 +22,7 @@
     <div class="context-stack">
       <div class="context-row"><span class="context-row-left"><span class="context-check" aria-hidden="true">✓</span><#if realm.displayName?has_content>${realm.displayName}<#else>Fasrun Team</#if></span></div>
       <div class="context-row"><span class="context-row-left"><span class="context-check" aria-hidden="true">✓</span>${msg("fasrunProductLicense")}</span></div>
-      <div class="context-row is-active"><span class="context-row-left"><#if step == "fasrunSso"><span class="node-live-dot" aria-hidden="true"></span><#else><span class="context-step-badge">${number}</span></#if><span id="step" data-local="${msg("fasrunLocalEmergencySummary")}">${msg(step)}</span></span></div>
+      <div class="context-row is-active"><span class="context-row-left"><#if step == "fasrunSso" || step == "fasrunUpdatePassword"><span class="node-live-dot" aria-hidden="true"></span><#else><span class="context-step-badge">${number}</span></#if><span id="step" data-local="${msg("fasrunLocalEmergencySummary")}">${msg(step)}</span></span></div>
     </div>
   </aside>
   <main class="auth-panel" aria-label="${msg("fasrunAuth")}">

@@ -40,6 +40,7 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
       'template.ftl',
       'login.ftl',
       'login-otp.ftl',
+      'login-update-password.ftl',
       'login-page-expired.ftl',
       'resources/js/auth.js',
       'resources/img/fasrun.svg',
@@ -80,7 +81,8 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
     const themeBuilderUrl = pathToFileURL(join(REPO_ROOT, 'deploy/keycloak-theme/src/theme-builder.mjs')).href;
     const themeBuilder = (await import(themeBuilderUrl)) as {
       renderThemePreviewHtml: (opts: {
-        page: 'login' | 'device_confirm' | 'mfa' | 'error';
+        page: 'login' | 'update_password' | 'device_confirm' | 'mfa' | 'error';
+        locale?: 'zh-CN' | 'en';
         themeMode?: 'light' | 'dark';
         clientName?: string;
         userCode?: string;
@@ -102,6 +104,33 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
     expect(loginLightHtml).toContain('使用组织的飞书账号登录');
     expect(loginLightHtml).toContain('data:image/png;base64,');
     expect(loginLightHtml).toContain('<details class="fasrun-local-emergency"');
+
+    const update = readFileSync(join(THEME_LOGIN_DIR, 'login-update-password.ftl'), 'utf8');
+    expect(update).toContain('action="${url.loginAction}"');
+    expect(update).toContain('message.type == "error"');
+    expect(update).toContain('name="cancel-aia" value="true" formnovalidate');
+    for (const key of ['password', 'password-confirm']) {
+      expect(update).toContain(`messagesPerField.existsError("${key}")`);
+      expect(update).toContain(`kcSanitize(messagesPerField.get("${key}"))`);
+    }
+    const passwordLight = themeBuilder.renderThemePreviewHtml({ page: 'update_password' });
+    const passwordDark = themeBuilder.renderThemePreviewHtml({
+      page: 'update_password',
+      themeMode: 'dark',
+      locale: 'en',
+    });
+    expect(passwordLight).toContain('保存并继续');
+    expect(passwordDark).toContain('Save and continue');
+    for (const html of [update, passwordLight, passwordDark]) {
+      expect(html.match(/autocomplete="new-password"/g)).toHaveLength(2);
+      for (const id of ['password-new', 'password-confirm']) {
+        expect(html).toContain(`name="${id}" type="password" required`);
+        expect(html).toContain(`aria-controls="${id}"`);
+      }
+      expect(html).toContain('name="logout-sessions" value="on"');
+      expect(html).toContain('class="btn btn-primary btn-full" name="login"');
+    }
+    expect(passwordLight).not.toMatch(/<#if|role="alert"|name="otp"/);
 
     const mfaHtml = themeBuilder.renderThemePreviewHtml({ page: 'mfa' });
     expect(mfaHtml.match(/name="otp"/g)).toHaveLength(1);

@@ -12,6 +12,17 @@
     syncTheme();
     preference.addEventListener('change', syncTheme);
   }
+  root.querySelectorAll('.input-suffix-btn[aria-controls]').forEach((toggle) => {
+    const pass = document.getElementById(toggle.getAttribute('aria-controls'));
+    toggle.hidden = false;
+    toggle.addEventListener('click', () => {
+      const show = pass.type === 'password';
+      pass.type = show ? 'text' : 'password';
+      toggle.textContent = show ? toggle.dataset.hide : toggle.dataset.show;
+      toggle.setAttribute('aria-pressed', String(show));
+    });
+  });
+
   const local = root.querySelector('details');
   if (local) {
     const pass = root.querySelector('#password');
@@ -28,13 +39,7 @@
         toggle.setAttribute('aria-pressed', 'false');
       }
     }
-    toggle.hidden = back.hidden = false;
-    toggle.addEventListener('click', () => {
-      const show = pass.type === 'password';
-      pass.type = show ? 'text' : 'password';
-      toggle.textContent = show ? toggle.dataset.hide : toggle.dataset.show;
-      toggle.setAttribute('aria-pressed', String(show));
-    });
+    back.hidden = false;
     back.addEventListener('click', () => {
       local.open = false;
     });

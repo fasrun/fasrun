@@ -55,6 +55,17 @@ const messages = {
   Username: ['请输入平台管理员账号', 'Enter your administrator account'],
   Password: ['密码', 'Password'],
   PassHint: ['请输入密码', 'Enter your password'],
+  UpdatePassword: ['设置新密码', 'Set a new password'],
+  UpdatePasswordHint: [
+    '请为当前账号设置新密码，保存后即可继续登录。',
+    'Choose a new password for this account to continue signing in.',
+  ],
+  NewPassword: ['新密码', 'New password'],
+  NewPasswordHint: ['请输入新密码', 'Enter a new password'],
+  ConfirmPassword: ['确认新密码', 'Confirm new password'],
+  ConfirmPasswordHint: ['请再次输入新密码', 'Enter the new password again'],
+  LogoutOthers: ['同时退出其他设备', 'Sign out of other devices'],
+  SavePassword: ['保存并继续', 'Save and continue'],
   Show: ['显示', 'Show'],
   Hide: ['隐藏', 'Hide'],
   Emergency: ['仅限平台管理员应急使用', 'For emergency use by platform administrators only'],
@@ -95,6 +106,7 @@ export const buildMessagesEn = () => bundle(1);
 const msg = (key) => '${msg("fasrun' + key + '")}';
 const pages = {
   login: ['Sso', 1],
+  update_password: ['UpdatePassword', 1],
   mfa: ['MfaTitle', 3],
   expired: ['Expired', '!'],
   error: ['ErrorTitle', '!'],
@@ -127,7 +139,7 @@ function shell(t, step, marker, org, language, content) {
 }
 const alert = `<#if message?has_content><div class="alert alert-error" role="alert">\${kcSanitize(message.summary)?no_esc}</div></#if>`;
 export function buildTemplateFtl() {
-  const marker = `<#if step == "fasrunSso">${liveDot}<#else>${stepBadge('${number}')}</#if>`;
+  const marker = `<#if step == "fasrunSso" || step == "fasrunUpdatePassword">${liveDot}<#else>${stepBadge('${number}')}</#if>`;
   const language = `<#if realm.internationalizationEnabled && locale?? && locale.supported?size gt 1>
       <nav class="lang-switch" aria-label="\${locale.current}">
         <#list locale.supported as lang>
@@ -154,10 +166,10 @@ ${shell(msg, '${msg(step)}', marker, '<#if realm.displayName?has_content>${realm
 </#macro>
 `;
 }
-function layout(page, body) {
+function layout(page, body, options = '') {
   const [key, number] = pages[page];
   return `<#import "template.ftl" as layout>
-<@layout.registrationLayout step="fasrun${key}" number="${number}"; section>
+<@layout.registrationLayout step="fasrun${key}" number="${number}"${options}; section>
   <#if section == "form">
     ${body}
   </#if>
@@ -175,6 +187,44 @@ function providers(t, title, links, hasFeishu, showDivider = (html) => html) {
       ${showDivider(`<div class="divider">${t('Or')}</div>`)}
     </div>`;
 }
+function passwordField(t, id, label, hint, errorKey) {
+  const current = id === 'password';
+  const invalid = errorKey ? `<#if messagesPerField.existsError("${errorKey}")>` : '';
+  const attrs = invalid ? `${invalid} aria-invalid="true" aria-describedby="error-${id}"</#if>` : '';
+  const error = invalid
+    ? `${invalid}<span id="error-${id}" class="field-error" role="alert">\${kcSanitize(messagesPerField.get("${errorKey}"))?no_esc}</span></#if>`
+    : '';
+  return `<div class="field-group">
+          <label class="field-label" for="${id}">${t(label)}</label>
+          <div class="input-wrap">
+            <input class="field-input has-suffix" id="${id}" name="${id}" type="password" required autocomplete="${current ? 'current' : 'new'}-password" placeholder="${t(hint)}"${id === 'password-new' ? ' autofocus' : ''}${attrs} />
+            <button type="button" hidden id="${current ? 'reveal' : 'reveal-' + id}" class="input-suffix-btn" aria-controls="${id}" aria-pressed="false" data-show="${t('Show')}" data-hide="${t('Hide')}">${t('Show')}</button>
+          </div>${error}
+        </div>`;
+}
+function updatePassword(t, action, cancel = '') {
+  return `${heading(t('UpdatePassword'), t('UpdatePasswordHint'))}
+    <form id="kc-passwd-update-form" action="${action}" method="post">
+        ${passwordField(t, 'password-new', 'NewPassword', 'NewPasswordHint', t === msg && 'password')}
+        ${passwordField(t, 'password-confirm', 'ConfirmPassword', 'ConfirmPasswordHint', t === msg && 'password-confirm')}
+        <label class="logout-others">
+          <input type="checkbox" id="logout-sessions" name="logout-sessions" value="on" />
+          ${t('LogoutOthers')}
+        </label>
+        <button class="btn btn-primary btn-full" name="login" type="submit">${t('SavePassword')}</button>
+        ${cancel}
+    </form>`;
+}
+export const buildUpdatePasswordFtl = () =>
+  layout(
+    'update_password',
+    updatePassword(
+      msg,
+      '${url.loginAction}',
+      '<#if isAppInitiatedAction??><button class="btn btn-link btn-full" type="submit" name="cancel-aia" value="true" formnovalidate>${msg("doCancel")}</button></#if>',
+    ),
+    ' displayMessage=(message?has_content && message.type == "error" && !messagesPerField.existsError("password","password-confirm"))',
+  );
 function localLogin(t, action, username, open) {
   return `<details class="fasrun-local-emergency" data-testid="local-emergency-login"${open}>
       <summary class="btn btn-ghost-entry btn-full">${t('LocalEmergencySummary')}</summary>
@@ -184,13 +234,7 @@ function localLogin(t, action, username, open) {
           <label class="field-label" for="username">${t('Account')}</label>
           <input class="field-input" id="username" name="username" type="text" autocomplete="username" required value="${username}" placeholder="${t('Username')}" />
         </div>
-        <div class="field-group">
-          <label class="field-label" for="password">${t('Password')}</label>
-          <div class="input-wrap">
-            <input class="field-input has-suffix" id="password" name="password" type="password" required autocomplete="current-password" placeholder="${t('PassHint')}" />
-            <button type="button" hidden id="reveal" class="input-suffix-btn" aria-controls="password" aria-pressed="false" data-show="${t('Show')}" data-hide="${t('Hide')}">${t('Show')}</button>
-          </div>
-        </div>
+        ${passwordField(t, 'password', 'Password', 'PassHint')}
         ${submit('kc-login', t('SignIn'))}
       </form>
       <p class="alert alert-warning">${t('Emergency')}</p>
@@ -309,6 +353,7 @@ export function buildKeycloakTheme(options = {}) {
     'messages/messages_en.properties': buildMessagesEn(),
     'template.ftl': buildTemplateFtl(),
     'login.ftl': buildLoginFtl(),
+    'login-update-password.ftl': buildUpdatePasswordFtl(),
     'login-otp.ftl': buildLoginOtpFtl(),
     'error.ftl': buildErrorFtl(),
     'login-page-expired.ftl': buildExpiredFtl(),
@@ -364,6 +409,9 @@ export function renderThemePreviewHtml(options) {
           true,
         ) + localLogin(t, action, '', '');
       break;
+    case 'update_password':
+      body = updatePassword(t, '/realms/fasrun/login-actions/required-action');
+      break;
     case 'mfa':
       body = otp(t, action);
       break;
@@ -403,6 +451,6 @@ export function renderThemePreviewHtml(options) {
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${THEME_BRAND_NAME} · Team ${t('Auth')}</title>
 <style>${options.tokensCss ?? readFileSync(DEFAULT_UI_TOKENS_CSS_PATH, 'utf8')}\n${css}</style></head>
-<body class="fasrun-auth-body">${shell(t, t(key), page === 'login' ? liveDot : stepBadge(number), 'Fasrun Team', '', body)}
+<body class="fasrun-auth-body">${shell(t, t(key), page === 'login' || page === 'update_password' ? liveDot : stepBadge(number), 'Fasrun Team', '', body)}
 <script>${resource('js/auth.js')}</script></body></html>`;
 }
