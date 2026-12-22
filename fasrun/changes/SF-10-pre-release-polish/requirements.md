@@ -1,7 +1,7 @@
 # SF-10 M5.5 发布前体验打磨与缺陷修复
 
 ## 目标
-在进入 M6 正式发布前验收之前，按分波次滚动治理方式集中修正本机体验与代码走查中发现的 UI/交互、业务逻辑与代码/测试质量问题。**Wave 1** 聚焦将 `FASRUN-PORTAL-WEB`（个人工作台与管理控制台）的全局应用框架（App Shell）全面对齐高保真原型（已由 PR #210 合入）。**Wave 2** 聚焦从用户初装软件的完整顺序打通 Keycloak 身份认证与登录闭环：通过 `fasrun startup` 幂等初始化默认组织「灵控智能」、超级管理员与用户角色权限，配置 Keycloak Realm 与飞书（Feishu）SSO 登录，并在 `FASRUN-PORTAL-WEB` 落地真实 OIDC Authorization Code + PKCE 会话与「登录页 → 飞书登录 → 个人工作台」端到端跳转。
+在进入 M6 正式发布前验收之前，按分波次滚动治理方式集中修正本机体验与代码走查中发现的 UI/交互、业务逻辑与代码/测试质量问题。**Wave 1** 聚焦将 `FASRUN-PORTAL-WEB`（个人工作台与管理控制台）的全局应用框架（App Shell）全面对齐高保真原型（已由 PR #210 合入）。**Wave 2** 聚焦按用户初装顺序打通 `fasrun startup` 初始化「灵控智能」组织/超级管理员与权限、Keycloak 26 真实飞书登录与门户 BFF OIDC 会话跳转闭环（已由 PR #213 合入）。**Wave 3** 沿用统一多租户数据模型（不区分演示/真实双轨逻辑，静态星河夹具仅留作单测与未来独立线上演示），打通新组织默认业务基础数据初始化、门户核心页面全面接入多租户真实 API、接入真实开发仓库（如 `fasrun/fasrun`）并同步 `Fasfile`/现行规格，以及通过工作台与 GitHub Issue（Webhook + 主动同步）向该仓库提交问题并真实受理落库的完整闭环。
 
 ## 范围
 - 做：
@@ -29,9 +29,15 @@
     - **初装 `fasrun startup` 幂等引导**：按新用户首次安装顺序提供一键引导命令与初始化服务（`fasrun startup` 并与 `fasrun setup` 衔接），默认初始化组织「灵控智能」（`slug: lingkong-ai`，支持自定义）、默认团队「核心研发组」、超级管理员（平台管理员 `platform_admin` 与带强制 TOTP MFA 的应急本地账号，严格满足职责分离）、首位组织管理员（`org_admin`）及初始成员角色（`team_lead` / `member` / `viewer`）与 2.17 内置权限矩阵同步；所有写入遵循 `withOrg` 与 RLS，重复执行幂等且写入审计。
     - **Keycloak Realm 与真实飞书（Feishu）组织登录配置**：生成标准 Keycloak 26 Realm 配置（显示名「灵控智能」、默认登录主题 `fasrun`、`fasrun-web` OIDC PKCE 客户端与 `org_id`/`member_id`/`roles` 协议映射、直接配置飞书身份提供方 `alias: "feishu"` 对接真实飞书开放平台 `https://open.feishu.cn` 的「灵控智能」企业自建应用，凭据仅通过环境变量 `FASRUN_FEISHU_APP_ID` / `FASRUN_FEISHU_APP_SECRET` 注入绝不硬编码入库入 Git），提供本机一键拉起真实 Keycloak 26 的联调 Compose 编排（仅绑定 `127.0.0.1`）；外部飞书账号通过精确外部主体关联映射成员，不按用户名猜测。
     - **门户 BFF OIDC 登录会话与跳转个人工作台**：在 `FASRUN-PORTAL-WEB` 实现标准 OIDC Authorization Code + PKCE (`S256`) 会话层（`GET /auth/login`、`GET /auth/callback`、`GET /auth/session`、`POST /auth/logout`），未登录访问 `/` 自动 302 跳转 Keycloak「登录到 灵控智能」登录页，经真实「使用飞书登录」（或应急本地登录）回调验证 `state`/`nonce`/签名并防范 Open Redirect 后签发 `HttpOnly` 会话 Cookie、自动跳转个人工作台并加载真实的「灵控智能」组织、登录成员与服务端有效权限；未启用 OIDC 时保持既有演示模式完全兼容；退出登录销毁当前会话并经 Keycloak 登出且不吊销 PAT。
+  - **orchestration、knowledge、connect & entry**（Wave 3：多租户组织默认业务基础数据 + 真实仓库接入 + 双通道工单/问题接收闭环）：
+    - **多租户组织默认业务基础数据幂等初始化**：新组织通过 `fasrun startup` 或平台开通创建时，经统一多租户初始化服务按 `withOrg(orgId)` 自动落库内置处理流程模板、默认规格模板与组织研发规范基线、默认执行环境模板与默认组织策略/预算基线（零新增迁移，严格 RLS 隔离，重复执行幂等且不覆盖用户改动）。
+    - **真实 GitHub 仓库接入与 `Fasfile`/现行规格同步**：在管理控制台「外部接入（C9）」与工作台「仓库（B10）」支持配置真实 GitHub 凭据（Fine-grained PAT 或 GitHub App，信封加密仅存接入网关，零明文回传前端），验证连通性并绑定现有仓库（如 `fasrun/fasrun`）到组织及团队，自动读取同步主干只读 `Fasfile` 与 `fasrun/specs/` 现行规格入库。
+    - **双通道工单/问题真实受理**：针对已接入仓库，支持①工作台「+ 发起工作（B6）」直提问题/需求；②GitHub Issue/Comment Webhook 验签推送（`fasrun-connect-svc`）；③无需公网域名的「主动拉取同步仓库 Issue」动作——统一经幂等收件箱、精确外部账号关联（不按用户名猜测）与两层受理引擎签发不可变 `auth_` 授权记录并落库为真实 Work 与 Todo。
+    - **门户核心页面全面接入多租户真实 API**：连接 `FASRUN-CORE-SVC` 时，工作台首页、工作列表、工作详情、发起工作、现行规格、知识与流程、仓库、待我处理、通知中心与外部接入页全部读写 PostgreSQL 真实多租户数据（不混入静态星河假数据），刷新页面持久化且切换组织范围严格按 `x-fasrun-org-id` 隔离。
 - 不做：
   - M6 正式发布前验收的新基础设施建设（云主机迁入、异机备份存储、公网域名证书、公网遥测端点与正式渗透测试，留到 M6 `SF-11`）。
-  - 本里程碑不新增外部 npm 依赖，不改动后端数据库表结构（零新增迁移）与破坏既有公开 HTTP/MCP 契约；不在运行时引入模拟飞书服务（飞书直连真实组织，仅在离线 CI 单测中使用协议层测试桩以防凭据入库）。
+  - 执行机器节点接入（`fasrun node join`）与真实模型执行器驱动代码 PR 留到后续 Wave 4。
+  - 本里程碑不新增外部 npm 依赖，不改动后端数据库表结构（零新增迁移）与破坏既有公开 HTTP/MCP 契约；不在运行时引入模拟飞书或模拟 GitHub 服务（运行时直连真实系统，仅在离线 CI 单测中使用协议层测试桩以防凭据入库）。
 
 ## 用户场景
 
@@ -45,12 +51,18 @@
 独立验证：从空初始化目录/空库出发执行 `fasrun startup --confirm`（及二次幂等重跑），验证「灵控智能」组织、超级管理员、组织管理员、初始成员权限与 Keycloak 26 Realm（含 `fasrun` 主题与直连 `https://open.feishu.cn` 的真实 `feishu` IdP 配置，零明文密钥）生成准确；启动本机真实 Keycloak 26（注入环境变量中的飞书应用凭据）+ `FASRUN-PORTAL-WEB`（OIDC 模式）+ `FASRUN-CORE-SVC`，验证访问 `/` 自动 302 跳转 Keycloak 登录页、点击「使用飞书登录」直达飞书开放平台授权并回调进入个人工作台，展示「灵控智能」组织、真实登录用户与服务端权限裁剪，且非法 `state`/跨站 `returnTo` 被拦截、退出登录回到登录页且不吊销 PAT（离线 CI 自动化测试由 `TC-PRF-003` / `TC-UI-011` 协议桩覆盖，PR 附本地 Chrome 实机渲染截图）。
 实现它的需求条目：R-identity-010、R-identity-001、R-identity-003、R-identity-006、R-identity-008、R-identity-009
 
+### US-3 登录后新组织已具备完整多租户基础数据，接入真实开发仓库并能接收工单与问题（P1）
+作为刚完成「灵控智能」初装并登录的组织管理员与研发成员，我要在进入工作台时直接看到本组织的多租户真实基础数据（内置流程、规格模板、默认环境模板与规范基线，绝不混入硬编码演示数据），在界面中接入一个真实开发仓库（例如直接接入 `fasrun/fasrun`）自动读取其 `Fasfile` 与现行规格，然后无论是通过工作台「+ 发起工作」还是在 GitHub 仓库中提 Issue（经 Webhook 或主动同步拉取），Fasrun 都能真实受理落库为工作与待我处理并在刷新后持续可见。
+独立验证：在全新数据库执行 `fasrun startup` 初始化「灵控智能」并同时开通第二组织 B，启动 `FASRUN-CORE-SVC` + `FASRUN-CONNECT-SVC` + `FASRUN-PORTAL-WEB`：（1）验证「灵控智能」已幂等写入默认业务基础数据且与组织 B 严格 RLS 隔离；（2）在门户登记 GitHub 仓库接入（如 `fasrun/fasrun`）并同步 `Fasfile` 与现行规格，确认凭据密文存储不回传明文，且「仓库」「知识与流程」「现行规格」展示持久化真实数据；（3）分别通过工作台 B6 提交工作、GitHub HMAC Webhook 推送与「同步仓库 Issue」拉取提交问题，确认全部签发不可变 `auth_` 授权记录落库为真实工作与待办、重复同步幂等去重、浏览器刷新数据不丢失且组织 B 完全不可见（离线 CI 由 `TC-ONB-001` 与 `TC-UI-012` 覆盖，PR 附本地 Chrome 实机截图）。
+实现它的需求条目：R-orchestration-013、R-orchestration-001、R-connect-001、R-connect-002、R-knowledge-001、R-spec-009
+
 ## 成功标准
 - `TC-UI-010`（App Shell 原型对齐与微交互闭环测试，Wave 1 已由 PR #210 交付并通过）。
-- `TC-PRF-003`（Wave 2 初装 `fasrun startup` 幂等引导「灵控智能」组织/超管/成员角色权限、Keycloak Realm 与飞书 IdP 清单校验、职责分离与零明文密钥检查、OIDC Authorization Code + PKCE 回调/防 CSRF `state`/防 Open Redirect/登出不吊销 PAT 测试）全部通过。
-- `TC-UI-011`（Wave 2 门户 OIDC 真实登录跳转闭环测试：未登录 `/` → Keycloak「登录到 灵控智能」登录页 → 飞书登录回调 → 个人工作台真实会话与权限裁剪 → 退出登录，含浅色/深色 `axe-core` 零 serious/critical）全部通过。
-- 既有 `TC-UI-003`–`TC-UI-010`、`TC-PRF-001`–`TC-PRF-002` 与全部 M0–M5 测试 100% 保持通过，无破坏性回归。
-- 界面 PR 附带本地 Headless Chrome 实机渲染截图（Wave 2 含 Keycloak「登录到 灵控智能」登录页、飞书登录跳转后的个人工作台与管理控制台）并内嵌在 PR 正文中。
+- `TC-PRF-003` 与 `TC-UI-011`（Wave 2 初装 `startup` 与 Keycloak 真实飞书登录跳转闭环，已由 PR #213 交付并通过）。
+- `TC-ONB-001`（Wave 3 多租户组织业务基础数据幂等初始化、跨组织 RLS 隔离、GitHub 仓库接入凭据信封加密、`Fasfile`/现行规格同步，以及工作台直提 + GitHub Webhook 验签 + 主动同步 Issue 幂等受理与不可变 `auth_` 授权记录端到端集成测试）全部通过。
+- `TC-UI-012`（Wave 3 门户核心页面接入真实多租户 API 端到端测试：登录后展示组织真实数据、接入仓库并同步规格、发起工作/接收 Issue 后刷新持久化、跨组织切换严格隔离，含浅色/深色 `axe-core` 零 serious/critical）全部通过。
+- 既有 `TC-UI-003`–`TC-UI-011`、`TC-PRF-001`–`TC-PRF-003` 与全部 M0–M5 测试 100% 保持通过，无破坏性回归。
+- 界面 PR 附带本地 Headless Chrome 实机渲染截图（Wave 3 含真实多租户组织数据下的工作台首页、仓库接入与 `Fasfile`/现行规格同步、外部接入 Issue 同步与新建工作详情）并内嵌在 PR 正文中。
 - 全仓 13 项 CI 合并门槛全绿，关联追踪工单 #206。
 
 ## 待澄清
