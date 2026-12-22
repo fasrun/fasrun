@@ -28,7 +28,14 @@ const session: PortalAuthSession = {
   permissions: ['work.view'],
   scopes: { currentOrgId: org.orgId, currentTeamId: 'team-a', adminScopes: [], workbenchScopes: [org] },
 };
-const permissions = ['work.view', 'work.create', 'work.answer', 'repo.settings', 'integration.manage'];
+const permissions = [
+  'work.view',
+  'work.create',
+  'work.answer',
+  'repo.settings',
+  'integration.manage',
+  'insight.usage_view',
+];
 const tenant = { ...session, apiBacked: true, permissions };
 it.each(['light', 'dark'] as const)(
   'TC-UI-012 · R-orchestration-013.S1/S2 renders only the active tenant and persists intake through API reloads (%s)',
@@ -38,6 +45,7 @@ it.each(['light', 'dark'] as const)(
     const root = createRoot(el);
     let active = tenant,
       revision = 0;
+    let pending = true;
     const called: string[] = [];
     const connections: object[] = [];
     const repos: { id: string; repo: string; teamId: string }[] = [],
@@ -59,7 +67,43 @@ it.each(['light', 'dark'] as const)(
             memberId: active.user.memberId,
             effective: { permissions: permissions.map((permission) => ({ permission, allowed: true })) },
           });
+        if (path.endsWith('/about'))
+          return respond({
+            memberNodes:
+              active.orgId === org.orgId && works.length
+                ? [{ nodeId: 'node-1', name: 'runner-orders', status: 'online', version: '1.2.0' }]
+                : [],
+          });
+        if (path.endsWith('/me/costs'))
+          return respond({
+            byRepository: active.orgId === org.orgId && works.length ? [{ key: repo, teamApiCostUsd: 3.25 }] : [],
+          });
         if (active.orgId !== org.orgId) return respond({ items: [] });
+        if (path.endsWith('/todos'))
+          return respond({
+            items:
+              works.length && pending
+                ? [
+                    {
+                      id: 'td1',
+                      workId: 'wrk_2',
+                      status: 'pending',
+                      kind: 'waiting_input',
+                      title: '确认订单受理',
+                      changeSummarySinceLastView: [],
+                      decisionCard: {
+                        blockingReason: '请核对受理信息',
+                        options: [{ id: 'confirm', label: '确认', value: 'confirmed', recommended: true }],
+                      },
+                    },
+                  ]
+                : [],
+          });
+        if (path.endsWith('/todos/td1/resolve')) {
+          expect(body.selectedOptionId).toBe('confirm');
+          pending = false;
+          return respond({});
+        }
         if (path.endsWith('/integrations/github')) {
           expect(body.repo).toBe(repo);
           expect(body.token).toBe('offline-test');
@@ -90,7 +134,7 @@ it.each(['light', 'dark'] as const)(
             id: 'wrk_2',
             title: '修复订单校验',
             repo,
-            status: 'front_running',
+            status: 'executing',
             externalUrl: 'https://github.com/owner/orders/issues/1',
           };
           works.push(issue);
@@ -145,7 +189,7 @@ it.each(['light', 'dark'] as const)(
       });
     };
     const click = async (text: string) => {
-      const button = [...el.querySelectorAll<HTMLButtonElement>('.tenant-page button')].find(
+      const button = [...el.querySelectorAll<HTMLButtonElement>('.tenant-page button, .hb-home button')].find(
         (b) => b.textContent === text,
       );
       expect(button, text).toBeDefined();
@@ -160,7 +204,15 @@ it.each(['light', 'dark'] as const)(
       );
     try {
       await render('/');
-      expect(el.textContent).toContain('接入第一个开发仓库');
+      const get = (testId: string) => el.querySelector<HTMLElement>('[data-testid="' + testId + '"]');
+      expect(get('page-workbench-home')).toBeTruthy();
+      expect(get('home-todos-empty')?.textContent).toContain('接入第一个开发仓库');
+      expect(get('kpi-running-value')?.textContent).toBe('0');
+      expect(get('workbench-card-machines')).toBeTruthy();
+      expect(get('workbench-card-cost')).toBeTruthy();
+      await click('编辑卡片');
+      expect(get('workbench-edit-panel')).toBeTruthy();
+      await click('完成编辑');
       await accessible();
       await render('/admin/integrations');
       el.querySelector<HTMLInputElement>('input[name="token"]')!.value = 'offline-test';
@@ -191,6 +243,17 @@ it.each(['light', 'dark'] as const)(
       await render('/works');
       expect(el.textContent).toContain('确认订单状态');
       expect(called).toContain('/api/connect/v1/integrations/int_1/sync-issues');
+      await render('/');
+      expect(get('kpi-running-value')?.textContent).toBe('1');
+      expect(get('workbench-card-running')?.textContent).toContain('修复订单校验');
+      expect(get('workbench-card-machines')?.textContent).toContain('runner-orders');
+      expect(get('workbench-card-cost')?.textContent).toContain('$3.25');
+      expect(get('kpi-pending-todos-value')?.textContent).toBe('1');
+      await accessible();
+      await click('采用推荐');
+      expect(get('kpi-pending-todos-value')?.textContent).toBe('0');
+      await click('刷新');
+      expect(get('home-todo-item-td1')).toBeNull();
       const other = { ...org, orgId: 'org-b', name: '第二组织', memberId: 'member-b', teams: [], allTeamsOption: true };
       active = {
         ...tenant,
@@ -203,7 +266,7 @@ it.each(['light', 'dark'] as const)(
       };
       await render('/');
       expect(el.textContent).toContain('第二组织');
-      expect(el.textContent).not.toMatch(/灵控智能|修复订单校验|确认订单状态|owner\/orders/);
+      expect(el.textContent).not.toMatch(/灵控智能|runner-orders|修复订单校验|确认订单状态|owner\/orders/);
     } finally {
       act(() => root.unmount());
       el.remove();

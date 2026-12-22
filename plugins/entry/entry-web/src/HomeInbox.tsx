@@ -55,7 +55,7 @@ function Decision({
     if (!selected || todo.status !== 'pending') return;
     setConfirm(false);
     submitted();
-    actions.resolveTodo({ todoId: todo.id, selectedOptionId: selected.id, adoptedRecommendation: adopt });
+    actions.resolveTodo?.({ todoId: todo.id, selectedOptionId: selected.id, adoptedRecommendation: adopt });
   };
   const risk =
     ['release_approval', 'merge_approval', 'work_transfer'].includes(todo.kind) ||
@@ -157,7 +157,7 @@ function Decision({
         <button type="button" className="hb-end" onClick={open}>
           查看详情
         </button>
-        {!done && selected && (
+        {!done && selected && actions.resolveTodo && (
           <button
             type="button"
             className="hb-primary"
@@ -177,7 +177,13 @@ function Decision({
   );
 }
 
-export function HomeInbox({ state, actions, onNavigate, editing }: WorkbenchHomePageProps & { editing: boolean }) {
+export function HomeInbox({
+  state,
+  actions,
+  onNavigate,
+  editing,
+  inboxEmptyAction,
+}: WorkbenchHomePageProps & { editing: boolean }) {
   const [filter, setFilter] = useState<string>('全部');
   const [compact, setCompact] = useState(false);
   const [detail, setDetail] = useState('');
@@ -239,7 +245,10 @@ export function HomeInbox({ state, actions, onNavigate, editing }: WorkbenchHome
           />
         ))}
         {!visible.some((t) => t.status === 'pending') && (
-          <div data-testid="home-todos-empty">当前没有{filter === '全部' ? '待处理' : filter}事项</div>
+          <div data-testid="home-todos-empty" className="hb-row">
+            当前没有{filter === '全部' ? '待处理' : filter}事项
+            {!pending.length && !editing && filter === '全部' && inboxEmptyAction}
+          </div>
         )}
       </div>
       {current && (

@@ -1,5 +1,10 @@
 import type { PortalAuthSession } from '../../auth.js';
-import type { MemberPermissionsResponse, MemberProfileResponse } from '@fasrun/plugin-identity-common';
+import type { NotificationItem, TodoItem } from '@fasrun/plugin-entry-common';
+import type {
+  AboutFasrunResponse,
+  MemberPermissionsResponse,
+  MemberProfileResponse,
+} from '@fasrun/plugin-identity-common';
 
 export const livePaths = [
   '/',
@@ -14,6 +19,9 @@ export const livePaths = [
   '/admin/integrations',
 ];
 export interface Work {
+  teamId?: string | null;
+  triggerMemberId: string;
+  updatedAt: string;
   id: string;
   title: string;
   repo: string;
@@ -41,21 +49,6 @@ interface Options {
   items: Repository[];
   environments: Template[];
   integrations: Record<string, string>;
-}
-interface Todo {
-  id: string;
-  title: string;
-  workId: string;
-  teamId: string;
-  status: string;
-  decisionCard: { blockingReason: string; options: { id: string; label: string; value: string }[] };
-}
-interface Notice {
-  id: string;
-  title: string;
-  workId?: string;
-  summary: string;
-  readAt: string | null;
 }
 interface Capability {
   capability: string;
@@ -107,6 +100,16 @@ async function request<T>(url: string, signal?: AbortSignal, body?: object, key?
   }
   return (text ? JSON.parse(text) : undefined) as T;
 }
+function weeklyCostUrl() {
+  const today = new Date();
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const day = (date: Date) =>
+    [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join(
+      '-',
+    );
+  return '/api/insight/v1/me/costs?fromDate=' + day(monday) + '&toDate=' + day(today);
+}
 export const portalApi = {
   async load(session: PortalAuthSession, path: string, id: string | null, signal: AbortSignal) {
     const get = <T>(url: string) => request<T>(url, signal);
@@ -127,21 +130,38 @@ export const portalApi = {
     const view = permissions.has('work.view');
     const repoPage = ['/repos', '/knowledge', '/specs', '/admin/integrations'].includes(path);
     const catalog = path === '/knowledge' || path === '/repos' || path === '/works/new';
-    const [settings, workList, work, todos, notifications, processes, templates, guidelines, caches, connections] =
-      await Promise.all([
-        view && (repoPage || path === '/' || path === '/works/new' || path === '/works')
-          ? get<Options>(knowledge + 'repo-settings')
-          : undefined,
-        list<Work>(works, view && (path === '/' || path === '/works')),
-        view && path === '/works/detail' && id ? get<Work>(works + '/' + encodeURIComponent(id)) : undefined,
-        list<Todo>(entry + 'todos' + team, view && (path === '/' || path === '/todos')),
-        list<Notice>(entry + 'notifications', true),
-        list<Template>(knowledge + 'processes', view && catalog),
-        list<Template>(knowledge + 'spec-templates', view && path === '/knowledge'),
-        list<{ title: string; contentMarkdown: string }>(knowledge + 'guidelines', view && path === '/knowledge'),
-        list<Cache>(knowledge + 'fasfile', view && repoPage),
-        list<Integration>(integrations, permissions.has('integration.manage') && repoPage),
-      ]);
+    const home = path === '/';
+    const [
+      settings,
+      workList,
+      work,
+      todos,
+      notifications,
+      processes,
+      templates,
+      guidelines,
+      caches,
+      connections,
+      about,
+      costs,
+    ] = await Promise.all([
+      view && (repoPage || path === '/' || path === '/works/new' || path === '/works')
+        ? get<Options>(knowledge + 'repo-settings')
+        : undefined,
+      list<Work>(works, view && (path === '/' || path === '/works')),
+      view && path === '/works/detail' && id ? get<Work>(works + '/' + encodeURIComponent(id)) : undefined,
+      list<TodoItem>(entry + 'todos' + team, view && (path === '/' || path === '/todos')),
+      list<NotificationItem>(entry + 'notifications', true),
+      list<Template>(knowledge + 'processes', view && catalog),
+      list<Template>(knowledge + 'spec-templates', view && path === '/knowledge'),
+      list<{ title: string; contentMarkdown: string }>(knowledge + 'guidelines', view && path === '/knowledge'),
+      list<Cache>(knowledge + 'fasfile', view && repoPage),
+      list<Integration>(integrations, permissions.has('integration.manage') && (repoPage || home)),
+      home ? get<AboutFasrunResponse>('/api/identity/v1/about').catch(() => undefined) : undefined,
+      home && permissions.has('insight.usage_view')
+        ? get<{ byRepository: { key: string; teamApiCostUsd: number }[] }>(weeklyCostUrl()).catch(() => undefined)
+        : undefined,
+    ]);
     const repos = settings?.items ?? [];
     const specs =
       path === '/specs'
@@ -155,6 +175,8 @@ export const portalApi = {
         : [];
     return {
       permissions,
+      nodes: about?.memberNodes,
+      costs: costs?.byRepository,
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
       member: profile.member.name,
       repos,

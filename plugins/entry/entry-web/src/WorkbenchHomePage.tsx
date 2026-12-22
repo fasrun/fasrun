@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   CheckCircle2,
   CircleHelp,
@@ -47,8 +47,10 @@ interface HomeRun {
   readonly open: () => void;
 }
 interface HomeCards {
-  readonly machines: ReadonlyMap<string, { teams: string; running: number; expiry: string | undefined }>;
-  readonly completed: readonly {
+  readonly machinesUnavailable?: boolean;
+  readonly costsUnavailable?: boolean;
+  readonly machines?: ReadonlyMap<string, { teams: string; running: number; expiry: string | undefined }>;
+  readonly completed?: readonly {
     id: string;
     key: string;
     title: string;
@@ -60,8 +62,21 @@ interface HomeCards {
 export interface WorkbenchHomePageProps {
   readonly cards?: HomeCards | undefined;
   readonly getRun?: ((workId: string) => HomeRun | undefined) | undefined;
-  readonly state: WorkbenchStateSnapshot;
-  readonly actions: WorkbenchActions;
+  readonly state: Pick<WorkbenchStateSnapshot, 'orgId' | 'orgName' | 'teamName' | 'todos' | 'notifications'> & {
+    readonly works: readonly Omit<WorkbenchStateSnapshot['works'][number], 'orgId' | 'teamId' | 'autonomyLevel'>[];
+    readonly nodes: readonly Pick<
+      WorkbenchStateSnapshot['nodes'][number],
+      'id' | 'hostname' | 'ownerName' | 'status' | 'version'
+    >[];
+    readonly repos: readonly (Omit<WorkbenchStateSnapshot['repos'][number], 'orgId' | 'healthStatus'> & {
+      healthStatus?: string;
+    })[];
+  };
+  readonly actions: Partial<Pick<WorkbenchActions, 'resolveTodo'>>;
+  readonly inboxEmptyAction?: ReactNode;
+  readonly onRefresh?: () => void;
+  readonly onOpenWork?: ((id: string) => void) | undefined;
+  readonly canNavigate?: ((path: string) => boolean) | undefined;
   readonly onNavigate: (path: string) => void;
   readonly memberName?: string;
   readonly memberId?: string;
@@ -195,8 +210,13 @@ function Content({
   state,
   onNavigate,
   getRun,
+  onOpenWork,
+  canNavigate,
   cards,
-}: { id: string } & Pick<WorkbenchHomePageProps, 'state' | 'onNavigate' | 'getRun' | 'cards'>) {
+}: { id: string } & Pick<
+  WorkbenchHomePageProps,
+  'state' | 'onNavigate' | 'getRun' | 'cards' | 'onOpenWork' | 'canNavigate'
+>) {
   const link = (path: string, label: string) => (
     <button type="button" className="hb-link" onClick={() => onNavigate(path)}>
       {label} →
@@ -210,7 +230,12 @@ function Content({
       return running.map((work) => {
         const run = getRun?.(work.id);
         return (
-          <button type="button" className="hb-run" key={work.id} onClick={run?.open ?? (() => onNavigate('/works'))}>
+          <button
+            type="button"
+            className="hb-run"
+            key={work.id}
+            onClick={run?.open ?? (() => (onOpenWork ? onOpenWork(work.id) : onNavigate('/works')))}
+          >
             <span className="hb-run-name">
               <span>{work.key}</span>
               <b title={work.title}>{work.title}</b>
@@ -229,6 +254,7 @@ function Content({
       });
     }
     case 'cost': {
+      if (cards?.costsUnavailable) return <small>成本加载失败，请刷新重试</small>;
       const rows = cards?.costs;
       if (!rows) return <small>当前权限不显示团队 API 成本</small>;
       if (!rows.length) return <small>本周暂无团队 API 成本记录</small>;
@@ -278,7 +304,9 @@ function Content({
       ));
     }
     case 'activity':
-      return link('/insights/activity', '查看团队动态');
+      return canNavigate && !canNavigate('/insights/activity')
+        ? link('/works', '查看团队工作')
+        : link('/insights/activity', '查看团队动态');
     case 'knowledge':
       return link('/knowledge', '查看知识与流程');
     case 'pending_limit': {
@@ -306,9 +334,10 @@ function Content({
         </>
       );
     case 'machines':
+      if (cards?.machinesUnavailable) return <small>执行机器加载失败，请刷新重试</small>;
       if (!state.nodes.length) return empty;
       return state.nodes.map((node) => {
-        const details = cards?.machines.get(node.id);
+        const details = cards?.machines?.get(node.id);
         const status = { online: '在线', busy: '忙碌', offline: '离线' }[node.status];
         return (
           <div key={node.id} className="hb-machine">
@@ -337,6 +366,7 @@ function Content({
         );
       });
     case 'connected_repos':
+      if (!state.repos.length) return link('/repos', '查看仓库');
       return (
         <>
           {state.repos.map((r) => (
@@ -345,7 +375,9 @@ function Content({
               <small>
                 {r.integrationName} · 活跃 {r.activeWorksCount}
               </small>
-              <span className="hb-end">{r.healthStatus === 'healthy' ? '健康' : '异常'}</span>
+              <span className="hb-end">
+                {r.healthStatus === 'healthy' ? '健康' : r.healthStatus === 'degraded' ? '异常' : '未检查'}
+              </span>
             </div>
           ))}
         </>
@@ -362,7 +394,13 @@ function Content({
             ? works.map((w) => (
                 <div className="hb-line" key={w.id}>
                   <b>{w.key}</b>
-                  {w.title}
+                  {onOpenWork ? (
+                    <button type="button" className="hb-link" onClick={() => onOpenWork(w.id)}>
+                      {w.title}
+                    </button>
+                  ) : (
+                    w.title
+                  )}
                   <small>
                     {w.teamName} · {w.repository} · {w.triggerMemberName}{' '}
                     {w.activeDurationMs ? formatDurationChinese(w.activeDurationMs) : ''}{' '}
@@ -489,6 +527,11 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           </div>
         </div>
         <div className="hb-end hb-row">
+          {!editing && props.onRefresh && (
+            <button type="button" onClick={props.onRefresh}>
+              刷新
+            </button>
+          )}
           {editing && (
             <>
               <button type="button" onClick={() => finish(false)}>
@@ -527,7 +570,9 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           const Icon = ({ machines: Server, completed: CheckCircle2 } as Record<string, typeof Play>)[id] ?? Layers;
           const count =
             id === 'machines'
-              ? state.nodes.length
+              ? props.cards?.machinesUnavailable
+                ? undefined
+                : state.nodes.length
               : id === 'running' || id === 'completed'
                 ? state.works.filter((w) => w.status === (id === 'running' ? 'executing' : 'completed')).length
                 : undefined;
@@ -661,7 +706,8 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                     </button>
                   </div>
                 ) : (
-                  more && (
+                  more &&
+                  (!props.canNavigate || props.canNavigate(more.path)) && (
                     <button
                       type="button"
                       className="hb-end hb-more"
@@ -679,7 +725,15 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 )}
               </div>
               <div className="hb-card-body">
-                <Content id={id} state={state} onNavigate={onNavigate} getRun={props.getRun} cards={props.cards} />
+                <Content
+                  id={id}
+                  state={state}
+                  onNavigate={onNavigate}
+                  getRun={props.getRun}
+                  cards={props.cards}
+                  onOpenWork={props.onOpenWork}
+                  canNavigate={props.canNavigate}
+                />
               </div>
             </section>
           );
