@@ -105,6 +105,10 @@ keycloak:
   image:
     repository: quay.io/keycloak/keycloak
     tag: '26.0'
+  realmImport:
+    enabled: false
+    configMapName: fasrun-keycloak-realm
+    secretName: fasrun-keycloak-env
   theme:
     enabled: false
     name: fasrun

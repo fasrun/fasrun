@@ -109,6 +109,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
     retentionCleanupAfter: Date,
   ): Promise<OrganizationRecord | undefined>;
   createTeam(input: {
+    id?: string;
     orgId: string;
     name: string;
     slug: string;
@@ -118,6 +119,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   listTeams(orgId: string): Promise<readonly Team[]>;
 
   createMember(input: {
+    id?: string;
     orgId: string;
     name: string;
     email: string;
@@ -232,7 +234,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
         const [inserted] = await tx
           .insert(team)
           .values({
-            id: newId('tem'),
+            id: input.id ?? newId('tem'),
             orgId: input.orgId,
             name: input.name,
             slug: input.slug,
@@ -256,7 +258,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
         const [inserted] = await tx
           .insert(member)
           .values({
-            id: newId('mem'),
+            id: input.id ?? newId('mem'),
             orgId: input.orgId,
             name: input.name,
             email: input.email,
@@ -509,4 +511,28 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       });
     },
   };
+}
+
+/** Bind only an unused placeholder created by startup. Never reassign an existing external account. */
+export function bindStartupSubject(
+  database: OrgScopedDatabaseService,
+  orgId: string,
+  memberId: string,
+  subject: string,
+) {
+  return database.withOrg(orgId, async (tx) => {
+    const linked = await tx
+      .update(member)
+      .set({ externalSubject: subject, updatedAt: new Date() })
+      .where(
+        and(
+          eq(member.id, memberId),
+          eq(member.orgId, orgId),
+          eq(member.externalSubject, memberId),
+          eq(member.createdBy, 'system:startup'),
+        ),
+      )
+      .returning({ id: member.id });
+    if (!linked.length) throw new Error('Account binding conflict');
+  });
 }

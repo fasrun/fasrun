@@ -8,6 +8,7 @@ import { buildPortalCspHeader } from '@fasrun/frontend-app';
 import type { FrontendPluginManifest } from '@fasrun/frontend-plugin-api';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { pino, type Logger } from 'pino';
+import { registerOidc, type PortalOidcOptions } from './auth.js';
 import { registerHostRoutes } from './http.js';
 
 /** Loopback by default; container images and the Helm chart set 0.0.0.0 (SF-1 T018, T019). */
@@ -38,6 +39,7 @@ const FORWARDED_REQUEST_HEADERS = [
 ] as const;
 
 export interface PortalHostOptions {
+  oidc?: PortalOidcOptions;
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
   /** Directory with the built page; defaults to dist/web next to the built server. */
@@ -75,10 +77,14 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     .filter(Boolean);
   const cspHeader = buildPortalCspHeader(options.plugins ?? [], extraOrigins.length > 0 ? { extraOrigins } : undefined);
   const server = Fastify({ logger: false });
+  const oidc = options.oidc ?? (env.FASRUN_OIDC_ISSUER ? { issuer: env.FASRUN_OIDC_ISSUER } : undefined);
+  const auth = oidc ? registerOidc(server, oidc, env, coreUrl) : undefined;
   registerHostRoutes(server, logger, { ready: () => access(index, constants.R_OK) });
 
   // Reverse proxy /api/* to FASRUN-CORE-SVC (including SSE streaming passthrough per SF-7 D-8)
   server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
+    const trusted = await auth?.proxyHeaders(request);
+    if (auth && !trusted) return reply.code(401).send();
     if (!coreUrl) {
       return reply.code(503).type('application/problem+json').send({
         type: 'https://fasrun.dev/problems/portal.upstream_unconfigured',
@@ -97,6 +103,11 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       }
     }
 
+    if (trusted) {
+      delete headers.cookie;
+      delete headers['x-fasrun-team-id'];
+      Object.assign(headers, trusted);
+    }
     const method = request.method.toUpperCase();
     const hasBody = method !== 'GET' && method !== 'HEAD';
     let bodyPayload: string | undefined;
@@ -119,6 +130,7 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
         method,
         headers,
         ...(bodyPayload !== undefined ? { body: bodyPayload } : {}),
+        ...(auth ? { redirect: 'error' as const } : {}),
         signal: abortController.signal,
       });
 
@@ -184,6 +196,16 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     if (contentType.startsWith('text/html')) {
       reply.header('content-security-policy', cspHeader);
       reply.header('x-content-type-options', 'nosniff');
+      if (auth) {
+        reply.header('cache-control', 'no-store');
+        if (!(await auth.current(request))) {
+          if (path.startsWith('/auth/') || path.startsWith('/static/')) return reply.code(404).send();
+          return reply.redirect('/auth/login?returnTo=' + encodeURIComponent(request.url));
+        }
+        return reply
+          .type(contentType)
+          .send(body.toString('utf8').replace('<head>', '<head><meta name="fasrun-auth" content="oidc">'));
+      }
     }
     return reply.type(contentType).send(body);
   };

@@ -384,6 +384,9 @@ importers:
       '@fasrun/plugin-entry-common':
         specifier: workspace:*
         version: link:../../plugins/entry/entry-common
+      '@fasrun/plugin-identity-backend':
+        specifier: workspace:*
+        version: link:../../plugins/identity/identity-backend
       '@fasrun/plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime
@@ -527,6 +530,9 @@ importers:
       fastify:
         specifier: 5.12.8
         version: 5.12.8
+      jose:
+        specifier: 6.2.18
+        version: 6.2.18
       pino:
         specifier: 10.4.0
         version: 10.4.0

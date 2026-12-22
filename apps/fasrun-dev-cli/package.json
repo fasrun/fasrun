@@ -34,6 +34,7 @@
     "@fasrun/cli-templates": "workspace:*",
     "@fasrun/create-plugin": "workspace:*",
     "@fasrun/plugin-entry-common": "workspace:*",
+    "@fasrun/plugin-identity-backend": "workspace:*",
     "@fasrun/plugin-runtime": "workspace:*",
     "@fasrun/plugin-sdk-wasm": "workspace:*",
     "@fasrun/plugin-spec-common": "workspace:*",

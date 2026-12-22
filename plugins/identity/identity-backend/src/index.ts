@@ -155,3 +155,9 @@ export {
   registerScopesRoute,
   resolveOAuthMetadata,
 } from './starter/plugin.js';
+export {
+  runStartupBootstrap,
+  startupPlan,
+  type StartupBootstrapPlan,
+  type StartupInput,
+} from './application/startup-bootstrap.js';

@@ -15,6 +15,7 @@ import PluginPublish from './commands/plugin-publish.js';
 import PluginTest from './commands/plugin-test.js';
 import Seed from './commands/seed.js';
 import Setup from './commands/setup.js';
+import Startup from './commands/startup.js';
 import SpecArchive from './commands/spec-archive.js';
 import SpecValidate from './commands/spec-validate.js';
 import TodoAnswer from './commands/todo-answer.js';
@@ -37,6 +38,7 @@ export const COMMANDS = {
   'plugin:test': PluginTest,
   seed: Seed,
   setup: Setup,
+  startup: Startup,
   'spec:archive': SpecArchive,
   'spec:validate': SpecValidate,
   todo: Todo,

@@ -1,0 +1,134 @@
+// Keycloak 26 import. No credentials or fallback passwords in the generated document.
+function mapper(name, protocolMapper, config) {
+  return {
+    name,
+    protocol: 'openid-connect',
+    protocolMapper,
+    config: { 'id.token.claim': 'true', 'access.token.claim': 'true', ...config },
+  };
+}
+export function buildRealm({ plan, portalUrl }) {
+  const { organization, accounts, team } = plan;
+  const protocolMappers = ['org_id', 'org_name', 'org_slug', 'member_id', 'team_id', 'team_name', 'roles'].map((name) =>
+    mapper(name, 'oidc-usermodel-attribute-mapper', {
+      'user.attribute': name,
+      'claim.name': name,
+      'jsonType.label': 'String',
+      multivalued: String(name === 'roles'),
+    }),
+  );
+  protocolMappers.push(
+    mapper('fasrun-api', 'oidc-audience-mapper', {
+      'included.custom.audience': 'fasrun-api',
+      'id.token.claim': 'false',
+    }),
+    mapper('identity_provider', 'oidc-usersessionmodel-note-mapper', {
+      'user.session.note': 'identity_provider',
+      'claim.name': 'identity_provider',
+      'jsonType.label': 'String',
+    }),
+  );
+  const client = {
+    enabled: true,
+    protocol: 'openid-connect',
+    publicClient: true,
+    directAccessGrantsEnabled: false,
+    implicitFlowEnabled: false,
+    protocolMappers,
+  };
+  return {
+    realm: 'fasrun',
+    enabled: true,
+    displayName: organization.name,
+    loginTheme: 'fasrun',
+    internationalizationEnabled: true,
+    supportedLocales: ['zh-CN', 'en'],
+    defaultLocale: 'zh-CN',
+    registrationAllowed: false,
+    // Pre-provisioned users have one display name. Do not interrupt SSO for a Western surname.
+    requiredActions: [
+      {
+        alias: 'CONFIGURE_TOTP',
+        name: 'Configure OTP',
+        providerId: 'CONFIGURE_TOTP',
+        enabled: true,
+        defaultAction: false,
+        priority: 10,
+      },
+      {
+        alias: 'VERIFY_PROFILE',
+        name: 'Verify Profile',
+        providerId: 'VERIFY_PROFILE',
+        enabled: false,
+        defaultAction: false,
+        priority: 90,
+      },
+    ],
+    bruteForceProtected: true,
+    clients: [
+      {
+        ...client,
+        clientId: 'fasrun-web',
+        standardFlowEnabled: true,
+        redirectUris: [portalUrl + '/auth/callback'],
+        webOrigins: [portalUrl],
+        attributes: { 'pkce.code.challenge.method': 'S256', 'post.logout.redirect.uris': portalUrl + '/auth/login' },
+      },
+      {
+        ...client,
+        clientId: 'fasrun-cli',
+        standardFlowEnabled: false,
+        attributes: { 'oauth2.device.authorization.grant.enabled': 'true' },
+      },
+    ],
+    identityProviders: [
+      {
+        alias: 'feishu',
+        providerId: 'oidc',
+        displayName: '飞书',
+        enabled: true,
+        trustEmail: false,
+        storeToken: false,
+        firstBrokerLoginFlowAlias: 'first broker login',
+        config: {
+          authorizationUrl: 'https://open.feishu.cn/open-apis/authen/v1/authorize',
+          tokenUrl: 'https://open.feishu.cn/open-apis/authen/v1/oidc/access_token',
+          userInfoUrl: 'https://open.feishu.cn/open-apis/authen/v1/user_info',
+          clientId: '${env.FASRUN_FEISHU_APP_ID}',
+          clientSecret: '${env.FASRUN_FEISHU_APP_SECRET}',
+          clientAuthMethod: 'client_secret_post',
+          defaultScope: 'openid profile email',
+          syncMode: 'IMPORT',
+        },
+      },
+    ],
+    users: accounts.map(({ memberId, username, role, name, email, subject }) => {
+      const local = role === 'platform_admin';
+      const linked = !local && subject !== memberId;
+      return {
+        id: subject,
+        username,
+        enabled: local || linked,
+        firstName: name,
+        email,
+        attributes: {
+          org_id: [organization.id],
+          org_name: [organization.name],
+          org_slug: [organization.slug],
+          member_id: [memberId],
+          roles: [role],
+          ...(local ? {} : { team_id: [team.id], team_name: [team.name] }),
+        },
+        ...(linked
+          ? { federatedIdentities: [{ identityProvider: 'feishu', userId: subject, userName: username }] }
+          : {}),
+        ...(local
+          ? {
+              credentials: [{ type: 'password', value: '${env.FASRUN_STARTUP_ADMIN_PASSWORD}', temporary: false }],
+              requiredActions: ['CONFIGURE_TOTP'],
+            }
+          : {}),
+      };
+    }),
+  };
+}
