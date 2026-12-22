@@ -25,6 +25,11 @@ function language(lang) {
   }
   document.title = one('h1').textContent + ' · Fasrun Team';
   all('.eye-icon').forEach(updateLabel);
+  const command = one('.terminal-line .copy');
+  if (command) {
+    command.title = text('复制命令', 'Copy command');
+    command.classList.remove('is-copied', 'copy-failed');
+  }
 }
 langButtons.forEach(
   (button) =>
@@ -58,12 +63,15 @@ all('.copy').forEach(
   (button) =>
     (button.onclick = async () => {
       const target = button.dataset.summary ? one('.ready-metrics') : button.previousElementSibling;
-      const label = button.querySelector('span');
+      const label = button.querySelector('[data-en]');
       try {
-        await navigator.clipboard.writeText(target.innerText);
+        await navigator.clipboard.writeText(button.dataset.summary ? target.innerText : target.textContent);
+        button.classList.remove('copy-failed');
         label.textContent = text('已复制', 'Copied');
         button.classList.add('is-copied');
       } catch {
+        button.classList.remove('is-copied');
+        button.classList.add('copy-failed');
         label.textContent = text('请手动复制', 'Copy manually');
       }
     }),
