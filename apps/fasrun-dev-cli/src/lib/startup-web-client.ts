@@ -101,10 +101,10 @@ if (masked) {
 all('.copy').forEach(
   (button) =>
     (button.onclick = async () => {
-      const target = button.dataset.summary ? one('.ready-metrics') : button.previousElementSibling;
+      const target = button.dataset.summary ? one('.ready-metrics') : button.closest('.vault-item-val')?.querySelector('input') ?? button.previousElementSibling;
       const label = button.querySelector('[data-en]');
       try {
-        await navigator.clipboard.writeText(button.dataset.summary ? target.innerText : target.textContent);
+        await navigator.clipboard.writeText(button.dataset.summary ? target.innerText : target instanceof HTMLInputElement ? target.value : target.textContent);
         button.classList.remove('copy-failed');
         label.textContent = text('已复制', 'Copied');
         button.classList.add('is-copied');
@@ -189,6 +189,14 @@ document.addEventListener('submit', (e) => {
   if (button?.dataset.busy) {
     button.dataset.original = button.innerHTML;
     button.textContent = text(button.dataset.busy, button.dataset.busyEn);
+  }
+});
+window.addEventListener('pagehide', () => {
+  const password = one('#initial-password');
+  if (password) {
+    password.value = '';
+    password.removeAttribute('value');
+    password.closest('.vault-item').remove();
   }
 });
 window.addEventListener('pageshow', (e) => {

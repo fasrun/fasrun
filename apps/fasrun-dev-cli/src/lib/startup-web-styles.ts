@@ -452,11 +452,9 @@ a {
 .stepper-item.is-done .stepper-bar {
   background: rgba(27, 86, 198, 0.42);
 }
-.stepper-item.is-active .stepper-bar {
-  background: var(--brand-primary);
-}
+.stepper-item.is-active .stepper-bar,
 .stepper-item.is-done-all .stepper-bar {
-  background: var(--ok-icon);
+  background: var(--brand-primary);
 }
 .stepper-label-row {
   display: flex;
@@ -484,12 +482,9 @@ a {
 .stepper-item.is-done:not(:disabled):hover .stepper-label-row {
   color: var(--brand-primary);
 }
-.stepper-item.is-active .stepper-label-row {
-  color: var(--brand-primary);
-  font-weight: 600;
-}
+.stepper-item.is-active .stepper-label-row,
 .stepper-item.is-done-all .stepper-label-row {
-  color: var(--ok-text);
+  color: var(--brand-primary);
   font-weight: 600;
 }
 .view-animate {
@@ -1036,6 +1031,7 @@ a {
 .terminal-line button:not(.is-copied) svg:nth-child(2) {
   display: none;
 }
+.vault-card .visually-hidden,
 .terminal-line button:not(.copy-failed) .visually-hidden {
   position: absolute;
   clip-path: inset(50%);
@@ -1277,6 +1273,7 @@ a {
 .provision-row.is-done {
   color: var(--ok-text);
 }
+.wizard-closed { color: var(--ok-text); }
 .vault-card {
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
@@ -1289,6 +1286,7 @@ a {
 }
 .vault-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1312,10 +1310,11 @@ a {
 }
 .vault-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .vault-item {
+  min-width: 0;
   background: var(--surface-canvas);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
@@ -1335,6 +1334,19 @@ a {
   justify-content: space-between;
   gap: 6px;
 }
+.vault-item-val input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
+.vault-card .hint-muted { margin: 0; }
+.vault-once-tag { flex-shrink: 0; }
+.view-subtitle strong { color: var(--text-primary); }
 .ready-metrics {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1428,7 +1440,7 @@ a {
   .form-grid-2,
   .vault-grid,
   .ready-metrics {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .mapping-row {
     grid-template-columns: 1fr;
@@ -1615,11 +1627,9 @@ form[aria-busy='true'] {
 .stepper-item:disabled .stepper-label-row {
   color: var(--text-muted);
 }
-.stepper-item.is-active .stepper-label-row {
-  color: var(--brand-primary);
-}
+.stepper-item.is-active .stepper-label-row,
 .stepper-item.is-done-all .stepper-label-row {
-  color: var(--ok-text);
+  color: var(--brand-primary);
 }
 @media (max-width: 960px) {
   .wizard-footer {

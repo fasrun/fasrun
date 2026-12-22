@@ -23,6 +23,11 @@ async function masterKey(env, create) {
   return key;
 }
 
+function credentialFile(appId) {
+  if (appId === 'keycloak:fasrun-admin') return 'keycloak-admin.enc';
+  return appId.startsWith('slack:') ? 'slack.enc' : 'feishu.enc';
+}
+
 export async function saveCredential(dir, appId, secret, env) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', await masterKey(env, true), iv);
@@ -32,13 +37,13 @@ export async function saveCredential(dir, appId, secret, env) {
   const tmp = join(dir, randomUUID());
   try {
     await writeFile(tmp, Buffer.concat([iv, cipher.getAuthTag(), encrypted]), { flag: 'wx', mode: 0o600 });
-    await rename(tmp, join(dir, appId.startsWith('slack:') ? 'slack.enc' : 'feishu.enc'));
+    await rename(tmp, join(dir, credentialFile(appId)));
   } finally {
     await rm(tmp, { force: true });
   }
 }
 export async function readCredential(dir, appId, env) {
-  const bytes = await readFile(join(dir, appId.startsWith('slack:') ? 'slack.enc' : 'feishu.enc'));
+  const bytes = await readFile(join(dir, credentialFile(appId)));
   const cipher = createDecipheriv('aes-256-gcm', await masterKey(env, false), bytes.subarray(0, 12));
   cipher.setAAD(Buffer.from(appId));
   cipher.setAuthTag(bytes.subarray(12, 28));

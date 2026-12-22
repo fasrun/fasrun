@@ -458,9 +458,17 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         await saveCredential(outputDir, prefix + connection.id, connection.secret, env);
       }
       const result = await runStartup(draft, connection ? { ...env, [secretName]: connection.secret } : env);
+      // Only a newly created administrator gets a separate, temporary Keycloak credential.
+      // Never send the local administrator's password or TOTP seed to the browser.
+      let password: string | undefined;
+      if ('totpUri' in result && result.totpUri) {
+        password = randomBytes(18).toString('base64url');
+        const { saveCredential } = await adapters.credentials();
+        await saveCredential(outputDir, 'keycloak:fasrun-admin', password, env);
+      }
       finish(res);
       res.setHeader('Set-Cookie', 'fasrun_setup=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
-      res.end(complete(draft, result.mode === 'applied', 'totpUri' in result ? result.totpUri : undefined));
+      res.end(complete(draft, result.mode === 'applied', password));
     } catch {
       busy = false;
       res.statusCode = 500;

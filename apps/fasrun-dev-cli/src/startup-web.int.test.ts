@@ -6,12 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { discoverPluginMigrations, runMigrations } from '@fasrun/backend-defaults';
 import { createTestDatabase } from '@fasrun/test-utils';
 import { expect, inject, it } from 'vitest';
+import { adapters } from './lib/startup-web-preparation.js';
 import { startWizard } from './lib/startup-web.js';
 
-it('initializes identity in PostgreSQL after Web confirmation and only issues TOTP on first creation', async () => {
+it('initializes identity in PostgreSQL after Web confirmation and only shows the temporary Keycloak password on first creation', async () => {
   const db = await createTestDatabase(inject('fasrunPostgres'));
   const outputDir = await mkdtemp(join(tmpdir(), 'fasrun-db-wizard-'));
   const env = {
+    FASRUN_STARTUP_MASTER_KEY: randomBytes(32).toString('base64'),
     FASRUN_DATABASE_URL: db.appUrl,
     FASRUN_STARTUP_ADMIN_PASSWORD: randomBytes(24).toString('base64url'),
     FASRUN_TOTP_MASTER_KEY: randomBytes(32).toString('base64'),
@@ -48,8 +50,21 @@ it('initializes identity in PostgreSQL after Web confirmation and only issues TO
         const response = await post('/apply', { confirm });
         expect(response.status).toBe(200);
         const html = await response.text();
-        expect(html.includes('组织和账号已完成初始化')).toBe(true);
-        expect(html.includes('otpauth://totp/')).toBe(first);
+        expect(html.includes('Fasrun 已准备就绪')).toBe(true);
+        expect(html.includes('<strong>灵控智能</strong>')).toBe(true);
+        expect(html.includes('的工作空间与系统账号已完成初始化，本机安装向导服务已安全关闭。')).toBe(true);
+        expect(html.includes('请将以下登录回调地址')).toBe(false);
+        expect(html.includes('5 个（含应急）')).toBe(true);
+        expect(html.includes('已锁定关闭')).toBe(true);
+        expect(html.includes('初始临时密码')).toBe(first);
+        const { readCredential } = await adapters.credentials();
+        const temporary = await readCredential(outputDir, 'keycloak:fasrun-admin', env);
+        expect(html.includes(temporary)).toBe(first);
+        const realm = await readFile(join(outputDir, 'realm-fasrun.json'), 'utf8');
+        expect(realm.includes(temporary)).toBe(false);
+        expect(realm).toContain('UPDATE_PASSWORD');
+        expect(realm).not.toContain('CONFIGURE_TOTP');
+        expect(html.includes('otpauth://totp/')).toBe(false);
         expect(html.includes(env.FASRUN_STARTUP_ADMIN_PASSWORD)).toBe(false);
       } finally {
         wizard.close();
