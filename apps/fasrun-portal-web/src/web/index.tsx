@@ -1,4 +1,5 @@
 // FASRUN-PORTAL-WEB browser entry assembling all 5 frontend plugins (B1-B5, B7, B16-B18, B20, C1-C3) on Xinghe Tech dataset (SF-7 T008 & T009, D-1, D-8).
+import type { PortalAuthSession } from '../auth.js';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { XINGHE_ORG_MAIN_ID } from '@fasrun/plugin-entry-web';
@@ -19,7 +20,13 @@ const VALID_ROLES = new Set<PortalRolePreset>([
 ]);
 const VALID_TABS = new Set<WorkDetailTabKey>(['spec', 'plan', 'executions', 'review']);
 
-function BrowserApp() {
+async function logout() {
+  const response = await fetch('/auth/logout', { method: 'POST' });
+  if (!response.ok) throw new Error('Logout failed');
+  const { logoutUrl } = (await response.json()) as { logoutUrl: string };
+  window.location.assign(logoutUrl);
+}
+function BrowserApp({ session }: { session?: PortalAuthSession }) {
   const initialPath = typeof window !== 'undefined' ? window.location.pathname || '/' : '/';
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const initialTheme = params.get('theme') === 'dark' ? 'dark' : 'light';
@@ -41,7 +48,8 @@ function BrowserApp() {
 
   return (
     <PortalWorkbenchApp
-      previewSlot={params.get('slot') === 'pure'}
+      {...(session ? { authSession: session, onLogoutConfirmed: logout } : {})}
+      previewSlot={!session && params.get('slot') === 'pure'}
       initialPath={initialPath}
       initialTheme={initialTheme}
       initialOrgId={initialOrgId}
@@ -61,11 +69,28 @@ function BrowserApp() {
   );
 }
 
-const root = document.getElementById('root');
-if (root) {
+async function mount(root: HTMLElement) {
+  let session: PortalAuthSession | undefined;
+  if (document.querySelector('meta[name="fasrun-auth"][content="oidc"]')) {
+    try {
+      const response = await fetch('/auth/session', { cache: 'no-store' });
+      if (response.status === 401) {
+        window.location.replace('/auth/login');
+        return;
+      }
+      if (!response.ok) throw new Error();
+      session = (await response.json()) as PortalAuthSession;
+      if (session.authMode !== 'oidc') throw new Error();
+    } catch {
+      root.textContent = '无法读取登录信息，请刷新页面重试。';
+      return;
+    }
+  }
   createRoot(root).render(
     <StrictMode>
-      <BrowserApp />
+      <BrowserApp {...(session ? { session } : {})} />
     </StrictMode>,
   );
 }
+const root = document.getElementById('root');
+if (root) void mount(root);

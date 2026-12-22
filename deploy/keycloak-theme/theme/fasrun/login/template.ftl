@@ -1,4 +1,4 @@
-<#macro registrationLayout bodyClass="" displayMessage=true step="fasrunAuth" number="1">
+<#macro registrationLayout bodyClass="" displayMessage=true displayInfo=false displayRequiredFields=false step="fasrunAuth" number="1">
 <!DOCTYPE html>
 <html lang="${(locale.currentLanguageTag)!'zh-CN'}">
 <head>

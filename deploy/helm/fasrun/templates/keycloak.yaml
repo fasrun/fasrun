@@ -30,32 +30,61 @@ spec:
           args:
             - start
             - --http-port={{ .Values.keycloak.port }}
+            {{- if .Values.keycloak.realmImport.enabled }}
+            - --import-realm
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.keycloak.port }}
           env:
+            {{- if .Values.keycloak.realmImport.enabled }}
+            {{- range $key := list "FASRUN_FEISHU_APP_ID" "FASRUN_FEISHU_APP_SECRET" "FASRUN_STARTUP_ADMIN_PASSWORD" }}
+            - name: env.{{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.keycloak.realmImport.secretName }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- end }}
             - name: KC_HTTP_ENABLED
               value: "true"
             {{- if .Values.keycloak.theme.enabled }}
             - name: KC_SPI_THEME_DEFAULT
               value: {{ .Values.keycloak.theme.name | quote }}
             {{- end }}
-          {{- if .Values.keycloak.theme.enabled }}
+          {{- if or .Values.keycloak.theme.enabled .Values.keycloak.realmImport.enabled }}
           volumeMounts:
+            {{- if .Values.keycloak.realmImport.enabled }}
+            - name: realm-import
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+            {{- end }}
+            {{- if .Values.keycloak.theme.enabled }}
             - name: keycloak-theme
               mountPath: /opt/keycloak/themes/{{ .Values.keycloak.theme.name }}/login
               readOnly: true
+            {{- end }}
           {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
-      {{- if .Values.keycloak.theme.enabled }}
+      {{- if or .Values.keycloak.theme.enabled .Values.keycloak.realmImport.enabled }}
       volumes:
+        {{- if .Values.keycloak.realmImport.enabled }}
+        - name: realm-import
+          configMap:
+            name: {{ .Values.keycloak.realmImport.configMapName }}
+            items:
+              - key: realm-fasrun.json
+                path: fasrun-realm.json
+        {{- end }}
+        {{- if .Values.keycloak.theme.enabled }}
         - name: keycloak-theme
           configMap:
             name: {{ .Values.keycloak.theme.configMapName }}
+        {{- end }}
       {{- end }}
 ---
 apiVersion: v1

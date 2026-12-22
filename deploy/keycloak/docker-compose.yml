@@ -1,0 +1,21 @@
+services:
+  keycloak:
+    build: .
+    command: ['start-dev', '--import-realm']
+    ports:
+      - '127.0.0.1:8080:8080'
+    environment:
+      env.FASRUN_FEISHU_APP_ID: ${FASRUN_FEISHU_APP_ID:?set Feishu App ID}
+      env.FASRUN_FEISHU_APP_SECRET: ${FASRUN_FEISHU_APP_SECRET:?set Feishu App Secret}
+      env.FASRUN_STARTUP_ADMIN_PASSWORD: ${FASRUN_STARTUP_ADMIN_PASSWORD:?set emergency password}
+    volumes:
+      - ../keycloak-theme/theme/fasrun:/opt/keycloak/themes/fasrun:ro
+      - type: bind
+        source: ${FASRUN_STARTUP_DIR:-./generated}/realm-fasrun.json
+        target: /opt/keycloak/data/import/fasrun-realm.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - keycloak-data:/opt/keycloak/data
+volumes:
+  keycloak-data:

@@ -340,30 +340,31 @@ export function registerPersonalAndPlatformRoutes(
     },
   );
 
-  server.post(
-    `${prefix}/auth/logout`,
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'authenticated',
-          risk: { readOnly: false, destructive: false, idempotent: true },
-          summary: 'Terminates the current interactive session without revoking PATs or authorized clients',
+  for (const path of ['/auth/logout', '/me/logout'])
+    server.post(
+      prefix + path,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'authenticated',
+            risk: { readOnly: false, destructive: false, idempotent: true },
+            summary: 'Terminates the current interactive session without revoking PATs or authorized clients',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const token = extractBearerToken(request.headers.authorization);
-      const result = await options.personalSettingsService.logoutSession({
-        orgId: principal.orgId,
-        memberId: principal.memberId ?? principal.principalId,
-        sessionToken: token,
-        requestId: String(request.headers['x-request-id'] ?? newId('req')),
-      });
-      return reply.status(200).send(result);
-    },
-  );
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        const token = extractBearerToken(request.headers.authorization);
+        const result = await options.personalSettingsService.logoutSession({
+          orgId: principal.orgId,
+          memberId: principal.memberId ?? principal.principalId,
+          sessionToken: token,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(result);
+      },
+    );
 
   // =========================================================================
   // Platform-Level Organization Provisioning & Platform Settings (R-identity-009)

@@ -39,6 +39,7 @@ export interface PersonalSettingsPageProps {
   readonly orgName: string;
   readonly memberDisplayName: string;
   readonly memberEmail: string;
+  readonly provider?: 'feishu' | 'local_admin';
   readonly roleSummary: string;
   readonly effectivePermissions: ReadonlySet<string>;
   readonly theme: ResolvedTheme;
@@ -83,6 +84,7 @@ export function PersonalSettingsPage({
   orgName,
   memberDisplayName,
   memberEmail,
+  provider,
   roleSummary,
   effectivePermissions,
   theme,
@@ -95,8 +97,8 @@ export function PersonalSettingsPage({
   const [prefSaved, setPrefSaved] = useState(false);
 
   // PAT state (<= 90 days, plaintext shown ONCE on creation)
-  const [pats, setPats] = useState<readonly PersonalPatView[]>(INITIAL_PATS);
-  const [clients, setClients] = useState<readonly AuthorizedClientView[]>(INITIAL_CLIENTS);
+  const [pats, setPats] = useState<readonly PersonalPatView[]>(provider ? [] : INITIAL_PATS);
+  const [clients, setClients] = useState<readonly AuthorizedClientView[]>(provider ? [] : INITIAL_CLIENTS);
   const [patName, setPatName] = useState('');
   const [patDays, setPatDays] = useState(30);
   const [patError, setPatError] = useState<string | null>(null);
@@ -193,7 +195,7 @@ export function PersonalSettingsPage({
       {activeTab === 'profile' ? (
         <Card
           title="个人资料（身份源同步 · 只读）"
-          subtitle="由企业 OIDC 身份目录同步维护，页面内不支持自助修改"
+          subtitle={provider ? '账号信息由登录服务维护' : '由企业 OIDC 身份目录同步维护，页面内不支持自助修改'}
           testId="settings-tab-profile"
         >
           <dl
@@ -219,15 +221,23 @@ export function PersonalSettingsPage({
             </div>
             <div>
               <dt style={dtStyle}>身份同步源</dt>
-              <dd style={ddStyle}>企业 OIDC / SCIM（只读）</dd>
+              <dd style={ddStyle}>
+                {provider === 'local_admin'
+                  ? '本地应急账号'
+                  : provider === 'feishu'
+                    ? '飞书'
+                    : '企业 OIDC / SCIM（只读）'}
+              </dd>
             </div>
             <div>
               <dt style={dtStyle}>已绑定飞书账号</dt>
-              <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>ou_xinghe_linked_01</dd>
+              <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>
+                {provider ? (provider === 'feishu' ? '已绑定' : '未绑定') : 'ou_xinghe_linked_01'}
+              </dd>
             </div>
             <div>
               <dt style={dtStyle}>已绑定 GitHub</dt>
-              <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>@xinghe-dev</dd>
+              <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>{provider ? '—' : '@xinghe-dev'}</dd>
             </div>
           </dl>
         </Card>
@@ -362,7 +372,7 @@ export function PersonalSettingsPage({
             subtitle="数据库仅保存令牌哈希，创建成功后明文仅展示一次；退出登录不会撤销有效 PAT"
           >
             <div style={{ display: 'grid', gap: '14px' }}>
-              <form onSubmit={handleCreatePat} style={{ display: 'grid', gap: '10px' }}>
+              <form onSubmit={handleCreatePat} style={{ display: provider ? 'none' : 'grid', gap: '10px' }}>
                 <div
                   style={{
                     display: 'grid',

@@ -26,6 +26,7 @@
     "@fasrun/plugin-spec-web": "workspace:*",
     "@fasrun/ui": "workspace:*",
     "fastify": "5.12.8",
+    "jose": "6.2.18",
     "pino": "10.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

@@ -52,7 +52,7 @@ export default class Setup extends BaseCommand {
         );
       } else {
         this.log(
-          `Setup completed (executed=${String(result.executedSteps.length)}, skipped=${String(result.skippedSteps.length)}, health=${result.healthCheck.status}). State saved to ${result.stateFile}`,
+          `Setup completed (executed=${String(result.executedSteps.length)}, skipped=${String(result.skippedSteps.length)}, health=${result.healthCheck.status}). State saved to ${result.stateFile}. Next: fasrun startup --web --confirm`,
         );
       }
     }

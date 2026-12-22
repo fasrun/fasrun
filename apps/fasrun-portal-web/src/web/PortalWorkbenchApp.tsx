@@ -1,4 +1,5 @@
 // B1 Portal Application Chrome assembling all 9 built-in frontend plugins (entry, identity, orchestration, insight, environment, spec, knowledge, governance, connect) (SF-8 T011, D-9, TC-UI-006).
+import type { PortalAuthSession } from '../auth.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
 import { useShell } from './shell/use-shell.js';
@@ -289,6 +290,8 @@ export interface PortalWorkbenchAppProps {
   readonly initialTheme?: ResolvedTheme;
   readonly initialOrgId?: string;
   readonly initialTeamId?: string | null;
+  readonly authSession?: PortalAuthSession;
+  readonly onLogoutConfirmed?: () => void | Promise<void>;
   readonly rolePreset?: PortalRolePreset;
   readonly mobileViewport?: boolean;
   readonly previewSlot?: boolean;
@@ -312,7 +315,9 @@ export function PortalWorkbenchApp({
   initialTheme = 'light',
   initialOrgId = XINGHE_ORG_MAIN_ID,
   initialTeamId = null,
-  rolePreset = 'team_lead',
+  rolePreset: demoRole = 'team_lead',
+  authSession,
+  onLogoutConfirmed,
   mobileViewport,
   previewSlot = false,
   initialCommandPaletteOpen = false,
@@ -327,16 +332,31 @@ export function PortalWorkbenchApp({
   sseStreamUrl,
   syncBrowserUrl = false,
 }: PortalWorkbenchAppProps) {
-  const persona = ROLE_PERSONAS[rolePreset];
+  const rolePreset = authSession
+    ? (authSession.roles.find((r): r is PortalRolePreset => Object.hasOwn(ROLE_PERSONAS, r)) ?? 'viewer')
+    : demoRole;
+  const portalScopes = authSession?.scopes ?? XINGHE_PORTAL_SCOPES;
+  const persona = authSession
+    ? {
+        memberId: authSession.user.memberId,
+        displayName: authSession.user.name,
+        email: authSession.user.email,
+        roleSummary: formatRoleListZh(authSession.roles),
+        permissions: new Set(authSession.permissions),
+        hasTeamRole: !!authSession.teamId,
+      }
+    : ROLE_PERSONAS[rolePreset];
 
   const [pure, setPure] = useState(previewSlot);
-  const [currentPath, setCurrentPath] = useState(initialPath || '/');
+  const landingPath =
+    authSession && rolePreset === 'platform_admin' && initialPath === '/' ? '/admin/platform/orgs' : initialPath;
+  const [currentPath, setCurrentPath] = useState(landingPath || '/');
   const [activeSurface, setActiveSurface] = useState<FrontendSurface>(
-    initialPath.startsWith('/admin') ? 'admin' : 'workbench',
+    landingPath.startsWith('/admin') ? 'admin' : 'workbench',
   );
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
-  const [orgId, setOrgId] = useState(initialOrgId);
-  const [teamId, setTeamId] = useState<string | null>(initialTeamId);
+  const [orgId, setOrgId] = useState(authSession?.orgId ?? initialOrgId);
+  const [teamId, setTeamId] = useState<string | null>(authSession ? authSession.teamId : initialTeamId);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(initialCommandPaletteOpen);
   const shell = useShell(initialAssistantOpen, initialDirty);
@@ -368,8 +388,14 @@ export function PortalWorkbenchApp({
   const settingsRoot = useRef<HTMLDivElement>(null);
   const exit = useCallback(
     () =>
-      logout(() => setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。')),
-    [logout],
+      logout(() => {
+        if (onLogoutConfirmed) {
+          void Promise.resolve(onLogoutConfirmed()).catch(() => setNoticeBanner('退出失败，请重试。'));
+          return;
+        }
+        setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。');
+      }),
+    [logout, onLogoutConfirmed],
   );
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(initialWorkId);
@@ -383,37 +409,47 @@ export function PortalWorkbenchApp({
   );
 
   // Live stateful Xinghe Tech dataset across all 7 plugins
-  const [allPortalWorks, setAllPortalWorks] = useState<readonly WorkbenchWorkSummary[]>(() => [...XINGHE_PORTAL_WORKS]);
-  const [allDetailedWorks, setAllDetailedWorks] = useState<readonly DetailedWorkModel[]>(() => [
-    ...XINGHE_DETAILED_WORKS,
-  ]);
-  const [allTodos, setAllTodos] = useState<readonly TodoItem[]>(() => [...XINGHE_INITIAL_TODOS]);
-  const [allNotifications, setAllNotifications] = useState<readonly NotificationItem[]>(() => [
-    ...XINGHE_INITIAL_NOTIFICATIONS,
-  ]);
-  const [allExecutions, setAllExecutions] = useState<readonly ExecutionDetailModel[]>(() => [...XINGHE_EXECUTIONS]);
-  const [allDispatchQueue, setAllDispatchQueue] = useState<readonly DispatchQueueItem[]>(() => [
-    ...XINGHE_DISPATCH_QUEUE,
-  ]);
-  const [allBudgetReleases, setAllBudgetReleases] = useState<readonly BudgetReleaseRequestItem[]>(() => [
-    ...XINGHE_BUDGET_RELEASES,
-  ]);
-  const [allDrifts, setAllDrifts] = useState<readonly SpecDriftFindingView[]>(() => [...XINGHE_SPEC_DRIFT_FINDINGS]);
-  const [allGuidelines, setAllGuidelines] = useState<readonly OrgGuidelineView[]>(() => [...XINGHE_ORG_GUIDELINES]);
-  const [allRepoSettings, setAllRepoSettings] = useState<readonly RepoSettingView[]>(() => [...XINGHE_REPO_SETTINGS]);
-  const [allMemberMachines, setAllMemberMachines] = useState<readonly MemberMachineItem[]>(() => [
-    ...XINGHE_MEMBER_OWNED_MACHINES,
-  ]);
-  const [allEnvTemplates, setAllEnvTemplates] = useState<readonly EnvTemplateAdminItem[]>(() => [
-    ...XINGHE_ENV_TEMPLATES,
-  ]);
-  const [allWorkFeedbacks, setAllWorkFeedbacks] = useState<readonly WorkFeedbackRecord[]>(() => [
-    ...XINGHE_INITIAL_WORK_FEEDBACKS,
-  ]);
+  const [allPortalWorks, setAllPortalWorks] = useState<readonly WorkbenchWorkSummary[]>(() =>
+    authSession ? [] : [...XINGHE_PORTAL_WORKS],
+  );
+  const [allDetailedWorks, setAllDetailedWorks] = useState<readonly DetailedWorkModel[]>(() =>
+    authSession ? [] : [...XINGHE_DETAILED_WORKS],
+  );
+  const [allTodos, setAllTodos] = useState<readonly TodoItem[]>(() => (authSession ? [] : [...XINGHE_INITIAL_TODOS]));
+  const [allNotifications, setAllNotifications] = useState<readonly NotificationItem[]>(() =>
+    authSession ? [] : [...XINGHE_INITIAL_NOTIFICATIONS],
+  );
+  const [allExecutions, setAllExecutions] = useState<readonly ExecutionDetailModel[]>(() =>
+    authSession ? [] : [...XINGHE_EXECUTIONS],
+  );
+  const [allDispatchQueue, setAllDispatchQueue] = useState<readonly DispatchQueueItem[]>(() =>
+    authSession ? [] : [...XINGHE_DISPATCH_QUEUE],
+  );
+  const [allBudgetReleases, setAllBudgetReleases] = useState<readonly BudgetReleaseRequestItem[]>(() =>
+    authSession ? [] : [...XINGHE_BUDGET_RELEASES],
+  );
+  const [allDrifts, setAllDrifts] = useState<readonly SpecDriftFindingView[]>(() =>
+    authSession ? [] : [...XINGHE_SPEC_DRIFT_FINDINGS],
+  );
+  const [allGuidelines, setAllGuidelines] = useState<readonly OrgGuidelineView[]>(() =>
+    authSession ? [] : [...XINGHE_ORG_GUIDELINES],
+  );
+  const [allRepoSettings, setAllRepoSettings] = useState<readonly RepoSettingView[]>(() =>
+    authSession ? [] : [...XINGHE_REPO_SETTINGS],
+  );
+  const [allMemberMachines, setAllMemberMachines] = useState<readonly MemberMachineItem[]>(() =>
+    authSession ? [] : [...XINGHE_MEMBER_OWNED_MACHINES],
+  );
+  const [allEnvTemplates, setAllEnvTemplates] = useState<readonly EnvTemplateAdminItem[]>(() =>
+    authSession ? [] : [...XINGHE_ENV_TEMPLATES],
+  );
+  const [allWorkFeedbacks, setAllWorkFeedbacks] = useState<readonly WorkFeedbackRecord[]>(() =>
+    authSession ? [] : [...XINGHE_INITIAL_WORK_FEEDBACKS],
+  );
   const [backupReport, setBackupReport] = useState<PlatformBackupHealthReport>(() => XINGHE_PLATFORM_BACKUP_REPORT);
   const [recentSearch, setRecentSearch] = useState<RecentSearchSummary>(() => ({
-    recentQueries: [...XINGHE_INITIAL_RECENT_SEARCH.recentQueries],
-    recentVisits: [...XINGHE_INITIAL_RECENT_SEARCH.recentVisits],
+    recentQueries: authSession ? [] : [...XINGHE_INITIAL_RECENT_SEARCH.recentQueries],
+    recentVisits: authSession ? [] : [...XINGHE_INITIAL_RECENT_SEARCH.recentVisits],
   }));
 
   const isMobile = mobileViewport ?? windowMobile;
@@ -511,9 +547,8 @@ export function PortalWorkbenchApp({
   ]);
 
   const activeOrgScope = useMemo(
-    () =>
-      XINGHE_PORTAL_SCOPES.workbenchScopes.find((o) => o.orgId === orgId) ?? XINGHE_PORTAL_SCOPES.workbenchScopes[0],
-    [orgId],
+    () => portalScopes.workbenchScopes.find((o) => o.orgId === orgId) ?? portalScopes.workbenchScopes[0],
+    [orgId, portalScopes],
   );
   const activeTeamScope = useMemo(
     () => activeOrgScope?.teams.find((t) => t.teamId === teamId) ?? null,
@@ -527,7 +562,7 @@ export function PortalWorkbenchApp({
     return persona.roleSummary;
   }, [rolePreset, persona.roleSummary, activeOrgScope, activeTeamScope]);
 
-  const orgName = activeOrgScope?.name ?? '星河科技';
+  const orgName = activeOrgScope?.name ?? authSession?.orgName ?? '星河科技';
   const teamName = activeTeamScope?.name ?? '全部团队';
 
   // Scoped Entry Workbench snapshot
@@ -667,6 +702,19 @@ export function PortalWorkbenchApp({
         setSelectedTraceId(null);
         setTraceWorkFilter('');
         setNoticeBanner(null);
+        if (authSession) {
+          void fetch('/auth/scope', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ orgId: nextOrgId, teamId: nextTeamId }),
+          })
+            .then((response) => {
+              if (!response.ok) throw new Error();
+              window.location.replace(window.location.pathname);
+            })
+            .catch(() => setNoticeBanner('无法切换范围，请刷新页面重试。'));
+          return;
+        }
         setOrgId(nextOrgId);
         setTeamId(nextTeamId);
         if (syncBrowserUrl && typeof window !== 'undefined') {
@@ -681,7 +729,7 @@ export function PortalWorkbenchApp({
         }
       });
     },
-    [syncBrowserUrl, guard, dismiss],
+    [syncBrowserUrl, guard, dismiss, authSession],
   );
 
   const actions = useMemo<WorkbenchActions>(
@@ -1009,8 +1057,18 @@ export function PortalWorkbenchApp({
   envTemplatesRef.current = allEnvTemplates;
   const backupReportRef = useRef(backupReport);
   backupReportRef.current = backupReport;
-  const settingsMetaRef = useRef({ orgName, memberEmail: persona.email, roleSummary: activeScopeRoleSummary });
-  settingsMetaRef.current = { orgName, memberEmail: persona.email, roleSummary: activeScopeRoleSummary };
+  const settingsMetaRef = useRef({
+    orgName,
+    memberEmail: persona.email,
+    roleSummary: activeScopeRoleSummary,
+    ...(authSession ? { provider: authSession.provider } : {}),
+  });
+  settingsMetaRef.current = {
+    orgName,
+    memberEmail: persona.email,
+    roleSummary: activeScopeRoleSummary,
+    ...(authSession ? { provider: authSession.provider } : {}),
+  };
   const createWorkSubmitRef = useRef(handleCreateWorkSubmit);
   createWorkSubmitRef.current = handleCreateWorkSubmit;
   const createDriftFixRef = useRef(handleCreateDriftFixWork);
@@ -1032,6 +1090,7 @@ export function PortalWorkbenchApp({
     readonly allowedTeamIds: readonly string[] | null;
     readonly scopeLabel: string;
   }>(() => {
+    if (authSession) return { scopeMode: 'member', allowedTeamIds: teamId ? [teamId] : [], scopeLabel: teamName };
     if (rolePreset === 'org_admin') {
       return {
         scopeMode: 'organization',
@@ -1065,7 +1124,7 @@ export function PortalWorkbenchApp({
       allowedTeamIds: [XINGHE_USAGE_TEAM_IDS.product],
       scopeLabel: '业务研发组',
     };
-  }, [rolePreset, teamId, teamName]);
+  }, [rolePreset, teamId, teamName, authSession]);
 
   // Workbench cards share the scope of the work list, node inventory and personal insights.
   const day = new Date();
@@ -1207,6 +1266,32 @@ export function PortalWorkbenchApp({
     const identityPlugin = createIdentityWebPlugin({
       getAboutData: () => XINGHE_ABOUT_DATA,
       getSettingsMeta: () => settingsMetaRef.current,
+      ...(authSession
+        ? {
+            getPlatformOrgsProps: () => ({ organizations: authSession.organizations ?? [] }),
+            getAdminMembersProps: () => ({
+              members: [
+                {
+                  id: authSession.user.memberId,
+                  orgId: authSession.orgId,
+                  name: authSession.user.name,
+                  email: authSession.user.email,
+                  teamName: authSession.teamName ?? '全部团队',
+                  source: authSession.provider === 'feishu' ? ('idp' as const) : ('local' as const),
+                  roles: authSession.roles,
+                  active: true,
+                  deactivatedAt: null,
+                  ownedNodesCount: 0,
+                  activeWorksCount: 0,
+                  pendingTodosCount: 0,
+                },
+              ],
+              syncRuns: [],
+              pendingLinks: [],
+              serviceAccounts: [],
+            }),
+          }
+        : {}),
       getPlatformBackupsProps: () => ({
         report: backupReportRef.current,
         onUpdateWalHealth: (healthy) => {
@@ -1461,7 +1546,7 @@ export function PortalWorkbenchApp({
       connectPlugin,
       portalCorePlugin,
     ]);
-  }, [subscribeExecutionEvents, sseStreamUrl, exit, markDirty, getHomeRun]);
+  }, [subscribeExecutionEvents, sseStreamUrl, exit, markDirty, getHomeRun, authSession]);
 
   const ctx: FrontendRuntimeContext = {
     orgId,
@@ -1487,6 +1572,7 @@ export function PortalWorkbenchApp({
   const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
   const showAdminEntry = registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
   const showBackupAlertStrip =
+    !authSession &&
     activeSurface === 'admin' &&
     persona.permissions.has('platform.backup_view') &&
     (backupReport.alertLevel === 'critical' || !backupReport.status.walArchiveHealthy);
@@ -1550,13 +1636,13 @@ export function PortalWorkbenchApp({
     ...(admin && !platformOnly && persona.permissions.has('team.manage')
       ? { onCreateTeam: () => setNoticeBanner('创建新团队 / 工作空间 · 请联系组织管理员配置团队成员与权限。') }
       : {}),
-    scopes: platformOnly ? { ...XINGHE_PORTAL_SCOPES, adminScopes: [], workbenchScopes: [] } : XINGHE_PORTAL_SCOPES,
+    scopes: platformOnly ? { ...portalScopes, adminScopes: [], workbenchScopes: [] } : portalScopes,
     surface: activeSurface,
     currentOrgId: orgId,
     currentTeamId: teamId,
     onSelectScope: handleSelectScope,
   };
-  const scopes = admin ? XINGHE_PORTAL_SCOPES.adminScopes : XINGHE_PORTAL_SCOPES.workbenchScopes;
+  const scopes = admin ? portalScopes.adminScopes : portalScopes.workbenchScopes;
   const commands = [
     ...groups.flatMap(({ group, links }) =>
       links.map(({ item, Icon, label }) => ({

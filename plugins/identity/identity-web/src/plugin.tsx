@@ -19,6 +19,7 @@ export interface CreateIdentityWebPluginOptions {
   readonly getSettingsMeta?: () => {
     readonly orgName: string;
     readonly memberEmail: string;
+    readonly provider?: 'feishu' | 'local_admin';
     readonly roleSummary: string;
   };
   readonly getAdminMembersProps?: () => AdminMembersRolesPageProps;
@@ -63,6 +64,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
               orgName={meta.orgName}
               memberDisplayName={ctx.memberDisplayName}
               memberEmail={meta.memberEmail}
+              {...(meta.provider ? { provider: meta.provider } : {})}
               roleSummary={meta.roleSummary}
               effectivePermissions={ctx.effectivePermissions}
               theme={ctx.theme}

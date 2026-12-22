@@ -1,0 +1,72 @@
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import {
+  createDatabaseService,
+  createPostgresAuditService,
+  discoverPluginMigrations,
+  runMigrations,
+} from '@fasrun/backend-defaults';
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import { BUILT_IN_PERMISSION_MATRIX } from '@fasrun/plugin-identity-common';
+import { createTestDatabase } from '@fasrun/test-utils';
+import pg from 'pg';
+import { it, expect, inject } from 'vitest';
+import { runStartupBootstrap } from '../application/startup-bootstrap.js';
+import { decryptTotpSecret, verifyLocalPassword } from '../application/local-admin.js';
+import { createIdentityDirectoryRepository } from './directory-repository.js';
+import { createRbacRepository } from './rbac-repository.js';
+import { createPlatformAdminRepository } from './personal-and-platform-repository.js';
+
+it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to the emergency administrator', async () => {
+  const db = await createTestDatabase(inject('fasrunPostgres'));
+  const pool = new pg.Pool({ connectionString: db.appUrl });
+  try {
+    await runMigrations({
+      connectionString: db.ownerUrl,
+      plugins: discoverPluginMigrations(fileURLToPath(new URL('../../../../..', import.meta.url))),
+    });
+    const database = createDatabaseService(pool, 'identity');
+    const audit = createPostgresAuditService(pool);
+    const password = randomBytes(24).toString('hex');
+    const masterKey32 = randomBytes(32);
+    const input = { users: { org_admin: { subject: 'ou_test_admin' } } };
+    const result = await runStartupBootstrap(input, { database, audit, password, masterKey32 });
+    const repeat = await runStartupBootstrap(input, { database, audit });
+    expect(repeat.changed).toBe(false);
+    expect(repeat.totpUri).toBeUndefined();
+    const org = result.plan.organization.id;
+    const directory = createIdentityDirectoryRepository(database);
+    const rbac = createRbacRepository(database);
+    expect((await directory.listTeams(org)).map((t) => t.slug)).toEqual(['core-engineering']);
+    expect(await directory.listMembers(org)).toHaveLength(5);
+    expect((await rbac.listAllActiveRoleAssignments(org)).map((r) => r.roleCode).sort()).toEqual([
+      'member',
+      'org_admin',
+      'platform_admin',
+      'team_lead',
+      'viewer',
+    ]);
+    expect((await rbac.listOrgPermissionRules(PLATFORM_ORG_ID)).length).toBe(BUILT_IN_PERMISSION_MATRIX.length);
+    const bound = { users: { ...input.users, member: { subject: 'ou_member' } } };
+    await runStartupBootstrap(bound, { database, audit });
+    expect((await directory.findMemberBySubject(org, 'ou_member'))?.id).toBe(
+      result.plan.accounts.find((a) => a.role === 'member')?.memberId,
+    );
+    const first = await directory.findMemberBySubject(org, 'ou_test_admin');
+    expect(first?.id).toEqual(result.plan.accounts.find((a) => a.role === 'org_admin')?.memberId);
+    const admin = await directory.findByUsername('fasrun-admin');
+    expect(verifyLocalPassword(password, admin!.passwordHash)).toBe(true);
+    expect(new URL(result.totpUri!).searchParams.get('secret')).toBe(
+      decryptTotpSecret(admin!.totpSecretEncrypted, masterKey32),
+    );
+    expect((await createPlatformAdminRepository(database).getPlatformSetting('platform_config'))?.payload).toEqual(
+      result.plan.identityProvider,
+    );
+    await expect(
+      runStartupBootstrap({ users: { org_admin: { subject: 'different' } } }, { database, audit }),
+    ).rejects.toThrow(/conflict/i);
+  } finally {
+    await pool.end();
+    await db.drop();
+  }
+});
