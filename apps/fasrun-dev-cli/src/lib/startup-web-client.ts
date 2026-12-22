@@ -5,6 +5,16 @@ import { createHash } from 'node:crypto';
 export const script = String.raw`
 const one = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
+// Retire all streamed frames together so losing focus cannot replay the splash.
+const readyFrame = one('.boot:has(+ .split-shell)');
+if (readyFrame) {
+  const dismiss = () => {
+    document.removeEventListener('focusin', dismiss);
+    for (const frame of all('.boot')) frame.remove();
+  };
+  readyFrame.addEventListener('animationend', dismiss, {once: true});
+  document.addEventListener('focusin', dismiss, {once: true});
+}
 one('#link input[aria-invalid]')?.addEventListener('input', ({target}) => {
   if (!target.value.trim()) return;
   document.getElementById(target.getAttribute('aria-describedby'))?.remove();

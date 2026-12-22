@@ -1529,9 +1529,6 @@ progress::-webkit-progress-value {
     opacity: 0;
   }
 }
-body:focus-within .boot:has(+ .split-shell) {
-  display: none;
-}
 .brand-bar {
   gap: 8px;
   padding-bottom: 2px;
