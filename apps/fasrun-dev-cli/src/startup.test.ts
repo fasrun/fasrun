@@ -303,6 +303,13 @@ it.each(['slack', 'feishu'])(
       const html = await (await post('/source', { provider })).text();
       expect(html).toContain(slack ? 'Client Secret' : 'App Secret');
       expect(html).not.toContain('Open ID');
+      const missing = await post('/sync', { appId: '  ' });
+      expect(missing.status).toBe(400);
+      const errorPage = await missing.text();
+      expect(errorPage).toContain('请先填写应用的 App ID / Client ID 后再发起同步。');
+      expect(errorPage.indexOf('id="app-id-error"')).toBeLessThan(errorPage.indexOf('class="provider-grid"'));
+      expect(errorPage).toContain('aria-invalid="true" aria-describedby="app-id-error"');
+      expect(errorPage).not.toContain('打开飞书权限管理');
       const data = {
         orgName: '灵控智能',
         orgSlug: 'lingkong-ai',
