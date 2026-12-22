@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { it, expect, afterEach, vi } from 'vitest';
-import { runStartup } from './lib/startup.js';
+import { runStartup, startupConflict } from './lib/startup.js';
 import { syncFeishuDirectory } from './lib/feishu-directory.js';
 import { startWizard } from './lib/startup-web.js';
 
@@ -455,4 +455,17 @@ it('keeps authorized Feishu members when reading department metadata is forbidde
   } finally {
     spy.mockRestore();
   }
+});
+
+it('keeps same-name directory users distinct and protects saved subjects on replay', () => {
+  const saved = {
+    portalUrl: 'http://127.0.0.1:7013',
+    feishuAppId: 'cli_test',
+    users: { org_admin: { name: '陈月', subject: 'ou_1' } },
+  };
+  const other = { name: '陈月', subject: 'ou_2' };
+  expect(startupConflict(saved, { ...saved, users: { ...saved.users, member: other } })).toBeUndefined();
+  expect(startupConflict(saved, { ...saved, users: { org_admin: other } })).toContain('已有账号关联');
+  expect(startupConflict(saved, { ...saved, users: {} })).toContain('已有账号关联');
+  expect(startupConflict(saved, { ...saved, feishuAppId: 'cli_different' })).toContain('已有登录配置');
 });

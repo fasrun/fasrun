@@ -20,7 +20,7 @@ import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { describeStartup, runStartup, type StartupOptions } from './startup.js';
+import { describeStartup, runStartup, savedStartup, startupConflict, type StartupOptions } from './startup.js';
 
 export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEnv = process.env) {
   if (!options.confirm || options.planOnly) throw new Error('Web configuration requires --confirm');
@@ -39,6 +39,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   const deadline = Date.now() + 15 * 60 * 1000;
   let origin = '';
   const feishuKey = options.feishuSecretEnv ?? 'FASRUN_FEISHU_APP_SECRET';
+  let installed: StartupOptions | undefined;
   let draft: StartupOptions = { ...options, feishuAppId: options.feishuAppId || env.FASRUN_FEISHU_APP_ID || '' };
   let retry: { id: string; secret: string } | undefined;
   let connection: { id: string; secret: string; people: Contact[]; external: boolean } | undefined;
@@ -162,7 +163,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     if (req.method === 'GET' && req.url === '/') {
       if (authenticated) {
         pending = '';
-        return res.end(linking ? render() : accounts(draft, deadline));
+        return res.end(linking ? render() : accounts(draft, deadline, '', !!installed));
       }
       if (!unlock) return res.end(unlockView(deadline, ''));
       // A streamed response also works without JavaScript and needs no public status endpoint.
@@ -219,7 +220,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       await rm(keyFile, { force: true });
       res.setHeader('Set-Cookie', cookie + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=900');
       // Only load editable fields, never a path, command or secret from disk.
-      const saved = await readFile(join(outputDir, 'startup.json'), 'utf8').catch(() => null);
+      const saved = await savedStartup(outputDir);
       if (saved) {
         const {
           orgName,
@@ -232,9 +233,11 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
           slackTeamId,
           slackClientId,
           accountNames,
-        } = JSON.parse(saved) as Required<StartupOptions>;
+        } = saved as Required<StartupOptions>;
+        installed = saved;
         draft = {
           ...options,
+          deferLogin: saved.deferLogin ?? false,
           orgName,
           orgSlug,
           portalUrl,
@@ -266,6 +269,12 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       };
       try {
         describeStartup(next);
+        const conflict = startupConflict(installed, next, true);
+        if (conflict) {
+          res.statusCode = 409;
+          return res.end(accounts(draft, deadline, conflict, true));
+        }
+        if (installed?.orgSlug) next.orgSlug = installed.orgSlug;
       } catch {
         res.statusCode = 400;
         return res.end(accounts(draft, deadline, '请检查账号名称、组织标识和服务地址。'));
@@ -282,7 +291,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     if (req.url === '/edit-accounts' && pending) {
       pending = '';
       linking = false;
-      return res.end(accounts(draft, deadline));
+      return res.end(accounts(draft, deadline, '', !!installed));
     }
     if (req.url === '/back') {
       pending = '';
@@ -308,11 +317,15 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         }
       }
       linking = false;
-      return res.end(accounts(draft, deadline));
+      return res.end(accounts(draft, deadline, '', !!installed));
     }
     if (req.url === '/source') {
       linking = true;
       const provider = data.get('provider') === 'slack' ? 'slack' : 'feishu';
+      if (installed && !installed.deferLogin && provider !== installed.provider) {
+        res.statusCode = 409;
+        return res.end(render('已配置登录应用，请在管理控制台更换身份源。'));
+      }
       if (provider !== (draft.provider ?? 'feishu')) {
         connection = undefined;
         retry = undefined;
@@ -351,7 +364,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         orgSlug: draft.orgSlug ?? 'lingkong-ai',
         portalUrl: draft.portalUrl ?? 'http://127.0.0.1:7013',
         keycloakUrl: draft.keycloakUrl ?? 'http://127.0.0.1:8080/realms/fasrun',
-        deferLogin: !connection && !Object.keys(draft.users ?? {}).length,
+        deferLogin: !connection && (installed?.deferLogin ?? !Object.keys(draft.users ?? {}).length),
         provider: draft.provider ?? 'feishu',
         ...(slack ? { slackClientId: appId, slackTeamId: draft.slackTeamId ?? '' } : { feishuAppId: appId }),
         feishuSecretEnv: secretName,
@@ -366,6 +379,8 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       } catch {
         return invalid('请检查组织标识、门户地址、签发地址与 App ID。');
       }
+      if (installed && !installed.deferLogin && appId !== (slack ? installed.slackClientId : installed.feishuAppId))
+        return invalid('应用标识与已保存的配置不一致，请使用原应用。');
       if (req.url === '/sync') {
         busy = true;
         const retained = appId === oldId ? (draft.users ?? {}) : {};
@@ -438,6 +453,8 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         }
       }
       try {
+        const conflict = startupConflict(installed, next);
+        if (conflict) return invalid(conflict);
         linking = true;
         const token = randomBytes(24).toString('hex');
         const html = review(next, deadline, token, !connection || connection.external);
@@ -453,11 +470,14 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     busy = true;
     pending = '';
     try {
-      if (connection && !connection.external) {
-        const { saveCredential } = await adapters.credentials();
-        await saveCredential(outputDir, prefix + connection.id, connection.secret, env);
-      }
       const result = await runStartup(draft, connection ? { ...env, [secretName]: connection.secret } : env);
+      if (connection && !connection.external) {
+        const { saveCredential, readCredential } = await adapters.credentials();
+        const key = prefix + connection.id;
+        const prior = await readCredential(outputDir, key, env).catch(() => undefined);
+        if (prior !== connection.secret) await saveCredential(outputDir, key, connection.secret, env);
+      }
+
       // Only a newly created administrator gets a separate, temporary Keycloak credential.
       // Never send the local administrator's password or TOTP seed to the browser.
       let password: string | undefined;

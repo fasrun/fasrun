@@ -57,6 +57,14 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     expect((await directory.findExternalAccountLink(org, 'feishu', 'ou_member'))?.memberId).toBe(
       result.plan.accounts.find((a) => a.role === 'member')?.memberId,
     );
+    for (const conflict of [
+      input,
+      { ...bound, orgSlug: 'another-org' },
+      { ...bound, accountNames: { org_admin: '另一位管理员' } },
+      { ...bound, users: { ...bound.users, member: { subject: 'ou_other' } } },
+    ]) {
+      await expect(runStartupBootstrap(conflict, { database, audit })).rejects.toThrow(/conflict/i);
+    }
     const first = await directory.findMemberBySubject(org, adminId);
     expect((await directory.findExternalAccountLink(org, 'feishu', 'ou_test_admin'))?.memberId).toBe(adminId);
     expect(await directory.listMembers(org)).toHaveLength(5);

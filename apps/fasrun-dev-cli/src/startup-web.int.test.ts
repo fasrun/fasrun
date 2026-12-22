@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
       connectionString: db.ownerUrl,
       plugins: discoverPluginMigrations(fileURLToPath(new URL('../../../', import.meta.url))),
     });
+    let realmInode: number | undefined;
     for (const first of [true, false]) {
       const wizard = await startWizard({ outputDir, confirm: true }, env);
       const { origin, keyFile } = wizard;
@@ -44,6 +45,21 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
           portalUrl: 'http://127.0.0.1:17013',
           keycloakUrl: 'http://127.0.0.1:8080/realms/fasrun',
         };
+        if (!first) {
+          const snapshot = async () =>
+            Promise.all(
+              ['startup.json', 'realm-fasrun.json', 'keycloak-admin.enc', '.env.example'].map((file) =>
+                readFile(join(outputDir, file)),
+              ),
+            );
+          const before = await snapshot();
+          for (const edit of [{ orgName: '同标识不同名称' }, { orgSlug: 'another-org' }, { member: '管理员' }]) {
+            const conflict = await post('/accounts', { ...data, ...edit });
+            expect(conflict.status).toBe(409);
+          }
+          expect(await snapshot()).toEqual(before);
+          data.orgSlug = 'likone';
+        }
         expect((await post('/accounts', data)).status).toBe(200);
         const review = await (await post('/review', data)).text();
         const confirm = review.match(/name="confirm" value="([^"]+)"/)![1]!;
@@ -61,6 +77,10 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
         const temporary = await readCredential(outputDir, 'keycloak:fasrun-admin', env);
         expect(html.includes(temporary)).toBe(first);
         const realm = await readFile(join(outputDir, 'realm-fasrun.json'), 'utf8');
+        const ino = (await stat(join(outputDir, 'realm-fasrun.json'))).ino;
+        if (first) realmInode = ino;
+        else expect(ino).toBe(realmInode);
+        expect(realm).toContain('LIKONE');
         expect(realm.includes(temporary)).toBe(false);
         expect(realm).toContain('UPDATE_PASSWORD');
         expect(realm).not.toContain('CONFIGURE_TOTP');

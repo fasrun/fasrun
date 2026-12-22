@@ -162,6 +162,7 @@ export async function runStartupBootstrap(
       );
     if (local?.deactivatedAt) throw new Error('Emergency administrator disabled');
     const existing = await directory.getOrganization(orgId);
+    if (local && !existing) throw new Error('Startup organization conflict: use the installed organization');
     if (
       existing &&
       (existing.slug.toLowerCase() !== organization.slug.toLowerCase() ||
@@ -189,6 +190,7 @@ export async function runStartupBootstrap(
       changed = true;
     }
     if (!(await directory.listTeams(orgId)).some((t) => t.id === team.id && !t.deactivatedAt)) {
+      if (local) throw new Error('Startup team conflict');
       await directory.createTeam({ ...team, orgId, createdBy: actorId });
       changed = true;
     }
@@ -197,10 +199,13 @@ export async function runStartupBootstrap(
       const current = await directory.getMemberById(orgId, memberId);
       if (
         current &&
-        (current.deactivatedAt || (current.externalSubject !== memberId && current.externalSubject !== subject))
+        (current.deactivatedAt ||
+          current.name !== account.name ||
+          (current.externalSubject !== memberId && current.externalSubject !== subject))
       )
         throw new Error('Startup member conflict: ' + role);
       if (!current) {
+        if (local) throw new Error('Startup member conflict: ' + role);
         await directory.createMember({
           id: memberId,
           orgId,
@@ -212,14 +217,14 @@ export async function runStartupBootstrap(
         });
         changed = true;
       }
-      if (subject !== memberId) {
-        const existingLinks = await directory.listExternalAccountLinksForMember(orgId, memberId);
-        if (
-          existingLinks.some(
-            (l) => l.provider === identityProvider.provider && l.externalUserId !== subject && l.status === 'linked',
-          )
+      const existingLinks = await directory.listExternalAccountLinksForMember(orgId, memberId);
+      if (
+        existingLinks.some(
+          (l) => l.status === 'linked' && (l.provider !== identityProvider.provider || l.externalUserId !== subject),
         )
-          throw new Error('Existing directory link conflict');
+      )
+        throw new Error('Existing directory link conflict');
+      if (subject !== memberId) {
         const link = await directory.findExternalAccountLink(orgId, identityProvider.provider, subject);
         if (link && (link.memberId !== memberId || link.status !== 'linked'))
           throw new Error('Directory link conflict');
@@ -239,6 +244,7 @@ export async function runStartupBootstrap(
         role !== 'platform_admin' &&
         !(await directory.listTeamsForMember(orgId, memberId)).some((t) => t.id === team.id)
       ) {
+        if (local) throw new Error('Startup team membership conflict: ' + role);
         await directory.addMemberToTeam({ orgId, memberId, teamId: team.id, createdBy: actorId });
         changed = true;
       }
@@ -248,6 +254,7 @@ export async function runStartupBootstrap(
       if (role === 'platform_admin' && roles.some((r) => r.roleCode === 'platform_auditor'))
         throw new Error('Conflicting platform roles');
       if (!roles.some((r) => r.roleCode === role && r.scopeType === scopeType && r.scopeRefId === scopeRefId)) {
+        if (local) throw new Error('Startup role conflict: ' + role);
         await authzService.assignRole({ orgId, memberId, roleCode: role, scopeType, scopeRefId, actorId, requestId });
         changed = true;
       }
