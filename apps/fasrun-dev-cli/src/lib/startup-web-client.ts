@@ -5,11 +5,11 @@ import { createHash } from 'node:crypto';
 export const script = String.raw`
 const one = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
-one('[name="appId"][aria-invalid]')?.addEventListener('input', ({target}) => {
+one('#link input[aria-invalid]')?.addEventListener('input', ({target}) => {
   if (!target.value.trim()) return;
+  document.getElementById(target.getAttribute('aria-describedby'))?.remove();
   target.removeAttribute('aria-invalid');
   target.removeAttribute('aria-describedby');
-  one('#app-id-error')?.remove();
 });
 const choices = all('select').map((list) => [list, [...list.options]]);
 const langButtons = all('[data-language]');
