@@ -74,6 +74,30 @@ all('.eye-icon').forEach(
       updateLabel(button);
     }),
 );
+// The mask is a placeholder only. A blank submission reuses the server-side secret.
+const masked = one('#secret[data-masked]');
+if (masked) {
+  const app = one('[name="appId"]');
+  const eye = one('#eye');
+  const dots = masked.placeholder;
+  function refreshSecret() {
+    const current = app.value.trim() === app.defaultValue && !masked.value;
+    masked.placeholder = current ? dots : text('粘贴应用密钥', 'Paste the secret');
+    eye.disabled = current;
+    if (current) {
+      masked.type = 'password';
+      eye.setAttribute('aria-pressed', 'false');
+      updateLabel(eye);
+    }
+    one('#secret-current').hidden = !current;
+    one('#secret-new').hidden = current;
+  }
+  app.addEventListener('input', refreshSecret);
+  masked.addEventListener('input', refreshSecret);
+  langButtons.forEach((button) => button.addEventListener('click', refreshSecret));
+  window.addEventListener('pageshow', () => queueMicrotask(refreshSecret));
+  refreshSecret();
+}
 all('.copy').forEach(
   (button) =>
     (button.onclick = async () => {

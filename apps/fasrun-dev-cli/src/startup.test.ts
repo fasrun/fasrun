@@ -344,6 +344,7 @@ it.each(['slack', 'feishu'])(
         expect(detail).not.toContain('contact:contact:access_as_app');
         expect(detail).not.toContain('contact:contact:readonly_as_app');
         expect(detail).toContain('重试同步');
+        expect(detail).toContain('placeholder="••••••••••••"');
         expect(detail).not.toContain(secret);
         expect(detail).not.toContain('test-access');
       }
@@ -361,9 +362,12 @@ it.each(['slack', 'feishu'])(
       } else expect(sync.status).toBe(200);
       const people = await (await local(origin, { headers: { cookie } })).text();
       expect(people).toContain('林一');
+      expect(people).toContain('placeholder="••••••••••••"');
+      expect(people).not.toContain('value="••••••••••••"');
       expect(people).toContain('已同步企业成员，可为系统账号关联对应登录人');
       expect(people).toContain('class="mapping-count mono">1 ');
       expect(people).not.toContain('id="search"');
+      expect(people.match(/暂不关联（稍后在控制台配置）/g)).toHaveLength(4);
       expect(people).not.toContain('excluded');
       expect(people).not.toContain(secret);
       expect((await post('/review', { ...data, org_admin: 'unknown' })).status).toBe(400);

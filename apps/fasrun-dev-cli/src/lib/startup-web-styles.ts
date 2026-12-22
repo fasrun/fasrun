@@ -766,6 +766,13 @@ a {
   font-family: var(--font-mono);
 }
 
+#secret[data-masked]:has(+ button:disabled)::placeholder {
+  color: var(--text-primary);
+  letter-spacing: 2px;
+}
+.input-suffix-btn:disabled {
+  cursor: default;
+}
 .input-suffix-btn {
   position: absolute;
   right: 6px;

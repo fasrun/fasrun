@@ -192,7 +192,7 @@ function mappings(options: StartupOptions, contacts: Contact[]) {
        r,
      ) => `<label class="mapping-row"><span class="mapping-account"><strong class="mapping-account-name">${esc(options.accountNames?.[r] || roles[r][0])}</strong><span class="mapping-account-role">${t(roles[r][0], roles[r][1])}</span></span>
  <span class="mapping-arrow">${i.arrowRight}</span>
- <select name="${r}" class="field-select mapping-select"><option value="" data-en="Link later">暂不关联</option>
+ <select name="${r}" class="field-select mapping-select"><option value="" data-en="Link later in console">暂不关联（稍后在控制台配置）</option>
  ${contacts
    .map((person) => {
      const department = person.department ? ' (' + person.department + ')' : '';
@@ -239,6 +239,8 @@ export function form(
       ? 'Enable basic contact information under App Identity Permissions, set directory access, publish and retry after approval.'
       : 'Check the app credentials and directory access.';
   const diagnostics = message.match(/HTTP [0-9]+|\d{4,}|contact:[a-z0-9.:_]+/g) ?? [];
+  const hasSecret = (connected || verified || managed) && field !== 'secret';
+  const mask = '••••••••••••';
   const feishuConsole = appId
     ? 'https://open.feishu.cn/app/' + encodeURIComponent(appId) + '/auth'
     : 'https://open.feishu.cn/app';
@@ -263,8 +265,8 @@ export function form(
  <p class="guide-link-line">${t('在 ', 'Open ')}${slack ? ext('https://api.slack.com/apps', t('Slack 应用管理', 'Slack apps')) + t(' 授予 users:read 权限并安装至工作区。', ' to grant users:read and install the app.') : ext('https://open.feishu.cn/app', t('飞书开放平台', 'Feishu Open Platform')) + t(' 打开企业自建应用，授权读取通讯录并发布。', ' to grant directory access and publish your app.')}</p>
  ${fold(t('查看并复制回调地址', 'View and copy callback URLs'), `<p class="callback-guide">${t('请将下方地址完整添加到应用安全设置的重定向 URL 列表中：', 'Add the full URL below to the redirect URLs in your app’s security settings.')}</p>` + copy(slack ? plan.identityProvider.issuer + '/broker/slack/endpoint' : plan.identityProvider.feishu.callback) + (slack && redirect ? `<p class="callback-guide">${t('成员授权回调', 'Directory authorization callback')}</p>` + copy(redirect) : ''))}
  ${input(slack ? 'Client ID' : 'App ID', 'appId', appId, `spellcheck="false" placeholder="例如 ${example}" data-placeholder="e.g. ${example}" ${validation('appId')}`)}
- ${password(slack ? 'Client Secret' : 'App Secret', 'secret', connected || verified ? '已验证，留空继续使用' : '粘贴应用密钥，已保存时可留空', connected || verified ? 'Verified. Leave blank to reuse' : 'Paste the secret or leave blank if saved', validation('secret'))}
- <p class="hint-muted">${managed ? t('密钥由部署环境提供，无需填写。', 'Managed by your deployment. Leave blank.') : t('密钥将在确认后加密保存。已有密钥可留空。', 'Saved secrets are encrypted on confirmation. Leave blank to reuse.')}</p>
+ ${password(slack ? 'Client Secret' : 'App Secret', 'secret', hasSecret ? mask : '粘贴应用密钥，已保存时可留空', hasSecret ? mask : 'Paste the secret or leave blank if saved', hasSecret ? 'data-masked aria-describedby="secret-status"' : validation('secret'))}
+ <p class="hint-muted" id="secret-status">${hasSecret ? `<span id="secret-current">${managed ? t('正在使用部署环境提供的密钥。', 'Using the secret provided by your deployment.') : t('密钥已验证，将继续使用。粘贴新密钥即可替换。', 'Verified secret in use. Paste a new secret to replace it.')}</span>` : ''}<span id="secret-new" ${hasSecret ? 'hidden' : ''}>${t('密钥将在确认后加密保存。', 'The secret will be encrypted and saved on confirmation.')}</span></p>
  ${slack && !redirect ? alertBox(t('当前未配置 HTTPS 授权回调。可使用已授权的 Bot Token 同步。', 'No HTTPS callback is configured. Use an authorized bot token instead.'), 'warning') : ''}
  ${slack ? fold(t('使用已授权的工作区', 'Use an authorized workspace'), password('Bot Token', 'botToken', '仅用于本次同步', 'Only used for this sync'), !redirect) : ''}
  <button type="submit" class="btn btn-${connected ? 'tint' : 'primary'} success-action" formaction="/sync" formnovalidate data-busy="正在同步通讯录…" data-busy-en="Syncing directory…">${connected ? i.refresh : i.users}${action}</button>
