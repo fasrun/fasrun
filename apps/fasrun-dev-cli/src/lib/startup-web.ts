@@ -403,7 +403,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
           retry = undefined;
           return res.end(render(warning ? '仅同步了部分成员。' + warning : ''));
         } catch (error) {
-          if (error instanceof FeishuSyncError) return invalid(error.message);
+          if (error instanceof FeishuSyncError) return invalid(error);
           return invalid(
             slack ? 'Slack 同步失败，请检查工作区授权和 users:read 权限。' : '飞书通讯录数据无法读取，请稍后重试。',
           );
