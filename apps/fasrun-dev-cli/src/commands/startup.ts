@@ -40,6 +40,8 @@ export default class Startup extends BaseCommand {
       users,
     };
     if (flags.web && options.confirm && !options.planOnly) {
+      if (!process.env.FASRUN_DATABASE_URL?.trim())
+        this.error('请先设置 FASRUN_DATABASE_URL 再启动初始化向导。仅导出配置文件请使用 fasrun startup --confirm。');
       const wizard = await startWizard(options);
       this.note('浏览器打开 ' + wizard.origin + '，从本机文件读取一次性解锁码：' + wizard.keyFile);
       await wizard.closed;

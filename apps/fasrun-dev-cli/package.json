@@ -14,8 +14,8 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsdown src/index.ts src/help.ts --format esm --platform node",
-    "test": "tsdown src/index.ts src/help.ts --format esm --platform node && vitest run"
+    "build": "tsdown src/index.ts src/help.ts --format esm --platform node --copy ../../deploy/keycloak-theme/theme/fasrun/login/resources/img/feishu.png",
+    "test": "tsdown src/index.ts src/help.ts --format esm --platform node --copy ../../deploy/keycloak-theme/theme/fasrun/login/resources/img/feishu.png && vitest run"
   },
   "oclif": {
     "bin": "fasrun",

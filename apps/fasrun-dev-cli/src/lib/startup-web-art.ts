@@ -11,11 +11,7 @@ export const logo = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" 
   <path fill="white" d="M9.8 6.5H21L19.9 10.6H13.2L12.6 13H16.3V11L20.8 14.9L16.3 18.8V16.8H11.6L10.2 21.7H5.9L9.8 6.5Z"/>
 </svg>`;
 export const icons = {
-  feishuColor: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M4.6 5.4L12.8 11.4L9.2 14.3L3.9 9C3.4 8.5 3.5 7.6 4 6.8L4.6 5.4Z" fill="#00D6B9"/>
-      <path d="M19.8 6.5L10.4 15.8L13.6 18.7C14.2 19.2 15.1 19.2 15.7 18.7L20.4 13.8C21 13.2 21 12.2 20.6 11.2L19.8 6.5Z" fill="#3370FF"/>
-      <path d="M4.6 5.4L19.8 6.5L12.8 11.4L4.6 5.4Z" fill="#1456F0"/>
-    </svg>`,
+  feishuColor: '<img src="/feishu.png" width="18" height="18" alt="">',
   slackColor: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M6 15a2 2 0 1 1-2-2h2v2zm1 0a2 2 0 1 1 4 0v5a2 2 0 1 1-4 0v-5z" fill="#E01E5A"/>
       <path d="M9 6a2 2 0 1 1 2-2v2H9zm0 1a2 2 0 1 1 0 4H4a2 2 0 1 1 0-4h5z" fill="#36C5F0"/>

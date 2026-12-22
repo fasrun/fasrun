@@ -89,7 +89,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       'Content-Security-Policy',
       "default-src 'none'; script-src 'sha256-" +
         scriptHash +
-        "'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://slack.com; base-uri 'none'",
+        "'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://slack.com; base-uri 'none'",
     );
     res.setHeader('Referrer-Policy', 'same-origin');
     const reject = (status: number) => {
@@ -141,6 +141,14 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     }
     if ('http://' + String(req.headers.host) !== origin || busy || closedForInput) return reject(403);
     const authenticated = !unlock && req.headers.cookie?.split('; ').includes(cookie);
+    if (req.method === 'GET' && req.url === '/feishu.png') {
+      // tsdown copies the Keycloak theme asset next to the bundled CLI.
+      const path = import.meta.url.endsWith('.ts')
+        ? '../../../../deploy/keycloak-theme/theme/fasrun/login/resources/img/feishu.png'
+        : './feishu.png';
+      res.setHeader('Content-Type', 'image/png');
+      return res.end(await readFile(new URL(path, import.meta.url)));
+    }
     if (req.method === 'GET' && req.url === '/continue') {
       return res.end(
         page(
@@ -432,7 +440,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       try {
         linking = true;
         const token = randomBytes(24).toString('hex');
-        const html = review(next, deadline, token, !!env.FASRUN_DATABASE_URL, !connection || connection.external);
+        const html = review(next, deadline, token, !connection || connection.external);
         draft = next;
         pending = token;
         return res.end(html);
