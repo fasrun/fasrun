@@ -25,10 +25,10 @@
           <input class="field-input" id="username" name="username" type="text" autocomplete="username" required value="${(login.username)!''}" placeholder="${msg("fasrunUsername")}" />
         </div>
         <div class="field-group">
-          <label class="field-label" for="password">${msg("fasrunPassword")}</label>
+          <label class="field-label" id="label-password" for="password">${msg("fasrunPassword")}</label>
           <div class="input-wrap">
             <input class="field-input has-suffix" id="password" name="password" type="password" required autocomplete="current-password" placeholder="${msg("fasrunPassHint")}" />
-            <button type="button" hidden id="reveal" class="input-suffix-btn" aria-controls="password" aria-pressed="false" data-show="${msg("fasrunShow")}" data-hide="${msg("fasrunHide")}">${msg("fasrunShow")}</button>
+            <button type="button" hidden id="reveal" class="input-suffix-btn" aria-controls="password" aria-describedby="label-password" aria-pressed="false" aria-label="${msg("fasrunShow")}" data-show="${msg("fasrunShow")}" data-hide="${msg("fasrunHide")}"></button>
           </div>
         </div>
         <button id="kc-login" class="btn btn-primary btn-full" type="submit">${msg("fasrunSignIn")}</button>
