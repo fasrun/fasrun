@@ -39,6 +39,7 @@
     "@fasrun/plugin-sdk-wasm": "workspace:*",
     "@fasrun/plugin-spec-common": "workspace:*",
     "@fasrun/test-utils": "workspace:*",
+    "@fasrun/ui": "workspace:*",
     "@oclif/core": "5.1.11",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",

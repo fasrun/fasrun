@@ -1,5 +1,8 @@
+import { FASRUN_FORM_CSS } from '@fasrun/ui/forms';
+
 // Scoped to the standalone loopback setup document.
 export const styles = `
+${FASRUN_FORM_CSS}
 :root {
   --brand-primary: #1b56c6;
   --brand-primary-hover: #1647a5;
@@ -384,7 +387,8 @@ a {
   flex-shrink: 0;
 }
 .lang-btn {
-  padding: 4px 12px;
+  padding: 0 12px;
+  height: 28px;
   border-radius: var(--radius-pill);
   font-size: 12.5px;
   font-weight: 500;
@@ -593,15 +597,6 @@ a {
   margin-bottom: 14px;
 }
 .btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 18px;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
   transition:
     background-color 140ms ease,
     border-color 140ms ease,
@@ -617,12 +612,6 @@ a {
 }
 .btn-full {
   width: 100%;
-}
-.btn-sm {
-  height: 34px;
-  padding: 0 12px;
-  font-size: 12.5px;
-  border-radius: var(--radius-sm);
 }
 .btn-primary {
   background: var(--brand-primary);
@@ -691,28 +680,14 @@ a {
   padding-top: 0;
   justify-content: flex-start;
 }
-.field-group {
-  margin-bottom: 14px;
-}
-.field-group:last-child {
-  margin-bottom: 0;
-}
 .field-label-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
 }
 .field-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 500;
   color: var(--text-primary);
-  margin-bottom: 6px;
-}
-.field-label-row .field-label {
-  margin-bottom: 0;
 }
 .field-role-tag {
   font-size: 11px;
@@ -730,20 +705,12 @@ a {
 }
 .field-input,
 .field-select {
-  width: 100%;
-  height: 42px;
-  padding: 0 13px;
   border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
   background: var(--surface-canvas);
   color: var(--text-primary);
-  font-size: 14px;
   transition:
     border-color 140ms ease,
     box-shadow 140ms ease;
-}
-.field-input.has-suffix {
-  padding-right: 42px;
 }
 .field-input::placeholder {
   color: var(--text-placeholder);
@@ -762,7 +729,7 @@ a {
   border-color: var(--err-icon);
   background: var(--err-bg);
 }
-.field-input[name="appId"] {
+[data-fasrun-form] .field-input[name="appId"] {
   font-family: var(--font-mono);
 }
 
@@ -775,13 +742,7 @@ a {
 }
 .input-suffix-btn {
   position: absolute;
-  right: 6px;
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  right: 8px;
   color: var(--text-muted);
   transition:
     background-color 120ms ease,
@@ -794,13 +755,17 @@ a {
 .form-grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px 14px;
+  gap: var(--fasrun-form-gap);
+}
+.form-grid-2 > .field-group {
+  margin-bottom: 0;
+}
+.field-group:has(+ .hint-muted) {
+  margin-bottom: var(--fasrun-field-gap);
 }
 .hint-muted {
-  margin-top: 7px;
-  font-size: 12.5px;
+  margin-top: var(--fasrun-field-gap);
   color: var(--text-muted);
-  line-height: 1.55;
 }
 .inline-helper-row {
   margin-top: 8px;
@@ -969,17 +934,8 @@ a {
   margin-bottom: 14px;
 }
 .provider-card {
-  height: 46px;
-  padding: 0 14px;
-  border-radius: var(--radius-md);
   border: 1px solid var(--border-hairline);
   background: var(--surface-canvas);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  font-size: 14px;
-  font-weight: 500;
   color: var(--text-secondary);
   transition: all 150ms ease;
 }
@@ -1058,8 +1014,6 @@ a {
 .terminal-line .copy-btn {
   position: relative;
   justify-content: center;
-  width: 30px;
-  height: 30px;
   padding: 0;
   color: #cbd5e1;
   border-color: transparent;
@@ -1099,16 +1053,8 @@ a {
   white-space: nowrap;
 }
 .copy-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
   background: var(--surface-subtle);
   border: 1px solid var(--border-hairline);
-  font-size: 12px;
-  font-weight: 500;
   color: var(--text-primary);
   flex-shrink: 0;
   transition: all 140ms ease;
@@ -1188,12 +1134,6 @@ a {
   font-size: 11.5px;
   color: var(--text-muted);
 }
-.mapping-select {
-  height: 34px;
-  padding: 0 10px;
-  font-size: 12.5px;
-  border-radius: var(--radius-sm);
-}
 .summary-stack {
   display: flex;
   flex-direction: column;
@@ -1221,11 +1161,7 @@ a {
   gap: 7px;
 }
 .summary-edit-btn {
-  font-size: 12px;
-  font-weight: 500;
   color: var(--brand-primary);
-  padding: 2px 6px;
-  border-radius: 6px;
 }
 .summary-edit-btn:hover {
   background: var(--brand-tint);
@@ -1634,9 +1570,7 @@ details[open] .disclosure-chevron {
 .alert {
   margin-bottom: 16px;
 }
-.field-group {
-  display: block;
-}
+
 .next-only {
   justify-content: flex-end;
 }

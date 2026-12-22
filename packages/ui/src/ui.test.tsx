@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
+  Button,
   EXECUTION_STATUS_CODES,
   EXECUTION_STATUS_META,
   FASRUN_DARK_TOKENS,
@@ -40,6 +41,27 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
 }
 
 describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page & accessibility (R-platform-019.S1)', () => {
+  it('shares control heights across regular, compact and inline actions', () => {
+    const { container, unmount } = renderElement(
+      <>
+        <Button>确认</Button>
+        <Button size="sm">筛选</Button>
+        <Button size="xs" iconOnly aria-label="关闭">
+          ×
+        </Button>
+      </>,
+    );
+    try {
+      const buttons = Array.from(container.querySelectorAll('button'));
+      expect(buttons.map((b) => b.style.height)).toEqual(['36px', '32px', '28px']);
+      expect(buttons.map((b) => b.style.fontSize)).toEqual(['14px', '13px', '12px']);
+      expect(buttons[2]!.style.width).toBe('28px');
+      expect(FASRUN_TOKENS_CSS).toContain('--fasrun-control-height: 36px');
+    } finally {
+      unmount();
+    }
+  });
+
   it('TC-UI-001 defines light/dark --fasrun-* tokens, tabular-nums monospace Chinese fallback, duration/cost formatters, and distinct 4 key states', () => {
     expect(Object.keys(FASRUN_LIGHT_TOKENS).every((k) => k.startsWith('--fasrun-'))).toBe(true);
     expect(Object.keys(FASRUN_DARK_TOKENS).every((k) => k.startsWith('--fasrun-'))).toBe(true);

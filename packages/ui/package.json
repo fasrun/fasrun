@@ -10,6 +10,11 @@
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
+    "./forms": {
+      "@fasrun/source": "./src/forms.ts",
+      "types": "./dist/forms.d.mts",
+      "default": "./dist/forms.mjs"
+    },
     "./tokens.css": "./src/tokens.css"
   },
   "files": [
@@ -17,7 +22,7 @@
     "src/tokens.css"
   ],
   "scripts": {
-    "build": "tsdown",
+    "build": "tsdown src/index.ts src/forms.ts",
     "test": "vitest run"
   },
   "dependencies": {

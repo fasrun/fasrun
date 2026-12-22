@@ -1,4 +1,5 @@
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
+import { buttonMetrics, type FormSize } from './forms.js';
 import { useState, useEffect, useRef, useId } from 'react';
 import { X, XCircle, Loader2, CheckCircle2, AlertTriangle, Activity } from './icons.js';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
@@ -29,10 +30,20 @@ export function FasrunThemeProvider({ theme, children }: FasrunThemeProviderProp
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  readonly size?: FormSize;
+  readonly iconOnly?: boolean;
   readonly variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
 }
 
-export function Button({ variant = 'secondary', type = 'button', style, children, ...rest }: ButtonProps) {
+export function Button({
+  size = 'md',
+  iconOnly = false,
+  variant = 'secondary',
+  type = 'button',
+  style,
+  children,
+  ...rest
+}: ButtonProps) {
   const palette = {
     primary: {
       bg: 'var(--fasrun-color-accent)',
@@ -64,14 +75,10 @@ export function Button({ variant = 'secondary', type = 'button', style, children
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: '6px',
-        padding: '6px 12px',
-        borderRadius: 'var(--fasrun-radius-md)',
+        ...buttonMetrics(size, iconOnly),
         border: `1px solid ${palette.border}`,
         backgroundColor: palette.bg,
         color: palette.fg,
-        fontSize: '13px',
-        fontWeight: 500,
         cursor: rest.disabled ? 'not-allowed' : 'pointer',
         ...style,
       }}
@@ -333,6 +340,7 @@ function Toast({ item, dismiss }: { item: ShellToast; dismiss: (id: string) => v
       <span>{item.message}</span>
       {item.undo && (
         <Button
+          size="xs"
           variant="ghost"
           onClick={() => {
             dismiss(item.id);
@@ -342,7 +350,7 @@ function Toast({ item, dismiss }: { item: ShellToast; dismiss: (id: string) => v
           撤销
         </Button>
       )}
-      <Button variant="ghost" aria-label="关闭提示" onClick={() => dismiss(item.id)}>
+      <Button size="xs" iconOnly variant="ghost" aria-label="关闭提示" onClick={() => dismiss(item.id)}>
         <X size={14} />
       </Button>
       {item.tone !== 'loading' && (
@@ -420,7 +428,7 @@ function Overlay({
         <header>
           <strong id={id}>{title}</strong>
           {actions}
-          <Button variant="ghost" aria-label={'关闭' + title} onClick={onClose}>
+          <Button size="xs" iconOnly variant="ghost" aria-label={'关闭' + title} onClick={onClose}>
             <X size={16} />
           </Button>
         </header>
@@ -443,10 +451,17 @@ export function ConfirmDialog({
     <Overlay {...props}>
       {props.children}
       {word && (
-        <label>
-          输入「{word}」以确认
-          <input autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
-        </label>
+        <div data-fasrun-form="">
+          <label className="field-group">
+            <span className="field-label">输入「{word}」以确认</span>
+            <input
+              className="field-input"
+              autoComplete="off"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          </label>
+        </div>
       )}
       <footer>
         <Button onClick={props.onClose}>取消</Button>

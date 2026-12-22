@@ -47,7 +47,7 @@ const steps = [
     title: t('查看结果与登录指引', 'Check the results and sign-in instructions'),
   },
 ] as const;
-export const head = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭 · Team 系统初始化向导</title><style>${styles}</style></head><body>`;
+export const head = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭 · Team 系统初始化向导</title><style>${styles}</style></head><body data-fasrun-form>`;
 
 export function progress(completed: number, total: number, stage: string, failed = false) {
   const label = failed ? stage + '准备失败，请检查本机安装后重试。' : stage ? '正在准备' + stage : '准备就绪';
@@ -115,7 +115,7 @@ const input = (label: string, key: string, value: string, attrs = 'required', ta
 function password(label: string, name: string, zh: string, en: string, attributes = '') {
   return `<div class="field-group"><label class="field-label" for="${name}">${label}</label>
   <div class="input-wrap"><input class="field-input has-suffix" type="password" data-private id="${name}" name="${name}" autocomplete="new-password" spellcheck="false" maxlength="256" placeholder="${zh}" data-placeholder="${en}" ${attributes}>
-  <button class="input-suffix-btn eye-icon" type="button" ${name === 'secret' ? 'id="eye"' : ''} aria-pressed="false" aria-label="显示内容">${i.eyeOff}${i.eye}</button></div></div>`;
+  <button class="btn input-suffix-btn eye-icon" data-size="xs" data-icon-only type="button" ${name === 'secret' ? 'id="eye"' : ''} aria-pressed="false" aria-label="显示内容">${i.eyeOff}${i.eye}</button></div></div>`;
 }
 const fold = (label: string, body: string, open = false) =>
   `<details class="disclosure-wrap" ${open ? 'open' : ''}><summary class="disclosure-trigger"><span class="disclosure-chevron">${i.chevronRight}</span>${label}</summary><div class="disclosure-panel">${body}</div></details>`;
@@ -124,7 +124,7 @@ const primary = (label: string, attrs = '', tint = false) =>
 const back = (attrs: string) =>
   `<button type="submit" class="btn btn-secondary" ${attrs}>${i.arrowLeft}${t('返回上一步', 'Back')}</button>`;
 const copy = (value: string) =>
-  `<div class="copy-box"><code class="copy-box-val mono">${esc(value)}</code><button class="copy-btn copy" type="button">${i.copy}${t('复制', 'Copy')}</button></div>`;
+  `<div class="copy-box"><code class="copy-box-val mono">${esc(value)}</code><button class="btn copy-btn copy" data-size="xs" type="button">${i.copy}${t('复制', 'Copy')}</button></div>`;
 export function unlockView(deadline: number, command: string, invalid = false, streamed = false) {
   return page(
     0,
@@ -138,7 +138,7 @@ export function unlockView(deadline: number, command: string, invalid = false, s
       ? `<div class="unlock-command"><p class="hint-muted">${t('在终端执行以下命令，复制一次性解锁码。', 'Run this command in Terminal to copy the one-time code.')}</p>
     <div class="terminal-line">
       <span aria-hidden="true">$</span><code class="copy-box-val mono">${esc(command)}</code>
-      <button type="button" class="copy-btn copy" title="复制命令">${i.copy}${i.checkSm}<span class="visually-hidden" aria-live="polite">${t('复制命令', 'Copy command')}</span></button>
+      <button type="button" class="btn copy-btn copy" data-size="xs" data-icon-only title="复制命令">${i.copy}${i.checkSm}<span class="visually-hidden" aria-live="polite">${t('复制命令', 'Copy command')}</span></button>
     </div></div>`
       : `<p class="hint-muted">${t('请打开终端提示的 initialAdminPassword 文件，复制其中的解锁码。', 'Open the initialAdminPassword file shown in the terminal and copy the code.')}</p>`
   }
@@ -252,7 +252,7 @@ export function form(
         ? t('重试同步', 'Retry sync')
         : t('连接并同步飞书成员', 'Connect and sync Feishu');
   const provider = (key: string, selected: boolean, label: string) =>
-    `<button type="submit" class="provider-card ${selected ? 'is-selected' : ''}" formnovalidate formaction="/source" name="provider" value="${key}" aria-pressed="${selected}">${label}</button>`;
+    `<button type="submit" class="btn provider-card ${selected ? 'is-selected' : ''}" formnovalidate formaction="/source" name="provider" value="${key}" aria-pressed="${selected}">${label}</button>`;
   return page(
     2,
     t('关联登录账号', 'Connect sign-in accounts'),
@@ -282,7 +282,7 @@ function row(label: string, value: string) {
   return `<div class="summary-kv"><dt class="summary-k">${label}</dt><dd class="summary-v">${value}</dd></div>`;
 }
 function card(title: string, rows: string, edit = '') {
-  return `<section class="summary-card"><div class="summary-card-head"><h2 class="summary-card-title">${title}</h2>${edit ? `<button type="submit" form="${edit}" class="summary-edit-btn">${t('修改', 'Edit')}</button>` : ''}</div><dl class="summary-kv-list">${rows}</dl></section>`;
+  return `<section class="summary-card"><div class="summary-card-head"><h2 class="summary-card-title">${title}</h2>${edit ? `<button type="submit" form="${edit}" class="btn summary-edit-btn" data-size="xs">${t('修改', 'Edit')}</button>` : ''}</div><dl class="summary-kv-list">${rows}</dl></section>`;
 }
 export function review(
   options: StartupOptions,

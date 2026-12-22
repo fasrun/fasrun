@@ -31,6 +31,9 @@
       "path": "../../packages/test-utils"
     },
     {
+      "path": "../../packages/ui"
+    },
+    {
       "path": "../../plugins/entry/entry-common"
     },
     {
