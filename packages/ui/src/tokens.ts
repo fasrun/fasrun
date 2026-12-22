@@ -1,3 +1,4 @@
+import { FASRUN_FORM_CSS } from './forms.js';
 // Programmatic Fasrun design tokens (--fasrun-*) for light/dark themes and Keycloakify/portal reuse (SF-7 T001, D-1, R-platform-019).
 
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -147,6 +148,7 @@ function renderCssRule(selector: string, tokens: Readonly<Record<string, string>
 
 /** Complete CSS stylesheet defining light & dark `--fasrun-*` variables and tabular-nums helper. */
 export const FASRUN_TOKENS_CSS = [
+  FASRUN_FORM_CSS,
   `.fr-progress{position:fixed;top:var(--fasrun-topbar-h);height:2px;left:0;right:0;overflow:hidden;z-index:1500}
 .fr-progress span{display:block;height:100%;width:45%;background:linear-gradient(90deg,transparent,var(--fasrun-brand-500),transparent);animation:fr-flow 1s linear infinite}
 @keyframes fr-flow{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
@@ -192,7 +194,7 @@ export const FASRUN_TOKENS_CSS = [
 .fr-overlay-content{overflow:auto;padding:16px 18px;flex:1;min-height:0}
 .fr-drawer>header,.fr-dialog>header{box-sizing:border-box;height:56px;border-bottom:1px solid var(--fasrun-border-subtle);font-size:15px}
 .fr-dialog footer{justify-content:flex-end;padding:18px 0 0}
-.fr-dialog input{display:block;width:100%;box-sizing:border-box;background:var(--fasrun-bg-canvas);color:inherit;border:1px solid var(--fasrun-border-strong);border-radius:6px;margin-top:8px;padding:9px}
+.fr-dialog input{background:var(--fasrun-bg-canvas);color:inherit;border:1px solid var(--fasrun-border-strong)}
 `,
   renderCssRule(":root, [data-theme='light']", FASRUN_LIGHT_TOKENS),
   renderCssRule("[data-theme='dark']", FASRUN_DARK_TOKENS),

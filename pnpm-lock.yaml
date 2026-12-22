@@ -399,6 +399,9 @@ importers:
       '@fasrun/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
+      '@fasrun/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@oclif/core':
         specifier: 5.1.11
         version: 5.1.11
