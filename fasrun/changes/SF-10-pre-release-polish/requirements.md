@@ -27,11 +27,11 @@
       - 管理控制台配备 `32px` 实时底部状态栏：左侧依次展示范围快捷切换、排队、执行中、等待人、执行失败 24h（失败 > 0 红字警示）、机器在线、本月额度百分比、节点即将到期（琥珀色警示），各项支持点击弹出明细浮层；右侧提供绿色呼吸同步点、距上次更新秒数、30 秒自动刷新与手动刷新按钮。
   - **identity & entry**（Wave 2：初装 `startup` 初始化「灵控智能」组织与权限 + Keycloak 飞书登录跳转个人工作台）：
     - **初装 `fasrun startup` 幂等引导**：按新用户首次安装顺序提供一键引导命令与初始化服务（`fasrun startup` 并与 `fasrun setup` 衔接），默认初始化组织「灵控智能」（`slug: lingkong-ai`，支持自定义）、默认团队「核心研发组」、超级管理员（平台管理员 `platform_admin` 与带强制 TOTP MFA 的应急本地账号，严格满足职责分离）、首位组织管理员（`org_admin`）及初始成员角色（`team_lead` / `member` / `viewer`）与 2.17 内置权限矩阵同步；所有写入遵循 `withOrg` 与 RLS，重复执行幂等且写入审计。
-    - **Keycloak Realm 与飞书（Feishu）登录配置**：生成标准 Keycloak 26 Realm 配置（显示名「灵控智能」、默认登录主题 `fasrun`、`fasrun-web` OIDC PKCE 客户端与 `org_id`/`member_id`/`roles` 协议映射、飞书身份提供方 `alias: "feishu"`，凭据仅通过环境变量/Secret 引用绝不硬编码入库入 Git），提供本地联调 Compose 编排（绑定 `127.0.0.1`）与零外网本地 Keycloak/飞书 OIDC 模拟器；外部飞书账号通过精确外部主体关联映射成员，不按用户名猜测。
-    - **门户 BFF OIDC 登录会话与跳转个人工作台**：在 `FASRUN-PORTAL-WEB` 实现标准 OIDC Authorization Code + PKCE (`S256`) 会话层（`GET /auth/login`、`GET /auth/callback`、`GET /auth/session`、`POST /auth/logout`），未登录访问 `/` 自动 302 跳转 Keycloak「登录到 灵控智能」登录页，经「使用飞书登录」（或应急本地登录）回调验证 `state`/`nonce`/签名并防范 Open Redirect 后签发 `HttpOnly` 会话 Cookie、自动跳转个人工作台并加载真实的「灵控智能」组织、登录成员与服务端有效权限；未启用 OIDC 时保持既有演示模式完全兼容；退出登录销毁当前会话并经 Keycloak 登出且不吊销 PAT。
+    - **Keycloak Realm 与真实飞书（Feishu）组织登录配置**：生成标准 Keycloak 26 Realm 配置（显示名「灵控智能」、默认登录主题 `fasrun`、`fasrun-web` OIDC PKCE 客户端与 `org_id`/`member_id`/`roles` 协议映射、直接配置飞书身份提供方 `alias: "feishu"` 对接真实飞书开放平台 `https://open.feishu.cn` 的「灵控智能」企业自建应用，凭据仅通过环境变量 `FASRUN_FEISHU_APP_ID` / `FASRUN_FEISHU_APP_SECRET` 注入绝不硬编码入库入 Git），提供本机一键拉起真实 Keycloak 26 的联调 Compose 编排（仅绑定 `127.0.0.1`）；外部飞书账号通过精确外部主体关联映射成员，不按用户名猜测。
+    - **门户 BFF OIDC 登录会话与跳转个人工作台**：在 `FASRUN-PORTAL-WEB` 实现标准 OIDC Authorization Code + PKCE (`S256`) 会话层（`GET /auth/login`、`GET /auth/callback`、`GET /auth/session`、`POST /auth/logout`），未登录访问 `/` 自动 302 跳转 Keycloak「登录到 灵控智能」登录页，经真实「使用飞书登录」（或应急本地登录）回调验证 `state`/`nonce`/签名并防范 Open Redirect 后签发 `HttpOnly` 会话 Cookie、自动跳转个人工作台并加载真实的「灵控智能」组织、登录成员与服务端有效权限；未启用 OIDC 时保持既有演示模式完全兼容；退出登录销毁当前会话并经 Keycloak 登出且不吊销 PAT。
 - 不做：
   - M6 正式发布前验收的新基础设施建设（云主机迁入、异机备份存储、公网域名证书、公网遥测端点与正式渗透测试，留到 M6 `SF-11`）。
-  - 本里程碑不新增外部 npm 依赖，不改动后端数据库表结构（零新增迁移）与破坏既有公开 HTTP/MCP 契约；自动化测试不依赖真实外网飞书应用凭据。
+  - 本里程碑不新增外部 npm 依赖，不改动后端数据库表结构（零新增迁移）与破坏既有公开 HTTP/MCP 契约；不在运行时引入模拟飞书服务（飞书直连真实组织，仅在离线 CI 单测中使用协议层测试桩以防凭据入库）。
 
 ## 用户场景
 
@@ -40,9 +40,9 @@
 独立验证：分别以普通成员、团队负责人、组织管理员、安全管理员、运维与纯平台管理员加载门户并覆盖浅色/深色与桌面/移动端宽度，验证：（1）顶栏品牌区随侧栏 `240px ↔ 64px` 同步伸缩，工作空间卡片、面包屑、居中 `⌘K` 搜索栏、健康胶囊一键自检、主操作下拉、帮助菜单与顶栏唯一个人头像菜单全部可交互且状态联动；（2）工作台无冗余底栏、分组为「工作 / 库 / 洞察」且保留所有既有页面与路由；管理控制台分组为「运行 / 组织 / 治理」（及平台管理员/运维专属「平台设置」），配备 32px 底部状态栏含明细浮层与手动/30s 自动刷新；（3）系统横幅、Toast（悬停暂停/撤销/异步流转）、4 类 420px 抽屉、`⌘K / ⌘\ / ⌘J / ? / ESC` 快捷键、未保存草稿拦截与高危词确认弹窗全部生效；（4）既有角色可见性矩阵、个人订阅不显示金额红线与浅色/深色 `axe-core` 零严重/危急违规全部保持通过，且 PR 附带本地 Chrome 实机渲染截图对照原型。
 实现它的需求条目：R-entry-011、R-entry-006、R-entry-009、R-entry-010、R-platform-019
 
-### US-2 初装软件经 startup 初始化「灵控智能」与飞书登录，从 Keycloak 登录页顺畅跳转个人工作台（P1）
-作为首次安装部署 Fasrun 的平台超级管理员与「灵控智能」成员，我要按顺序执行初装 `startup` 初始化「灵控智能」组织、超级管理员与初始用户权限，完成 Keycloak Realm 与飞书登录配置后，访问门户时自动进入展示「登录到 灵控智能」与「使用飞书登录」的 Keycloak 登录页，点击登录完成授权回调后自动跳转进入个人工作台，看到真实的「灵控智能」组织、本人身份与严格按服务端权限裁剪的菜单与功能。
-独立验证：从空初始化目录/空库出发执行 `fasrun startup --confirm`（及二次幂等重跑），验证「灵控智能」组织、超级管理员、组织管理员、初始成员权限与 Keycloak Realm（含 `fasrun` 主题与 `feishu` IdP 配置，零明文密钥）生成准确；启动 `FASRUN-PORTAL-WEB`（OIDC 模式）对接本地 Keycloak/飞书 OIDC 模拟器与 `FASRUN-CORE-SVC`，在浏览器访问 `/` 自动 302 跳转登录页、点击「使用飞书登录」完成 PKCE 授权回调后自动进入个人工作台，校验真实组织名「灵控智能」、登录用户姓名/角色、无权角色隐藏管理控制台、非法 `state`/跨站 `returnTo` 被拦截、退出登录回到登录页且不吊销 PAT，并附本地 Chrome 实机渲染截图。
+### US-2 初装软件经 startup 初始化「灵控智能」与真实飞书登录，从 Keycloak 登录页顺畅跳转个人工作台（P1）
+作为首次安装部署 Fasrun 的平台超级管理员与「灵控智能」成员，我要按顺序执行初装 `startup` 初始化「灵控智能」组织、超级管理员与初始用户权限，完成 Keycloak 26 Realm 与真实飞书开放平台应用配置后，访问门户时自动进入展示「登录到 灵控智能」与「使用飞书登录」的 Keycloak 登录页，点击真实飞书登录完成授权回调后自动跳转进入个人工作台，看到真实的「灵控智能」组织、本人身份与严格按服务端权限裁剪的菜单与功能。
+独立验证：从空初始化目录/空库出发执行 `fasrun startup --confirm`（及二次幂等重跑），验证「灵控智能」组织、超级管理员、组织管理员、初始成员权限与 Keycloak 26 Realm（含 `fasrun` 主题与直连 `https://open.feishu.cn` 的真实 `feishu` IdP 配置，零明文密钥）生成准确；启动本机真实 Keycloak 26（注入环境变量中的飞书应用凭据）+ `FASRUN-PORTAL-WEB`（OIDC 模式）+ `FASRUN-CORE-SVC`，验证访问 `/` 自动 302 跳转 Keycloak 登录页、点击「使用飞书登录」直达飞书开放平台授权并回调进入个人工作台，展示「灵控智能」组织、真实登录用户与服务端权限裁剪，且非法 `state`/跨站 `returnTo` 被拦截、退出登录回到登录页且不吊销 PAT（离线 CI 自动化测试由 `TC-PRF-003` / `TC-UI-011` 协议桩覆盖，PR 附本地 Chrome 实机渲染截图）。
 实现它的需求条目：R-identity-010、R-identity-001、R-identity-003、R-identity-006、R-identity-008、R-identity-009
 
 ## 成功标准
