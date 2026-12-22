@@ -85,17 +85,50 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      TURBO_CACHE_DIR: .turbo/cache
+      TURBO_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-test-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-test-
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - name: Run test suite with bounded concurrency and PR scope fast-path
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            CHANGED=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+            if [ -n "$CHANGED" ] && ! printf '%s\n' "$CHANGED" | grep -qvE '^(fasrun/|docs/|\.changeset/|.*\.md$)'; then
+              echo "Docs/spec-only PR detected; running spec, CLI, and repository policy tests."
+              pnpm exec turbo run test --concurrency=4 --filter=@fasrun/scripts --filter=@fasrun/plugin-spec-common --filter=@fasrun/fasrun-dev-cli
+              exit 0
+            fi
+            pnpm exec turbo run test --concurrency=4 --filter='!@fasrun/tsconfig'
+            if printf '%s\n' "$CHANGED" | grep -qE '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|turbo\.json|tools/tsconfig/|\.github/workflows/ci\.yml)'; then
+              echo "Root toolchain/CI files changed; running isolated @fasrun/tsconfig#test."
+              pnpm exec turbo run test --concurrency=1 --filter=@fasrun/tsconfig
+            else
+              echo "Skipping redundant fresh-clone @fasrun/tsconfig#test on feature PR (covered on merge_group & main; typecheck job already ran)."
+            fi
+          else
+            pnpm exec turbo run test --concurrency=4 --filter='!@fasrun/tsconfig'
+            pnpm exec turbo run test --concurrency=1 --filter=@fasrun/tsconfig
+          fi
 
   changesets:
     if: github.event_name == 'pull_request'
