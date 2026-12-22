@@ -168,6 +168,24 @@ interface Session {
   expires: number;
   view: PortalAuthSession;
 }
+// Docker can accept connections before Keycloak has imported the local realm.
+async function localRealmReady(issuer: string) {
+  try {
+    const response = await fetch(issuer + '/.well-known/openid-configuration', {
+      redirect: 'error',
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return false;
+    }
+    const metadata = (await response.json()) as { issuer?: string };
+    return metadata.issuer === issuer;
+  } catch {
+    return false;
+  }
+}
+
 export function registerOidc(
   server: FastifyInstance,
   options: PortalOidcOptions,
@@ -258,6 +276,28 @@ export function registerOidc(
   server.get('/auth/login', async (req, reply) => {
     if (transactions.size >= 2048) return reply.code(429).send();
     const query = req.query as Record<string, unknown>;
+    if (new URL(issuer).hostname === '127.0.0.1' && !(await localRealmReady(issuer))) {
+      const attempt = typeof query.retry === 'string' && /^\d{1,2}$/.test(query.retry) ? Number(query.retry) : 0;
+      const params = new URLSearchParams({ returnTo: safeReturn(query.returnTo) });
+      if (query.idp_hint === 'feishu' || query.idp_hint === 'slack') params.set('idp_hint', query.idp_hint);
+      const retry = '/auth/login?' + params.toString().replaceAll('&', '&amp;');
+      const waiting = attempt < 30;
+      if (waiting) {
+        params.set('retry', String(attempt + 1));
+        reply.header('refresh', '2; url=/auth/login?' + params.toString()).header('retry-after', '2');
+      }
+      const title = waiting ? '正在准备登录服务' : '登录服务暂时不可用';
+      return reply
+        .code(503)
+        .header(
+          'content-security-policy',
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+        )
+        .type('text/html; charset=utf-8')
+        .send(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Fasrun</title>
+        <style>body{display:grid;place-items:center;min-height:100dvh;margin:0;background:#f5f8ff;color:#0f172a;font:14px/1.6 system-ui}main{padding:24px;text-align:center}h1{font-size:21px}p{color:#475569}strong,a{color:#1b56c6}</style></head>
+        <body><main><strong>Fasrun 帆驭</strong><h1>${title}</h1><p>${waiting ? '正在等待本机 Keycloak 就绪。页面将自动重试，无需重新初始化。' : '请检查本机 Keycloak 服务和身份域配置后重试。'}</p><a href="${retry}">重新尝试</a></main></body></html>`);
+    }
     const state = random(),
       nonce = random(),
       verifier = random();

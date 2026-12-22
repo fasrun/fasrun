@@ -16,11 +16,16 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   const token = randomUUID();
   let authorization: URLSearchParams;
   let issuer = '';
+  let ready = false;
   let requests = 0;
   const paths: string[] = [];
   const stub = createServer((req, res) => {
     void (async () => {
       res.setHeader('content-type', 'application/json');
+      if (req.url?.endsWith('/.well-known/openid-configuration')) {
+        if (!ready) return res.destroy();
+        return res.end(JSON.stringify({ issuer }));
+      }
       if (req.url?.endsWith('/certs')) return res.end(JSON.stringify({ keys: [{ ...jwk, kid: '1' }] }));
       if (req.url?.endsWith('/token')) {
         requests++;
@@ -114,6 +119,14 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   });
   const get = (url: string, cookie = '') => host.server.inject({ method: 'GET', url, headers: { cookie } });
   try {
+    const waiting = await get('/auth/login?idp_hint=feishu&returnTo=%2Fwork');
+    expect(waiting.statusCode).toBe(503);
+    expect(waiting.headers.refresh).toBe('2; url=/auth/login?returnTo=%2Fwork&idp_hint=feishu&retry=1');
+    expect(waiting.headers['set-cookie']).toBeUndefined();
+    const timedOut = await get('/auth/login?retry=30&returnTo=//example.org');
+    expect(timedOut.headers.refresh).toBeUndefined();
+    expect(timedOut.body).not.toContain('example.org');
+    ready = true;
     expect((await get('/')).headers.location).toBe('/auth/login?returnTo=%2F');
     expect((await get('/auth/session')).statusCode).toBe(401);
     expect((await get('/api/private')).statusCode).toBe(401);
