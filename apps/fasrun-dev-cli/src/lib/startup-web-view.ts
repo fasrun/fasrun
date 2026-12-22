@@ -109,7 +109,7 @@ export function page(step: number, title: string, body: string, deadline: number
 }
 
 const alertBox = (body: string, type = 'info') =>
-  `<div class="alert alert-${type}" ${type === 'error' ? 'role="alert"' : ''}><span class="alert-icon">${type === 'error' ? i.warning : i.info}</span><div>${body}</div></div>`;
+  `<div class="alert alert-${type}" ${type === 'error' ? 'role="alert"' : ''}><span class="alert-icon">${type === 'error' || type === 'warning' ? i.warning : i.info}</span><div>${body}</div></div>`;
 const input = (label: string, key: string, value: string, attrs = 'required', tag = '') =>
   `<label class="field-group"><span class="field-label-row"><span class="field-label">${label}</span>${tag ? `<span class="field-role-tag">${tag}</span>` : ''}</span><input class="field-input" name="${key}" ${attrs} value="${esc(value)}"></label>`;
 function password(label: string, name: string, zh: string, en: string, attributes = '') {
@@ -291,7 +291,7 @@ export function review(
   database: boolean,
   external: boolean,
 ) {
-  const { plan, portalUrl, outputDir, callback } = describeStartup(options);
+  const { plan, portalUrl } = describeStartup(options);
   const slack = options.provider === 'slack';
   const appId = slack ? options.slackClientId : options.feishuAppId;
   const org = plan.organization;
@@ -299,7 +299,15 @@ export function review(
     .map((r) => {
       const user = options.users?.[r];
       const name = plan.accounts.find((a) => a.role === r)!.name;
-      return `<div class="account-review-item"><span class="role-pill">${t(roles[r][0], roles[r][1])}</span><span class="bind-badge ${user ? 'is-bound' : 'is-pending'}">${t(name + ' → ' + (user?.name ?? (user ? '已关联' : '暂不关联')), name + ' → ' + (user?.name ?? (user ? 'Linked' : 'Not linked')))}</span></div>`;
+      const status = user?.name
+        ? t('已关联：' + user.name, 'Linked: ' + user.name)
+        : user
+          ? t('已关联', 'Linked')
+          : t('暂不关联', 'Not linked');
+      return `<div class="account-review-item">
+        <div class="account-review-left"><strong>${esc(name)}</strong><span class="role-pill">${t(roles[r][0], roles[r][1])}</span></div>
+        <span class="bind-badge ${user ? 'is-bound' : 'is-pending'}">${status}</span>
+      </div>`;
     })
     .join('');
   return page(
@@ -310,11 +318,12 @@ export function review(
  <div class="view-header"><p class="view-subtitle">${database ? t('请核对组织、账号和登录设置。确认后将保存配置并初始化组织。', 'Review your settings before saving and initializing the organization.') : t('尚未配置数据库。本次仅生成文件，不创建账号。', 'No database configured. Only files will be generated. No accounts will be created.')}</p></div>
  <div class="summary-stack">
  ${card(i.users + t('组织与系统账号', 'Organization and accounts'), row(t('组织名称', 'Organization'), esc(org.name) + ' · ' + esc(org.slug)) + row(t('默认团队', 'Team'), t('核心研发组', 'Core engineering')) + row(t('门户地址', 'Portal'), esc(portalUrl)) + `<div class="account-review-list">${accountRows}</div>`, 'edit-accounts')}
- ${card(i.link + t('登录关联', 'Sign-in'), row(t('身份源', 'Provider'), options.deferLogin ? t('暂未关联', 'Skipped') : slack ? 'Slack' : t('飞书', 'Feishu')) + row('Keycloak', esc(plan.identityProvider.issuer)) + (options.deferLogin ? '' : row(slack ? 'Client ID' : 'App ID', esc(appId || '—')) + row(t('密钥', 'Secret'), external ? t('使用已有密钥', 'Use existing secret') : t('确认后加密保存', 'Encrypt on confirmation')) + row(t('登录回调', 'Callback'), esc(callback))), 'edit-links')}
- ${card(i.shield + t('平台应急与安全', 'Emergency access'), row(t('应急账号', 'Account'), 'fasrun-admin') + row(t('验证方式', 'Verification'), 'TOTP') + row(t('配置目录', 'Output'), esc(outputDir)))}
+ ${card(i.link + t('登录关联方式', 'Sign-in method'), row(t('身份源', 'Provider'), options.deferLogin ? t('暂未关联', 'Skipped') : slack ? i.slackColor + 'Slack' : i.feishuColor + t('飞书', 'Feishu')) + (options.deferLogin ? '' : row(t('应用凭据', 'Application ID'), esc(appId || '—')) + row(t('密钥状态', 'Secret status'), `<span class="summary-secret">${external ? t('沿用已保存密钥', 'Reuse existing secret') : t('确认后加密保存', 'Encrypt on confirmation')}</span>`)), 'edit-links')}
+ ${card(i.shield + t('平台应急与安全', 'Emergency access'), row(t('应急账号', 'Account'), '<code>fasrun-admin</code>') + row(t('MFA 策略', 'MFA policy'), t('强制开启 TOTP 多因素认证', 'TOTP multi-factor authentication required')))}
  </div>
+ ${alertBox(t('一次性解锁码已失效。本机安装向导将在保存成功后自动关闭。', 'The single-use unlock code has expired. The local setup wizard will close automatically after saving.'), 'warning')}
  <form action="/apply" method="post" class="step-actions"><input type="hidden" name="confirm" value="${pending}">
- ${back('form="edit-links"')}${primary(database ? t('确认并开始初始化', 'Initialize') : t('确认生成配置', 'Generate files'), 'data-busy="正在保存配置…" data-busy-en="Saving…"')}</form>`,
+ ${back('form="edit-links"')}<button type="submit" class="btn btn-primary" data-busy="正在保存配置…" data-busy-en="Saving…">${t('确认并开始初始化', 'Confirm and initialize')}</button></form>`,
     deadline,
   );
 }

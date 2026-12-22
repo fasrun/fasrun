@@ -1189,6 +1189,16 @@ a {
   gap: 6px;
   flex-wrap: wrap;
 }
+.summary-v code {
+  padding: 1px 6px;
+  font-size: 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border-hairline);
+  border-radius: 5px;
+}
+.summary-secret {
+  color: var(--text-secondary);
+}
 .account-review-list {
   margin-top: 10px;
   padding-top: 10px;
@@ -1210,9 +1220,13 @@ a {
 }
 .account-review-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.account-review-left strong {
+  font-weight: 600;
 }
 .role-pill {
   font-size: 11px;
@@ -1228,7 +1242,8 @@ a {
   font-weight: 500;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  white-space: nowrap;
+  margin-inline-start: auto;
+  max-width: 100%;
 }
 .bind-badge.is-bound {
   background: var(--ok-bg);
