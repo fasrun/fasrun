@@ -107,8 +107,8 @@ const primary = (label: string, attrs = '', tint = false) =>
   `<button type="submit" class="btn ${tint ? 'btn-tint' : 'btn-primary'}" ${attrs}>${label}${i.arrowRight}</button>`;
 const back = (attrs: string) =>
   `<button type="submit" class="btn btn-secondary" ${attrs}>${i.arrowLeft}${t('返回上一步', 'Back')}</button>`;
-const copy = (value: string, label = t('复制', 'Copy')) =>
-  `<div class="copy-box"><code class="copy-box-val mono">${esc(value)}</code><button class="copy-btn copy" type="button">${i.copy}${label}</button></div>`;
+const copy = (value: string) =>
+  `<div class="copy-box"><code class="copy-box-val mono">${esc(value)}</code><button class="copy-btn copy" type="button">${i.copy}${t('复制', 'Copy')}</button></div>`;
 export function unlockView(deadline: number, command: string, invalid = false, streamed = false) {
   return page(
     0,
@@ -120,7 +120,10 @@ export function unlockView(deadline: number, command: string, invalid = false, s
   ${
     command
       ? `<div class="unlock-command"><p class="hint-muted">${t('在终端执行以下命令，复制一次性解锁码。', 'Run this command in Terminal to copy the one-time code.')}</p>
-    ${copy(command, t('复制命令', 'Copy command'))}</div>`
+    <div class="terminal-line">
+      <span aria-hidden="true">$</span><code class="copy-box-val mono">${esc(command)}</code>
+      <button type="button" class="copy-btn copy" title="复制命令">${i.copy}${i.checkSm}<span class="visually-hidden" aria-live="polite">${t('复制命令', 'Copy command')}</span></button>
+    </div></div>`
       : `<p class="hint-muted">${t('请打开终端提示的 initialAdminPassword 文件，复制其中的解锁码。', 'Open the initialAdminPassword file shown in the terminal and copy the code.')}</p>`
   }
   ${invalid ? alertBox(t('解锁码无效，请使用本次启动时生成的解锁码。', 'Invalid code. Use the code generated for this session.'), 'error') : ''}

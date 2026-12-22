@@ -1037,14 +1037,73 @@ a {
   white-space: nowrap;
   min-width: 0;
 }
-.unlock-command .copy-box {
+.terminal-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px;
+  padding: 10px 10px 10px 14px;
   margin-top: 8px;
+  border-radius: var(--radius-sm);
+  background: #0f172a;
+  color: #6ee7b7;
+  font: 600 13px/20px var(--font-mono);
 }
-.unlock-command .copy-box-val {
-  flex: 1 1 280px;
+.terminal-line > span {
+  padding-top: 5px;
+  user-select: none;
+}
+.terminal-line .copy-box-val {
+  min-width: 0;
+  padding: 5px 0;
+  color: #e2e8f0;
+  font: 400 12px/20px var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: all;
+}
+.terminal-line .copy-btn {
+  position: relative;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: #cbd5e1;
+  border-color: transparent;
+  background: transparent;
+}
+.terminal-line .copy-btn:hover,
+.terminal-line .copy-btn:focus-visible {
+  color: white;
+  background: #334155;
+  outline-color: #93c5fd;
+}
+.terminal-line .is-copied {
+  color: #6ee7b7;
+}
+.terminal-line svg {
+  width: 15px;
+  height: 15px;
+}
+.terminal-line .is-copied svg:first-child,
+.terminal-line button:not(.is-copied) svg:nth-child(2) {
+  display: none;
+}
+.terminal-line button:not(.copy-failed) .visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.terminal-line .copy-failed span {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  background: #334155;
+  border-radius: 4px;
+  padding: 4px 8px;
+  white-space: nowrap;
 }
 .copy-btn {
   display: inline-flex;
