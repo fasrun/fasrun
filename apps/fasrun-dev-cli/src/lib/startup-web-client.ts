@@ -1,0 +1,158 @@
+import { createHash } from 'node:crypto';
+
+// Kept static so the CSP hash authorizes only this script, including on the final
+// page where the setup server has already closed. No credentials in browser storage.
+export const script = String.raw`
+const one = (selector) => document.querySelector(selector);
+const all = (selector) => [...document.querySelectorAll(selector)];
+const choices = all('select').map((list) => [list, [...list.options]]);
+const langButtons = all('[data-language]');
+const text = (zh, en) => (document.documentElement.lang === 'en' ? en : zh);
+function language(lang) {
+  document.documentElement.lang = lang;
+  for (const el of all('[data-en]')) {
+    el.dataset.zh ??= el.textContent;
+    el.textContent = text(el.dataset.zh, el.dataset.en);
+  }
+  for (const el of all('[data-placeholder]')) {
+    el.dataset.zh ??= el.placeholder;
+    el.placeholder = text(el.dataset.zh, el.dataset.placeholder);
+  }
+  for (const button of langButtons) {
+    const selected = button.dataset.language === lang;
+    button.classList.toggle('is-active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
+  document.title = one('h1').textContent + ' · Fasrun Team';
+  all('.eye-icon').forEach(updateLabel);
+}
+langButtons.forEach(
+  (button) =>
+    (button.onclick = () => {
+      language(button.dataset.language);
+      try {
+        sessionStorage.setItem('wizardLocale', document.documentElement.lang);
+      } catch {}
+    }),
+);
+function updateLabel(button) {
+  const visible = button.getAttribute('aria-pressed') === 'true';
+  button.title = visible ? text('隐藏内容', 'Hide value') : text('显示内容', 'Show value');
+  button.setAttribute('aria-label', button.title);
+}
+try {
+  language(sessionStorage.getItem('wizardLocale') === 'en' ? 'en' : 'zh-CN');
+} catch {
+  language('zh-CN');
+}
+all('.eye-icon').forEach(
+  (button) =>
+    (button.onclick = () => {
+      const input = button.previousElementSibling;
+      input.type = input.type === 'password' ? 'text' : 'password';
+      button.setAttribute('aria-pressed', String(input.type === 'text'));
+      updateLabel(button);
+    }),
+);
+all('.copy').forEach(
+  (button) =>
+    (button.onclick = async () => {
+      const target = button.dataset.summary ? one('.ready-metrics') : button.previousElementSibling;
+      const label = button.querySelector('span');
+      try {
+        await navigator.clipboard.writeText(target.innerText);
+        label.textContent = text('已复制', 'Copied');
+        button.classList.add('is-copied');
+      } catch {
+        label.textContent = text('请手动复制', 'Copy manually');
+      }
+    }),
+);
+const filter = one('#search');
+function update() {
+  const taken = choices.map(([list]) => list.value);
+  for (const [list, options] of choices) {
+    const selected = list.value;
+    const visible = options.filter(
+      (o) => !o.value || o.value === selected || o.text.toLowerCase().includes(filter.value.trim().toLowerCase()),
+    );
+    list.replaceChildren(...visible);
+    list.value = selected;
+    visible.forEach((o) => (o.disabled = !!o.value && o.value !== selected && taken.includes(o.value)));
+  }
+}
+if (filter) {
+  filter.oninput = update;
+  choices.forEach(([list]) => (list.onchange = update));
+  update();
+}
+const studio = one('.studio-panel'),
+  rig = one('.hardware-rig');
+if (window.matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches) {
+  studio.onmousemove = (e) => {
+    const rect = studio.getBoundingClientRect();
+    rig.style.transform =
+      'rotateY(' +
+      ((e.clientX - rect.left) / rect.width - 0.5) * 5.2 +
+      'deg) rotateX(' +
+      ((e.clientY - rect.top) / rect.height - 0.5) * -4 +
+      'deg)';
+  };
+  studio.onmouseleave = () => (rig.style.transform = '');
+}
+const clock = one('[data-deadline]');
+if (clock) {
+  const tick = () => {
+    const seconds = Math.max(0, Math.ceil((Number(clock.dataset.deadline) - Date.now()) / 1000));
+    all('time').forEach(
+      (t) =>
+        (t.textContent =
+          String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')),
+    );
+    if (seconds > 0) setTimeout(tick, 1000);
+    else {
+      one('.wizard-footer').textContent = text(
+        '向导已过期，请在终端重新启动。',
+        'Session expired. Restart setup from the terminal.',
+      );
+      all('button[type=submit]').forEach((b) => (b.disabled = true));
+    }
+  };
+  tick();
+}
+document.addEventListener(
+  'invalid',
+  (e) => {
+    const panel = e.target.closest('details');
+    if (panel) panel.open = true;
+  },
+  true,
+);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing && e.target.matches('#link input')) {
+    e.preventDefault();
+    if (e.target.id !== 'search') one('[formaction="/sync"]').click();
+  }
+});
+document.addEventListener('submit', (e) => {
+  const form = e.target;
+  if (form.getAttribute('aria-busy') === 'true') {
+    e.preventDefault();
+    return;
+  }
+  form.setAttribute('aria-busy', 'true');
+  all('[data-private]').forEach((input) => (input.type = 'password'));
+  const button = e.submitter;
+  if (button?.dataset.busy) {
+    button.dataset.original = button.innerHTML;
+    button.textContent = text(button.dataset.busy, button.dataset.busyEn);
+  }
+});
+window.addEventListener('pageshow', (e) => {
+  if (!e.persisted) return;
+  all('[aria-busy]').forEach((f) => f.removeAttribute('aria-busy'));
+  all('[data-original]').forEach((b) => (b.innerHTML = b.dataset.original));
+  all('[data-private]').forEach((input) => (input.value = ''));
+});
+`;
+export const scriptHash = createHash('sha256').update(script).digest('base64');

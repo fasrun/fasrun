@@ -5,7 +5,7 @@ import { createDatabaseService, createPostgresAuditService } from '@fasrun/backe
 import { runStartupBootstrap, startupPlan, type StartupInput } from '@fasrun/plugin-identity-backend';
 import pg from 'pg';
 // eslint-disable-next-line fasrun/dependency-direction -- D-6: tsdown bundles the standalone deployment script (not a workspace package).
-import { buildRealm } from '../../../../deploy/keycloak/realm-builder.mjs';
+export const loadRealmBuilder = () => import('../../../../deploy/keycloak/realm-builder.mjs');
 
 export interface StartupOptions extends StartupInput {
   portalUrl?: string;
@@ -56,6 +56,7 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   const summary = describeStartup(options);
   const { plan, portalUrl, outputDir, callback, feishuSecretEnv } = summary;
   if (!options.confirm || options.planOnly) return { ...summary, mode: 'plan' as const };
+  const { buildRealm } = await loadRealmBuilder();
   const slack = options.provider === 'slack';
   const template = [
     'FASRUN_PORTAL_BASE_URL=' + portalUrl,

@@ -1,7 +1,19 @@
-import { slackAuthorize, slackGrant, syncSlack } from './slack-directory.js';
-import { FeishuSyncError, syncFeishuDirectory, type Contact } from './feishu-directory.js';
-// eslint-disable-next-line fasrun/dependency-direction -- Shared deployment credential format bundled by tsdown.
-import { saveCredential, readCredential } from '../../../../deploy/keycloak/credentials.mjs';
+import type { Contact } from './feishu-directory.js';
+import { adapters, createPreparation } from './startup-web-preparation.js';
+import {
+  head,
+  progress,
+  page,
+  accounts,
+  complete,
+  form,
+  review,
+  unlockView,
+  roleKeys,
+  esc as escapeHtml,
+  t,
+} from './startup-web-view.js';
+import { scriptHash } from './startup-web-client.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -9,162 +21,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describeStartup, runStartup, type StartupOptions } from './startup.js';
 
-const escapeHtml = (text: string) =>
-  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-const roles = { org_admin: '组织管理员', team_lead: '团队负责人', member: '成员', viewer: '只读成员' } as const;
-const roleKeys = Object.keys(roles) as (keyof typeof roles)[];
-function page(step: number, title: string, body: string) {
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Fasrun Team</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f5f7fb;color:#111b32;font:15px/1.6 system-ui,sans-serif}
-main{width:min(690px,94%);margin:6vh auto}header{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px}
-small{color:#164ac1;background:#ebf1ff;border-radius:20px;padding:1px 10px;font-size:12px}
-ol{list-style:none;display:flex;gap:6px;padding:0;margin:30px 0 18px}li{flex:1;border-top:3px solid #dae1ec;padding-top:8px;color:#53627a;font-size:14px}li[aria-current]{border-color:#2058d5;color:#154ac0;font-weight:bold}
-section{background:white;border:1px solid #dde4ef;box-shadow:0 4px 18px #25375109;border-radius:16px;padding:clamp(18px,4vw,34px)}
-h1{margin:0;font-size:23px}h2{font-size:16px;margin:24px 0 5px}p,footer{color:#526078}label{display:block;font-weight:600;margin:14px 0}
-input,code{display:block;width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-top:5px;font:inherit;font-weight:400;overflow-wrap:anywhere}code{font:14px/1.6 monospace;background:#f6f8fc}
-input:focus{outline:2px solid #245ad0}button,a{display:inline-block;cursor:pointer;margin:12px 12px 0 0;font:inherit;font-weight:600;color:#184ab7}button{border:0;border-radius:8px;background:#1c52cc;padding:9px 20px;color:white}
-footer{font-size:13px;margin:18px 0;text-align:center}strong{color:#a63a0b}details{padding:10px 0}summary{cursor:pointer}
-.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:0 16px}select{font:inherit;font-weight:400;width:100%;margin-top:5px;border:1px solid #cbd5e1;background:white;color:inherit;padding:11px;border-radius:8px}.pair label{min-width:0;margin:8px 0}.secret{position:relative;margin-top:-9px}.secret input{padding-right:48px}.secret button{position:absolute;right:2px;top:2px;margin:0;padding:0;display:grid;place-items:center;height:calc(100% - 4px);width:44px;background:transparent;color:#475569}.slash{display:none}[aria-pressed=true] .slash{display:block}p a{margin:0}p{font-size:14px}
-.source{display:flex;gap:12px;margin:8px 0}.source button{margin:0;flex:1;background:white;color:#34435b;border:1px solid #cbd5e1}.source [aria-pressed=true]{border-color:#235ad5;color:#1749b8;background:#edf4ff}.copy{font-size:13px;padding:5px 10px;margin-top:6px}.secondary{background:white;color:#25447a;border:1px solid #cbd5e1}
-</style></head><body><main><header><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
-  <defs>
-    <linearGradient id="brand" x2="0" y2="1">
-      <stop stop-color="#2563eb"/>
-      <stop offset="1" stop-color="#1B56C6"/>
-    </linearGradient>
-  </defs>
-  <rect width="28" height="28" rx="7" fill="url(#brand)"/>
-  <rect x=".5" y=".5" width="27" height="27" rx="6.5" fill="none" stroke="white" stroke-opacity=".22"/>
-  <path fill="white" d="M9.8 6.5H21L19.9 10.6H13.2L12.6 13H16.3V11L20.8 14.9L16.3 18.8V16.8H11.6L10.2 21.7H5.9L9.8 6.5Z"/>
-</svg> Fasrun 帆驭 <small>Team</small></header>
-<ol>${['解锁', '系统账号', '登录关联', '确认', '完成'].map((label, i) => '<li' + (step === i ? ' aria-current="step"' : '') + '>' + String(i + 1) + '　' + label + '</li>').join('')}</ol>
-<section><h1>${title}</h1>${body}</section><footer>本机安装向导 · 15 分钟后自动关闭</footer></main></body></html>`;
-}
-const clientScript = `
-document.querySelectorAll(".copy").forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.previousElementSibling.textContent);b.textContent="已复制"}catch{b.textContent="请选中地址复制"}});
-const button = document.getElementById("eye");
-const input = document.getElementById("secret");
-button.onclick = () => {
-  input.type = input.type === "password" ? "text" : "password";
-  button.setAttribute("aria-pressed", String(input.type === "text"));
-  button.title = input.type === "text" ? "隐藏密钥" : "查看密钥";
-  button.setAttribute("aria-label",button.title);
-};
-const filter=document.getElementById("search");
-const lists=[...document.querySelectorAll("select")];
-const choices=lists.map(list=>[...list.options]);
-function update() {
-  const taken=lists.map(list=>list.value);
-  lists.forEach((list,i)=>{
-    const selected=list.value;
-    const visible=choices[i].filter(o=>!o.value || o.value===selected || o.text.toLowerCase().includes(filter.value.trim().toLowerCase()));
-    list.replaceChildren(...visible);
-    list.value=selected;
-    visible.forEach(o=>o.disabled=!!o.value && o.value!==selected && taken.includes(o.value));
-  });
-}
-if(filter){filter.oninput=update;lists.forEach(list=>list.onchange=update);update();}
-document.querySelector("form").onsubmit = e => {
-  if(e.submitter?.formAction.endsWith("/sync")) e.submitter.textContent="正在同步通讯录…";
-  input.type="password";
-};
-`;
-function accounts(options: StartupOptions, message = '') {
-  const { plan, portalUrl } = describeStartup(options);
-  const field = (label: string, key: string, value: string) =>
-    '<label>' + label + '<input name="' + key + '" required value="' + escapeHtml(value) + '"></label>';
-  return page(
-    1,
-    '创建 Fasrun 系统账号',
-    `
-<form method="post" action="/accounts">
-${message ? '<strong role="alert">' + escapeHtml(message) + '</strong>' : ''}
-${field('组织名称', 'orgName', plan.organization.name)}
-<h2>核心研发组</h2><p>系统会创建以下账号并分配权限。可直接使用默认名称，也可修改显示名称。下一步可以关联飞书或 Slack。</p>
-<div class="pair">${roleKeys.map((r) => field(roles[r], r, plan.accounts.find((a) => a.role === r)!.name)).join('')}</div>
-<p>平台应急管理员 fasrun-admin 单独创建，不需要关联第三方账号。</p>
-<details><summary>高级设置</summary><label>组织标识<input name="orgSlug" required maxlength="63" pattern="[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*" aria-describedby="slug-help" value="${escapeHtml(plan.organization.slug)}"></label>
-<p id="slug-help">可混用大小写英文字母和数字，短横线只能用在两段之间。最多 63 个字符，大小写不同也视为同一组织。</p>${field('门户地址', 'portalUrl', portalUrl)}${field('Keycloak 签发地址', 'keycloakUrl', plan.identityProvider.issuer)}</details>
-<button>下一步 · 选择登录方式</button></form>`,
-  );
-}
-function form(
-  options: StartupOptions,
-  contacts: Contact[],
-  connected: boolean,
-  message = '',
-  redirect = '',
-  managed = false,
-  verified = false,
-) {
-  const { plan } = describeStartup(options);
-  const slack = options.provider === 'slack';
-  const feishuConsole = options.feishuAppId
-    ? 'https://open.feishu.cn/app/' + encodeURIComponent(options.feishuAppId) + '/auth'
-    : 'https://open.feishu.cn/app';
-  const copy = (value: string) =>
-    '<code>' + escapeHtml(value) + '</code><button class="copy secondary" type="button">复制地址</button>';
-  const field = (label: string, key: string, value = '', required = true) =>
-    `<label>${label}<input name="${key}" value="${escapeHtml(value)}" ${required ? 'required' : ''}></label>`;
-  const counts = new Map<string, number>();
-  for (const person of contacts) counts.set(person.name, (counts.get(person.name) ?? 0) + 1);
-  const picker = roleKeys
-    .map((role) => {
-      const current = options.users?.[role];
-      const entries = contacts.map((person) => {
-        const label = [
-          person.name,
-          person.department,
-          counts.get(person.name)! > 1 ? '尾号 ' + person.subject.slice(-6) : '',
-        ]
-          .filter(Boolean)
-          .join(' · ');
-        return (
-          '<option value="' +
-          escapeHtml(person.subject) +
-          '" ' +
-          (current?.subject === person.subject ? 'selected' : '') +
-          '>' +
-          escapeHtml(label) +
-          '</option>'
-        );
-      });
-      return (
-        '<label>' +
-        escapeHtml(options.accountNames?.[role] || roles[role]) +
-        ' · ' +
-        roles[role] +
-        '<select name="' +
-        role +
-        '"><option value="">暂不关联' +
-        '</option>' +
-        entries.join('') +
-        '</select></label>'
-      );
-    })
-    .join('');
-  return page(
-    2,
-    '关联登录账号',
-    `
-<form method="post" action="/review" autocomplete="off">
-<p>${escapeHtml(plan.organization.name)} · 关联后即可使用对应账号登录。可以跳过此步，稍后再关联。</p>
-<div class="source"><button type="submit" formnovalidate formaction="/source" name="provider" value="feishu" aria-pressed="${!slack}">飞书</button><button type="submit" formnovalidate formaction="/source" name="provider" value="slack" aria-pressed="${slack}">Slack</button></div>
-${slack ? '<p>在 <a href="https://api.slack.com/apps" target="_blank" rel="noreferrer">Slack 应用管理 ↗</a> 选择应用，允许读取成员（users:read）。</p>' : '<p>在 <a href="https://open.feishu.cn/app" target="_blank" rel="noreferrer">飞书开放平台 ↗</a> 打开企业自建应用，授权读取通讯录并发布。</p>'}
-<details><summary>查看并复制回调地址</summary><p>登录回调</p>${copy(slack ? plan.identityProvider.issuer + '/broker/slack/endpoint' : plan.identityProvider.feishu.callback)}${slack && redirect ? '<p>成员授权回调</p>' + copy(redirect) : ''}</details>
-${field(slack ? 'Client ID' : 'App ID', 'appId', slack ? options.slackClientId : options.feishuAppId, false)}
-<label for="secret">${slack ? 'Client Secret' : 'App Secret'}</label><div class="secret"><input id="secret" name="secret" type="password" autocomplete="new-password" maxlength="256" spellcheck="false" placeholder="${connected || verified ? '已验证，留空继续使用' : '粘贴应用密钥，已保存时可留空'}"><button type="button" id="eye" aria-label="查看密钥" title="查看密钥" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg></button></div>
-<p>${managed ? '密钥由部署环境提供，无需填写。' : '密钥将在确认后加密保存。已有密钥可留空。'}</p>
-
-${slack && !redirect ? '<p>Slack 登录需使用 HTTPS 回调地址。当前未配置 HTTPS 授权回调。可在 Slack 安装应用后，使用已授权的 Bot Token 同步。</p>' : ''}
-${slack ? '<details ' + (!redirect ? 'open' : '') + '><summary>使用已授权的工作区</summary><label>Bot Token（仅用于本次同步）<input type="password" name="botToken" autocomplete="off" placeholder="已在部署环境配置时可留空"></label></details>' : ''}
-<button formaction="/sync"  formnovalidate>${connected ? '重新同步' : slack ? '授权并同步 Slack 成员' : verified ? '重试同步' : '连接并同步飞书成员'}</button>
-${message ? '<div role="alert"><p><strong>' + escapeHtml(message) + '</strong></p>' + (!slack ? '<a href="' + feishuConsole + '" target="_blank" rel="noreferrer">打开飞书权限管理 ↗</a>' + (verified ? '<p>应用凭证已验证，当前向导内可直接重试。</p>' : '') : '') + '</div>' : ''}
-${connected ? '<h2>关联已有系统账号 · 已同步 ' + String(contacts.length) + ' 人</h2><p>默认团队为核心研发组。同一人只能选择一次。</p><input type="search" id="search" aria-label="搜索成员" placeholder="按姓名或部门筛选"><div class="pair">' + picker + '</div>' : '<p>同步后可按姓名选择成员。未关联的账号仍会创建，暂时无法通过第三方登录。</p>'}
-<div><button type="submit" class="secondary" formnovalidate formaction="/back">← 返回上一步</button><button type="submit" formaction="/review">${connected ? '预览配置' : '稍后关联，预览配置'}</button></div></form><script src="/wizard.js"></script>`,
-  );
-}
 export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEnv = process.env) {
   if (!options.confirm || options.planOnly) throw new Error('Web configuration requires --confirm');
   const { outputDir } = describeStartup(options);
@@ -173,6 +29,8 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   let unlock = randomBytes(32).toString('hex');
   const cookie = 'fasrun_setup=' + randomBytes(32).toString('hex');
   await writeFile(keyFile, unlock, { mode: 0o600, flag: 'wx' });
+  const preparation = createPreparation();
+  const deadline = Date.now() + 15 * 60 * 1000;
   let origin = '';
   const feishuKey = options.feishuSecretEnv ?? 'FASRUN_FEISHU_APP_SECRET';
   let draft: StartupOptions = { ...options, feishuAppId: options.feishuAppId || env.FASRUN_FEISHU_APP_ID || '' };
@@ -183,6 +41,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   const render = (message = '') =>
     form(
       draft,
+      deadline,
       connection?.people ?? [],
       !!connection,
       message,
@@ -196,7 +55,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   let busy = false;
   const server = createServer((req, res) => {
     void handle(req, res).catch(() => {
-      res.writeHead(500);
+      if (!res.headersSent) res.writeHead(500);
       res.end('暂时无法配置，请检查本机环境。');
     });
   });
@@ -222,7 +81,9 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://slack.com; base-uri 'none'",
+      "default-src 'none'; script-src 'sha256-" +
+        scriptHash +
+        "'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://slack.com; base-uri 'none'",
     );
     res.setHeader('Referrer-Policy', 'same-origin');
     const reject = (status: number) => {
@@ -239,24 +100,35 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       try {
         const code = query.get('code');
         if (!code) throw new Error('Missing authorization code');
+        const { slackGrant } = await adapters.slack();
         const result = await slackGrant(current.id, current.secret, redirect, code);
         connection = { id: current.id, secret: current.secret, external: current.external, people: result.people };
         draft = { ...draft, slackTeamId: result.team };
         return res.end(
           page(
             2,
-            'Slack 已授权',
+            t('Slack 已授权', 'Slack authorized'),
             '<p>' +
               escapeHtml(result.name) +
               ' · 已同步 ' +
               String(result.people.length) +
               ' 人</p><a href="' +
               origin +
-              '/continue">返回向导选择成员</a>',
+              '/continue">' +
+              t('返回向导选择成员', 'Choose members') +
+              '</a>',
+            deadline,
           ),
         );
       } catch {
-        return res.end(page(2, 'Slack 授权未完成', '<a href="' + origin + '/continue">返回向导重试</a>'));
+        return res.end(
+          page(
+            2,
+            t('Slack 授权未完成', 'Slack authorization failed'),
+            '<a href="' + origin + '/continue">' + t('返回向导重试', 'Retry') + '</a>',
+            deadline,
+          ),
+        );
       } finally {
         busy = false;
       }
@@ -264,24 +136,33 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     if ('http://' + String(req.headers.host) !== origin || busy || closedForInput) return reject(403);
     const authenticated = !unlock && req.headers.cookie?.split('; ').includes(cookie);
     if (req.method === 'GET' && req.url === '/continue') {
-      return res.end(page(2, '继续配置', '<a href="/">返回向导</a><meta http-equiv="refresh" content="0;url=/">'));
-    }
-    if (req.method === 'GET' && req.url === '/wizard.js' && authenticated) {
-      res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-      return res.end(clientScript);
+      return res.end(
+        page(
+          2,
+          t('继续配置', 'Continue setup'),
+          '<a href="/">返回向导</a><meta http-equiv="refresh" content="0;url=/">',
+          deadline,
+        ),
+      );
     }
     if (req.method === 'GET' && req.url === '/') {
       if (authenticated) {
         pending = '';
-        return res.end(linking ? render() : accounts(draft));
+        return res.end(linking ? render() : accounts(draft, deadline));
       }
-      return res.end(
-        page(
-          0,
-          '解锁 Fasrun',
-          `<p>请在安装服务器上读取终端提示的文件，将一次性解锁码粘贴到下方。只有能访问该文件的管理员才能继续。</p><form method="post" action="/unlock"><label>初始解锁码<input type="password" name="key" required autocomplete="off" autofocus></label><button>解锁并继续</button></form>`,
-        ),
-      );
+      if (preparation.ready || !unlock) return res.end(unlockView(deadline));
+      // A streamed response also works without JavaScript and needs no public status endpoint.
+      res.write(head);
+      let failure = '';
+      try {
+        await preparation.prepare((count, total, stage) => {
+          failure = progress(count, total, stage, true);
+          if (!res.destroyed) res.write(progress(count, total, stage));
+        });
+      } catch {
+        return res.end(failure + '</body></html>');
+      }
+      return res.end(unlockView(deadline, false, true));
     }
     if (
       req.method !== 'POST' ||
@@ -302,10 +183,24 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         res.statusCode = 403;
         if (++attempts >= 5) {
           finish(res);
-          return res.end(page(0, '向导已锁定', '<p>解锁失败次数过多。请重新启动安装向导，使用新的解锁码。</p>'));
+          return res.end(
+            page(
+              0,
+              t('向导已锁定', 'Setup locked'),
+              '<p role="alert">' +
+                t(
+                  '解锁失败次数过多。请重新启动安装向导，使用新的解锁码。',
+                  'Too many attempts. Restart setup to get a new code.',
+                ) +
+                '</p>',
+              0,
+            ),
+          );
         }
-        return res.end(page(0, '解锁码无效', '<a href="/">返回重试</a>'));
+        return res.end(unlockView(deadline, true));
       }
+      await preparation.prepare();
+      if (!unlock || closedForInput) return reject(403);
       unlock = '';
       await rm(keyFile, { force: true });
       res.setHeader('Set-Cookie', cookie + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=900');
@@ -359,11 +254,21 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         describeStartup(next);
       } catch {
         res.statusCode = 400;
-        return res.end(accounts(draft, '请检查账号名称、组织标识和服务地址。'));
+        return res.end(accounts(draft, deadline, '请检查账号名称、组织标识和服务地址。'));
       }
       draft = next;
       linking = true;
       return res.end(render());
+    }
+    if (req.url === '/edit-links' && pending) {
+      pending = '';
+      linking = true;
+      return res.end(render());
+    }
+    if (req.url === '/edit-accounts' && pending) {
+      pending = '';
+      linking = false;
+      return res.end(accounts(draft, deadline));
     }
     if (req.url === '/back') {
       pending = '';
@@ -389,7 +294,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         }
       }
       linking = false;
-      return res.end(accounts(draft));
+      return res.end(accounts(draft, deadline));
     }
     if (req.url === '/source') {
       linking = true;
@@ -454,7 +359,9 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         const previous = connection?.id === appId ? connection.secret : retry?.id === appId ? retry.secret : '';
         retry = undefined;
         connection = undefined;
+        const { FeishuSyncError, syncFeishuDirectory } = await adapters.feishu();
         try {
+          const { readCredential } = await adapters.credentials();
           if (!appId) return invalid(slack ? '请先填写 Slack Client ID。' : '请先填写飞书 App ID。');
           const provided = get('secret');
           const external = env[secretName];
@@ -464,6 +371,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
             external || provided || previous || (await readCredential(outputDir, prefix + appId, env).catch(() => ''));
           if (!secret || secret.length > 256 || /\s/.test(secret)) return invalid('请粘贴应用密钥，再同步通讯录。');
           if (slack) {
+            const { slackAuthorize, syncSlack } = await adapters.slack();
             const bot = get('botToken') || env.FASRUN_SLACK_BOT_TOKEN;
             if (!bot) {
               if (!redirect || new URL(redirect).pathname !== '/startup/slack/callback')
@@ -516,23 +424,12 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         }
       }
       try {
-        const { plan, callback, portalUrl } = describeStartup(next);
         linking = true;
+        const token = randomBytes(24).toString('hex');
+        const html = review(next, deadline, token, !!env.FASRUN_DATABASE_URL, !connection || connection.external);
         draft = next;
-        pending = randomBytes(24).toString('hex');
-        return res.end(
-          page(
-            3,
-            '确认初始化范围',
-            `<p>${escapeHtml(plan.organization.name)} · ${escapeHtml(plan.organization.slug)} / 核心研发组</p>
- <p>${roleKeys.map((r) => roles[r] + ' · ' + escapeHtml(plan.accounts.find((a) => a.role === r)!.name) + ' → ' + escapeHtml(users[r]?.name ?? (users[r] ? '已关联' : '暂不关联'))).join('<br>')}</p>
- <h2>门户</h2><code>${escapeHtml(portalUrl)}</code><h2>${slack ? 'Slack · ' + escapeHtml(draft.slackTeamId ?? '') : '飞书'} 登录回调</h2><code>${escapeHtml(callback)}</code>
- <h2>${slack ? 'Slack' : '飞书'} 应用</h2><p>${escapeHtml(appId || '从环境变量读取')}<br>${connection ? (connection.external ? '使用部署环境提供的密钥' : '应用密钥将加密保存') : '本次未同步通讯录'}</p>
- <p>配置文件将写入 ${escapeHtml(outputDir)}</p>
- <p>${env.FASRUN_DATABASE_URL ? '将同步组织、账号与权限，并在首次创建应急管理员时显示一次 TOTP 绑定地址。' : '<strong>尚未配置数据库。本次仅生成文件，不创建账号。</strong>'}</p>
- <form method="post" action="/apply"><input type="hidden" name="confirm" value="${pending}"><button>${env.FASRUN_DATABASE_URL ? '确认初始化' : '确认生成配置'}</button><a href="/">← 返回上一步</a></form>`,
-          ),
-        );
+        pending = token;
+        return res.end(html);
       } catch {
         res.statusCode = 400;
         return res.end(render('请为不同角色选择不同成员。'));
@@ -543,28 +440,29 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     pending = '';
     try {
       if (connection && !connection.external) {
+        const { saveCredential } = await adapters.credentials();
         await saveCredential(outputDir, prefix + connection.id, connection.secret, env);
       }
       const result = await runStartup(draft, connection ? { ...env, [secretName]: connection.secret } : env);
       finish(res);
       res.setHeader('Set-Cookie', 'fasrun_setup=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
-      res.end(
-        page(
-          4,
-          result.mode === 'applied' ? '初始化完成' : '配置文件已生成',
-          `${'totpUri' in result && result.totpUri ? '<strong>请立即绑定应急管理员 TOTP，此地址仅显示一次。</strong><code>' + escapeHtml(result.totpUri) + '</code>' : ''}
- ${draft.deferLogin ? '<p>已跳过第三方登录。稍后可重新打开向导关联账号。</p>' : '<p>请将以下地址添加至' + (slack ? ' Slack ' : '飞书') + '应用的重定向 URL。</p><code>' + escapeHtml(result.callback) + '</code>'}
- <p>设置本机环境变量并导入 Realm 后即可登录。已存在的 Realm 需要在 Keycloak 中同步更新。</p><a href="${escapeHtml(result.portalUrl)}/auth/login">前往登录 →</a>`,
-        ),
-      );
+      res.end(complete(draft, result.mode === 'applied', 'totpUri' in result ? result.totpUri : undefined));
     } catch {
       busy = false;
       res.statusCode = 500;
       res.end(
         page(
           3,
-          '初始化未完成',
-          '<p>请确认输出目录可写，数据库已迁移，账号为 fasrun_app，已设置应急密码和 TOTP 密钥，已有账号绑定未发生冲突。</p><a href="/">返回配置</a>',
+          t('初始化未完成', 'Setup failed'),
+          '<p class="view-subtitle" role="alert">' +
+            t(
+              '请确认配置目录可写，数据库和应急账号已配置，已有账号绑定未发生冲突。',
+              'Check output permissions, database settings, administrator credentials and existing links.',
+            ) +
+            '</p><a class="btn btn-secondary" href="/">' +
+            t('返回配置', 'Back') +
+            '</a>',
+          deadline,
         ),
       );
     }
