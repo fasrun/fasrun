@@ -266,7 +266,14 @@ it.each(['slack', 'feishu'])(
             {
               code: 99991672,
               msg: secret,
-              error: { permission_violations: [{ subject: 'contact:contact.base:readonly' }, { subject: secret }] },
+              error: {
+                permission_violations: [
+                  { subject: 'contact:contact:access_as_app' },
+                  { subject: 'contact:contact:readonly_as_app' },
+                  { subject: 'contact:contact.base:readonly' },
+                  { subject: secret },
+                ],
+              },
             },
             { status: 400 },
           );
@@ -332,7 +339,10 @@ it.each(['slack', 'feishu'])(
         const detail = await failed.text();
         expect(detail).toContain('读取通讯录授权范围');
         expect(detail).toContain('99991672');
-        expect(detail).toContain('contact:contact.base:readonly');
+        expect(detail).toContain('获取通讯录基本信息');
+        expect(detail).toContain('>contact:contact.base:readonly</code>');
+        expect(detail).not.toContain('contact:contact:access_as_app');
+        expect(detail).not.toContain('contact:contact:readonly_as_app');
         expect(detail).toContain('重试同步');
         expect(detail).not.toContain(secret);
         expect(detail).not.toContain('test-access');

@@ -1565,12 +1565,25 @@ progress::-webkit-progress-value {
 .wizard-footer,
 .account-review-item,
 .mapping-head,
-.copy-box,
 .summary-card-head {
   flex-wrap: wrap;
 }
-.copy-box-val {
-  min-width: 120px;
+.disclosure-panel:has(.callback-guide) {
+  background: var(--surface-canvas);
+}
+.callback-guide {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.copy-box + .callback-guide {
+  margin-top: 12px;
+}
+.callback-guide + .copy-box,
+.alert .copy-box {
+  margin-top: 8px;
+}
+.alert > div {
+  min-width: 0;
 }
 input,
 select {
@@ -1624,7 +1637,8 @@ form[aria-busy='true'] {
 .helper {
   margin-top: 8px;
 }
-.success-action {
+.success-action,
+.success-action + .alert {
   margin-top: 16px;
 }
 .stepper-item:disabled .stepper-label-row {

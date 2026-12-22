@@ -2,7 +2,7 @@ import { icons as i, logo, serverArt } from './startup-web-art.js';
 import { script } from './startup-web-client.js';
 import { styles } from './startup-web-styles.js';
 import { describeStartup, type StartupOptions } from './startup.js';
-import type { Contact } from './feishu-directory.js';
+import type { Contact, FeishuSyncError } from './feishu-directory.js';
 
 export const esc = (s: string) =>
   s
@@ -204,7 +204,7 @@ function mappings(options: StartupOptions, contacts: Contact[]) {
 }
 const ext = (url: string, label: string) =>
   `<a class="ext-link" target="_blank" rel="noreferrer" href="${esc(url)}">${label}${i.extLink}</a>`;
-export type LinkIssue = string | { field: 'appId' | 'secret' };
+export type LinkIssue = string | FeishuSyncError | { field: 'appId' | 'secret' };
 export function form(
   options: StartupOptions,
   deadline: number,
@@ -218,8 +218,8 @@ export function form(
   const { plan } = describeStartup(options),
     slack = options.provider === 'slack';
   const appId = (slack ? options.slackClientId : options.feishuAppId) ?? '';
-  const message = typeof issue === 'string' ? issue : '';
-  const field = typeof issue === 'string' ? undefined : issue.field;
+  const message = typeof issue === 'string' ? issue : 'message' in issue ? issue.message : '';
+  const field = typeof issue !== 'string' && 'field' in issue ? issue.field : undefined;
   const errorId = field === 'appId' ? 'app-id-error' : 'app-secret-error';
   const validation = (name: string) => (field === name ? `aria-invalid="true" aria-describedby="${errorId}"` : '');
   const fieldMessage =
@@ -230,6 +230,13 @@ export function form(
           'Enter the App Secret or Client Secret before syncing.',
         );
   const example = slack ? '1234567890.123456789012' : 'cli_a7f39c2b8e10d00b';
+  const scope = typeof issue !== 'string' && 'suggestedScope' in issue ? issue.suggestedScope : undefined;
+  const advice = slack
+    ? 'Check Slack authorization, the callback URL and users:read access.'
+    : scope
+      ? 'Enable basic contact information under App Identity Permissions, set directory access, publish and retry after approval.'
+      : 'Check the app credentials and directory access.';
+  const diagnostics = message.match(/HTTP [0-9]+|\d{4,}|contact:[a-z0-9.:_]+/g) ?? [];
   const feishuConsole = appId
     ? 'https://open.feishu.cn/app/' + encodeURIComponent(appId) + '/auth'
     : 'https://open.feishu.cn/app';
@@ -252,14 +259,14 @@ export function form(
  <div class="provider-grid">${provider('feishu', !slack, i.feishuColor + t('飞书', 'Feishu'))}${provider('slack', slack, i.slackColor + 'Slack')}</div>
  <div class="section-block">
  <p class="guide-link-line">${t('在 ', 'Open ')}${slack ? ext('https://api.slack.com/apps', t('Slack 应用管理', 'Slack apps')) + t(' 授予 users:read 权限并安装至工作区。', ' to grant users:read and install the app.') : ext('https://open.feishu.cn/app', t('飞书开放平台', 'Feishu Open Platform')) + t(' 打开企业自建应用，授权读取通讯录并发布。', ' to grant directory access and publish your app.')}</p>
- ${fold(t('查看并复制回调地址', 'View and copy callback URLs'), t('登录回调', 'Sign-in callback') + copy(slack ? plan.identityProvider.issuer + '/broker/slack/endpoint' : plan.identityProvider.feishu.callback) + (slack && redirect ? t('成员授权回调', 'Directory authorization callback') + copy(redirect) : ''))}
+ ${fold(t('查看并复制回调地址', 'View and copy callback URLs'), `<p class="callback-guide">${t('请将下方地址完整添加到应用安全设置的重定向 URL 列表中：', 'Add the full URL below to the redirect URLs in your app’s security settings.')}</p>` + copy(slack ? plan.identityProvider.issuer + '/broker/slack/endpoint' : plan.identityProvider.feishu.callback) + (slack && redirect ? `<p class="callback-guide">${t('成员授权回调', 'Directory authorization callback')}</p>` + copy(redirect) : ''))}
  ${input(slack ? 'Client ID' : 'App ID', 'appId', appId, `spellcheck="false" placeholder="例如 ${example}" data-placeholder="e.g. ${example}" ${validation('appId')}`)}
  ${password(slack ? 'Client Secret' : 'App Secret', 'secret', connected || verified ? '已验证，留空继续使用' : '粘贴应用密钥，已保存时可留空', connected || verified ? 'Verified. Leave blank to reuse' : 'Paste the secret or leave blank if saved', validation('secret'))}
  <p class="hint-muted">${managed ? t('密钥由部署环境提供，无需填写。', 'Managed by your deployment. Leave blank.') : t('密钥将在确认后加密保存。已有密钥可留空。', 'Saved secrets are encrypted on confirmation. Leave blank to reuse.')}</p>
  ${slack && !redirect ? alertBox(t('当前未配置 HTTPS 授权回调。可使用已授权的 Bot Token 同步。', 'No HTTPS callback is configured. Use an authorized bot token instead.'), 'warning') : ''}
  ${slack ? fold(t('使用已授权的工作区', 'Use an authorized workspace'), password('Bot Token', 'botToken', '仅用于本次同步', 'Only used for this sync'), !redirect) : ''}
  <button type="submit" class="btn btn-${connected ? 'tint' : 'primary'} success-action" formaction="/sync" formnovalidate data-busy="正在同步通讯录…" data-busy-en="Syncing directory…">${connected ? i.refresh : i.users}${action}</button>
- ${message ? alertBox(t(message, slack ? 'Check Slack authorization, the callback URL and users:read access.' : 'Check the app credentials and directory access. ' + (message.match(/HTTP [0-9]+|\d{4,}|contact:[a-z0-9.:_]+/g) ?? []).join(' · ')) + (!slack ? `<div class="error-detail">${ext(feishuConsole, t('打开飞书权限管理', 'Feishu permissions'))}${verified ? t(' 应用凭证已验证，可直接重试。', ' Credentials verified. Retry without re-entering them.') : ''}</div>` : ''), 'error') : ''}
+ ${message ? alertBox(t(message, [advice, ...diagnostics].join(' · ')) + (scope ? copy(scope) : '') + (!slack ? `<div class="error-detail">${ext(feishuConsole, t('打开飞书权限管理', 'Feishu permissions'))}${verified ? t(' 应用凭证已验证，可直接重试。', ' Credentials verified. Retry without re-entering them.') : ''}</div>` : ''), 'error') : ''}
  ${connected ? mappings(options, contacts) : `<p class="hint-muted helper">${t('同步后可按姓名选择成员。未关联的账号仍会创建，暂时无法通过第三方登录。', 'Choose people after syncing. Unlinked accounts will be created without third-party sign-in.')}</p>`}
  </div>
  <div class="step-actions">${back('formaction="/back" formnovalidate')}${primary(connected ? t('下一步 · 预览配置', 'Next · Review') : t('稍后关联，预览配置', 'Link later · Review'), 'formaction="/review"', !connected)}</div></form>`,

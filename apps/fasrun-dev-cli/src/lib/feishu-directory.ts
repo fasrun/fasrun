@@ -33,6 +33,7 @@ export class FeishuSyncError extends Error {
     step: string,
     advice: string,
     readonly permissionDenied = false,
+    readonly suggestedScope?: string,
   ) {
     super('飞书 · ' + step + '失败。' + advice);
   }
@@ -60,6 +61,14 @@ function rejected(step: string, status: number, result: FeishuResult | null) {
           .map((v) => v?.subject)
           .filter((s): s is string => typeof s === 'string' && /^contact:[a-z0-9_.:]{1,96}$/.test(s))
       : [];
+    if (scopes.includes('contact:contact.base:readonly')) {
+      return new FeishuSyncError(
+        step,
+        '请在「应用身份权限」搜索并开通「获取通讯录基本信息」，设置通讯录数据范围，发布并等待审批生效后重试。' + suffix,
+        true,
+        'contact:contact.base:readonly',
+      );
+    }
     const required = scopes.length ? '飞书要求的权限选项为 ' + [...new Set(scopes)].join('、') + '。' : '';
     advice =
       '请在应用的「权限管理」检查应用身份权限和通讯录数据范围。' + required + '如有变更，请发布并等待审批生效后重试。';
