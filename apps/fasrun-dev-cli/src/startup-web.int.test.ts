@@ -29,13 +29,16 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
       const { origin, keyFile } = wizard;
       try {
         let cookie = '';
-        const post = (path: string, data: Record<string, string>) =>
-          fetch(origin + path, {
+        const post = async (path: string, data: Record<string, string>) => {
+          const res = await fetch(origin + path, {
             method: 'POST',
             redirect: 'manual',
             headers: { origin, cookie, 'content-type': 'application/x-www-form-urlencoded' },
             body: new URLSearchParams(data),
           });
+          const body = await res.text();
+          return { status: res.status, headers: res.headers, text: () => Promise.resolve(body) };
+        };
         await (await fetch(origin)).text();
         const unlocked = await post('/unlock', { key: await readFile(keyFile, 'utf8') });
         cookie = unlocked.headers.get('set-cookie')!.split(';')[0]!;

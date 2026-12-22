@@ -9,6 +9,8 @@ COPY tools ./tools
 COPY packages ./packages
 COPY plugins ./plugins
 COPY apps ./apps
+COPY deploy/keycloak ./deploy/keycloak
+COPY deploy/keycloak-theme ./deploy/keycloak-theme
 
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @fasrun/fasrun-dev-cli... build
