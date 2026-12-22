@@ -312,7 +312,8 @@ it.each(['slack', 'feishu'])(
       const preview = await (await post('/review', { ...data, org_admin: subject })).text();
       expect(preview).toContain('林一');
       expect(preview).toContain('返回上一步');
-      const previous = await (await local(origin, { headers: { cookie } })).text();
+      expect(preview).toContain('action="/edit-links"');
+      const previous = await (await post('/edit-links', {})).text();
       expect(previous).toContain('value="' + subject + '" selected');
       const stale = preview.match(/name="confirm" value="([^"]+)"/)![1]!;
       expect((await post('/apply', { confirm: stale })).status).toBe(403);
