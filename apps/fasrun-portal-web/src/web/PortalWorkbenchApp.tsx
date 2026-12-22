@@ -2290,6 +2290,7 @@ export function PortalWorkbenchApp({
                     workId={selectedWorkId}
                     navigate={navigate}
                     onUnread={setLiveUnread}
+                    onDirtyChange={markDirty}
                     openWork={(id) => {
                       markDirty(false);
                       if (syncBrowserUrl) {

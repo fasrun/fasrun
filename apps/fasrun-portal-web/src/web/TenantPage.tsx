@@ -2,7 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { PortalAuthSession } from '../auth.js';
 import { portalApi, type TenantData } from './api/portal-api.js';
 
+import { TenantHome } from './TenantHome.js';
 interface Props {
+  onDirtyChange: (dirty: boolean) => void;
   session: PortalAuthSession;
   path: string;
   workId: string | null;
@@ -399,18 +401,39 @@ export function TenantPage(props: Props) {
       </button>
     </article>
   );
+  const refresh = () => {
+    setError('');
+    setNotice('');
+    setRevision((n) => n + 1);
+  };
+  if (path === '/' && data)
+    return (
+      <>
+        {error && <p role="alert">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
+        <TenantHome
+          session={session}
+          data={data}
+          navigate={navigate}
+          openWork={openWork}
+          onDirtyChange={props.onDirtyChange}
+          refresh={refresh}
+          busy={busy}
+          resolve={(todoId, optionId, value) =>
+            run(async () => {
+              await portalApi.resolve(todoId, optionId, value);
+              return '待办已处理';
+            })
+          }
+        />
+      </>
+    );
   const todoList = data?.todos.filter((todo) => todo.status === 'pending');
   return (
     <section className="tenant-page" data-fasrun-form="">
       <div className="tenant-heading">
         <h1>{titles[path]}</h1>
-        <button
-          type="button"
-          onClick={() => {
-            setError('');
-            setRevision((n) => n + 1);
-          }}
-        >
+        <button type="button" onClick={refresh}>
           刷新
         </button>
       </div>
@@ -419,13 +442,8 @@ export function TenantPage(props: Props) {
       {!data && !error && <p role="status">正在加载…</p>}
       {data && (
         <fieldset disabled={busy} aria-label={titles[path]}>
-          {path === '/' && (
-            <p>
-              {data.member} · {session.orgName} · {session.teamName ?? '全部团队'}
-            </p>
-          )}
           {['/repos', '/admin/integrations'].includes(path) && <RepositoryPanel {...props} data={data} run={run} />}
-          {['/', '/works'].includes(path) && (
+          {path === '/works' && (
             <>
               {!data.repos.length && empty}
               {data.repos.length > 0 && data.permissions.has('work.create') && (
@@ -433,11 +451,9 @@ export function TenantPage(props: Props) {
                   {data.workList.length ? '发起工作' : '发起第一项工作'}
                 </button>
               )}
-              <h2>
-                {path === '/' ? '最近工作' : '全部工作'} · {data.workList.length}
-              </h2>
+              <h2>全部工作 · {data.workList.length}</h2>
               {!data.workList.length && <p>当前范围暂无工作。</p>}
-              {data.workList.slice(0, path === '/' ? 5 : undefined).map((w) => (
+              {data.workList.map((w) => (
                 <article key={w.id} className="tenant-heading">
                   <button type="button" onClick={() => openWork(w.id)}>
                     {w.title}
@@ -488,7 +504,7 @@ export function TenantPage(props: Props) {
             ) : (
               <p>请先选择一项工作。</p>
             ))}
-          {['/', '/todos'].includes(path) && (
+          {path === '/todos' && (
             <>
               <h2>待我处理 · {todoList?.length}</h2>
               {!todoList?.length && <p>当前没有待办。</p>}
