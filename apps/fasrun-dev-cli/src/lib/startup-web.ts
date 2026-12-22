@@ -1,5 +1,5 @@
 import { slackAuthorize, slackGrant, syncSlack } from './slack-directory.js';
-import { syncFeishuDirectory, type Contact } from './feishu-directory.js';
+import { FeishuSyncError, syncFeishuDirectory, type Contact } from './feishu-directory.js';
 // eslint-disable-next-line fasrun/dependency-direction -- Shared deployment credential format bundled by tsdown.
 import { saveCredential, readCredential } from '../../../../deploy/keycloak/credentials.mjs';
 import { randomBytes } from 'node:crypto';
@@ -95,9 +95,13 @@ function form(
   message = '',
   redirect = '',
   managed = false,
+  verified = false,
 ) {
   const { plan } = describeStartup(options);
   const slack = options.provider === 'slack';
+  const feishuConsole = options.feishuAppId
+    ? 'https://open.feishu.cn/app/' + encodeURIComponent(options.feishuAppId) + '/auth'
+    : 'https://open.feishu.cn/app';
   const copy = (value: string) =>
     '<code>' + escapeHtml(value) + '</code><button class="copy secondary" type="button">复制地址</button>';
   const field = (label: string, key: string, value = '', required = true) =>
@@ -149,13 +153,13 @@ function form(
 ${slack ? '<p>在 <a href="https://api.slack.com/apps" target="_blank" rel="noreferrer">Slack 应用管理 ↗</a> 选择应用，允许读取成员（users:read）。</p>' : '<p>在 <a href="https://open.feishu.cn/app" target="_blank" rel="noreferrer">飞书开放平台 ↗</a> 打开企业自建应用，授权读取通讯录并发布。</p>'}
 <details><summary>查看并复制回调地址</summary><p>登录回调</p>${copy(slack ? plan.identityProvider.issuer + '/broker/slack/endpoint' : plan.identityProvider.feishu.callback)}${slack && redirect ? '<p>成员授权回调</p>' + copy(redirect) : ''}</details>
 ${field(slack ? 'Client ID' : 'App ID', 'appId', slack ? options.slackClientId : options.feishuAppId, false)}
-<label for="secret">${slack ? 'Client Secret' : 'App Secret'}</label><div class="secret"><input id="secret" name="secret" type="password" autocomplete="new-password" maxlength="256" spellcheck="false" placeholder="${connected ? '已验证，留空继续使用' : '粘贴应用密钥，已保存时可留空'}"><button type="button" id="eye" aria-label="查看密钥" title="查看密钥" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg></button></div>
+<label for="secret">${slack ? 'Client Secret' : 'App Secret'}</label><div class="secret"><input id="secret" name="secret" type="password" autocomplete="new-password" maxlength="256" spellcheck="false" placeholder="${connected || verified ? '已验证，留空继续使用' : '粘贴应用密钥，已保存时可留空'}"><button type="button" id="eye" aria-label="查看密钥" title="查看密钥" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg></button></div>
 <p>${managed ? '密钥由部署环境提供，无需填写。' : '密钥将在确认后加密保存。已有密钥可留空。'}</p>
 
 ${slack && !redirect ? '<p>Slack 登录需使用 HTTPS 回调地址。当前未配置 HTTPS 授权回调。可在 Slack 安装应用后，使用已授权的 Bot Token 同步。</p>' : ''}
 ${slack ? '<details ' + (!redirect ? 'open' : '') + '><summary>使用已授权的工作区</summary><label>Bot Token（仅用于本次同步）<input type="password" name="botToken" autocomplete="off" placeholder="已在部署环境配置时可留空"></label></details>' : ''}
-<button formaction="/sync"  formnovalidate>${connected ? '重新同步' : slack ? '授权并同步 Slack 成员' : '连接并同步飞书成员'}</button>
-${message ? '<p role="alert"><strong>' + escapeHtml(message) + '</strong></p>' : ''}
+<button formaction="/sync"  formnovalidate>${connected ? '重新同步' : slack ? '授权并同步 Slack 成员' : verified ? '重试同步' : '连接并同步飞书成员'}</button>
+${message ? '<div role="alert"><p><strong>' + escapeHtml(message) + '</strong></p>' + (!slack ? '<a href="' + feishuConsole + '" target="_blank" rel="noreferrer">打开飞书权限管理 ↗</a>' + (verified ? '<p>应用凭证已验证，当前向导内可直接重试。</p>' : '') : '') + '</div>' : ''}
 ${connected ? '<h2>关联已有系统账号 · 已同步 ' + String(contacts.length) + ' 人</h2><p>默认团队为核心研发组。同一人只能选择一次。</p><input type="search" id="search" aria-label="搜索成员" placeholder="按姓名或部门筛选"><div class="pair">' + picker + '</div>' : '<p>同步后可按姓名选择成员。未关联的账号仍会创建，暂时无法通过第三方登录。</p>'}
 <div><button type="submit" class="secondary" formnovalidate formaction="/back">← 返回上一步</button><button type="submit" formaction="/review">${connected ? '预览配置' : '稍后关联，预览配置'}</button></div></form><script src="/wizard.js"></script>`,
   );
@@ -171,6 +175,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   let origin = '';
   const feishuKey = options.feishuSecretEnv ?? 'FASRUN_FEISHU_APP_SECRET';
   let draft: StartupOptions = { ...options, feishuAppId: options.feishuAppId || env.FASRUN_FEISHU_APP_ID || '' };
+  let retry: { id: string; secret: string } | undefined;
   let connection: { id: string; secret: string; people: Contact[]; external: boolean } | undefined;
   let grant: { state: string; id: string; secret: string; expires: number; external: boolean } | undefined;
   const redirect = env.FASRUN_SLACK_REDIRECT_URL ?? '';
@@ -182,6 +187,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       message,
       redirect,
       !!env[draft.provider === 'slack' ? 'FASRUN_SLACK_CLIENT_SECRET' : feishuKey],
+      !!retry && retry.id === draft.feishuAppId,
     );
   let linking = false;
   let attempts = 0;
@@ -389,6 +395,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       const provider = data.get('provider') === 'slack' ? 'slack' : 'feishu';
       if (provider !== (draft.provider ?? 'feishu')) {
         connection = undefined;
+        retry = undefined;
         grant = undefined;
         pending = '';
         draft = {
@@ -443,7 +450,8 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         busy = true;
         const retained = appId === oldId ? (draft.users ?? {}) : {};
         draft = { ...next, users: retained };
-        const previous = connection?.id === appId ? connection.secret : '';
+        const previous = connection?.id === appId ? connection.secret : retry?.id === appId ? retry.secret : '';
+        retry = undefined;
         connection = undefined;
         try {
           if (!appId) return invalid(slack ? '请先填写 Slack Client ID。' : '请先填写飞书 App ID。');
@@ -471,12 +479,19 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
             connection = { id: appId, secret, external: !!external, people: result.people };
             return res.end(render());
           }
-          const people = await syncFeishuDirectory(appId, secret);
+          const { people, warning } = await syncFeishuDirectory(appId, secret, () => {
+            retry = { id: appId, secret };
+          });
+          if (!people.length && warning) return invalid(warning);
           if (!people.length) return invalid('没有找到可用成员，请检查通讯录授权范围是否包含部门或人员。');
           connection = { id: appId, secret, people, external: !!external };
-          return res.end(render());
-        } catch {
-          return invalid('同步失败，请检查应用凭证、网络、读取通讯录权限与授权范围，确认应用已发布后重试。');
+          retry = undefined;
+          return res.end(render(warning ? '仅同步了部分成员。' + warning : ''));
+        } catch (error) {
+          if (error instanceof FeishuSyncError) return invalid(error.message);
+          return invalid(
+            slack ? 'Slack 同步失败，请检查工作区授权和 users:read 权限。' : '飞书通讯录数据无法读取，请稍后重试。',
+          );
         } finally {
           busy = false;
         }

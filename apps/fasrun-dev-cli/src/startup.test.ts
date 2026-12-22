@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { it, expect, afterEach, vi } from 'vitest';
 import { runStartup } from './lib/startup.js';
+import { syncFeishuDirectory } from './lib/feishu-directory.js';
 import { startWizard } from './lib/startup-web.js';
 
 const dirs: string[] = [];
@@ -212,6 +213,15 @@ it.each(['slack', 'feishu'])(
       if (url.hostname === 'open.feishu.cn') {
         if (url.pathname.endsWith('/internal') && sent.includes(secret))
           return json({ code: 0, tenant_access_token: 'test-access' });
+        if (url.pathname.endsWith('/scopes') && calls.filter((path) => path === url.pathname).length === 1)
+          return Response.json(
+            {
+              code: 99991672,
+              msg: secret,
+              error: { permission_violations: [{ subject: 'contact:contact.base:readonly' }, { subject: secret }] },
+            },
+            { status: 400 },
+          );
         if (url.pathname.endsWith('/scopes'))
           return json({
             code: 0,
@@ -252,7 +262,18 @@ it.each(['slack', 'feishu'])(
         keycloakUrl: 'https://auth.example.org/realms/fasrun',
         appId,
       };
-      const sync = await post('/sync', { ...data, secret });
+      if (!slack) {
+        const failed = await post('/sync', { ...data, secret });
+        expect(failed.status).toBe(400);
+        const detail = await failed.text();
+        expect(detail).toContain('读取通讯录授权范围');
+        expect(detail).toContain('99991672');
+        expect(detail).toContain('contact:contact.base:readonly');
+        expect(detail).toContain('重试同步');
+        expect(detail).not.toContain(secret);
+        expect(detail).not.toContain('test-access');
+      }
+      const sync = await post('/sync', slack ? { ...data, secret } : data);
       if (slack) {
         const url = new URL(sync.headers.get('location')!);
         expect(url.origin).toBe('https://slack.com');
@@ -297,3 +318,38 @@ it.each(['slack', 'feishu'])(
     }
   },
 );
+
+it('distinguishes Feishu credential rejection from a connection failure without reflecting raw errors', async () => {
+  const secret = randomUUID();
+  const verified = vi.fn();
+  const spy = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error(secret))
+    .mockResolvedValueOnce(Response.json({ code: 10014, msg: secret }));
+  try {
+    await expect(syncFeishuDirectory('cli_test', secret, verified)).rejects.toThrow(/验证应用凭证.*App Secret.*10014/);
+    await expect(syncFeishuDirectory('cli_test', secret, verified)).rejects.toThrow(/无法连接 open.feishu.cn/);
+    expect(verified).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it('keeps authorized Feishu members when reading department metadata is forbidden', async () => {
+  const denied = () => Response.json({ code: 99991672 }, { status: 403 });
+  const spy = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('unexpected request'))
+    .mockResolvedValueOnce(Response.json({ code: 0, tenant_access_token: 'test-access' }))
+    .mockResolvedValueOnce(Response.json({ code: 0, data: { department_ids: ['od_test'] } }))
+    .mockResolvedValueOnce(denied())
+    .mockResolvedValueOnce(denied())
+    .mockResolvedValueOnce(Response.json({ code: 0, data: { items: [{ open_id: 'ou_user', name: '林一' }] } }));
+  try {
+    const result = await syncFeishuDirectory('cli_test', randomUUID());
+    expect(result.people).toEqual([{ subject: 'ou_user', name: '林一', department: '' }]);
+    expect(result.warning).toMatch(/读取子部门.*99991672/);
+  } finally {
+    spy.mockRestore();
+  }
+});
