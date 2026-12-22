@@ -258,16 +258,25 @@ button:disabled {
   box-shadow: 0 0 0 3px rgba(27, 86, 198, 0.18);
   flex-shrink: 0;
   margin: 0 5.5px;
-  transition:
-    background-color 240ms ease,
-    box-shadow 240ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .node-live-dot {
+    animation: loginPulse 2s ease-in-out infinite;
+  }
+}
+
+@keyframes loginPulse {
+  50% {
+    box-shadow: 0 0 0 6px rgba(27, 86, 198, 0.06);
+  }
 }
 
 .context-row.is-active {
   background: var(--surface-canvas);
   color: var(--text-primary);
   font-weight: 600;
-  padding: 11px 14px;
+  padding: 11px 13px;
   border: 1px solid var(--border-hairline);
   box-shadow: var(--shadow-card);
 }
@@ -394,17 +403,6 @@ button:disabled {
   text-align: center;
   font-size: 12px;
   color: var(--text-placeholder);
-}
-
-.footer-lang-link {
-  color: var(--text-muted);
-  font-weight: 500;
-  transition: color 140ms ease;
-}
-
-.footer-lang-link:hover {
-  color: var(--brand-primary);
-  text-decoration: underline;
 }
 
 /* ==========================================================================

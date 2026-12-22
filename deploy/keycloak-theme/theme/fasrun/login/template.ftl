@@ -1,4 +1,4 @@
-<#macro registrationLayout bodyClass="" displayMessage=true displayInfo=false displayRequiredFields=false step="fasrunAuth" number="1">
+<#macro registrationLayout bodyClass="" displayMessage=true step="fasrunAuth" number="1">
 <!DOCTYPE html>
 <html lang="${(locale.currentLanguageTag)!'zh-CN'}">
 <head>
@@ -20,9 +20,9 @@
     </header>
     <div class="hardware-stage" aria-hidden="true"><div class="hardware-rig"></div></div>
     <div class="context-stack">
-      <div class="context-row"><span class="context-row-left"><span class="context-check">✓</span><#if realm.displayName?has_content>${realm.displayName}<#else>Fasrun Team</#if></span></div>
-      <div class="context-row"><span class="context-row-left"><span class="node-live-dot"></span>${msg("fasrunManaged")}</span></div>
-      <div class="context-row is-active"><span class="context-row-left"><span class="context-step-badge" id="number">${number}</span><span id="step" data-local="${msg("fasrunLocalEmergencySummary")}">${msg(step)}</span></span></div>
+      <div class="context-row"><span class="context-row-left"><span class="context-check" aria-hidden="true">✓</span><#if realm.displayName?has_content>${realm.displayName}<#else>Fasrun Team</#if></span></div>
+      <div class="context-row"><span class="context-row-left"><span class="context-check" aria-hidden="true">✓</span>${msg("fasrunProductLicense")}</span></div>
+      <div class="context-row is-active"><span class="context-row-left"><#if step == "fasrunSso"><span class="node-live-dot" aria-hidden="true"></span><#else><span class="context-step-badge">${number}</span></#if><span id="step" data-local="${msg("fasrunLocalEmergencySummary")}">${msg(step)}</span></span></div>
     </div>
   </aside>
   <main class="auth-panel" aria-label="${msg("fasrunAuth")}">
@@ -34,7 +34,7 @@
       </nav>
     </#if></div>
     <div class="auth-center"><div class="auth-slot view-animate"><#if displayMessage><#if message?has_content><div class="alert alert-error" role="alert">${kcSanitize(message.summary)?no_esc}</div></#if></#if><#nested "form"></div></div>
-    <footer class="auth-footer">Fasrun · ${msg("fasrunManaged")}<#if realm.internationalizationEnabled && locale?? && locale.supported?size == 2><#list locale.supported as lang><#if lang.languageTag != locale.currentLanguageTag> · <a class="footer-lang-link" href="${lang.url}">${locale.current}</a></#if></#list></#if></footer>
+    <footer class="auth-footer">Fasrun · ${msg("fasrunManaged")}</footer>
   </main>
 </div>
 </body>

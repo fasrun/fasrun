@@ -41,6 +41,7 @@ const messages = {
   Brand: [THEME_BRAND_NAME, THEME_BRAND_NAME],
   Auth: ['身份认证', 'Authentication'],
   Managed: ['身份认证由 Keycloak 提供', 'Identity powered by Keycloak'],
+  ProductLicense: ['产品授权 · Fasrun Team', 'Product license · Fasrun Team'],
   Sso: ['飞书 SSO 登录', 'Feishu SSO'],
   SignIn: ['登录', 'Sign in'],
   Org: ['登录到 {0}', 'Sign in to {0}'],
@@ -100,7 +101,9 @@ const pages = {
   device_verify: ['DeviceVerifyTitle', 1],
   device_confirm: ['DeviceConfirmTitle', 2],
 };
-function shell(t, step, number, org, language, content, footer = '') {
+const liveDot = '<span class="node-live-dot" aria-hidden="true"></span>';
+const stepBadge = (number) => `<span class="context-step-badge">${number}</span>`;
+function shell(t, step, marker, org, language, content) {
   return `<div class="split-shell">
   <aside class="studio-panel">
     <header class="brand-bar">
@@ -110,20 +113,21 @@ function shell(t, step, number, org, language, content, footer = '') {
     </header>
     <div class="hardware-stage" aria-hidden="true"><div class="hardware-rig"></div></div>
     <div class="context-stack">
-      <div class="context-row"><span class="context-row-left"><span class="context-check">✓</span>${org}</span></div>
-      <div class="context-row"><span class="context-row-left"><span class="node-live-dot"></span>${t('Managed')}</span></div>
-      <div class="context-row is-active"><span class="context-row-left"><span class="context-step-badge" id="number">${number}</span><span id="step" data-local="${t('LocalEmergencySummary')}">${step}</span></span></div>
+      <div class="context-row"><span class="context-row-left"><span class="context-check" aria-hidden="true">✓</span>${org}</span></div>
+      <div class="context-row"><span class="context-row-left"><span class="context-check" aria-hidden="true">✓</span>${t('ProductLicense')}</span></div>
+      <div class="context-row is-active"><span class="context-row-left">${marker}<span id="step" data-local="${t('LocalEmergencySummary')}">${step}</span></span></div>
     </div>
   </aside>
   <main class="auth-panel" aria-label="${t('Auth')}">
     <div class="auth-topbar">${language}</div>
     <div class="auth-center"><div class="auth-slot view-animate">${content}</div></div>
-    <footer class="auth-footer">Fasrun · ${t('Managed')}${footer}</footer>
+    <footer class="auth-footer">Fasrun · ${t('Managed')}</footer>
   </main>
 </div>`;
 }
 const alert = `<#if message?has_content><div class="alert alert-error" role="alert">\${kcSanitize(message.summary)?no_esc}</div></#if>`;
 export function buildTemplateFtl() {
+  const marker = `<#if step == "fasrunSso">${liveDot}<#else>${stepBadge('${number}')}</#if>`;
   const language = `<#if realm.internationalizationEnabled && locale?? && locale.supported?size gt 1>
       <nav class="lang-switch" aria-label="\${locale.current}">
         <#list locale.supported as lang>
@@ -144,7 +148,7 @@ export function buildTemplateFtl() {
   <script src="\${url.resourcesPath}/js/auth.js" defer></script>
 </head>
 <body class="fasrun-auth-body \${bodyClass}">
-${shell(msg, '${msg(step)}', '${number}', '<#if realm.displayName?has_content>${realm.displayName}<#else>Fasrun Team</#if>', language, '<#if displayMessage>' + alert + '</#if><#nested "form">', '<#if realm.internationalizationEnabled && locale?? && locale.supported?size == 2><#list locale.supported as lang><#if lang.languageTag != locale.currentLanguageTag> · <a class="footer-lang-link" href="${lang.url}">${locale.current}</a></#if></#list></#if>')}
+${shell(msg, '${msg(step)}', marker, '<#if realm.displayName?has_content>${realm.displayName}<#else>Fasrun Team</#if>', language, '<#if displayMessage>' + alert + '</#if><#nested "form">')}
 </body>
 </html>
 </#macro>
@@ -163,12 +167,12 @@ function layout(page, body) {
 const heading = (title, subtitle = '') =>
   `<div class="view-header"><h1 class="view-title">${title}</h1>${subtitle ? '<p class="view-subtitle">' + subtitle + '</p>' : ''}</div>`;
 const submit = (id, text) => `<button id="${id}" class="btn btn-primary btn-full" type="submit">${text}</button>`;
-function providers(t, title, links, hasFeishu) {
+function providers(t, title, links, hasFeishu, showDivider = (html) => html) {
   return `<div class="providers">
       ${heading(title, hasFeishu ? t('LoginSubtitle') : '')}
       ${links}
       ${hasFeishu ? '<p class="soft-caption">' + t('Caption') + '</p>' : ''}
-      <div class="divider">${t('Or')}</div>
+      ${showDivider(`<div class="divider">${t('Or')}</div>`)}
     </div>`;
 }
 function localLogin(t, action, username, open) {
@@ -196,22 +200,20 @@ function localLogin(t, action, username, open) {
 export function buildLoginFtl() {
   const links = `<#if (social.providers)?has_content>
         <#list social.providers as p>
-          <a id="social-\${p.alias}" class="btn btn-full <#if p.alias == 'feishu'>btn-primary feishu<#else>btn-secondary</#if>" href="\${p.loginUrl}">
-            <#if p.alias == 'feishu'>\${msg("fasrunFeishuLogin")}<#else>\${p.displayName!p.alias}</#if>
+          <a id="social-\${p.alias}" class="btn btn-full <#if p.alias == 'feishu'>btn-primary feishu<#elseif p.alias == "slack">btn-primary<#else>btn-secondary</#if>" href="\${p.loginUrl}">
+            <#if p.alias == 'feishu'>\${msg("fasrunFeishuLogin")}<#elseif p.alias == 'slack'>使用 Slack 登录<#else>\${p.displayName!p.alias}</#if>
           </a>
         </#list>
-      <#else>
-        <a id="social-feishu" class="btn btn-primary btn-full feishu" href="\${url.loginUrl}">\${msg("fasrunFeishuLogin")}</a>
       </#if>`;
   const title = `<#if realm.displayName?has_content>\${msg("fasrunOrg",realm.displayName)}<#else>\${msg("fasrunSignIn")}</#if>`;
   const t = (key) => (['LoginSubtitle', 'Caption'].includes(key) ? `<#if hasFeishu>${msg(key)}</#if>` : msg(key));
   return layout(
     'login',
-    `<#assign hasFeishu = !((social.providers)?has_content)>
+    `<#assign hasFeishu = false>
     <#list (social.providers)![] as provider><#if provider.alias == "feishu"><#assign hasFeishu=true></#if></#list>
-    ${providers(t, title, links, true)}
+    ${providers(t, title, links, true, (html) => `<#if (social.providers)?has_content>${html}</#if>`)}
     <#if realm.password>
-      ${localLogin(msg, '${url.loginAction}', "${(login.username)!''}", '<#if message?has_content && message.type == "error" && (login.username)?has_content> open</#if>')}
+      ${localLogin(msg, '${url.loginAction}', "${(login.username)!''}", '<#if !((social.providers)?has_content) || (message?has_content && message.type == "error" && (login.username)?has_content)> open</#if>')}
     </#if>`,
   );
 }
@@ -401,6 +403,6 @@ export function renderThemePreviewHtml(options) {
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${THEME_BRAND_NAME} · Team ${t('Auth')}</title>
 <style>${options.tokensCss ?? readFileSync(DEFAULT_UI_TOKENS_CSS_PATH, 'utf8')}\n${css}</style></head>
-<body class="fasrun-auth-body">${shell(t, t(key), number, 'Fasrun Team', '', body)}
+<body class="fasrun-auth-body">${shell(t, t(key), page === 'login' ? liveDot : stepBadge(number), 'Fasrun Team', '', body)}
 <script>${resource('js/auth.js')}</script></body></html>`;
 }
