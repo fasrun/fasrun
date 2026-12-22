@@ -1037,6 +1037,15 @@ a {
   white-space: nowrap;
   min-width: 0;
 }
+.unlock-command .copy-box {
+  margin-top: 8px;
+}
+.unlock-command .copy-box-val {
+  flex: 1 1 280px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .copy-btn {
   display: inline-flex;
   align-items: center;
