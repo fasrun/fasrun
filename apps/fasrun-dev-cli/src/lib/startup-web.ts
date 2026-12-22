@@ -155,7 +155,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         pending = '';
         return res.end(linking ? render() : accounts(draft, deadline));
       }
-      if (preparation.ready || !unlock) return res.end(unlockView(deadline, unlock ? unlockCommand : ''));
+      if (!unlock) return res.end(unlockView(deadline, ''));
       // A streamed response also works without JavaScript and needs no public status endpoint.
       res.write(head);
       let failure = '';
