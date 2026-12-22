@@ -1,4 +1,5 @@
-import { mkdir, writeFile, rename, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, readFile, mkdir, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { createDatabaseService, createPostgresAuditService } from '@fasrun/backend-defaults';
@@ -41,12 +42,64 @@ export function describeStartup(options: StartupOptions) {
   };
 }
 
+export async function savedStartup(outputDir: string): Promise<StartupOptions | undefined> {
+  try {
+    return JSON.parse(await readFile(join(outputDir, 'startup.json'), 'utf8')) as StartupOptions;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+// Reopening setup can add a missing link, but cannot rename or replace installed identities.
+export function startupConflict(saved: StartupOptions | undefined, next: StartupOptions, accountsOnly = false) {
+  if (!saved) return;
+  const prior = startupPlan(saved);
+  const current = startupPlan(next);
+  if (prior.organization.id !== current.organization.id)
+    return '已有组织使用其他标识，请沿用原标识。新组织请在管理控制台创建。';
+  if (prior.organization.name !== current.organization.name)
+    return '该标识已关联其他组织名称。请沿用原名称，或在管理控制台修改。';
+  if (prior.accounts.some((a, index) => a.name !== current.accounts[index]?.name))
+    return '已有系统账号的显示名称不能在初始化时改写，请在管理控制台修改。';
+  if (
+    prior.identityProvider.issuer !== current.identityProvider.issuer ||
+    saved.portalUrl !== (next.portalUrl ?? 'http://127.0.0.1:7013').replace(/\/+$/, '')
+  )
+    return '门户或 Keycloak 地址与原配置不同，请先核对部署配置。';
+  if (accountsOnly || saved.deferLogin) return;
+  if (
+    prior.identityProvider.provider !== current.identityProvider.provider ||
+    (saved.provider === 'slack'
+      ? saved.slackClientId !== next.slackClientId || saved.slackTeamId !== next.slackTeamId
+      : (saved.feishuAppId ?? '') !== (next.feishuAppId ?? '')) ||
+    next.deferLogin
+  )
+    return '已有登录配置，不能通过重复初始化更换或停用应用。';
+  if (prior.accounts.some((a, index) => a.subject !== a.memberId && current.accounts[index]?.subject !== a.subject))
+    return '已有账号关联不能清空或替换，请保留原关联，或在管理控制台修改。';
+}
+
 // Replace each output without following any pre-existing file symlink or retaining unsafe modes.
 async function save(dir: string, file: string, content: string) {
+  const target = join(dir, file);
+  // Preserve existing bind mounts on a no-op replay. Never follow a destination symlink.
+  const stat = await lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  if (stat?.isFile() && stat.size === Buffer.byteLength(content) && (stat.mode & 0o777) === 0o600) {
+    const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      if ((await handle.readFile('utf8')) === content) return;
+    } finally {
+      await handle.close();
+    }
+  }
   const tmp = join(dir, '.' + randomUUID());
   try {
     await writeFile(tmp, content, { mode: 0o600, flag: 'wx' });
-    await rename(tmp, join(dir, file));
+    await rename(tmp, target);
   } finally {
     await rm(tmp, { force: true });
   }
@@ -103,20 +156,28 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
     );
     await save(outputDir, 'realm-fasrun.json', JSON.stringify(realm, null, 2) + '\n');
   }
-  await savePlan(plan);
-  await save(outputDir, '.env.example', template);
-  await save(
-    outputDir,
-    slack ? 'slack.txt' : 'feishu.txt',
-    slack
-      ? 'Slack → OAuth & Permissions → Redirect URLs\n' + callback + '\n'
-      : '飞书开放平台 → 应用 ' +
-          (options.feishuAppId || '${FASRUN_FEISHU_APP_ID}') +
-          ' → 安全设置 → 重定向 URL\n' +
-          callback +
-          '\n',
-  );
-  if (!env.FASRUN_DATABASE_URL) return { ...summary, mode: 'files' as const };
+  async function publish(resolvedPlan: typeof plan) {
+    await savePlan(resolvedPlan);
+    await save(outputDir, '.env.example', template);
+    await save(
+      outputDir,
+      slack ? 'slack.txt' : 'feishu.txt',
+      slack
+        ? 'Slack → OAuth & Permissions → Redirect URLs\n' + callback + '\n'
+        : '飞书开放平台 → 应用 ' +
+            (options.feishuAppId || '${FASRUN_FEISHU_APP_ID}') +
+            ' → 安全设置 → 重定向 URL\n' +
+            callback +
+            '\n',
+    );
+  }
+  if (!env.FASRUN_DATABASE_URL) {
+    await publish(plan);
+    return { ...summary, mode: 'files' as const };
+  }
+  const saved = await savedStartup(outputDir);
+  const conflict = startupConflict(saved, options);
+  if (conflict) throw new Error(conflict);
   const pool = new pg.Pool({ connectionString: env.FASRUN_DATABASE_URL, connectionTimeoutMillis: 5000 });
   try {
     const result = await pool.query<{ role: string }>('select current_user as role');
@@ -127,8 +188,8 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
       ...(env.FASRUN_STARTUP_ADMIN_PASSWORD ? { password: env.FASRUN_STARTUP_ADMIN_PASSWORD } : {}),
       ...(env.FASRUN_TOTP_MASTER_KEY ? { masterKey32: Buffer.from(env.FASRUN_TOTP_MASTER_KEY, 'base64') } : {}),
     });
-    // When an existing organization differs only in case, keep its spelling in both files.
-    if (bootstrap.plan.organization.slug !== plan.organization.slug) await savePlan(bootstrap.plan);
+    // Never publish a rejected plan over the last successful installation.
+    await publish(bootstrap.plan);
     return { ...summary, ...bootstrap, mode: 'applied' as const };
   } finally {
     await pool.end();

@@ -149,18 +149,20 @@ export function unlockView(deadline: number, command: string, invalid = false, s
   );
 }
 
-export function accounts(options: StartupOptions, deadline: number, message = '') {
+export function accounts(options: StartupOptions, deadline: number, message = '', reopening = false) {
   const { plan, portalUrl } = describeStartup(options);
   return page(
     1,
-    t('创建 Fasrun 系统账号', 'Create Fasrun accounts'),
+    reopening
+      ? t('核对 Fasrun 系统账号', 'Review Fasrun accounts')
+      : t('创建 Fasrun 系统账号', 'Create Fasrun accounts'),
     `
  <form method="post" action="/accounts" style="margin-top:22px">
  ${message ? alertBox(t(message, 'Check your account names, organization identifier and service URLs.'), 'error') : ''}
  ${input(t('组织名称', 'Organization name'), 'orgName', plan.organization.name, 'required maxlength="128"')}
  <div class="section-block">
  <div class="section-block-head"><h2 class="section-block-title">${t('核心研发组', 'Core engineering')}</h2><span class="field-role-tag">${t('4 个预设账号', '4 accounts')}</span></div>
- <p class="section-block-desc">${t('系统会创建以下账号并分配权限。可直接使用默认名称，也可修改显示名称。下一步可以关联飞书或 Slack。', 'Keep the default display names or edit them below. You can link Feishu or Slack accounts in the next step.')}</p>
+ <p class="section-block-desc">${reopening ? t('已读取上次保存的配置。重复确认不会重置密码或替换已有绑定。若要修改组织或账号名称，请前往管理控制台。', 'Saved settings loaded. Repeating setup keeps existing passwords and links. Rename organizations or accounts in the admin console.') : t('系统会创建以下账号并分配权限。可直接使用默认名称，也可修改显示名称。下一步可以关联飞书或 Slack。', 'Keep the default display names or edit them below. You can link Feishu or Slack accounts in the next step.')}</p>
  <div class="form-grid-2">${roleKeys.map((r) => input(t(roles[r][0], roles[r][1]), r, plan.accounts.find((a) => a.role === r)!.name, 'required maxlength="64"', badges[r])).join('')}</div>
  </div>
  ${alertBox(t('平台应急管理员 fasrun-admin 单独创建，不需要关联第三方账号。', 'The emergency administrator fasrun-admin is created separately and needs no external account.'))}
@@ -171,7 +173,7 @@ export function accounts(options: StartupOptions, deadline: number, message = ''
  <p class="hint-muted" id="slug-help">${t('最多 63 个字符，可用大小写英文字母、数字和分隔用的短横线。仅大小写不同视为同一组织。', 'Up to 63 characters. Use letters, numbers and hyphen separators. Identifiers are case-insensitive.')}</p>
  ${input(t('门户地址', 'Portal URL'), 'portalUrl', portalUrl, 'type="url" required')}
  ${input(t('Keycloak 签发地址', 'Keycloak issuer URL'), 'keycloakUrl', plan.identityProvider.issuer, 'type="url" required')}
- <div class="switch-row">${i.shield}<span class="switch-title">${t('应急管理员必须使用 TOTP 双重验证', 'Emergency administrator requires TOTP')}</span></div>`,
+ <div class="switch-row">${i.shield}<span class="switch-title">${t('应急管理员使用账号和密码登录', 'Emergency administrator signs in with a username and password')}</span></div>`,
    !!message,
  )}
  <div class="step-actions next-only">${primary(t('下一步 · 选择登录方式', 'Next · Choose sign-in method'))}</div></form>`,
@@ -271,9 +273,9 @@ export function form(
  ${slack ? fold(t('使用已授权的工作区', 'Use an authorized workspace'), password('Bot Token', 'botToken', '仅用于本次同步', 'Only used for this sync'), !redirect) : ''}
  <button type="submit" class="btn btn-${connected ? 'tint' : 'primary'} success-action" formaction="/sync" formnovalidate data-busy="正在同步通讯录…" data-busy-en="Syncing directory…">${connected ? i.refresh : i.users}${action}</button>
  ${message ? alertBox(t(message, [advice, ...diagnostics].join(' · ')) + (scope ? copy(scope) : '') + (!slack ? `<div class="error-detail">${ext(feishuConsole, t('打开飞书权限管理', 'Feishu permissions'))}${verified ? t(' 应用凭证已验证，可直接重试。', ' Credentials verified. Retry without re-entering them.') : ''}</div>` : ''), 'error') : ''}
- ${connected ? mappings(options, contacts) : `<p class="hint-muted helper">${t('同步后可按姓名选择成员。未关联的账号仍会创建，暂时无法通过第三方登录。', 'Choose people after syncing. Unlinked accounts will be created without third-party sign-in.')}</p>`}
+ ${connected ? mappings(options, contacts) : options.deferLogin === false ? `<p class="hint-muted helper">${t('已保留上次的登录配置和账号关联。可直接进入下一步，或同步通讯录补充关联。', 'Existing sign-in settings and links are preserved. Continue or sync to add links.')}</p>` : `<p class="hint-muted helper">${t('同步后可按姓名选择成员。未关联的账号仍会创建，暂时无法通过第三方登录。', 'Choose people after syncing. Unlinked accounts will be created without third-party sign-in.')}</p>`}
  </div>
- <div class="step-actions">${back('formaction="/back" formnovalidate')}${primary(connected ? t('下一步 · 预览配置', 'Next · Review') : t('稍后关联，预览配置', 'Link later · Review'), 'formaction="/review"', !connected)}</div></form>`,
+ <div class="step-actions">${back('formaction="/back" formnovalidate')}${primary(connected || options.deferLogin === false ? t('下一步 · 预览配置', 'Next · Review') : t('稍后关联，预览配置', 'Link later · Review'), 'formaction="/review"', !connected)}</div></form>`,
     deadline,
   );
 }
