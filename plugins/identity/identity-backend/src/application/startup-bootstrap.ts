@@ -5,7 +5,7 @@ import type { AuditService } from '@fasrun/backend-plugin-api';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { sql } from 'drizzle-orm';
 import { IDENTITY_PERMISSION_MATRIX_BASE_DATA, ensurePermissionMatrix } from '../infrastructure/base-data.js';
-import { createIdentityDirectoryRepository, bindStartupSubject } from '../infrastructure/directory-repository.js';
+import { createIdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 import { createPlatformAdminRepository } from '../infrastructure/personal-and-platform-repository.js';
 import { createRbacRepository } from '../infrastructure/rbac-repository.js';
 import { encryptTotpSecret, hashLocalPassword } from './local-admin.js';
@@ -21,9 +21,13 @@ const names = {
 };
 type Role = keyof typeof names;
 export interface StartupInput {
+  deferLogin?: boolean;
+  provider?: 'feishu' | 'slack';
+  slackTeamId?: string;
   orgName?: string;
   orgSlug?: string;
   keycloakUrl?: string;
+  accountNames?: Partial<Record<Exclude<Role, 'platform_admin'>, string>>;
   users?: Partial<Record<Exclude<Role, 'platform_admin'>, { subject: string; name?: string; email?: string }>>;
 }
 
@@ -40,6 +44,9 @@ function id(prefix: string, seed: string) {
   );
 }
 export function startupPlan(input: StartupInput = {}) {
+  const provider = input.provider ?? 'feishu';
+  if (provider === 'slack' && input.slackTeamId && !/^T[A-Z0-9]+$/.test(input.slackTeamId))
+    throw new Error('Invalid Slack workspace');
   const slug = input.orgSlug ?? 'lingkong-ai';
   const name = (input.orgName ?? '灵控智能').trim();
   const issuer = (input.keycloakUrl ?? 'http://127.0.0.1:8080/realms/fasrun').replace(/\/+$/, '');
@@ -60,17 +67,27 @@ export function startupPlan(input: StartupInput = {}) {
   const team = { id: id('tem', slug + ':core-engineering'), name: '核心研发组', slug: 'core-engineering' };
   const accounts = (Object.keys(names) as Role[]).map((role) => {
     const user = role === 'platform_admin' ? undefined : input.users?.[role];
+    if (
+      user &&
+      provider === 'slack' &&
+      (!input.slackTeamId ||
+        !user.subject.startsWith(input.slackTeamId + '.') ||
+        !/^T[A-Z0-9]+\.[UW][A-Z0-9]+$/.test(user.subject))
+    )
+      throw new Error('Slack user outside workspace');
+    const accountName = role === 'platform_admin' ? names[role] : input.accountNames?.[role]?.trim() || names[role];
+    if (accountName.includes('${') || accountName.length > 64) throw new Error('Invalid account name');
     const memberId = id('mem', slug + ':' + role);
     if (
       user &&
       (!/^[A-Za-z0-9_.-]{1,100}$/.test(user.subject) || user.name?.includes('${') || user.email?.includes('${'))
     )
-      throw new Error('Invalid Feishu account');
+      throw new Error('Invalid directory account');
     return {
       role,
       memberId,
       username: role === 'platform_admin' ? 'fasrun-admin' : role,
-      name: user?.name ?? names[role],
+      name: accountName,
       email: user?.email ?? role + '@' + slug + '.invalid',
       subject: user?.subject ?? memberId,
     };
@@ -84,7 +101,17 @@ export function startupPlan(input: StartupInput = {}) {
     identityProvider: {
       issuer,
       realm: 'fasrun',
-      feishu: { enabled: true, callback: issuer + '/broker/feishu/endpoint' },
+      provider,
+      ...(provider === 'slack'
+        ? {
+            slack: {
+              enabled: !input.deferLogin,
+              teamId: input.slackTeamId ?? '',
+              callback: issuer + '/broker/slack/endpoint',
+            },
+          }
+        : {}),
+      feishu: { enabled: provider === 'feishu' && !input.deferLogin, callback: issuer + '/broker/feishu/endpoint' },
     },
   };
 }
@@ -117,7 +144,7 @@ export async function runStartupBootstrap(
         ...directory,
         createOrganization: (data) => directory.createOrganization({ ...data, id: orgId }),
         createMember: (data) =>
-          directory.createMember({ ...data, id: first.memberId, source: 'idp', externalSubject: first.subject }),
+          directory.createMember({ ...data, id: first.memberId, source: 'local', externalSubject: first.memberId }),
       },
     });
     const local = await directory.findByUsername('fasrun-admin');
@@ -159,32 +186,38 @@ export async function runStartupBootstrap(
     for (const account of accounts) {
       const { memberId, role, subject } = account;
       const current = await directory.getMemberById(orgId, memberId);
-      const owner = await directory.findMemberBySubject(orgId, subject);
-      if (owner && owner.id !== memberId) throw new Error('Subject already assigned');
-      if (current && current.externalSubject === memberId && subject !== memberId && !current.deactivatedAt) {
-        await bindStartupSubject(database, orgId, memberId, subject);
-        changed = true;
-      } else if (current && (current.externalSubject !== subject || current.deactivatedAt))
+      if (
+        current &&
+        (current.deactivatedAt || (current.externalSubject !== memberId && current.externalSubject !== subject))
+      )
         throw new Error('Startup member conflict: ' + role);
       if (!current) {
         await directory.createMember({
           id: memberId,
           orgId,
-          externalSubject: subject,
+          externalSubject: memberId,
           email: account.email,
           name: account.name,
-          source: role === 'platform_admin' ? 'local' : 'idp',
+          source: 'local',
           createdBy: actorId,
         });
         changed = true;
       }
       if (subject !== memberId) {
-        const link = await directory.findExternalAccountLink(orgId, 'feishu', subject);
-        if (link && (link.memberId !== memberId || link.status !== 'linked')) throw new Error('Feishu link conflict');
+        const existingLinks = await directory.listExternalAccountLinksForMember(orgId, memberId);
+        if (
+          existingLinks.some(
+            (l) => l.provider === identityProvider.provider && l.externalUserId !== subject && l.status === 'linked',
+          )
+        )
+          throw new Error('Existing directory link conflict');
+        const link = await directory.findExternalAccountLink(orgId, identityProvider.provider, subject);
+        if (link && (link.memberId !== memberId || link.status !== 'linked'))
+          throw new Error('Directory link conflict');
         if (!link) {
           await directory.upsertExternalAccountLink({
             orgId,
-            provider: 'feishu',
+            provider: identityProvider.provider,
             externalUserId: subject,
             status: 'linked',
             memberId,
@@ -218,7 +251,9 @@ export async function runStartupBootstrap(
       await platform.updateSettings({
         actorId,
         requestId,
-        payload: { identityProvider: { keycloakIssuer: identityProvider.issuer, feishuEnabled: true } },
+        payload: {
+          identityProvider: { keycloakIssuer: identityProvider.issuer, feishuEnabled: identityProvider.feishu.enabled },
+        },
       });
       changed = true;
     }

@@ -10,6 +10,7 @@ import { buildRealm } from '../../../../deploy/keycloak/realm-builder.mjs';
 export interface StartupOptions extends StartupInput {
   portalUrl?: string;
   feishuAppId?: string;
+  slackClientId?: string;
   feishuSecretEnv?: string;
   outputDir?: string;
   confirm?: boolean;
@@ -27,9 +28,17 @@ export function describeStartup(options: StartupOptions) {
   const feishuSecretEnv = options.feishuSecretEnv ?? 'FASRUN_FEISHU_APP_SECRET';
   if (!/^[A-Z_][A-Z0-9_]{0,126}$/.test(feishuSecretEnv)) throw new Error('Invalid secret environment variable name');
   if (options.feishuAppId && !/^[a-zA-Z0-9_-]{1,100}$/.test(options.feishuAppId)) throw new Error('Invalid App ID');
+  if (options.slackClientId && !/^[0-9]+\.[0-9]+$/.test(options.slackClientId))
+    throw new Error('Invalid Slack Client ID');
   const plan = startupPlan(options);
   const outputDir = resolve(options.outputDir ?? 'deploy/keycloak/generated');
-  return { plan, portalUrl, outputDir, feishuSecretEnv, callback: plan.identityProvider.feishu.callback };
+  return {
+    plan,
+    portalUrl,
+    outputDir,
+    feishuSecretEnv,
+    callback: plan.identityProvider.slack?.callback ?? plan.identityProvider.feishu.callback,
+  };
 }
 
 // Replace each output without following any pre-existing file symlink or retaining unsafe modes.
@@ -48,13 +57,21 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   const { plan, portalUrl, outputDir, callback, feishuSecretEnv } = summary;
   if (!options.confirm || options.planOnly) return { ...summary, mode: 'plan' as const };
   const realm = buildRealm({ plan, portalUrl });
+  const slack = options.provider === 'slack';
   const template = [
     'FASRUN_PORTAL_BASE_URL=' + portalUrl,
     'FASRUN_OIDC_ISSUER=' + plan.identityProvider.issuer,
     'FASRUN_OIDC_CLIENT_ID=fasrun-web',
     'FASRUN_PORTAL_SESSION_SECRET=${FASRUN_PORTAL_SESSION_SECRET}',
-    'FASRUN_FEISHU_APP_ID=${FASRUN_FEISHU_APP_ID' + (options.feishuAppId ? ':-' + options.feishuAppId : '') + '}',
-    'FASRUN_FEISHU_APP_SECRET=${' + feishuSecretEnv + '}',
+    ...(slack
+      ? [
+          'FASRUN_SLACK_CLIENT_ID=${FASRUN_SLACK_CLIENT_ID:-' + (options.slackClientId ?? '') + '}',
+          'FASRUN_SLACK_CLIENT_SECRET=${FASRUN_SLACK_CLIENT_SECRET}',
+        ]
+      : [
+          'FASRUN_FEISHU_APP_ID=${FASRUN_FEISHU_APP_ID' + (options.feishuAppId ? ':-' + options.feishuAppId : '') + '}',
+          'FASRUN_FEISHU_APP_SECRET=${' + feishuSecretEnv + '}',
+        ]),
     'FASRUN_STARTUP_ADMIN_PASSWORD=${FASRUN_STARTUP_ADMIN_PASSWORD}',
     'FASRUN_TOTP_MASTER_KEY=${FASRUN_TOTP_MASTER_KEY}',
     'FASRUN_DATABASE_URL=${FASRUN_DATABASE_URL}',
@@ -70,8 +87,12 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
         orgSlug: plan.organization.slug,
         keycloakUrl: plan.identityProvider.issuer,
         portalUrl,
-        feishuAppId: options.feishuAppId ?? '',
-        feishuSecretEnv,
+        provider: plan.identityProvider.provider,
+        ...(slack
+          ? { slackClientId: options.slackClientId, slackTeamId: options.slackTeamId }
+          : { feishuAppId: options.feishuAppId ?? '', feishuSecretEnv }),
+        deferLogin: options.deferLogin ?? false,
+        accountNames: options.accountNames ?? {},
         users: options.users ?? {},
       },
       null,
@@ -82,12 +103,14 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   await save(outputDir, '.env.example', template);
   await save(
     outputDir,
-    'feishu.txt',
-    '飞书开放平台 → 应用 ' +
-      (options.feishuAppId || '${FASRUN_FEISHU_APP_ID}') +
-      ' → 安全设置 → 重定向 URL\n' +
-      callback +
-      '\n',
+    slack ? 'slack.txt' : 'feishu.txt',
+    slack
+      ? 'Slack → OAuth & Permissions → Redirect URLs\n' + callback + '\n'
+      : '飞书开放平台 → 应用 ' +
+          (options.feishuAppId || '${FASRUN_FEISHU_APP_ID}') +
+          ' → 安全设置 → 重定向 URL\n' +
+          callback +
+          '\n',
   );
   if (!env.FASRUN_DATABASE_URL) return { ...summary, mode: 'files' as const };
   const pool = new pg.Pool({ connectionString: env.FASRUN_DATABASE_URL, connectionTimeoutMillis: 5000 });

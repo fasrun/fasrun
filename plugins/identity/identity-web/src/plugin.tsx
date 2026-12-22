@@ -19,7 +19,7 @@ export interface CreateIdentityWebPluginOptions {
   readonly getSettingsMeta?: () => {
     readonly orgName: string;
     readonly memberEmail: string;
-    readonly provider?: 'feishu' | 'local_admin';
+    readonly provider?: 'feishu' | 'slack' | 'local_admin';
     readonly roleSummary: string;
   };
   readonly getAdminMembersProps?: () => AdminMembersRolesPageProps;

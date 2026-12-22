@@ -106,6 +106,7 @@ keycloak:
     repository: quay.io/keycloak/keycloak
     tag: '26.0'
   realmImport:
+    provider: feishu
     enabled: false
     configMapName: fasrun-keycloak-realm
     secretName: fasrun-keycloak-env

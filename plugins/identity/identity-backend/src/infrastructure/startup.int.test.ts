@@ -29,7 +29,7 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     const audit = createPostgresAuditService(pool);
     const password = randomBytes(24).toString('hex');
     const masterKey32 = randomBytes(32);
-    const input = { users: { org_admin: { subject: 'ou_test_admin' } } };
+    const input = { accountNames: { org_admin: '陈月' } };
     const result = await runStartupBootstrap(input, { database, audit, password, masterKey32 });
     const repeat = await runStartupBootstrap(input, { database, audit });
     expect(repeat.changed).toBe(false);
@@ -47,12 +47,18 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
       'viewer',
     ]);
     expect((await rbac.listOrgPermissionRules(PLATFORM_ORG_ID)).length).toBe(BUILT_IN_PERMISSION_MATRIX.length);
-    const bound = { users: { ...input.users, member: { subject: 'ou_member' } } };
+    const adminId = result.plan.accounts.find((a) => a.role === 'org_admin')!.memberId;
+    expect((await directory.getMemberById(org, adminId))?.name).toEqual('陈月');
+    expect(await directory.listExternalAccountLinksForMember(org, adminId)).toHaveLength(0);
+    const bound = { ...input, users: { org_admin: { subject: 'ou_test_admin' }, member: { subject: 'ou_member' } } };
     await runStartupBootstrap(bound, { database, audit });
-    expect((await directory.findMemberBySubject(org, 'ou_member'))?.id).toBe(
+    expect((await directory.findExternalAccountLink(org, 'feishu', 'ou_member'))?.memberId).toBe(
       result.plan.accounts.find((a) => a.role === 'member')?.memberId,
     );
-    const first = await directory.findMemberBySubject(org, 'ou_test_admin');
+    const first = await directory.findMemberBySubject(org, adminId);
+    expect((await directory.findExternalAccountLink(org, 'feishu', 'ou_test_admin'))?.memberId).toBe(adminId);
+    expect(await directory.listMembers(org)).toHaveLength(5);
+    expect((await runStartupBootstrap(bound, { database, audit })).changed).toBe(false);
     expect(first?.id).toEqual(result.plan.accounts.find((a) => a.role === 'org_admin')?.memberId);
     const admin = await directory.findByUsername('fasrun-admin');
     expect(verifyLocalPassword(password, admin!.passwordHash)).toBe(true);

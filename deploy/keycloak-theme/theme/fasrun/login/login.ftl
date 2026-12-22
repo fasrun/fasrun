@@ -1,24 +1,22 @@
 <#import "template.ftl" as layout>
 <@layout.registrationLayout step="fasrunSso" number="1"; section>
   <#if section == "form">
-    <#assign hasFeishu = !((social.providers)?has_content)>
+    <#assign hasFeishu = false>
     <#list (social.providers)![] as provider><#if provider.alias == "feishu"><#assign hasFeishu=true></#if></#list>
     <div class="providers">
       <div class="view-header"><h1 class="view-title"><#if realm.displayName?has_content>${msg("fasrunOrg",realm.displayName)}<#else>${msg("fasrunSignIn")}</#if></h1><p class="view-subtitle"><#if hasFeishu>${msg("fasrunLoginSubtitle")}</#if></p></div>
       <#if (social.providers)?has_content>
         <#list social.providers as p>
-          <a id="social-${p.alias}" class="btn btn-full <#if p.alias == 'feishu'>btn-primary feishu<#else>btn-secondary</#if>" href="${p.loginUrl}">
-            <#if p.alias == 'feishu'>${msg("fasrunFeishuLogin")}<#else>${p.displayName!p.alias}</#if>
+          <a id="social-${p.alias}" class="btn btn-full <#if p.alias == 'feishu'>btn-primary feishu<#elseif p.alias == "slack">btn-primary<#else>btn-secondary</#if>" href="${p.loginUrl}">
+            <#if p.alias == 'feishu'>${msg("fasrunFeishuLogin")}<#elseif p.alias == 'slack'>使用 Slack 登录<#else>${p.displayName!p.alias}</#if>
           </a>
         </#list>
-      <#else>
-        <a id="social-feishu" class="btn btn-primary btn-full feishu" href="${url.loginUrl}">${msg("fasrunFeishuLogin")}</a>
       </#if>
       <p class="soft-caption"><#if hasFeishu>${msg("fasrunCaption")}</#if></p>
-      <div class="divider">${msg("fasrunOr")}</div>
+      <#if (social.providers)?has_content><div class="divider">${msg("fasrunOr")}</div></#if>
     </div>
     <#if realm.password>
-      <details class="fasrun-local-emergency" data-testid="local-emergency-login"<#if message?has_content && message.type == "error" && (login.username)?has_content> open</#if>>
+      <details class="fasrun-local-emergency" data-testid="local-emergency-login"<#if !((social.providers)?has_content) || (message?has_content && message.type == "error" && (login.username)?has_content)> open</#if>>
       <summary class="btn btn-ghost-entry btn-full">${msg("fasrunLocalEmergencySummary")}</summary>
       <div class="view-header"><h1 class="view-title">${msg("fasrunLocal")}</h1></div>
       <form id="kc-form-login" action="${url.loginAction}" method="post">

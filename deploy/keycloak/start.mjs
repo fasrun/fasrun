@@ -1,0 +1,29 @@
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
+import { readCredential } from './credentials.mjs';
+
+const base = fileURLToPath(new URL('.', import.meta.url));
+const dir = resolve(process.env.FASRUN_STARTUP_DIR || join(base, 'generated'));
+const config = JSON.parse(await readFile(join(dir, 'startup.json'), 'utf8'));
+const slack = config.provider === 'slack';
+const idKey = slack ? 'FASRUN_SLACK_CLIENT_ID' : 'FASRUN_FEISHU_APP_ID';
+const secretKey = slack ? 'FASRUN_SLACK_CLIENT_SECRET' : 'FASRUN_FEISHU_APP_SECRET';
+const stored = slack ? config.slackClientId : config.feishuAppId;
+const id = stored || process.env[idKey];
+if (!config.deferLogin && (!id || (stored && process.env[idKey] && stored !== process.env[idKey])))
+  throw new Error('请检查应用标识');
+const secret = config.deferLogin
+  ? ''
+  : process.env[secretKey] || (await readCredential(dir, slack ? 'slack:' + id : 'feishu:' + id, process.env));
+const env = { ...process.env, FASRUN_STARTUP_DIR: dir, [idKey]: id, [secretKey]: secret };
+delete env[slack ? 'FASRUN_FEISHU_APP_SECRET' : 'FASRUN_SLACK_CLIENT_SECRET'];
+delete env.FASRUN_STARTUP_MASTER_KEY;
+const child = spawn('docker', ['compose', '-f', join(base, 'docker-compose.yml'), 'up', '--build', '-d'], {
+  env,
+  stdio: 'inherit',
+});
+child.on('exit', (code) => {
+  process.exitCode = code ?? 1;
+});

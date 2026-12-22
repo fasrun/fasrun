@@ -39,7 +39,7 @@ export interface PersonalSettingsPageProps {
   readonly orgName: string;
   readonly memberDisplayName: string;
   readonly memberEmail: string;
-  readonly provider?: 'feishu' | 'local_admin';
+  readonly provider?: 'feishu' | 'slack' | 'local_admin';
   readonly roleSummary: string;
   readonly effectivePermissions: ReadonlySet<string>;
   readonly theme: ResolvedTheme;
@@ -226,13 +226,15 @@ export function PersonalSettingsPage({
                   ? '本地应急账号'
                   : provider === 'feishu'
                     ? '飞书'
-                    : '企业 OIDC / SCIM（只读）'}
+                    : provider === 'slack'
+                      ? 'Slack'
+                      : '企业 OIDC / SCIM（只读）'}
               </dd>
             </div>
             <div>
-              <dt style={dtStyle}>已绑定飞书账号</dt>
+              <dt style={dtStyle}>{provider === 'slack' ? 'Slack 账号' : '已绑定飞书账号'}</dt>
               <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>
-                {provider ? (provider === 'feishu' ? '已绑定' : '未绑定') : 'ou_xinghe_linked_01'}
+                {provider ? (provider !== 'local_admin' ? '已绑定' : '未绑定') : 'ou_xinghe_linked_01'}
               </dd>
             </div>
             <div>

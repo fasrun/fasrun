@@ -5,8 +5,10 @@ services:
     ports:
       - '127.0.0.1:8080:8080'
     environment:
-      env.FASRUN_FEISHU_APP_ID: ${FASRUN_FEISHU_APP_ID:?set Feishu App ID}
-      env.FASRUN_FEISHU_APP_SECRET: ${FASRUN_FEISHU_APP_SECRET:?set Feishu App Secret}
+      env.FASRUN_FEISHU_APP_ID: ${FASRUN_FEISHU_APP_ID:-}
+      env.FASRUN_FEISHU_APP_SECRET: ${FASRUN_FEISHU_APP_SECRET:-}
+      env.FASRUN_SLACK_CLIENT_ID: ${FASRUN_SLACK_CLIENT_ID:-}
+      env.FASRUN_SLACK_CLIENT_SECRET: ${FASRUN_SLACK_CLIENT_SECRET:-}
       env.FASRUN_STARTUP_ADMIN_PASSWORD: ${FASRUN_STARTUP_ADMIN_PASSWORD:?set emergency password}
     volumes:
       - ../keycloak-theme/theme/fasrun:/opt/keycloak/themes/fasrun:ro

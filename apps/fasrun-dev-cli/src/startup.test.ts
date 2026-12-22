@@ -1,8 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { it, expect, afterEach } from 'vitest';
+import { randomUUID, randomBytes } from 'node:crypto';
+import { it, expect, afterEach, vi } from 'vitest';
 import { runStartup } from './lib/startup.js';
 import { startWizard } from './lib/startup-web.js';
 
@@ -59,14 +59,16 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
       },
     ],
   });
-  expect(realm.users).toContainEqual(expect.objectContaining({ id: 'ou_test_admin', enabled: true }));
+  expect(realm.users).toContainEqual(
+    expect.objectContaining({ id: preview.plan.accounts.find((a) => a.role === 'org_admin')!.memberId, enabled: true }),
+  );
   await apply();
   expect(contents()).toEqual(before);
   await expect(runStartup({ ...options, feishuSecretEnv: 'SECRET\nBAD=1' }, {})).rejects.toThrow();
 });
 it('requires a single-use local unlock and an explicit reviewed plan before applying Web configuration', async () => {
   const outputDir = temp();
-  const wizard = await startWizard({ outputDir, confirm: true }, {});
+  const wizard = await startWizard({ outputDir, confirm: true, feishuSecretEnv: 'FEISHU_SECRET' }, {});
   try {
     const { origin, keyFile } = wizard;
     const key = readFileSync(keyFile, 'utf8');
@@ -89,12 +91,23 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     expect(existsSync(keyFile)).toBe(false);
     expect((await post('/unlock', { key })).status).toBe(403);
     expect((await post('/apply', { confirm: 'true' }, cookie)).status).toBe(403);
+    const accountData = {
+      orgName: '灵控智能',
+      orgSlug: 'lingkong-ai',
+      org_admin: '李明',
+      portalUrl: 'http://127.0.0.1:7013',
+      keycloakUrl: 'http://127.0.0.1:8080/realms/fasrun',
+    };
+    const select = await post('/accounts', accountData, cookie);
+    expect(await select.text()).toContain('返回上一步');
+    expect(await (await post('/back', {}, cookie)).text()).toContain('李明');
+    await post('/accounts', accountData, cookie);
     const review = await post(
       '/review',
       {
         orgName: '灵控智能',
         orgSlug: 'lingkong-ai',
-        org_admin: 'ou_demo',
+
         portalUrl: 'http://127.0.0.1:7013',
         keycloakUrl: 'http://127.0.0.1:8080/realms/fasrun',
         feishuSecretEnv: 'FEISHU_SECRET',
@@ -102,11 +115,19 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
       cookie,
     );
     const html = await review.text();
-    expect(html).toContain('ou_demo');
+    expect(html).toContain('李明 → 暂不关联');
     expect(existsSync(outputDir)).toBe(false);
     const confirm = html.match(/name="confirm" value="([^"]+)"/)![1]!;
     const result = await post('/apply', { confirm }, cookie);
     expect(await result.text()).toContain('配置文件已生成');
+    const localRealm = JSON.parse(readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8')) as {
+      users: unknown[];
+      identityProviders: unknown[];
+    };
+    expect(localRealm.identityProviders).toEqual([]);
+    expect(localRealm.users).toContainEqual(
+      expect.objectContaining({ username: 'org_admin', firstName: '李明', enabled: false }),
+    );
     expect(readFileSync(join(outputDir, '.env.example'), 'utf8')).toContain('${FEISHU_SECRET}');
   } finally {
     wizard.close();
@@ -146,9 +167,133 @@ it('locks after five failed unlocks and issues a fresh file before reopening sav
     const response = await fetch(reopened.origin, { headers: { cookie } });
     const html = await response.text();
     expect(html).toContain('测试团队');
-    expect(html).toContain('cli_example');
+    expect(html).toContain('系统账号');
   } finally {
     reopened.close();
     await reopened.closed;
   }
 });
+
+it.each(['slack', 'feishu'])(
+  'connects %s, limits choices to authorized users and encrypts credentials on confirmation',
+  async (provider) => {
+    const outputDir = temp();
+    const secret = randomUUID();
+    const slack = provider === 'slack';
+    const appId = slack ? '123.456' : 'cli_test';
+    const subject = slack ? 'T01.U01' : 'ou_user';
+    const env = {
+      FASRUN_STARTUP_MASTER_KEY: randomBytes(32).toString('base64'),
+      FASRUN_SLACK_REDIRECT_URL: 'https://setup.example.org/startup/slack/callback',
+    };
+    const wizard = await startWizard({ outputDir, confirm: true }, env);
+    const local = globalThis.fetch;
+    const calls: string[] = [];
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      const sent =
+        typeof init?.body === 'string' ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : '';
+      calls.push(url.pathname);
+      const json = (data: unknown) => Promise.resolve(Response.json(data));
+      if (url.hostname === 'slack.com') {
+        if (url.pathname === '/api/oauth.v2.access' && sent.includes(secret))
+          return json({ ok: true, access_token: 'test-access', team: { id: 'T01' } });
+        if (url.pathname === '/api/auth.test') return json({ ok: true, team_id: 'T01', team: '团队' });
+        if (url.pathname === '/api/users.list')
+          return json({
+            ok: true,
+            members: [
+              { id: 'U01', real_name: '林一', name: 'lin' },
+              { id: 'U02', name: 'excluded', is_bot: true },
+              { id: 'U03', name: 'excluded', team_id: 'T09' },
+            ],
+          });
+      }
+      if (url.hostname === 'open.feishu.cn') {
+        if (url.pathname.endsWith('/internal') && sent.includes(secret))
+          return json({ code: 0, tenant_access_token: 'test-access' });
+        if (url.pathname.endsWith('/scopes'))
+          return json({
+            code: 0,
+            data: url.searchParams.has('page_token')
+              ? { user_ids: ['ou_user'] }
+              : { department_ids: ['0'], has_more: true, page_token: 'next' },
+          });
+        if (url.pathname.endsWith('/children')) return json({ code: 0, data: { items: [] } });
+        if (url.pathname.endsWith('/find_by_department'))
+          return json({
+            code: 0,
+            data: { items: [{ name: 'excluded', open_id: 'ou_old', status: { is_resigned: true } }] },
+          });
+        if (url.pathname.endsWith('/batch'))
+          return json({ code: 0, data: { items: [{ open_id: 'ou_user', name: '林一' }] } });
+      }
+      throw new Error('unrecognized endpoint');
+    });
+    try {
+      const { origin } = wizard;
+      let cookie = '';
+      const post = (path: string, body: Record<string, string>) =>
+        local(origin + path, {
+          method: 'POST',
+          headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(body),
+          redirect: 'manual',
+        });
+      const unlocked = await post('/unlock', { key: readFileSync(wizard.keyFile, 'utf8') });
+      cookie = unlocked.headers.get('set-cookie')!.split(';')[0]!;
+      const html = await (await post('/source', { provider })).text();
+      expect(html).toContain(slack ? 'Client Secret' : 'App Secret');
+      expect(html).not.toContain('Open ID');
+      const data = {
+        orgName: '灵控智能',
+        orgSlug: 'lingkong-ai',
+        portalUrl: 'http://127.0.0.1:7013',
+        keycloakUrl: 'https://auth.example.org/realms/fasrun',
+        appId,
+      };
+      const sync = await post('/sync', { ...data, secret });
+      if (slack) {
+        const url = new URL(sync.headers.get('location')!);
+        expect(url.origin).toBe('https://slack.com');
+        expect(url.searchParams.get('scope')).toBe('users:read');
+        expect(url.href).not.toContain(secret);
+        const cb = (state: string) => local(origin + '/startup/slack/callback?code=code&state=' + state);
+        expect((await cb('invalid')).status).toBe(403);
+        const state = url.searchParams.get('state')!;
+        expect(await (await cb(state)).text()).toContain('已授权');
+        expect((await cb(state)).status).toBe(403);
+      } else expect(sync.status).toBe(200);
+      const people = await (await local(origin, { headers: { cookie } })).text();
+      expect(people).toContain('林一');
+      expect(people).not.toContain('excluded');
+      expect(people).not.toContain(secret);
+      expect((await post('/review', { ...data, org_admin: 'unknown' })).status).toBe(400);
+      expect((await post('/review', { ...data, org_admin: subject, member: subject })).status).toBe(400);
+      const preview = await (await post('/review', { ...data, org_admin: subject })).text();
+      expect(preview).toContain('林一');
+      expect(preview).toContain('返回上一步');
+      const previous = await (await local(origin, { headers: { cookie } })).text();
+      expect(previous).toContain('value="' + subject + '" selected');
+      const stale = preview.match(/name="confirm" value="([^"]+)"/)![1]!;
+      expect((await post('/apply', { confirm: stale })).status).toBe(403);
+      const finalReview = await (await post('/review', { ...data, org_admin: subject })).text();
+      expect(preview).not.toContain(secret);
+      expect(existsSync(outputDir)).toBe(false);
+      const confirm = finalReview.match(/name="confirm" value="([^"]+)"/)![1]!;
+      expect((await post('/apply', { confirm })).status).toBe(200);
+      const realm = JSON.parse(readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8')) as {
+        identityProviders: { alias: string }[];
+      };
+      expect(realm.identityProviders.map((p) => p.alias)).toEqual([provider]);
+      expect(JSON.stringify(realm)).toContain(subject);
+      expect(statSync(join(outputDir, provider + '.enc')).mode & 0o777).toBe(0o600);
+      for (const f of readdirSync(outputDir)) expect(readFileSync(join(outputDir, f), 'utf8')).not.toContain(secret);
+      expect(calls.length).toBeGreaterThan(2);
+    } finally {
+      spy.mockRestore();
+      wizard.close();
+      await wizard.closed;
+    }
+  },
+);
