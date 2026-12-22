@@ -18,6 +18,9 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   let issuer = '';
   let ready = false;
   let requests = 0;
+  let idToken = '';
+  let logoutCalls = 0;
+  let confirmLogout = true;
   const paths: string[] = [];
   const stub = createServer((req, res) => {
     void (async () => {
@@ -59,7 +62,28 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
           .setAudience(code === 'aud' ? 'other' : 'fasrun-web')
           .setSubject('ou_test')
           .sign(code === 'bad' ? invalid.privateKey : privateKey);
+        idToken = signed;
         return res.end(JSON.stringify({ access_token: token, id_token: signed, refresh_token: 'never-forward' }));
+      }
+      if (req.url?.endsWith('/openid-connect/logout')) {
+        logoutCalls++;
+        let data = '';
+        for await (const chunk of req) data += String(chunk);
+        const params = new URLSearchParams(data);
+        if (
+          req.method !== 'POST' ||
+          req.headers.cookie ||
+          params.get('client_id') !== 'fasrun-web' ||
+          !idToken ||
+          params.get('id_token_hint') !== idToken
+        ) {
+          res.writeHead(400);
+          return res.end();
+        }
+        res.writeHead(303, {
+          location: confirmLogout ? params.get('post_logout_redirect_uri')! : 'https://evil.example',
+        });
+        return res.end();
       }
       paths.push(req.url!);
       if (
@@ -191,10 +215,15 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
           })
         ).statusCode,
       ).toBe(403);
+      const prior = logoutCalls;
+      confirmLogout = path !== '/works?q=1';
       const logout = await host.server.inject({ url: '/auth/logout', method: 'POST', headers: { cookie } });
-      expect(logout.json<{ logoutUrl: string }>().logoutUrl).toContain(
-        '/logout?client_id=fasrun-web&post_logout_redirect_uri=',
-      );
+      expect(logoutCalls).toBe(prior + 1);
+      expect(logout.body).not.toContain(idToken);
+      expect(logout.body).not.toContain('evil.example');
+      const url = logout.json<{ logoutUrl: string }>().logoutUrl;
+      if (confirmLogout) expect(url).toBe('http://127.0.0.1:7013/auth/login');
+      else expect(url).toContain('/logout?client_id=fasrun-web&post_logout_redirect_uri=');
       expect((await get('/auth/session', cookie)).statusCode).toBe(401);
       expect(paths.at(-1)).toBe('/api/identity/v1/me/logout');
     }
