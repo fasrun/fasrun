@@ -143,9 +143,17 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
       portalUrl: 'http://127.0.0.1:7013',
       keycloakUrl: 'http://127.0.0.1:8080/realms/fasrun',
     };
-    const select = await post('/accounts', accountData, cookie);
+    const select = await post(
+      '/accounts',
+      { ...accountData, keycloakUrl: 'http://127.0.0.1:18080/realms/fasrun' },
+      cookie,
+    );
     const linkPage = await select.text();
     checkGuide(linkPage, 3);
+    expect(linkPage).toContain('<details class="disclosure-wrap" open>');
+    expect(linkPage).toContain('当前端口为 18080。');
+    expect(linkPage).toContain('http://127.0.0.1:18080/realms/fasrun/broker/feishu/endpoint');
+    expect(linkPage).not.toContain('http://127.0.0.1:8080/realms/fasrun/broker/feishu/endpoint');
     expect(linkPage).toContain('返回上一步');
     const back = await (await post('/back', {}, cookie)).text();
     checkGuide(back, 2);
@@ -407,9 +415,10 @@ it.each(['slack', 'feishu'])(
       const confirm = finalReview.match(/name="confirm" value="([^"]+)"/)![1]!;
       expect((await post('/apply', { confirm })).status).toBe(200);
       const realm = JSON.parse(readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8')) as {
-        identityProviders: { alias: string }[];
+        identityProviders: { alias: string; config: { defaultScope?: string } }[];
       };
       expect(realm.identityProviders.map((p) => p.alias)).toEqual([provider]);
+      expect(realm.identityProviders[0]?.config.defaultScope).toBe(slack ? 'openid profile email' : undefined);
       expect(JSON.stringify(realm)).toContain(subject);
       expect(statSync(join(outputDir, provider + '.enc')).mode & 0o777).toBe(0o600);
       for (const f of readdirSync(outputDir)) expect(readFileSync(join(outputDir, f), 'utf8')).not.toContain(secret);

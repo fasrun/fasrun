@@ -85,7 +85,11 @@ public final class FeishuFactory extends OIDCIdentityProviderFactory {
         }
 
         @Override protected UriBuilder createAuthorizationUrl(AuthenticationRequest request) {
-            return super.createAuthorizationUrl(request).queryParam("app_id", getConfig().getClientId());
+            // Feishu v1 sign-in needs no extra API permissions. Keycloak adds OIDC
+            // scopes even for imported realms with empty defaults (Feishu error 20043).
+            return super.createAuthorizationUrl(request)
+                .replaceQueryParam("scope")
+                .queryParam("app_id", getConfig().getClientId());
         }
 
         @Override public Object callback(RealmModel realm, AuthenticationCallback callback, EventBuilder event) {

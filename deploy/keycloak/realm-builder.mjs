@@ -127,7 +127,6 @@ export function buildRealm({ plan, portalUrl }) {
                   clientId: '${env.FASRUN_FEISHU_APP_ID}',
                   clientSecret: '${env.FASRUN_FEISHU_APP_SECRET}',
                   clientAuthMethod: 'client_secret_post',
-                  defaultScope: 'openid profile email',
                   syncMode: 'IMPORT',
                 },
               },
