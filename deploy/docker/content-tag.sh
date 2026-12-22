@@ -42,8 +42,11 @@ collect_inputs() {
   # Shared tooling, platform packages, and the target app.
   local dirs=(tools packages "apps/${SERVICE}")
   case "$SERVICE" in
-    fasrun-core-svc|fasrun-dev-cli)
+    fasrun-core-svc)
       dirs+=(plugins)
+      ;;
+    fasrun-dev-cli)
+      dirs+=(plugins deploy/keycloak deploy/keycloak-theme)
       ;;
     fasrun-connect-svc)
       dirs+=(plugins/connect)

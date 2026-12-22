@@ -105,13 +105,16 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     );
     expect(login).toContain('解锁 Fasrun');
     expect(login).not.toContain(key);
-    const post = (path: string, data: Record<string, string>, cookie = '', from = origin) =>
-      fetch(origin + path, {
+    const post = async (path: string, data: Record<string, string>, cookie = '', from = origin) => {
+      const res = await fetch(origin + path, {
         method: 'POST',
         redirect: 'manual',
         headers: { origin: from, cookie, 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams(data),
       });
+      const body = await res.text();
+      return { status: res.status, headers: res.headers, text: () => Promise.resolve(body) };
+    };
     expect((await post('/unlock', { key }, '', 'http://127.0.0.1:1')).status).toBe(403);
     const invalid = await post('/unlock', { key: 'wrong' });
     expect(invalid.status).toBe(403);
@@ -212,13 +215,16 @@ it('locks after five failed unlocks and issues a fresh file before reopening sav
   const outputDir = temp();
   const options = { outputDir, confirm: true };
   await runStartup({ ...options, orgName: '测试团队', feishuAppId: 'cli_example' }, {});
-  const unlock = (origin: string, key: string) =>
-    fetch(origin + '/unlock', {
+  const unlock = async (origin: string, key: string) => {
+    const res = await fetch(origin + '/unlock', {
       method: 'POST',
       redirect: 'manual',
       headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ key }),
     });
+    const body = await res.text();
+    return { status: res.status, headers: res.headers, text: () => Promise.resolve(body) };
+  };
   const wizard = await startWizard(options, {});
   const expired = readFileSync(wizard.keyFile, 'utf8');
   try {
@@ -322,13 +328,16 @@ it.each(['slack', 'feishu'])(
     try {
       const { origin } = wizard;
       let cookie = '';
-      const post = (path: string, body: Record<string, string>) =>
-        local(origin + path, {
+      const post = async (path: string, body: Record<string, string>) => {
+        const res = await local(origin + path, {
           method: 'POST',
           headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams(body),
           redirect: 'manual',
         });
+        const text = await res.text();
+        return { status: res.status, headers: res.headers, text: () => Promise.resolve(text) };
+      };
       const unlocked = await post('/unlock', { key: readFileSync(wizard.keyFile, 'utf8') });
       cookie = unlocked.headers.get('set-cookie')!.split(';')[0]!;
       const html = await (await post('/source', { provider })).text();
@@ -378,7 +387,11 @@ it.each(['slack', 'feishu'])(
         expect(url.origin).toBe('https://slack.com');
         expect(url.searchParams.get('scope')).toBe('users:read');
         expect(url.href).not.toContain(secret);
-        const cb = (state: string) => local(origin + '/startup/slack/callback?code=code&state=' + state);
+        const cb = async (state: string) => {
+          const res = await local(origin + '/startup/slack/callback?code=code&state=' + state);
+          const text = await res.text();
+          return { status: res.status, headers: res.headers, text: () => Promise.resolve(text) };
+        };
         expect((await cb('invalid')).status).toBe(403);
         const state = url.searchParams.get('state')!;
         expect(await (await cb(state)).text()).toContain('已授权');
