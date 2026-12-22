@@ -51,7 +51,13 @@ export function startupPlan(input: StartupInput = {}) {
   const name = (input.orgName ?? '灵控智能').trim();
   const issuer = (input.keycloakUrl ?? 'http://127.0.0.1:8080/realms/fasrun').replace(/\/+$/, '');
   const url = new URL(issuer);
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 63 || !name || name.length > 128 || name.includes('${'))
+  if (
+    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(slug) ||
+    slug.length > 63 ||
+    !name ||
+    name.length > 128 ||
+    name.includes('${')
+  )
     throw new Error('Invalid organization');
   if (
     (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) ||
@@ -63,8 +69,10 @@ export function startupPlan(input: StartupInput = {}) {
     url.href !== issuer
   )
     throw new Error('Invalid Keycloak issuer');
-  const organization = { id: id('org', slug), slug, name };
-  const team = { id: id('tem', slug + ':core-engineering'), name: '核心研发组', slug: 'core-engineering' };
+  // Preserve the chosen spelling while keeping IDs compatible with existing lowercase installations.
+  const slugKey = slug.toLowerCase();
+  const organization = { id: id('org', slugKey), slug, name };
+  const team = { id: id('tem', slugKey + ':core-engineering'), name: '核心研发组', slug: 'core-engineering' };
   const accounts = (Object.keys(names) as Role[]).map((role) => {
     const user = role === 'platform_admin' ? undefined : input.users?.[role];
     if (
@@ -77,7 +85,7 @@ export function startupPlan(input: StartupInput = {}) {
       throw new Error('Slack user outside workspace');
     const accountName = role === 'platform_admin' ? names[role] : input.accountNames?.[role]?.trim() || names[role];
     if (accountName.includes('${') || accountName.length > 64) throw new Error('Invalid account name');
-    const memberId = id('mem', slug + ':' + role);
+    const memberId = id('mem', slugKey + ':' + role);
     if (
       user &&
       (!/^[A-Za-z0-9_.-]{1,100}$/.test(user.subject) || user.name?.includes('${') || user.email?.includes('${'))
@@ -88,7 +96,7 @@ export function startupPlan(input: StartupInput = {}) {
       memberId,
       username: role === 'platform_admin' ? 'fasrun-admin' : role,
       name: accountName,
-      email: user?.email ?? role + '@' + slug + '.invalid',
+      email: user?.email ?? role + '@' + slugKey + '.invalid',
       subject: user?.subject ?? memberId,
     };
   });
@@ -156,12 +164,13 @@ export async function runStartupBootstrap(
     const existing = await directory.getOrganization(orgId);
     if (
       existing &&
-      (existing.slug !== organization.slug ||
+      (existing.slug.toLowerCase() !== organization.slug.toLowerCase() ||
         existing.name !== organization.name ||
         existing.deactivatedAt ||
         existing.archivedAt)
     )
       throw new Error('Organization conflict');
+    if (existing) organization.slug = existing.slug;
     const installed = await ensurePermissionMatrix(database);
     let changed = installed > 0;
     if (!existing) {

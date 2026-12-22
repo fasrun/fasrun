@@ -67,6 +67,19 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
   expect(contents()).toEqual(before);
   await expect(runStartup({ ...options, feishuSecretEnv: 'SECRET\nBAD=1' }, {})).rejects.toThrow();
 });
+it('preserves mixed-case organization slugs without changing IDs or accepting invalid separators', async () => {
+  const original = await runStartup({}, {});
+  const mixed = await runStartup({ orgSlug: 'LingKong-AI' }, {});
+  expect(mixed.plan.organization).toEqual({ ...original.plan.organization, slug: 'LingKong-AI' });
+  expect(mixed.plan.team).toEqual(original.plan.team);
+  expect(mixed.plan.accounts).toEqual(original.plan.accounts);
+  const max = 'A1b'.repeat(21);
+  expect((await runStartup({ orgSlug: max }, {})).plan.organization.slug).toBe(max);
+  for (const orgSlug of ['', '-A', 'A-', 'A--B', 'A_B', 'A B', max + 'b']) {
+    await expect(runStartup({ orgSlug }, {})).rejects.toThrow('Invalid organization');
+  }
+});
+
 it('requires a single-use local unlock and an explicit reviewed plan before applying Web configuration', async () => {
   const outputDir = temp();
   const wizard = await startWizard({ outputDir, confirm: true, feishuSecretEnv: 'FEISHU_SECRET' }, {});
@@ -94,21 +107,22 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     expect((await post('/apply', { confirm: 'true' }, cookie)).status).toBe(403);
     const accountData = {
       orgName: '灵控智能',
-      orgSlug: 'lingkong-ai',
+      orgSlug: 'LingKong-AI',
       org_admin: '李明',
       portalUrl: 'http://127.0.0.1:7013',
       keycloakUrl: 'http://127.0.0.1:8080/realms/fasrun',
     };
     const select = await post('/accounts', accountData, cookie);
     expect(await select.text()).toContain('返回上一步');
-    expect(await (await post('/back', {}, cookie)).text()).toContain('李明');
+    const back = await (await post('/back', {}, cookie)).text();
+    expect(back).toContain('李明');
+    expect(back).toContain('value="LingKong-AI"');
     await post('/accounts', accountData, cookie);
     const review = await post(
       '/review',
       {
         orgName: '灵控智能',
-        orgSlug: 'lingkong-ai',
-
+        orgSlug: 'LingKong-AI',
         portalUrl: 'http://127.0.0.1:7013',
         keycloakUrl: 'http://127.0.0.1:8080/realms/fasrun',
         feishuSecretEnv: 'FEISHU_SECRET',
@@ -117,18 +131,22 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     );
     const html = await review.text();
     expect(html).toContain('李明 → 暂不关联');
+    expect(html).toContain('LingKong-AI');
     expect(existsSync(outputDir)).toBe(false);
     const confirm = html.match(/name="confirm" value="([^"]+)"/)![1]!;
     const result = await post('/apply', { confirm }, cookie);
     expect(await result.text()).toContain('配置文件已生成');
     const localRealm = JSON.parse(readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8')) as {
-      users: unknown[];
+      users: { username: string }[];
       identityProviders: unknown[];
     };
+    expect(JSON.parse(readFileSync(join(outputDir, 'startup.json'), 'utf8'))).toMatchObject({ orgSlug: 'LingKong-AI' });
     expect(localRealm.identityProviders).toEqual([]);
-    expect(localRealm.users).toContainEqual(
-      expect.objectContaining({ username: 'org_admin', firstName: '李明', enabled: false }),
-    );
+    expect(localRealm.users.find((user) => user.username === 'org_admin')).toMatchObject({
+      firstName: '李明',
+      enabled: false,
+      attributes: { org_slug: ['LingKong-AI'] },
+    });
     expect(readFileSync(join(outputDir, '.env.example'), 'utf8')).toContain('${FEISHU_SECRET}');
   } finally {
     wizard.close();

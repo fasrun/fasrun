@@ -7,7 +7,10 @@ export default class Startup extends BaseCommand {
   static override summary = '初始化组织、账号权限与 Keycloak 飞书登录';
   static override flags = {
     'org-name': Flags.string({ default: '灵控智能' }),
-    'org-slug': Flags.string({ default: 'lingkong-ai' }),
+    'org-slug': Flags.string({
+      default: 'lingkong-ai',
+      description: '组织标识，支持大小写英文字母、数字和分隔用的短横线，最长 63 个字符',
+    }),
     'portal-url': Flags.string({ default: 'http://127.0.0.1:7013' }),
     'keycloak-url': Flags.string({ default: 'http://127.0.0.1:8080/realms/fasrun' }),
     'feishu-app-id': Flags.string(),

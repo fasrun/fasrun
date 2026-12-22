@@ -84,7 +84,8 @@ ${field('组织名称', 'orgName', plan.organization.name)}
 <h2>核心研发组</h2><p>系统会创建以下账号并分配权限。可直接使用默认名称，也可修改显示名称。下一步可以关联飞书或 Slack。</p>
 <div class="pair">${roleKeys.map((r) => field(roles[r], r, plan.accounts.find((a) => a.role === r)!.name)).join('')}</div>
 <p>平台应急管理员 fasrun-admin 单独创建，不需要关联第三方账号。</p>
-<details><summary>高级设置</summary>${field('组织标识', 'orgSlug', plan.organization.slug)}${field('门户地址', 'portalUrl', portalUrl)}${field('Keycloak 签发地址', 'keycloakUrl', plan.identityProvider.issuer)}</details>
+<details><summary>高级设置</summary><label>组织标识<input name="orgSlug" required maxlength="63" pattern="[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*" aria-describedby="slug-help" value="${escapeHtml(plan.organization.slug)}"></label>
+<p id="slug-help">可混用大小写英文字母和数字，短横线只能用在两段之间。最多 63 个字符，大小写不同也视为同一组织。</p>${field('门户地址', 'portalUrl', portalUrl)}${field('Keycloak 签发地址', 'keycloakUrl', plan.identityProvider.issuer)}</details>
 <button>下一步 · 选择登录方式</button></form>`,
   );
 }

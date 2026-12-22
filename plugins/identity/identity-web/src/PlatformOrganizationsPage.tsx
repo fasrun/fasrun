@@ -1,6 +1,10 @@
 // C14 Platform Settings — Organization Provisioning & Lifecycle Page (SF-8 T012, D-9, R-identity-009, TC-UI-007).
 import { useState, type FormEvent } from 'react';
-import type { PlatformOrganizationStatus, PlatformOrganizationSummary } from '@fasrun/plugin-identity-common';
+import {
+  ProvisionOrganizationInputSchema,
+  type PlatformOrganizationStatus,
+  type PlatformOrganizationSummary,
+} from '@fasrun/plugin-identity-common';
 import { AlertTriangle, Ban, Button, Card, CheckCircle2, Layers, Plus, TabularNumber } from '@fasrun/ui';
 import { XINGHE_PLATFORM_ORGANIZATIONS } from './xinghe-platform-data.js';
 
@@ -43,8 +47,8 @@ export function PlatformOrganizationsPage({
     const parsedPat = Number(maxPatDays);
     const parsedBudget = Number(budgetUsd);
 
-    if (!trimmedName || !/^[a-z0-9][a-z0-9-]*$/.test(trimmedSlug)) {
-      setError('请填写组织名称与有效的小写英文/短横线标识（slug）。');
+    if (!trimmedName || !ProvisionOrganizationInputSchema.shape.slug.safeParse(trimmedSlug).success) {
+      setError('请填写组织名称。组织标识限 100 个字符，可用大小写英文字母、数字和短横线，开头须为字母或数字。');
       return;
     }
     if (!adminName.trim() || !trimmedEmail.includes('@')) {
@@ -55,7 +59,7 @@ export function PlatformOrganizationsPage({
       setError('组织 PAT 有效期上限必须为 1–90 天。');
       return;
     }
-    if (orgs.some((o) => o.slug === trimmedSlug)) {
+    if (orgs.some((o) => o.slug.toLowerCase() === trimmedSlug.toLowerCase())) {
       setError(`组织标识「${trimmedSlug}」已存在。`);
       return;
     }
@@ -169,7 +173,7 @@ export function PlatformOrganizationsPage({
                 type="text"
                 aria-label="新组织标识"
                 data-testid="c14-org-slug-input"
-                placeholder="例如：xinghe-ai-lab"
+                placeholder="例如：XingHe-AI-Lab"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
                 style={inputStyle}

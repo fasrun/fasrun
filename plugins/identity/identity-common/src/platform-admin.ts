@@ -62,7 +62,10 @@ export const ProvisionOrganizationInputSchema = z.object({
     .trim()
     .min(1)
     .max(100)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Slug must be lowercase alphanumeric and hyphens'),
+    .regex(
+      /^[a-z0-9][a-z0-9-]*$/i,
+      'Slug must start with a letter or digit and contain only letters, digits and hyphens',
+    ),
   firstAdminName: z.string().trim().min(1).max(200),
   firstAdminEmail: z.string().trim().email().max(320),
   initialMonthlyBudgetUsd: z.number().nonnegative().max(10_000_000).optional().default(500),
