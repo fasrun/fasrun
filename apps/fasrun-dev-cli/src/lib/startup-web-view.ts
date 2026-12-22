@@ -204,7 +204,7 @@ function mappings(options: StartupOptions, contacts: Contact[]) {
 }
 const ext = (url: string, label: string) =>
   `<a class="ext-link" target="_blank" rel="noreferrer" href="${esc(url)}">${label}${i.extLink}</a>`;
-export type LinkIssue = string | { missingId: true };
+export type LinkIssue = string | { field: 'appId' | 'secret' };
 export function form(
   options: StartupOptions,
   deadline: number,
@@ -219,7 +219,16 @@ export function form(
     slack = options.provider === 'slack';
   const appId = (slack ? options.slackClientId : options.feishuAppId) ?? '';
   const message = typeof issue === 'string' ? issue : '';
-  const missingId = typeof issue !== 'string' && issue.missingId;
+  const field = typeof issue === 'string' ? undefined : issue.field;
+  const errorId = field === 'appId' ? 'app-id-error' : 'app-secret-error';
+  const validation = (name: string) => (field === name ? `aria-invalid="true" aria-describedby="${errorId}"` : '');
+  const fieldMessage =
+    field === 'appId'
+      ? t('请先填写应用的 App ID / Client ID 后再发起同步。', 'Enter the App ID or Client ID before syncing.')
+      : t(
+          '请先填写应用的 App Secret / Client Secret 后再发起同步。',
+          'Enter the App Secret or Client Secret before syncing.',
+        );
   const example = slack ? '1234567890.123456789012' : 'cli_a7f39c2b8e10d00b';
   const feishuConsole = appId
     ? 'https://open.feishu.cn/app/' + encodeURIComponent(appId) + '/auth'
@@ -239,13 +248,13 @@ export function form(
     `
  <form method="post" id="link" action="/review" autocomplete="off">
  <div class="view-header"><p class="view-subtitle">${esc(plan.organization.name)} · ${t('关联后即可使用对应账号登录。可以跳过此步，稍后再关联。', 'Connect a sign-in provider now or link your accounts later.')}</p></div>
- ${missingId ? `<div id="app-id-error">${alertBox(t('请先填写应用的 App ID / Client ID 后再发起同步。', 'Enter the App ID or Client ID before syncing.'), 'error')}</div>` : ''}
+ ${field ? `<div id="${errorId}">${alertBox(fieldMessage, 'error')}</div>` : ''}
  <div class="provider-grid">${provider('feishu', !slack, i.feishuColor + t('飞书', 'Feishu'))}${provider('slack', slack, i.slackColor + 'Slack')}</div>
  <div class="section-block">
  <p class="guide-link-line">${t('在 ', 'Open ')}${slack ? ext('https://api.slack.com/apps', t('Slack 应用管理', 'Slack apps')) + t(' 授予 users:read 权限并安装至工作区。', ' to grant users:read and install the app.') : ext('https://open.feishu.cn/app', t('飞书开放平台', 'Feishu Open Platform')) + t(' 打开企业自建应用，授权读取通讯录并发布。', ' to grant directory access and publish your app.')}</p>
  ${fold(t('查看并复制回调地址', 'View and copy callback URLs'), t('登录回调', 'Sign-in callback') + copy(slack ? plan.identityProvider.issuer + '/broker/slack/endpoint' : plan.identityProvider.feishu.callback) + (slack && redirect ? t('成员授权回调', 'Directory authorization callback') + copy(redirect) : ''))}
- ${input(slack ? 'Client ID' : 'App ID', 'appId', appId, `spellcheck="false" placeholder="例如 ${example}" data-placeholder="e.g. ${example}" ${missingId ? 'aria-invalid="true" aria-describedby="app-id-error"' : ''}`)}
- ${password(slack ? 'Client Secret' : 'App Secret', 'secret', connected || verified ? '已验证，留空继续使用' : '粘贴应用密钥，已保存时可留空', connected || verified ? 'Verified. Leave blank to reuse' : 'Paste the secret or leave blank if saved')}
+ ${input(slack ? 'Client ID' : 'App ID', 'appId', appId, `spellcheck="false" placeholder="例如 ${example}" data-placeholder="e.g. ${example}" ${validation('appId')}`)}
+ ${password(slack ? 'Client Secret' : 'App Secret', 'secret', connected || verified ? '已验证，留空继续使用' : '粘贴应用密钥，已保存时可留空', connected || verified ? 'Verified. Leave blank to reuse' : 'Paste the secret or leave blank if saved', validation('secret'))}
  <p class="hint-muted">${managed ? t('密钥由部署环境提供，无需填写。', 'Managed by your deployment. Leave blank.') : t('密钥将在确认后加密保存。已有密钥可留空。', 'Saved secrets are encrypted on confirmation. Leave blank to reuse.')}</p>
  ${slack && !redirect ? alertBox(t('当前未配置 HTTPS 授权回调。可使用已授权的 Bot Token 同步。', 'No HTTPS callback is configured. Use an authorized bot token instead.'), 'warning') : ''}
  ${slack ? fold(t('使用已授权的工作区', 'Use an authorized workspace'), password('Bot Token', 'botToken', '仅用于本次同步', 'Only used for this sync'), !redirect) : ''}

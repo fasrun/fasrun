@@ -317,6 +317,15 @@ it.each(['slack', 'feishu'])(
         keycloakUrl: 'https://auth.example.org/realms/fasrun',
         appId,
       };
+      const missingSecret = await post('/sync', { ...data, secret: '  ' });
+      expect(missingSecret.status).toBe(400);
+      const secretPage = await missingSecret.text();
+      expect(secretPage).toContain('请先填写应用的 App Secret / Client Secret 后再发起同步。');
+      expect(secretPage.indexOf('id="app-secret-error"')).toBeLessThan(secretPage.indexOf('class="provider-grid"'));
+      expect(secretPage).toMatch(/name="secret"[^>]*aria-invalid="true" aria-describedby="app-secret-error"/);
+      expect(secretPage).not.toContain('打开飞书权限管理');
+      expect(secretPage).not.toContain('app-id-error');
+      expect(calls).toEqual([]);
       if (!slack) {
         const failed = await post('/sync', { ...data, secret });
         expect(failed.status).toBe(400);

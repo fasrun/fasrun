@@ -368,14 +368,14 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         const { FeishuSyncError, syncFeishuDirectory } = await adapters.feishu();
         try {
           const { readCredential } = await adapters.credentials();
-          if (!appId) return invalid({ missingId: true });
+          if (!appId) return invalid({ field: 'appId' });
           const provided = get('secret');
           const external = env[secretName];
           if (external && provided && provided !== external)
             return invalid('密钥已由部署环境管理，请留空或在部署环境中更新。');
           const secret =
             external || provided || previous || (await readCredential(outputDir, prefix + appId, env).catch(() => ''));
-          if (!secret || secret.length > 256 || /\s/.test(secret)) return invalid('请粘贴应用密钥，再同步通讯录。');
+          if (!secret || secret.length > 256 || /\s/.test(secret)) return invalid({ field: 'secret' });
           if (slack) {
             const { slackAuthorize, syncSlack } = await adapters.slack();
             const bot = get('botToken') || env.FASRUN_SLACK_BOT_TOKEN;
