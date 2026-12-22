@@ -26,18 +26,46 @@ const badges = {
   viewer: t('只读访问', 'Read only'),
 };
 const steps = [
-  ['解锁', 'Unlock', '解锁 Fasrun 安装向导', 'Unlock Fasrun setup'],
-  ['系统账号', 'Accounts', '创建组织与系统账号', 'Create organization and accounts'],
-  ['登录关联', 'Sign-in', '关联企业登录方式', 'Connect enterprise sign-in'],
-  ['确认', 'Review', '核对并确认写入', 'Review setup'],
-  ['完成', 'Done', '配置完成', 'Setup complete'],
-] as const;
-const states = [
-  ['等待解锁', 'Locked'],
-  ['配置进行中', 'Configuring'],
-  ['配置进行中', 'Configuring'],
-  ['待确认写入', 'Review'],
-  ['已完成', 'Complete'],
+  {
+    label: t('解锁', 'Unlock'),
+    title: t('解锁安装向导', 'Unlock setup'),
+    description: t(
+      '在安装 Fasrun 的电脑上获取一次性解锁码，验证管理员身份。',
+      'Use the one-time code from the installation computer to confirm you can set up Fasrun.',
+    ),
+  },
+  {
+    label: t('系统账号', 'Accounts'),
+    title: t('设置组织与团队账号', 'Set up your organization and accounts'),
+    description: t(
+      '填写组织名称，为管理员和团队成员设置显示名称，也可沿用默认值。',
+      'Name your organization and choose display names for the administrator and team members, or keep the defaults.',
+    ),
+  },
+  {
+    label: t('登录关联', 'Sign-in'),
+    title: t('关联飞书或 Slack', 'Link Feishu or Slack'),
+    description: t(
+      '同步通讯录，按姓名为团队成员关联登录账号。也可以稍后再关联。',
+      'Sync your directory and match each account to a person by name. You can also link accounts later.',
+    ),
+  },
+  {
+    label: t('确认', 'Review'),
+    title: t('核对并保存设置', 'Review and save your settings'),
+    description: t(
+      '检查组织、成员和登录方式。如需修改，可以在保存前返回上一步。',
+      'Check your organization, members and sign-in method. Go back to make changes before saving.',
+    ),
+  },
+  {
+    label: t('完成', 'Done'),
+    title: t('查看结果与登录指引', 'Check the results and sign-in instructions'),
+    description: t(
+      '查看配置结果和工作台地址，按提示完成首次登录前的准备。',
+      'See what’s ready, follow any remaining instructions and find the link to your workbench.',
+    ),
+  },
 ] as const;
 export const head = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭 · Team 初始配置向导</title><style>${styles}</style></head><body>`;
 
@@ -48,16 +76,23 @@ export function progress(completed: number, total: number, stage: string, failed
   <span>${esc(label)} · ${completed}/${total}</span>${failed ? '<a class="btn btn-secondary" href="/">重试</a>' : ''}</section>`;
 }
 
-export function page(step: number, title: string, body: string, deadline: number, org = '', streamed = false) {
+export function page(step: number, title: string, body: string, deadline: number, streamed = false) {
   const done = step === 4;
   const error = body.includes('role="alert"');
-  const tone = error ? 'err' : done ? 'ok' : step === 0 ? 'warn' : 'brand';
   const color = error ? '#DC2626' : done ? '#16A34A' : step === 0 ? '#D97706' : '#1B56C6';
-  const state = states[step]!;
-  const context = steps[step]!;
-  const countdown = done || !deadline ? '' : `<time class="node-status-tag mono" data-deadline="${deadline}"></time>`;
+  const countdown = !done && deadline > 0;
+  const guide = steps
+    .map(({ title, description }, idx) => {
+      const active = idx === step;
+      const complete = idx < step || done;
+      return `<li class="guide-step ${complete ? 'is-complete' : active ? 'is-current' : ''}" ${active ? 'aria-current="step"' : ''}>
+      <span class="guide-marker">${complete ? i.checkSm : idx + 1}</span>
+      <div><strong>${title}</strong><p>${description}</p></div>
+    </li>`;
+    })
+    .join('');
   const nav = steps
-    .map(([zh, en], idx) => {
+    .map(({ label }, idx) => {
       const active = idx === step;
       const complete = idx < step || done;
       const back =
@@ -68,18 +103,17 @@ export function page(step: number, title: string, body: string, deadline: number
             : step === 3 && idx === 2
               ? 'form="edit-links"'
               : 'disabled';
-      return `<button type="submit" ${back} class="stepper-item ${done ? 'is-done-all' : active ? 'is-active' : complete ? 'is-done' : ''}" ${active ? 'aria-current="step"' : ''}><span class="stepper-bar"></span><span class="stepper-label-row"><span class="stepper-num">${complete ? i.checkSm : idx + 1}</span>${t(zh, en)}</span></button>`;
+      return `<button type="submit" ${back} class="stepper-item ${done ? 'is-done-all' : active ? 'is-active' : complete ? 'is-done' : ''}" ${active ? 'aria-current="step"' : ''}><span class="stepper-bar"></span><span class="stepper-label-row"><span class="stepper-num">${complete ? i.checkSm : idx + 1}</span>${label}</span></button>`;
     })
     .join('');
   return `${streamed ? '' : head}<div class="split-shell" style="--led:${color}">
   <section class="studio-panel">
     <header class="brand-bar">${logo}<strong class="brand-en">Fasrun 帆驭</strong><span class="brand-team-badge">Team</span></header>
     <div class="hardware-stage">${serverArt}</div>
-    <div class="context-stack">
-      <div class="context-row"><div class="context-row-left"><span class="context-check">${i.checkSm}</span><span class="context-row-text">${org ? esc(org) + ' · Fasrun Team' : t('Fasrun 2U · 本机初始化服务', 'Fasrun 2U · Local setup')}</span></div>${countdown}</div>
-      <div class="context-row"><div class="context-row-left"><span class="node-live-dot"></span><span class="context-row-text">${t('一次性本地安全会话', 'One-time local session')}</span></div><span class="node-status-tag is-${tone}">${error ? t('请检查', 'Check setup') : t(state[0], state[1])}</span></div>
-      <div class="context-row is-active"><div class="context-row-left"><span class="context-step-badge is-${tone}">${done ? '✓' : step + 1}</span><span class="context-row-text">${step + 1} / 5 · ${t(context[2], context[3])}</span></div></div>
-    </div>
+    <details class="setup-guide" open>
+      <summary><span>${t('安装步骤', 'Setup steps')} ${step + 1}/${steps.length} · ${steps[step]!.title}</span>${i.chevronRight}</summary>
+      <ol role="list">${guide}</ol>
+    </details>
   </section>
   <main class="wizard-panel">
     <div class="wizard-topbar"><span class="topbar-meta-pill"><span class="topbar-meta-dot"></span>${t('本机初始化向导', 'Local setup')}</span>
@@ -88,7 +122,7 @@ export function page(step: number, title: string, body: string, deadline: number
       <nav class="wizard-stepper" aria-label="配置步骤">${nav}</nav>
       <div class="wizard-slot view-animate">${done ? '<div class="status-badge-circle ok">' + i.checkCircle + '</div>' : ''}<h1 class="view-title">${title}</h1>${body}</div>
     </div>
-    <footer class="wizard-footer">${i.lock}${countdown ? t('本机安装向导 · 15 分钟后自动关闭', 'Local setup · Closes after 15 minutes') + `<span class="footer-countdown-pill">${t('剩余', 'Left')} <time class="mono"></time></span>` : t('本机安装向导已关闭', 'Local setup closed')}</footer>
+    <footer class="wizard-footer">${i.lock}${countdown ? t('本机安装向导 · 15 分钟后自动关闭', 'Local setup · Closes after 15 minutes') + `<span class="footer-countdown-pill">${t('剩余', 'Left')} <time class="mono" data-deadline="${deadline}"></time></span>` : t('本机安装向导已关闭', 'Local setup closed')}</footer>
   </main></div><script>${script}</script></body></html>`;
 }
 
@@ -129,7 +163,6 @@ export function unlockView(deadline: number, command: string, invalid = false, s
   ${invalid ? alertBox(t('解锁码无效，请使用本次启动时生成的解锁码。', 'Invalid code. Use the code generated for this session.'), 'error') : ''}
   <div class="step-actions is-single">${primary(t('解锁并继续', 'Unlock and continue'), 'data-busy="正在校验…" data-busy-en="Checking…"')}</div></form>`,
     deadline,
-    '',
     streamed,
   );
 }
@@ -161,7 +194,6 @@ export function accounts(options: StartupOptions, deadline: number, message = ''
  )}
  <div class="step-actions next-only">${primary(t('下一步 · 选择登录方式', 'Next · Choose sign-in method'))}</div></form>`,
     deadline,
-    plan.organization.name,
   );
 }
 
@@ -236,7 +268,6 @@ export function form(
  </div>
  <div class="step-actions">${back('formaction="/back" formnovalidate')}${primary(connected ? t('下一步 · 预览配置', 'Next · Review') : t('稍后关联，预览配置', 'Link later · Review'), 'formaction="/review"', !connected)}</div></form>`,
     deadline,
-    plan.organization.name,
   );
 }
 
@@ -278,7 +309,6 @@ export function review(
  <form action="/apply" method="post" class="step-actions"><input type="hidden" name="confirm" value="${pending}">
  ${back('form="edit-links"')}${primary(database ? t('确认并开始初始化', 'Initialize') : t('确认生成配置', 'Generate files'), 'data-busy="正在保存配置…" data-busy-en="Saving…"')}</form>`,
     deadline,
-    org.name,
   );
 }
 
@@ -299,6 +329,5 @@ export function complete(options: StartupOptions, applied: boolean, totp?: strin
  <p class="hint-muted">${t('设置本机环境变量并导入 Realm 后即可登录。已有 Realm 需在 Keycloak 中同步更新。', 'Set the environment variables and import or update the realm in Keycloak before signing in.')}</p></section>
  <div class="step-actions"><button class="btn btn-secondary copy" data-summary="true" type="button">${i.copy}${t('复制配置摘要', 'Copy summary')}</button><a class="btn btn-primary" href="${esc(login)}">${t('前往登录工作台', 'Sign in')}${i.arrowRight}</a></div>`,
     0,
-    plan.organization.name,
   );
 }

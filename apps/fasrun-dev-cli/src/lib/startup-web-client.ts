@@ -108,15 +108,18 @@ if (window.matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)'
   };
   studio.onmouseleave = () => (rig.style.transform = '');
 }
+const guide = one('.setup-guide');
+const compact = window.matchMedia('(max-width: 960px)');
+const fitGuide = () => {
+  guide.open = !compact.matches;
+};
+fitGuide();
+compact.addEventListener('change', fitGuide);
 const clock = one('[data-deadline]');
 if (clock) {
   const tick = () => {
     const seconds = Math.max(0, Math.ceil((Number(clock.dataset.deadline) - Date.now()) / 1000));
-    all('time').forEach(
-      (t) =>
-        (t.textContent =
-          String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')),
-    );
+    clock.textContent = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
     if (seconds > 0) setTimeout(tick, 1000);
     else {
       one('.wizard-footer').textContent = text(

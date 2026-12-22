@@ -253,118 +253,106 @@ a {
     animation: none !important;
   }
 }
-.context-stack {
+.setup-guide {
   position: relative;
   z-index: 2;
-  padding: 0 32px 26px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+  margin: 0 32px 26px;
 }
-.context-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 13px;
-  font-size: 13px;
-  color: var(--text-muted);
-  border-radius: var(--radius-md);
+.setup-guide summary {
+  display: none;
+}
+.setup-guide ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 14px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.45);
-  transition: all 180ms ease;
-}
-.context-row-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.context-row-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.context-check {
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  background: var(--brand-tint);
-  border: 1px solid var(--brand-tint-border);
-  color: var(--brand-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.node-live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--brand-primary);
-  box-shadow: 0 0 0 3px rgba(27, 86, 198, 0.18);
-  flex-shrink: 0;
-  margin: 0 5.5px;
-  transition:
-    background-color 240ms ease,
-    box-shadow 240ms ease;
-}
-.node-status-tag {
-  font-size: 11.5px;
-  font-weight: 500;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-muted);
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
 }
-.node-status-tag.is-ok {
+.guide-step strong {
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.guide-step p {
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.guide-marker {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border: 1px solid var(--border-hover);
+  border-radius: 50%;
+  background: var(--surface-canvas);
+  font-size: 12px;
+  font-weight: 600;
+}
+.guide-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 40px;
+  bottom: -9px;
+  left: 25px;
+  width: 2px;
+  background: var(--border-hairline);
+}
+.guide-step.is-current,
+.guide-step.is-complete[aria-current] {
+  background: var(--surface-canvas);
+  border-color: var(--border-hairline);
+  box-shadow: var(--shadow-card);
+  color: var(--brand-primary);
+}
+.is-current .guide-marker {
+  border-color: var(--brand-primary);
+  background: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-tint);
+  color: white;
+}
+.guide-step.is-complete .guide-marker {
   background: var(--ok-bg);
+  border-color: var(--ok-border);
   color: var(--ok-text);
 }
-.node-status-tag.is-warn {
-  background: var(--warn-bg);
-  color: var(--warn-text);
+.guide-step.is-complete[aria-current] {
+  color: var(--ok-text);
 }
-.node-status-tag.is-err {
-  background: var(--err-bg);
-  color: var(--err-text);
+.guide-step.is-complete::after {
+  background: var(--ok-border);
 }
-.node-status-tag.is-brand {
-  background: var(--brand-tint);
-  color: var(--brand-primary);
+@media (min-width: 961px) {
+  .studio-panel {
+    overflow-y: auto;
+  }
+  .hardware-rig {
+    max-width: clamp(240px, 200vh - 960px, 660px);
+  }
 }
-.context-row.is-active {
-  background: var(--surface-canvas);
-  color: var(--text-primary);
-  font-weight: 600;
-  padding: 11px 14px;
-  border: 1px solid var(--border-hairline);
-  box-shadow: var(--shadow-card);
-}
-.context-step-badge {
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--brand-primary);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.context-step-badge.is-ok {
-  background: var(--ok-icon);
-}
-.context-step-badge.is-warn {
-  background: var(--warn-icon);
-}
-.context-step-badge.is-err {
-  background: var(--err-icon);
+@media (min-width: 961px) and (max-height: 780px) {
+  .guide-step {
+    padding-block: 7px;
+  }
+  .guide-step:not(:last-child)::after {
+    top: 35px;
+    bottom: -4px;
+  }
+  .guide-step p {
+    margin-top: 1px;
+    line-height: 18px;
+  }
+  .setup-guide {
+    margin-bottom: 16px;
+  }
 }
 .wizard-panel {
   display: flex;
@@ -1420,8 +1408,28 @@ a {
     width: 96%;
     max-width: 500px;
   }
-  .context-stack {
-    padding: 0 24px 22px;
+  .setup-guide {
+    margin: 0 24px 22px;
+  }
+  .setup-guide summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    background: var(--surface-canvas);
+    border-radius: var(--radius-md);
+    color: var(--brand-primary);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .setup-guide[open] summary {
+    margin-bottom: 8px;
+  }
+  .setup-guide summary svg {
+    flex-shrink: 0;
+  }
+  .setup-guide[open] summary svg {
+    transform: rotate(90deg);
   }
   .wizard-panel {
     min-height: auto;
@@ -1530,13 +1538,8 @@ body:focus-within .boot:has(+ .split-shell) {
 .brand-bar > svg {
   filter: drop-shadow(0 1px 2px #1b56c639);
 }
-#srv-led-bar,
-.node-live-dot {
+#srv-led-bar {
   fill: var(--led);
-  background: var(--led);
-}
-.node-live-dot {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--led) 25%, transparent);
 }
 #srv-led-glow {
   fill: var(--led);
@@ -1549,13 +1552,11 @@ body:focus-within .boot:has(+ .split-shell) {
 .summary-v,
 .form-grid-2 > *,
 .summary-card,
-.context-row-left,
 .account-review-left,
 .stepper-item {
   min-width: 0;
 }
 .wizard-slot,
-.context-row-text,
 .summary-v,
 .account-review-item,
 .alert,
@@ -1579,8 +1580,7 @@ select {
 }
 .btn svg,
 .provider-card svg,
-.alert-icon,
-.context-check {
+.alert-icon {
   flex-shrink: 0;
 }
 :focus-visible {
@@ -1668,8 +1668,8 @@ form[aria-busy='true'] {
   .brand-bar {
     padding: 18px 16px 0;
   }
-  .context-stack {
-    padding: 0 16px 16px;
+  .setup-guide {
+    margin: 0 16px 16px;
   }
   .stepper-label-row {
     flex-wrap: wrap;
