@@ -96,6 +96,13 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
       expect(page.includes('data-deadline=')).toBe(step !== 5);
     };
     checkGuide(login, 1);
+    const icon = await fetch(origin + '/feishu.png');
+    expect(icon.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await icon.arrayBuffer())).toEqual(
+      readFileSync(
+        new URL('../../../deploy/keycloak-theme/theme/fasrun/login/resources/img/feishu.png', import.meta.url),
+      ),
+    );
     expect(login).toContain('解锁 Fasrun');
     expect(login).not.toContain(key);
     const post = (path: string, data: Record<string, string>, cookie = '', from = origin) =>
@@ -166,7 +173,8 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     expect(html).toContain('强制开启 TOTP 多因素认证');
     expect(html).toContain('一次性解锁码已失效');
     expect(html).toContain('确认并开始初始化</span></button>');
-    expect(html).toContain('本次仅生成文件，不创建账号');
+    expect(html).toContain('请核对以下配置信息。确认后系统将写入本机安全存储、初始化身份域并创建系统账号。');
+    expect(html).not.toContain('预览模式');
     expect(html).not.toContain('配置目录');
     expect(existsSync(outputDir)).toBe(false);
     const confirm = html.match(/name="confirm" value="([^"]+)"/)![1]!;

@@ -284,13 +284,7 @@ function row(label: string, value: string) {
 function card(title: string, rows: string, edit = '') {
   return `<section class="summary-card"><div class="summary-card-head"><h2 class="summary-card-title">${title}</h2>${edit ? `<button type="submit" form="${edit}" class="btn summary-edit-btn" data-size="xs">${t('修改', 'Edit')}</button>` : ''}</div><dl class="summary-kv-list">${rows}</dl></section>`;
 }
-export function review(
-  options: StartupOptions,
-  deadline: number,
-  pending: string,
-  database: boolean,
-  external: boolean,
-) {
+export function review(options: StartupOptions, deadline: number, pending: string, external: boolean) {
   const { plan, portalUrl } = describeStartup(options);
   const slack = options.provider === 'slack';
   const appId = slack ? options.slackClientId : options.feishuAppId;
@@ -315,7 +309,7 @@ export function review(
     t('确认初始配置', 'Review setup'),
     `
  <form id="edit-accounts" method="post" action="/edit-accounts"></form><form id="edit-links" action="/edit-links" method="post"></form>
- <div class="view-header"><p class="view-subtitle">${database ? t('请核对组织、账号和登录设置。确认后将保存配置并初始化组织。', 'Review your settings before saving and initializing the organization.') : t('尚未配置数据库。本次仅生成文件，不创建账号。', 'No database configured. Only files will be generated. No accounts will be created.')}</p></div>
+ <div class="view-header"><p class="view-subtitle">${t('请核对以下配置信息。确认后系统将写入本机安全存储、初始化身份域并创建系统账号。', 'Review the configuration below. Once confirmed, the system will save settings to local secure storage, initialize the identity realm, and create system accounts.')}</p></div>
  <div class="summary-stack">
  ${card(i.users + t('组织与系统账号', 'Organization and accounts'), row(t('组织名称', 'Organization'), esc(org.name) + ' · ' + esc(org.slug)) + row(t('默认团队', 'Team'), t('核心研发组', 'Core engineering')) + row(t('门户地址', 'Portal'), esc(portalUrl)) + `<div class="account-review-list">${accountRows}</div>`, 'edit-accounts')}
  ${card(i.link + t('登录关联方式', 'Sign-in method'), row(t('身份源', 'Provider'), options.deferLogin ? t('暂未关联', 'Skipped') : slack ? i.slackColor + 'Slack' : i.feishuColor + t('飞书', 'Feishu')) + (options.deferLogin ? '' : row(t('应用凭据', 'Application ID'), esc(appId || '—')) + row(t('密钥状态', 'Secret status'), `<span class="summary-secret">${external ? t('沿用已保存密钥', 'Reuse existing secret') : t('确认后加密保存', 'Encrypt on confirmation')}</span>`)), 'edit-links')}
