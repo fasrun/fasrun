@@ -45,6 +45,8 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
       'resources/js/auth.js',
       'resources/img/fasrun.svg',
       'resources/img/feishu.png',
+      'resources/img/eye.svg',
+      'resources/img/eye-off.svg',
       'resources/img/server.svg',
       'error.ftl',
       'login-oauth2-device-verify-user-code.ftl',
@@ -119,6 +121,10 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
       themeMode: 'dark',
       locale: 'en',
     });
+    expect(loginLightHtml).toContain('aria-label="显示密码"');
+    expect(passwordLight.match(/aria-label="显示密码"/g)).toHaveLength(2);
+    expect(passwordDark.match(/aria-label="Show password"/g)).toHaveLength(2);
+    expect(passwordLight).not.toContain('>显示</button>');
     expect(passwordLight).toContain('保存并继续');
     expect(passwordDark).toContain('Save and continue');
     for (const html of [update, passwordLight, passwordDark]) {

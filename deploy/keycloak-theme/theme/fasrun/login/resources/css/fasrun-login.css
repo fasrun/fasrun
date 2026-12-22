@@ -693,6 +693,18 @@ button:disabled {
     color 120ms ease;
 }
 
+.input-suffix-btn::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url('../img/eye-off.svg') center / contain no-repeat;
+}
+
+.input-suffix-btn[aria-pressed='true']::before {
+  mask-image: url('../img/eye.svg');
+}
+
 .input-suffix-btn:hover {
   background: var(--surface-muted);
   color: var(--text-primary);
@@ -963,14 +975,6 @@ form + .alert {
 form .btn-row-2,
 form > .btn-primary {
   margin-top: 20px;
-}
-.input-suffix-btn {
-  width: auto;
-  right: 12px;
-  font-size: 12px;
-}
-.field-input.has-suffix {
-  padding-right: 72px;
 }
 .field-input::placeholder {
   color: var(--text-muted);

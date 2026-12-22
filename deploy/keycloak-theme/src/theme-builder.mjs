@@ -23,7 +23,15 @@ function escapeHtml(value) {
 }
 
 // Static resources live alongside the checked-in templates. Copy them unchanged for custom outputs.
-const assets = ['js/auth.js', 'img/server.svg', 'img/fasrun.svg', 'img/feishu.png', 'img/shield.svg'];
+const assets = [
+  'js/auth.js',
+  'img/server.svg',
+  'img/fasrun.svg',
+  'img/feishu.png',
+  'img/shield.svg',
+  'img/eye.svg',
+  'img/eye-off.svg',
+];
 const resource = (name) =>
   readFileSync(join(DEFAULT_THEME_OUTPUT_DIR, 'resources', name), name.endsWith('.png') ? null : 'utf8');
 export function buildLoginCss() {
@@ -66,8 +74,8 @@ const messages = {
   ConfirmPasswordHint: ['请再次输入新密码', 'Enter the new password again'],
   LogoutOthers: ['同时退出其他设备', 'Sign out of other devices'],
   SavePassword: ['保存并继续', 'Save and continue'],
-  Show: ['显示', 'Show'],
-  Hide: ['隐藏', 'Hide'],
+  Show: ['显示密码', 'Show password'],
+  Hide: ['隐藏密码', 'Hide password'],
   Emergency: ['仅限平台管理员应急使用', 'For emergency use by platform administrators only'],
   Back: ['返回登录', 'Back to sign-in'],
   MfaTitle: ['多因素认证', 'Multi-Factor Authentication'],
@@ -195,10 +203,10 @@ function passwordField(t, id, label, hint, errorKey) {
     ? `${invalid}<span id="error-${id}" class="field-error" role="alert">\${kcSanitize(messagesPerField.get("${errorKey}"))?no_esc}</span></#if>`
     : '';
   return `<div class="field-group">
-          <label class="field-label" for="${id}">${t(label)}</label>
+          <label class="field-label" id="label-${id}" for="${id}">${t(label)}</label>
           <div class="input-wrap">
             <input class="field-input has-suffix" id="${id}" name="${id}" type="password" required autocomplete="${current ? 'current' : 'new'}-password" placeholder="${t(hint)}"${id === 'password-new' ? ' autofocus' : ''}${attrs} />
-            <button type="button" hidden id="${current ? 'reveal' : 'reveal-' + id}" class="input-suffix-btn" aria-controls="${id}" aria-pressed="false" data-show="${t('Show')}" data-hide="${t('Hide')}">${t('Show')}</button>
+            <button type="button" hidden id="${current ? 'reveal' : 'reveal-' + id}" class="input-suffix-btn" aria-controls="${id}" aria-describedby="label-${id}" aria-pressed="false" aria-label="${t('Show')}" data-show="${t('Show')}" data-hide="${t('Hide')}"></button>
           </div>${error}
         </div>`;
 }

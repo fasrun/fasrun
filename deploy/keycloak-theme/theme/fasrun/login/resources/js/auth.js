@@ -18,7 +18,7 @@
     toggle.addEventListener('click', () => {
       const show = pass.type === 'password';
       pass.type = show ? 'text' : 'password';
-      toggle.textContent = show ? toggle.dataset.hide : toggle.dataset.show;
+      toggle.setAttribute('aria-label', show ? toggle.dataset.hide : toggle.dataset.show);
       toggle.setAttribute('aria-pressed', String(show));
     });
   });
@@ -35,7 +35,7 @@
       if (!local.open) {
         pass.type = 'password';
         pass.value = '';
-        toggle.textContent = toggle.dataset.show;
+        toggle.setAttribute('aria-label', toggle.dataset.show);
         toggle.setAttribute('aria-pressed', 'false');
       }
     }
