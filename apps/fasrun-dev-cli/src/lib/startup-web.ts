@@ -18,7 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describeStartup, runStartup, type StartupOptions } from './startup.js';
 
 export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEnv = process.env) {
@@ -26,6 +26,11 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   const { outputDir } = describeStartup(options);
   const dir = await mkdtemp(join(tmpdir(), 'fasrun-startup-'));
   const keyFile = join(dir, 'initialAdminPassword');
+  // Only the random directory name is public. Resolve the private temp path in the administrator's shell.
+  const unlockCommand =
+    process.platform === 'darwin' && process.env.TMPDIR
+      ? 'pbcopy < "${TMPDIR}' + (process.env.TMPDIR.endsWith('/') ? '' : '/') + basename(dir) + '/initialAdminPassword"'
+      : '';
   let unlock = randomBytes(32).toString('hex');
   const cookie = 'fasrun_setup=' + randomBytes(32).toString('hex');
   await writeFile(keyFile, unlock, { mode: 0o600, flag: 'wx' });
@@ -150,7 +155,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         pending = '';
         return res.end(linking ? render() : accounts(draft, deadline));
       }
-      if (preparation.ready || !unlock) return res.end(unlockView(deadline));
+      if (preparation.ready || !unlock) return res.end(unlockView(deadline, unlock ? unlockCommand : ''));
       // A streamed response also works without JavaScript and needs no public status endpoint.
       res.write(head);
       let failure = '';
@@ -162,7 +167,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       } catch {
         return res.end(failure + '</body></html>');
       }
-      return res.end(unlockView(deadline, false, true));
+      return res.end(unlockView(deadline, unlockCommand, false, true));
     }
     if (
       req.method !== 'POST' ||
@@ -197,7 +202,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
             ),
           );
         }
-        return res.end(unlockView(deadline, true));
+        return res.end(unlockView(deadline, unlockCommand, true));
       }
       await preparation.prepare();
       if (!unlock || closedForInput) return reject(403);

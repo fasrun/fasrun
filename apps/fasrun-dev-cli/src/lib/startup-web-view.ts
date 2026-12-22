@@ -107,17 +107,22 @@ const primary = (label: string, attrs = '', tint = false) =>
   `<button type="submit" class="btn ${tint ? 'btn-tint' : 'btn-primary'}" ${attrs}>${label}${i.arrowRight}</button>`;
 const back = (attrs: string) =>
   `<button type="submit" class="btn btn-secondary" ${attrs}>${i.arrowLeft}${t('返回上一步', 'Back')}</button>`;
-const copy = (value: string) =>
-  `<div class="copy-box"><code class="copy-box-val mono">${esc(value)}</code><button class="copy-btn copy" type="button">${i.copy}${t('复制', 'Copy')}</button></div>`;
-export function unlockView(deadline: number, invalid = false, streamed = false) {
+const copy = (value: string, label = t('复制', 'Copy')) =>
+  `<div class="copy-box"><code class="copy-box-val mono">${esc(value)}</code><button class="copy-btn copy" type="button">${i.copy}${label}</button></div>`;
+export function unlockView(deadline: number, command: string, invalid = false, streamed = false) {
   return page(
     0,
     t('解锁 Fasrun', 'Unlock Fasrun'),
     `
-  <div class="view-header"><p class="view-subtitle">${t('请在安装服务器上读取终端提示的文件，将一次性解锁码粘贴到下方。只有能访问该文件的管理员才能继续。', 'Read the file shown in the installation terminal and paste its one-time code below. Only administrators with access to this file can continue.')}</p></div>
+  <div class="view-header"><p class="view-subtitle">${t('请在启动向导的电脑上获取一次性解锁码，粘贴到下方后继续。', 'Get the one-time code on the computer running setup and paste it below.')}</p></div>
   <form method="post" action="/unlock">
   ${password(t('初始解锁码', 'Initial unlock code'), 'key', '粘贴一次性解锁码', 'Paste the one-time code', 'required')}
-  <p class="hint-muted">${t('解锁码保存在终端提示的 initialAdminPassword 文件中。', 'Find initialAdminPassword at the path shown in your terminal.')}</p>
+  ${
+    command
+      ? `<div class="unlock-command"><p class="hint-muted">${t('在终端执行以下命令，复制一次性解锁码。', 'Run this command in Terminal to copy the one-time code.')}</p>
+    ${copy(command, t('复制命令', 'Copy command'))}</div>`
+      : `<p class="hint-muted">${t('请打开终端提示的 initialAdminPassword 文件，复制其中的解锁码。', 'Open the initialAdminPassword file shown in the terminal and copy the code.')}</p>`
+  }
   ${invalid ? alertBox(t('解锁码无效，请使用本次启动时生成的解锁码。', 'Invalid code. Use the code generated for this session.'), 'error') : ''}
   <div class="step-actions is-single">${primary(t('解锁并继续', 'Unlock and continue'), 'data-busy="正在校验…" data-busy-en="Checking…"')}</div></form>`,
     deadline,

@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { it, expect, afterEach, vi } from 'vitest';
 import { runStartup } from './lib/startup.js';
@@ -98,11 +98,27 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
         body: new URLSearchParams(data),
       });
     expect((await post('/unlock', { key }, '', 'http://127.0.0.1:1')).status).toBe(403);
-    expect((await post('/unlock', { key: 'wrong' })).status).toBe(403);
+    const invalid = await post('/unlock', { key: 'wrong' });
+    expect(invalid.status).toBe(403);
+    if (process.platform === 'darwin' && process.env.TMPDIR) {
+      const dir = basename(dirname(keyFile));
+      const command =
+        'pbcopy &lt; &quot;${TMPDIR}' +
+        (process.env.TMPDIR.endsWith('/') ? '' : '/') +
+        dir +
+        '/initialAdminPassword&quot;';
+      for (const page of [login, await invalid.text(), await (await fetch(origin)).text()]) {
+        expect(page).toContain('复制命令');
+        expect(page).toContain(command);
+        expect(page).not.toContain(keyFile);
+        expect(page).not.toContain(key);
+      }
+    } else expect(login).not.toContain('pbcopy');
     const unlocked = await post('/unlock', { key });
     expect(unlocked.status).toBe(303);
     const cookie = unlocked.headers.get('set-cookie')!.split(';')[0]!;
     expect(existsSync(keyFile)).toBe(false);
+    expect(await (await fetch(origin)).text()).not.toContain('pbcopy');
     expect((await post('/unlock', { key })).status).toBe(403);
     expect((await post('/apply', { confirm: 'true' }, cookie)).status).toBe(403);
     const accountData = {
