@@ -21,7 +21,6 @@
     const initial = step.textContent;
     function sync() {
       step.textContent = local.open ? step.dataset.local : initial;
-      root.querySelector('#number').textContent = local.open ? '2' : '1';
       if (!local.open) {
         pass.type = 'password';
         pass.value = '';

@@ -60,6 +60,8 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
       expect(readFileSync(join(THEME_LOGIN_DIR, page), 'utf8')).toContain('; section>');
     }
     const login = readFileSync(join(THEME_LOGIN_DIR, 'login.ftl'), 'utf8');
+    expect(template).toContain('class="lang-switch"');
+    expect(template).toContain('<footer class="auth-footer">Fasrun · ${msg("fasrunManaged")}</footer>');
     expect(login).toContain('realm.password');
     expect(login).toContain('p.loginUrl');
     expect(login).toContain('url.loginAction');
@@ -91,6 +93,11 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
     expect(loginLightHtml).not.toMatch(/<img\b|<svg\b/i);
     expect(loginLightHtml).toContain('--fasrun-color-bg');
     expect(loginLightHtml).toContain('id="social-feishu"');
+    expect(loginLightHtml.match(/class="context-check"/g)).toHaveLength(2);
+    expect(loginLightHtml).toContain('产品授权 · Fasrun Team');
+    expect(loginLightHtml.match(/身份认证由 Keycloak 提供/g)).toHaveLength(1);
+    expect(loginLightHtml).toContain('class="node-live-dot"');
+    expect(loginLightHtml).not.toContain('class="context-step-badge"');
     expect(loginLightHtml).toContain('使用飞书登录');
     expect(loginLightHtml).toContain('使用组织的飞书账号登录');
     expect(loginLightHtml).toContain('data:image/png;base64,');

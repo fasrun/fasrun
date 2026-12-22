@@ -21,8 +21,14 @@
       transition: fill 260ms ease, opacity 260ms ease;
     }
 
+    @keyframes statusBlink {
+      0%, 56%, 100% { opacity: 1; }
+      68%, 87% { opacity: 0.16; }
+    }
+
+    .srv-led-bar,
     .srv-led-glow {
-      animation: ledBreathe 2.6s ease-in-out infinite;
+      animation: statusBlink 1.6s ease-in-out infinite;
     }
 
     .srv-led-glow.is-warn {
