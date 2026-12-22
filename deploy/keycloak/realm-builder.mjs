@@ -48,9 +48,9 @@ export function buildRealm({ plan, portalUrl }) {
     // Pre-provisioned users have one display name. Do not interrupt SSO for a Western surname.
     requiredActions: [
       {
-        alias: 'CONFIGURE_TOTP',
-        name: 'Configure OTP',
-        providerId: 'CONFIGURE_TOTP',
+        alias: 'UPDATE_PASSWORD',
+        name: 'Update Password',
+        providerId: 'UPDATE_PASSWORD',
         enabled: true,
         defaultAction: false,
         priority: 10,
@@ -158,8 +158,8 @@ export function buildRealm({ plan, portalUrl }) {
           : {}),
         ...(local
           ? {
-              credentials: [{ type: 'password', value: '${env.FASRUN_STARTUP_ADMIN_PASSWORD}', temporary: false }],
-              requiredActions: ['CONFIGURE_TOTP'],
+              credentials: [{ type: 'password', value: '${env.FASRUN_STARTUP_ADMIN_PASSWORD}', temporary: true }],
+              requiredActions: ['UPDATE_PASSWORD'],
             }
           : {}),
       };

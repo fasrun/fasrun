@@ -18,6 +18,12 @@ const secret = config.deferLogin
   ? ''
   : process.env[secretKey] || (await readCredential(dir, slack ? 'slack:' + id : 'feishu:' + id, process.env));
 const env = { ...process.env, FASRUN_STARTUP_DIR: dir, [idKey]: id, [secretKey]: secret };
+// The Web wizard provisions a separate temporary password for the Keycloak account.
+try {
+  env.FASRUN_STARTUP_ADMIN_PASSWORD = await readCredential(dir, 'keycloak:fasrun-admin', process.env);
+} catch (error) {
+  if (error.code !== 'ENOENT' || !env.FASRUN_STARTUP_ADMIN_PASSWORD) throw error;
+}
 delete env[slack ? 'FASRUN_FEISHU_APP_SECRET' : 'FASRUN_SLACK_CLIENT_SECRET'];
 delete env.FASRUN_STARTUP_MASTER_KEY;
 const child = spawn('docker', ['compose', '-f', join(base, 'docker-compose.yml'), 'up', '--build', '-d'], {

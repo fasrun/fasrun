@@ -170,7 +170,7 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     expect(html).toContain('>暂不关联</span>');
     expect(html).toContain('LingKong-AI');
     expect(html).toContain('<code>fasrun-admin</code>');
-    expect(html).toContain('强制开启 TOTP 多因素认证');
+    expect(html).toContain('账号和密码');
     expect(html).toContain('一次性解锁码已失效');
     expect(html).toContain('确认并开始初始化</span></button>');
     expect(html).toContain('请核对以下配置信息。确认后系统将写入本机安全存储、初始化身份域并创建系统账号。');

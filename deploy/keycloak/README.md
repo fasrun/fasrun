@@ -8,7 +8,7 @@
 2. 运行 `fasrun startup --web --confirm`。打开终端提示的 `127.0.0.1` 地址。在安装机上读取终端提示的 `initialAdminPassword` 文件，把一次性解锁码粘贴到解锁页。文件权限为 `0600`，解锁成功后立即删除。向导在 15 分钟后、5 次解锁失败或提交成功后关闭。
 3. 确认组织与系统账号。默认创建「灵控智能」和「核心研发组」，并为组织管理员、团队负责人、成员、只读成员预设显示名称。每个账号有固定的成员 ID，权限归属系统账号。门户地址、组织标识与签发地址在高级设置中。
 4. 选择飞书或 Slack，授权后按姓名选择关联人员。也可点「稍后关联」，直接创建系统账号。未关联的成员没有登录凭据，应急管理员可以独立登录。确认前可逐步返回，修改后再确认。切换身份来源会清除上一个来源的候选人。
-5. 预览并确认。首次写入数据库时，立即在验证器中绑定只显示一次的应急管理员 TOTP。不要把绑定链接复制到日志或工单。Keycloak 里的 `fasrun-admin` 首次登录还会单独要求绑定 OTP。
+5. 预览并确认。首次创建时请保存完成页仅显示一次的工作台应急账号临时密码。Keycloak 的 `fasrun-admin` 通过账号密码登录，首次需修改密码，无需绑定验证器。重复初始化不会重置密码。独立的后端本地认证服务仍保留原有 TOTP 校验。
 
 再次执行同一命令会发放新解锁码，解锁后加载同一输出目录的 `startup.json` 供修改。不要更改已初始化组织的标识或替换已绑定的 Open ID。非交互方式可运行 `fasrun startup --confirm`，分别用 `FASRUN_FEISHU_ORG_ADMIN_SUBJECT`、`FASRUN_FEISHU_TEAM_LEAD_SUBJECT`、`FASRUN_FEISHU_MEMBER_SUBJECT` 与 `FASRUN_FEISHU_VIEWER_SUBJECT` 指定 Open ID。
 
@@ -31,7 +31,7 @@
 
 向导可直接粘贴应用密钥，默认隐藏。确认时使用 AES-256-GCM 加密后写入输出目录的 `feishu.enc` 或 `slack.enc`，主密钥默认单独保存在安装用户的 `~/.fasrun/secrets/startup.key`，限制为本人读写。请分别备份。容器或多机部署可在向导和启动进程注入相同的 `FASRUN_STARTUP_MASTER_KEY`（32 字节随机值的 Base64 编码），由部署系统保管。已有外部 Secret 时优先注入应用凭据，网页留空即可。Slack 使用 `FASRUN_SLACK_CLIENT_ID` 和 `FASRUN_SLACK_CLIENT_SECRET`。
 
-在仓库根目录设置 `FASRUN_STARTUP_ADMIN_PASSWORD` 后运行以下命令。启动器在本机读取配置、解密并注入 Docker Compose 子进程的环境。默认使用 `deploy/keycloak/generated`，自定义目录时设置 `FASRUN_STARTUP_DIR`。使用自定义飞书变量名时，请将其映射为 `FASRUN_FEISHU_APP_SECRET` 后启动。不要输出含密钥的环境或展开后的 Compose 配置。
+在仓库根目录运行以下命令。Web 初装使用单独加密保存的 `keycloak-admin.enc` 注入 Keycloak 临时密码。仅命令行安装或旧版配置需设置 `FASRUN_STARTUP_ADMIN_PASSWORD`。启动器在本机读取配置、解密并注入 Docker Compose 子进程的环境。默认使用 `deploy/keycloak/generated`，自定义目录时设置 `FASRUN_STARTUP_DIR`。使用自定义飞书变量名时，请将其映射为 `FASRUN_FEISHU_APP_SECRET` 后启动。不要输出含密钥的环境或展开后的 Compose 配置。
 
 ```sh
 node deploy/keycloak/start.mjs
