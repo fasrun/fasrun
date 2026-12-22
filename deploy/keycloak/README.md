@@ -18,6 +18,8 @@
 
 向导通过企业应用凭据获取租户令牌。授权应用以应用身份读取通讯录、部门及用户基础信息并发布，设置可访问的部门或成员。支持按授权部门及单独授权的用户同步，只有用户组授权时请补充部门或人员范围。可以预设 `FASRUN_FEISHU_APP_ID` 与 `FASRUN_FEISHU_APP_SECRET`。
 
+同步失败时，先看向导提示的步骤。验证凭证失败时，检查 App ID 和 App Secret 是否来自同一个企业自建应用。读取通讯录时若出现 [飞书错误码 99991672](https://open.feishu.cn/document/faq/trouble-shooting/how-to-fix-the-99991672-error?lang=zh-CN)，从向导打开「飞书权限管理」，按需要开通提示中的应用身份权限，检查通讯录数据范围并发布。权限生效后，在同一向导中点击「重试同步」。已通过验证的密钥在确认前仅保留在当前向导进程内，无需重复粘贴。
+
 ## Slack
 
 [Slack 应用安装授权](https://docs.slack.dev/authentication/installing-with-oauth/)与[个人登录](https://docs.slack.dev/authentication/sign-in-with-slack/)分开进行。先在 Slack 应用中允许 `users:read`。登录回调为 `<Keycloak 签发地址>/broker/slack/endpoint`，请在高级设置中填写可访问的 HTTPS 签发地址，并把回调加入应用的 Redirect URLs。支持两种成员同步方式。
@@ -43,7 +45,7 @@ export FASRUN_OIDC_ISSUER=http://127.0.0.1:8080/realms/fasrun
 pnpm --filter @fasrun/fasrun-portal-web start
 ```
 
-打开 `http://127.0.0.1:7013/`，按所选来源登录，也可使用 `/auth/login?idp_hint=slack` 或  `/auth/login?idp_hint=feishu`。成员登录后进入工作台，只有平台管理权限的应急账号进入管理控制台。未配置 Core 时门户从已验证的角色声明计算内置权限，不提供业务 API 代理。会话保存在单个门户进程内，重启后需重新登录。
+打开 `http://127.0.0.1:7013/`，按所选来源登录，也可使用 `/auth/login?idp_hint=slack` 或 `/auth/login?idp_hint=feishu`。成员登录后进入工作台，只有平台管理权限的应急账号进入管理控制台。未配置 Core 时门户从已验证的角色声明计算内置权限，不提供业务 API 代理。会话保存在单个门户进程内，重启后需重新登录。
 
 ## 部署注意事项
 

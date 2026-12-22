@@ -22,17 +22,73 @@ interface Page<T> {
   page_token?: string;
 }
 
-export async function syncFeishuDirectory(appId: string, secret: string): Promise<Contact[]> {
+interface FeishuResult {
+  code?: number;
+  error?: { permission_violations?: { subject?: string }[] };
+}
+
+const authStep = '验证应用凭证';
+export class FeishuSyncError extends Error {
+  constructor(
+    step: string,
+    advice: string,
+    readonly permissionDenied = false,
+  ) {
+    super('飞书 · ' + step + '失败。' + advice);
+  }
+}
+
+// Only expose local messages, numeric status codes and contact permission identifiers.
+// Vendor payloads and exception messages may contain credentials or personal data.
+function rejected(step: string, status: number, result: FeishuResult | null) {
+  const code =
+    typeof result?.code === 'number' && Number.isSafeInteger(result.code) && result.code !== 0
+      ? result.code
+      : undefined;
+  const suffix = '（HTTP ' + String(status) + (code !== undefined ? ' · 飞书错误码 ' + String(code) : '') + '）';
+  const denied = code === 99991672 || status === 403;
+  let advice: string;
+  if (status === 429) advice = '请求过于频繁，请稍后重试。';
+  else if (status >= 500) advice = '飞书服务暂时不可用，请稍后重试。';
+  else if (!result || typeof result.code !== 'number') advice = '未收到有效的飞书响应，请检查网络代理。';
+  else if (step === authStep)
+    advice = '请在企业自建应用的「凭证与基础信息」中重新复制同一应用的 App ID 和 App Secret。';
+  else if (denied) {
+    const violations = result.error?.permission_violations;
+    const scopes = Array.isArray(violations)
+      ? violations
+          .map((v) => v?.subject)
+          .filter((s): s is string => typeof s === 'string' && /^contact:[a-z0-9_.:]{1,96}$/.test(s))
+      : [];
+    const required = scopes.length ? '飞书要求的权限选项为 ' + [...new Set(scopes)].join('、') + '。' : '';
+    advice =
+      '请在应用的「权限管理」检查应用身份权限和通讯录数据范围。' + required + '如有变更，请发布并等待审批生效后重试。';
+  } else if (status === 401) advice = '应用访问令牌无效或已过期，请重新同步。';
+  else advice = '请检查应用可访问的部门和成员范围。如仍失败，请使用错误码排查。';
+  return new FeishuSyncError(step, advice + suffix, denied);
+}
+
+export async function syncFeishuDirectory(appId: string, secret: string, onVerified: () => void = () => {}) {
   const api = 'https://open.feishu.cn/open-apis/';
   const signal = AbortSignal.timeout(90000);
-  async function request<T>(path: string, init: RequestInit) {
-    const res = await fetch(api + path, { ...init, signal, redirect: 'error' });
-    if (!res.ok) throw new Error('Feishu request rejected');
-    const result = (await res.json()) as T & { code: number };
-    if (result.code !== 0) throw new Error('Feishu authorization failed');
+  async function request<T>(step: string, path: string, init: RequestInit) {
+    let response: Response;
+    try {
+      response = await fetch(api + path, { ...init, signal, redirect: 'error' });
+    } catch {
+      throw new FeishuSyncError(
+        step,
+        signal.aborted ? '同步超时，请稍后重试。' : '无法连接 open.feishu.cn，请检查安装机的网络和代理。',
+      );
+    }
+    const result = (await response.json().catch(() => null)) as (T & FeishuResult) | null;
+    if (!response.ok || result?.code !== 0) throw rejected(step, response.status, result);
+    if (step !== authStep && (!('data' in result) || !result.data))
+      throw new FeishuSyncError(step, '飞书没有返回通讯录数据。');
     return result;
   }
   const { tenant_access_token: token } = await request<{ tenant_access_token: string }>(
+    authStep,
     'auth/v3/tenant_access_token/internal',
     {
       method: 'POST',
@@ -40,17 +96,21 @@ export async function syncFeishuDirectory(appId: string, secret: string): Promis
       body: JSON.stringify({ app_id: appId, app_secret: secret }),
     },
   );
-  if (!token) throw new Error('Missing tenant access');
+  if (!token) throw new FeishuSyncError(authStep, '飞书未返回应用访问令牌。');
+  onVerified();
   const headers = { authorization: 'Bearer ' + token };
   const types = { user_id_type: 'open_id', department_id_type: 'open_department_id' };
-  async function* pages<T>(path: string, params: Record<string, string> = {}) {
+  async function* pages<T>(step: string, path: string, params: Record<string, string> = {}) {
     const query = new URLSearchParams({ ...types, ...params, page_size: '50' });
     const seen = new Set<string>();
     while (true) {
-      const { data } = await request<{ data: Page<T> }>('contact/v3/' + path + '?' + query.toString(), { headers });
+      const { data } = await request<{ data: Page<T> }>(step, 'contact/v3/' + path + '?' + query.toString(), {
+        headers,
+      });
       yield data;
       if (!data.has_more) return;
-      if (!data.page_token || seen.has(data.page_token)) throw new Error('Invalid directory cursor');
+      if (!data.page_token || seen.has(data.page_token))
+        throw new FeishuSyncError(step, '飞书返回的分页标记无效，请重新同步。');
       seen.add(data.page_token);
       query.set('page_token', data.page_token);
     }
@@ -59,22 +119,34 @@ export async function syncFeishuDirectory(appId: string, secret: string): Promis
   const direct = new Set<string>();
   const departments = new Map<string, string>();
   const contacts = new Map<string, Contact>();
-  for await (const scope of pages('scopes')) {
+  for await (const scope of pages('读取通讯录授权范围', 'scopes')) {
     for (const id of scope.department_ids ?? []) roots.add(id);
     for (const id of scope.user_ids ?? []) direct.add(id);
   }
+  let warning = '';
   for (const id of roots) {
     const path = 'departments/' + encodeURIComponent(id);
-    if (id === '0') departments.set(id, '');
-    else {
-      const { data } = await request<{ data: { department: Department } }>(
-        'contact/v3/' + path + '?' + new URLSearchParams(types).toString(),
-        { headers },
-      );
-      departments.set(id, data.department.name);
+    departments.set(id, '');
+    if (id !== '0') {
+      try {
+        const { data } = await request<{ data: { department?: Department } }>(
+          '读取部门名称',
+          'contact/v3/' + path + '?' + new URLSearchParams(types).toString(),
+          { headers },
+        );
+        departments.set(id, data.department?.name ?? '');
+      } catch (error) {
+        if (!(error instanceof FeishuSyncError && error.permissionDenied)) throw error;
+      }
     }
-    for await (const page of pages<Department>(path + '/children', { fetch_child: 'true' })) {
-      for (const dept of page.items ?? []) departments.set(dept.open_department_id, dept.name);
+    // A missing child-department scope must not hide directly authorized users.
+    try {
+      for await (const page of pages<Department>('读取子部门', path + '/children', { fetch_child: 'true' })) {
+        for (const dept of page.items ?? []) departments.set(dept.open_department_id, dept.name);
+      }
+    } catch (error) {
+      if (!(error instanceof FeishuSyncError && error.permissionDenied)) throw error;
+      warning = error.message;
     }
   }
   function add(user: User, department = '') {
@@ -89,16 +161,32 @@ export async function syncFeishuDirectory(appId: string, secret: string): Promis
     contacts.set(user.open_id, { subject: user.open_id, name: user.name, department: label });
   }
   for (const [id, name] of departments) {
-    for await (const page of pages<User>('users/find_by_department', { department_id: id })) {
-      for (const user of page.items ?? []) add(user, name);
+    try {
+      for await (const page of pages<User>('读取部门成员', 'users/find_by_department', { department_id: id })) {
+        for (const user of page.items ?? []) add(user, name);
+      }
+    } catch (error) {
+      if (!(error instanceof FeishuSyncError && error.permissionDenied)) throw error;
+      warning = error.message;
+      break;
     }
   }
   const ids = [...direct].filter((id) => !contacts.has(id));
   for (let i = 0; i < ids.length; i += 50) {
     const query = new URLSearchParams(types);
     for (const id of ids.slice(i, i + 50)) query.append('user_ids', id);
-    const { data } = await request<{ data: Page<User> }>('contact/v3/users/batch?' + query.toString(), { headers });
-    for (const user of data.items ?? []) if (direct.has(user.open_id)) add(user);
+    try {
+      const { data } = await request<{ data: Page<User> }>(
+        '读取单独授权的成员',
+        'contact/v3/users/batch?' + query.toString(),
+        { headers },
+      );
+      for (const user of data.items ?? []) if (direct.has(user.open_id)) add(user);
+    } catch (error) {
+      if (!(error instanceof FeishuSyncError && error.permissionDenied)) throw error;
+      warning = error.message;
+      break;
+    }
   }
-  return [...contacts.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+  return { people: [...contacts.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')), warning };
 }
