@@ -102,8 +102,10 @@ a {
   font-variant-numeric: tabular-nums;
 }
 .split-shell {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: clamp(420px, 44%, 620px) 1fr;
   background: var(--surface-canvas);
   align-items: start;
@@ -111,7 +113,7 @@ a {
 .studio-panel {
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -336,11 +338,14 @@ a {
   flex-direction: column;
   justify-content: space-between;
   background: var(--surface-canvas);
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
+}
+.wizard-header,
+.wizard-footer {
+  flex: none;
 }
 .wizard-header {
-  position: sticky;
-  top: 0;
   z-index: 2;
   padding: 24px var(--panel-inset) 16px;
   background: var(--surface-canvas);
@@ -398,6 +403,9 @@ a {
 }
 .wizard-center {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   padding: 16px var(--panel-inset) 32px;
@@ -750,10 +758,14 @@ a {
   border-color: var(--brand-primary);
   box-shadow: 0 0 0 3px var(--brand-ring);
 }
-.field-input.is-error {
+.field-input[aria-invalid="true"] {
   border-color: var(--err-icon);
   background: var(--err-bg);
 }
+.field-input[name="appId"] {
+  font-family: var(--font-mono);
+}
+
 .input-suffix-btn {
   position: absolute;
   right: 6px;
@@ -1377,10 +1389,13 @@ a {
 @media (max-width: 960px) {
   .split-shell {
     grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
   }
   .studio-panel {
     position: relative;
     height: auto;
+    max-height: 40dvh;
+    overflow-y: auto;
     border-right: none;
     border-bottom: 1px solid var(--border-hairline);
   }
@@ -1392,7 +1407,7 @@ a {
   }
   .hardware-rig {
     width: 96%;
-    max-width: 500px;
+    max-width: min(500px, 30dvh);
   }
   .setup-guide {
     margin: 0 24px 22px;
@@ -1419,7 +1434,6 @@ a {
   }
   .wizard-panel {
     --panel-inset: 24px;
-    min-height: auto;
   }
   .wizard-header {
     padding-block: 20px 12px;
@@ -1672,6 +1686,23 @@ form[aria-busy='true'] {
   .section-block,
   .disclosure-panel {
     padding: 12px;
+  }
+}
+@media (max-width: 960px) and (max-height: 700px) {
+  .hardware-stage {
+    display: none;
+  }
+  .setup-guide {
+    margin-block: 10px;
+  }
+}
+@media (max-height: 500px) {
+  .split-shell {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: 1fr;
+  }
+  .studio-panel {
+    display: none;
   }
 }
 @media (max-height: 700px) {

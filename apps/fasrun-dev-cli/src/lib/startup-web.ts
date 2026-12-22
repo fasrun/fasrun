@@ -7,6 +7,7 @@ import {
   accounts,
   complete,
   form,
+  type LinkIssue,
   review,
   unlockView,
   roleKeys,
@@ -43,7 +44,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   let connection: { id: string; secret: string; people: Contact[]; external: boolean } | undefined;
   let grant: { state: string; id: string; secret: string; expires: number; external: boolean } | undefined;
   const redirect = env.FASRUN_SLACK_REDIRECT_URL ?? '';
-  const render = (message = '') =>
+  const render = (message: LinkIssue = '') =>
     form(
       draft,
       deadline,
@@ -348,7 +349,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         feishuSecretEnv: secretName,
         users,
       };
-      const invalid = (message: string) => {
+      const invalid = (message: LinkIssue) => {
         res.statusCode = 400;
         return res.end(render(message));
       };
@@ -367,7 +368,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         const { FeishuSyncError, syncFeishuDirectory } = await adapters.feishu();
         try {
           const { readCredential } = await adapters.credentials();
-          if (!appId) return invalid(slack ? '请先填写 Slack Client ID。' : '请先填写飞书 App ID。');
+          if (!appId) return invalid({ missingId: true });
           const provided = get('secret');
           const external = env[secretName];
           if (external && provided && provided !== external)

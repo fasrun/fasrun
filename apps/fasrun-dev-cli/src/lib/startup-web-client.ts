@@ -5,6 +5,12 @@ import { createHash } from 'node:crypto';
 export const script = String.raw`
 const one = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
+one('[name="appId"][aria-invalid]')?.addEventListener('input', ({target}) => {
+  if (!target.value.trim()) return;
+  target.removeAttribute('aria-invalid');
+  target.removeAttribute('aria-describedby');
+  one('#app-id-error')?.remove();
+});
 const choices = all('select').map((list) => [list, [...list.options]]);
 const langButtons = all('[data-language]');
 const text = (zh, en) => (document.documentElement.lang === 'en' ? en : zh);
