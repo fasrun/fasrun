@@ -219,7 +219,7 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
     async provisionOrganization(input) {
       const parsed = ProvisionOrganizationInputSchema.parse(input.payload);
       const registry = await loadOrgRegistry();
-      if (registry.some((o) => o.slug === parsed.slug)) {
+      if (registry.some((o) => o.slug.toLowerCase() === parsed.slug.toLowerCase())) {
         throw new FasrunError(ErrorCodes.CONFLICT, `Organization slug "${parsed.slug}" already exists`, {
           slug: parsed.slug,
           problemCode: 'identity.organization_slug_conflict',

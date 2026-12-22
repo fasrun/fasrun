@@ -145,7 +145,7 @@ describe('TC-UI-007: C13 Usage Insights & C14–C18 Platform Settings Secondary 
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', '星河智算研究院', nameEl);
         nameEl.dispatchEvent(new Event('input', { bubbles: true }));
-        Reflect.set(HTMLInputElement.prototype, 'value', 'xinghe-ai-lab', slugEl);
+        Reflect.set(HTMLInputElement.prototype, 'value', 'XingHe-AI-Lab', slugEl);
         slugEl.dispatchEvent(new Event('input', { bubbles: true }));
         Reflect.set(HTMLInputElement.prototype, 'value', '方清晏', adminNameEl);
         adminNameEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -155,7 +155,7 @@ describe('TC-UI-007: C13 Usage Insights & C14–C18 Platform Settings Secondary 
       act(() => {
         (c14.container.querySelector('[data-testid="c14-provision-btn"]') as HTMLButtonElement).click();
       });
-      expect(c14.container.querySelector('[data-testid="c14-org-row-xinghe-ai-lab"]')).not.toBeNull();
+      expect(c14.container.querySelector('[data-testid="c14-org-row-XingHe-AI-Lab"]')).not.toBeNull();
     } finally {
       c14.unmount();
     }

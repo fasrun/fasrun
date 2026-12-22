@@ -29,13 +29,15 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     const audit = createPostgresAuditService(pool);
     const password = randomBytes(24).toString('hex');
     const masterKey32 = randomBytes(32);
-    const input = { accountNames: { org_admin: '陈月' } };
+    const input = { orgSlug: 'LingKong-AI', accountNames: { org_admin: '陈月' } };
     const result = await runStartupBootstrap(input, { database, audit, password, masterKey32 });
-    const repeat = await runStartupBootstrap(input, { database, audit });
+    const repeat = await runStartupBootstrap({ ...input, orgSlug: 'lingkong-ai' }, { database, audit });
+    expect(repeat.plan).toEqual(result.plan);
     expect(repeat.changed).toBe(false);
     expect(repeat.totpUri).toBeUndefined();
     const org = result.plan.organization.id;
     const directory = createIdentityDirectoryRepository(database);
+    expect((await directory.getOrganization(org))?.slug).toBe('LingKong-AI');
     const rbac = createRbacRepository(database);
     expect((await directory.listTeams(org)).map((t) => t.slug)).toEqual(['core-engineering']);
     expect(await directory.listMembers(org)).toHaveLength(5);

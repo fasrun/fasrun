@@ -56,7 +56,6 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   const summary = describeStartup(options);
   const { plan, portalUrl, outputDir, callback, feishuSecretEnv } = summary;
   if (!options.confirm || options.planOnly) return { ...summary, mode: 'plan' as const };
-  const realm = buildRealm({ plan, portalUrl });
   const slack = options.provider === 'slack';
   const template = [
     'FASRUN_PORTAL_BASE_URL=' + portalUrl,
@@ -78,28 +77,32 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
     '',
   ].join('\n');
   await mkdir(outputDir, { recursive: true, mode: 0o700 });
-  await save(
-    outputDir,
-    'startup.json',
-    JSON.stringify(
-      {
-        orgName: plan.organization.name,
-        orgSlug: plan.organization.slug,
-        keycloakUrl: plan.identityProvider.issuer,
-        portalUrl,
-        provider: plan.identityProvider.provider,
-        ...(slack
-          ? { slackClientId: options.slackClientId, slackTeamId: options.slackTeamId }
-          : { feishuAppId: options.feishuAppId ?? '', feishuSecretEnv }),
-        deferLogin: options.deferLogin ?? false,
-        accountNames: options.accountNames ?? {},
-        users: options.users ?? {},
-      },
-      null,
-      2,
-    ),
-  );
-  await save(outputDir, 'realm-fasrun.json', JSON.stringify(realm, null, 2) + '\n');
+  async function savePlan(resolvedPlan: typeof plan) {
+    const realm = buildRealm({ plan: resolvedPlan, portalUrl });
+    await save(
+      outputDir,
+      'startup.json',
+      JSON.stringify(
+        {
+          orgName: resolvedPlan.organization.name,
+          orgSlug: resolvedPlan.organization.slug,
+          keycloakUrl: resolvedPlan.identityProvider.issuer,
+          portalUrl,
+          provider: resolvedPlan.identityProvider.provider,
+          ...(slack
+            ? { slackClientId: options.slackClientId, slackTeamId: options.slackTeamId }
+            : { feishuAppId: options.feishuAppId ?? '', feishuSecretEnv }),
+          deferLogin: options.deferLogin ?? false,
+          accountNames: options.accountNames ?? {},
+          users: options.users ?? {},
+        },
+        null,
+        2,
+      ),
+    );
+    await save(outputDir, 'realm-fasrun.json', JSON.stringify(realm, null, 2) + '\n');
+  }
+  await savePlan(plan);
   await save(outputDir, '.env.example', template);
   await save(
     outputDir,
@@ -123,6 +126,8 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
       ...(env.FASRUN_STARTUP_ADMIN_PASSWORD ? { password: env.FASRUN_STARTUP_ADMIN_PASSWORD } : {}),
       ...(env.FASRUN_TOTP_MASTER_KEY ? { masterKey32: Buffer.from(env.FASRUN_TOTP_MASTER_KEY, 'base64') } : {}),
     });
+    // When an existing organization differs only in case, keep its spelling in both files.
+    if (bootstrap.plan.organization.slug !== plan.organization.slug) await savePlan(bootstrap.plan);
     return { ...summary, ...bootstrap, mode: 'applied' as const };
   } finally {
     await pool.end();

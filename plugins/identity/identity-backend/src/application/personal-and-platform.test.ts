@@ -801,7 +801,7 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     const provisioned = await platformService.provisionOrganization({
       payload: {
         name: '云帆科技',
-        slug: 'yunfan',
+        slug: 'YunFan',
         firstAdminName: '李管理员',
         firstAdminEmail: 'admin@yunfan.test',
         initialMonthlyBudgetUsd: 1200,
@@ -810,14 +810,14 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
       actorId: 'mem_platform_admin',
       requestId: 'req-prov-1',
     });
-    expect(provisioned.organization.slug).toBe('yunfan');
+    expect(provisioned.organization.slug).toBe('YunFan');
     expect(provisioned.firstAdmin.email).toBe('admin@yunfan.test');
     expect(budgetHook).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: provisioned.organization.orgId, monthlyLimitUsd: 1200 }),
     );
     expect(await platformService.listOrganizations()).toHaveLength(1);
 
-    // Duplicate slug rejected with 409
+    // Case-only duplicate slug rejected with 409
     await expect(
       platformService.provisionOrganization({
         payload: {
