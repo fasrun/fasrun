@@ -21,7 +21,7 @@ export interface PortalOidcOptions {
 }
 export interface PortalAuthSession {
   authMode: 'oidc';
-  provider: 'feishu' | 'local_admin';
+  provider: 'feishu' | 'slack' | 'local_admin';
   user: { sub: string; memberId: string; name: string; email: string };
   orgId: string;
   orgName: string;
@@ -145,7 +145,12 @@ async function snapshot(payload: JWTPayload, token: string, core: string | null)
     throw new Error('No eligible scope');
   return {
     authMode: 'oidc',
-    provider: payload.identity_provider === 'feishu' ? 'feishu' : 'local_admin',
+    provider:
+      payload.identity_provider === 'slack'
+        ? 'slack'
+        : payload.identity_provider === 'feishu'
+          ? 'feishu'
+          : 'local_admin',
     user,
     orgId,
     orgName: org.name,
@@ -266,7 +271,7 @@ export function registerOidc(
       code_challenge_method: 'S256',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     });
-    if (query.idp_hint === 'feishu') params.set('kc_idp_hint', 'feishu');
+    if (query.idp_hint === 'feishu' || query.idp_hint === 'slack') params.set('kc_idp_hint', query.idp_hint);
     transactions.set(state, Date.now() + 300000);
     const ticket = await seal(txn, { state, nonce, verifier, returnTo: safeReturn(query.returnTo) }, 300);
     return reply.header('set-cookie', cookie(txn, ticket, 300)).redirect(base + 'auth?' + params.toString());

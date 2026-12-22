@@ -1277,7 +1277,7 @@ export function PortalWorkbenchApp({
                   name: authSession.user.name,
                   email: authSession.user.email,
                   teamName: authSession.teamName ?? '全部团队',
-                  source: authSession.provider === 'feishu' ? ('idp' as const) : ('local' as const),
+                  source: authSession.provider !== 'local_admin' ? ('idp' as const) : ('local' as const),
                   roles: authSession.roles,
                   active: true,
                   deactivatedAt: null,

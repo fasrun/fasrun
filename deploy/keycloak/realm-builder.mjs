@@ -81,32 +81,62 @@ export function buildRealm({ plan, portalUrl }) {
         attributes: { 'oauth2.device.authorization.grant.enabled': 'true' },
       },
     ],
-    identityProviders: [
-      {
-        alias: 'feishu',
-        providerId: 'oidc',
-        displayName: '飞书',
-        enabled: true,
-        trustEmail: false,
-        storeToken: false,
-        firstBrokerLoginFlowAlias: 'first broker login',
-        config: {
-          authorizationUrl: 'https://open.feishu.cn/open-apis/authen/v1/authorize',
-          tokenUrl: 'https://open.feishu.cn/open-apis/authen/v1/oidc/access_token',
-          userInfoUrl: 'https://open.feishu.cn/open-apis/authen/v1/user_info',
-          clientId: '${env.FASRUN_FEISHU_APP_ID}',
-          clientSecret: '${env.FASRUN_FEISHU_APP_SECRET}',
-          clientAuthMethod: 'client_secret_post',
-          defaultScope: 'openid profile email',
-          syncMode: 'IMPORT',
-        },
-      },
-    ],
+    identityProviders:
+      !plan.identityProvider.feishu.enabled && !plan.identityProvider.slack?.enabled
+        ? []
+        : plan.identityProvider.provider === 'slack'
+          ? [
+              {
+                alias: 'slack',
+                providerId: 'oidc',
+                displayName: 'Slack',
+                enabled: true,
+                trustEmail: false,
+                storeToken: false,
+                config: {
+                  issuer: 'https://slack.com',
+                  authorizationUrl: 'https://slack.com/openid/connect/authorize',
+                  tokenUrl: 'https://slack.com/api/openid.connect.token',
+                  userInfoUrl: 'https://slack.com/api/openid.connect.userInfo',
+                  jwksUrl: 'https://slack.com/openid/connect/keys',
+                  validateSignature: 'true',
+                  useJwksUrl: 'true',
+                  disableUserInfo: 'true',
+                  clientId: '${env.FASRUN_SLACK_CLIENT_ID}',
+                  clientSecret: '${env.FASRUN_SLACK_CLIENT_SECRET}',
+                  clientAuthMethod: 'client_secret_post',
+                  defaultScope: 'openid profile email',
+                  syncMode: 'IMPORT',
+                  fasrunTeam: plan.identityProvider.slack.teamId,
+                },
+              },
+            ]
+          : [
+              {
+                alias: 'feishu',
+                providerId: 'oidc',
+                displayName: '飞书',
+                enabled: true,
+                trustEmail: false,
+                storeToken: false,
+                firstBrokerLoginFlowAlias: 'first broker login',
+                config: {
+                  authorizationUrl: 'https://open.feishu.cn/open-apis/authen/v1/authorize',
+                  tokenUrl: 'https://open.feishu.cn/open-apis/authen/v1/oidc/access_token',
+                  userInfoUrl: 'https://open.feishu.cn/open-apis/authen/v1/user_info',
+                  clientId: '${env.FASRUN_FEISHU_APP_ID}',
+                  clientSecret: '${env.FASRUN_FEISHU_APP_SECRET}',
+                  clientAuthMethod: 'client_secret_post',
+                  defaultScope: 'openid profile email',
+                  syncMode: 'IMPORT',
+                },
+              },
+            ],
     users: accounts.map(({ memberId, username, role, name, email, subject }) => {
       const local = role === 'platform_admin';
       const linked = !local && subject !== memberId;
       return {
-        id: subject,
+        id: memberId,
         username,
         enabled: local || linked,
         firstName: name,
@@ -120,7 +150,11 @@ export function buildRealm({ plan, portalUrl }) {
           ...(local ? {} : { team_id: [team.id], team_name: [team.name] }),
         },
         ...(linked
-          ? { federatedIdentities: [{ identityProvider: 'feishu', userId: subject, userName: username }] }
+          ? {
+              federatedIdentities: [
+                { identityProvider: plan.identityProvider.provider, userId: subject, userName: username },
+              ],
+            }
           : {}),
         ...(local
           ? {

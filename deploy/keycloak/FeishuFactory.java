@@ -32,10 +32,35 @@ public final class FeishuFactory extends OIDCIdentityProviderFactory {
     @Override public int order() { return 10; }
 
     @Override public OIDCIdentityProvider create(KeycloakSession session, IdentityProviderModel model) {
+        if ("slack".equals(model.getAlias()) && "fasrun".equals(session.getContext().getRealm().getName())) {
+            return new Slack(session, new OIDCIdentityProviderConfig(model));
+        }
         if (!"feishu".equals(model.getAlias()) || !"fasrun".equals(session.getContext().getRealm().getName())) {
             return super.create(session, model);
         }
         return new Feishu(session, new OIDCIdentityProviderConfig(model));
+    }
+
+    public static final class Slack extends OIDCIdentityProvider {
+        Slack(KeycloakSession session, OIDCIdentityProviderConfig config) { super(session, config); }
+
+        @Override protected BrokeredIdentityContext extractIdentity(org.keycloak.representations.AccessTokenResponse response,
+                String accessToken, org.keycloak.representations.JsonWebToken token) throws IOException {
+            String team = getConfig().getConfig().get("fasrunTeam");
+            if (team == null || team.isBlank() || !team.equals(token.getOtherClaims().get("https://slack.com/team_id"))) {
+                throw new IdentityBrokerException("Unexpected Slack workspace");
+            }
+            String id = team + "." + token.getSubject();
+            var linked = session.users().getUserByFederatedIdentity(session.getContext().getRealm(),
+                new FederatedIdentityModel("slack", id, id));
+            if (linked == null || !linked.isEnabled() || !linked.getId().equals(linked.getFirstAttribute("member_id")) && !id.equals(linked.getId())) {
+                throw new IdentityBrokerException("Unregistered Slack account");
+            }
+            var identity = super.extractIdentity(response, accessToken, token);
+            identity.setId(id);
+            identity.setUsername(linked.getUsername());
+            return identity;
+        }
     }
 
     static String required(JsonNode object, String field) {
@@ -77,7 +102,7 @@ public final class FeishuFactory extends OIDCIdentityProviderFactory {
                 String id = required(profile, "open_id");
                 var link = new FederatedIdentityModel("feishu", id, id);
                 var user = session.users().getUserByFederatedIdentity(session.getContext().getRealm(), link);
-                if (user == null || !user.isEnabled() || !id.equals(user.getId())) {
+                if (user == null || !user.isEnabled() || !user.getId().equals(user.getFirstAttribute("member_id")) && !id.equals(user.getId())) {
                     throw new IdentityBrokerException("Unregistered Feishu account");
                 }
                 var identity = new BrokeredIdentityContext(id, getConfig());

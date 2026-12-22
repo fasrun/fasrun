@@ -38,7 +38,8 @@ spec:
               containerPort: {{ .Values.keycloak.port }}
           env:
             {{- if .Values.keycloak.realmImport.enabled }}
-            {{- range $key := list "FASRUN_FEISHU_APP_ID" "FASRUN_FEISHU_APP_SECRET" "FASRUN_STARTUP_ADMIN_PASSWORD" }}
+            {{- $slack := eq .Values.keycloak.realmImport.provider "slack" }}
+            {{- range $key := list (ternary "FASRUN_SLACK_CLIENT_ID" "FASRUN_FEISHU_APP_ID" $slack) (ternary "FASRUN_SLACK_CLIENT_SECRET" "FASRUN_FEISHU_APP_SECRET" $slack) "FASRUN_STARTUP_ADMIN_PASSWORD" }}
             - name: env.{{ $key }}
               valueFrom:
                 secretKeyRef:
