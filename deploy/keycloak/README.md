@@ -16,6 +16,9 @@
 
 在飞书开放平台为企业自建应用开通登录和用户信息访问权限，确保成员在可用范围内。将输出目录中 `feishu.txt` 的地址加入重定向 URL，默认值为 `http://127.0.0.1:8080/realms/fasrun/broker/feishu/endpoint`。门户回调 `/auth/callback` 已单独登记在 Realm 中。
 
+- 遇到 [20029](https://open.feishu.cn/document/faq/trouble-shooting/how-to-resolve-the-authorization-page-20029-error) 时，请复制向导第 3 步或 `feishu.txt` 中的完整地址，核对应用、协议、主机、端口与路径。每套环境单独登记，保留其他环境的地址。
+- 遇到 20043 且提示 `email openid profile` 时，请重新构建并部署本目录的 Keycloak 镜像，再从工作台发起新登录。飞书适配器会移除 Keycloak 自动添加的通用 OIDC scope，已有 Realm 无需重新导入。Slack 和门户的 OIDC scope 保持不变。
+
 向导通过企业应用凭据获取租户令牌。授权应用以应用身份读取通讯录、部门及用户基础信息并发布，设置可访问的部门或成员。支持按授权部门及单独授权的用户同步，只有用户组授权时请补充部门或人员范围。可以预设 `FASRUN_FEISHU_APP_ID` 与 `FASRUN_FEISHU_APP_SECRET`。
 
 同步失败时，先看向导提示的步骤。验证凭证失败时，检查 App ID 和 App Secret 是否来自同一个企业自建应用。读取通讯录时若出现 [飞书错误码 99991672](https://open.feishu.cn/document/faq/trouble-shooting/how-to-fix-the-99991672-error?lang=zh-CN)，从向导打开「飞书权限管理」，按需要开通提示中的应用身份权限，检查通讯录数据范围并发布。权限生效后，在同一向导中点击「重试同步」。已通过验证的密钥在确认前仅保留在当前向导进程内，无需重复粘贴。
