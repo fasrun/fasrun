@@ -3,7 +3,8 @@ import type { PortalAuthSession } from '../auth.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
 import { TenantPage } from './TenantPage.js';
-import { livePaths } from './api/portal-api.js';
+import { GettingStarted, firstVisit, type Intro } from './shell/GettingStarted.js';
+import { livePaths, type WorkbenchSummary } from './api/portal-api.js';
 import { useShell } from './shell/use-shell.js';
 import { NotificationDrawer, ProfileDrawer, QuotaDrawer, StatusBar } from './shell/details.js';
 import { createFrontendAppRegistry, groupShellNav } from '@fasrun/frontend-app';
@@ -339,6 +340,15 @@ export function PortalWorkbenchApp({
     : demoRole;
   const live = authSession?.apiBacked === true;
   const [liveUnread, setLiveUnread] = useState(0);
+  const [summary, setSummary] = useState<WorkbenchSummary>();
+  const [intro, setIntro] = useState<Intro | null>(null);
+  const onHomeReady = useCallback(
+    (empty: boolean) => {
+      if (authSession?.apiBacked && firstVisit(authSession.orgId, authSession.user.memberId) && empty)
+        setIntro('welcome');
+    },
+    [authSession],
+  );
   const portalScopes = authSession?.scopes ?? XINGHE_PORTAL_SCOPES;
   const persona = authSession
     ? {
@@ -1581,8 +1591,11 @@ export function PortalWorkbenchApp({
       : registry.getVisibleNavItems(activeSurface, persona.permissions);
   const groups = groupShellNav(visibleNavItems);
   const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
+  const liveAdminPath = ['/admin/integrations', '/admin/members', '/admin/platform/orgs'].find((path) =>
+    adminNavItems.some((item) => item.path === path),
+  );
   const showAdminEntry = live
-    ? persona.permissions.has('integration.manage') || persona.permissions.has('org.provision')
+    ? !!liveAdminPath
     : registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
   const showBackupAlertStrip =
     !authSession &&
@@ -1595,7 +1608,19 @@ export function PortalWorkbenchApp({
 
   const unreadNotificationCount = live ? liveUnread : scopedState.notifications.filter((n) => n.readAt === null).length;
 
-  const onlineNodeCount = scopedState.nodes.filter((n) => n.status === 'online' || n.status === 'busy').length;
+  const counts =
+    live && summary?.orgId === orgId && summary.memberId === persona.memberId && summary.teamId === teamId
+      ? summary
+      : undefined;
+  const badges: Record<string, number | undefined> = {
+    '/works': counts?.activeWorks,
+    '/todos': counts?.pendingTodos,
+    '/repos': counts?.repositories,
+    '/specs': counts?.openDrifts,
+  };
+  const onlineNodeCount = live
+    ? (counts?.onlineNodes ?? 0)
+    : scopedState.nodes.filter((n) => n.status === 'online' || n.status === 'busy').length;
 
   const currentPageTitle =
     groups.flatMap((g) => g.links).find((link) => link.item.path === currentPath)?.label ??
@@ -1607,7 +1632,7 @@ export function PortalWorkbenchApp({
 
   const mini = shell.collapsed && !isMobile;
   const visibleNodes = platformOnly ? [] : scopedState.nodes;
-  const total = visibleNodes.length;
+  const total = live ? (counts?.totalNodes ?? 0) : visibleNodes.length;
   const health = offline
     ? 'offline'
     : (healthStatus ??
@@ -1625,7 +1650,7 @@ export function PortalWorkbenchApp({
   const switchLabel = admin ? '返回工作台' : '进入管理控制台';
   const switchSurface = () =>
     live
-      ? navigate(admin ? '/' : '/admin/integrations')
+      ? navigate(admin ? '/' : (liveAdminPath ?? '/'))
       : navigate(
           admin
             ? '/'
@@ -1796,13 +1821,14 @@ export function PortalWorkbenchApp({
               .slice()
               .sort((a, b) => visibleNavItems.indexOf(a.item) - visibleNavItems.indexOf(b.item))
               .map(({ item, label, Icon, order }) => {
-                const badge =
-                  item.badgeCount?.(ctx) ??
-                  (item.path === '/admin/plugins' && orgId === XINGHE_ORG_MAIN_ID
-                    ? XINGHE_PLUGIN_REVIEW_REQUESTS.filter(
-                        (r) => r.status === 'pending_security_review' || r.status === 'security_reviewed',
-                      ).length
-                    : undefined);
+                const badge = live
+                  ? badges[item.path]
+                  : (item.badgeCount?.(ctx) ??
+                    (item.path === '/admin/plugins' && orgId === XINGHE_ORG_MAIN_ID
+                      ? XINGHE_PLUGIN_REVIEW_REQUESTS.filter(
+                          (r) => r.status === 'pending_security_review' || r.status === 'security_reviewed',
+                        ).length
+                      : undefined));
                 const active =
                   currentPath === item.path ||
                   (item.path === '/works' &&
@@ -1854,7 +1880,7 @@ export function PortalWorkbenchApp({
             {!admin && <ArrowRight className="console-entry-arrow" size={14} />}
           </button>
         )}
-        {!live && !platformOnly && (
+        {!platformOnly && (!live || (!admin && persona.permissions.has('work.view'))) && (
           <button
             type="button"
             className={mini ? 'quota-mini-btn' : 'quota-card'}
@@ -1862,7 +1888,8 @@ export function PortalWorkbenchApp({
             aria-label={mini ? (admin ? `${FASRUN_EDITION} 版订阅` : '团队算力配额') : undefined}
             onClick={() => {
               setDrawerOpen(false);
-              shell.open('quota');
+              if (live) navigate('/machines');
+              else shell.open('quota');
             }}
             data-shell-tip={
               mini
@@ -1886,7 +1913,15 @@ export function PortalWorkbenchApp({
                 <span className="quota-row">
                   <span className="quota-label">{admin ? '执行节点配额' : '团队算力配额'}</span>
                   <span className="quota-val">
-                    {onlineNodeCount} / {total} 节点在线
+                    {live && !counts ? (
+                      '—'
+                    ) : total === 0 && live ? (
+                      '暂无节点'
+                    ) : (
+                      <>
+                        {onlineNodeCount} / {total} 节点在线
+                      </>
+                    )}
                   </span>
                 </span>
                 <span className="quota-track">
@@ -2090,6 +2125,17 @@ export function PortalWorkbenchApp({
                 </button>
                 {popup === 'help' && (
                   <div className="shell-pop fr-help">
+                    {live && persona.permissions.has('work.view') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPopup('');
+                          setIntro('guide');
+                        }}
+                      >
+                        新手入门
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -2290,6 +2336,8 @@ export function PortalWorkbenchApp({
                     workId={selectedWorkId}
                     navigate={navigate}
                     onUnread={setLiveUnread}
+                    onSummary={setSummary}
+                    onHomeReady={onHomeReady}
                     onDirtyChange={markDirty}
                     openWork={(id) => {
                       markDirty(false);
@@ -2388,6 +2436,16 @@ export function PortalWorkbenchApp({
                   ),
               });
             }}
+          />
+        )}
+        {live && intro && (
+          <GettingStarted
+            mode={intro}
+            orgName={orgName}
+            setMode={setIntro}
+            navigate={navigate}
+            canConnect={persona.permissions.has('repo.settings')}
+            canCreate={showCreateWork}
           />
         )}
         {shortcuts && (

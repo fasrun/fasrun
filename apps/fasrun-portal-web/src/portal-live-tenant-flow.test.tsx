@@ -65,7 +65,26 @@ it.each(['light', 'dark'] as const)(
           return respond({
             orgId: active.orgId,
             memberId: active.user.memberId,
-            effective: { permissions: permissions.map((permission) => ({ permission, allowed: true })) },
+            effective: { permissions: active.permissions.map((permission) => ({ permission, allowed: true })) },
+          });
+        if (path.endsWith('/workbench-summary')) {
+          const matching = active.orgId === org.orgId;
+          const activeWorks = matching ? works.length : 0;
+          return respond({
+            orgId: active.orgId,
+            memberId: active.user.memberId,
+            teamId: active.teamId,
+            activeWorks,
+            pendingTodos: activeWorks && pending ? 1 : 0,
+            openDrifts: 0,
+            repositories: matching ? repos.length : 0,
+            totalNodes: activeWorks ? 1 : 0,
+            onlineNodes: activeWorks ? 1 : 0,
+          });
+        }
+        if (path.endsWith('/me/analytics'))
+          return respond({
+            personal: { receivedWorkCount: 2, completedWorkCount: 1, mergedPrCount: 1, estimatedSavedHours: 2 },
           });
         if (path.endsWith('/about'))
           return respond({
@@ -189,9 +208,11 @@ it.each(['light', 'dark'] as const)(
       });
     };
     const click = async (text: string) => {
-      const button = [...el.querySelectorAll<HTMLButtonElement>('.tenant-page button, .hb-home button')].find(
-        (b) => b.textContent === text,
-      );
+      const button = [
+        ...el.querySelectorAll<HTMLButtonElement>(
+          '.tenant-page button, .hb-home button,.fr-intro button,.fr-help button',
+        ),
+      ].find((b) => b.textContent === text);
       expect(button, text).toBeDefined();
       await act(async () => {
         button!.click();
@@ -206,7 +227,21 @@ it.each(['light', 'dark'] as const)(
       await render('/');
       const get = (testId: string) => el.querySelector<HTMLElement>('[data-testid="' + testId + '"]');
       expect(get('page-workbench-home')).toBeTruthy();
-      expect(get('home-todos-empty')?.textContent).toContain('接入第一个开发仓库');
+      expect(get('home-todos-empty')?.textContent).not.toContain('接入第一个开发仓库');
+      expect(el.querySelector('dialog[open]')?.textContent).toContain('接入第一个开发仓库');
+      expect(get('nav-item-environment.nav.machines')).toBeTruthy();
+      expect(get('toggle-surface-btn')).toBeTruthy();
+      expect(get('quota-trigger')?.textContent).toContain('暂无节点');
+      await accessible();
+      await click('了解功能');
+      expect(el.querySelector('[aria-current="step"]')?.textContent).toContain('接入开发仓库');
+      await click('下一步');
+      expect(el.querySelector('[aria-current="step"]')?.textContent).toContain('查看现行规格');
+      await accessible();
+      await click('稍后再说');
+      await render('/');
+      expect(el.querySelector('dialog[open]')).toBeNull();
+      expect(el.textContent).not.toContain('接入第一个开发仓库');
       expect(get('kpi-running-value')?.textContent).toBe('0');
       expect(get('workbench-card-machines')).toBeTruthy();
       expect(get('workbench-card-cost')).toBeTruthy();
@@ -222,7 +257,9 @@ it.each(['light', 'dark'] as const)(
       expect(called).toContain('/api/connect/v1/integrations/int_1/verify');
       await accessible();
       await render('/');
-      await click('接入第一个开发仓库');
+      act(() => get('help-trigger')!.click());
+      await click('新手入门');
+      await click('前往仓库 →');
       await submit('repo', repo);
       expect(el.textContent).toContain(repo);
       await click('同步 Fasfile 与规格');
@@ -250,13 +287,31 @@ it.each(['light', 'dark'] as const)(
       expect(get('workbench-card-cost')?.textContent).toContain('$3.25');
       expect(get('kpi-pending-todos-value')?.textContent).toBe('1');
       await accessible();
+      expect(get('nav-badge-orchestration.nav.works')?.textContent).toBe('2');
+      expect(get('nav-badge-knowledge.nav.repos')?.textContent).toBe('1');
+      expect(get('nav-badge-entry.nav.todos')?.textContent).toBe('1');
+      expect(get('quota-trigger')?.textContent).toContain('1 / 1 节点在线');
       await click('采用推荐');
       expect(get('kpi-pending-todos-value')?.textContent).toBe('0');
-      await click('刷新');
+      await render('/');
       expect(get('home-todo-item-td1')).toBeNull();
+      expect(get('nav-badge-entry.nav.todos')).toBeNull();
+      await act(async () => {
+        get('quota-trigger')!.click();
+        await Promise.resolve();
+      });
+      expect(el.querySelector('.tenant-page')?.textContent).toContain('runner-orders');
+      for (const page of ['analytics', 'costs', 'activity']) {
+        await act(async () => {
+          get('nav-item-insight.nav.workbench.' + page)!.click();
+          await Promise.resolve();
+        });
+        expect(called.some((url) => url.startsWith('/api/insight/v1/me/' + page + '?'))).toBe(true);
+      }
       const other = { ...org, orgId: 'org-b', name: '第二组织', memberId: 'member-b', teams: [], allTeamsOption: true };
       active = {
         ...tenant,
+        permissions: [...permissions.filter((p) => p !== 'integration.manage'), 'member.manage'],
         user: { ...tenant.user, memberId: other.memberId },
         orgId: other.orgId,
         orgName: other.name,
@@ -266,10 +321,20 @@ it.each(['light', 'dark'] as const)(
       };
       await render('/');
       expect(el.textContent).toContain('第二组织');
+      expect(get('nav-badge-knowledge.nav.repos')).toBeNull();
+      await click('接入第一个开发仓库');
+      expect(el.querySelector('.tenant-page h1')?.textContent).toBe('仓库');
+      await act(async () => {
+        get('toggle-surface-btn')!.click();
+        await Promise.resolve();
+      });
+      expect(get('nav-item-identity.nav.admin.members')).toBeTruthy();
+      expect(get('nav-item-connect.nav.admin.integrations')).toBeNull();
       expect(el.textContent).not.toMatch(/灵控智能|runner-orders|修复订单校验|确认订单状态|owner\/orders/);
     } finally {
       act(() => root.unmount());
       el.remove();
+      for (const key of Object.keys(localStorage)) if (key.startsWith('fasrun.welcome.')) localStorage.removeItem(key);
       vi.unstubAllGlobals();
     }
   },

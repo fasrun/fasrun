@@ -17,20 +17,10 @@ interface TenantHomeProps {
   navigate: (path: string) => void;
   openWork: (id: string) => void;
   onDirtyChange: (dirty: boolean) => void;
-  refresh: () => void;
   resolve: (todoId: string, optionId: string, value: string) => void;
   busy: boolean;
 }
-export function TenantHome({
-  session,
-  data,
-  navigate,
-  openWork,
-  onDirtyChange,
-  refresh,
-  resolve,
-  busy,
-}: TenantHomeProps) {
+export function TenantHome({ session, data, navigate, openWork, onDirtyChange, resolve, busy }: TenantHomeProps) {
   const teamName = session.teamName ?? '全部团队';
   const works: HomeState['works'] = data.workList.map((work) => ({
     id: work.id,
@@ -70,17 +60,8 @@ export function TenantHome({
     todos: data.todos,
     notifications: data.notifications,
   };
-  const costs =
-    data.costs
-      ?.filter((row) => !session.teamId || repos.some((r) => r.name === row.key))
-      .map((row) => ({ repo: row.key, usd: row.teamApiCostUsd })) ?? null;
+  const costs = data.costs?.map((row) => ({ repo: row.key, usd: row.teamApiCostUsd })) ?? null;
   const canAnswer = data.permissions.has('work.answer') && !busy;
-  const create = data.permissions.has('work.create');
-  const firstAction = !repos.length
-    ? { path: '/repos', label: '接入第一个开发仓库' }
-    : !works.length && create
-      ? { path: '/works/new', label: '发起第一项工作' }
-      : undefined;
   return (
     <WorkbenchHomePage
       state={state}
@@ -89,15 +70,7 @@ export function TenantHome({
       onDirtyChange={onDirtyChange}
       onNavigate={navigate}
       canNavigate={(path) => livePaths.includes(path)}
-      onRefresh={refresh}
       onOpenWork={openWork}
-      inboxEmptyAction={
-        firstAction && (
-          <button type="button" className="hb-end hb-primary" onClick={() => navigate(firstAction.path)}>
-            {firstAction.label}
-          </button>
-        )
-      }
       cards={{
         costs,
         machinesUnavailable: !data.nodes,

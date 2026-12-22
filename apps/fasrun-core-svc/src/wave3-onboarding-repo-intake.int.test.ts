@@ -305,6 +305,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(await pull()).toMatchObject({ accepted: 1, pending: 1 });
     expect((await pull()).accepted).toBe(0);
     const list = await request<{ items: unknown[] }>(works);
+    expect(await request('entry/v1/workbench-summary')).toMatchObject({
+      orgId,
+      memberId,
+      activeWorks: list.items.length,
+      repositories: 1,
+      pendingTodos: 3,
+      onlineNodes: 0,
+      totalNodes: 0,
+    });
     expect(list.items).toHaveLength(3);
     expect(list.items).toContainEqual(
       expect.objectContaining({
@@ -320,6 +329,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       channel: 'workbench',
     });
     expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).toHaveLength(2);
+    expect(await request('entry/v1/workbench-summary')).toMatchObject({ pendingTodos: 2 });
     const notices = (await request<{ items: { id: string }[] }>('entry/v1/notifications')).items;
     expect(notices).toHaveLength(3);
     await request('entry/v1/notifications/' + notices[0]!.id + '/read', {});

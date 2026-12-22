@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   CircleHelp,
@@ -73,8 +73,6 @@ export interface WorkbenchHomePageProps {
     })[];
   };
   readonly actions: Partial<Pick<WorkbenchActions, 'resolveTodo'>>;
-  readonly inboxEmptyAction?: ReactNode;
-  readonly onRefresh?: () => void;
   readonly onOpenWork?: ((id: string) => void) | undefined;
   readonly canNavigate?: ((path: string) => boolean) | undefined;
   readonly onNavigate: (path: string) => void;
@@ -527,11 +525,6 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           </div>
         </div>
         <div className="hb-end hb-row">
-          {!editing && props.onRefresh && (
-            <button type="button" onClick={props.onRefresh}>
-              刷新
-            </button>
-          )}
           {editing && (
             <>
               <button type="button" onClick={() => finish(false)}>
