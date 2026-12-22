@@ -165,6 +165,7 @@ async function snapshot(payload: JWTPayload, token: string, core: string | null)
 
 interface Session {
   token: string;
+  idToken: string;
   expires: number;
   view: PortalAuthSession;
 }
@@ -341,7 +342,8 @@ export function registerOidc(
       });
       if (!response.ok) throw new Error('Code exchange failed');
       const tokens = (await response.json()) as Record<string, unknown>;
-      const { payload } = await jwtVerify(claim(tokens.id_token), jwks, {
+      const idToken = claim(tokens.id_token);
+      const { payload } = await jwtVerify(idToken, jwks, {
         issuer,
         audience: clientId,
         algorithms: ['RS256'],
@@ -362,7 +364,7 @@ export function registerOidc(
       const encrypted = await seal(sid, { jti: id }, age);
       const old = await read(req, sid);
       if (old?.jti) sessions.delete(old.jti);
-      sessions.set(id, { token, view, expires: Date.now() + age * 1000 });
+      sessions.set(id, { token, idToken, view, expires: Date.now() + age * 1000 });
       return reply.header('set-cookie', cookie(sid, encrypted, age)).redirect(safeReturn(ticket.returnTo));
     } catch {
       return reply.code(401).send({ error: '登录验证失败，请重新登录。' });
@@ -417,8 +419,22 @@ export function registerOidc(
         redirect: 'error',
       }).catch(() => undefined);
     }
-    const params = new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: portal + '/auth/login' });
-    return reply.send({ logoutUrl: base + 'logout?' + params.toString() });
+    const loginUrl = portal + '/auth/login';
+    const params = { client_id: clientId, post_logout_redirect_uri: loginUrl };
+    if (session) {
+      // Bind logout to the verified SSO session. Keep the hint out of browser URLs and logs.
+      const result = await fetch(base + 'logout', {
+        method: 'POST',
+        body: new URLSearchParams({ ...params, id_token_hint: session.idToken }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => undefined);
+      await result?.body?.cancel();
+      if (result && [302, 303].includes(result.status) && result.headers.get('location') === loginUrl)
+        return reply.send({ logoutUrl: loginUrl });
+    }
+    // When the session expired or the issuer did not confirm logout, let Keycloak finish it.
+    return reply.send({ logoutUrl: base + 'logout?' + new URLSearchParams(params).toString() });
   });
   return {
     current,

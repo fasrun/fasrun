@@ -83,13 +83,14 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
 
       if (options.memberLookup) {
         const member = await options.memberLookup.findBySubject(orgId, payload.sub);
-        if (member) {
-          if (member.deactivatedAt !== null) {
-            return reject('member_deactivated', requestId, orgId);
-          }
-          memberId = member.id;
-          memberName = member.name;
+        if (!member || (memberId !== undefined && member.id !== memberId)) {
+          return reject('member_mismatch', requestId, orgId);
         }
+        if (member.deactivatedAt !== null) {
+          return reject('member_deactivated', requestId, orgId);
+        }
+        memberId = member.id;
+        memberName = member.name;
       }
 
       const clientName =
@@ -102,7 +103,14 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
         clientName && (memberName ?? memberId ?? payload.sub)
           ? `${memberName ?? memberId ?? payload.sub} 经 ${clientName}`
           : undefined;
-      const scopes = typeof payload.scope === 'string' ? payload.scope.split(/\s+/).filter(Boolean) : undefined;
+      // The first-party portal requests identity claims, not a PAT permission allowlist.
+      const portalLogin = payload.azp === 'fasrun-web' && expectedAudience === options.audience;
+      const scopes =
+        typeof payload.scope === 'string'
+          ? payload.scope
+              .split(/\s+/)
+              .filter((scope) => scope && !(portalLogin && ['openid', 'profile', 'email'].includes(scope)))
+          : undefined;
 
       return {
         principalId: memberId ?? payload.sub,
@@ -112,7 +120,7 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
         ...(clientName ? { clientName } : {}),
         ...(actorDisplay ? { actorDisplay } : {}),
         audience: expectedAudience,
-        ...(scopes ? { scopes } : {}),
+        ...(scopes?.length ? { scopes } : {}),
       };
     },
   };

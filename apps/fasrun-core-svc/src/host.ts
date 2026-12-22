@@ -123,9 +123,11 @@ import {
   createAuthzService,
   createDeviceAuthService,
   createDirectorySyncService,
+  createIdentityAuthProvider,
   createIdentityDirectoryRepository,
   createIdentityMemberSearchProvider,
   createMemberOffboardingService,
+  createOidcVerifier,
   createPersonalSettingsRepository,
   createPersonalSettingsService,
   createPlatformAdminRepository,
@@ -134,6 +136,7 @@ import {
   createScopeService,
   createServiceAccountRepository,
   createServiceAccountService,
+  DEFAULT_OIDC_AUDIENCE,
   installScopeAwareAuthGuard,
   PAT_TOKEN_PREFIX,
   registerAboutRoute,
@@ -505,14 +508,46 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     }
     return null;
   };
-  const wrappedHostAuth: AuthService | undefined = options.auth
+  const audit = createPostgresAuditService(pool);
+  const identityDb = createDatabaseService(pool, 'identity');
+  const identityDirectoryRepo = createIdentityDirectoryRepository(identityDb);
+  hostDirectoryRepoRef.current = identityDirectoryRepo;
+  const rbacRepo = createRbacRepository(identityDb);
+  const identityAuthorizationRepo = createAuthorizationRepository(identityDb);
+  const identityAuthorizationService = createAuthorizationService({
+    repository: identityAuthorizationRepo,
+    audit,
+  });
+  const identityAuthzService = createAuthzService({
+    repository: rbacRepo,
+    authorizationRepository: identityAuthorizationRepo,
+    audit,
+  });
+  const oidcIssuer = config.get('OIDC_ISSUER');
+  const oidcAudience = config.get('OIDC_AUDIENCE');
+  const jwksUri = config.get('OIDC_JWKS_URI');
+  const hostAuth =
+    options.auth ??
+    (oidcIssuer
+      ? createIdentityAuthProvider({
+          oidcVerifier: createOidcVerifier({
+            issuer: oidcIssuer,
+            audience: oidcAudience ?? DEFAULT_OIDC_AUDIENCE,
+            ...(jwksUri ? { jwksUri } : {}),
+            audit,
+            memberLookup: { findBySubject: (orgId, sub) => identityDirectoryRepo.findMemberBySubject(orgId, sub) },
+          }),
+          authzService: identityAuthzService,
+        })
+      : undefined);
+  const wrappedHostAuth: AuthService | undefined = hostAuth
     ? {
         authenticate: async (credential, authOpts) => {
           const resolved = await authenticateDeviceOrPat(credential);
           if (resolved) return resolved;
-          return options.auth!.authenticate(credential, authOpts);
+          return hostAuth.authenticate(credential, authOpts);
         },
-        ...(options.auth.authorize
+        ...(hostAuth.authorize
           ? {
               authorize: async (input) => {
                 if (input.principal.kind === 'service') {
@@ -549,7 +584,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                     reason: `Access token lacks required scope "${input.permission}"`,
                   };
                 }
-                return options.auth!.authorize!(input);
+                return hostAuth.authorize!(input);
               },
             }
           : {}),
@@ -577,7 +612,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     logger,
     ...(backendServices ? { services: backendServices } : {}),
   });
-  if (options.auth) {
+  if (wrappedHostAuth) {
     assembled.server.addHook('onRequest', (_request, _reply, done) => {
       scopedPrincipalStore.run({}, done);
     });
@@ -590,7 +625,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   registerOAuthWellKnownRoute(assembled.server, config);
 
-  const audit = createPostgresAuditService(pool);
   const internalToken = config.get('INTERNAL_TOKEN');
   const connectDb = createDatabaseService(pool, 'connect');
   const connectRepo = createConnectStoreRepository(connectDb);
@@ -666,22 +700,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const orchestrationDb = createDatabaseService(pool, 'orchestration');
   const orchestrationRepository = createOrchestrationRepository(orchestrationDb);
 
-  const identityDb = createDatabaseService(pool, 'identity');
-  const identityDirectoryRepo = createIdentityDirectoryRepository(identityDb);
-  hostDirectoryRepoRef.current = identityDirectoryRepo;
-  const rbacRepo = createRbacRepository(identityDb);
-  const identityAuthorizationRepo = createAuthorizationRepository(identityDb);
-  const identityAuthorizationService = createAuthorizationService({
-    repository: identityAuthorizationRepo,
-    audit,
-  });
-  const identityAuthzService = createAuthzService({
-    repository: rbacRepo,
-    authorizationRepository: identityAuthorizationRepo,
-    audit,
-  });
-  const oidcIssuer = config.get('OIDC_ISSUER');
-  const oidcAudience = config.get('OIDC_AUDIENCE');
   const deviceAuthService = createDeviceAuthService({
     audit,
     verifyRegisteredClient: async ({ orgId, clientId }) => {
