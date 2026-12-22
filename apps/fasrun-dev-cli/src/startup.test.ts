@@ -361,6 +361,9 @@ it.each(['slack', 'feishu'])(
       } else expect(sync.status).toBe(200);
       const people = await (await local(origin, { headers: { cookie } })).text();
       expect(people).toContain('林一');
+      expect(people).toContain('已同步企业成员，可为系统账号关联对应登录人');
+      expect(people).toContain('class="mapping-count mono">1 ');
+      expect(people).not.toContain('id="search"');
       expect(people).not.toContain('excluded');
       expect(people).not.toContain(secret);
       expect((await post('/review', { ...data, org_admin: 'unknown' })).status).toBe(400);

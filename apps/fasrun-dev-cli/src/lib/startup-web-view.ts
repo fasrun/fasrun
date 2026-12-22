@@ -182,8 +182,10 @@ export function accounts(options: StartupOptions, deadline: number, message = ''
 function mappings(options: StartupOptions, contacts: Contact[]) {
   const counts = new Map<string, number>();
   for (const c of contacts) counts.set(c.name, (counts.get(c.name) ?? 0) + 1);
-  return `<section class="mapping-card"><div class="mapping-head">${i.checkCircle}${t('已同步 ' + contacts.length + ' 人，按姓名关联账号', 'Synced ' + contacts.length + ' people. Link accounts by name.')}</div><div class="mapping-body">
- <input type="search" class="field-input" id="search" aria-label="搜索成员" placeholder="按姓名或部门筛选" data-placeholder="Filter by name or department">
+  return `<section class="mapping-card"><div class="mapping-head">
+ <span class="mapping-title">${i.checkSm}${t('已同步企业成员，可为系统账号关联对应登录人', 'Members synced. Link each account to a member.')}</span>
+ <span class="mapping-count mono">${contacts.length} ${t('人', contacts.length === 1 ? 'person' : 'people')}</span>
+ </div><div class="mapping-body">
  ${roleKeys
    .map(
      (
@@ -193,9 +195,9 @@ function mappings(options: StartupOptions, contacts: Contact[]) {
  <select name="${r}" class="field-select mapping-select"><option value="" data-en="Link later">暂不关联</option>
  ${contacts
    .map((person) => {
-     const label = [person.name, person.department, counts.get(person.name)! > 1 ? '…' + person.subject.slice(-6) : '']
-       .filter(Boolean)
-       .join(' · ');
+     const department = person.department ? ' (' + person.department + ')' : '';
+     const suffix = counts.get(person.name)! > 1 ? ' · …' + person.subject.slice(-6) : '';
+     const label = person.name + department + suffix;
      return `<option value="${esc(person.subject)}" ${options.users?.[r]?.subject === person.subject ? 'selected' : ''}>${esc(label)}</option>`;
    })
    .join('')}</select></label>`,

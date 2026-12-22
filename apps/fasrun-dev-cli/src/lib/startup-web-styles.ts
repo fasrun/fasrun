@@ -1136,6 +1136,22 @@ a {
   font-weight: 600;
   color: var(--ok-text);
 }
+.mapping-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mapping-title svg {
+  flex: none;
+}
+.mapping-count {
+  white-space: nowrap;
+}
+.mapping-arrow {
+  display: flex;
+  justify-content: center;
+  color: var(--text-placeholder);
+}
 .mapping-body {
   padding: 10px 14px;
   display: flex;
@@ -1564,7 +1580,6 @@ progress::-webkit-progress-value {
 .step-actions,
 .wizard-footer,
 .account-review-item,
-.mapping-head,
 .summary-card-head {
   flex-wrap: wrap;
 }

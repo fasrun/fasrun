@@ -21,7 +21,6 @@ one('#link input[aria-invalid]')?.addEventListener('input', ({target}) => {
   target.removeAttribute('aria-invalid');
   target.removeAttribute('aria-describedby');
 });
-const choices = all('select').map((list) => [list, [...list.options]]);
 const langButtons = all('[data-language]');
 const text = (zh, en) => (document.documentElement.lang === 'en' ? en : zh);
 function language(lang) {
@@ -92,24 +91,17 @@ all('.copy').forEach(
       }
     }),
 );
-const filter = one('#search');
-function update() {
-  const taken = choices.map(([list]) => list.value);
-  for (const [list, options] of choices) {
-    const selected = list.value;
-    const visible = options.filter(
-      (o) => !o.value || o.value === selected || o.text.toLowerCase().includes(filter.value.trim().toLowerCase()),
-    );
-    list.replaceChildren(...visible);
-    list.value = selected;
-    visible.forEach((o) => (o.disabled = !!o.value && o.value !== selected && taken.includes(o.value)));
+const mappings = all('.mapping-select');
+function updateMappings() {
+  const taken = new Set(mappings.map((list) => list.value));
+  for (const list of mappings) {
+    for (const option of list.options) {
+      option.disabled = !!option.value && !option.selected && taken.has(option.value);
+    }
   }
 }
-if (filter) {
-  filter.oninput = update;
-  choices.forEach(([list]) => (list.onchange = update));
-  update();
-}
+mappings.forEach((list) => list.addEventListener('change', updateMappings));
+updateMappings();
 const studio = one('.studio-panel'),
   rig = one('.hardware-rig');
 if (window.matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches) {
@@ -158,7 +150,7 @@ document.addEventListener(
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing && e.target.matches('#link input')) {
     e.preventDefault();
-    if (e.target.id !== 'search') one('[formaction="/sync"]').click();
+    one('[formaction="/sync"]').click();
   }
 });
 document.addEventListener('submit', (e) => {
