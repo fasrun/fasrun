@@ -16,8 +16,38 @@ export const livePaths = [
   '/knowledge',
   '/todos',
   '/notifications',
+  '/machines',
+  '/insights/analytics',
+  '/insights/costs',
+  '/insights/activity',
   '/admin/integrations',
 ];
+export interface WorkbenchSummary {
+  orgId: string;
+  memberId: string;
+  teamId: string | null;
+  activeWorks: number;
+  pendingTodos: number;
+  openDrifts: number;
+  repositories: number;
+  onlineNodes: number;
+  totalNodes: number;
+}
+interface Analytics {
+  personal: {
+    receivedWorkCount: number;
+    completedWorkCount: number;
+    mergedPrCount: number;
+    estimatedSavedHours: number;
+  };
+}
+interface Activity {
+  id: string;
+  occurredAt: string;
+  workId: string;
+  summary: string;
+  teamId: string;
+}
 export interface Work {
   teamId?: string | null;
   triggerMemberId: string;
@@ -100,7 +130,7 @@ async function request<T>(url: string, signal?: AbortSignal, body?: object, key?
   }
   return (text ? JSON.parse(text) : undefined) as T;
 }
-function weeklyCostUrl() {
+function weeklyQuery() {
   const today = new Date();
   const monday = new Date(today);
   monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
@@ -108,7 +138,7 @@ function weeklyCostUrl() {
     [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join(
       '-',
     );
-  return '/api/insight/v1/me/costs?fromDate=' + day(monday) + '&toDate=' + day(today);
+  return '?fromDate=' + day(monday) + '&toDate=' + day(today);
 }
 export const portalApi = {
   async load(session: PortalAuthSession, path: string, id: string | null, signal: AbortSignal) {
@@ -131,6 +161,8 @@ export const portalApi = {
     const repoPage = ['/repos', '/knowledge', '/specs', '/admin/integrations'].includes(path);
     const catalog = path === '/knowledge' || path === '/repos' || path === '/works/new';
     const home = path === '/';
+    const insights = permissions.has('insight.usage_view');
+    const insightUrl = (page: string) => '/api/insight/v1/me/' + page + weeklyQuery();
     const [
       settings,
       workList,
@@ -144,8 +176,11 @@ export const portalApi = {
       connections,
       about,
       costs,
+      summary,
+      analytics,
+      activity,
     ] = await Promise.all([
-      view && (repoPage || path === '/' || path === '/works/new' || path === '/works')
+      view && (repoPage || path === '/insights/costs' || path === '/' || path === '/works/new' || path === '/works')
         ? get<Options>(knowledge + 'repo-settings')
         : undefined,
       list<Work>(works, view && (path === '/' || path === '/works')),
@@ -157,11 +192,25 @@ export const portalApi = {
       list<{ title: string; contentMarkdown: string }>(knowledge + 'guidelines', view && path === '/knowledge'),
       list<Cache>(knowledge + 'fasfile', view && repoPage),
       list<Integration>(integrations, permissions.has('integration.manage') && (repoPage || home)),
-      home ? get<AboutFasrunResponse>('/api/identity/v1/about').catch(() => undefined) : undefined,
-      home && permissions.has('insight.usage_view')
-        ? get<{ byRepository: { key: string; teamApiCostUsd: number }[] }>(weeklyCostUrl()).catch(() => undefined)
+      home || path === '/machines'
+        ? get<AboutFasrunResponse>('/api/identity/v1/about').catch(() => undefined)
         : undefined,
+      (home || path === '/insights/costs') && insights
+        ? get<{ byRepository: { key: string; teamApiCostUsd: number }[] }>(insightUrl('costs')).catch(() => undefined)
+        : undefined,
+      view && !path.startsWith('/admin/')
+        ? get<WorkbenchSummary>(entry + 'workbench-summary').catch(() => undefined)
+        : undefined,
+      insights && path === '/insights/analytics' ? get<Analytics>(insightUrl('analytics')) : undefined,
+      list<Activity>(insightUrl('activity'), insights && path === '/insights/activity'),
     ]);
+    if (
+      summary &&
+      (summary.orgId !== session.orgId ||
+        summary.memberId !== session.user.memberId ||
+        summary.teamId !== session.teamId)
+    )
+      throw Error('组织范围已更改，请刷新页面。');
     const repos = settings?.items ?? [];
     const specs =
       path === '/specs'
@@ -175,8 +224,11 @@ export const portalApi = {
         : [];
     return {
       permissions,
+      summary,
+      analytics,
+      activity: activity.filter((row) => !session.teamId || row.teamId === session.teamId),
       nodes: about?.memberNodes,
-      costs: costs?.byRepository,
+      costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
       member: profile.member.name,
       repos,

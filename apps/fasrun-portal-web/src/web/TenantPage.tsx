@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { PortalAuthSession } from '../auth.js';
-import { portalApi, type TenantData } from './api/portal-api.js';
+import { portalApi, type TenantData, type WorkbenchSummary } from './api/portal-api.js';
 
 import { TenantHome } from './TenantHome.js';
 interface Props {
@@ -10,6 +10,8 @@ interface Props {
   workId: string | null;
   navigate: (path: string) => void;
   openWork: (id: string) => void;
+  onSummary: (summary: WorkbenchSummary | undefined) => void;
+  onHomeReady: (empty: boolean) => void;
   onUnread: (count: number) => void;
 }
 const titles: Record<string, string> = {
@@ -22,6 +24,10 @@ const titles: Record<string, string> = {
   '/specs': '现行规格',
   '/todos': '待我处理',
   '/notifications': '通知中心',
+  '/machines': '执行机器',
+  '/insights/analytics': '个人分析',
+  '/insights/costs': '个人成本',
+  '/insights/activity': '近期活动',
   '/admin/integrations': '外部接入',
 };
 const statuses: Record<string, string> = {
@@ -172,7 +178,7 @@ function RepositoryPanel({ data, run, session, path, navigate }: Props & { data:
               登记 GitHub 凭据
             </button>
           )}
-          {!data.repos.length && <h2>接入第一个开发仓库</h2>}
+          {!data.repos.length && !edit && <h2>还没有接入仓库</h2>}
           {edit ? (
             <form
               onSubmit={(event) => {
@@ -354,7 +360,7 @@ function WorkForm({ data, run, openWork }: Pick<Props, 'openWork'> & { data: Ten
 }
 
 export function TenantPage(props: Props) {
-  const { session, path, workId, navigate, openWork, onUnread } = props;
+  const { session, path, workId, navigate, openWork, onUnread, onSummary, onHomeReady } = props;
   const [data, setData] = useState<TenantData>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -367,16 +373,19 @@ export function TenantPage(props: Props) {
       .then((next) => {
         if (controller.signal.aborted) return;
         setData(next);
+        onSummary(next.summary);
+        if (path === '/' && next.permissions.has('work.view')) onHomeReady(!next.repos.length && !next.workList.length);
         onUnread(next.notifications.filter((n) => !n.readAt).length);
       })
       .catch((err: Error) => {
         if (!controller.signal.aborted) {
           setData(undefined);
+          onSummary(undefined);
           setError(err.message);
         }
       });
     return () => controller.abort();
-  }, [session, path, workId, revision, onUnread]);
+  }, [session, path, workId, revision, onUnread, onSummary, onHomeReady]);
   const run: Run = (task) => {
     setBusy(true);
     setError('');
@@ -397,7 +406,7 @@ export function TenantPage(props: Props) {
     <article>
       <h2>还没有接入仓库</h2>
       <button type="button" className="primary" onClick={() => navigate('/repos')}>
-        接入第一个开发仓库
+        前往仓库
       </button>
     </article>
   );
@@ -417,7 +426,6 @@ export function TenantPage(props: Props) {
           navigate={navigate}
           openWork={openWork}
           onDirtyChange={props.onDirtyChange}
-          refresh={refresh}
           busy={busy}
           resolve={(todoId, optionId, value) =>
             run(async () => {
@@ -443,6 +451,83 @@ export function TenantPage(props: Props) {
       {data && (
         <fieldset disabled={busy} aria-label={titles[path]}>
           {['/repos', '/admin/integrations'].includes(path) && <RepositoryPanel {...props} data={data} run={run} />}
+          {path === '/machines' && (
+            <>
+              <h2>{session.teamName ?? '全部团队'} · 团队算力配额</h2>
+              <p>
+                {data.summary
+                  ? data.summary.onlineNodes + ' / ' + data.summary.totalNodes + ' 节点在线'
+                  : '暂时无法读取团队节点状态。'}
+              </p>
+              <h2>我的执行机器</h2>
+              {!data.nodes ? (
+                <p>暂时无法读取执行机器。</p>
+              ) : (
+                !data.nodes.some((node) => node.status !== 'revoked') && <p>还没有绑定执行机器。</p>
+              )}
+              {data.nodes
+                ?.filter((node) => node.status !== 'revoked')
+                .map((node) => (
+                  <article key={node.nodeId}>
+                    <h3>{node.name}</h3>
+                    <p>
+                      {node.version} ·{' '}
+                      {node.status === 'online'
+                        ? '在线'
+                        : node.status === 'busy'
+                          ? '忙碌'
+                          : node.status === 'incompatible'
+                            ? '版本不兼容'
+                            : '离线'}
+                    </p>
+                    {node.upgradeHint && <p>{node.upgradeHint}</p>}
+                  </article>
+                ))}
+            </>
+          )}
+          {path.startsWith('/insights/') &&
+            (!data.permissions.has('insight.usage_view') ? (
+              <p>当前账号无权查看用量洞察。</p>
+            ) : (
+              <>
+                {data.analytics && (
+                  <article>
+                    <h2>本周个人交付</h2>
+                    <p>
+                      收到工作 {data.analytics.personal.receivedWorkCount} 项 · 完成{' '}
+                      {data.analytics.personal.completedWorkCount} 项 · 合并 PR {data.analytics.personal.mergedPrCount}{' '}
+                      个
+                    </p>
+                    <p>预计节省 {data.analytics.personal.estimatedSavedHours} 小时</p>
+                  </article>
+                )}
+                {path === '/insights/costs' && (
+                  <>
+                    <h2>本周仓库 API 成本</h2>
+                    {!data.costs ? <p>暂时无法读取成本。</p> : !data.costs.length && <p>当前范围本周暂无成本记录。</p>}
+                    {data.costs?.map((row) => (
+                      <article key={row.key} className="tenant-heading">
+                        <h3>{row.key}</h3>
+                        <span>${row.teamApiCostUsd.toFixed(2)}</span>
+                      </article>
+                    ))}
+                  </>
+                )}
+                {path === '/insights/activity' && (
+                  <>
+                    {!data.activity.length && <p>当前范围本周暂无活动。</p>}
+                    {data.activity.map((row) => (
+                      <article key={row.id} className="tenant-heading">
+                        <button type="button" onClick={() => openWork(row.workId)}>
+                          {row.summary}
+                        </button>
+                        <time dateTime={row.occurredAt}>{new Date(row.occurredAt).toLocaleString('zh-CN')}</time>
+                      </article>
+                    ))}
+                  </>
+                )}
+              </>
+            ))}
           {path === '/works' && (
             <>
               {!data.repos.length && empty}

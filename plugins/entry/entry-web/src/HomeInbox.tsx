@@ -177,13 +177,7 @@ function Decision({
   );
 }
 
-export function HomeInbox({
-  state,
-  actions,
-  onNavigate,
-  editing,
-  inboxEmptyAction,
-}: WorkbenchHomePageProps & { editing: boolean }) {
+export function HomeInbox({ state, actions, onNavigate, editing }: WorkbenchHomePageProps & { editing: boolean }) {
   const [filter, setFilter] = useState<string>('全部');
   const [compact, setCompact] = useState(false);
   const [detail, setDetail] = useState('');
@@ -245,10 +239,7 @@ export function HomeInbox({
           />
         ))}
         {!visible.some((t) => t.status === 'pending') && (
-          <div data-testid="home-todos-empty" className="hb-row">
-            当前没有{filter === '全部' ? '待处理' : filter}事项
-            {!pending.length && !editing && filter === '全部' && inboxEmptyAction}
-          </div>
+          <div data-testid="home-todos-empty">当前没有{filter === '全部' ? '待处理' : filter}事项</div>
         )}
       </div>
       {current && (

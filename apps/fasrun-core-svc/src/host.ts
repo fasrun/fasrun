@@ -2340,6 +2340,59 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   };
 
   assembled.server.get(
+    '/api/entry/v1/workbench-summary',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Workstation navigation counts and available execution nodes for the selected scope',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const { orgId } = principal;
+      const memberId = principal.memberId ?? principal.principalId;
+      const teamId = request.fasrunScope?.teamId;
+      const [works, todos, repos, drifts, nodes, teams, roles] = await Promise.all([
+        orchestrationRepository.listWorks(orgId),
+        todoNotificationService.listTodos({ orgId, memberId, status: 'pending', ...(teamId ? { teamId } : {}) }),
+        knowledgeService.listRepoSettings(orgId),
+        specDriftDetectionService.listDrifts(orgId, { status: 'open' }),
+        environmentRepository.listNodes(orgId),
+        resolveMemberTeams(orgId, memberId),
+        rbacRepo.listActiveRoleAssignments(orgId, memberId),
+      ]);
+      const visibleRepos = new Set(repos.filter((r) => !teamId || r.teamId === teamId).map((r) => r.repo));
+      const organizationAdmin = roles.some(
+        (role) => role.scopeType === 'organization' && role.roleCode === 'org_admin',
+      );
+      const visibleNodes = nodes.filter(
+        (node) =>
+          node.status !== 'revoked' &&
+          (teamId
+            ? node.teamIds.includes(teamId)
+            : organizationAdmin || node.ownerMemberId === memberId || node.teamIds.some((id) => teams.includes(id))),
+      );
+      return {
+        orgId,
+        memberId,
+        teamId: teamId ?? null,
+        activeWorks: works.filter(
+          (w) => (!teamId || w.teamId === teamId) && w.status !== 'completed' && w.status !== 'cancelled',
+        ).length,
+        pendingTodos: todos.length,
+        openDrifts: drifts.filter((d) => visibleRepos.has(d.repo)).length,
+        repositories: visibleRepos.size,
+        onlineNodes: visibleNodes.filter((n) => n.status === 'online').length,
+        totalNodes: visibleNodes.length,
+      };
+    },
+  );
+
+  assembled.server.get(
     '/api/orchestration/v1/works/:id',
     {
       config: {
