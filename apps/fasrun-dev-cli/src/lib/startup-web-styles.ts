@@ -1442,8 +1442,26 @@ progress::-webkit-progress-bar {
 progress::-webkit-progress-value {
   background: var(--brand-primary);
 }
-.boot:has(~ .boot),
-.boot:has(~ .split-shell) {
+.boot:has(~ .boot) {
+  display: none;
+}
+/* Keep the actual ready frame visible even if all imports finish before the first paint. */
+.boot:has(+ .split-shell) {
+  z-index: 3;
+  visibility: hidden;
+  animation: dismiss-ready 180ms ease-out 800ms backwards;
+}
+@keyframes dismiss-ready {
+  from {
+    visibility: visible;
+    opacity: 1;
+  }
+  to {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
+body:focus-within .boot:has(+ .split-shell) {
   display: none;
 }
 .brand-bar {
@@ -1612,6 +1630,9 @@ form[aria-busy='true'] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .boot:has(+ .split-shell) {
+    animation: dismiss-ready 1ms step-end 800ms backwards !important;
+  }
   *,
   *::before,
   *::after {

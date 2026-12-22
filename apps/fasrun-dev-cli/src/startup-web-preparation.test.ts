@@ -40,7 +40,7 @@ it('reports completed modules, sharing in-flight work across tabs and retrying o
   expect(last).toHaveBeenCalledTimes(2);
 });
 
-it('streams only local preparation status on cold start and skips it once ready', async () => {
+it('streams actual module progress and shows just the ready frame on refresh', async () => {
   const wizard = await startWizard({ confirm: true }, {});
   try {
     const res = await fetch(wizard.origin);
@@ -61,7 +61,10 @@ it('streams only local preparation status on cold start and skips it once ready'
     expect(cold).not.toContain(wizard.keyFile);
     expect(cold).not.toContain('填入示例');
     const warm = await (await fetch(wizard.origin)).text();
-    expect(warm).not.toContain('<progress');
+    expect(warm.match(/<progress /g)).toHaveLength(1);
+    expect(warm).toContain('max="4" value="4"');
+    expect(warm).toContain('准备就绪');
+    expect(warm).not.toContain('正在准备');
     expect(warm).toContain('action="/unlock"');
     expect(warm).toContain('Fasrun 帆驭');
   } finally {
