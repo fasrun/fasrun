@@ -80,10 +80,8 @@ export const connectorStyles = `
 .c9 .connector-card.disabled-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--fasrun-color-danger); }
 .c9 .connector-main { display: flex; align-items: flex-start; gap: 14px; min-width: 0; flex: 1; }
 .c9 .platform-avatar { width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--fasrun-border-subtle); background: var(--fasrun-bg-canvas); margin-top: 2px; }
+.c9 .platform-avatar:is(.gitlab,.gitee,.custom,.feishu,.jira,.routeguard) { background: #fff; border-color: #e2e8f0; }
 .c9 .platform-avatar.github { background: var(--fasrun-bg-subtle); color: var(--fasrun-color-text-primary); }
-.c9 .platform-avatar.jira { background: #EFF6FF; color: #0052CC; border-color: #DBEAFE; }
-.c9 .platform-avatar.feishu { background: #ECFEFF; color: #0284C7; border-color: #CFFAFE; }
-.c9 .platform-avatar.routeguard { background: #FFFBEB; color: #D97706; border-color: #FDE68A; }
 .c9 .platform-avatar.mcp { background: #F5F3FF; color: #6D28D9; border-color: #EDE9FE; }
 .c9 .platform-avatar.mcp-disabled { background: #FEF2F2; color: #DC2626; border-color: #FECACA; }
 .c9 .connector-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
@@ -153,9 +151,6 @@ export const connectorStyles = `
 .c9 .platform-option:has(:checked){border-color:var(--fasrun-brand-500);background:var(--fasrun-brand-50)}
 .c9 .platform-option input{accent-color:var(--fasrun-brand-500)}
 .c9 .platform-option,.c9 .auth-choice,.c9 .kpi-card{text-align:left;min-width:0;color:inherit}
-.c9 .platform-avatar.gitlab {color:#ea580c;background:var(--fasrun-color-warning-bg)}
-.c9 .platform-avatar.gitee {color:var(--fasrun-color-danger);background:var(--fasrun-color-danger-bg)}
-.c9 .platform-avatar.custom {color:var(--fasrun-brand-500);background:var(--fasrun-brand-50)}
 .c9 .c9-body .field-input{width:100%;min-width:0;border:1px solid var(--fasrun-border-strong);border-radius:8px;background:var(--fasrun-bg-surface);color:inherit;font:inherit;padding:8px 12px}
 .c9 .tab-btn,.c9 .search-box .field-input{line-height:normal}
 .c9 .kpi-card,.c9 .status-badge,.c9 .kpi-chip,.c9 .scope-chip{line-height:1.5}

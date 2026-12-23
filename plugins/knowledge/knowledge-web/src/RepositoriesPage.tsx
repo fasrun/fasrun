@@ -1,7 +1,7 @@
-import { useFasrunLocale } from '@fasrun/ui';
+import { useFasrunLocale, ProviderLogo } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { platforms, platformName } from './repository-address.js';
-import { PlatformIcon, RepositoryIllustration } from './GitHubIcon.js';
+import { RepositoryIllustration } from './RepositoryIllustration.js';
 import { Select } from '@fasrun/ui';
 // B10 Repositories & Project Parameters Page with org autonomy ceiling enforcement (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
 import { useState } from 'react';
@@ -387,7 +387,7 @@ function RepositoryContent({
                             }}
                           >
                             <span className={'repo-icon ' + platform}>
-                              <PlatformIcon platform={platform} />
+                              <ProviderLogo platform={platform} />
                             </span>
                             <span>
                               <span className="repo-id">

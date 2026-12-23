@@ -8,11 +8,11 @@ import {
   SlideOverDrawer,
   ShieldCheck,
   useFasrunLocale,
+  ProviderLogo,
 } from '@fasrun/ui';
 import { RepositoryDetails } from './RepositoryDetails.js';
 import { repositoryMessages } from './repository-messages.js';
 import { platforms, repositoryAddress, platformName, type RepositoryProvider } from './repository-address.js';
-import { PlatformIcon } from './GitHubIcon.js';
 import { useState, useId, useEffect, useRef } from 'react';
 import {
   compareAutonomyLevels,
@@ -209,7 +209,7 @@ export function RepositoryEditor({
         actions={
           item && (
             <span className={'repo-icon repo-detail-icon ' + provider}>
-              <PlatformIcon platform={provider} />
+              <ProviderLogo platform={provider} />
             </span>
           )
         }
@@ -317,7 +317,7 @@ export function RepositoryEditor({
                             }}
                           >
                             <span className={'platform-icon ' + platform} aria-hidden="true">
-                              <PlatformIcon platform={platform} />
+                              <ProviderLogo platform={platform} />
                             </span>
                             <span>
                               {platformName(platform, msg)}
