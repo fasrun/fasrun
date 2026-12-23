@@ -106,12 +106,19 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       b10.unmount();
     }
   }, 30_000);
-  it('opens the overview and distinguishes a missing cache from an undeclared Fasfile', () => {
+  it('opens the process list and distinguishes a missing cache from an undeclared Fasfile', () => {
     const { container, unmount } = renderElement(
       <KnowledgeAndProcessesPage state={state} actions={{ saveGuideline: vi.fn() }} canEditKnowledge={false} />,
     );
     try {
-      expect(container.querySelector('#tab-all')?.getAttribute('aria-selected')).toBe('true');
+      expect(Array.from(container.querySelectorAll('[role="tab"]'), (tab) => tab.id)).toEqual([
+        'tab-processes',
+        'tab-fasfile',
+        'tab-guidelines',
+        'tab-spec_templates',
+      ]);
+      expect(container.querySelectorAll('[role="tabpanel"]:not([hidden])')).toHaveLength(1);
+      expect(container.querySelector('#tab-processes')?.getAttribute('aria-selected')).toBe('true');
       expect(container.querySelector('form')).toBeNull();
       const repo = container.querySelector<HTMLButtonElement>('[title="xinghe/portal-web"]');
       act(() => {
@@ -123,6 +130,103 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       unmount();
     }
   });
+
+  it('B9 pages filtered processes and guidelines independently in groups of ten', () => {
+    const processTemplates = Array.from({ length: 13 }, (_, i) => ({
+      ...state.processTemplates[0]!,
+      id: 'flow' + i,
+      templateKey: 'flow' + i,
+      usage30d: i === 12 ? 30 : 2,
+    }));
+    const guidelines = Array.from({ length: 11 }, (_, i) => ({
+      ...state.guidelines[0]!,
+      id: 'rule' + i,
+      slug: 'rule' + i,
+    }));
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage state={{ ...state, processTemplates, guidelines }} actions={{}} />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    const count = (panel: string) => container.querySelectorAll('#panel-' + panel + ' tbody tr').length;
+    try {
+      expect(container.querySelector('select')).toBeNull();
+      expect(container.querySelector('.field-search input.field-input[type=search]')).toBeTruthy();
+      click('#panel-processes .toolbar-select[role=combobox]');
+      click('#panel-processes .toolbar-right [role=option]:last-child');
+      expect(container.querySelector('.toolbar-select')?.textContent).toContain('按最近更新');
+      expect(count('processes')).toBe(10);
+      click('#panel-processes [aria-label="下一页"]');
+      expect(count('processes')).toBe(3);
+      expect(container.querySelector('#panel-processes .table-footer')?.textContent).toContain(
+        '显示 11–13 / 共 13 条流程',
+      );
+      click('#tab-guidelines');
+      expect(count('guidelines')).toBe(10);
+      click('#panel-guidelines [aria-label="下一页"]');
+      expect(count('guidelines')).toBe(1);
+      click('#panel-guidelines [aria-label="每页条数"]');
+      click('#panel-guidelines [role="option"]:nth-child(2)');
+      expect(count('guidelines')).toBe(11);
+      expect(container.querySelector('#panel-guidelines .pager-btns')?.textContent).toContain('1 / 1');
+
+      click('#tab-processes');
+      expect(count('processes')).toBe(3);
+      click('.filter-pill-btn:nth-child(2)');
+      expect(count('processes')).toBe(1);
+      click('.filter-pill-btn:first-child');
+      expect(count('processes')).toBe(10);
+      expect(container.querySelector('#panel-processes [aria-label="上一页"]')?.hasAttribute('disabled')).toBe(true);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('B9 groups versions, preserves unknown fields and keeps failed drafts open', async () => {
+    const saveProcess = vi.fn().mockRejectedValueOnce(Error('保存失败')).mockResolvedValue(undefined);
+    const f = {
+      ...state.processTemplates[0]!,
+      frontPhaseDefinition: { steps: ['spec.draft_tasks'], scheduled: true },
+      usage30d: 12,
+      activeCount: 1,
+    };
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="dark">
+        <main>
+          <KnowledgeAndProcessesPage
+            state={{ ...state, processTemplates: [{ ...f, id: 'old', templateVersion: 1 }, f] }}
+            actions={{ saveProcess }}
+            canEditKnowledge
+          />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    const click = async (selector: string) =>
+      act(async () => {
+        container.querySelector<HTMLButtonElement>(selector)!.click();
+        await Promise.resolve();
+      });
+    try {
+      const panel = container.querySelector('#panel-processes')!;
+      expect(panel.querySelectorAll('tbody tr')).toHaveLength(1);
+      expect(panel.textContent).toContain('24 次');
+      expect(panel.textContent).toContain('进行中 2 项');
+      await click('.filter-pill-btn:nth-child(2)');
+      await click('.text-action-btn');
+      await click('dialog .chapter-chip:nth-child(2) input');
+      await click('.drawer-footer .btn-primary');
+      expect(container.querySelector('[role=alert]')?.textContent).toContain('保存失败');
+      await click('.drawer-footer .btn-primary');
+      expect(saveProcess).toHaveBeenLastCalledWith(
+        expect.objectContaining({ expectedVersion: 2, frontPhaseDefinition: f.frontPhaseDefinition }),
+      );
+      expect(container.querySelector('dialog')).toBeNull();
+      expect(
+        (await axe.run(container)).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
+      ).toEqual([]);
+    } finally {
+      unmount();
+    }
+  }, 30000);
   it('validates headings in the edited draft even when the task identifier remains', () => {
     const { container, unmount } = renderElement(<KnowledgeAndProcessesPage state={state} actions={{}} />);
     try {
@@ -321,6 +425,16 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       act(() => next.click());
       expect(scroller.scrollTop).toBe(0);
       expect(footer.textContent).toContain('显示 11–20 / 共 21 个仓库');
+      const resize = (i: number) => {
+        act(() => footer.querySelector<HTMLButtonElement>('[aria-label="每页条数"]')!.click());
+        act(() => footer.querySelectorAll<HTMLElement>('[role=option]')[i]!.click());
+      };
+      resize(1);
+      expect(rows()).toHaveLength(20);
+      expect(prev.disabled).toBe(true);
+      resize(0);
+      act(() => next.click());
+
       act(() => next.click());
       expect(rows()).toHaveLength(1);
       expect(next.disabled).toBe(true);

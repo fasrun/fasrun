@@ -90,6 +90,8 @@ export {
   type TelemetryStreamTransport,
 } from './application/telemetry-spooler.js';
 export {
+  configureMemberNode,
+  memberNodeRuns,
   createEnvironmentRepository,
   type CreateExecutionRunInput,
   type EnvironmentRepository,

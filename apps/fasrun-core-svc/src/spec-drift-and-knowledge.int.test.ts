@@ -305,7 +305,40 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
     expect(procsRes.statusCode).toBe(200);
     const procs = procsRes.json<{ items: ProcessTemplateRecord[] }>().items;
     expect(procs.length).toBeGreaterThanOrEqual(2);
+    expect(procs[0]).not.toHaveProperty('usage30d');
+    const owner = new pg.Pool({ connectionString: db.ownerUrl });
+    pools.push(owner);
+    await owner.query('update orchestration.work set process_template_id=$1 where id=$2', [procs[0]!.id, fixed.workId]);
+    const usage = async () =>
+      (
+        await server.inject({
+          method: 'GET',
+          url: '/api/knowledge/v1/processes?usage=30d',
+          headers: { authorization: 'Bearer tok-lead' },
+        })
+      )
+        .json<{ items: { id: string; usage30d: number; activeCount: number }[] }>()
+        .items.find((row) => row.id === procs[0]!.id);
+    expect(await usage()).toMatchObject({ usage30d: 1, activeCount: 1 });
+    await owner.query("update orchestration.work set created_at=now()-interval '31 days' where id=$1", [fixed.workId]);
+    expect(await usage()).toMatchObject({ usage30d: 0, activeCount: 1 });
 
+    const saveFlow = () =>
+      server.inject({
+        method: 'POST',
+        url: '/api/knowledge/v1/processes',
+        headers: { authorization: 'Bearer tok-lead' },
+        payload: {
+          templateKey: procs[0]!.templateKey,
+          expectedVersion: procs[0]!.templateVersion,
+          name: '新版流程',
+          applicableWorkTypes: ['feature'],
+          frontPhaseDefinition: { steps: ['spec.draft_tasks'] },
+        },
+      });
+    const concurrent = await Promise.all([saveFlow(), saveFlow()]);
+    expect(concurrent.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    expect(await usage()).toMatchObject({ activeCount: 1 });
     // Spec template: removing required sections (`用户场景` / `待澄清`) -> 422 knowledge.required_section_removed
     const badTmplRes = await server.inject({
       method: 'POST',
@@ -389,6 +422,20 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
     ).toBe(404);
 
     // Repo settings: autonomy L3 exceeds org ceiling L2 -> 422; L2 succeeds
+    const wrongTeam = await server.inject({
+      method: 'PUT',
+      url: '/api/knowledge/v1/repo-settings',
+      headers: { authorization: 'Bearer tok-lead', 'x-fasrun-team-id': teamBilling.id },
+      payload: {
+        repo: 'xinghe/billing',
+        teamId: 'team-other',
+        defaultProcessTemplateId: procs[0]!.id,
+        defaultEnvTemplateId: 'env_node24_billing',
+        autonomyLevel: 'L2',
+      },
+    });
+    expect(wrongTeam.statusCode).toBe(403);
+
     const l3Res = await server.inject({
       method: 'PUT',
       url: '/api/knowledge/v1/repo-settings',

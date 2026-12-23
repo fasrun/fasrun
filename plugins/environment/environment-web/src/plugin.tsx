@@ -66,7 +66,7 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         id: 'environment.page.machines',
         surface: 'workbench',
         path: '/machines',
-        title: '我的执行机器',
+        title: '执行节点',
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <MemberMachinesPage

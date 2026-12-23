@@ -143,6 +143,17 @@ describe('Environment PostgreSQL repository, RLS isolation, and node version pol
       createdBy: alice,
     });
     expect(isId('run', runA.id)).toBe(true);
+    await expect(
+      repo.revokeNodeCertificate({
+        orgId: orgA,
+        nodeId: regA.node.id,
+        certFingerprint: regA.node.certFingerprint,
+        reason: 'owner',
+        revokedBy: alice,
+        ownerRevision: 0,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCodes.CONFLICT });
+    expect(await repo.isCertificateRevoked(orgA, regA.node.certFingerprint)).toBe(false);
 
     // Cross-org RLS isolation: Org B cannot read Org A's templates, nodes, or runs (and vice versa)
     expect(await registry.getEnvTemplate(orgB, tpl.id)).toBeUndefined();

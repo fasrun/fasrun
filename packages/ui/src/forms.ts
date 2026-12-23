@@ -34,6 +34,12 @@ const sizes = (Object.keys(FORM_SIZES) as FormSize[]).map((size) => {
   }`;
 });
 
+const focusTargets = `
+[data-fasrun-focus] :focus-visible:not(.field-frame input),
+:is(.field-input, .field-select, button.fr-select[role=combobox]):focus,
+button.fr-select[aria-expanded=true],
+.field-frame:focus-within:not(:has([aria-invalid=true]))`;
+
 export const FASRUN_FORM_CSS = `
 ${sizes.join('\n')}
 [data-fasrun-form] {
@@ -80,20 +86,30 @@ ${sizes.join('\n')}
   line-height: 1.5;
 }
 [data-fasrun-form] .field-select { font-size: 13px; font-weight: 500; }
-[data-fasrun-form] .field-input::placeholder,
-[data-fasrun-form] .field-search > svg {
+/* Focus is independent of the optional form sizing scope. Page-specific border
+   shorthands (including drawer grids) must not reset the active control. */
+.field-input::placeholder,
+.field-search > input::placeholder,
+.field-search > svg {
   color: var(--fasrun-color-placeholder, #94a3b8);
   opacity: 1;
 }
-[data-fasrun-form] .field-search > svg { pointer-events: none; }
-[data-fasrun-form] :is(.field-input, .field-select, button.fr-select[role=combobox]):focus,
-[data-fasrun-form] button.fr-select[aria-expanded=true] {
-  outline: none;
-  border-color: var(--fasrun-brand-500, #2563eb);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fasrun-brand-500, #2563eb) 12%, transparent);
+.field-search > svg { pointer-events: none; }
+.field-search > .kbd { color: var(--text-faint, var(--fasrun-color-text-muted, #475569)); }
+${focusTargets} {
+  outline: none !important;
+  border-color: var(--fasrun-brand-500, #2563eb) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fasrun-brand-500, #2563eb) 12%, transparent) !important;
 }
-@media (forced-colors:active) {
-  [data-fasrun-form] :is(.field-input, .field-select, button.fr-select[role=combobox]):focus { outline: 2px solid Highlight; }
+@media (forced-colors: none) {
+  /* Keep a visible edge on borderless keyboard targets without changing layout. */
+  [data-fasrun-focus] :focus-visible:not(input, textarea, select, .field-input, .field-select, .fr-select) {
+    outline: 1px solid var(--fasrun-brand-500, #2563eb) !important;
+    outline-offset: -1px;
+  }
+}
+@media (forced-colors: active) {
+  ${focusTargets} { outline: 2px solid Highlight !important; }
 }
 [data-fasrun-form] .field-input.has-suffix { padding-right: 48px; }
 [data-fasrun-form] textarea.field-input { height: auto; min-height: var(--fasrun-control-height); padding-block: 10px; }

@@ -97,7 +97,7 @@ function Switcher({ rows, active, pick }: { rows: readonly SpecRepoSummary[]; ac
       </button>
       {open && (
         <div className="repo-picker">
-          <div className="spec-search">
+          <div className="spec-search field-frame field-search">
             <Search size={15} />
             <input
               aria-label="搜索并切换仓库"
@@ -147,13 +147,12 @@ function Overview({
   teams: RepositorySpecsProps['teamNames'];
   pick: PickRepo;
 }) {
-  const [team, setTeam] = useState('');
   const [term, setTerm] = useState('');
   const [sort, setSort] = useState('drifts');
   const pagination = useSpecPagination();
   const { page, setPage, size } = pagination;
   const filtered = rows
-    .filter((r) => (!team || team === (r.teamId ?? '-')) && r.repo.toLowerCase().includes(term.trim().toLowerCase()))
+    .filter((r) => r.repo.toLowerCase().includes(term.trim().toLowerCase()))
     .sort((a, b) => {
       const diff =
         sort === 'drifts'
@@ -168,7 +167,7 @@ function Overview({
     <section className="repo-overview">
       <div className="spec-toolbar">
         <h2>全部仓库概览</h2>
-        <div className="spec-search">
+        <div className="spec-search field-frame field-search">
           <Search size={15} />
           <input
             aria-label="搜索仓库"
@@ -180,21 +179,6 @@ function Overview({
             }}
           />
         </div>
-        <Select
-          aria-label="所属团队"
-          value={team}
-          onValueChange={(value) => {
-            setTeam(value);
-            setPage(0);
-          }}
-        >
-          <option value="">全部团队</option>
-          {[...new Set(rows.map((r) => r.teamId))].map((id) => (
-            <option key={id ?? '-'} value={id ?? '-'}>
-              {id ? (teams.get(id) ?? id) : '未绑定团队'}
-            </option>
-          ))}
-        </Select>
         <Select
           aria-label="仓库排序"
           value={sort}
@@ -210,7 +194,7 @@ function Overview({
       </div>
       <div
         className="repo-table"
-        key={JSON.stringify([page, size, sort, team, term])}
+        key={JSON.stringify([page, size, sort, term])}
         tabIndex={0}
         role="region"
         aria-label="仓库摘要"
@@ -421,10 +405,10 @@ export function RepositoryExplorer({
   }, [term]);
   const controls = (
     <div className="spec-toolbar repo-controls">
-      <div className="search-wrap">
+      <div className="search-wrap field-search">
         <Search size={15} />
         <input
-          className="input"
+          className="input field-input"
           type="search"
           aria-label="搜索规格"
           aria-keyshortcuts="Meta+K Control+K"

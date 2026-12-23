@@ -165,11 +165,18 @@ export const FASRUN_TOKENS_CSS = [
 .fr-progress span{display:block;height:100%;width:45%;background:linear-gradient(90deg,transparent,var(--fasrun-brand-500),transparent);animation:fr-flow 1s linear infinite}
 @keyframes fr-flow{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
 button.fr-select[role=combobox]{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;max-width:100%;height:var(--fasrun-control-height,36px);padding:0 12px;border-radius:var(--fasrun-control-radius,8px);border:1px solid var(--fasrun-border-strong);color:var(--fasrun-color-text-secondary);background:var(--fasrun-bg-surface);font:500 13px/1.5 var(--fasrun-font-sans);cursor:pointer;text-align:left}
+
+nav.fr-table-pagination{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font:400 12px/1.5 var(--fasrun-font-sans);font-variant-numeric:tabular-nums;color:var(--fasrun-color-text-muted);white-space:nowrap}
+nav.fr-table-pagination button.fr-select[role=combobox],nav.fr-table-pagination button.pager-btn{display:inline-flex;align-items:center;box-sizing:border-box;height:26px;border:1px solid var(--fasrun-border-default);border-radius:7px;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-secondary);font:inherit;cursor:pointer}
+nav.fr-table-pagination button.fr-select[role=combobox]{width:100px;min-width:100px;padding:0 9px;gap:6px}
+nav.fr-table-pagination .pager-btns{display:inline-flex;align-items:center;gap:6px}
+nav.fr-table-pagination button.pager-btn{width:26px;justify-content:center;padding:0}
+nav.fr-table-pagination button.pager-btn:disabled{opacity:.48;cursor:not-allowed}
+nav.fr-table-pagination button.pager-btn:hover:not(:disabled){background:var(--fasrun-bg-subtle);color:var(--fasrun-color-text-primary)}
 button.fr-select[hidden]{display:none}
 button.fr-select[role=combobox]>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.fr-select[role=combobox]>svg{flex:none;color:var(--fasrun-color-text-muted)}
 button.fr-select[aria-expanded=true]>svg{transform:rotate(180deg)}
-button.fr-select[aria-expanded=true],button.fr-select[role=combobox]:focus-visible{outline:2px solid var(--fasrun-brand-500);outline-offset:0}
 button.fr-select[role=combobox]:disabled{cursor:not-allowed;opacity:.65}
 span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:border-box;padding:6px;border:1px solid var(--fasrun-brand-100);border-radius:12px;z-index:1500;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-secondary);box-shadow:var(--fasrun-shadow-md);font:500 13px/1.5 var(--fasrun-font-sans);overflow:auto;overscroll-behavior:contain;text-align:left}
 .fr-select-list [role=option]{display:flex;box-sizing:border-box;align-items:center;min-height:36px;padding:8px 12px;border:1px solid transparent;border-radius:8px;cursor:pointer;overflow-wrap:anywhere}

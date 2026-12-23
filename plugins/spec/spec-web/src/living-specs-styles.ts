@@ -99,8 +99,7 @@ export const livingSpecsStyles = `
       background: var(--bg-surface); border: 1px solid var(--border); box-shadow: var(--shadow-card);
       display: flex; align-items: center; gap: 7px; color: var(--text-disabled);
     }
-.living-specs .spec-search:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
-.living-specs .spec-search input { border: none; outline: none; background: transparent; width: 100%; font-size: 12.5px; color: var(--text-primary); box-shadow: none !important; }
+.living-specs .spec-search input { border: none; outline: none; background: transparent; width: 100%; font-size: 12.5px; color: var(--text-primary); box-shadow: none; }
 .living-specs .seg-density { display: inline-flex; padding: 2px; background: var(--bg-hover); border: 1px solid var(--border); border-radius: var(--r-sm); }
 .living-specs .seg-d-btn { height: 26px; padding: 0 10px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .living-specs .seg-d-btn.active { background: var(--bg-surface); color: var(--text-primary); font-weight: 600; box-shadow: var(--shadow-card); }
@@ -111,7 +110,6 @@ export const livingSpecsStyles = `
 .living-specs .dr-right,.living-specs .sc-actions,.living-specs .drawer-tabs,.living-specs .tests {display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
 .living-specs .pill {max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .living-specs .spec-search {min-width:min(230px,100%)}
-.living-specs .spec-search input::placeholder {color:var(--text-muted)}
 .living-specs .empty {padding:44px 12px;text-align:center;color:var(--text-secondary)}
 .living-specs .drawer-body > * {flex:none}
 .living-specs .copy-status {position:fixed;bottom:52px;right:24px;background:var(--bg-dark);color:white;border-radius:8px;padding:8px 14px;z-index:10}
@@ -360,9 +358,7 @@ export const livingSpecsStyles = `
       transition: border-color 0.15s, box-shadow 0.15s;
     }
 .living-specs .input:hover, .living-specs .select:hover, .living-specs .textarea:hover { border-color: var(--border-strong); }
-.living-specs .input:focus, .living-specs .select:focus, .living-specs .textarea:focus { border-color: var(--brand-500); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14); }
 .living-specs .textarea { height: auto; min-height: 76px; padding: 9px 11px; resize: vertical; line-height: 1.55; }
-.living-specs .input::placeholder, .living-specs .textarea::placeholder { color: var(--text-faint); }
 
 .living-specs .drift-strip { background: var(--strip-bg); border: 1px solid var(--strip-border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-xs); }
 .living-specs .drift-strip-head { padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -427,9 +423,9 @@ export const livingSpecsStyles = `
 
 .living-specs .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .living-specs .search-wrap { position: relative; width: 245px; max-width: 100%; }
-.living-specs .search-wrap svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
+.living-specs .search-wrap svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .living-specs .search-wrap .input { height: 32px; padding-left: 31px; padding-right: 40px; border-radius: 9px; background: var(--bg-surface); }
-.living-specs .search-wrap .kbd { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); font-size: 10px; color: var(--text-faint); background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: 4px; padding: 0 4px; pointer-events: none; }
+.living-specs .search-wrap .kbd { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); font-size: 10px; background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: 4px; padding: 0 4px; pointer-events: none; }
 .living-specs .toolbar-select { width: auto; min-width: 116px; height: 32px; border-radius: 9px; padding: 0 10px; font-size: 12.5px; }
 
 .living-specs .table-scroll { flex: 1; min-height:0; overflow:auto; overscroll-behavior:contain; }
@@ -482,8 +478,6 @@ export const livingSpecsStyles = `
 .living-specs .text-action-btn:hover { color: var(--brand-600); }
 
 .living-specs .table-footer { padding: 12px 18px; border-top: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--text-muted); flex-wrap: wrap; background: var(--bg-surface); }
-.living-specs .pager-group { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.living-specs .pager-group .fr-select{width:100px;height:26px;padding:0 9px;border:1px solid var(--border-default);border-radius:7px;font:inherit;background:var(--bg-surface)}
 .living-specs .spec-results{flex:1}
 .living-specs .repo-header-row[aria-expanded=false] .repo-toggle{transform:rotate(-90deg)}
 .living-specs .drift-strip>.drift-strip-body{max-height:min(310px,30dvh);overflow:auto;scrollbar-width:none;overscroll-behavior:contain}
@@ -495,9 +489,6 @@ export const livingSpecsStyles = `
 [data-theme="light"] .living-specs :is(.page-header-right,.page-tabs-bar,.tree-pane,.spec-table,.drawer){
  --brand-600:#2563EB;--brand-700:#1D4ED8;--brand-50:#EFF6FF;--green-50:#ecfdf5;--green-200:#a7f3d0;--green-500:#10B981;--green-700:#047857;--red-500:#EF4444;--red-700:#b91c1c;--amber-500:#f59e0b;--orange-50:#FFF7ED;--orange-200:#FED7AA;--orange-700:#C2410C;
 }
-.living-specs .pager-btns { display: inline-flex; align-items: center; gap: 6px; }
-.living-specs .pager-btn { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; }
-.living-specs .pager-btn:hover:not(:disabled) { background: var(--bg-subtle); color: var(--text-primary); }
 
 .living-specs .changes-stack { display: flex; flex-direction: column; gap: 12px; }
 .living-specs .change-card { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-lg); box-shadow: var(--shadow-xs); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }

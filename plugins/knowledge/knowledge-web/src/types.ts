@@ -1,9 +1,18 @@
 import type { RepositoryProvider } from './repository-address.js';
 // View models for B9 Knowledge & Processes and B10 Repository Settings (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
-import type { KnowledgeAutonomyLevel, KnowledgeWorkType, SpecTemplateLayer } from '@fasrun/plugin-knowledge-common';
+import type {
+  KnowledgeChangeProposalRecord,
+  CreateProcessTemplateInput,
+  CreateSpecTemplateInput,
+  KnowledgeAutonomyLevel,
+  KnowledgeWorkType,
+  SpecTemplateLayer,
+} from '@fasrun/plugin-knowledge-common';
 
 export interface OrgGuidelineView {
   readonly id: string;
+  readonly teamId?: string | null;
+  readonly version?: number;
   readonly slug: string;
   readonly title: string;
   readonly category: string;
@@ -13,6 +22,12 @@ export interface OrgGuidelineView {
 
 export interface ProcessTemplateView {
   readonly id: string;
+  readonly usage30d?: number;
+  readonly activeCount?: number;
+  readonly maintainer?: string;
+  readonly createdAt?: string;
+  readonly createdBy?: string;
+  readonly frontPhaseDefinition?: Readonly<Record<string, unknown>>;
   readonly templateKey: string;
   readonly templateVersion: number;
   readonly name: string;
@@ -56,6 +71,7 @@ export interface RepoSettingView {
 }
 
 export interface KnowledgeWebStateSnapshot {
+  readonly changeProposals?: readonly KnowledgeChangeProposalRecord[];
   readonly orgId: string;
   readonly orgName: string;
   readonly orgMaxAutonomyLevel: KnowledgeAutonomyLevel;
@@ -67,11 +83,17 @@ export interface KnowledgeWebStateSnapshot {
 }
 
 export interface KnowledgeWebActions {
+  readonly saveProcess?: (input: CreateProcessTemplateInput) => Promise<void>;
+  readonly saveTemplate?: (input: CreateSpecTemplateInput) => Promise<void>;
+  readonly reviewProposal?: (id: string, decision: 'approve' | 'reject', reviewNote: string) => Promise<void>;
   readonly saveGuideline?: (guideline: {
+    readonly expectedVersion?: number | undefined;
+    readonly slug: string;
+    readonly teamId: string | null;
     readonly title: string;
     readonly category: string;
     readonly contentMarkdown: string;
-  }) => void;
+  }) => void | Promise<void>;
   readonly updateRepoSetting?: (next: {
     readonly repo: string;
     readonly defaultProcessTemplateKey: string;

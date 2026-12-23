@@ -47,7 +47,7 @@ const titles: Record<string, string> = {
   '/specs': '现行规格',
   '/todos': '待我处理',
   '/notifications': '通知中心',
-  '/machines': '执行机器',
+  '/machines': '执行节点',
   '/insights/analytics': '个人分析',
   '/insights/costs': '个人成本',
   '/insights/activity': '近期活动',
@@ -282,7 +282,15 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
       });
   };
 
-  return { data, loadFailed, run, runRepository, refresh, busy };
+  const saveAndRefresh = async (task: Promise<unknown>) => {
+    const signal = pageSignal.current;
+    await task;
+    if (signal && !signal.aborted) {
+      notify(msg('已更新'));
+      setRevision((n) => n + 1);
+    }
+  };
+  return { data, loadFailed, run, runRepository, refresh, busy, saveAndRefresh };
 }
 
 // The registry owns rendering. Supply only the data and commands for the selected account.
@@ -395,7 +403,7 @@ export function TenantPage(props: Props) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
   const { session, path, navigate, openWork, inbox } = props;
-  const { data, loadFailed, busy, run, runRepository, refresh } = useTenantData(props);
+  const { data, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } = useTenantData(props);
   if (!data && !loadFailed) return <PageSkeleton path={path} />;
   if (path === '/notifications' && data && inbox.loading && !inbox.notifications.length)
     return <PageSkeleton path={path} />;
@@ -431,38 +439,22 @@ export function TenantPage(props: Props) {
   if (data && ['/works', '/works/detail', '/works/new', '/todos'].includes(path))
     return <TenantWorks {...props} data={data} run={run} busy={busy} />;
 
-  if (data && path === '/machines' && data.nodes) {
-    const count = data.summary;
+  if (data && path === '/machines') {
+    const machines = data.machines;
+    if (!machines) return <p>{msg('当前账号无权查看执行节点。')}</p>;
     return (
       <MemberMachinesPage
+        key={JSON.stringify([session.orgId, session.teamId])}
         orgName={session.orgName}
         memberDisplayName={data.member}
-        availableTeams={data.teams.map((t) => t.name)}
-        statusSummary={
-          count
-            ? ' · ' +
-              (session.teamName ?? msg('全部团队')) +
-              ' ' +
-              count.onlineNodes +
-              ' / ' +
-              count.totalNodes +
-              msg(' 节点在线')
-            : ''
-        }
-        machines={data.nodes
-          .filter((n) => n.status !== 'revoked')
-          .map((n) => ({
-            nodeId: n.nodeId,
-            hostname: n.name,
-            ownerName: data.member,
-            osArch: '',
-            status: n.status === 'online' || n.status === 'busy' || n.status === 'incompatible' ? n.status : 'offline',
-            version: n.version,
-            servedTeams: [],
-            enabledCallModes: [],
-            mtlsCertExpiresAt: '',
-            ...(n.upgradeHint ? { upgradeHint: n.upgradeHint } : {}),
-          }))}
+        machines={machines.items}
+        teamOptions={machines.teams}
+        availableTeams={machines.teams.map((t) => t.name)}
+        policy={machines.versionPolicy}
+        onRefresh={refresh}
+        onRuns={portalApi.machineRuns}
+        onSave={(id, input) => saveAndRefresh(portalApi.machineSave(id, input))}
+        onRemove={(id, rev) => saveAndRefresh(portalApi.machineRemove(id, rev))}
       />
     );
   }
@@ -519,6 +511,7 @@ export function TenantPage(props: Props) {
       orgId: session.orgId,
       orgName: session.orgName,
       orgMaxAutonomyLevel: data.orgMaxAutonomyLevel ?? 'L2',
+      changeProposals: data.knowledgeProposals,
       processTemplates: data.processes.map((p) => ({ ...p, description: p.description ?? '' })),
       specTemplates: data.templates,
       guidelines: data.guidelines,
@@ -548,10 +541,17 @@ export function TenantPage(props: Props) {
     };
     if (path === '/knowledge')
       return (
-        <>
-          <KnowledgeAndProcessesPage state={state} actions={{}} canEditKnowledge={false} />
-          {empty}
-        </>
+        <KnowledgeAndProcessesPage
+          key={JSON.stringify([session.orgId, session.teamId])}
+          state={state}
+          actions={{
+            saveProcess: (input) => saveAndRefresh(portalApi.saveProcess(input)),
+            saveGuideline: (input) => saveAndRefresh(portalApi.saveGuideline(input)),
+            saveTemplate: (input) => saveAndRefresh(portalApi.saveTemplate(input)),
+            reviewProposal: (id, decision, note) => saveAndRefresh(portalApi.reviewProposal(id, decision, note)),
+          }}
+          canEditKnowledge={data.permissions.has('knowledge.edit')}
+        />
       );
     const syncRepository = (repo: string, done?: () => void) =>
       runRepository(async () => {

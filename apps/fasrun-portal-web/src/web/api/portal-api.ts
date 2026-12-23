@@ -1,3 +1,4 @@
+import type { MachineList, MachineRun } from '@fasrun/plugin-environment-web';
 import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
 import { adminData, adminLists, type Runtime } from './admin.js';
@@ -179,14 +180,19 @@ function validateSummary(session: PortalAuthSession, summary: WorkbenchSummary |
     throw Error('组织范围已更改，请刷新页面。');
 }
 
-function repositoryFields(settings: Options | undefined, caches: Cache[]) {
+function repositoryFields(settings: Options | undefined, caches: Cache[], teamId: string | null) {
+  const repos = (settings?.items ?? []).filter((r) => !teamId || r.teamId === teamId);
+  const visible = new Set(repos.map((r) => r.repo));
+  function scoped<T>(map: Record<string, T> = {}) {
+    return Object.fromEntries(Object.entries(map).filter(([repo]) => visible.has(repo)));
+  }
   return {
-    repos: settings?.items ?? [],
+    repos,
     orgMaxAutonomyLevel: settings?.orgMaxAutonomyLevel,
     envs: settings?.environments ?? [],
-    bindings: settings?.integrations ?? {},
-    providers: settings?.providers ?? {},
-    caches,
+    bindings: scoped(settings?.integrations),
+    providers: scoped(settings?.providers),
+    caches: caches.filter((f) => visible.has(f.repo)),
   };
 }
 
@@ -308,12 +314,14 @@ export const portalApi = {
       work,
       todos,
       processes,
+      knowledgeProposals,
       templates,
       guidelines,
       caches,
       overview,
       mcpClients,
       about,
+      machines,
       costs,
       summary,
       analytics,
@@ -333,7 +341,14 @@ export const portalApi = {
       list<Work>(works, view && ['/', '/works', '/todos', '/repos', '/agent'].includes(path)),
       view && path === '/works/detail' && id ? get<Work>(works + '/' + encodeURIComponent(id)) : undefined,
       list<TodoItem>(entry + 'todos' + team, view && ['/', '/works', '/works/detail', '/todos'].includes(path)),
-      list<KnowledgeWebStateSnapshot['processTemplates'][number]>(knowledge + 'processes', view && catalog),
+      list<KnowledgeWebStateSnapshot['processTemplates'][number]>(
+        knowledge + 'processes' + (path === '/knowledge' ? '?usage=30d' : ''),
+        view && catalog,
+      ),
+      list<NonNullable<KnowledgeWebStateSnapshot['changeProposals']>[number]>(
+        knowledge + 'change-proposals',
+        view && path === '/knowledge',
+      ),
       list<KnowledgeWebStateSnapshot['specTemplates'][number]>(
         knowledge + 'spec-templates',
         view && path === '/knowledge',
@@ -347,9 +362,8 @@ export const portalApi = {
         '/api/connect/v1/mcp-clients',
         permissions.has('integration.manage') && path === '/admin/open-access',
       ),
-      home || path === '/machines'
-        ? get<AboutFasrunResponse>('/api/identity/v1/about').catch(() => undefined)
-        : undefined,
+      home ? get<AboutFasrunResponse>('/api/identity/v1/about').catch(() => undefined) : undefined,
+      path === '/machines' && view ? get<MachineList>('/api/environment/v1/machines') : undefined,
       (home || path === '/insights/costs') && insights
         ? get<PersonalCostsPageProps['report']>(insightUrl('costs')).catch(() => undefined)
         : undefined,
@@ -366,9 +380,12 @@ export const portalApi = {
       list<Proposal>(policyUrl + '/proposals', governance),
     ]);
     validateSummary(session, summary);
-    const repositories = repositoryFields(settings, caches);
+    const repositories = repositoryFields(settings, caches, session.teamId);
     const { repos } = repositories;
-    const specs = view && path === '/specs' ? (await specSource.summary(signal)).items : [];
+    const specs =
+      view && path === '/specs'
+        ? (await specSource.summary(signal)).items.filter((r) => !session.teamId || r.teamId === session.teamId)
+        : [];
     return {
       permissions,
       admin: await adminData(session, path, permissions, get),
@@ -401,15 +418,20 @@ export const portalApi = {
       costReport: costs,
       ...repositories,
       nodes: about?.memberNodes,
+      machines:
+        machines && session.teamId
+          ? { ...machines, items: machines.items.filter((n) => n.orgShared || n.teamIds?.includes(session.teamId!)) }
+          : machines,
       costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
       member: profile.member.name,
-      workList,
+      workList: path === '/repos' && session.teamId ? workList.filter((w) => w.teamId === session.teamId) : workList,
       work,
       todos,
       processes,
+      knowledgeProposals,
       templates,
-      guidelines,
+      guidelines: guidelines.filter((g) => !session.teamId || !g.teamId || g.teamId === session.teamId),
       connections: overview?.items ?? [],
       overview,
       mcpClients,
@@ -440,10 +462,29 @@ export const portalApi = {
       request<WorkbenchSummary>(entry + 'workbench-summary', signal),
     ]);
     validateSummary(session, summary);
-    return { ...repositoryFields(settings, caches.items), summary };
+    return { ...repositoryFields(settings, caches.items, session.teamId), summary };
   },
   connect: (input: object) =>
     request<{ specCount: number; traceVerified: boolean }>(knowledge + 'repos/connect', undefined, input),
+  machineRuns: async (id: string, signal: AbortSignal) =>
+    (await request<{ items: MachineRun[] }>('/api/environment/v1/machines/' + encodeURIComponent(id) + '/runs', signal))
+      .items,
+  machineSave: (id: string, input: object) =>
+    request('/api/environment/v1/machines/' + encodeURIComponent(id) + '/settings', undefined, input),
+  machineRemove: (id: string, revision: number) =>
+    request('/api/environment/v1/machines/' + encodeURIComponent(id) + '/remove', undefined, {
+      confirmed: true,
+      revision,
+    }),
+  saveProcess: (input: object) => request(knowledge + 'processes', undefined, input),
+  saveTemplate: (input: object) => request(knowledge + 'spec-templates', undefined, input),
+  saveGuideline: (input: object) => request(knowledge + 'guidelines', undefined, input),
+  reviewProposal: (id: string, decision: 'approve' | 'reject', reviewNote: string) =>
+    request(
+      knowledge + 'change-proposals/' + encodeURIComponent(id) + '/' + decision,
+      undefined,
+      reviewNote ? { reviewNote } : {},
+    ),
   configure: (input: object) => request(knowledge + 'repo-settings', undefined, input, undefined, 'PUT'),
   sync: (repo: string) =>
     request<{ specCount: number; traceVerified: boolean }>(knowledge + 'repos/sync', undefined, { repo }),

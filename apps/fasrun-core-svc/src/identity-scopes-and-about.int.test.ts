@@ -376,6 +376,87 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     expect(aboutB.thirdPartyLicenses.some((pkg) => pkg.name === 'fastify' && pkg.license === 'MIT')).toBe(true);
     expect(aboutB.thirdPartyLicenses.some((pkg) => pkg.name === 'zod')).toBe(true);
 
+    const headers = { authorization: 'Bearer token-alice-orga', [FASRUN_ORG_HEADER]: orgB.id };
+    const peer = await directoryRepo.createMember({
+      orgId: orgB.id,
+      name: '测试成员',
+      email: 'peer@orgb.test',
+      externalSubject: 'peer-b',
+      createdBy: 'system:test',
+    });
+    const shared = await host.environmentRepository.upsertNodeByCertFingerprint({
+      orgId: orgB.id,
+      declaration: {
+        ownerMemberId: peer.id,
+        name: 'shared-node',
+        nodeVersion: '0.5.0',
+        teamIds: [teamB.id],
+        executors: [{ executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: true }],
+        enabledCallModes: ['team_api'],
+        labels: {},
+        cachedRepos: [],
+        maxConcurrency: 2,
+        certFingerprint: 'c'.repeat(32),
+      },
+      status: 'online',
+      createdBy: peer.id,
+    });
+    const machines = '/api/environment/v1/machines';
+    const list = await host.backend.server.inject({ method: 'GET', url: machines, headers });
+    expect(list.statusCode).toBe(200);
+    const { items } = list.json<{ items: { owned: boolean; nodeId: string; hostname: string }[] }>();
+    expect(items).toHaveLength(3);
+    expect(items.find((i) => i.nodeId === shared.id)).toMatchObject({ owned: false });
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'POST',
+          url: machines + '/' + shared.id + '/remove',
+          headers,
+          payload: { confirmed: true, revision: 0 },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(list.body).not.toContain('certFingerprint');
+    const nodeId = items.find((n) => n.hostname === 'alice-macbook-pro')!.nodeId;
+    const path = machines + '/' + nodeId;
+    const post = (action: string, payload: object) =>
+      host.backend.server.inject({ method: 'POST', url: path + '/' + action, headers, payload });
+    const settings = { revision: 0, teamIds: [teamB.id], enabledCallModes: ['team_api'] };
+    expect((await post('settings', { ...settings, teamIds: [teamA.id] })).statusCode).toBe(403);
+    expect((await post('settings', settings)).statusCode).toBe(200);
+    expect((await post('settings', settings)).statusCode).toBe(409);
+    const reconnect = await host.environmentRepository.upsertNodeByCertFingerprint({
+      orgId: orgB.id,
+      declaration: {
+        ownerMemberId: aliceB.id,
+        name: 'alice-macbook-pro',
+        nodeVersion: '0.5.0',
+        teamIds: [],
+        executors: [{ executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: true }],
+        enabledCallModes: ['personal_subscription'],
+        labels: {},
+        cachedRepos: [],
+        maxConcurrency: 2,
+        certFingerprint: 'a'.repeat(32),
+      },
+      status: 'online',
+      createdBy: aliceB.id,
+    });
+    expect(reconnect).toMatchObject({ settingsRevision: 1, teamIds: [teamB.id], enabledCallModes: ['team_api'] });
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: path + '/runs',
+          headers: { authorization: 'Bearer token-alice-orga' },
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect((await post('remove', { confirmed: false, revision: 1 })).statusCode).toBe(422);
+    expect((await post('remove', { confirmed: true, revision: 1 })).statusCode).toBe(200);
+    expect(await host.environmentRepository.isCertificateRevoked(orgB.id, 'a'.repeat(32))).toBe(true);
+
     // 7. Any authenticated role (including platform_auditor who does NOT hold work.view) can read B20 /about.
     const aboutAuditorRes = await host.backend.server.inject({
       method: 'GET',

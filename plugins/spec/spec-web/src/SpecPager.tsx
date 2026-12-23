@@ -1,14 +1,5 @@
-import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Select } from '@fasrun/ui';
-
-const sizes = [10, 20, 50];
-
-export function useSpecPagination() {
-  const [page, setPage] = useState(0);
-  const [size, setSize] = useState(10);
-  return { page, size, setPage, setSize };
-}
-
+import { TablePagination, usePagination } from '@fasrun/ui';
+export { usePagination as useSpecPagination };
 export function SpecPager({
   total,
   unit = '条需求',
@@ -17,12 +8,11 @@ export function SpecPager({
   size,
   setPage,
   setSize,
-}: ReturnType<typeof useSpecPagination> & {
+}: ReturnType<typeof usePagination> & {
   total: number;
   unit?: string;
   scope?: { kind: string; name: string; count: number } | undefined;
 }) {
-  const pages = Math.ceil(total / size) || 1;
   const start = page * size;
   return (
     <footer className="table-footer tabular">
@@ -32,44 +22,7 @@ export function SpecPager({
           ? '当前' + scope.kind + '共 ' + scope.count + ' ' + unit + '（' + scope.name + '）'
           : '共 ' + total + ' ' + unit}
       </span>
-      <div className="pager-group">
-        <Select
-          aria-label="每页条数"
-          value={String(size)}
-          onValueChange={(value) => {
-            if (Number(value) === size) return;
-            setSize(Number(value));
-            setPage(0);
-          }}
-        >
-          {sizes.map((n) => (
-            <option key={n} value={String(n)}>
-              {n} 条/页
-            </option>
-          ))}
-        </Select>
-        <div className="pager-btns">
-          <button
-            type="button"
-            aria-label="上一页"
-            className="pager-btn"
-            disabled={!page}
-            onClick={() => setPage(page - 1)}
-          >
-            <ChevronLeft size={14} />
-          </button>
-          {page + 1} / {pages}
-          <button
-            type="button"
-            aria-label="下一页"
-            className="pager-btn"
-            disabled={page + 1 >= pages}
-            onClick={() => setPage(page + 1)}
-          >
-            <ChevronRight size={14} />
-          </button>
-        </div>
-      </div>
+      <TablePagination total={total} page={page} size={size} setPage={setPage} setSize={setSize} />
     </footer>
   );
 }

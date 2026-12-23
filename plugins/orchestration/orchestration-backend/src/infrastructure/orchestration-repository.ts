@@ -23,7 +23,7 @@ import type {
   WorkStatus,
   WorkType,
 } from '@fasrun/plugin-orchestration-common';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   controlFlowVersion,
   dataObject,
@@ -848,4 +848,31 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
 export function repositoryWorkQuery(orgId: string, repo: string, teamId: string | null) {
   return sql`select id,title,status from ${work} where org_id=${orgId} and repo=${repo}
  and team_id is not distinct from ${teamId}`;
+}
+
+// Keep historical versions distinct. A team's dashboard must not count another team's work.
+export function listProcessUsage(database: OrgScopedDatabaseService, orgId: string, teamId?: string | null) {
+  return database.withOrg(
+    orgId,
+    async (tx) =>
+      (
+        await tx.execute<{ id: string; usage30d: number; activeCount: number }>(sql`
+ select process_template_id as id,
+ count(*) filter(where created_at >= current_timestamp - interval '30 days')::int as "usage30d",
+ count(*) filter(where status not in ('completed','failed','cancelled','no_action_needed'))::int as "activeCount"
+ from ${work} where org_id=${orgId} and process_template_id is not null
+ ${teamId ? sql`and team_id=${teamId}` : sql``} group by process_template_id`)
+      ).rows,
+  );
+}
+
+export async function visibleTeamWorkIds(db: OrgScopedDatabaseService, orgId: string, teamId: string, ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const rows = await db.withOrg(orgId, async (tx) =>
+    tx
+      .select({ id: work.id })
+      .from(work)
+      .where(and(eq(work.orgId, orgId), eq(work.teamId, teamId), inArray(work.id, ids))),
+  );
+  return new Set(rows.map((row) => row.id));
 }

@@ -13,14 +13,24 @@ import {
   UpdateCodeMapInputSchema,
   type ContextSourceKind,
   type KnowledgeChangeProposalStatus,
+  type KnowledgeChangeProposalRecord,
 } from '@fasrun/plugin-knowledge-common';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import type { CodeMapService } from './code-map-engine.js';
 import type { ExternalContextSourceService } from './context-source-service.js';
 import type { OnboardingAndRetrospectiveService } from './onboarding-retrospective-service.js';
 
 export interface RegisterM5KnowledgeRoutesOptions {
+  filterProposals?: (
+    request: FastifyRequest,
+    items: readonly KnowledgeChangeProposalRecord[],
+  ) => Promise<readonly KnowledgeChangeProposalRecord[]>;
+  reviewProposal?: (
+    request: FastifyRequest,
+    action: 'approveChangeProposal' | 'rejectChangeProposal',
+    input: Parameters<OnboardingAndRetrospectiveService['approveChangeProposal']>[0],
+  ) => Promise<KnowledgeChangeProposalRecord>;
   readonly prefix?: string | undefined;
   readonly codeMapService?: CodeMapService | undefined;
   readonly contextSourceService?: ExternalContextSourceService | undefined;
@@ -228,6 +238,8 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
 
   if (options.onboardingRetrospectiveService) {
     const svc = options.onboardingRetrospectiveService;
+    const review: NonNullable<RegisterM5KnowledgeRoutesOptions['reviewProposal']> =
+      options.reviewProposal ?? ((_, action, input) => svc[action](input));
 
     server.post(
       `${prefix}/onboarding/draft`,
@@ -388,7 +400,8 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         const status = CHANGE_PROPOSAL_STATUSES.includes(q.status as KnowledgeChangeProposalStatus)
           ? (q.status as KnowledgeChangeProposalStatus)
           : undefined;
-        const items = await svc.listChangeProposals(principal.orgId, status);
+        const rows = await svc.listChangeProposals(principal.orgId, status);
+        const items = options.filterProposals ? await options.filterProposals(request, rows) : rows;
         return reply.status(200).send({ items, count: items.length });
       },
     );
@@ -411,7 +424,7 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         try {
           const params = request.params as { id: string };
           const payload = ReviewChangeProposalInputSchema.parse(request.body ?? {});
-          const proposal = await svc.approveChangeProposal({
+          const proposal = await review(request, 'approveChangeProposal', {
             orgId: principal.orgId,
             proposalId: params.id,
             payload,
@@ -442,7 +455,7 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         try {
           const params = request.params as { id: string };
           const payload = ReviewChangeProposalInputSchema.parse(request.body ?? {});
-          const proposal = await svc.rejectChangeProposal({
+          const proposal = await review(request, 'rejectChangeProposal', {
             orgId: principal.orgId,
             proposalId: params.id,
             payload,

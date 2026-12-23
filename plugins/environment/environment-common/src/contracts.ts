@@ -135,6 +135,7 @@ export const ExecutionNodeDeclarationSchema = z
 export type ExecutionNodeDeclaration = z.infer<typeof ExecutionNodeDeclarationSchema>;
 
 export interface ExecutionNodeRecord {
+  readonly settingsRevision?: number;
   readonly id: string;
   readonly orgId: string;
   readonly ownerMemberId: string;
@@ -248,3 +249,14 @@ export const NodeStreamFrameSchema = z
   })
   .strict();
 export type NodeStreamFrame = z.infer<typeof NodeStreamFrameSchema>;
+
+export const MemberNodeSettingsSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    teamIds: z.array(z.string().min(1)).min(1).max(100),
+    enabledCallModes: z.array(CallModeSchema).min(1).max(2),
+  })
+  .strict();
+export const RemoveMemberNodeSchema = z
+  .object({ confirmed: z.literal(true), revision: z.number().int().nonnegative() })
+  .strict();

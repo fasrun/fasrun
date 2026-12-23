@@ -198,6 +198,27 @@ it.each(['light', 'dark'] as const)(
           return respond({
             personal: { receivedWorkCount: 2, completedWorkCount: 1, mergedPrCount: 1, estimatedSavedHours: 2 },
           });
+        if (path.endsWith('/machines'))
+          return respond({
+            items:
+              active.orgId === org.orgId && works.length
+                ? [
+                    {
+                      nodeId: 'node-1',
+                      hostname: 'runner-orders',
+                      teamIds: ['team-a'],
+                      owned: true,
+                      ownerName: '本人',
+                      version: '1.2.0',
+                      status: 'online',
+                      osArch: 'linux',
+                      servedTeams: [],
+                      enabledCallModes: ['team_api'],
+                    },
+                  ]
+                : [],
+            teams: [],
+          });
         if (path.endsWith('/about'))
           return respond({
             memberNodes:
@@ -330,7 +351,8 @@ it.each(['light', 'dark'] as const)(
           works.push(issue);
           return respond({ accepted: 1, pending: 0, duplicates: 0 });
         }
-        if (path.endsWith('/repos/summary')) return respond({ items: [{ repo, traceVerified: false }], totalRepos: 1 });
+        if (path.endsWith('/repos/summary'))
+          return respond({ items: [{ repo, teamId: 'team-a', traceVerified: false }], totalRepos: 1 });
         if (path.endsWith('/catalog'))
           return respond({
             repo,
@@ -795,6 +817,8 @@ it.each(['light', 'dark'] as const)(
       await press(get('profile-theme-toggle'));
       await render('/repos');
       expect(get('page-repositories')?.querySelector('h1')?.textContent).toBe('Repositories');
+      expect(get('fasrun-portal-shell')?.hasAttribute('data-fasrun-focus')).toBe(true);
+      expect(el.querySelector('.repo-query.field-search input.field-input')).toBeTruthy();
       expect(get('fasrun-portal-shell')?.getAttribute('data-theme')).toBe(theme === 'dark' ? 'light' : 'dark');
       await click('Add repository');
       expect(get('repo-editor-new')?.textContent).toContain('Connect repository');
@@ -964,5 +988,54 @@ it('redirects concurrent expired API requests only once and does not replay writ
   } finally {
     vi.unstubAllGlobals();
     sessionStorage.removeItem('fasrun.lastUnauthorized');
+  }
+});
+
+it('scopes B8–B11 lists, caches and totals to the global team selection, including all teams', async () => {
+  const { portalApi } = await import('./web/api/portal-api.js');
+  const items = ['team-a', 'team-b'].map((teamId, i) => ({ repo: 'demo/' + i, teamId }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string) => {
+      const path = new URL(input, 'http://localhost').pathname;
+      const send = (row: unknown) => Promise.resolve(Response.json(row));
+      if (path.endsWith('/me/scopes')) return send(session.scopes);
+      if (path.endsWith('/me/profile')) return send({ member: { name: 'test', orgId: org.orgId } });
+      if (path.endsWith('/me/permissions'))
+        return send({
+          orgId: org.orgId,
+          memberId: org.memberId,
+          effective: { permissions: [{ permission: 'work.view', allowed: true }] },
+        });
+      if (path.endsWith('/workbench-summary')) return Promise.resolve(new Response(null, { status: 503 }));
+      if (path.endsWith('/machines'))
+        return send({
+          items: [
+            ...items.map((r) => ({ nodeId: r.repo, teamIds: [r.teamId] })),
+            { nodeId: 'shared', orgShared: true },
+          ],
+        });
+      if (path.endsWith('/guidelines')) return send({ items: [...items, { teamId: null }] });
+      if (/\/(repo-settings|fasfile|repos\/summary|works)$/.test(path)) return send({ items });
+      return send({ items: [] });
+    }),
+  );
+  try {
+    for (const teamId of ['team-a', 'team-b', null]) {
+      const load = (path: string) => portalApi.load({ ...session, teamId }, path, null, new AbortController().signal);
+      const visible = items.filter((row) => !teamId || row.teamId === teamId);
+      const [specs, knowledge, repos, machines] = await Promise.all(
+        ['/specs', '/knowledge', '/repos', '/machines'].map(load),
+      );
+      expect(specs!.specs).toEqual(visible);
+      expect(knowledge!.repos).toEqual(visible);
+      expect(knowledge!.caches).toEqual(visible);
+      expect(knowledge!.guidelines).toEqual([...visible, { teamId: null }]);
+      expect(repos!.repos).toEqual(visible);
+      expect(repos!.workList).toEqual(visible);
+      expect(machines!.machines!.items.map((n) => n.nodeId)).toEqual([...visible.map((r) => r.repo), 'shared']);
+    }
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

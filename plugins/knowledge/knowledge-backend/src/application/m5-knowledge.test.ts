@@ -442,6 +442,7 @@ describe('SF-9 T006 M5 knowledge unit suite', () => {
     const { audit } = createMemoryAudit();
     const createdProcessTemplates: ProcessTemplateRecord[] = [];
     const mockGov = {
+      listProcessTemplates: () => Promise.resolve([]),
       createProcessTemplate: (input: {
         orgId: string;
         payload: {
@@ -617,6 +618,7 @@ describe('SF-9 T006 M5 knowledge unit suite', () => {
         resolveGatewayCredential: () => Promise.resolve('gw-diag-token'),
       });
       const mockGov = {
+        listProcessTemplates: () => Promise.resolve([]),
         createProcessTemplate: (input: {
           orgId: string;
           actorId: string;

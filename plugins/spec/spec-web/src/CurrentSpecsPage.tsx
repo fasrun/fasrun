@@ -784,10 +784,10 @@ function SpecsContent({
                   </div>
                   <div className="toolbar-right">
                     {controls ?? (
-                      <label className="search-wrap">
+                      <label className="search-wrap field-search">
                         <Search size={14} />
                         <input
-                          className="input"
+                          className="input field-input"
                           aria-label="搜索规格"
                           value={query}
                           placeholder="搜索编号、标题、TC-* 或单测…"

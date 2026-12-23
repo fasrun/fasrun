@@ -5,6 +5,12 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import {
+  evaluateNodeVersionPolicy,
+  MemberNodeSettingsSchema,
+  RemoveMemberNodeSchema,
+  type ExecutionNodeRecord,
+} from '@fasrun/plugin-environment-common';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
   coreServices,
@@ -96,6 +102,8 @@ import {
   tagUntrustedField,
 } from '@fasrun/plugin-entry-common';
 import {
+  configureMemberNode,
+  memberNodeRuns,
   createEnvironmentRepository,
   createExecutionScheduler,
   createNodeGrpcServer,
@@ -182,7 +190,8 @@ import {
   type KnowledgeGovernanceService,
   type OnboardingAndRetrospectiveService,
 } from '@fasrun/plugin-knowledge-backend';
-import type { KnowledgeAutonomyLevel } from '@fasrun/plugin-knowledge-common';
+import type { FastifyRequest } from 'fastify';
+import type { KnowledgeChangeProposalRecord, KnowledgeAutonomyLevel } from '@fasrun/plugin-knowledge-common';
 import {
   createArchivedDesignIndexRepository,
   createArchivedDesignIndexService,
@@ -198,6 +207,8 @@ import {
 } from '@fasrun/plugin-spec-backend';
 import type { ArchivedDesignIndexService, SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
 import {
+  visibleTeamWorkIds,
+  listProcessUsage,
   repositoryWorkQuery,
   createOrchestrationRepository,
   createProactiveWorkRepository,
@@ -1089,6 +1100,170 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return [...teamIds];
   };
 
+  // Member machines use the selected scope for visibility. A resource-specific
+  // machine.own decision is required in addition to work.view for every write.
+  const machinePath = '/api/environment/v1/machines';
+  async function machineScope(request: FastifyRequest) {
+    const principal = request.fasrunPrincipal!;
+    const { orgId } = principal,
+      memberId = principal.memberId ?? principal.principalId,
+      teamId = request.fasrunScope?.teamId;
+    const [ids, roles, all] = await Promise.all([
+      resolveMemberTeams(orgId, memberId),
+      rbacRepo.listActiveRoleAssignments(orgId, memberId),
+      identityDirectoryRepo.listTeams(orgId),
+    ]);
+    const admin = roles.some((r) => r.scopeType === 'organization' && r.roleCode === 'org_admin');
+    const teams = all.filter((t) => admin || ids.includes(t.id));
+    const visibleIds = teams.map((t) => t.id).filter((id) => !teamId || id === teamId);
+    const visible = (n: ExecutionNodeRecord) =>
+      !n.certRevokedAt &&
+      n.status !== 'revoked' &&
+      ((!teamId && (n.ownerMemberId === memberId || admin)) ||
+        n.teamIds.some((id) => visibleIds.includes(id)) ||
+        (visibleIds.length > 0 &&
+          n.teamIds.length === 0 &&
+          n.enabledCallModes.includes('team_api') &&
+          !n.enabledCallModes.includes('personal_subscription')));
+    return { orgId, memberId, teamId, teams, visible, visibleIds };
+  }
+  const machineAccess = (summary: string, write = false, remove = false) => ({
+    config: {
+      fasrunAuth: {
+        permission: 'work.view' as const,
+        risk: { readOnly: !write, destructive: remove, idempotent: !write },
+        summary,
+      },
+    },
+  });
+  assembled.server.get(machinePath, machineAccess('List owned and shared execution nodes'), async (request, reply) => {
+    if (!request.fasrunPrincipal) return reply.status(401).send();
+    const { orgId, memberId, visible, teams, visibleIds } = await machineScope(request);
+    const [nodes, members] = await Promise.all([
+      environmentRepository.listNodes(orgId),
+      identityDirectoryRepo.listMembers(orgId),
+    ]);
+    const names = new Map(members.map((m) => [m.id, m.name]));
+    const items = nodes.filter(visible).map((n) => {
+      const owned = n.ownerMemberId === memberId;
+      const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
+      const teamIds = n.teamIds.filter((id) => (owned ? teams.some((t) => t.id === id) : visibleIds.includes(id)));
+      return {
+        nodeId: n.id,
+        hostname: n.name,
+        ownerName: names.get(n.ownerMemberId) ?? '—',
+        owned,
+        version: n.nodeVersion,
+        status: !policy.compatible ? 'incompatible' : n.status === 'online' && n.activeRuns > 0 ? 'busy' : n.status,
+        ...(policy.compatible ? {} : { upgradeHint: policy.upgradeHint }),
+        lastSeenAt: n.lastSeenAt,
+        enabledCallModes: n.enabledCallModes,
+        maxConcurrency: n.maxConcurrency,
+        activeRuns: n.activeRuns,
+        osArch: [n.labels['os'], n.labels['arch']].filter(Boolean).join('/'),
+        teamIds,
+        servedTeams: teamIds.map((id) => teams.find((t) => t.id === id)!.name),
+        orgShared:
+          !n.teamIds.length &&
+          n.enabledCallModes.includes('team_api') &&
+          !n.enabledCallModes.includes('personal_subscription'),
+        ...(owned
+          ? {
+              revision: n.settingsRevision ?? 0,
+              executors: n.executors.map((x) => x.executor + ' ' + x.version),
+              canConfigure: teamIds.length === n.teamIds.length,
+            }
+          : {}),
+      };
+    });
+    return { items, teams: teams.map((t) => ({ teamId: t.id, name: t.name })), versionPolicy };
+  });
+  assembled.server.get(
+    machinePath + '/:id/runs',
+    machineAccess('Recent visible execution summaries for a node'),
+    async (request, reply) => {
+      if (!request.fasrunPrincipal) return reply.status(401).send();
+      const { orgId, visible, visibleIds } = await machineScope(request);
+      const n = await environmentRepository.findNodeById(orgId, (request.params as { id: string }).id);
+      if (!n || !visible(n)) return reply.status(404).send();
+      return { items: await memberNodeRuns(envDb, orgId, n.id, visibleIds) };
+    },
+  );
+  for (const remove of [false, true]) {
+    assembled.server.post(
+      machinePath + '/:id/' + (remove ? 'remove' : 'settings'),
+      machineAccess(
+        remove ? 'Revoke an idle owned node' : 'Update team and call mode settings of an owned node',
+        true,
+        remove,
+      ),
+      async (request, reply) => {
+        if (!request.fasrunPrincipal) return reply.status(401).send();
+        const { orgId, memberId, teamId, teams, visible } = await machineScope(request);
+        const n = await environmentRepository.findNodeById(orgId, (request.params as { id: string }).id);
+        if (!n || !visible(n)) return reply.status(404).send();
+        const requestId = newId('req');
+        if (
+          n.ownerMemberId !== memberId ||
+          !(
+            await identityAuthzService.check({
+              orgId,
+              principalId: memberId,
+              principalKind: 'member',
+              permission: 'machine.own',
+              scope: { orgId, ...(teamId ? { teamId } : {}) },
+              resource: { machineOwnerId: n.ownerMemberId },
+              requestId,
+            })
+          ).allowed
+        )
+          return reply.status(403).send();
+        const ctx = { orgId, actorId: memberId, requestId };
+        if (remove) {
+          const parsed = RemoveMemberNodeSchema.safeParse(request.body);
+          if (!parsed.success) return reply.status(422).send({ detail: '请明确确认解绑节点。' });
+          try {
+            const revocation = await environmentRepository.revokeNodeCertificate({
+              orgId,
+              nodeId: n.id,
+              certFingerprint: n.certFingerprint,
+              reason: '机器主人确认解绑',
+              revokedBy: memberId,
+              ownerRevision: parsed.data.revision,
+              clearTeamIds: true,
+            });
+            await audit.record(ctx, 'environment.node.certificate_revoked', {
+              nodeId: n.id,
+              revocationId: revocation.id,
+              reason: revocation.reason,
+            });
+            return { removed: true };
+          } catch (error) {
+            if (error instanceof FasrunError && error.code === ErrorCodes.CONFLICT)
+              return reply.status(409).send({ detail: error.message });
+            throw error;
+          }
+        }
+        const parsed = MemberNodeSettingsSchema.safeParse(request.body);
+        if (!parsed.success) return reply.status(422).send({ detail: '请至少选择一个团队和一种调用方式。' });
+        const allowed = new Set(teams.map((t) => t.id));
+        if ([...parsed.data.teamIds, ...n.teamIds].some((id) => !allowed.has(id))) return reply.status(403).send();
+        const patch = {
+          ...parsed.data,
+          teamIds: [...new Set(parsed.data.teamIds)],
+          enabledCallModes: [...new Set(parsed.data.enabledCallModes)],
+        };
+        const updated = await configureMemberNode(envDb, orgId, memberId, n.id, patch);
+        if (!updated) return reply.status(409).send({ detail: '节点配置已变更，请刷新后重试。' });
+        await audit.record(ctx, 'environment.node.settings_updated', {
+          nodeId: n.id,
+          ...patch,
+          revision: updated.revision,
+        });
+        return updated;
+      },
+    );
+  }
   const m5InsightService = createM5InsightService({
     repository: m5InsightRepo,
     usageRepository: usageInsightRepo,
@@ -1909,6 +2084,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     prefix: '/api/knowledge/v1',
     knowledgeService,
     teamScope: (request) => request.fasrunScope?.teamId,
+    async processUsage(orgId, teamId, items) {
+      const [usage, members] = await Promise.all([
+        listProcessUsage(orchestrationDb, orgId, teamId),
+        identityDirectoryRepo.listMembers(orgId),
+      ]);
+      const counts = new Map(usage.map((row) => [row.id, row]));
+      const names = new Map(members.map((member) => [member.id, member.name]));
+      return items.map((item) => ({
+        ...item,
+        usage30d: counts.get(item.id)?.usage30d ?? 0,
+        activeCount: counts.get(item.id)?.activeCount ?? 0,
+        maintainer: names.get(item.createdBy) ?? (item.isBuiltinDefault ? '系统' : item.createdBy),
+      }));
+    },
     async repoOptions(orgId, repos) {
       const environments = (await environmentRepository.listEnvTemplates(orgId)).map(({ id, name }) => ({ id, name }));
       const integrations = Object.fromEntries(
@@ -2026,7 +2215,43 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       });
     },
   });
+  const filterProposals = async (request: FastifyRequest, items: readonly KnowledgeChangeProposalRecord[]) => {
+    const teamId = request.fasrunScope?.teamId,
+      orgId = request.fasrunPrincipal!.orgId;
+    if (!teamId) return items;
+    const [workIds, settings] = await Promise.all([
+      visibleTeamWorkIds(
+        orchestrationDb,
+        orgId,
+        teamId,
+        items.flatMap((item) => (item.workId ? [item.workId] : [])),
+      ),
+      knowledgeRepo.listRepoSettings(orgId),
+    ]);
+    const repos = new Set(settings.filter((r) => r.teamId === teamId).map((r) => r.repo));
+    return items.filter(
+      (item) =>
+        (!item.workId || workIds.has(item.workId)) && (item.targetKind !== 'fasfile' || repos.has(item.targetRef)),
+    );
+  };
   registerM5KnowledgeRoutes(assembled.server, {
+    filterProposals,
+    async reviewProposal(request, action, input) {
+      const item = await m5KnowledgeRepo.getChangeProposalById(input.orgId, input.proposalId);
+      if (!item || !(await filterProposals(request, [item])).length)
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '未找到提案');
+      return withOrganizationLock(knowledgeDb, input.orgId, 'proposal:' + item.id, async (db) => {
+        const repository = createM5KnowledgeRepository(db('knowledge'));
+        const knowledgeGovernanceService = createKnowledgeGovernanceService({
+          repository: createKnowledgeRepository(db('knowledge')),
+          audit,
+          resolveOrgMaxAutonomyLevel,
+        });
+        return createOnboardingAndRetrospectiveService({ repository, knowledgeGovernanceService, audit })[action](
+          input,
+        );
+      });
+    },
     prefix: '/api/knowledge/v1',
     codeMapService,
     contextSourceService,

@@ -10,6 +10,8 @@ export {
   MemberMachinesPage,
   XINGHE_MEMBER_OWNED_MACHINES,
   type MemberMachineItem,
+  type MachineList,
+  type MachineRun,
   type MemberMachinesPageProps,
 } from './MemberMachinesPage.js';
 export { createEnvironmentWebPlugin, type CreateEnvironmentWebPluginOptions } from './plugin.js';

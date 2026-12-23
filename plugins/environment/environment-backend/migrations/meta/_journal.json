@@ -15,6 +15,13 @@
       "when": 1796740001000,
       "tag": "0001_environment_rls_triggers_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798012688076,
+      "tag": "0002_node_settings_revision",
+      "breakpoints": true
     }
   ]
 }

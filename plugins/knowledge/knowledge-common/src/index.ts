@@ -92,6 +92,7 @@ export interface ProcessTemplateRecord {
 
 export const CreateProcessTemplateInputSchema = z
   .object({
+    expectedVersion: z.number().int().nonnegative().optional(),
     templateKey: z
       .string()
       .trim()
@@ -208,12 +209,11 @@ export function validateSpecTemplateAdditiveOnly(input: {
 }): SpecTemplateValidationResult {
   const requiredSections = REQUIRED_SPEC_TEMPLATE_SECTIONS[input.layer];
   const headingMatches = [...input.bodyMarkdown.matchAll(/^#{1,3}\s+(.+)$/gm)].map((m) => (m[1] ?? '').trim());
-  const declaredNormalized = new Set([...input.sections, ...headingMatches].map((s) => s.replace(/^#+\s*/, '').trim()));
 
   const missingSections: string[] = [];
   for (const req of requiredSections) {
     const inSections = input.sections.some((s) => s.trim() === req || s.trim().includes(req));
-    const inBody = headingMatches.some((h) => h === req || h.includes(req)) || declaredNormalized.has(req);
+    const inBody = headingMatches.some((h) => h === req || h.includes(req));
     if (!inSections || !inBody) {
       missingSections.push(req);
     }
@@ -249,6 +249,7 @@ export interface SpecTemplateRecord {
 
 export const CreateSpecTemplateInputSchema = z
   .object({
+    expectedVersion: z.number().int().nonnegative().optional(),
     layer: z.enum(SPEC_TEMPLATE_LAYERS),
     name: z.string().trim().min(1).max(120),
     sections: z.array(z.string().trim().min(1).max(120)).min(1),
@@ -274,6 +275,7 @@ export interface OrgGuidelineRecord {
 
 export const UpsertOrgGuidelineInputSchema = z
   .object({
+    expectedVersion: z.number().int().nonnegative().optional(),
     slug: z
       .string()
       .trim()

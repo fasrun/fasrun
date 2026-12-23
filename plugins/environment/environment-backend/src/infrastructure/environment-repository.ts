@@ -1,7 +1,7 @@
 // PostgreSQL repository for environment.* tables (SF-6 T001, D-1, R-environment-001).
 // Runs ONLY on fasrun-core-svc; all queries execute inside `database.withOrg(orgId, ...)` and zero row types leave this layer.
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
-import { newId } from '@fasrun/contracts-core';
+import { newId, ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type {
   CallMode,
   CallModePreference,
@@ -16,7 +16,7 @@ import type {
   NodeStatus,
   QueueReason,
 } from '@fasrun/plugin-environment-common';
-import { and, asc, eq, gte, or, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, or, inArray, isNull, sql } from 'drizzle-orm';
 import { executionEnvTemplate, executionNode, executionRun, nodeCertificateRevocation } from './schema/index.js';
 
 function toEnvTemplateRecord(row: typeof executionEnvTemplate.$inferSelect): ExecutionEnvTemplateRecord {
@@ -48,6 +48,7 @@ function toNodeRecord(row: typeof executionNode.$inferSelect): ExecutionNodeReco
     id: row.id,
     orgId: row.orgId,
     ownerMemberId: row.ownerMemberId,
+    settingsRevision: row.settingsRevision,
     teamIds: [...row.teamIds],
     name: row.name,
     nodeVersion: row.nodeVersion,
@@ -164,6 +165,7 @@ export interface EnvironmentRepository {
     readonly reason: string;
     readonly revokedBy: string;
     readonly clearTeamIds?: boolean;
+    readonly ownerRevision?: number;
     readonly now?: Date;
   }): Promise<NodeCertificateRevocationRecord>;
   isCertificateRevoked(orgId: string, certFingerprint: string): Promise<boolean>;
@@ -260,20 +262,23 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
               eq(executionNode.orgId, input.orgId),
               eq(executionNode.certFingerprint, input.declaration.certFingerprint),
             ),
-          );
+          )
+          .for('update');
 
         if (existing) {
+          if (existing.ownerMemberId !== input.declaration.ownerMemberId)
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '节点归属与登记不符');
           const nextStatus: NodeStatus = existing.certRevokedAt ? 'revoked' : input.status;
           const [updated] = await tx
             .update(executionNode)
             .set({
-              ownerMemberId: input.declaration.ownerMemberId,
-              teamIds: [...input.declaration.teamIds],
+              ...(existing.settingsRevision === 0
+                ? { teamIds: [...input.declaration.teamIds], enabledCallModes: [...input.declaration.enabledCallModes] }
+                : {}),
               name: input.declaration.name,
               nodeVersion: input.declaration.nodeVersion,
               status: nextStatus,
               executors: input.declaration.executors.map((e) => ({ ...e })),
-              enabledCallModes: [...input.declaration.enabledCallModes],
               labels: { ...input.declaration.labels },
               cachedRepos: [...input.declaration.cachedRepos],
               maxConcurrency: input.declaration.maxConcurrency,
@@ -373,7 +378,7 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
             updatedAt: now,
             version: sql`${executionNode.version} + 1`,
           })
-          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId)))
+          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId), isNull(executionNode.certRevokedAt)))
           .returning();
         return updated ? toNodeRecord(updated) : undefined;
       });
@@ -388,7 +393,7 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
             updatedAt: now,
             version: sql`${executionNode.version} + 1`,
           })
-          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId)))
+          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId), isNull(executionNode.certRevokedAt)))
           .returning();
         return updated ? toNodeRecord(updated) : undefined;
       });
@@ -397,6 +402,35 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
     async revokeNodeCertificate(input) {
       const now = input.now ?? new Date();
       return database.withOrg(input.orgId, async (tx) => {
+        if (input.ownerRevision !== undefined) {
+          // Serialize owner removal with node claims. Do not interrupt a running work.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'env_sched:' + input.orgId}))`);
+          const [node] = await tx
+            .select()
+            .from(executionNode)
+            .where(
+              and(
+                eq(executionNode.orgId, input.orgId),
+                eq(executionNode.id, input.nodeId),
+                eq(executionNode.ownerMemberId, input.revokedBy),
+                isNull(executionNode.certRevokedAt),
+              ),
+            )
+            .for('update');
+          const [active] = await tx
+            .select({ id: executionRun.id })
+            .from(executionRun)
+            .where(
+              and(
+                eq(executionRun.orgId, input.orgId),
+                eq(executionRun.nodeId, input.nodeId),
+                inArray(executionRun.status, ['queued', 'preparing', 'running', 'waiting_input']),
+              ),
+            )
+            .limit(1);
+          if (!node || node.settingsRevision !== input.ownerRevision || node.activeRuns || active)
+            throw new FasrunError(ErrorCodes.CONFLICT, '节点状态已变更或仍有执行任务，请刷新后重试。');
+        }
         const [revocation] = await tx
           .insert(nodeCertificateRevocation)
           .values({
@@ -610,4 +644,55 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
       });
     },
   };
+}
+
+export async function configureMemberNode(
+  db: OrgScopedDatabaseService,
+  orgId: string,
+  memberId: string,
+  nodeId: string,
+  settings: { teamIds: string[]; enabledCallModes: CallMode[]; revision: number },
+) {
+  return db.withOrg(orgId, async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'env_sched:' + orgId}))`);
+    const [row] = await tx
+      .update(executionNode)
+      .set({
+        teamIds: settings.teamIds,
+        enabledCallModes: settings.enabledCallModes,
+        settingsRevision: settings.revision + 1,
+        version: sql`${executionNode.version}+1`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(executionNode.orgId, orgId),
+          eq(executionNode.id, nodeId),
+          eq(executionNode.ownerMemberId, memberId),
+          eq(executionNode.settingsRevision, settings.revision),
+          isNull(executionNode.certRevokedAt),
+        ),
+      )
+      .returning({ revision: executionNode.settingsRevision });
+    return row;
+  });
+}
+export async function memberNodeRuns(db: OrgScopedDatabaseService, orgId: string, nodeId: string, teamIds: string[]) {
+  if (!teamIds.length) return [];
+  return db.withOrg(orgId, (tx) =>
+    tx
+      .select({
+        id: executionRun.id,
+        workId: executionRun.workId,
+        status: executionRun.status,
+        executor: executionRun.executorKey,
+        callMode: executionRun.callMode,
+        createdAt: executionRun.createdAt,
+        finishedAt: executionRun.finishedAt,
+      })
+      .from(executionRun)
+      .where(and(eq(executionRun.orgId, orgId), eq(executionRun.nodeId, nodeId), inArray(executionRun.teamId, teamIds)))
+      .orderBy(desc(executionRun.createdAt), desc(executionRun.id))
+      .limit(30),
+  );
 }

@@ -89,6 +89,7 @@ export const executionNode = environmentSchema.table(
   {
     id: text('id').notNull(),
     orgId: text('org_id').notNull(),
+    settingsRevision: integer('settings_revision').notNull().default(0),
     ownerMemberId: text('owner_member_id').notNull(),
     teamIds: jsonb('team_ids')
       .$type<string[]>()

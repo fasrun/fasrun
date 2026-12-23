@@ -1,189 +1,271 @@
-// B9 · Knowledge & Processes (R-knowledge-001, TC-UI-005)
-import { useState } from 'react';
-import { Search, X } from '@fasrun/ui';
-import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, ProcessTemplateView } from './types.js';
+import { useState, useEffect, useRef } from 'react';
+import { Workflow, Plus, Sparkles, ChevronDown } from '@fasrun/ui';
+import type { KnowledgeChangeProposalRecord as Proposal } from '@fasrun/plugin-knowledge-common';
+import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, ProcessTemplateView as Flow } from './types.js';
 import { knowledgeStyles } from './knowledge-styles.js';
 import { Constraints, Guidelines, Templates } from './KnowledgePanels.js';
-
+import { FlowDetail, FlowEditor, Processes, total } from './Processes.js';
+import { Sheet, Source } from './KnowledgeControls.js';
 export interface KnowledgeAndProcessesPageProps {
   readonly state: KnowledgeWebStateSnapshot;
   readonly actions: KnowledgeWebActions;
   readonly canEditKnowledge?: boolean;
 }
-
-const workLabels = { feature: '新功能', bug: '缺陷修复', maintenance: '维护', exploration: '技术调研' };
-function workTypes(flow: ProcessTemplateView) {
-  return flow.applicableWorkTypes.map((key) => workLabels[key]).join('、');
-}
-
-function Processes({ flows, query }: { flows: readonly ProcessTemplateView[]; query: string }) {
-  const [selected, setSelected] = useState('');
-  const term = query.trim().toLowerCase();
-  const matches = flows.filter((f) =>
-    [f.name, f.description, f.templateKey, workTypes(f), ...f.applicableWorkTypes]
-      .join(' ')
-      .toLowerCase()
-      .includes(term),
-  );
-  const current = matches.find((f) => f.id === selected) ?? matches[0];
+function Proposals({
+  items,
+  review,
+  expanded,
+  toggle,
+}: {
+  items: readonly Proposal[];
+  review: KnowledgeWebActions['reviewProposal'];
+  expanded: boolean;
+  toggle: () => void;
+}) {
+  const [selected, open] = useState<{ item: Proposal; decision?: 'approve' | 'reject' }>(),
+    [note, set] = useState('');
+  const pending = items.filter((p) => p.status === 'proposed');
+  if (!items.length) return null;
+  const item = selected?.item,
+    decision = selected?.decision,
+    fasfile = item?.targetKind === 'fasfile';
+  function close() {
+    open(undefined);
+    set('');
+  }
   return (
-    <section className="master-detail-card" data-testid="knowledge-processes-panel">
-      <div className="md-left">
-        <div className="md-left-head">
-          <h2>处理流程</h2>
-          <span className="subtle">共 {matches.length} 项</span>
-        </div>
-        <div className="md-list">
-          {matches.map((flow) => (
-            <button
-              key={flow.id}
-              className={'flow-item' + (flow === current ? ' active' : '')}
-              aria-pressed={flow === current}
-              onClick={() => setSelected(flow.id)}
-            >
-              <span className="fi-top">
-                <span className="fi-name">
-                  {flow.name}
-                  <span className="fi-ver">v{flow.templateVersion}</span>
-                </span>
-              </span>
-              <span className="cond-line">
-                <span className="cond-tag cond-all">适用类型</span>
-                {workTypes(flow) || '未设置'}
-              </span>
-            </button>
-          ))}
-        </div>
+    <section className="proposal-strip">
+      <div className="proposal-strip-head" onClick={toggle}>
+        <span className="proposal-strip-title">
+          <Sparkles size={14} />
+          知识变更提案 {pending.length} 条待确认
+        </span>
+        <span className="proposal-strip-note">来自复盘 · 处理流程确认后生成新版本，Fasfile 提案仅生成 PR 草案</span>
+        <button
+          className="btn btn-ghost btn-xs"
+          aria-expanded={expanded}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggle();
+          }}
+        >
+          {expanded ? '收起' : '展开'}
+          <ChevronDown size={12} />
+        </button>
       </div>
-      <div className="md-right">
-        {current ? (
-          <>
-            <div className="fd-title-group">
-              <h3 className="fd-h2">{current.name}</h3>
-              <span className="pill pill-brand mono">v{current.templateVersion} · 当前</span>
-              <span className="pill pill-sys">{current.isBuiltinDefault ? '默认内置' : '组织自定义'}</span>
-            </div>
-            {current.description && <p className="info-strip">{current.description}</p>}
-            <div>
-              <h4 className="sec-label">默认参数</h4>
-              <div className="param-grid-2x2">
-                <div className="param-card">
-                  <span className="pc-k">关卡时限</span>
-                  <strong className="pc-v">{current.gateTimeoutHours} 小时</strong>
-                </div>
-                <div className="param-card">
-                  <span className="pc-k">重新规划上限</span>
-                  <strong className="pc-v">{current.maxReplans} 次</strong>
-                </div>
-                <div className="param-card">
-                  <span className="pc-k">适用工作类型</span>
-                  <strong className="pc-v">{workTypes(current) || '未设置'}</strong>
-                </div>
-                <div className="param-card">
-                  <span className="pc-k">流程标识</span>
-                  <strong className="pc-v mono">{current.templateKey}</strong>
+      {expanded && (
+        <div className="proposal-strip-body">
+          {items.map((p) => (
+            <div className="proposal-row" key={p.id}>
+              <div className="proposal-left">
+                <button className="proposal-title" onClick={() => open({ item: p })}>
+                  {p.title}
+                </button>
+                <div className="proposal-meta">
+                  {p.targetRef} · {p.workId ?? '复盘'} · {p.createdAt.slice(0, 10)} · 提出人 {p.createdBy}
                 </div>
               </div>
+              <div className="proposal-actions">
+                {p.status === 'proposed' && review ? (
+                  <>
+                    <button className="btn btn-ghost btn-xs" onClick={() => open({ item: p, decision: 'reject' })}>
+                      驳回
+                    </button>
+                    <button className="btn btn-primary btn-xs" onClick={() => open({ item: p, decision: 'approve' })}>
+                      确认
+                    </button>
+                  </>
+                ) : (
+                  <span className="pill pill-blue">
+                    {p.status === 'rejected'
+                      ? '已驳回'
+                      : p.status === 'proposed'
+                        ? '待确认'
+                        : p.appliedResult?.['appliedKind'] === 'fasfile_pending_pr_draft'
+                          ? '待提交 PR 草案'
+                          : '已确认'}
+                  </span>
+                )}
+              </div>
             </div>
-          </>
-        ) : (
-          <p role="status">{flows.length ? '没有匹配的流程，请调整筛选条件' : '暂无处理流程'}</p>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
+      {item && (
+        <Sheet
+          small
+          title={
+            !decision
+              ? '变更提案'
+              : decision === 'reject'
+                ? '驳回提案'
+                : fasfile
+                  ? '确认生成 PR 草案'
+                  : '确认生成流程新版本'
+          }
+          close={close}
+          {...(decision && review
+            ? { submit: decision === 'approve' ? '确认采纳' : '确认驳回', save: () => review(item.id, decision, note) }
+            : {})}
+        >
+          <strong>{item.title}</strong>
+          <span>{item.rationale}</span>
+          <Source title={item.targetRef} value={JSON.stringify(item.appliedResult ?? item.proposedPayload, null, 2)} />
+          {decision && (
+            <label className="form-field">
+              评审意见
+              <textarea className="textarea field-input" value={note} onChange={(e) => set(e.target.value)} />
+            </label>
+          )}
+        </Sheet>
+      )}
     </section>
   );
 }
 
-export function KnowledgeAndProcessesPage(props: KnowledgeAndProcessesPageProps) {
-  return <KnowledgeContent key={props.state.orgId} {...props} />;
-}
-function KnowledgeContent({ state, actions, canEditKnowledge = true }: KnowledgeAndProcessesPageProps) {
-  const repos = [...new Set([...state.fasfiles.map((f) => f.repo), ...state.repoSettings.map((r) => r.repo)])];
+export function KnowledgeAndProcessesPage({
+  state,
+  actions,
+  canEditKnowledge = false,
+}: KnowledgeAndProcessesPageProps) {
+  const [active, tab] = useState('processes'),
+    [expanded, toggle] = useState(state.changeProposals?.some((p) => p.status === 'proposed') ?? false);
+  const [drawer, open] = useState<{ mode: 'edit' | 'detail'; flow?: Flow }>();
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function focus(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+        const input = root.current?.querySelector<HTMLInputElement>('[role=tabpanel]:not([hidden]) input[type=search]');
+        if (input) {
+          e.preventDefault();
+          e.stopPropagation();
+          input.focus();
+        }
+      }
+    }
+    window.addEventListener('keydown', focus, true);
+    return () => window.removeEventListener('keydown', focus, true);
+  }, []);
+  const versions = Map.groupBy(state.processTemplates, (f) => f.templateKey);
+  const flows = Array.from(versions.values(), (rows) => rows.sort((a, b) => b.templateVersion - a.templateVersion));
+  const repos = state.repoSettings.map((r) => r.repo),
+    proposals = state.changeProposals ?? [],
+    pending = proposals.filter((p) => p.status === 'proposed').length;
+  const write = canEditKnowledge ? actions : {};
+  const close = () => open(undefined);
+  const edit = write.saveProcess ? (flow: Flow) => open({ mode: 'edit', flow }) : undefined;
   const tabs = [
-    { id: 'all', name: '全部总览', count: null },
-    { id: 'processes', name: '处理流程', count: state.processTemplates.length },
-    { id: 'fasfile', name: '项目约束', count: repos.length },
-    { id: 'guidelines', name: '组织规范', count: state.guidelines.length },
-    { id: 'spec_templates', name: '规格模板', count: state.specTemplates.length },
-  ] as const;
-  const [active, setActive] = useState<(typeof tabs)[number]['id']>('all');
-  const [query, setQuery] = useState('');
-  const show = (id: typeof active) => active === 'all' || active === id;
+    {
+      id: 'processes',
+      name: '处理流程',
+      count: flows.length,
+      panel: <Processes flows={flows} edit={edit} detail={(flow) => open({ mode: 'detail', flow })} />,
+    },
+    {
+      id: 'fasfile',
+      name: '项目约束',
+      count: repos.length,
+      panel: <Constraints repos={repos} files={state.fasfiles} />,
+    },
+    {
+      id: 'guidelines',
+      name: '组织规范',
+      count: state.guidelines.length,
+      panel: <Guidelines items={state.guidelines} save={write.saveGuideline} />,
+    },
+    {
+      id: 'spec_templates',
+      name: '规格模板',
+      count: new Set(state.specTemplates.map((t) => t.layer)).size,
+      panel: <Templates items={state.specTemplates} save={write.saveTemplate} />,
+    },
+  ];
   return (
-    <div className="knowledge-page" data-testid="page-knowledge-processes">
+    <div
+      className={'knowledge-page' + (active === 'processes' || active === 'guidelines' ? ' k-list' : '')}
+      data-testid="page-knowledge-processes"
+      ref={root}
+    >
       <style>{knowledgeStyles}</style>
-      <header className="page-header">
-        <div>
-          <h1 className="ph-h1">知识与流程</h1>
-          <p className="ph-sub">
-            {state.orgName} · 处理流程决定工作怎么走，项目约束与组织规范为 Agent 提供上下文，规格模板决定规格章节。
-          </p>
-        </div>
-      </header>
-      <div className="tabs-bar">
-        <div className="tabs-list" role="tablist" aria-label="知识与流程分区">
-          {tabs.map(({ id, name, count }, index) => (
-            <button
-              role="tab"
-              key={id}
-              id={'tab-' + id}
-              aria-selected={id === active}
-              aria-controls="knowledge-content"
-              tabIndex={id === active ? 0 : -1}
-              className={'tab-btn' + (id === active ? ' active' : '')}
-              onClick={() => setActive(id)}
-              onKeyDown={(e) => {
-                const offset = (
-                  { ArrowRight: 1, ArrowLeft: -1, Home: -index, End: tabs.length - 1 - index } as Record<string, number>
-                )[e.key];
-                if (offset === undefined) return;
-                e.preventDefault();
-                const next = tabs[(index + offset + tabs.length) % tabs.length];
-                if (next) {
-                  setActive(next.id);
-                  document.getElementById('tab-' + next.id)?.focus();
-                }
-              }}
-            >
-              {name}
-              {count !== null && <span className="tab-cnt tabular">{count}</span>}
-            </button>
-          ))}
-        </div>
-        {show('processes') && (
-          <div className="page-filter-box">
-            <Search size={14} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="过滤流程或条件..."
-              aria-label="过滤流程或条件"
-            />
-            {query && (
-              <button className="icon-btn" aria-label="清空筛选" onClick={() => setQuery('')}>
-                <X size={14} />
+      <div className="page-head-block">
+        <header className="page-header">
+          <div className="page-header-left">
+            <span className="page-icon-badge">
+              <Workflow size={19} />
+            </span>
+            <div>
+              <h1 className="page-title">知识与流程</h1>
+              <p className="page-subtitle">
+                处理流程决定工作怎么走，项目约束与组织规范为 agent 提供上下文，规格模板定义规格的章节。
+              </p>
+            </div>
+          </div>
+          <div className="page-header-right">
+            {proposals.length > 0 && (
+              <button className="btn btn-secondary" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
+                <Sparkles size={14} />
+                变更提案 {pending} 条
+              </button>
+            )}
+            {write.saveProcess && (
+              <button className="btn btn-primary" onClick={() => open({ mode: 'edit' })}>
+                <Plus size={15} />
+                新建流程
               </button>
             )}
           </div>
-        )}
-      </div>
-      <div role="tabpanel" id="knowledge-content" aria-labelledby={'tab-' + active}>
-        <div hidden={!show('processes')}>
-          <Processes flows={state.processTemplates} query={query} />
-        </div>
-        <div hidden={!show('fasfile')}>
-          <Constraints repos={repos} files={state.fasfiles} />
-        </div>
-        <div hidden={!show('guidelines') && !show('spec_templates')} className={active === 'all' ? 'gov-grid-2' : ''}>
-          <div hidden={!show('guidelines')}>
-            <Guidelines items={state.guidelines} save={canEditKnowledge ? actions.saveGuideline : undefined} />
+        </header>
+        <div className="page-tabs-bar">
+          <div className="page-tabs-nav" role="tablist" aria-label="知识与流程">
+            {tabs.map(({ id, name, count }, i) => (
+              <button
+                key={id}
+                className={'page-tab-btn' + (active === id ? ' active' : '')}
+                role="tab"
+                id={'tab-' + id}
+                aria-controls={'panel-' + id}
+                aria-selected={active === id}
+                tabIndex={active === id ? 0 : -1}
+                onClick={() => tab(id)}
+                onKeyDown={(e) => {
+                  const j = (
+                    { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 } as Record<string, number>
+                  )[e.key];
+                  if (j === undefined) return;
+                  e.preventDefault();
+                  const next = tabs[(j + tabs.length) % tabs.length]!.id;
+                  tab(next);
+                  document.getElementById('tab-' + next)?.focus();
+                }}
+              >
+                {name}
+                <span className="page-tab-count">{count}</span>
+              </button>
+            ))}
           </div>
-          <div hidden={!show('spec_templates')}>
-            <Templates items={state.specTemplates} />
+          <div className="page-tabs-meta">
+            {repos.length} 个仓库（{state.fasfiles.filter((f) => f.rawYaml.trim()).length} 已声明 Fasfile）
+            <span className="meta-divider" />近 30 天流程使用 <b>{total(state.processTemplates, 'usage30d') ?? '—'}</b>{' '}
+            次
           </div>
         </div>
       </div>
+      <Proposals items={proposals} expanded={expanded} toggle={() => toggle(!expanded)} review={write.reviewProposal} />
+      {tabs.map(({ id, panel }) => (
+        <div role="tabpanel" key={id} aria-labelledby={'tab-' + id} id={'panel-' + id} hidden={active !== id}>
+          {panel}
+        </div>
+      ))}
+      {drawer?.flow && drawer.mode === 'detail' && (
+        <FlowDetail
+          versions={versions.get(drawer.flow.templateKey) ?? [drawer.flow]}
+          close={close}
+          edit={edit ? () => edit(drawer.flow!) : undefined}
+        />
+      )}
+      {drawer?.mode === 'edit' && write.saveProcess && (
+        <FlowEditor flow={drawer.flow} keys={[...versions.keys()]} save={write.saveProcess} close={close} />
+      )}
     </div>
   );
 }
-export { CheckCircle2 } from '@fasrun/ui';
