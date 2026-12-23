@@ -1,6 +1,6 @@
 import { useState, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { SpecChange, SpecChangeView } from '@fasrun/plugin-spec-common';
-import { X, Plus } from '@fasrun/ui';
+import { X, Plus, Select } from '@fasrun/ui';
 import type { SpecRequirementItem, SpecWebActions } from './types.js';
 export function fieldText(data: FormData, k: string) {
   const value = data.get(k);
@@ -21,6 +21,7 @@ export function Overlay({
   useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
+    el.querySelector<HTMLElement>('[data-initial-focus]')?.focus({ preventScroll: true });
     return () => el.close();
   }, []);
   return (
@@ -57,7 +58,7 @@ export function Close({ onClick }: { onClick: () => void }) {
     </button>
   );
 }
-const status = {
+export const changeStatus = {
   draft: '草案',
   in_review: '评审中',
   approved: '已批准',
@@ -75,7 +76,7 @@ export function Changes({ items }: { items: SpecChangeView[] }) {
       {items.map((c) => (
         <button className="change-card" key={c.id} onClick={() => setSelected(c.id)}>
           <span className="drawer-sub-row">
-            <span className="pill pill-blue">{status[c.status]}</span>
+            <span className="pill pill-blue">{changeStatus[c.status]}</span>
             <strong>{c.title}</strong>
           </span>
           <span className="mono">{c.changeDir}</span>
@@ -136,7 +137,7 @@ export function Changes({ items }: { items: SpecChangeView[] }) {
               {!item.layers.length && '尚无分层评审记录'}
               {item.layers.map((l) => (
                 <p key={l.layer + l.layerVersion}>
-                  {layer[l.layer]} v{l.layerVersion} · {status[l.status]}{' '}
+                  {layer[l.layer]} v{l.layerVersion} · {changeStatus[l.status]}{' '}
                   {l.prUrl?.startsWith('https://') ? (
                     <a href={l.prUrl} target="_blank" rel="noopener noreferrer">
                       查看 PR #{l.prNumber}
@@ -210,8 +211,39 @@ export function ConfirmChange({
     </Overlay>
   );
 }
+const steps = [
+  ['GIVEN', '前置条件...'],
+  ['WHEN', '触发动作...'],
+  ['THEN', '预期结果...'],
+] as const;
+
+function suggestId(cap: string, existing: string[], reserved: Set<string>) {
+  if (!/^[a-z][a-z0-9-]*$/.test(cap)) return '';
+  // A capability directory can have a shorter requirement prefix (pay-refund → R-refund).
+  const prefixes = new Set(existing.map((id) => id.slice(0, -3)));
+  const prefix = prefixes.size === 1 ? existing[0]!.slice(0, -3) : 'R-' + cap + '-';
+  let max = 0;
+  for (const id of reserved) {
+    if (id.slice(0, -3) === prefix) max = Math.max(max, Number(id.slice(-3)) || 0);
+  }
+  return max < 999 ? prefix + String(max + 1).padStart(3, '0') : '';
+}
+
+function FieldLabel({ children }: { children: ReactNode }) {
+  return (
+    <span className="form-label">
+      {children}
+      <span aria-hidden="true" className="req-star">
+        *
+      </span>
+    </span>
+  );
+}
+
 export function Editor({
   spec,
+  requirements,
+  changes,
   repo,
   capability,
   revision,
@@ -221,6 +253,8 @@ export function Editor({
   back,
 }: {
   spec: SpecRequirementItem | undefined;
+  requirements: readonly SpecRequirementItem[];
+  changes: readonly SpecChangeView[];
   repo: string;
   capability: string;
   revision: string;
@@ -229,6 +263,24 @@ export function Editor({
   done: () => void;
   back?: boolean;
 }) {
+  const options = new Map(requirements.map((r) => [r.capability, r]));
+  const [choice, setChoice] = useState(spec?.capability ?? (capability || requirements[0]?.capability || ''));
+  const [custom, setCustom] = useState('');
+  const cap = choice || custom;
+  const reserved = new Set(requirements.map((r) => r.id));
+  for (const c of changes) {
+    if (c.request && c.request.repo === repo && c.status !== 'rejected') reserved.add(c.request.requirementId);
+  }
+  const [manualId, setManualId] = useState<string>();
+  const id =
+    spec?.id ??
+    manualId ??
+    suggestId(
+      cap,
+      requirements.filter((r) => r.capability === cap).map((r) => r.id),
+      reserved,
+    );
+  const path = spec?.specPath ?? options.get(cap)?.specPath ?? (cap ? 'fasrun/specs/' + cap + '/spec.md' : '');
   const [fields, setFields] = useState(
     () =>
       spec?.scenarios.map((sc) => ({ key: sc.id, title: sc.title, body: sc.body ?? '' })) ?? [
@@ -247,8 +299,13 @@ export function Editor({
     <Overlay close={exit} label={label}>
       <header className="drawer-header drawer-header-top">
         <div>
-          <span className="pill pill-blue">{label}</span>
-          <h2 className="drawer-title">{spec?.title ?? '创建新的能力规格与 BDD 场景'}</h2>
+          <div className="drawer-sub-row">
+            <span className={spec ? 'pill pill-orange' : 'pill pill-blue'}>{label}</span>
+            {id && <span className="pill pill-neutral mono">{id}</span>}
+          </div>
+          <h2 className="drawer-title" data-initial-focus tabIndex={-1}>
+            {spec?.title ?? '创建新的能力规格与 BDD 场景'}
+          </h2>
         </div>
         <div className="row-actions-cell">
           {back && (
@@ -267,19 +324,25 @@ export function Editor({
           e.preventDefault();
           const data = new FormData(e.currentTarget);
           const get = (k: string) => fieldText(data, k);
-          const requirementId = get('id'),
-            cap = get('cap');
+          const requirementId = get('id');
+          if (!spec && reserved.has(requirementId)) {
+            setError('当前仓库已使用该规格编号，请更换编号。');
+            return;
+          }
           const scenarios = fields.map((f, i) => ({
             id: requirementId + '.S' + (f.key.split('.S')[1] ?? String(i + 1)),
             title: get('title' + i),
-            body: get('body' + i),
+            body: f.key.startsWith('new.')
+              ? steps.map(([key]) => '- ' + key + ' ' + get(key + i)).join('\n')
+              : get('body' + i),
             ...(get('file' + i) ? { testFile: get('file' + i) } : {}),
             ...(get('fn' + i) ? { testFn: get('fn' + i) } : {}),
           }));
           if (
             !cap ||
             !requirementId ||
-            scenarios.some((sc) => !!sc.testFile !== !!sc.testFn || !sc.title || !sc.body) ||
+            scenarios.some((sc) => !!sc.testFile !== !!sc.testFn || !sc.title || !sc.body || sc.body.length > 8000) ||
+            fields.some((f, i) => f.key.startsWith('new.') && steps.some(([key]) => !get(key + i))) ||
             !get('title') ||
             !get('body')
           ) {
@@ -302,38 +365,81 @@ export function Editor({
       >
         <section className="d-card">
           <h3 className="d-card-title">基础信息</h3>
-          <p>{repo}</p>
           <div className="form-grid">
-            <label className="form-field">
-              所属能力 *
-              <input
-                name="cap"
-                className="input"
+            <div className="form-field">
+              <FieldLabel>仓库 / 能力</FieldLabel>
+              <Select
+                className="select"
+                aria-label="仓库 / 能力"
                 required
-                readOnly={!!spec}
-                pattern="[a-z][a-z0-9\-]*"
-                defaultValue={spec?.capability ?? capability}
-                placeholder="orders"
-              />
-            </label>
+                disabled={!!spec}
+                value={choice}
+                onValueChange={(value) => {
+                  if (value === choice) return;
+                  setChoice(value);
+                  setDirty(true);
+                  setManualId(undefined);
+                }}
+              >
+                {[...options].map(([key, r]) => (
+                  <option key={key} value={key}>
+                    {repo} / {r.capabilityLabel || key}
+                  </option>
+                ))}
+                {!spec && <option value="">{repo} / 新建能力</option>}
+              </Select>
+              {!choice && (
+                <input
+                  className="input mono"
+                  aria-label="新建能力"
+                  required
+                  pattern="[a-z][a-z0-9\-]*"
+                  maxLength={120}
+                  placeholder="能力标识（如 orders）"
+                  value={custom}
+                  onChange={(e) => setCustom(e.target.value)}
+                />
+              )}
+            </div>
             <label className="form-field">
-              规格编号 *
+              <FieldLabel>规格编号</FieldLabel>
               <input
                 name="id"
-                className="input"
+                className="input mono"
                 readOnly={!!spec}
                 required
+                maxLength={150}
                 pattern="R-[a-z][a-z0-9\-]*-[0-9]{3}"
-                defaultValue={spec?.id}
+                value={id}
+                onChange={(e) => setManualId(e.target.value)}
                 placeholder="R-orders-001"
               />
             </label>
             <label className="form-field full">
-              需求标题 *<input name="title" className="input" required maxLength={300} defaultValue={spec?.title} />
+              <span className="form-label">来源文件路径</span>
+              <input className="input mono" readOnly value={path} placeholder="fasrun/specs/orders/spec.md" />
             </label>
             <label className="form-field full">
-              规格说明 *
-              <textarea name="body" className="textarea" required maxLength={32000} defaultValue={spec?.body} />
+              <FieldLabel>需求标题</FieldLabel>
+              <input
+                name="title"
+                className="input"
+                required
+                maxLength={300}
+                defaultValue={spec?.title}
+                placeholder="例如：对账失败自动重试"
+              />
+            </label>
+            <label className="form-field full">
+              <FieldLabel>规格说明</FieldLabel>
+              <textarea
+                name="body"
+                className="textarea"
+                required
+                maxLength={32000}
+                defaultValue={spec?.body}
+                placeholder="描述核心业务规则、边界条件与异常处理..."
+              />
             </label>
           </div>
         </section>
@@ -356,7 +462,7 @@ export function Editor({
           {fields.map((f, i) => (
             <article key={f.key} className="sc-edit-card">
               <div className="drawer-header-top">
-                <strong>场景 S{f.key.split('.S')[1] ?? 1}</strong>
+                <span className="pill pill-blue mono">{id + '.S' + f.key.split('.S')[1]}</span>
                 <button
                   className="btn btn-ghost btn-xs"
                   type="button"
@@ -366,7 +472,19 @@ export function Editor({
                     setFields(fields.filter((x) => x !== f));
                   }}
                 >
-                  移除场景
+                  <svg
+                    aria-hidden="true"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  >
+                    <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15" />
+                  </svg>
+                  删除
                 </button>
               </div>
               <input
@@ -374,29 +492,45 @@ export function Editor({
                 className="input"
                 aria-label={'场景标题 ' + (i + 1)}
                 required
+                maxLength={300}
                 defaultValue={f.title}
                 placeholder="场景标题"
               />
-              <textarea
-                name={'body' + i}
-                className="textarea"
-                aria-label={'场景正文 ' + (i + 1)}
-                required
-                defaultValue={f.body}
-                placeholder="GIVEN 前置条件 / WHEN 操作 / THEN 结果"
-              />
+              {f.key.startsWith('new.') ? (
+                steps.map(([key, placeholder]) => (
+                  <label key={key} className="bdd-edit-row">
+                    <span className={'bdd-kw ' + key.toLowerCase()}>{key}</span>
+                    <input
+                      className="input"
+                      required
+                      aria-label={key + ' ' + (i + 1)}
+                      name={key + i}
+                      placeholder={placeholder}
+                    />
+                  </label>
+                ))
+              ) : (
+                <textarea
+                  name={'body' + i}
+                  className="textarea"
+                  aria-label={'场景正文 ' + (i + 1)}
+                  required
+                  defaultValue={f.body}
+                  placeholder="GIVEN 前置条件 / WHEN 操作 / THEN 结果"
+                />
+              )}
               <div className="form-grid">
                 <input
-                  className="input"
+                  className="input mono"
                   aria-label={'测试文件 ' + (i + 1)}
                   name={'file' + i}
-                  placeholder="测试文件（选填）"
+                  placeholder="测试文件（如 reconcile_test.go）"
                 />
                 <input
                   name={'fn' + i}
-                  className="input"
+                  className="input mono"
                   aria-label={'测试函数 ' + (i + 1)}
-                  placeholder="测试函数（选填）"
+                  placeholder="测试函数（如 TestRetryLimit）"
                 />
               </div>
             </article>

@@ -1,7 +1,7 @@
 import { FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
-import { Changes, Editor, Overlay, Close } from './Lifecycle.js';
+import { Changes, Editor, Overlay, Close, changeStatus } from './Lifecycle.js';
 // B8 Current Specifications, Traceability & 3-Source Drift Findings Page (SF-8 T010, D-9, R-spec-009, TC-UI-005).
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SpecChangeView, DriftSourceKind, SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
@@ -357,7 +357,13 @@ function SpecsContent({
       const passed = runs.length > 0 && runs.every((v) => v === true);
       const change = requests.get(key);
       const source = history.get(key);
-      const origin = source ? source.workId + ' ' + source.title + '（已归档）' : spec.specPath;
+      const linked = source ?? change;
+      const repair = item.related.find((d) => d.status === 'work_created' && d.fixWorkId);
+      const origin = linked
+        ? linked.workId + ' · ' + changeStatus[linked.status]
+        : repair
+          ? repair.fixWorkId + ' · 已发起修正'
+          : '暂无关联工作';
       const issueCount = failed + item.issueCount;
       const issue = issueCount > 0;
       const scenario = spec.scenarios[runs.indexOf(false)]?.id ?? item.issueScenario;
@@ -376,6 +382,8 @@ function SpecsContent({
       return {
         ...item,
         origin,
+        workTitle: linked?.title,
+        text: [item.text, origin, linked?.title, change?.workId, change?.title].join(' ').toLowerCase(),
         archive: source,
         status,
         icon,
@@ -395,6 +403,18 @@ function SpecsContent({
     group.push(item);
     groups.set(key, group);
   }
+  const scopeRepo = state.repo ?? (domain ? groups.get(domain)?.[0]?.spec.repo : undefined);
+  const shortRepo = scopeRepo?.split('/').at(-1);
+  const scope =
+    domain && shortRepo
+      ? {
+          kind: '能力',
+          name: (domains.get(domain) || domain) + ' · ' + shortRepo,
+          count: groups.get(domain)?.length ?? 0,
+        }
+      : shortRepo
+        ? { kind: '仓库', name: shortRepo, count: items.length }
+        : undefined;
   const selected = items.find((i) => specKey(i.spec) === inspector?.id);
   const visible = items.filter((i) => (!domain || domain === i.spec.capability) && i.text.includes(search));
   const ordered = visible
@@ -851,7 +871,10 @@ function SpecsContent({
                                       {change.workId} {operations[change.request.operation]}
                                     </button>
                                   )}
-                                  <span className="req-line-2" title={item.origin}>
+                                  <span
+                                    className="req-line-2"
+                                    title={item.workTitle ? item.origin + ' · ' + item.workTitle : item.origin}
+                                  >
                                     {item.origin}
                                   </span>
                                 </div>
@@ -955,12 +978,14 @@ function SpecsContent({
                     <div className="empty">{items.length ? '未找到匹配的规格需求' : '暂无现行规格'}</div>
                   )}
                 </div>
-                <SpecPager {...pagination} page={index} total={ordered.length} />
+                <SpecPager {...pagination} page={index} total={ordered.length} scope={scope} />
               </section>
             </div>
             {editor && submit && (
               <Editor
                 spec={editor.spec}
+                requirements={requirements}
+                changes={changes}
                 repo={state.repo!}
                 capability={domain}
                 revision={lifecycle!.revision}
