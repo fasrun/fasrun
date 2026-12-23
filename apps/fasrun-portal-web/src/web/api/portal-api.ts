@@ -237,8 +237,11 @@ export const specSource: CatalogSource = {
     if (catalog.repo !== repo || result.items.some((row) => row.repo !== repo)) throw Error('仓库范围已改变');
     return { catalog, drifts: result.items };
   },
-  search: (q, offset, signal) =>
-    request(specRoot + 'search?' + new URLSearchParams({ q, offset: String(offset), limit: '20' }).toString(), signal),
+  search: (q, offset, signal, limit = 10) =>
+    request(
+      specRoot + 'search?' + new URLSearchParams({ q, offset: String(offset), limit: String(limit) }).toString(),
+      signal,
+    ),
   scan: (repo) => request(specRoot + 'drifts/scan', undefined, { repo }),
   createDriftFixWork: (id) =>
     request(specRoot + 'drifts/' + encodeURIComponent(id) + '/create-work', undefined, { confirmed: true }),

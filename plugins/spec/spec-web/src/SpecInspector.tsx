@@ -1,12 +1,58 @@
-import type { SpecChange, SpecLifecycle } from '@fasrun/plugin-spec-common';
+import { traceGaps } from './trace-gaps.js';
+import type { SpecChange, SpecChangeView, SpecLifecycle } from '@fasrun/plugin-spec-common';
 import { fieldText, Overlay, Close, Changes, ConfirmChange, type Submit } from './Lifecycle.js';
 import { useEffect, useState } from 'react';
-import { Copy, FileText } from '@fasrun/ui';
-import type { SpecRequirementItem, SpecDriftFindingView } from './types.js';
+import { Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
+import type { SpecRequirementItem, SpecDriftFindingView, SpecScenarioItem } from './types.js';
 
 export type InspectorTab = 'source' | 'tests' | 'drifts' | 'changes';
 
-export function CopyButton({ text, preview = false }: { text: string; preview?: boolean }) {
+function dateLabel(value: string, withTime = false) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '—';
+  const n = (x: number) => String(x).padStart(2, '0');
+  return (
+    n(date.getMonth() + 1) +
+    '-' +
+    n(date.getDate()) +
+    (withTime ? ' ' + n(date.getHours()) + ':' + n(date.getMinutes()) : '')
+  );
+}
+function CodeIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <path d="m8 6-6 6 6 6m8-12 6 6-6 6" />
+    </svg>
+  );
+}
+function Steps({ sc }: { sc: SpecScenarioItem }) {
+  return (
+    <div className="bdd-grid">
+      {(sc.body ?? ['GIVEN ' + sc.given, 'WHEN ' + sc.when, 'THEN ' + sc.then].join('\n'))
+        .split('\n')
+        .map((line, i) => {
+          const match = /^\s*[-*]?\s*\**(GIVEN|WHEN|THEN|AND)\**\s*(.*)/i.exec(line);
+          return match ? (
+            <div className="bdd-row" key={i}>
+              <span className={'bdd-kw ' + match[1]!.toLowerCase()}>{match[1]}</span>
+              <span>{match[2]}</span>
+            </div>
+          ) : (
+            line.trim() && <p key={i}>{line}</p>
+          );
+        })}
+    </div>
+  );
+}
+function CopyButton({ text }: { text: string }) {
   const [message, setMessage] = useState('');
   useEffect(() => {
     if (message) {
@@ -22,17 +68,12 @@ export function CopyButton({ text, preview = false }: { text: string; preview?: 
       setMessage('无法访问剪贴板，请手动复制');
     }
   }
-  const label = preview ? '复制预览' : '复制路径';
+  const label = message === '已复制' ? message : '复制预览';
   return (
     <>
-      <button
-        className={preview ? 'btn btn-outline btn-xs' : 'icon-btn'}
-        title={label}
-        aria-label={label}
-        onClick={() => void copy()}
-      >
+      <button className="btn btn-outline btn-sm" title={label} aria-label={label} onClick={() => void copy()}>
         <Copy size={13} />
-        {preview && label}
+        {label}
       </button>
       <span role="status" className="copy-status">
         {message}
@@ -43,6 +84,10 @@ export function CopyButton({ text, preview = false }: { text: string; preview?: 
 
 export function SpecInspector({
   spec,
+  branch = '默认分支',
+  archive,
+  modifying,
+  passed,
   drifts,
   initial,
   close,
@@ -52,6 +97,10 @@ export function SpecInspector({
   fix,
 }: {
   spec: SpecRequirementItem;
+  branch: string | undefined;
+  archive: SpecChangeView | undefined;
+  modifying: string | undefined;
+  passed: boolean;
   drifts: readonly SpecDriftFindingView[];
   initial: InspectorTab;
   close: () => void;
@@ -63,19 +112,44 @@ export function SpecInspector({
   const [tab, setTab] = useState(initial);
   const [source, setSource] = useState(false);
   const [delta, setDelta] = useState<SpecChange>();
-  const report = lifecycle?.reports.find((r) => r.capability === spec.capability);
+  const report = lifecycle?.reports.find((r) => r.repo === spec.repo && r.capability === spec.capability);
   const links =
     lifecycle?.changes.filter(
-      (c) => c.request?.requirementId === spec.id && c.request.capability === spec.capability,
+      (c) =>
+        c.request?.repo === spec.repo &&
+        c.request.requirementId === spec.id &&
+        c.request.capability === spec.capability,
     ) ?? [];
+  const active = links.filter((c) => !['archived', 'rejected'].includes(c.status));
+  const bindings = links
+    .filter((c) => c.status === 'archived')
+    .flatMap((c) => {
+      const req = c.request;
+      if (req?.operation === 'bind')
+        return [{ id: req.scenarioId, tc: req.testCaseId, file: req.testFile, fn: req.testFn }];
+      if (req?.operation === 'edit' || req?.operation === 'create')
+        return req.scenarios.flatMap((sc) =>
+          sc.testFile && sc.testFn ? [{ id: sc.id, tc: '', file: sc.testFile, fn: sc.testFn }] : [],
+        );
+      return [];
+    });
+  const cases = spec.scenarios.map((sc) => {
+    const files = sc.testFiles ?? [];
+    const mapped = bindings.filter(
+      (b) => b.id === sc.id && files.includes(b.file) && (!b.tc || sc.tracedTestIds.includes(b.tc)),
+    );
+    const result = report?.results.find((r) => r.scenarioId === sc.id);
+    return { sc, files, mapped, result };
+  });
+  function trace(id: string) {
+    setTab('tests');
+    requestAnimationFrame(() => document.getElementById('trace-' + id)?.focus());
+  }
   const failed = report?.results.filter((r) => !r.passed && spec.scenarios.some((sc) => sc.id === r.scenarioId)) ?? [];
   const open = drifts.filter((d) => d.status === 'open');
   const checked = spec.scenarios.every((sc) => sc.traceStatus !== 'unchecked');
-  const missing = spec.scenarios.filter((sc) =>
-    sc.traceStatus ? ['missing', 'failing'].includes(sc.traceStatus) : !sc.tracedTestIds.length,
-  );
+  const { missing, gaps } = traceGaps(spec, open);
   const count = checked ? spec.scenarios.length - missing.length : 0;
-  const gaps = open.some((d) => d.sourceKind === 'missing_test_trace') ? [] : missing;
   const markdown =
     spec.body !== undefined
       ? [
@@ -95,10 +169,22 @@ export function SpecInspector({
             ].join('\n'),
           ),
         ].join('\n\n');
+  const total = spec.scenarios.length;
+  const issues = failed.length + open.length + gaps.length;
+  const ratio = checked && total ? count + '/' + total : '—';
+  const traceTone = ratio === '—' ? 'neutral' : missing.length ? 'amber' : 'green';
   const tabs = {
     source: '规格与场景 (' + spec.scenarios.length + ')',
-    tests: '测试用例追溯 ' + (checked ? count + '/' + spec.scenarios.length : '—'),
-    drifts: '失败与异常项 ' + (failed.length + open.length + gaps.length),
+    tests: (
+      <>
+        测试用例追溯 <span className={'pill tabular pill-' + traceTone}>{ratio}</span>
+      </>
+    ),
+    drifts: (
+      <>
+        失败与异常项 <span className={'pill tabular pill-' + (issues ? 'red' : 'green')}>{issues}</span>
+      </>
+    ),
     changes: '进行中变更与 PR',
   };
   const base = {
@@ -114,10 +200,20 @@ export function SpecInspector({
         <div className="drawer-header-top">
           <div>
             <div className="drawer-sub-row">
-              <span className="pill pill-blue">{spec.id}</span>
-              {spec.repo} · {spec.capabilityLabel}
+              <span className="pill pill-neutral mono">现行 · {branch}</span>
+              <span className="pill pill-blue mono">{spec.id}</span>
+              {modifying && <span className="pill pill-orange">{modifying}</span>}
+              {issues ? (
+                <span className="pill pill-red">{issues} 项失败/异常</span>
+              ) : passed && checked ? (
+                <span className="pill pill-green">全部通过</span>
+              ) : (
+                <span className="pill pill-neutral">{checked ? '主干未采集' : '未核对'}</span>
+              )}
             </div>
-            <h2 className="drawer-title">{spec.title}</h2>
+            <h2 className="drawer-title">
+              {spec.id} {spec.title}
+            </h2>
           </div>
           <Close onClick={close} />
         </div>
@@ -141,22 +237,21 @@ export function SpecInspector({
               <span className="source-path-wrap mono">
                 <FileText size={14} />
                 {spec.specPath}
-                <CopyButton text={spec.specPath} />
               </span>
               <div className="source-bar-actions">
                 <div className="segmented">
-                  {['预览', '源码'].map((name, i) => (
+                  {['渲染视图', 'Markdown 源码'].map((name, i) => (
                     <button
                       key={name}
                       className={'segmented-btn ' + (source === !!i ? 'active' : '')}
                       aria-pressed={source === !!i}
                       onClick={() => setSource(!!i)}
                     >
-                      {name}
+                      {i ? <CodeIcon /> : <Eye size={13} />} {name}
                     </button>
                   ))}
                 </div>
-                <CopyButton text={markdown} preview />
+                <CopyButton text={markdown} />
               </div>
             </div>
             {source ? (
@@ -170,41 +265,114 @@ export function SpecInspector({
               </pre>
             ) : (
               <>
-                <section className="d-card">
-                  <h3 className="d-card-title">
-                    {spec.id} · {spec.title}
-                  </h3>
-                  <p>{spec.body}</p>
-                </section>
-                {spec.scenarios.map((sc) => (
-                  <article key={sc.id} className="d-card">
-                    <div className="drawer-header-top">
+                {issues > 0 && (
+                  <section className="d-card issue-notice">
+                    <div className="scenario-heading">
                       <strong>
-                        {sc.id} {sc.title}
+                        <AlertTriangle size={14} />{' '}
+                        {failed.length ? '主干测试失败' : (open[0]?.title ?? '场景追溯异常')}
                       </strong>
-                      <button className="btn btn-outline btn-xs" onClick={() => setTab('tests')}>
-                        {!checked
-                          ? '未核对（—）'
-                          : sc.traceStatus === 'failing'
-                            ? '追溯用例失败'
-                            : missing.includes(sc)
-                              ? '缺失追溯'
-                              : '已追溯' + (sc.tracedTestIds.length ? ' ' + sc.tracedTestIds.length : '')}
+                      <button className="btn btn-outline btn-xs" onClick={() => setTab('drifts')}>
+                        查看完整诊断日志 →
                       </button>
                     </div>
-                    {(sc.body ?? ['GIVEN ' + sc.given, 'WHEN ' + sc.when, 'THEN ' + sc.then].join('\n'))
-                      .split('\n')
-                      .map((line, i) => {
-                        const match = /^\s*[-*]?\s*\**(GIVEN|WHEN|THEN|AND)\**\s*(.*)/i.exec(line);
-                        return match ? (
-                          <div className="bdd-row" key={i}>
-                            <span className={'bdd-kw ' + match[1]!.toLowerCase()}>{match[1]}</span>
-                            {match[2]}
-                          </div>
+                    {failed[0]?.diagnostic ?? open[0]?.summary ?? gaps[0]?.id}
+                  </section>
+                )}
+                <section className="d-card spec-description">
+                  <h3 className="d-card-title">规格说明与来源</h3>
+                  <p>{spec.body}</p>
+                  <div className="spec-origin">
+                    <div>
+                      来源工作：
+                      <strong>{archive ? archive.workId + ' ' + archive.title + '（已归档）' : '暂无关联工作'}</strong>
+                    </div>
+                    <div>
+                      最近修改：{archive ? archive.workId + ' 归档 · ' + dateLabel(archive.updatedAt) : '暂无变更记录'}{' '}
+                      · 仓库 <span className="mono">{spec.repo}</span>
+                    </div>
+                  </div>
+                </section>
+                <div className="scene-tools">
+                  <span>
+                    场景 ({total}) ·{' '}
+                    {report
+                      ? '测试结果取 ' + branch + ' 最近一次运行 (' + dateLabel(report.runAt, true) + ')'
+                      : '暂无主干测试报告'}
+                  </span>
+                  <button className="btn btn-xs btn-ghost" onClick={() => setTab('tests')}>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2" />
+                    </svg>
+                    管理用例追溯 ({ratio}) <ArrowRight size={13} />
+                  </button>
+                </div>
+                {cases.map(({ sc, files, mapped, result }) => (
+                  <article
+                    key={sc.id}
+                    className={
+                      'd-card scenario-card ' +
+                      (result?.passed === false
+                        ? 'failed'
+                        : !checked
+                          ? 'unchecked'
+                          : missing.includes(sc)
+                            ? 'missing'
+                            : '')
+                    }
+                  >
+                    <div className="scenario-heading">
+                      <strong>
+                        <span className="mono">{sc.id}</span> · {sc.title}
+                      </strong>
+                      <div className="case-tags">
+                        {!checked || !sc.tracedTestIds.length ? (
+                          <button
+                            className={'tc-pill ' + (!checked ? 'unchecked' : missing.includes(sc) ? 'missing' : '')}
+                            onClick={() => trace(sc.id)}
+                          >
+                            {!checked ? '未核对（—）' : missing.includes(sc) ? '缺失用例追溯 →' : '已追溯'}
+                          </button>
                         ) : (
-                          <p key={i}>{line}</p>
-                        );
-                      })}
+                          sc.tracedTestIds.map((tc) => (
+                            <button className="tc-pill mono" key={tc} onClick={() => trace(sc.id)}>
+                              <Check size={12} />
+                              {tc}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                    <Steps sc={sc} />
+                    <div className="sc-foot">
+                      {files.length ? (
+                        <span className="mono" title={files.join('、')}>
+                          <CodeIcon />
+                          {files[0]?.split('/').pop()}
+                          {mapped.find((b) => b.file === files[0])?.fn &&
+                            ' · ' + mapped.find((b) => b.file === files[0])?.fn}
+                          {files.length > 1 ? ' (+' + (files.length - 1) + ')' : ''}
+                        </span>
+                      ) : (
+                        <span>{checked ? '尚未绑定 TC-* 自动化测试用例' : '测试追溯未核对'}</span>
+                      )}
+                      {result ? (
+                        <strong className={result.passed ? 'ok' : 'fail'}>
+                          {result.passed ? <Check size={13} /> : <X size={13} />}
+                          {result.passed ? '通过' : '未通过'} · {branch}
+                        </strong>
+                      ) : (
+                        <span>主干结果未采集</span>
+                      )}
+                    </div>
                   </article>
                 ))}
               </>
@@ -213,36 +381,94 @@ export function SpecInspector({
         )}
         {tab === 'tests' && (
           <>
-            <div className="source-preview-bar">
-              {checked
-                ? '已追溯 ' + count + ' / ' + spec.scenarios.length + ' 个业务场景'
-                : '未核对（—） · 请执行漂移核对'}
-              {report && <span>主干运行 · {new Date(report.runAt).toLocaleString('zh-CN')}</span>}
+            <div className="trace-summary">
+              {checked && total ? (
+                <>
+                  已追溯{' '}
+                  <strong>
+                    {count} / {total}
+                  </strong>{' '}
+                  个业务场景（覆盖率 <strong>{Math.round((count / total) * 100)}%</strong>）
+                </>
+              ) : checked ? (
+                '暂无业务场景'
+              ) : (
+                '未核对（—） · 请执行漂移核对'
+              )}
+              {submit && ' · 绑定或解绑用例需经审批，合并并同步仓库后生效'}
             </div>
-            {spec.scenarios.map((sc) => {
-              const result = report?.results.find((r) => r.scenarioId === sc.id);
+            {cases.map(({ sc, result, files, mapped }) => {
+              const run =
+                result && report
+                  ? '最近运行' +
+                    (result.passed ? '通过' : '失败') +
+                    '（' +
+                    branch +
+                    '） · ' +
+                    dateLabel(report.runAt, true)
+                  : '主干结果未采集';
               return (
-                <section key={sc.id} className="d-card">
-                  <h3 className="d-card-title">
-                    {sc.id} · {sc.title}
-                  </h3>
-                  <p>{result ? (result.passed ? '主干通过' : '主干失败') : '主干结果未采集'}</p>
-                  {sc.testFiles?.map((f) => (
-                    <code key={f}>{f}</code>
-                  ))}
-                  {sc.tracedTestIds.map((tc) => (
-                    <div key={tc} className="drawer-header-top">
-                      <code>{tc}</code>
-                      {submit && /^TC-[A-Z]+-\d{3}$/.test(tc) && (
-                        <button
-                          className="btn btn-danger-soft btn-xs"
-                          onClick={() => setDelta({ ...base, operation: 'unbind', scenarioId: sc.id, testCaseId: tc })}
-                        >
-                          解绑
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                <section key={sc.id} id={'trace-' + sc.id} tabIndex={-1} className="d-card trace-card">
+                  <div className="scenario-heading">
+                    <strong>
+                      <span className="mono">{sc.id}</span> · {sc.title}
+                    </strong>
+                    <span className={'pill pill-' + (!checked ? 'neutral' : missing.includes(sc) ? 'amber' : 'green')}>
+                      {!checked
+                        ? '未核对'
+                        : missing.includes(sc)
+                          ? sc.traceStatus === 'failing'
+                            ? '追溯失败'
+                            : '缺失追溯'
+                          : sc.tracedTestIds.length
+                            ? '已追溯 (' + sc.tracedTestIds.length + ')'
+                            : '已追溯'}
+                    </span>
+                  </div>
+                  <Steps sc={sc} />
+                  {!sc.tracedTestIds.length && <span className="trace-caption">{run}</span>}
+                  {files.length > 0 && (!sc.tracedTestIds.length || files.length > 1) && (
+                    <code>{files.join('、')}</code>
+                  )}
+                  {sc.tracedTestIds.map((tc) => {
+                    const binding =
+                      mapped.find((b) => b.tc === tc) ?? (sc.tracedTestIds.length === 1 ? mapped[0] : undefined);
+                    const file = binding?.file ?? (files.length === 1 ? files[0] : undefined);
+                    return (
+                      <div key={tc} className={'tc-item-row ' + (result?.passed === false ? 'failed' : '')}>
+                        <div>
+                          <div className="mono">
+                            <strong>{tc}</strong>
+                            {file && ' · ' + file}
+                            {binding && ' :: ' + binding.fn}
+                          </div>
+                          <div className="trace-caption">{run}</div>
+                        </div>
+                        {submit && /^TC-[A-Z]+-\d{3}$/.test(tc) && (
+                          <button
+                            className="btn btn-icon btn-ghost btn-xs"
+                            aria-label={'解绑 ' + tc}
+                            title="解绑用例"
+                            onClick={() =>
+                              setDelta({ ...base, operation: 'unbind', scenarioId: sc.id, testCaseId: tc })
+                            }
+                          >
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              aria-hidden="true"
+                            >
+                              <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                            </svg>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                   {submit && (
                     <form
                       className="bind-tc-form"
@@ -268,8 +494,16 @@ export function SpecInspector({
                         pattern="TC-[A-Z]+-[0-9]{3}"
                       />
                       <input required className="input" name="file" aria-label="测试文件" placeholder="测试文件" />
-                      <input required className="input" name="fn" aria-label="测试函数" placeholder="测试函数" />
-                      <button className="btn btn-primary btn-sm">绑定</button>
+                      <input
+                        required
+                        className="input"
+                        name="fn"
+                        aria-label="测试函数"
+                        placeholder="测试函数（如 TestLimit）"
+                      />
+                      <button className="btn btn-primary btn-sm">
+                        <Plus size={14} /> 绑定
+                      </button>
                     </form>
                   )}
                 </section>
@@ -290,7 +524,19 @@ export function SpecInspector({
                 {sc.id} · {sc.title} · {sc.traceStatus === 'failing' ? '追溯用例失败' : '缺失用例追溯'}
               </article>
             ))}
-            {!failed.length && !drifts.length && !gaps.length && <div className="empty">暂无失败或异常记录</div>}
+            {!issues && (
+              <div className="d-card inspector-empty">
+                {passed && checked && <Check size={15} />}
+                <strong>当前规格无失败或异常项</strong>
+                <span>
+                  {!checked
+                    ? '测试追溯未核对，请执行漂移核对。'
+                    : passed
+                      ? '主干全部场景单测已通过，且无待处理漂移。'
+                      : '未采集完整的主干测试报告，暂无待处理漂移。'}
+                </span>
+              </div>
+            )}
             {drifts.map((d) => (
               <article className="d-card" key={d.id}>
                 <strong>{d.title}</strong>
@@ -302,14 +548,23 @@ export function SpecInspector({
             ))}
           </>
         )}
-        {tab === 'changes' && <Changes items={links} />}
+        {tab === 'changes' &&
+          (active.length ? (
+            <Changes items={active} />
+          ) : (
+            <div className="d-card inspector-empty">当前规格暂无进行中的变更目录或 PR。</div>
+          ))}
       </div>
       <footer className="drawer-footer">
         <div>
-          {open[0] && (
+          {open[0] ? (
             <button className="btn btn-outline" onClick={() => fix(open[0]!)}>
               查看漂移
             </button>
+          ) : (
+            <span className="trace-caption">
+              仓库 <span className="mono">{spec.repo}</span>
+            </span>
           )}
         </div>
         <div className="row-actions-cell">

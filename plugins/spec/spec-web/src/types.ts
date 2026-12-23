@@ -47,6 +47,7 @@ export interface SpecDriftFindingView {
   readonly summary: string;
   readonly evidence?: Readonly<Record<string, unknown>>;
   readonly affectedPath: string;
+  readonly scenarioId?: string | null;
   readonly requirementId?: string | undefined;
   readonly status: DriftStatus;
   readonly fixWorkId?: string | null;
@@ -57,6 +58,7 @@ export interface SpecWebStateSnapshot {
   readonly orgId: string;
   readonly orgName: string;
   readonly repo?: string;
+  readonly branch?: string | undefined;
   readonly lifecycle?: SpecLifecycle | undefined;
   readonly traceVerified?: boolean;
   readonly requirements: readonly SpecRequirementItem[];
@@ -75,7 +77,12 @@ export interface CatalogSource {
   submit?(input: SpecChange): Promise<{ workId: string }>;
   summary(signal: AbortSignal): Promise<{ items: SpecRepoSummary[]; totalRepos: number }>;
   load(repo: string, signal: AbortSignal): Promise<{ catalog: SpecCatalogResponse; drifts: SpecDriftFinding[] }>;
-  search(q: string, offset: number, signal: AbortSignal): Promise<{ items: SpecSearchHit[]; total: number }>;
+  search(
+    q: string,
+    offset: number,
+    signal: AbortSignal,
+    limit?: number,
+  ): Promise<{ items: SpecSearchHit[]; total: number }>;
   scan(repo: string): Promise<unknown>;
   createDriftFixWork(id: string): Promise<unknown>;
 }

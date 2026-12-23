@@ -162,6 +162,95 @@ describe('现行规格筛选与修正确认', () => {
 });
 
 describe('多仓库现行规格', () => {
+  it('TC-UI-005 主干通过仍展示漂移，场景缺失与对应扫描记录只计一次', () => {
+    const base = XINGHE_CURRENT_REQUIREMENTS[0]!;
+    const repo = base.repo;
+    const capability = base.capability;
+    const revision = 'abc';
+    const time = '2026-10-10T00:00:00Z';
+    const requirements = ['R-auth-001', 'R-auth-002'].map((id, i) => ({
+      ...base,
+      id,
+      scenarios: [1, 2].map((n) => ({
+        ...base.scenarios[0]!,
+        id: id + '.S' + n,
+        traceStatus: i === 1 && n === 2 ? ('missing' as const) : ('covered' as const),
+        testFiles: ['tests/auth_test.go'],
+      })),
+    }));
+    const changes = (['archived', 'in_review'] as const).map((status, i) => ({
+      id: 'c' + i,
+      status,
+      workId: i ? 'PY-1051' : 'SF-0987',
+      updatedAt: time,
+      title: '登录处理',
+      layers: [],
+      changeDir: 'login',
+      request: {
+        operation: 'edit' as const,
+        confirmed: true as const,
+        repo,
+        revision,
+        capability,
+        requirementId: requirements[0]!.id,
+        title: '登录处理',
+        body: '正文',
+        scenarios: [],
+      },
+    }));
+    const reports = [
+      {
+        repo,
+        capability,
+        revision,
+        runAt: time,
+        results: requirements[0]!.scenarios.map((sc) => ({ scenarioId: sc.id, passed: true })),
+      },
+    ];
+    const drifts = requirements.map((r, i) => ({
+      ...XINGHE_SPEC_DRIFT_FINDINGS[0]!,
+      repo,
+      capability,
+      id: 'd' + i,
+      requirementId: r.id,
+      scenarioId: r.scenarios[i]!.id,
+      status: 'open' as const,
+      sourceKind: i ? ('missing_test_trace' as const) : ('untracked_spec_change' as const),
+    }));
+    const { container, unmount } = renderElement(
+      <CurrentSpecsPage
+        actions={{ createDriftFixWork: vi.fn() }}
+        state={{
+          repo,
+          orgId: 'org',
+          orgName: 'org',
+          traceVerified: true,
+          requirements,
+          drifts,
+          lifecycle: { changes, reports, revision },
+        }}
+      />,
+    );
+    try {
+      const rows = container.querySelectorAll('.spec-table tbody tr');
+      expect(rows).toHaveLength(2);
+      expect(rows[0]!.querySelector('.req-icon-circle.fail')).toBeTruthy();
+      expect(rows[0]!.querySelector('.status-inline.ok')?.textContent).toBe('全部通过');
+      expect(rows[0]!.querySelector('.tag-changing')?.textContent).toBe('PY-1051 MODIFIED');
+      expect(rows[0]!.querySelector('.req-line-2')?.textContent).toBe('SF-0987 登录处理（已归档）');
+      expect(rows[1]!.querySelector('.req-icon-circle.warn')).toBeTruthy();
+      expect(rows[1]!.querySelector('.status-inline.warn')?.textContent).toBe('缺少用例');
+      expect(rows[1]!.querySelector('.scene-main')?.textContent).toBe('追溯 1/2 场景');
+      expect(rows[1]!.querySelector('.scene-sub-pill')?.textContent).toBe('auth_test.go');
+      for (const [i, row] of Array.from(rows).entries()) {
+        expect(row.querySelector('.delta-fail-note')?.textContent).toContain('1 项失败/异常');
+        expect(row.querySelector('.delta-scenario')?.textContent).toBe(drifts[i]!.scenarioId);
+        expect(row.querySelector('.row-actions-cell')?.textContent).toContain('查看异常');
+      }
+    } finally {
+      unmount();
+    }
+  });
   for (const theme of ['light', 'dark'] as const)
     it(
       '概览、同名能力域、跨仓定位与确认修正 · ' + theme,
@@ -199,6 +288,7 @@ describe('多仓库现行规格', () => {
           return Promise.resolve({
             catalog: {
               repo,
+              branch: 'release',
               lifecycle: {
                 revision: 'abc',
                 changes: [],
@@ -315,7 +405,13 @@ describe('多仓库现行规格', () => {
         try {
           expect(load).not.toHaveBeenCalled();
           expect(get('tbody button').textContent).toBe(hit.repo);
-          expect(container.querySelectorAll('tbody tr')).toHaveLength(25);
+          expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
+          expect(get('.pager-group').textContent).toContain('10 条/页');
+          await click('.pager-btn:last-child');
+          await click('[aria-label="每页条数"]');
+          await click('[role=option]:last-child');
+          expect(container.querySelectorAll('tbody tr')).toHaveLength(50);
+          expect(get('tbody button').textContent).toBe(hit.repo);
           await accessible();
           await click('[aria-label="仓库排序"]');
           await click('[role=option]:last-child');
@@ -325,6 +421,26 @@ describe('多仓库现行规格', () => {
           expect(get('.sc-title-btn').textContent).toContain('org/app-000');
           expect(container.textContent).toContain('未核对（—）');
           expect(get('.kpi-grid').textContent).not.toContain('0%');
+          act(() => {
+            document.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true, bubbles: true }),
+            );
+          });
+          expect(document.activeElement).toBe(get('input[aria-label="搜索规格"]'));
+          await click('.sc-title-btn');
+          expect(get('.drawer-sub-row').textContent).toContain('现行 · release');
+          expect(get('.drawer-title').textContent).toContain('R-auth-001 ');
+          expect(get('.spec-description').textContent).toContain('规格说明与来源');
+          expect(get('.drawer-tab:nth-child(2) .pill').textContent).toBe('—');
+          await click('.segmented-btn:last-child');
+          expect(get('.code-view').textContent).toContain('R-auth-001');
+          await click('.segmented-btn:first-child');
+          await click('.scene-tools button');
+          expect(get('.trace-summary').textContent).toContain('未核对');
+          expect(get('.trace-card .bdd-grid').textContent).toContain('GIVEN');
+          await click('.drawer-tab:last-child');
+          expect(get('.inspector-empty').textContent).toContain('暂无进行中的变更目录或 PR');
+          await click('.drawer-footer .btn-outline');
           await click('.repo-switch button');
           type('搜索并切换仓库', '088');
           await click('.repo-options button:last-child');
@@ -342,11 +458,34 @@ describe('多仓库现行规格', () => {
           expect(container.querySelectorAll('[data-testid=cap-filter-auth]')).toHaveLength(1);
           expect(container.querySelector('.drift-panel')).toBeNull();
           await accessible();
-          await click('.spec-tabs button:last-child');
+          expect(container.querySelectorAll('.spec-tabs button')).toHaveLength(3);
+          await click('.repo-group .repo-header-row');
+          expect(get('.repo-group .repo-header-row').getAttribute('aria-expanded')).toBe('false');
+          expect(container.querySelector('.cap-nav-btn')).toBeNull();
+          expect(get('.spec-table').textContent).toContain(hit.repo);
+          await click('.repo-group .repo-header-row');
+          expect(get('.cap-nav-btn')).toBeTruthy();
+          expect(get('.tree-summary').textContent).toContain('125 仓 · 125 能力');
+          expect(get('.kpi-grid').textContent).toContain('以能力划分 · 共 125 个仓库、125 个能力');
+          expect(get('.header-status-pill').textContent).toBe('漂移提示 0 条');
+          expect(get('.pager-group').textContent).toContain('10 条/页');
+          await click('.header-status-pill');
           expect(container.querySelector('.spec-card')).toBeNull();
           await click('.dp-head-right .btn-primary');
           expect(scan).toHaveBeenCalledWith(hit.repo);
           expect(container.textContent).toContain('缺失用例追溯');
+          expect(get('.spec-table')).toBeTruthy();
+          await click('.drift-strip-head .btn');
+          expect(get('.header-status-pill').textContent).toBe('漂移提示 1 条');
+          expect(get('.dot-warn')).toBeTruthy();
+          expect(get('.status-inline.fail').textContent).toBe('测试失败');
+          expect(get('.delta-scenario').textContent).toBe('R-auth-001.S1');
+          expect(get('.delta-fail-note').textContent).toContain('2 项失败/异常');
+          await click('.header-status-pill');
+          expect(get('.drift-strip-body').textContent).toContain('发起工作修正');
+          await click('.drift-item-actions .btn-outline');
+          expect(get('dialog').textContent).toContain(hit.specPath);
+          await click('.drawer-footer .btn-outline');
           await click('.dr-right button');
           expect(fix).not.toHaveBeenCalled();
           await accessible();

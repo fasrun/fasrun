@@ -42,7 +42,7 @@ function Drawer({
       </button>
       <dialog
         ref={ref}
-        className="drawer-panel"
+        className="drawer-panel fr-drawer-motion"
         aria-label={title}
         onClick={(e) => {
           if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left)

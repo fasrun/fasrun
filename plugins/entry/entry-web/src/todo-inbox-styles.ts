@@ -270,14 +270,12 @@ export const todoInboxStyles = `
     .qp-chip {height:auto;min-height:22px}
     .channels {font-size:11.5px;color:var(--text-tertiary)}
     .todo-context {position:fixed;margin:0 0 0 auto;width:var(--fasrun-drawer-md);height:100dvh;max-width:100vw;max-height:none;padding:0;border:0;color:inherit;background:var(--bg-surface);box-shadow:var(--shadow-modal)}
-    .todo-context::backdrop {background:rgba(15,23,42,.24)}
     .drawer-panel {display:flex;flex-direction:column;height:100%}
     .drawer-body {min-height:0;overscroll-behavior:contain}
     .drawer-body>* {flex-shrink:0}
     .drawer-body h2 {margin:0;font-size:16px}
     .drawer-body p {margin:6px 0 0}
     .drawer-foot {flex-wrap:wrap}
-    @media(prefers-reduced-motion:no-preference){.todo-context[open]{animation:todo-slide 180ms var(--ease)}}
     @media(max-width:760px){
       .tb-sep {display:none}
       .seg-group,.quick-phrases {flex-wrap:wrap}
@@ -289,7 +287,6 @@ export const todoInboxStyles = `
       .drawer-foot,.drawer-body {padding:12px}
     }
 }
-@keyframes todo-slide {from{transform:translateX(100%)}}
 [data-theme="dark"] .todo-inbox {
     --bg-canvas:var(--fasrun-bg-canvas);--bg-subtle:var(--fasrun-bg-subtle);
     --border:var(--fasrun-border-default);--border-subtle:var(--fasrun-border-subtle);--border-strong:var(--fasrun-border-strong);

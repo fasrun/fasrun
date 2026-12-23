@@ -622,6 +622,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         specCount: 1,
       });
       expect(await request('spec/v1/catalog?repo=' + encodeURIComponent(key))).toMatchObject({
+        branch: 'release',
         traceVerified: true,
         coveredScenarios: 1,
       });
