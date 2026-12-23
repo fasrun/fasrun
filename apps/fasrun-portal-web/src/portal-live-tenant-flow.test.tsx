@@ -554,14 +554,16 @@ it.each(['light', 'dark'] as const)(
         expect(el.querySelector('[data-testid=c9-register-submit]')).toBeNull();
         await click('新增连接器');
       }
+      await press(el.querySelector('[data-auth=pat]'));
       el.querySelector<HTMLInputElement>('input[name="token"]')!.value = 'offline-test';
+      el.querySelector<HTMLInputElement>('input[name=name]')!.value = repo;
       const scope = el.querySelector<HTMLTextAreaElement>('textarea[name=repo]')!;
       scope.value = repo;
       await act(async () => {
         scope.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await Promise.resolve();
       });
-      expect(el.textContent).toContain('GitHub · ' + repo);
+      expect(el.querySelector('.connector-name')?.textContent).toBe(repo + '（GitHub）');
       await click('验证连接');
       expect(called).toContain('/api/connect/v1/integrations/int_1/verify');
       await render('/admin/open-access');
@@ -608,6 +610,8 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.fr-dialog')).toBeNull();
       expect(get('c9-tab-integrations')).toBeTruthy();
       await click('新增连接器');
+      expect(el.querySelector('[name=privateKey]')).not.toBeNull();
+      await press(el.querySelector('[data-auth=pat]'));
       expect(el.querySelector('[name=token]')).not.toBeNull();
       await render('/repos');
       await click('添加仓库');
@@ -898,6 +902,39 @@ it.each([
     expect(el.querySelector('.tenant-page')).toBeNull();
   } finally {
     act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it('preserves connector failure codes without exposing upstream response text', async () => {
+  const { portalApi } = await import('./web/api/portal-api.js');
+  const settings = {
+    name: 'Fasrun 团队主仓库',
+    scope: ['fasrun/*'],
+    policies: { readOnly: false, reconciliation: true },
+  };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('Unknown route', { status: 404 }))
+    .mockResolvedValueOnce(
+      Response.json({ code: 'connect.name_taken', detail: 'untrusted response' }, { status: 409 }),
+    );
+  vi.stubGlobal('fetch', request);
+  try {
+    await expect(portalApi.testConnector('app', settings)).rejects.toMatchObject({
+      status: 404,
+      message: '连接器请求失败',
+    });
+    await expect(portalApi.configureConnector('app', settings)).rejects.toMatchObject({
+      status: 409,
+      code: 'connect.name_taken',
+      message: '连接器请求失败',
+    });
+    expect(request).toHaveBeenLastCalledWith(
+      '/api/connect/v1/integrations/app/settings',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify(settings) }),
+    );
+  } finally {
     vi.unstubAllGlobals();
   }
 });

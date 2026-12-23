@@ -385,11 +385,13 @@ export function PolicyFields({
   );
 }
 export function ConnectorTabs({
+  numbered = false,
   logCount = 0,
   tabs,
   value,
   change,
 }: {
+  numbered?: boolean;
   logCount?: number;
   tabs: string[];
   value: string;
@@ -398,8 +400,9 @@ export function ConnectorTabs({
   const msg = repositoryMessages(useFasrunLocale());
   return (
     <div className="cx-tabs">
-      {tabs.map((tab) => (
+      {tabs.map((tab, index) => (
         <button key={tab} type="button" aria-pressed={tab === value} onClick={() => change(tab)}>
+          {numbered && tabs.length > 1 && index + 1 + '. '}
           {msg(tab === '工单映射' ? '工单与状态映射' : tab)}
           {tab === '事件与验证日志' && ' (' + logCount + ')'}
         </button>

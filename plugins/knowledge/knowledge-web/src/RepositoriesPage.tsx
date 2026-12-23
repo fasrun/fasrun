@@ -12,6 +12,7 @@ import {
   X,
   Plus,
   GitBranch,
+  FolderGit2,
   Activity,
   ShieldAlert,
   RefreshCw,
@@ -180,12 +181,14 @@ function RepositoryContent({
     <div className="repo-page" data-testid="page-repositories">
       <style>{repositoryStyles}</style>
       <header className="repo-heading">
-        <div>
-          <div className="repo-title">
+        <div className="repo-title">
+          <span className="repo-page-icon" aria-hidden="true">
+            <FolderGit2 size={20} />
+          </span>
+          <div>
             <h1>{msg('仓库')}</h1>
-            <span className="repo-tag">{state.orgName}</span>
+            <p>{msg('查看仓库的默认流程、执行环境和自主等级')}</p>
           </div>
-          <p>{msg('查看仓库的默认流程、执行环境和自主等级')}</p>
         </div>
         <div className="repo-actions">
           <span tabIndex={0} className="cap" aria-describedby="repo-limit-info">
@@ -584,7 +587,7 @@ function RepositoryContent({
               </p>
             </li>
             <li>
-              <strong>{msg('验证并登记')}</strong>
+              <strong>{msg('创建并接入')}</strong>
               <p>
                 {msg(
                   '请有连接器管理权限的管理员进入「管理控制台 → 连接器」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。',

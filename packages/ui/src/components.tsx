@@ -469,6 +469,36 @@ function Overlay({
     </div>
   );
 }
+export function ProviderDrawerHeading({
+  mode,
+  label,
+  icon,
+  provider,
+  title,
+  children,
+}: {
+  mode: 'create' | 'edit' | 'detail';
+  label: string;
+  icon: ReactNode;
+  provider: string;
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="fr-provider-heading">
+      {icon}
+      <div>
+        <div className="fr-provider-badges">
+          <span className={'fr-provider-mode ' + mode}>{label}</span>
+          <span className="fr-provider-name">{provider}</span>
+          {children}
+        </div>
+        <h2>{title}</h2>
+      </div>
+    </div>
+  );
+}
+
 type DrawerSize = 'sm' | 'md' | 'lg' | 'notifications';
 export function SlideOverDrawer(props: OverlayProps & { actions?: ReactNode; size?: DrawerSize; heading?: ReactNode }) {
   return <Overlay {...props} drawer />;

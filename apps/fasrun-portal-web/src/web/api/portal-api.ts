@@ -154,6 +154,19 @@ async function request<T>(
   const text = await response.text();
   if (!response.ok) {
     if (response.status === 401 && !signal?.aborted) unauthorized();
+    // Connector forms display only localized errors selected by status and a known API code.
+    if (body && url.startsWith(integrations + '/') && !url.endsWith('/sync-issues')) {
+      let code: unknown;
+      try {
+        code = (JSON.parse(text) as { code?: unknown }).code;
+      } catch {
+        // An older Core or an upstream proxy may return an empty or non-JSON response.
+      }
+      throw Object.assign(Error('连接器请求失败'), {
+        status: response.status,
+        code: typeof code === 'string' ? code : undefined,
+      });
+    }
     if (response.status === 403) throw Error('当前账号无此操作权限。');
     const detail = response.headers.get('content-type')?.includes('json')
       ? (JSON.parse(text) as { detail?: string }).detail

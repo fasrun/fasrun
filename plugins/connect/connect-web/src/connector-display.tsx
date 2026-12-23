@@ -1,8 +1,35 @@
-import { useFasrunLocale } from '@fasrun/ui';
+import { ProviderDrawerHeading, useFasrunLocale } from '@fasrun/ui';
 import type { ExternalIntegrationView as Integration } from './types.js';
 import { statusLabels } from './management-page.js';
 import { repositoryMessages } from './repository-messages.js';
 import { PlatformIcon } from './PlatformIcon.js';
+
+export const platforms = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  gitee: 'Gitee',
+  custom: '自建 Git',
+  jira: 'Jira Cloud',
+  feishu: '飞书',
+} satisfies Record<Integration['provider'], string>;
+
+export function connectorName(item: Integration, platform: string) {
+  // Older auto-generated names already include the platform before the repository.
+  const prefix = platform + ' · ';
+  const raw = item.name.trim();
+  const path = raw.slice(prefix.length);
+  const generated =
+    raw.startsWith(prefix) &&
+    item.scope.some(
+      (repo) => repo === path || (item.provider !== 'github' && repo.slice(repo.indexOf('/') + 1) === path),
+    );
+  const name = generated ? path : raw;
+  const suffix = /[（(]([^（）()]+)[）)]$/.exec(name)?.[1]?.trim().toLowerCase();
+  const label = platform.toLowerCase();
+  if (suffix === label || (item.provider === 'github' && /^github (enterprise|app|pat)$/.test(suffix ?? '')))
+    return name;
+  return name + '（' + platform + '）';
+}
 
 export function credentialLabel(i: Integration): string {
   return i.provider === 'github' && i.credentials?.some((c) => c.secretKind === 'private_key')
@@ -21,29 +48,34 @@ export function ConnectionStatus({ item: i }: { item: Integration }) {
   );
 }
 
-export function ConnectorHeading({ item, editing }: { item: Integration; editing: boolean }) {
+type HeadingProps = { item: Integration; editing: boolean } | { provider: Integration['provider']; label: string };
+
+export function ConnectorHeading(props: HeadingProps) {
   const msg = repositoryMessages(useFasrunLocale());
+  const create = 'provider' in props;
+  const mode = create ? '新增连接器' : props.editing ? '编辑配置' : '连接器详情';
   return (
-    <div className="cx-heading">
-      <PlatformIcon provider={item.provider} />
-      <div>
-        <div className="cx-heading-badges">
-          <span className={editing ? 'cx-mode edit' : 'cx-mode'}>{msg(editing ? '编辑配置' : '连接器详情')}</span>
-          <span className="cx-provider">{credentialLabel(item)}</span>
-          <ConnectionStatus item={item} />
-        </div>
-        <h2>{item.name}</h2>
-      </div>
-    </div>
+    <ProviderDrawerHeading
+      mode={create ? 'create' : props.editing ? 'edit' : 'detail'}
+      label={msg(mode)}
+      icon={<PlatformIcon provider={create ? props.provider : props.item.provider} />}
+      provider={create ? props.label : credentialLabel(props.item)}
+      title={
+        create ? msg('接入新的外部代码或协作系统') : connectorName(props.item, msg(platforms[props.item.provider]))
+      }
+    >
+      {!create && <ConnectionStatus item={props.item} />}
+    </ProviderDrawerHeading>
   );
 }
 
 export function latestSync(item: Integration) {
-  const manual = item.lastIssueSyncAt;
-  return manual &&
-    (!Number.isFinite(Date.parse(item.lastSyncedAt)) || Date.parse(manual) > Date.parse(item.lastSyncedAt))
-    ? manual
-    : item.lastSyncedAt;
+  let latest = item.lastSyncedAt;
+  for (const at of [item.lastIssueSyncAt, item.lastRepositorySyncAt]) {
+    if (!at || !Number.isFinite(Date.parse(at))) continue;
+    if (!Number.isFinite(Date.parse(latest)) || Date.parse(at) > Date.parse(latest)) latest = at;
+  }
+  return latest;
 }
 
 export function timeline(item: Integration) {
@@ -67,7 +99,7 @@ export function HealthBars({ item: i, stamp }: { item: Integration; stamp: (valu
       <span>
         {i.eventCount24h == null
           ? '—'
-          : i.eventCount24h + ' · ' + (i.eventMedianMs == null ? '—' : Math.round(i.eventMedianMs) + ' ms')}
+          : i.eventCount24h + ' · ' + (i.eventMedianMs == null ? '—' : Math.round(i.eventMedianMs) + 'ms')}
       </span>
     </>
   );
