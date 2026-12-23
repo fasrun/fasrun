@@ -290,8 +290,11 @@ export function Editor({
   const [delta, setDelta] = useState<SpecChange>();
   const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const resume = () => setDiscarding(false);
   const exit = () => {
-    if (!dirty || window.confirm('放弃未提交的修改？')) close();
+    if (dirty) setDiscarding(true);
+    else close();
   };
   const label = spec ? '编辑现行规格' : '新增现行规格';
   const next = useRef(Math.max(0, ...fields.map((f) => Number(f.key.split('.S')[1]) || 0)) + 1);
@@ -567,6 +570,20 @@ export function Editor({
           </button>
         </div>
       </footer>
+      {discarding && (
+        <Overlay small label="放弃未提交的修改？" close={resume}>
+          <h2>放弃未提交的修改？</h2>
+          <p>放弃后，本次填写的规格和场景内容将丢失。</p>
+          <div className="row-actions-cell">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={resume}>
+              继续编辑
+            </button>
+            <button type="button" className="btn btn-danger-soft btn-sm" onClick={close}>
+              放弃修改
+            </button>
+          </div>
+        </Overlay>
+      )}
       {delta && <ConfirmChange delta={delta} submit={submit} done={done} cancel={() => setDelta(undefined)} />}
     </Overlay>
   );
