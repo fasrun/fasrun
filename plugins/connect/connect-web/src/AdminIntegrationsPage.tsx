@@ -1,36 +1,61 @@
-import { useState, type ReactNode } from 'react';
+import { ConnectorRow } from './ConnectorRow.js';
+import { ConnectorDetail } from './ConnectorDetail.js';
+import { workspaceStyles } from './connector-workspace-styles.js';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  Select,
   Activity,
   AlertTriangle,
-  ChevronRight,
+  List,
+  LayoutDashboard,
+  CheckCircle2,
   ConfirmDialog,
   Plus,
   Plug,
   RefreshCw,
+  Shield,
   ShieldCheck,
   SlideOverDrawer,
 } from '@fasrun/ui';
-import { type ConnectorMetrics, type ConnectorMappings, type RotationInput } from '@fasrun/plugin-connect-common';
-import { useManagementPage, type PageProps, statusLabels } from './management-page.js';
+import {
+  type ConnectorPolicies,
+  type ConnectorSettings,
+  type ConnectorMetrics,
+  type ConnectorMappings,
+  type RotationInput,
+} from '@fasrun/plugin-connect-common';
+import { useManagementPage, type PageProps } from './management-page.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_ORG_MAIN_ID } from './xinghe-connect-data.js';
-import { PlatformIcon } from './PlatformIcon.js';
+
 import { CredentialForm, platforms } from './ConnectorForms.js';
-import { MappingEditor, RotationForm, secretLabels } from './connector-settings.js';
+import { RotationForm } from './connector-settings.js';
 export interface AdminIntegrationsPageProps extends PageProps {
   readonly integrations?: readonly Integration[];
   readonly actions?: (item: Integration) => ReactNode;
   readonly onTriggerReconcile?: (id: string) => void;
   readonly onVerify?: (id: string) => Promise<unknown>;
-  readonly onRegisterCredential?: (provider: Integration['provider'], fields: Record<string, string>) => Promise<void>;
+  readonly onRegisterCredential?: (
+    provider: Integration['provider'],
+    fields: Record<string, string>,
+    options?: { testOnly?: boolean; policies: ConnectorPolicies; mappings?: ConnectorMappings },
+  ) => Promise<void>;
 
   metrics?: ConnectorMetrics;
   teams?: readonly { teamId: string; name: string }[];
+  canTestRegistration?: boolean;
+  onTestSettings?: (id: string, settings: ConnectorSettings) => Promise<unknown>;
+  onSettings?: (id: string, settings: ConnectorSettings) => Promise<unknown>;
+  onEnable?: (id: string) => Promise<unknown>;
   onDisable?: (id: string) => Promise<unknown>;
   onRotate?: (id: string, input: RotationInput) => Promise<unknown>;
   onMappings?: (id: string, mappings: ConnectorMappings) => Promise<unknown>;
 }
-type Overlay = 'credential' | { rotate: string } | { disable: string };
+type Overlay =
+  | 'credential'
+  | { rotate: string }
+  | { change: Integration[]; enable: boolean }
+  | { inspect: string; editing: boolean; back?: boolean; tab?: string | undefined };
 function canVerify(item: Integration) {
   return item.healthStatus !== 'disabled' && Object.hasOwn(platforms, item.provider);
 }
@@ -43,7 +68,17 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
   const preview = props.integrations === undefined && !props.orgId;
   const integrations = props.integrations ?? (preview ? local : []);
 
-  const [expanded, setExpanded] = useState<string>();
+  const [platform, setPlatform] = useState('');
+  const [batch, setBatch] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [view, setView] = useState('表格');
+  const [page, setPage] = useState(1),
+    [limit, setLimit] = useState(10);
+  const [dirty, setDirty] = useState(false),
+    [discard, setDiscard] = useState(false);
+  const counts = { all: integrations.length, healthy: 0, degraded: 0, unknown: 0, disabled: 0 };
+  for (const i of integrations) counts[i.healthStatus]++;
+
   const {
     msg,
     toolbar,
@@ -54,17 +89,20 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     error,
     setError,
     copy,
+    copyText,
     save,
     operation,
     setOperation,
     busy,
     status,
+    query,
+    setStatus,
     notify,
     matches,
     reset,
   } = useManagementPage<Overlay>(
     props,
-    '搜索名称、平台或 SHA-256 指纹…',
+    '搜索名称、平台、授权范围或 SHA-256 指纹',
     [
       'all',
       'healthy',
@@ -73,17 +111,86 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       ...(integrations.some((i) => i.healthStatus === 'unknown') ? ['unknown' as const] : []),
     ],
     '操作失败，请检查平台配置、权限和凭据后重试。',
+    counts,
+    true,
   );
   const rotating =
     typeof overlay === 'object' && 'rotate' in overlay ? integrations.find((i) => i.id === overlay.rotate) : undefined;
-  const disabling =
-    typeof overlay === 'object' && 'disable' in overlay
-      ? integrations.find((i) => i.id === overlay.disable)
-      : undefined;
+  const detail = typeof overlay === 'object' && 'inspect' in overlay ? overlay : undefined;
+  const item = integrations.find((i) => i.id === detail?.inspect);
+  const change = typeof overlay === 'object' && 'change' in overlay ? overlay : undefined;
+  useEffect(() => {
+    setSelected([]);
+    setPage(1);
+  }, [platform, status, query]);
+  useEffect(() => {
+    setDirty(false);
+    setDiscard(false);
+  }, [overlay]);
+  async function probe(task: () => Promise<unknown> | undefined) {
+    if (busy) return;
+    setOperation('probe');
+    setError('');
+    try {
+      if (preview) notify(msg('仅本地演示，未发送凭据。'));
+      else {
+        await task();
+        notify(msg('验证通过'));
+      }
+    } catch {
+      setError(msg('操作失败，请检查平台配置、权限和凭据后重试。'));
+    } finally {
+      setOperation('');
+    }
+  }
+  function close() {
+    if (!busy) {
+      if (dirty) setDiscard(true);
+      else open();
+    }
+  }
+  function clear() {
+    reset();
+    setPlatform('');
+    setPage(1);
+    setBatch(false);
+    setSelected([]);
+  }
+  async function toggle(items: Integration[], enable: boolean) {
+    if (busy) return;
+    const perform = enable ? props.onEnable : props.onDisable;
+    if (!preview && !perform) return;
+    setOperation('toggle');
+    const failed: Integration[] = [];
+    try {
+      for (const i of items) {
+        try {
+          if (perform) await perform(i.id);
+          else if (preview) updateLocal(i.id, { healthStatus: enable ? 'healthy' : 'disabled' });
+        } catch {
+          failed.push(i);
+        }
+      }
+      setSelected(failed.map((i) => i.id));
+      open();
+      notify(
+        msg(enable ? '已启用' : '已停用') +
+          ' ' +
+          (items.length - failed.length) +
+          (failed.length ? ' · ' + msg('操作失败') + ' ' + failed.map((i) => i.name).join('、') : ''),
+        failed.length ? 'error' : 'success',
+      );
+      props.refresh?.();
+    } finally {
+      setOperation('');
+    }
+  }
+  const icons = [Plug, counts.degraded ? AlertTriangle : CheckCircle2, Activity, RefreshCw, ShieldCheck];
   const metrics = props.metrics;
+  const allHealthy = counts.all > 0 && counts.all === counts.healthy;
   const cards = [
     ['已接入', metrics?.totalCount ?? integrations.length, msg('连接器')],
-    ['连接正常', metrics?.healthyCount ?? integrations.filter((i) => i.healthStatus === 'healthy').length, msg('健康')],
+    ['连接正常', metrics?.healthyCount ?? counts.healthy, msg(allHealthy ? '全部运行健康' : '健康')],
     [
       '入站事件 24h',
       metrics?.inboundEvents24h ?? '—',
@@ -109,6 +216,10 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             ? {
                 ...i,
                 healthStatus: 'healthy',
+                checks: [{ at: new Date().toISOString(), status: 'healthy' as const }, ...(i.checks ?? [])].slice(
+                  0,
+                  10,
+                ),
                 lastSyncedAt: new Date().toISOString(),
                 lastSyncSummary: msg('演示验证已完成'),
               }
@@ -143,30 +254,62 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       setOperation('');
     }
   }
-  function verify(item: Integration) {
+  function verify(item: Integration, compact = true) {
     if (!canVerify(item) || (!preview && !props.onVerify)) return null;
     return (
       <button
         type="button"
         className="btn btn-secondary btn-sm"
+        title={msg('验证连接')}
+        aria-label={msg('验证连接')}
         data-testid={'c9-reconcile-btn-' + item.id}
         disabled={busy}
         onClick={() => void check([item], item.id)}
       >
-        <RefreshCw className={operation === item.id ? 'c9-busy' : ''} size={14} />
-        {msg(operation === item.id ? '处理中…' : '验证连接')}
+        {compact && operation !== item.id ? (
+          <Shield size={15} />
+        ) : (
+          <RefreshCw className={operation === item.id ? 'c9-busy' : ''} size={14} />
+        )}
+        <span className={compact ? 'cx-sr' : ''}>{msg(operation === item.id ? '处理中…' : '验证连接')}</span>
       </button>
     );
   }
 
   const rows = integrations.filter(
     (i) =>
+      (!platform || i.provider === platform) &&
       (status === 'all' || i.healthStatus === status) &&
-      matches([i.name, i.providerLabel, i.keyFingerprint, i.lastSyncSummary, ...i.scope].join(' ')),
+      matches(
+        [
+          i.name,
+          i.providerLabel,
+          i.keyFingerprint,
+          i.lastSyncSummary,
+          ...(i.credentials ?? []).map((c) => c.keyFingerprint),
+          ...i.scope,
+        ].join(' '),
+      ),
   );
 
   const first = !integrations.length,
     count = rows.length;
+  const pages = Math.max(1, Math.ceil(count / limit)),
+    current = Math.min(page, pages),
+    start = (current - 1) * limit;
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [current, limit, view, platform, status, query]);
+  const visible = rows.slice(start, start + limit);
+  const picked = rows.filter((i) => selected.includes(i.id));
+  const enabled = picked.filter(canVerify),
+    disabled = picked.filter((i) => i.healthStatus === 'disabled');
+  const pageSelected = visible.length > 0 && visible.every((i) => selected.includes(i.id));
+  function selectPage() {
+    const other = selected.filter((id) => !visible.some((i) => i.id === id));
+    setSelected(pageSelected ? other : [...other, ...visible.map((i) => i.id)]);
+  }
   const credentialButton = (
     <button
       type="button"
@@ -179,8 +322,18 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     </button>
   );
   return (
-    <div data-testid="page-admin-integrations" className="c9">
+    <div
+      data-testid="page-admin-integrations"
+      className="c9 c9-connectors"
+      onClickCapture={(e) => {
+        if (detail?.editing && (e.target as HTMLElement).closest('.map-line [role=option]')) setDirty(true);
+      }}
+      onInputCapture={(e) => {
+        if ((!detail || detail.editing) && (e.target as HTMLElement).closest('.fr-drawer form')) setDirty(true);
+      }}
+    >
       {chrome}
+      <style>{workspaceStyles}</style>
       <header className="page-header">
         <div className="page-title-group">
           <span className="page-icon-badge">
@@ -206,222 +359,421 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       </header>
 
       <section className="kpi-grid">
-        {cards.map(([name, value, description], index) => (
-          <div key={name} className="kpi-card">
-            <span className="kpi-label">{msg(name)}</span>
-            <strong className="kpi-number">{value}</strong>
-            <span className="form-hint">{description}</span>
-            {index === 4 && <span className="form-hint">{msg('执行器 0 项')}</span>}
-          </div>
-        ))}
-      </section>
-      <div className="c9-workspace">
-        {toolbar}
-        <div className="workspace-body" data-testid="c9-tab-integrations">
-          <div className="policy-banner">
-            <span className="policy-banner-left">
-              <ShieldCheck size={16} />
-              {msg('网关持有 · 执行器不持有')} · {msg('AES-256-GCM 信封加密')}
-            </span>
-            <span aria-live="polite">
-              {count} {msg('项')}
-            </span>
-          </div>
-          {!count ? (
-            <div className={first ? 'empty-state first-connector' : 'empty-state'}>
-              <span className="empty-icon">
-                {first ? <Activity size={20} aria-hidden="true" /> : <Plug size={24} />}
+        {cards.map(([name, value, description], idx) => {
+          const Icon = icons[idx]!;
+          const content = (
+            <>
+              <span className="kpi-top">
+                <span className="kpi-label">{msg(name)}</span>
+                <Icon size={16} />
               </span>
-              <strong className="empty-title">{msg(first ? '暂无连接器' : '未找到匹配的连接器')}</strong>
-              <p className="empty-desc">
-                {msg(
-                  first
-                    ? '点击右上角「新增连接器」接入代码仓库、Jira Cloud 或飞书，所有凭据均以密文信封隔离存储。'
-                    : '请调整搜索关键词或筛选条件。',
+              <span className="kpi-value-row">
+                {idx >= 2 && value === 0 ? (
+                  <strong className="kpi-number cx-zero" title="0">
+                    <span aria-hidden="true">—</span>
+                    <span className="cx-sr">0</span>
+                  </strong>
+                ) : (
+                  <strong className="kpi-number">{value}</strong>
                 )}
-              </p>
-              <button
-                className={first ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                type="button"
-                disabled={first && (busy || (!preview && !props.onRegisterCredential))}
-                onClick={() => (first ? open('credential') : reset())}
-              >
-                {first && <Plus size={15} strokeWidth={2.2} aria-hidden="true" />}
-                {msg(first ? '新增第一个连接器' : '重置筛选条件')}
-              </button>
-            </div>
+                {idx === 1 && <span className="cx-denominator">/ {counts.all}</span>}
+              </span>
+              <span className="cx-between">
+                {idx === 1 && counts.degraded ? counts.degraded + ' ' + msg('项降级待处理') : description}
+                {idx === 0 && counts.disabled > 0 && (
+                  <span>
+                    {counts.disabled} {msg('项已停用')}
+                  </span>
+                )}
+                {idx === 4 && <span>{msg('执行器 0 项')}</span>}
+              </span>
+            </>
+          );
+          return idx < 2 ? (
+            <button
+              key={name}
+              className={'kpi-card' + (idx === 1 ? (counts.degraded ? ' cx-alert' : allHealthy ? ' cx-good' : '') : '')}
+              onClick={() => {
+                clear();
+                if (idx) setStatus(counts.degraded ? 'degraded' : 'healthy');
+              }}
+            >
+              {content}
+            </button>
           ) : (
-            <div className="item-list">
-              {rows.map((i) => (
-                <article
-                  key={i.id}
-                  data-testid={'c9-integration-row-' + i.id}
-                  className={
-                    'connector-card accordion ' + (i.healthStatus === 'disabled' ? 'disabled-card' : i.healthStatus)
-                  }
+            <div key={name} className={'kpi-card' + (idx === 3 && Number(value) > 0 ? ' cx-alert' : '')}>
+              {content}
+            </div>
+          );
+        })}
+      </section>
+      <div className="c9-workspace" data-testid="c9-tab-integrations" aria-busy={busy}>
+        <div className="cx-between cx-head">
+          <div>
+            <h2>
+              {msg('共')} {counts.all} {msg('个连接器')}
+            </h2>
+            <div className="cx-flex">
+              <ShieldCheck size={14} />
+              {msg('网关持有 · 执行器不持有')} · {msg('AES-256-GCM 信封加密')}。
+              {msg('选择连接器后可批量验证、启用或停用。')}
+            </div>
+          </div>
+          <div className="cx-flex">
+            <button
+              className="btn btn-sm btn-secondary"
+              disabled={busy || first}
+              aria-pressed={batch}
+              onClick={() => {
+                setBatch(!batch);
+                setSelected([]);
+              }}
+            >
+              {msg(batch ? '退出批量' : '批量选择')}
+            </button>
+            <div className="segmented-tabs">
+              {['表格', '卡片'].map((v) => (
+                <button
+                  key={v}
+                  aria-pressed={view === v}
+                  className={'tab-btn' + (view === v ? ' active' : '')}
+                  onClick={() => setView(v)}
                 >
-                  <div className="connector-head">
-                    <div className="connector-main">
-                      <PlatformIcon provider={i.provider} />
-                      <div className="connector-info">
-                        <div className="connector-row-1">
-                          <span className="platform-tag">{i.providerLabel}</span>
-                          <button
-                            type="button"
-                            className="connector-name"
-                            aria-expanded={expanded === i.id}
-                            onClick={() => setExpanded(expanded === i.id ? undefined : i.id)}
-                          >
-                            <ChevronRight size={14} />
-                            {i.name}
-                          </button>
-                          <span data-testid={'c9-health-' + i.id} className={'status-badge ' + i.healthStatus}>
-                            <span className="pulse-dot" />
-                            {msg(statusLabels[i.healthStatus])}
-                          </span>
-                        </div>
-                        <div className={'connector-summary' + (i.healthStatus === 'degraded' ? ' warning-text' : '')}>
-                          {i.healthStatus === 'degraded' && <AlertTriangle size={14} />}
-                          <span>{i.lastSyncSummary}</span>
-                        </div>
-                        <div className="connector-meta-row">
-                          <span>SHA-256</span>
-                          {copy(i.keyFingerprint, true)}
-                          <span>
-                            {msg('最近轮换')} · {stamp(i.lastRotatedAt ?? null)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="connector-actions">
-                      {verify(i)}
-
-                      {i.healthStatus !== 'disabled' && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={busy || (!preview && (!props.onRotate || !i.credentials?.length))}
-                            onClick={() => open({ rotate: i.id })}
-                          >
-                            {msg('轮换凭据')}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger-outline btn-sm"
-                            disabled={busy || (!preview && !props.onDisable)}
-                            onClick={() => open({ disable: i.id })}
-                          >
-                            {msg('停用')}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  {expanded === i.id && (
-                    <div className="connector-panel">
-                      <div className="scope-list">
-                        <strong>{msg('授权范围')}</strong>
-                        {i.scope.map((key) => (
-                          <span key={key} className="scope-chip">
-                            {key}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="connector-meta-row">
-                        {msg('最近事件')} ·{' '}
-                        {i.lastEvent
-                          ? [stamp(i.lastEvent.receivedAt), i.lastEvent.eventType, i.lastEvent.status].join(' · ')
-                          : '—'}{' '}
-                        · {msg('最近同步')} · {stamp(i.lastSyncedAt)}
-                      </div>
-                      {i.credentials?.map((cred) => (
-                        <div className="connector-meta-row" key={cred.secretKind}>
-                          {msg(secretLabels[cred.secretKind])}
-                          {copy(cred.keyFingerprint, true)}
-                          {msg('最近轮换')} · {stamp(cred.lastRotatedAt)}
-                        </div>
-                      ))}
-                      {props.actions?.(i)}
-                      {i.provider !== 'feishu' && (
-                        <MappingEditor
-                          item={i}
-                          teams={props.teams ?? []}
-                          disabled={busy || i.healthStatus === 'disabled' || (!preview && !props.onMappings)}
-                          submit={(mapping) =>
-                            void save(async () => {
-                              if (props.onMappings) await props.onMappings(i.id, mapping);
-                              else if (preview) updateLocal(i.id, mapping);
-                            }, msg('映射已保存'))
-                          }
-                        />
-                      )}
-                    </div>
-                  )}
-                </article>
+                  {v === '表格' ? <List size={14} /> : <LayoutDashboard size={14} />}
+                  {msg(v)}
+                </button>
               ))}
             </div>
-          )}
+          </div>
         </div>
+        <div className="cx-between cx-toolbar" data-fasrun-form="">
+          {toolbar}
+          <Select className="field-select" aria-label={msg('全部平台')} value={platform} onValueChange={setPlatform}>
+            <option value="">{msg('全部平台')}</option>
+            {Object.entries(platforms).map(([key, label]) => (
+              <option key={key} value={key}>
+                {msg(label)}
+              </option>
+            ))}
+          </Select>
+        </div>
+        {batch && (
+          <div className="cx-between cx-batch">
+            <div className="cx-flex">
+              {msg('已选择')} {picked.length} {msg('个连接器')}
+              <button className="btn btn-secondary btn-sm" disabled={busy || !count} onClick={selectPage}>
+                {msg('全选 / 反选本页')}
+              </button>
+            </div>
+            <div className="cx-flex">
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={busy || !enabled.length || (!preview && !props.onVerify)}
+                onClick={() => void check(enabled, 'batch')}
+              >
+                {msg('批量验证')}
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={busy || !disabled.length || (!preview && !props.onEnable)}
+                onClick={() => open({ change: disabled, enable: true })}
+              >
+                {msg('批量启用')}
+              </button>
+              <button
+                className="btn btn-danger-outline btn-sm"
+                disabled={busy || !enabled.length || (!preview && !props.onDisable)}
+                onClick={() => open({ change: enabled, enable: false })}
+              >
+                {msg('批量停用')}
+              </button>
+            </div>
+          </div>
+        )}
+        {!count ? (
+          <div className={first ? 'empty-state first-connector' : 'empty-state'}>
+            <span className="empty-icon">{first ? <Activity size={20} aria-hidden="true" /> : <Plug size={24} />}</span>
+            <strong className="empty-title">{msg(first ? '暂无连接器' : '未找到匹配的连接器')}</strong>
+            <p className="empty-desc">
+              {msg(
+                first
+                  ? '点击右上角「新增连接器」接入代码仓库、Jira Cloud 或飞书，所有凭据均以密文信封隔离存储。'
+                  : '请调整搜索关键词或筛选条件。',
+              )}
+            </p>
+            <button
+              className={first ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+              type="button"
+              disabled={first && (busy || (!preview && !props.onRegisterCredential))}
+              onClick={() => (first ? open('credential') : clear())}
+            >
+              {first && <Plus size={15} strokeWidth={2.2} aria-hidden="true" />}
+              {msg(first ? '新增第一个连接器' : '重置筛选条件')}
+            </button>
+          </div>
+        ) : (
+          <>
+            <div
+              ref={list}
+              className={'cx-list ' + (view === '表格' ? 'cx-table' : 'cx-cards') + (batch ? ' batch' : '')}
+            >
+              {view === '表格' && (
+                <div className="cx-columns">
+                  {batch && (
+                    <input
+                      type="checkbox"
+                      checked={pageSelected}
+                      disabled={busy}
+                      aria-label={msg('全选本页')}
+                      onChange={selectPage}
+                    />
+                  )}
+                  {['标识', '授权范围与同步', '映射与策略', '状态', '事件与健康', '操作'].map((label) => (
+                    <span key={label}>{msg(label)}</span>
+                  ))}
+                </div>
+              )}
+              {visible.map((i) => (
+                <ConnectorRow
+                  key={i.id}
+                  item={i}
+                  selected={picked.includes(i)}
+                  select={
+                    batch
+                      ? () =>
+                          setSelected((prev) =>
+                            prev.includes(i.id) ? prev.filter((id) => id !== i.id) : [...prev, i.id],
+                          )
+                      : undefined
+                  }
+                  stamp={stamp}
+                  busy={busy}
+                  verify={verify(i)}
+                  inspect={(tab) => open({ inspect: i.id, editing: false, tab })}
+                  edit={
+                    canVerify(i) && (preview || props.onSettings)
+                      ? () => open({ inspect: i.id, editing: true })
+                      : undefined
+                  }
+                  rotate={
+                    canVerify(i) && (preview || (props.onRotate && i.credentials?.length))
+                      ? () => open({ rotate: i.id })
+                      : undefined
+                  }
+                  toggle={
+                    preview || (canVerify(i) ? props.onDisable : props.onEnable)
+                      ? () => open({ change: [i], enable: !canVerify(i) })
+                      : undefined
+                  }
+                  copy={(value) => void copyText(value)}
+                />
+              ))}
+            </div>
+            <div className="cx-between cx-pages" data-fasrun-form="">
+              <span>
+                {current} / {pages} {msg('页')} · {msg('显示')} {start + 1}–{Math.min(count, start + limit)} / {count}
+              </span>
+              <div className="cx-flex">
+                <Select
+                  className="field-select"
+                  aria-label={msg('每页条数')}
+                  value={String(limit)}
+                  onValueChange={(next) => {
+                    setLimit(Number(next));
+                    setPage(1);
+                  }}
+                >
+                  {[4, 10, 20].map((n) => (
+                    <option key={n} value={String(n)}>
+                      {n} {msg('条/页')}
+                    </option>
+                  ))}
+                </Select>
+                <button
+                  className="btn btn-sm btn-secondary"
+                  disabled={current === 1}
+                  onClick={() => setPage(current - 1)}
+                >
+                  {msg('上一页')}
+                </button>
+                <button
+                  className="btn btn-sm btn-secondary"
+                  disabled={current === pages}
+                  onClick={() => setPage(current + 1)}
+                >
+                  {msg('下一页')}
+                </button>
+                <span className="cx-jump">
+                  {msg('前往')}
+                  <input
+                    className="field-input"
+                    key={current}
+                    type="number"
+                    min={1}
+                    max={pages}
+                    defaultValue={current}
+                    aria-label={msg('跳至页码')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && e.currentTarget.value && e.currentTarget.checkValidity())
+                        setPage(Number(e.currentTarget.value));
+                    }}
+                  />
+                  {msg('页')}
+                </span>
+              </div>
+            </div>
+          </>
+        )}
       </div>
+      {item && detail && (
+        <SlideOverDrawer
+          key={String(detail.editing)}
+          title={msg(detail.editing ? '编辑连接器' : '连接器详情')}
+          subtitle={item.providerLabel + ' · ' + item.name}
+          onClose={close}
+        >
+          <ConnectorDetail
+            item={item}
+            editing={detail.editing}
+            initialTab={detail.tab}
+            teams={props.teams ?? []}
+            busy={busy}
+            error={error}
+            stamp={stamp}
+            copy={copy}
+            close={
+              detail.back && !dirty
+                ? () =>
+                    open({ inspect: item.id, editing: false, tab: detail.tab === '工单映射' ? detail.tab : undefined })
+                : close
+            }
+            back={!!detail.back}
+            probe={
+              preview || props.onTestSettings
+                ? (settings) => void probe(() => props.onTestSettings?.(item.id, settings))
+                : undefined
+            }
+            footer={
+              <div className="cx-flex">
+                <button
+                  type="button"
+                  className={canVerify(item) ? 'btn btn-danger-outline btn-sm' : 'btn btn-secondary btn-sm'}
+                  disabled={busy || (!preview && !(canVerify(item) ? props.onDisable : props.onEnable))}
+                  onClick={() => open({ change: [item], enable: !canVerify(item) })}
+                >
+                  {msg(canVerify(item) ? '停用' : '启用')}
+                </button>
+                {verify(item, false)}
+              </div>
+            }
+            actions={
+              <div className="cx-flex">
+                {canVerify(item) && (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    disabled={busy || (!preview && (!props.onRotate || !item.credentials?.length))}
+                    type="button"
+                    onClick={() => open({ rotate: item.id })}
+                  >
+                    {msg('轮换凭据')}
+                  </button>
+                )}
+                {props.actions?.(item)}
+              </div>
+            }
+            edit={
+              canVerify(item) && (preview || props.onSettings)
+                ? (tab) => open({ inspect: item.id, editing: true, tab, back: true })
+                : undefined
+            }
+            save={(settings) =>
+              void save(async () => {
+                if (props.onSettings) await props.onSettings(item.id, settings);
+                else if (preview)
+                  updateLocal(item.id, {
+                    name: settings.name,
+                    scope: settings.scope,
+                    policies: settings.policies,
+                    ...settings.mappings,
+                  });
+                else throw Error();
+              }, msg('配置已保存'))
+            }
+          />
+        </SlideOverDrawer>
+      )}
       {overlay === 'credential' && (
         <SlideOverDrawer
           title={msg('新增连接器')}
           subtitle={msg('凭据由接入网关加密保存，登记后仅显示指纹。')}
           testId="integration-registration"
-          onClose={() => open()}
+          onClose={close}
         >
           <CredentialForm
+            probe={preview || !!props.canTestRegistration}
+            teams={props.teams ?? []}
             clearError={() => setError('')}
             preview={preview}
-            close={() => open()}
+            close={close}
             busy={busy}
             error={error}
-            submit={(provider, data) =>
-              void save(
-                async () => {
-                  if (props.onRegisterCredential) return props.onRegisterCredential(provider, data);
-                  if (!preview) throw Error(msg('当前不可登记'));
-                  if (provider !== 'jira' && provider !== 'feishu' && (!data.repo || !data.repo.includes('/')))
-                    throw Error(msg('请检查仓库地址。'));
-                  setLocal((prev) => [
-                    {
-                      id: 'preview-' + Date.now(),
-                      orgId: XINGHE_ORG_MAIN_ID,
-                      provider,
-                      providerLabel: msg(platforms[provider]),
-                      name: data.name ?? data.repo ?? '',
-                      scope: [data.projectKey ?? data.scope ?? data.repo ?? ''],
-                      healthStatus: 'unknown',
-                      keyFingerprint: '—',
-                      lastSyncedAt: '—',
-                      lastSyncSummary: msg('仅本地演示，未发送凭据。'),
-                      envelopeMode: '',
+            submit={(provider, data, options) =>
+              options?.testOnly
+                ? void probe(() => props.onRegisterCredential?.(provider, data, options))
+                : void save(
+                    async () => {
+                      if (props.onRegisterCredential) {
+                        if (options) await props.onRegisterCredential(provider, data, options);
+                        else await props.onRegisterCredential(provider, data);
+                        clear();
+                        return;
+                      }
+                      if (!preview) throw Error(msg('当前不可登记'));
+                      if (provider !== 'jira' && provider !== 'feishu' && (!data.repo || !data.repo.includes('/')))
+                        throw Error(msg('请检查仓库地址。'));
+                      clear();
+                      setLocal((prev) => [
+                        {
+                          id: 'preview-' + Date.now(),
+                          orgId: XINGHE_ORG_MAIN_ID,
+                          provider,
+                          providerLabel: msg(platforms[provider]),
+                          name: data.name ?? data.repo ?? '',
+                          scope: (data.projectKey ?? data.scope ?? data.repo ?? '')
+                            .split(/[,\n]+/)
+                            .map((s) => s.trim()),
+                          ...options?.mappings,
+                          ...(options ? { policies: options.policies } : {}),
+                          healthStatus: 'unknown',
+                          keyFingerprint: '—',
+                          lastSyncedAt: '—',
+                          lastSyncSummary: msg('仅本地演示，未发送凭据。'),
+                          envelopeMode: '',
+                        },
+                        ...prev,
+                      ]);
                     },
-                    ...prev,
-                  ]);
-                },
-                msg(
-                  preview
-                    ? '仅本地演示，未发送凭据。'
-                    : provider === 'jira' || provider === 'feishu'
-                      ? '连接器已登记。'
-                      : '凭据已登记。请到「仓库」完成接入。',
-                ),
-              )
+                    msg(
+                      preview
+                        ? '仅本地演示，未发送凭据。'
+                        : provider === 'jira' || provider === 'feishu'
+                          ? '连接器已登记。'
+                          : '凭据已登记。请到「仓库」完成接入。',
+                    ),
+                  )
             }
           />
         </SlideOverDrawer>
       )}
 
       {rotating && (
-        <SlideOverDrawer title={msg('轮换凭据')} subtitle={rotating.name} onClose={() => open()}>
+        <SlideOverDrawer title={msg('轮换凭据')} subtitle={rotating.name} onClose={close}>
           <RotationForm
             busy={busy}
             error={error}
             item={rotating}
             preview={preview}
-            close={() => open()}
+            close={close}
             submit={(input) =>
               void save(
                 async () => {
@@ -433,21 +785,32 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           />
         </SlideOverDrawer>
       )}
-      {disabling && (
+
+      {change && (
         <ConfirmDialog
-          title={msg('停用连接器')}
-          confirmLabel={msg('确认停用')}
+          title={msg(change.enable ? '启用连接器' : '停用连接器')}
+          confirmLabel={msg(busy ? '处理中…' : change.enable ? '确认启用' : '确认停用')}
           onClose={() => open()}
-          onConfirm={() =>
-            void save(async () => {
-              if (props.onDisable) await props.onDisable(disabling.id);
-              else if (preview) updateLocal(disabling.id, { healthStatus: 'disabled' });
-            }, msg('已停用'))
-          }
+          onConfirm={() => void toggle(change.change, change.enable)}
         >
-          <strong>{disabling.name}</strong>
-          <p>{msg('停用后将停止该连接器的事件接收和仓库同步。')}</p>
-          {error && <p role="alert">{error}</p>}
+          <strong>{change.change.map((i) => i.name).join('、')}</strong>
+          <p>
+            {msg(
+              change.enable
+                ? '将使用已保存的凭据验证连接，通过后重新启用。'
+                : '停用后将停止该连接器的事件接收和仓库同步。',
+            )}
+          </p>
+        </ConfirmDialog>
+      )}
+      {discard && (
+        <ConfirmDialog
+          title={msg('放弃未保存的更改？')}
+          confirmLabel={msg('放弃更改')}
+          onClose={() => setDiscard(false)}
+          onConfirm={() => open()}
+        >
+          {msg('关闭后将丢失本次编辑。')}
         </ConfirmDialog>
       )}
     </div>

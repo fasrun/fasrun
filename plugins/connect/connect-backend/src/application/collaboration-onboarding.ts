@@ -1,3 +1,4 @@
+import { registrationConfig } from '@fasrun/plugin-connect-common';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   collaborationRegistration,
@@ -14,10 +15,16 @@ import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-a
 const endpoint = '/internal/connect/v1/collaboration';
 const command = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('register'), payload: collaborationRegistration }),
-  z.strictObject({ action: z.literal('verify'), id: z.string().min(1) }),
+  z.strictObject({
+    action: z.literal('verify'),
+    id: z.string().min(1),
+    candidate: z.array(z.string()).length(1).optional(),
+  }),
 ]);
 const envelope = z.strictObject({ orgId: z.string().min(1), actorId: z.string().min(1), operation: command });
-const result = z.strictObject({ id: z.string(), healthStatus: z.literal('healthy') });
+const result = z
+  .strictObject({ id: z.string(), healthStatus: z.literal('healthy') })
+  .or(z.strictObject({ verified: z.literal(true) }));
 
 export function collaborationClient(url?: string, internalToken?: string) {
   return async (orgId: string, actorId: string, operation: z.infer<typeof command>) => {
@@ -41,14 +48,19 @@ function toIntegration(data: CollaborationRegistration): RegisterExternalIntegra
       provider: data.provider,
       name: data.name,
       scope: [data.projectKey],
-      config: { siteUrl: data.siteUrl, accountEmail: data.accountEmail, projectKey: data.projectKey },
+      config: {
+        ...registrationConfig(data),
+        siteUrl: data.siteUrl,
+        accountEmail: data.accountEmail,
+        projectKey: data.projectKey,
+      },
       secrets: { access_token: data.token, webhook_secret: data.webhookSecret },
     };
   return {
     provider: data.provider,
     name: data.name,
     scope: [data.scope],
-    config: { appId: data.appId },
+    config: { ...registrationConfig(data), appId: data.appId },
     secrets: {
       app_secret: data.appSecret,
       verification_token: data.verificationToken,
@@ -89,16 +101,18 @@ export function registerCollaborationOnboarding(
       try {
         if (operation.action === 'register') {
           await check(operation.payload);
+          if (operation.payload.testOnly) return { verified: true };
           const item = await gateway.registerIntegration({ orgId, actorId, payload: toIntegration(operation.payload) });
           return reply.status(201).send({ id: item.id, healthStatus: item.healthStatus });
         }
         const item = await gateway.getIntegration(orgId, operation.id);
-        if (!item || item.disabledAt || item.orgId !== orgId)
+        if (!item || (item.disabledAt && !operation.candidate) || item.orgId !== orgId)
           return reply.status(404).send({ code: 'connect.not_found' });
         if (item.provider === 'jira') {
           const token = await gateway.resolveDecryptedSecret(orgId, item.id, 'access_token');
-          const projectKey = jiraProjectKey.parse(item.config.projectKey);
-          if (!token || !item.scope.includes(projectKey)) throw Error('Invalid project scope');
+          const projectKey = jiraProjectKey.parse(operation.candidate?.[0] ?? item.config.projectKey);
+          if (!token || (!operation.candidate && !item.scope.includes(projectKey)))
+            throw Error('Invalid project scope');
           await check({
             provider: 'jira',
             siteUrl: jiraCloudSite.parse(item.config.siteUrl),

@@ -1,3 +1,4 @@
+import { registrationOptions, registrationConfig } from '@fasrun/plugin-connect-common';
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
 // The public contract cannot select a base URL, submit arbitrary config, or read decrypted secrets.
@@ -20,6 +21,8 @@ const credential = z.string().trim().min(1).max(16384);
 const githubScope = repositoryScope(githubRepo);
 const registration = z
   .object({
+    ...registrationOptions,
+    name: z.string().trim().min(1).max(120).optional(),
     repo: githubScope.optional(),
     scope: githubScope.optional(),
     webhookSecret: credential.optional(),
@@ -37,7 +40,7 @@ const registration = z
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('registerGit'), payload: gitRegistration }),
   z.object({ action: z.literal('register'), payload: registration }),
-  z.object({ action: z.literal('verify'), id: z.string() }),
+  z.object({ action: z.literal('verify'), id: z.string(), candidate: z.array(z.string()).optional() }),
   z.object({ action: z.literal('snapshot'), id: z.string(), repo: z.union([githubRepo, gitRepo]) }),
   z.object({
     action: z.literal('issues'),
@@ -121,12 +124,19 @@ export function registerGithubOnboarding(
       const { orgId, actorId } = z.object({ orgId: z.string(), actorId: z.string() }).parse(request.body);
       const op = command.parse(request.body);
       const integration = 'id' in op ? await gateway.getIntegration(orgId, op.id) : undefined;
+      const candidate = op.action === 'verify' ? op.candidate : undefined;
       if (op.action === 'registerGit' || (integration && integration.provider !== 'github')) {
-        if (op.action === 'register' || op.action === 'issues' || integration?.disabledAt) invalid('无效接入');
+        if (op.action === 'register' || op.action === 'issues' || (integration?.disabledAt && !candidate))
+          invalid('无效接入');
         const provider = op.action === 'registerGit' ? op.payload.provider : integration?.provider;
         if (provider !== 'gitlab' && provider !== 'gitee' && provider !== 'custom') invalid('无效平台');
-        const scope = op.action === 'registerGit' ? op.payload.scope : integration!.scope;
-        const sample = op.action === 'registerGit' ? op.payload.sampleRepo : integration!.config.sampleRepo;
+        const scope = op.action === 'registerGit' ? op.payload.scope : (candidate ?? integration!.scope);
+        const sample =
+          op.action === 'registerGit'
+            ? op.payload.sampleRepo
+            : candidate && JSON.stringify(candidate) !== JSON.stringify(integration!.scope)
+              ? undefined
+              : integration!.config.sampleRepo;
         const repo = op.action === 'snapshot' ? op.repo : scope[0]!;
         if (op.action === 'snapshot' && !matchesIntegrationScope(scope, repo)) invalid('仓库超出授权范围');
         const endpointFor = (key: string) => gitEndpoint(provider, key, options.gitHosts ?? '');
@@ -146,6 +156,7 @@ export function registerGithubOnboarding(
           await read(endpointFor(sample), secret, false);
         }
         if (op.action === 'registerGit') {
+          if (op.payload.testOnly) return { verified: true };
           const label = { gitlab: 'GitLab', gitee: 'Gitee', custom: 'Git' }[provider];
           const item = await gateway.registerIntegration({
             orgId,
@@ -153,8 +164,12 @@ export function registerGithubOnboarding(
             payload: {
               provider,
               scope,
-              name: label + ' · ' + repo.slice(0, 110),
-              config: { credentialType: 'https', ...(sample ? { sampleRepo: sample } : {}) },
+              name: op.payload.name ?? label + ' · ' + repo.slice(0, 110),
+              config: {
+                ...registrationConfig(op.payload),
+                credentialType: 'https',
+                ...(sample ? { sampleRepo: sample } : {}),
+              },
               secrets: { access_token: secret },
             },
           });
@@ -162,9 +177,12 @@ export function registerGithubOnboarding(
         }
         return { id: op.id, repo, healthStatus: 'healthy' };
       }
-      if (op.action !== 'register' && (!integration || integration.disabledAt || integration.provider !== 'github'))
+      if (
+        op.action !== 'register' &&
+        (!integration || (integration.disabledAt && !candidate) || integration.provider !== 'github')
+      )
         invalid('无效接入');
-      const scope = op.action === 'register' ? op.payload.scope : integration!.scope;
+      const scope = op.action === 'register' ? op.payload.scope : (candidate ?? integration!.scope);
       const repo = op.action === 'register' || op.action === 'verify' ? scope[0]! : githubRepo.parse(op.repo);
       if ((op.action === 'issues' || op.action === 'snapshot') && !matchesIntegrationScope(scope, repo))
         invalid('仓库超出授权范围');
@@ -212,6 +230,7 @@ export function registerGithubOnboarding(
         }
       }
       if (op.action === 'register') {
+        if (op.payload.testOnly) return { verified: true };
         const { appId, installationId, webhookSecret, privateKey } = op.payload;
         const item = await gateway.registerIntegration({
           orgId,
@@ -219,8 +238,12 @@ export function registerGithubOnboarding(
           payload: {
             provider: 'github',
             scope,
-            name: 'GitHub · ' + repo.slice(0, 110),
-            config: { credentialType: op.payload.token ? 'pat' : 'app', ...(appId ? { appId, installationId } : {}) },
+            name: op.payload.name ?? 'GitHub · ' + repo.slice(0, 110),
+            config: {
+              ...registrationConfig(op.payload),
+              credentialType: op.payload.token ? 'pat' : 'app',
+              ...(appId ? { appId, installationId } : {}),
+            },
             secrets: {
               ...(privateKey ? { private_key: privateKey } : { access_token: token }),
               ...(webhookSecret ? { webhook_secret: webhookSecret } : {}),

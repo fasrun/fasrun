@@ -9,6 +9,7 @@ import type { KnowledgeWebStateSnapshot, RepositoryProvider } from '@fasrun/plug
 import type {
   ConnectorDetails,
   ConnectorMetrics,
+  ConnectorSettings,
   ConnectorMappings,
   RotationInput,
   IntegrationProvider,
@@ -393,13 +394,18 @@ export const portalApi = {
     };
   },
   register: (input: object, provider: IntegrationProvider = 'github') =>
-    request<{ id: string }>(integrations + '/' + provider, undefined, input),
+    request<{ id: string } | { verified: true }>(integrations + '/' + provider, undefined, input),
   registerMcp: ({ clientId, name, description, allowedGroups, allowedScopes }: McpClientView) =>
     request('/api/connect/v1/mcp-clients', undefined, { clientId, name, description, allowedGroups, allowedScopes }),
   toggleMcp: (id: string, enabled: boolean) =>
     request('/api/connect/v1/mcp-clients/' + encodeURIComponent(id), undefined, { enabled }, undefined, 'PUT'),
   rotate: (id: string, input: RotationInput) =>
     request(integrations + '/' + encodeURIComponent(id) + '/rotate', undefined, input),
+  enableConnector: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/enable', undefined, {}),
+  testConnector: (id: string, input: ConnectorSettings) =>
+    request(integrations + '/' + encodeURIComponent(id) + '/test', undefined, input),
+  configureConnector: (id: string, input: ConnectorSettings) =>
+    request(integrations + '/' + encodeURIComponent(id) + '/settings', undefined, input, undefined, 'PUT'),
   disableConnector: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/disable', undefined, {}),
   saveMappings: (id: string, input: ConnectorMappings) =>
     request(integrations + '/' + encodeURIComponent(id) + '/mappings', undefined, input, undefined, 'PUT'),

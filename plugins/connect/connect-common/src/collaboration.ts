@@ -1,3 +1,4 @@
+import { registrationOptions } from './connector-management.js';
 import { z } from 'zod';
 
 const name = z.string().trim().min(1).max(120);
@@ -18,6 +19,7 @@ export const collaborationRegistration = z.discriminatedUnion('provider', [
   z.strictObject({
     provider: z.literal('jira'),
     name,
+    ...registrationOptions,
     siteUrl: jiraCloudSite,
     accountEmail: z.email().max(254),
     projectKey: jiraProjectKey,
@@ -27,6 +29,7 @@ export const collaborationRegistration = z.discriminatedUnion('provider', [
   z.strictObject({
     provider: z.literal('feishu'),
     name,
+    ...registrationOptions,
     appId: z.string().trim().min(1).max(128).regex(/^\S+$/),
     appSecret: secret,
     verificationToken: secret,

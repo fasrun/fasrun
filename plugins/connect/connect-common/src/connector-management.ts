@@ -62,7 +62,37 @@ export interface ConnectorMetrics {
   lastRotatedAt: string | null;
   executorSecretsCount: 0;
 }
+export const connectorPolicies = z.strictObject({ readOnly: z.boolean(), reconciliation: z.boolean() });
+export type ConnectorPolicies = z.infer<typeof connectorPolicies>;
+export const registrationOptions = {
+  testOnly: z.boolean().optional(),
+  policies: connectorPolicies.optional(),
+  mappings: mappingSchema.optional(),
+};
+export function registrationConfig(input: {
+  policies?: ConnectorPolicies | undefined;
+  mappings?: ConnectorMappings | undefined;
+}) {
+  return { ...input.mappings, ...(input.policies ? { policies: input.policies } : {}) };
+}
+export const connectorSettings = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  scope: z.array(z.string().trim().min(1).max(256)).min(1).max(50),
+  policies: connectorPolicies,
+  mappings: mappingSchema.optional(),
+  version: z.number().int().positive().optional(),
+});
+export type ConnectorSettings = z.infer<typeof connectorSettings>;
+export const checkHistory = z
+  .array(z.object({ at: z.iso.datetime(), status: z.enum(['healthy', 'degraded']) }))
+  .max(10);
 export interface ConnectorDetails extends ConnectorMappings {
+  version?: number;
+  policies?: ConnectorPolicies;
+  checks?: z.infer<typeof checkHistory>;
+  recentEvents?: Array<NonNullable<ConnectorDetails['lastEvent']>>;
+  eventCount24h?: number;
+  eventMedianMs?: number | null;
   lastRotatedAt: string | null;
   credentials: readonly { secretKind: IntegrationSecretKind; keyFingerprint: string; lastRotatedAt: string | null }[];
   lastEvent: { receivedAt: string; eventType: string; status: string } | null;

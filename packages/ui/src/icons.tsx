@@ -33,6 +33,8 @@ export {
   ArrowLeft,
   ArrowRight,
   Workflow,
+  Shield,
+  EllipsisVertical,
   ShieldAlert,
   ChartPie,
   Cloud,

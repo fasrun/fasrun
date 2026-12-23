@@ -309,7 +309,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await connect.server.listen({ host: '127.0.0.1', port });
     async function request<T = unknown>(path: string, payload?: object, actor = memberId, status = 200) {
       const response = await api.inject({
-        method: path.endsWith('/mappings') ? 'PUT' : payload ? 'POST' : 'GET',
+        method: path.endsWith('/mappings') || path.endsWith('/settings') ? 'PUT' : payload ? 'POST' : 'GET',
         url: '/api/' + path,
         headers: { authorization: 'Bearer ' + actor },
         ...(payload ? { payload } : {}),
@@ -639,6 +639,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       ['rotate', rotation],
       ['mappings', mappings],
       ['disable', {}],
+      ['enable', {}],
+      ['settings', {}],
     ] as const)
       await request(basePath + action, data, platform, 403);
     await request(
@@ -662,13 +664,45 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       lastRotatedAt: updated.lastRotatedAt,
       keyFingerprint: newSecret!.keyFingerprint,
     });
+    const settings = {
+      name: 'Special repositories',
+      scope: ['fasrun/special-repo', 'fasrun/app-a'],
+      policies: { readOnly: true, reconciliation: false },
+      mappings,
+      version: (await store.findIntegrationById(orgId, exact))!.version,
+    };
+    await request(basePath + 'settings', { ...settings, scope: ['fasrun/unavailable'] }, memberId, 422);
+    await request(basePath + 'test', settings);
+    expect((await store.findIntegrationById(orgId, exact))!.version).toBe(settings.version);
+    await request(basePath + 'settings', settings);
+    await request(basePath + 'settings', settings, memberId, 409);
+    expect((await overview()).items.find((i) => i.id === exact)).toMatchObject({
+      name: settings.name,
+      scope: settings.scope,
+      policies: settings.policies,
+      ...mappings,
+      checks: [{ status: 'healthy' }, { status: 'healthy' }],
+    });
+    const logged = (await overview()).items.find((i) => i.id === id)!;
+    expect(logged.recentEvents?.[0]?.eventType).toBeTruthy();
+    expect(logged.eventCount24h).toBeGreaterThan(0);
     await request(basePath + 'disable', {});
     expect((await overview()).items.find((i) => i.id === exact)?.healthStatus).toBe('disabled');
     await request(basePath + 'rotate', rotation, memberId, 404);
+    await request(basePath + 'enable', {});
+    expect((await overview()).items.find((i) => i.id === exact)).toMatchObject({
+      healthStatus: 'healthy',
+      keyFingerprint: newSecret!.keyFingerprint,
+      policies: settings.policies,
+    });
+    await request(basePath + 'enable', {}, memberId, 409);
+    await request(basePath + 'disable', {});
     const auditRows = await createPostgresAuditService(pool).list!(orgId);
     expect(auditRows.map((row) => row.action)).toEqual(
       expect.arrayContaining([
         'connect.integration_rotated',
+        'connect.integration_enabled',
+        'connect.integration_settings_updated',
         'connect.integration_disabled',
         'connect.integration_mappings_updated',
       ]),
@@ -677,6 +711,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const beforeCollaboration = await store.listIntegrations(orgId);
     const jira = {
       name: 'Product',
+      policies: settings.policies,
+      mappings,
       siteUrl: 'https://example.atlassian.net/',
       accountEmail: 'example@example.test',
       projectKey: 'app',
@@ -701,6 +737,23 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await request(integrations + 'feishu', { ...feishu, verificationToken: '' }, memberId, 422);
     await request(integrations + 'feishu', { ...feishu, orgId: other }, memberId, 422);
     await request(integrations + 'feishu', { ...feishu, appSecret: 'unavailable' }, memberId, 422);
+    for (const [provider, fields] of [
+      ['jira', jira],
+      ['feishu', feishu],
+      ['github', { token, repo: 'fasrun/app-a' }],
+      ['gitlab', { ...credentials, repo: 'gitlab.com/group/sample' }],
+    ] as const) {
+      expect(await request(integrations + provider, { ...fields, testOnly: true })).toEqual({ verified: true });
+    }
+    await request(
+      integrations + 'jira',
+      {
+        ...jira,
+        mappings: { ...mappings, teamStatusMapping: [{ teamId: other, workStatus: 'done', ticketStatus: 'Closed' }] },
+      },
+      memberId,
+      422,
+    );
     expect(await store.listIntegrations(orgId)).toHaveLength(beforeCollaboration.length);
     for (const [provider, fields, scope, count] of [
       ['jira', jira, 'APP', 2],
@@ -710,11 +763,18 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const item = await request<{ id: string }>(integrations + provider, fields, memberId, 201);
       const saved = await store.findIntegrationById(orgId, item.id);
       expect(saved).toMatchObject({ provider, scope: [scope], healthStatus: 'healthy' });
+      if (provider === 'jira') expect(saved!.config).toMatchObject({ ...mappings, policies: settings.policies });
       expect(await store.findIntegrationById(other, item.id)).toBeUndefined();
       const encrypted = await store.listEnvelopes(orgId, item.id);
       expect(encrypted).toHaveLength(count);
       for (const secret of [token, webhookSecret, appToken])
         expect(JSON.stringify([saved, encrypted])).not.toContain(secret);
+      await request(integrations + item.id + '/disable', {});
+      collaborationAvailable = false;
+      await request(integrations + item.id + '/enable', {}, memberId, 422);
+      expect((await store.findIntegrationById(orgId, item.id))!.disabledAt).toBeTruthy();
+      collaborationAvailable = true;
+      await request(integrations + item.id + '/enable', {});
       collaborationAvailable = false;
       await request(integrations + item.id + '/verify', {}, memberId, 422);
       expect((await store.findIntegrationById(orgId, item.id))?.healthStatus).toBe('degraded');

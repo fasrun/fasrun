@@ -1,6 +1,17 @@
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
-import { mappingSchema, rotationSchema, type RotationInput } from '@fasrun/plugin-connect-common';
+import { repositoryScope } from './repository-scope.js';
+import { gitRepo } from './git-remote.js';
+import { githubRepo, githubClient } from './github-onboarding.js';
+import { collaborationClient } from './collaboration-onboarding.js';
+import {
+  connectorPolicies,
+  connectorSettings,
+  jiraProjectKey,
+  mappingSchema,
+  rotationSchema,
+  type RotationInput,
+} from '@fasrun/plugin-connect-common';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { ConnectStoreRepository } from '../infrastructure/connect-store-repository.js';
@@ -82,10 +93,10 @@ async function seal(options: ManagementOptions, orgId: string, id: string, input
 export function registerConnectorManagement(server: FastifyInstance, prefix: string, options: ManagementOptions) {
   const { repository, audit } = options;
   const service = createConnectIntegrationService({ repository, audit });
-  for (const action of ['rotate', 'disable', 'mappings'] as const) {
+  for (const action of ['rotate', 'disable', 'mappings', 'enable', 'settings', 'test'] as const) {
     server.route({
       url: prefix + '/integrations/:id/' + action,
-      method: action === 'mappings' ? 'PUT' : 'POST',
+      method: action === 'mappings' || action === 'settings' ? 'PUT' : 'POST',
       config: {
         fasrunAuth: {
           permission: 'integration.manage',
@@ -100,7 +111,85 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
         const ctx = { orgId, actorId: principal.memberId ?? principal.principalId, requestId: req.id };
         const { id } = req.params as { id: string };
         const item = await repository.findIntegrationById(orgId, id);
-        if (!item || item.disabledAt) return reply.code(404).send({ code: 'connect.not_found' });
+        if (!item || (item.disabledAt && action !== 'enable'))
+          return reply.code(404).send({ code: 'connect.not_found' });
+        if (action === 'settings' || action === 'enable' || action === 'test') {
+          const enable = action === 'enable';
+          if (enable && !item.disabledAt) return reply.code(409).send({ code: 'connect.already_enabled' });
+          const parsed = connectorSettings.safeParse(
+            enable
+              ? {
+                  name: item.name,
+                  scope: item.scope,
+                  policies: connectorPolicies.safeParse(item.config.policies).data ?? {
+                    readOnly: false,
+                    reconciliation: true,
+                  },
+                }
+              : req.body,
+          );
+          if (!parsed.success)
+            return reply.code(422).send({ code: 'connect.invalid_settings', detail: '请检查名称、授权范围和策略。' });
+          const settings = parsed.data;
+          if (settings.version !== undefined && settings.version !== item.version)
+            return reply.code(409).send({ code: 'connect.conflict', detail: '连接器已更新，请重新打开后再编辑。' });
+          const scopeSchema =
+            item.provider === 'jira'
+              ? z.array(jiraProjectKey).length(1)
+              : item.provider === 'feishu'
+                ? z
+                    .array(
+                      z
+                        .string()
+                        .max(128)
+                        .regex(/^[\w.:-]+$/),
+                    )
+                    .length(1)
+                : repositoryScope(item.provider === 'github' ? githubRepo : gitRepo);
+          const scope = scopeSchema.safeParse(settings.scope);
+          if (!scope.success)
+            return reply.code(422).send({ code: 'connect.invalid_scope', detail: '授权范围格式不正确。' });
+          settings.scope = scope.data;
+          if (settings.mappings) {
+            const teams = new Set(['default', ...(await options.teamIds(orgId))]);
+            if (item.provider === 'feishu' || settings.mappings.teamStatusMapping.some((row) => !teams.has(row.teamId)))
+              return reply.code(422).send({ code: 'connect.invalid_mapping' });
+          }
+          if (['gitlab', 'custom', 'gitee'].includes(item.provider)) {
+            const hosts = new Set(item.scope.map((key) => key.split('/')[0]));
+            if (settings.scope.some((key) => !hosts.has(key.split('/')[0])))
+              return reply.code(422).send({ code: 'connect.host_changed', detail: '新增主机请单独登记连接器。' });
+          }
+          if (enable || action === 'test' || JSON.stringify(settings.scope) !== JSON.stringify(item.scope)) {
+            const operation = { action: 'verify' as const, id, candidate: settings.scope };
+            try {
+              if (item.provider === 'jira' || item.provider === 'feishu')
+                await collaborationClient(options.url, options.internalToken)(orgId, ctx.actorId, operation);
+              else await githubClient(options.url, options.internalToken)(orgId, ctx.actorId, operation);
+            } catch {
+              return reply
+                .code(422)
+                .send({ code: 'connect.verification_failed', detail: '验证未通过，请检查凭据和授权范围。' });
+            }
+          }
+          if (action === 'test') return { verified: true };
+          try {
+            if (!(await repository.configure(item, settings, enable)))
+              return reply.code(409).send({ code: 'connect.conflict' });
+          } catch (error) {
+            const dbError = error instanceof Error ? (error.cause ?? error) : error;
+            if ((dbError as { code?: string })?.code === '23505')
+              return reply.code(409).send({ code: 'connect.name_taken', detail: '该连接器名称已使用。' });
+            throw error;
+          }
+          await audit.record(ctx, enable ? 'connect.integration_enabled' : 'connect.integration_settings_updated', {
+            integrationId: id,
+            provider: item.provider,
+            scope: settings.scope,
+            policies: settings.policies,
+          });
+          return { id, action };
+        }
         if (action === 'disable') {
           await service.disableIntegration({ ...ctx, integrationId: id });
         } else if (action === 'mappings') {

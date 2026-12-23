@@ -1,3 +1,4 @@
+import { registrationOptions } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
 // Shared read-only Git smart HTTPS transport. No checkout, hooks, credential helpers or user Git config.
 import { execFile } from 'node:child_process';
@@ -29,6 +30,8 @@ const gitScope = repositoryScope(gitRepo);
 export const gitRegistration = z
   .object({
     provider: z.enum(gitPlatforms),
+    ...registrationOptions,
+    name: z.string().trim().min(1).max(120).optional(),
     repo: gitScope.optional(),
     scope: gitScope.optional(),
     sampleRepo: gitRepo.optional(),

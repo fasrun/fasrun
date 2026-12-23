@@ -36,7 +36,56 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     expect(plugin.extensions.length).toBe(4);
   });
 
-  it('saves field direction and team overrides together on the expanded connector', async () => {
+  it('TC-UI-006 renders real KPI states, scopes the search shortcut and jumps to a valid page', () => {
+    const integrations = Array.from({ length: 11 }, (_, i) => ({
+      ...XINGHE_EXTERNAL_INTEGRATIONS[0]!,
+      id: 'test-' + i,
+      healthStatus: i === 0 ? ('degraded' as const) : ('healthy' as const),
+    }));
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        integrations={integrations}
+        metrics={{
+          totalCount: 11,
+          healthyCount: 10,
+          inboundEvents24h: 0,
+          medianLatencyMs: null,
+          failedRetries24h: 3,
+          gatewaySecretsCount: 11,
+          executorSecretsCount: 0,
+          lastRotatedAt: null,
+        }}
+      />,
+    );
+    try {
+      expect(container.querySelectorAll('.kpi-card')).toHaveLength(5);
+      expect(container.querySelector('button.kpi-card.cx-alert')?.textContent).toContain('1 项降级待处理');
+      expect(container.querySelector('div.kpi-card.cx-alert .kpi-number')?.textContent).toBe('3');
+      expect(container.querySelector('.cx-zero')?.getAttribute('title')).toBe('0');
+      expect(container.querySelector('.kbd-hint')?.textContent).toBe('⌘K');
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, key: 'k', cancelable: true }));
+      });
+      expect(document.activeElement).toBe(container.querySelector('.cx-toolbar .search-input'));
+      expect(container.querySelector('.cx-sha button svg')).toBeTruthy();
+      expect(container.querySelector('.cx-jump')?.textContent).toBe('前往页');
+      const jump = container.querySelector<HTMLInputElement>('.cx-jump input')!;
+      const go = (value: string) =>
+        act(() => {
+          jump.value = value;
+          jump.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        });
+      go('3');
+      expect(container.querySelectorAll('.cx-row')).toHaveLength(10);
+      go('2');
+      expect(container.querySelectorAll('.cx-row')).toHaveLength(1);
+      expect(container.querySelector('.cx-row')?.getAttribute('data-testid')).toBe('c9-integration-row-test-10');
+    } finally {
+      unmount();
+    }
+  });
+
+  it('saves field direction and team overrides together in the shared edit drawer', async () => {
     const first = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
     const calls: { id: string; teamStatusMapping: unknown }[] = [];
     const { container, unmount } = renderElement(
@@ -44,27 +93,38 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         orgId="test"
         integrations={[first]}
         teams={[{ teamId: 'team-a', name: 'A' }]}
-        onMappings={(id, mapping) => {
+        onSettings={(id, settings) => {
+          const mapping = settings.mappings!;
           calls.push({ id, ...mapping });
           return Promise.resolve();
         }}
       />,
     );
     try {
-      act(() => container.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('.cx-actions [aria-label="编辑连接器"]')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('.cx-tabs button:nth-child(2)')!.click());
       const change = (selector: string, value: string) =>
         act(() => {
-          const element = container.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
-          const proto = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype;
+          const element = container.querySelector<HTMLInputElement>(selector)!;
+          const proto = HTMLInputElement.prototype;
           Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value);
-          element.dispatchEvent(new Event(element instanceof HTMLInputElement ? 'input' : 'change', { bubbles: true }));
+          element.dispatchEvent(new Event('input', { bubbles: true }));
         });
       change('input[aria-label="标题"]', 'summary');
-      change('select[aria-label="标题 · 方向"]', 'both');
-      change('select[aria-label="团队"]', 'team-a');
+      expect(container.querySelector('select')).toBeNull();
+      const choose = (label: string, text: string) => {
+        act(() => container.querySelector<HTMLButtonElement>('[role=combobox][aria-label="' + label + '"]')!.click());
+        act(() =>
+          Array.from(container.querySelectorAll<HTMLElement>('[role=option]'))
+            .find((option) => option.textContent === text)!
+            .click(),
+        );
+      };
+      choose('标题 · 方向', '双向');
+      choose('团队', 'A');
       change('.status-line:last-child input', 'Resolved');
       await act(async () => {
-        container.querySelector<HTMLButtonElement>('.mapping-heading button')!.click();
+        container.querySelector<HTMLButtonElement>('.drawer-footer .btn-primary')!.click();
         await Promise.resolve();
       });
       expect(calls).toMatchObject([
@@ -83,6 +143,68 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     }
   });
 
+  it('shares selection and pagination between views and reports partial changes', async () => {
+    const item = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
+    const calls: string[] = [];
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        orgId="test"
+        integrations={Array.from({ length: 11 }, (_, j) => ({
+          ...item,
+          id: String(j),
+          name: 'test-' + j,
+          healthStatus: j === 0 ? 'disabled' : 'healthy',
+        }))}
+        onEnable={(id) => {
+          calls.push('enable-' + id);
+          return Promise.resolve();
+        }}
+        onDisable={(id) => {
+          if (id === '2') throw Error('secret');
+          calls.push('disable-' + id);
+          return Promise.resolve();
+        }}
+      />,
+    );
+    const click = async (s: string) =>
+      act(async () => {
+        container.querySelector<HTMLButtonElement>(s)!.click();
+        await Promise.resolve();
+      });
+    try {
+      expect(container.querySelectorAll('.cx-row')).toHaveLength(10);
+      expect(container.querySelector('select')).toBeNull();
+      await click('.cx-pages [role=combobox]');
+      await click('[role=option]:first-child');
+      expect(container.querySelectorAll('.cx-row')).toHaveLength(4);
+      await click('.cx-pages [role=combobox]');
+      await click('[role=option]:nth-child(2)');
+      await click('.cx-toolbar [role=combobox]');
+      await click('[role=option]:nth-child(3)');
+      expect(container.querySelectorAll('.cx-row')).toHaveLength(0);
+      await click('.cx-toolbar [role=combobox]');
+      await click('[role=option]:first-child');
+      await click('.cx-head .btn');
+      await click('.cx-columns input');
+      await click('.cx-head .tab-btn:last-child');
+      expect(container.querySelectorAll('.cx-cards .selected')).toHaveLength(10);
+      await click('.cx-pages button:last-of-type');
+      expect(container.querySelectorAll('.cx-row')).toHaveLength(1);
+      await click('.cx-batch div:last-child button:nth-child(2)');
+      await click('.fr-dialog footer button:last-child');
+      expect(calls).toEqual(['enable-0']);
+      await click('.cx-pages .btn-secondary');
+      await click('.cx-batch div:first-child button');
+      await click('.cx-batch div:last-child button:last-child');
+      await click('.fr-dialog footer button:last-child');
+      expect(calls).toContain('disable-9');
+      expect(container.textContent).toContain('操作失败 test-2');
+      expect(container.textContent).not.toContain('secret');
+      expect(container.querySelectorAll('.cx-row.selected')).toHaveLength(1);
+    } finally {
+      unmount();
+    }
+  });
   it('verifies only enabled Git credentials and reports partial failure without changing tenant health', async () => {
     const first = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
     const calls: string[] = [];
@@ -115,6 +237,40 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       unmount();
     }
   });
+  it('checks a new credential without saving or closing, then registers the same settings', async () => {
+    const calls: unknown[] = [];
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        orgId="tenant"
+        integrations={[]}
+        canTestRegistration
+        onRegisterCredential={(_provider, _data, options) => {
+          calls.push(options);
+          return Promise.resolve();
+        }}
+      />,
+    );
+    const click = async (selector: string) =>
+      act(async () => {
+        container.querySelector<HTMLButtonElement>(selector)!.click();
+        await Promise.resolve();
+      });
+    try {
+      await click('.page-actions .btn-primary');
+      container.querySelector<HTMLInputElement>('[name=token]')!.value = 'test-value';
+      container.querySelector<HTMLTextAreaElement>('[name=repo]')!.value = 'fasrun/*';
+      await click('.cx-section input[type=checkbox]');
+      await click('button[value=test]');
+      expect(calls).toEqual([{ testOnly: true, policies: { readOnly: true, reconciliation: true } }]);
+      expect(container.querySelector('[name=repo]')).toBeTruthy();
+      await click('[data-testid=c9-register-submit]');
+      expect(calls[1]).toEqual({ policies: { readOnly: true, reconciliation: true } });
+      expect(container.querySelector('[name=repo]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
   it('uses a single registration form and discards secrets when the provider changes', () => {
     const { container, unmount } = renderElement(
       <AdminIntegrationsPage orgId="tenant" integrations={[]} onRegisterCredential={() => Promise.resolve()} />,
@@ -181,7 +337,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       await submit();
       expect(attempts).toBe(2);
       expect(container.querySelector('form')).toBeNull();
-      expect(container.querySelector('.connector-card')).toBeNull();
+      expect(container.querySelector('.cx-row')).toBeNull();
     } finally {
       unmount();
     }
@@ -222,7 +378,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         finish();
         await pending;
       });
-      expect(host.querySelector('form,.connector-card')).toBeNull();
+      expect(host.querySelector('form,.cx-row')).toBeNull();
       expect(host.textContent).not.toContain('星河');
       expect(host.textContent).not.toContain('凭据已登记');
     } finally {
@@ -276,6 +432,8 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         expect(container.textContent).not.toContain('MCP');
         expect(container.querySelectorAll('.kpi-card')).toHaveLength(5);
         act(() => container.querySelector<HTMLButtonElement>('.connector-name')!.click());
+        expect(container.querySelectorAll('.cx-tabs button')).toHaveLength(3);
+        act(() => container.querySelector<HTMLButtonElement>('.cx-tabs button:nth-child(2)')!.click());
         expect(container.textContent).toContain('统一工单模型 · 字段映射');
         expect(container.textContent).toContain('工作状态 → 工单状态（按团队）');
         expect(
