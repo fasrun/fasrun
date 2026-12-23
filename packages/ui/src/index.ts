@@ -3,6 +3,7 @@ export {
   SystemBanner,
   ToastStack,
   SlideOverDrawer,
+  Dialog,
   ConfirmDialog,
   type ShellToast,
   Button,

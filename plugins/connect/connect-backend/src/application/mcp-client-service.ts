@@ -53,12 +53,17 @@ export function createMcpClientRegistryService(
 
       const items: IntegrationHealthSummary[] = integrations.map((integration) => {
         const cursor = latestCursorByIntegration.get(integration.id);
+        const checks = checkHistory.safeParse(integration.config.checks).data ?? [];
+        const age = clock().getTime() - Date.parse(checks[0]?.at ?? '');
+        const fresh = age >= 0 && age <= 12 * 60_000;
         const effectiveHealth =
           integration.disabledAt !== null
             ? 'disabled'
             : cursor?.lastRunStatus === 'failed'
               ? 'degraded'
-              : integration.healthStatus;
+              : !fresh || integration.healthStatus === 'unknown'
+                ? 'unknown'
+                : checks[0]!.status;
         if (effectiveHealth === 'healthy') healthyCount += 1;
         else if (effectiveHealth === 'degraded') degradedCount += 1;
         else if (effectiveHealth === 'disabled') disabledCount += 1;
@@ -81,7 +86,7 @@ export function createMcpClientRegistryService(
             readOnly: false,
             reconciliation: true,
           },
-          checks: checkHistory.safeParse(integration.config.checks).data ?? [],
+          checks,
           recentEvents: metrics?.recent.get(integration.id) ?? [],
           lastEvent: metrics?.recent.get(integration.id)?.[0] ?? null,
           ...(metrics?.stats.get(integration.id) ?? { eventCount24h: 0, eventMedianMs: null }),
@@ -94,6 +99,11 @@ export function createMcpClientRegistryService(
           disabledAt: integration.disabledAt,
           secretConfigured: integration.secretConfigured,
           keyFingerprint: integration.keyFingerprint,
+          ...(integration.provider === 'github' &&
+          typeof integration.config.lastIssueSyncAt === 'string' &&
+          Number.isFinite(Date.parse(integration.config.lastIssueSyncAt))
+            ? { lastIssueSyncAt: new Date(integration.config.lastIssueSyncAt).toISOString() }
+            : {}),
           lastSyncedAt: cursor?.lastSyncedAt ?? null,
           lastSyncStatus: cursor?.lastRunStatus ?? 'none',
           lastSyncEventsEmitted: cursor?.lastRunEventsEmitted ?? 0,

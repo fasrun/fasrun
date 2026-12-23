@@ -1,3 +1,4 @@
+export { connectorProbes } from './application/connector-probes.js';
 export {
   registerConnectAdminRoutes,
   type RegisterConnectAdminRoutesOptions,

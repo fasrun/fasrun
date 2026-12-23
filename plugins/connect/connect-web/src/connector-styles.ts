@@ -171,6 +171,12 @@ export const connectorStyles = `
 .c9 .status-badge.unknown{color:var(--fasrun-color-text-muted);background:var(--fasrun-bg-subtle)}
 .c9 .c9-body .tenant-page {padding:0;min-width:0;width:100%;margin:0}
 .c9 .c9-body .tenant-actions {flex-wrap:wrap}
+.c9 .fr-dialog .fr-drawer-heading{min-width:0}
+.c9 .fr-dialog .fr-drawer-heading p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c9 .fr-dialog>header:has(.fr-drawer-heading){height:auto;flex:none;padding-block:12px}
+.c9 .fr-dialog .c9-form{height:auto}
+.c9 .fr-dialog .c9-body{padding:0;overflow:visible;flex:auto;background:transparent}
+.c9 .fr-dialog .policy-banner{margin:0}
 .c9 .fr-dialog p {margin:0;line-height:1.7}
 .c9 .fr-dialog{--fasrun-dialog-width:min(460px, calc(100vw - 48px))}
 .c9 [data-testid=c9-disable] footer [data-fasrun-button-variant=primary]{

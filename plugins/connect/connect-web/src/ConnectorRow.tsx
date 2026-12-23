@@ -2,16 +2,20 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Copy, EllipsisVertical, Settings, useFasrunLocale } from '@fasrun/ui';
 import { defaultMappings } from '@fasrun/plugin-connect-common';
 import { PlatformIcon } from './PlatformIcon.js';
-import { ConnectionStatus, credentialLabel, HealthBars } from './connector-display.js';
+import { ConnectionStatus, credentialLabel, HealthBars, latestSync } from './connector-display.js';
 import { repositoryMessages } from './repository-messages.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
 function policyLabel(i: Integration) {
   if (i.policies?.readOnly) return '只读';
   if (i.provider === 'feishu') return '群聊权限交集过滤';
-  if (i.policies?.reconciliation === false) return '对账已关闭';
-  if (i.provider === 'jira' || i.credentials?.some((c) => c.secretKind === 'webhook_secret')) return 'Webhook 签名校验';
-  return i.provider === 'github' ? '增量对账防漏' : '工单同步';
+  if (i.provider === 'github' || i.provider === 'jira') {
+    if (i.policies?.reconciliation === false) return '对账已关闭';
+    if (i.provider === 'jira' || i.credentials?.some((c) => c.secretKind === 'webhook_secret'))
+      return 'Webhook 签名校验';
+    return '允许对账同步';
+  }
+  return '工单同步';
 }
 
 export function ConnectorRow({
@@ -58,7 +62,13 @@ export function ConnectorRow({
   const mapping = i.provider !== 'feishu';
   const fields = Object.values(i.fieldMapping ?? defaultMappings(i.provider).fieldMapping);
   const writes = fields.filter((f) => f.direction !== 'read').length;
-  const sub = i.healthStatus === 'degraded' ? i.lastSyncSummary : msg('同步') + ' ' + stamp(i.lastSyncedAt);
+  const sync = latestSync(i);
+  const sub =
+    i.healthStatus === 'degraded'
+      ? i.lastSyncSummary || msg('连接已降级')
+      : sync && sync !== '—'
+        ? msg('同步') + ' ' + stamp(sync)
+        : msg('暂无同步记录');
   const providerLabel = credentialLabel(i);
   const sha = i.keyFingerprint;
   const canCopy = !!sha && sha !== '—';
@@ -172,7 +182,13 @@ export function ConnectorRow({
             <EllipsisVertical size={15} />
           </button>
           {menu && (
-            <div style={menu} onClick={() => setMenu(undefined)}>
+            <div
+              style={menu}
+              onClick={() => {
+                menuRef.current?.querySelector('button')?.focus();
+                setMenu(undefined);
+              }}
+            >
               <button onClick={() => inspect()}>{msg('查看详情')}</button>
               {mapping && <button onClick={() => inspect('工单映射')}>{msg('查看工单映射')}</button>}
               <button onClick={() => inspect('事件与验证日志')}>{msg('事件与验证日志')}</button>

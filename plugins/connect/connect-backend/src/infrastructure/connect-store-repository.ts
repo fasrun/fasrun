@@ -1,9 +1,9 @@
-import { checkHistory } from '@fasrun/plugin-connect-common';
+import { checkHistory, matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import type { ConnectorSettings, ConnectorMappings, ConnectorDetails } from '@fasrun/plugin-connect-common';
 // PostgreSQL repository for connect.external_integration and connect.integration_secret (SF-5 T007, D-7).
 // Runs ONLY on fasrun-core-svc (connectStorePlugin); stores opaque AES-256-GCM envelopes and never sees plaintext or master keys.
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
-import { newId } from '@fasrun/contracts-core';
+import { newId, ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type {
   EncryptedSecretEnvelope,
   EncryptedSecretEnvelopePayload,
@@ -88,10 +88,24 @@ export interface ConnectStoreRepository {
     recent: Map<string, NonNullable<ConnectorDetails['recentEvents']>>;
     stats: Map<string, { eventCount24h: number; eventMedianMs: number | null }>;
   }>;
-  configure(item: ExternalIntegration, settings: ConnectorSettings, enable: boolean): Promise<boolean>;
+  configure(
+    item: ExternalIntegration,
+    settings: Omit<ConnectorSettings, 'replacement'>,
+    enable: boolean,
+    replacement?: EncryptedSecretEnvelopePayload & { version: number },
+  ): Promise<boolean>;
   saveMappings(orgId: string, id: string, mappings: ConnectorMappings): Promise<boolean>;
   rotateSecret(orgId: string, id: string, env: EncryptedSecretEnvelopePayload, version: number): Promise<boolean>;
-  recordIntegrationHealth(orgId: string, integrationId: string, status: 'healthy' | 'degraded'): Promise<void>;
+  rememberProbeRepository(item: ExternalIntegration, repo: string): Promise<void>;
+  probeTargets(orgId: string): Promise<{ id: string; provider: string; version: number }[]>;
+  claimProbe(orgId: string, id: string, version: number): Promise<string | undefined>;
+  recordIssueSync(orgId: string, integrationId: string): Promise<void>;
+  recordIntegrationHealth(
+    orgId: string,
+    integrationId: string,
+    status: 'healthy' | 'degraded',
+    check?: { version: number; lease?: string; durationMs: number },
+  ): Promise<void>;
   disableIntegration(orgId: string, integrationId: string, disabledAt: Date): Promise<ExternalIntegration | undefined>;
   listEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]>;
 }
@@ -240,13 +254,13 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
         };
       });
     },
-    async configure(item, settings, enable) {
+    async configure(item, settings, enable, replacement) {
       return database.withOrg(item.orgId, async (tx) => {
         const config: Record<string, unknown> = { ...item.config, policies: settings.policies, ...settings.mappings };
         if (item.provider === 'jira') config.projectKey = settings.scope[0];
         const scopeChanged = JSON.stringify(item.scope) !== JSON.stringify(settings.scope);
         if (scopeChanged) delete config.sampleRepo;
-        if (enable || scopeChanged)
+        if (replacement || enable || scopeChanged)
           config.checks = [
             { at: new Date().toISOString(), status: 'healthy' },
             ...(checkHistory.safeParse(config.checks).data ?? []),
@@ -256,8 +270,11 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
           .set({
             name: settings.name,
             scope: settings.scope,
-            config,
-            ...(enable || scopeChanged ? { disabledAt: null, healthStatus: 'healthy' } : {}),
+            config:
+              replacement || enable || scopeChanged
+                ? config
+                : sql`${externalIntegration.config} || ${JSON.stringify({ policies: settings.policies, ...settings.mappings })}::jsonb`,
+            ...(replacement || enable || scopeChanged ? { disabledAt: null, healthStatus: 'healthy' } : {}),
             updatedAt: new Date(),
             version: item.version + 1,
           })
@@ -269,7 +286,24 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
             ),
           )
           .returning({ id: externalIntegration.id });
-        return updated.length === 1;
+        if (!updated.length) return false;
+        if (replacement) {
+          const { version, ...envelope } = replacement;
+          const changed = await tx
+            .update(integrationSecret)
+            .set({ ...envelope, updatedAt: new Date(), version: version + 1 })
+            .where(
+              and(
+                eq(integrationSecret.orgId, item.orgId),
+                eq(integrationSecret.integrationId, item.id),
+                eq(integrationSecret.secretKind, envelope.secretKind),
+                eq(integrationSecret.version, version),
+              ),
+            )
+            .returning({ id: integrationSecret.id });
+          if (!changed.length) throw new FasrunError(ErrorCodes.CONFLICT, 'Credential version changed');
+        }
+        return true;
       });
     },
     async saveMappings(orgId, id, mappings) {
@@ -321,25 +355,119 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
         if (!changed.length) return false;
         await tx
           .update(externalIntegration)
-          .set({ updatedAt, healthStatus: 'unknown', version: sql`${externalIntegration.version}+1` })
+          .set({
+            updatedAt,
+            healthStatus: 'unknown',
+            config: sql`${externalIntegration.config} - 'probeLeaseUntil'`,
+            version: sql`${externalIntegration.version}+1`,
+          })
           .where(active);
         return true;
       });
     },
-    async recordIntegrationHealth(orgId, integrationId, status) {
+    // Manual pulls may be label-filtered and open-only. Never advance the reconciliation cursor here.
+    async recordIssueSync(orgId, integrationId) {
+      await database.withOrg(orgId, async (tx) => {
+        await tx
+          .update(externalIntegration)
+          .set({
+            config: sql`jsonb_set(${externalIntegration.config}, '{lastIssueSyncAt}', to_jsonb(clock_timestamp()))`,
+            updatedAt: new Date(),
+            version: sql`${externalIntegration.version} + 1`,
+          })
+          .where(
+            and(
+              eq(externalIntegration.orgId, orgId),
+              eq(externalIntegration.id, integrationId),
+              eq(externalIntegration.provider, 'github'),
+              isNull(externalIntegration.disabledAt),
+            ),
+          );
+      });
+    },
+    // A successful repository snapshot provides a real read target for wildcard Git credentials.
+    // Keep the first target, including any explicit sample selected by the administrator.
+    async rememberProbeRepository(item, repo) {
+      if (
+        !['gitlab', 'gitee', 'custom'].includes(item.provider) ||
+        item.config.sampleRepo ||
+        !item.scope.every((s) => s.endsWith('/*')) ||
+        !matchesIntegrationScope(item.scope, repo)
+      )
+        return;
+      await database.withOrg(item.orgId, async (tx) => {
+        await tx
+          .update(externalIntegration)
+          .set({ config: sql`jsonb_set(${externalIntegration.config}, '{sampleRepo}', to_jsonb(${repo}::text))` })
+          .where(
+            and(
+              eq(externalIntegration.orgId, item.orgId),
+              eq(externalIntegration.id, item.id),
+              eq(externalIntegration.version, item.version),
+              isNull(externalIntegration.disabledAt),
+              sql`not (${externalIntegration.config} ? 'sampleRepo')`,
+            ),
+          );
+      });
+    },
+    async probeTargets(orgId) {
+      return database.withOrg(orgId, async (tx) =>
+        tx
+          .select({
+            id: externalIntegration.id,
+            provider: externalIntegration.provider,
+            version: externalIntegration.version,
+          })
+          .from(externalIntegration)
+          .where(
+            and(
+              eq(externalIntegration.orgId, orgId),
+              isNull(externalIntegration.disabledAt),
+              sql`(${externalIntegration.provider} in ('github','jira','feishu') or ${externalIntegration.config} ? 'sampleRepo' or exists (select 1 from jsonb_array_elements_text(to_jsonb(${externalIntegration.scope})) s where s not like '%/*'))`,
+            ),
+          ),
+      );
+    },
+    async claimProbe(orgId, id, version) {
+      // One short DB transaction per claim. Never hold a tenant connection during third-party I/O.
+      return database.withOrg(orgId, async (tx) => {
+        const lease = new Date(Date.now() + 150000).toISOString();
+        const due = new Date(Date.now() - 300000).toISOString();
+        const now = new Date().toISOString();
+        const config = externalIntegration.config;
+        const rows = await tx
+          .update(externalIntegration)
+          .set({ config: sql`jsonb_set(${config},'{probeLeaseUntil}',to_jsonb(${lease}::text))` })
+          .where(
+            and(
+              eq(externalIntegration.orgId, orgId),
+              eq(externalIntegration.id, id),
+              eq(externalIntegration.version, version),
+              isNull(externalIntegration.disabledAt),
+              sql`coalesce(${config}->>'probeLeaseUntil','') <= ${now}`,
+              sql`(${externalIntegration.healthStatus} = 'unknown' or coalesce(${config}#>>'{checks,0,at}','') <= ${due} or ${config}#>>'{checks,0,at}' > ${now})`,
+            ),
+          )
+          .returning({ id: externalIntegration.id });
+        return rows.length ? lease : undefined;
+      });
+    },
+    async recordIntegrationHealth(orgId, integrationId, status, check) {
       await database.withOrg(orgId, async (tx) => {
         await tx
           .update(externalIntegration)
           .set({
             healthStatus: status,
             updatedAt: new Date(),
-            version: sql`${externalIntegration.version} + 1`,
-            config: sql`jsonb_set(${externalIntegration.config}, '{checks}', jsonb_build_array(${JSON.stringify({ at: new Date().toISOString(), status })}::jsonb) || (coalesce(${externalIntegration.config}->'checks','[]'::jsonb) - 9))`,
+            ...(check?.lease ? {} : { version: sql`${externalIntegration.version} + 1` }),
+            config: sql`jsonb_set(${externalIntegration.config} - 'probeLeaseUntil', '{checks}', jsonb_build_array(${JSON.stringify({ at: new Date().toISOString(), status, source: check?.lease ? 'scheduled' : 'manual', durationMs: check?.durationMs })}::jsonb) || (coalesce(${externalIntegration.config}->'checks','[]'::jsonb) - 9))`,
           })
           .where(
             and(
               eq(externalIntegration.orgId, orgId),
               eq(externalIntegration.id, integrationId),
+              check ? eq(externalIntegration.version, check.version) : undefined,
+              check?.lease ? sql`${externalIntegration.config}->>'probeLeaseUntil' = ${check.lease}` : undefined,
               inArray(externalIntegration.provider, ['github', 'gitlab', 'gitee', 'custom', 'jira', 'feishu']),
               isNull(externalIntegration.disabledAt),
             ),

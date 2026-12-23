@@ -130,7 +130,9 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
           );
           if (!parsed.success)
             return reply.code(422).send({ code: 'connect.invalid_settings', detail: '请检查名称、授权范围和策略。' });
-          const settings = parsed.data;
+          const { replacement, ...settings } = parsed.data;
+          if (replacement && settings.version === undefined)
+            return reply.code(422).send({ code: 'connect.version_required' });
           if (settings.version !== undefined && settings.version !== item.version)
             return reply.code(409).send({ code: 'connect.conflict', detail: '连接器已更新，请重新打开后再编辑。' });
           const scopeSchema =
@@ -160,8 +162,18 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
             if (settings.scope.some((key) => !hosts.has(key.split('/')[0])))
               return reply.code(422).send({ code: 'connect.host_changed', detail: '新增主机请单独登记连接器。' });
           }
-          if (enable || action === 'test' || JSON.stringify(settings.scope) !== JSON.stringify(item.scope)) {
-            const operation = { action: 'verify' as const, id, candidate: settings.scope };
+          if (
+            replacement ||
+            enable ||
+            action === 'test' ||
+            JSON.stringify(settings.scope) !== JSON.stringify(item.scope)
+          ) {
+            const operation = {
+              action: 'verify' as const,
+              id,
+              candidate: settings.scope,
+              ...(replacement ? { replacement } : {}),
+            };
             try {
               if (item.provider === 'jira' || item.provider === 'feishu')
                 await collaborationClient(options.url, options.internalToken)(orgId, ctx.actorId, operation);
@@ -174,7 +186,15 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
           }
           if (action === 'test') return { verified: true };
           try {
-            if (!(await repository.configure(item, settings, enable)))
+            const envelope = replacement ? await seal(options, orgId, id, replacement) : undefined;
+            if (
+              !(await repository.configure(
+                item,
+                settings,
+                enable,
+                envelope && replacement ? { ...envelope, secretKind: replacement.secretKind } : undefined,
+              ))
+            )
               return reply.code(409).send({ code: 'connect.conflict' });
           } catch (error) {
             const dbError = error instanceof Error ? (error.cause ?? error) : error;
@@ -182,6 +202,12 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
               return reply.code(409).send({ code: 'connect.name_taken', detail: '该连接器名称已使用。' });
             throw error;
           }
+          if (replacement)
+            await audit.record(ctx, 'connect.integration_rotated', {
+              integrationId: id,
+              provider: item.provider,
+              secretKind: replacement.secretKind,
+            });
           await audit.record(ctx, enable ? 'connect.integration_enabled' : 'connect.integration_settings_updated', {
             integrationId: id,
             provider: item.provider,

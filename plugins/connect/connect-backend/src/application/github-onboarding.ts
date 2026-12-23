@@ -1,4 +1,4 @@
-import { registrationOptions, registrationConfig } from '@fasrun/plugin-connect-common';
+import { registrationOptions, registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
 // The public contract cannot select a base URL, submit arbitrary config, or read decrypted secrets.
@@ -40,7 +40,12 @@ const registration = z
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('registerGit'), payload: gitRegistration }),
   z.object({ action: z.literal('register'), payload: registration }),
-  z.object({ action: z.literal('verify'), id: z.string(), candidate: z.array(z.string()).optional() }),
+  z.object({
+    action: z.literal('verify'),
+    id: z.string(),
+    replacement: rotationSchema.optional(),
+    candidate: z.array(z.string()).optional(),
+  }),
   z.object({ action: z.literal('snapshot'), id: z.string(), repo: z.union([githubRepo, gitRepo]) }),
   z.object({
     action: z.literal('issues'),
@@ -62,18 +67,29 @@ function invalid(message: string): never {
   throw new FasrunError(ErrorCodes.VALIDATION_FAILED, message);
 }
 export function githubClient(url?: string, internalToken?: string) {
-  return async function execute<T>(orgId: string, actorId: string, operation: Command): Promise<T> {
+  return async function execute<T>(
+    orgId: string,
+    actorId: string,
+    operation: Command,
+    signal?: AbortSignal,
+  ): Promise<T> {
     if (!url || !internalToken) throw new FasrunError(ErrorCodes.CONFIG_INVALID, '请先配置接入网关。');
     const response = await fetch(new URL(endpoint, url), {
       method: 'POST',
       redirect: 'error',
       headers: { [CONNECT_INTERNAL_TOKEN_HEADER]: internalToken, 'content-type': 'application/json' },
       body: JSON.stringify({ orgId, actorId, ...command.parse(operation) }),
-      signal: AbortSignal.timeout(120000),
+      signal: signal ?? AbortSignal.timeout(120000),
     }).catch(() => invalid('接入网关不可用。'));
     const text = await response.text();
     if (!response.ok) invalid('仓库操作失败，请检查仓库名称、凭据、读取权限及网关状态。');
-    return JSON.parse(text) as T;
+    const result = JSON.parse(text) as T;
+    if (
+      operation.action === 'verify' &&
+      !z.object({ id: z.literal(operation.id), healthStatus: z.literal('healthy') }).safeParse(result).success
+    )
+      invalid('验证结果无效');
+    return result;
   };
 }
 function appJwt(id: string, key: string) {
@@ -124,6 +140,7 @@ export function registerGithubOnboarding(
       const { orgId, actorId } = z.object({ orgId: z.string(), actorId: z.string() }).parse(request.body);
       const op = command.parse(request.body);
       const integration = 'id' in op ? await gateway.getIntegration(orgId, op.id) : undefined;
+      const replacement = op.action === 'verify' ? op.replacement : undefined;
       const candidate = op.action === 'verify' ? op.candidate : undefined;
       if (op.action === 'registerGit' || (integration && integration.provider !== 'github')) {
         if (op.action === 'register' || op.action === 'issues' || (integration?.disabledAt && !candidate))
@@ -140,11 +157,17 @@ export function registerGithubOnboarding(
         const repo = op.action === 'snapshot' ? op.repo : scope[0]!;
         if (op.action === 'snapshot' && !matchesIntegrationScope(scope, repo)) invalid('仓库超出授权范围');
         const endpointFor = (key: string) => gitEndpoint(provider, key, options.gitHosts ?? '');
-        const secret =
+        let secret =
           op.action === 'registerGit'
             ? Buffer.from(op.payload.username + ':' + op.payload.token).toString('base64')
             : await gateway.resolveDecryptedSecret(orgId, op.id, 'access_token');
         if (!secret) invalid('无效凭据');
+        if (replacement) {
+          const old = Buffer.from(secret, 'base64').toString();
+          if (replacement.secretKind !== 'access_token' || !old.includes(':') || /\s/.test(replacement.secret))
+            invalid('无效凭据');
+          secret = Buffer.from(old.slice(0, old.indexOf(':') + 1) + replacement.secret).toString('base64');
+        }
         const read = options.gitReader ?? readGitRemote;
         if (op.action === 'snapshot') return { ...(await read(endpointFor(repo), secret, true)), repo };
         for (const key of scope) {
@@ -155,12 +178,15 @@ export function registerGithubOnboarding(
           if (!matchesIntegrationScope(scope, sample)) invalid('校验仓库超出授权范围');
           await read(endpointFor(sample), secret, false);
         }
+        const verified = typeof sample === 'string' || scope.some((key) => !key.endsWith('/*'));
+        if (!verified && (op.action !== 'registerGit' || op.payload.testOnly)) invalid('请提供校验仓库');
         if (op.action === 'registerGit') {
           if (op.payload.testOnly) return { verified: true };
           const label = { gitlab: 'GitLab', gitee: 'Gitee', custom: 'Git' }[provider];
           const item = await gateway.registerIntegration({
             orgId,
             actorId,
+            verified,
             payload: {
               provider,
               scope,
@@ -191,6 +217,8 @@ export function registerGithubOnboarding(
           ? op.payload.token
           : await gateway.resolveDecryptedSecret(orgId, op.id, 'access_token');
       const isApp = !token;
+      if (replacement && replacement.secretKind !== (isApp ? 'private_key' : 'access_token')) invalid('无效凭据类型');
+      if (replacement && token) token = replacement.secret;
       if (!token) {
         const credentials = op.action === 'register' ? op.payload : integration!.config;
         const key =
@@ -198,7 +226,7 @@ export function registerGithubOnboarding(
             ? op.payload.privateKey
             : await gateway.resolveDecryptedSecret(orgId, op.id, 'private_key');
         const installationId = z.string().regex(/^\d+$/).parse(credentials.installationId);
-        const jwt = appJwt(String(credentials.appId), key!);
+        const jwt = appJwt(String(credentials.appId), replacement?.secret ?? key!);
         token = credential.parse(
           (await api<{ token: string }>('/app/installations/' + installationId + '/access_tokens', jwt, 'POST')).token,
         );
@@ -235,6 +263,7 @@ export function registerGithubOnboarding(
         const item = await gateway.registerIntegration({
           orgId,
           actorId,
+          verified: true,
           payload: {
             provider: 'github',
             scope,

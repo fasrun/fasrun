@@ -6,11 +6,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Select,
   Activity,
+  ArrowLeft,
   AlertTriangle,
   List,
   LayoutDashboard,
   CheckCircle2,
   ConfirmDialog,
+  Dialog,
   Plus,
   Plug,
   RefreshCw,
@@ -52,11 +54,9 @@ export interface AdminIntegrationsPageProps extends PageProps {
   onRotate?: (id: string, input: RotationInput) => Promise<unknown>;
   onMappings?: (id: string, mappings: ConnectorMappings) => Promise<unknown>;
 }
+type Inspection = { inspect: string; editing: boolean; tab?: string | undefined };
 type Overlay =
-  | 'credential'
-  | { rotate: string }
-  | { change: Integration[]; enable: boolean }
-  | { inspect: string; editing: boolean; back?: boolean; tab?: string | undefined };
+  'credential' | { rotate: string; returnTo?: Inspection } | { change: Integration[]; enable: boolean } | Inspection;
 function canVerify(item: Integration) {
   return item.healthStatus !== 'disabled' && Object.hasOwn(platforms, item.provider);
 }
@@ -76,7 +76,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
   const [page, setPage] = useState(1),
     [limit, setLimit] = useState(10);
   const [dirty, setDirty] = useState(false),
-    [discard, setDiscard] = useState(false);
+    [discard, setDiscard] = useState<false | 'close' | 'detail'>(false);
   const counts = { all: integrations.length, healthy: 0, degraded: 0, unknown: 0, disabled: 0 };
   for (const i of integrations) counts[i.healthStatus]++;
 
@@ -115,9 +115,10 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     counts,
     true,
   );
-  const rotating =
-    typeof overlay === 'object' && 'rotate' in overlay ? integrations.find((i) => i.id === overlay.rotate) : undefined;
-  const detail = typeof overlay === 'object' && 'inspect' in overlay ? overlay : undefined;
+  const rotation = typeof overlay === 'object' && 'rotate' in overlay ? overlay : undefined;
+  const rotating = rotation && integrations.find((i) => i.id === rotation.rotate);
+  const detail = typeof overlay === 'object' && 'inspect' in overlay ? overlay : rotation?.returnTo;
+  const closeRotation = () => open(rotation?.returnTo);
   const item = integrations.find((i) => i.id === detail?.inspect);
   const change = typeof overlay === 'object' && 'change' in overlay ? overlay : undefined;
   useEffect(() => {
@@ -146,9 +147,17 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
   }
   function close() {
     if (!busy) {
-      if (dirty) setDiscard(true);
+      if (dirty) setDiscard('close');
       else open();
     }
+  }
+  function returnToDetail() {
+    if (detail)
+      open({ inspect: detail.inspect, editing: false, tab: detail.tab === '工单映射' ? detail.tab : undefined });
+  }
+  function backToDetail() {
+    if (dirty) setDiscard('detail');
+    else returnToDetail();
   }
   function clear() {
     reset();
@@ -221,7 +230,6 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                   0,
                   10,
                 ),
-                lastSyncedAt: new Date().toISOString(),
                 lastSyncSummary: msg('演示验证已完成'),
               }
             : i,
@@ -629,7 +637,15 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       {item && detail && (
         <SlideOverDrawer
           key={String(detail.editing)}
-          title={msg(detail.editing ? '编辑连接器' : '连接器详情')}
+          title={msg(detail.editing ? '编辑配置' : '连接器详情')}
+          actions={
+            detail.editing && (
+              <button type="button" className="btn cx-back" disabled={busy} onClick={backToDetail}>
+                <ArrowLeft size={14} />
+                {msg('返回详情')}
+              </button>
+            )
+          }
           heading={<ConnectorHeading item={item} editing={detail.editing} />}
           onClose={close}
         >
@@ -639,16 +655,10 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             initialTab={detail.tab}
             teams={props.teams ?? []}
             busy={busy}
-            error={error}
+            error={rotating ? '' : error}
             stamp={stamp}
             copy={copy}
-            close={
-              detail.back && !dirty
-                ? () =>
-                    open({ inspect: item.id, editing: false, tab: detail.tab === '工单映射' ? detail.tab : undefined })
-                : close
-            }
-            back={!!detail.back}
+            close={detail.tab ? backToDetail : close}
             probe={
               preview || props.onTestSettings
                 ? (settings) => void probe(() => props.onTestSettings?.(item.id, settings))
@@ -668,20 +678,13 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             }
             actions={props.actions?.(item)}
             rotate={
-              canVerify(item) && (
-                <button
-                  className="btn btn-secondary btn-sm"
-                  disabled={busy || (!preview && (!props.onRotate || !item.credentials?.length))}
-                  type="button"
-                  onClick={() => open({ rotate: item.id })}
-                >
-                  {msg('轮换凭据')}
-                </button>
-              )
+              canVerify(item) && (preview || (props.onRotate && item.credentials?.length))
+                ? () => open({ rotate: item.id, returnTo: detail })
+                : undefined
             }
             edit={
               canVerify(item) && (preview || props.onSettings)
-                ? (tab) => open({ inspect: item.id, editing: true, tab, back: true })
+                ? (tab) => open({ inspect: item.id, editing: true, tab })
                 : undefined
             }
             save={(settings) =>
@@ -765,23 +768,24 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       )}
 
       {rotating && (
-        <SlideOverDrawer title={msg('轮换凭据')} subtitle={rotating.name} onClose={close}>
+        <Dialog title={msg('轮换凭据')} subtitle={rotating.name} onClose={closeRotation}>
           <RotationForm
             busy={busy}
             error={error}
             item={rotating}
             preview={preview}
-            close={close}
+            close={closeRotation}
             submit={(input) =>
               void save(
                 async () => {
                   if (props.onRotate) await props.onRotate(rotating.id, input);
                 },
                 msg(preview ? '仅本地演示，未发送凭据。' : '凭据已轮换，请验证连接。'),
+                rotation?.returnTo,
               )
             }
           />
-        </SlideOverDrawer>
+        </Dialog>
       )}
 
       {change && (
@@ -806,7 +810,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           title={msg('放弃未保存的更改？')}
           confirmLabel={msg('放弃更改')}
           onClose={() => setDiscard(false)}
-          onConfirm={() => open()}
+          onConfirm={() => (discard === 'detail' ? returnToDetail() : open())}
         >
           {msg('关闭后将丢失本次编辑。')}
         </ConfirmDialog>

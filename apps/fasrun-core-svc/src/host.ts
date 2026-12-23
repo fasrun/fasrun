@@ -30,6 +30,7 @@ import {
   createConnectInboxRepository,
   createConnectRepoSearchProvider,
   createConnectStoreRepository,
+  connectorProbes,
   createConnectWritebackRepository,
   createExternalCheckService,
   createHttpWebhookGatewayClient,
@@ -650,6 +651,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   hostMcpClientRegistryRef.current = mcpClientRegistryService;
   const github = githubClient(config.get('CONNECT_URL'), internalToken);
+  const collaboration = collaborationClient(config.get('CONNECT_URL'), internalToken);
   registerConnectAdminRoutes(assembled.server, {
     github,
     management: {
@@ -659,7 +661,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       internalToken,
       teamIds: async (orgId) => (await identityDirectoryRepo.listTeams(orgId)).map((team) => team.id),
     },
-    collaboration: collaborationClient(config.get('CONNECT_URL'), internalToken),
+    collaboration,
     findProvider: async (orgId, id) => (await connectRepo.findIntegrationById(orgId, id))?.provider,
     recordIntegrationHealth: (orgId, id, status) => connectRepo.recordIntegrationHealth(orgId, id, status),
     async authorizePull(request, repo, id) {
@@ -1262,6 +1264,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
   hostPlatformAdminRef.current = platformAdminService;
+  if (connectGatewayUrl && internalToken) {
+    const probes = connectorProbes({
+      repository: connectRepo,
+      organizations: async () =>
+        (await platformAdminService.listOrganizations()).filter((o) => o.status === 'active').map((o) => o.orgId),
+      verify: (orgId, id, provider, signal) => {
+        const verify = { action: 'verify' as const, id };
+        return provider === 'jira' || provider === 'feishu'
+          ? collaboration(orgId, 'connect-probe', verify, signal)
+          : github(orgId, 'connect-probe', verify, signal);
+      },
+      report: () => logger.warn('Connector probe scheduling failed'),
+    });
+    assembled.server.addHook('onListen', (done) => {
+      probes.start();
+      done();
+    });
+    assembled.server.addHook('preClose', async () => probes.stop());
+  }
   registerPersonalAndPlatformRoutes(assembled.server, {
     prefix: '/api/identity/v1',
     personalSettingsService,
@@ -1817,6 +1838,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           snapshot: { integrationId: integration.id, specFiles },
         });
         const specCount = await syncCurrentSpecs(db('spec'), orgId, repo, specFiles, sha, actorId);
+        await createConnectStoreRepository(db('connect')).rememberProbeRepository(integration, repo);
         return { setting, specCount, branch, commitSha: cached.commitSha };
       });
     },

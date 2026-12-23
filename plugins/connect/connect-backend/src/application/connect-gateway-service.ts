@@ -188,6 +188,7 @@ export function createHttpConnectStoreClient(options: {
 
 export interface ConnectGatewayService {
   registerIntegration(input: {
+    readonly verified?: boolean;
     readonly orgId: string;
     readonly actorId: string;
     readonly payload: RegisterExternalIntegrationInput;
@@ -276,7 +277,7 @@ export function createConnectGatewayService(options: {
   }
 
   return {
-    async registerIntegration({ orgId, actorId, payload }) {
+    async registerIntegration({ orgId, actorId, payload, verified }) {
       const name = payload.name.trim();
       if (!name) {
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Integration name must be non-empty', {
@@ -318,15 +319,18 @@ export function createConnectGatewayService(options: {
         encryptSecretEnvelope(options.keyring, kind, payload.secrets[kind]!),
       );
 
-      const healthStatus = adapter.initialHealthStatus ? adapter.initialHealthStatus(payload.config) : 'unknown';
+      // Only trusted onboarding code can attest a successful remote check.
+      const config = { ...payload.config };
+      for (const key of ['checks', 'probeLeaseUntil', 'lastIssueSyncAt']) delete config[key];
+      if (verified) config.checks = [{ at: new Date().toISOString(), status: 'healthy', source: 'registration' }];
 
       const created = await options.storeClient.createIntegration({
         orgId,
         provider: payload.provider,
         name,
         scope: payload.scope,
-        config: payload.config,
-        healthStatus,
+        config,
+        healthStatus: verified ? 'healthy' : 'unknown',
         envelopes,
         actorId,
       });

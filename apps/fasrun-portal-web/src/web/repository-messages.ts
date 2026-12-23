@@ -33,12 +33,6 @@ export const repositoryMessages = createMessages({
   已更新: ['Updated', '已更新'],
   ' 条通知更新失败，请重试。': [' notifications could not be updated. Try again.', ' 條通知更新失敗，請重試。'],
   '通知加载失败，请重试。': ['Unable to load notifications. Try again.', '通知載入失敗，請重試。'],
-  '如已登记 Webhook 密钥，将接入网关的公网 HTTPS 地址与下方路径拼接为 GitHub Webhook 的 Payload URL，选择 application/json 并订阅 Issues 事件。':
-    [
-      'If you registered a webhook secret, append the path below to your gateway’s public HTTPS address. Set it as the GitHub webhook payload URL, select application/json and subscribe to Issues.',
-      '如已登記 Webhook 密鑰，將接入網關的公網 HTTPS 地址與下方路徑拼接為 GitHub Webhook 的 Payload URL，選擇 application/json 並訂閱 Issues 事件。',
-    ],
-  前往添加仓库: ['Add a repository', '前往添加儲存庫'],
   验证连接: ['Verify connection', '驗證連接'],
   'GitHub 连接正常。': ['GitHub connection verified.', 'GitHub 連接正常。'],
   '暂无连接器。': ['No connectors yet.', '暫無連接器。'],

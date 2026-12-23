@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   defaultMappings,
   ticketFields,
@@ -8,7 +8,7 @@ import {
   type IntegrationProvider,
   type RotationInput,
 } from '@fasrun/plugin-connect-common';
-import { ArrowRight, Layers, PenLine, SlidersHorizontal, Select, useFasrunLocale } from '@fasrun/ui';
+import { ArrowRight, Layers, ShieldCheck, PenLine, SlidersHorizontal, Select, useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
@@ -152,72 +152,85 @@ export function MappingEditor({
     );
   return (
     <div data-fasrun-form="">
-      <fieldset className="mapping-settings">
-        <legend>{msg('统一工单模型 · 字段映射')}</legend>
-        <div className="mapping-grid">
-          {ticketFields.map((key) => {
-            const value = fields[key];
-            return (
-              <div className="map-line" key={key}>
-                <span>{msg(labels[key])}</span>
-                <input
-                  disabled={disabled}
-                  className="field-input"
-                  aria-label={msg(labels[key])}
-                  value={value.field}
-                  required
-                  maxLength={100}
-                  onChange={(e) => setFields({ ...fields, [key]: { ...value, field: e.target.value } })}
-                />
-                <Select
-                  disabled={disabled}
-                  aria-label={msg(labels[key]) + ' · ' + msg('方向')}
-                  className="field-select"
-                  value={value.direction}
-                  onValueChange={(next) =>
-                    setFields({ ...fields, [key]: { ...value, direction: next as typeof value.direction } })
-                  }
-                >
-                  <option value="read">{msg('只读')}</option>
-                  <option value="both">{msg('双向')}</option>
-                  <option value="write">{msg('回写')}</option>
-                </Select>
-              </div>
-            );
-          })}
-        </div>
-        <div className="mapping-heading">
-          <strong>{msg('工作状态 → 工单状态（按团队）')}</strong>
-          {teamSelect}
-        </div>
-        <div className="mapping-grid">
-          {workStatuses.map((workStatus) => {
-            const isRow = (row: (typeof rows)[number]) => row.teamId === team && row.workStatus === workStatus;
-            const { fallback, override } = statusFor(workStatus);
-            return (
-              <label key={workStatus} className="map-line status-line">
-                {msg(statuses[workStatus])}
-                <input
-                  disabled={disabled}
-                  className="field-input"
-                  maxLength={100}
-                  required={team === 'default'}
-                  placeholder={fallback.ticketStatus}
-                  value={override?.ticketStatus ?? ''}
-                  onChange={(e) => {
-                    const ticketStatus = e.target.value;
-                    const rest = rows.filter((r) => !isRow(r));
-                    setRows(ticketStatus ? [...rest, { teamId: team, workStatus, ticketStatus }] : rest);
-                  }}
-                />
-              </label>
-            );
-          })}
-        </div>
-        <div className="mapping-heading">
-          <span className="form-hint">{msg('团队留空的状态沿用默认映射。')}</span>
-        </div>
-      </fieldset>
+      <div className="mapping-settings cx-mappings">
+        <section className="cx-section">
+          <div>
+            <h3>
+              <Layers size={14} />
+              {msg('统一工单模型 · 字段映射')}
+            </h3>
+            <p>{msg('配置外部平台字段与同步方向（只读 / 双向 / 回写）')}</p>
+          </div>
+          <div className="mapping-grid">
+            {ticketFields.map((key) => {
+              const value = fields[key];
+              return (
+                <div className="map-line" key={key}>
+                  <span>{msg(labels[key])}</span>
+                  <input
+                    disabled={disabled}
+                    className="field-input"
+                    aria-label={msg(labels[key])}
+                    value={value.field}
+                    required
+                    maxLength={100}
+                    onChange={(e) => setFields({ ...fields, [key]: { ...value, field: e.target.value } })}
+                  />
+                  <Select
+                    disabled={disabled}
+                    aria-label={msg(labels[key]) + ' · ' + msg('方向')}
+                    className="field-select"
+                    value={value.direction}
+                    onValueChange={(next) =>
+                      setFields({ ...fields, [key]: { ...value, direction: next as typeof value.direction } })
+                    }
+                  >
+                    <option value="read">{msg('只读')}</option>
+                    <option value="both">{msg('双向')}</option>
+                    <option value="write">{msg('回写')}</option>
+                  </Select>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+        <section className="cx-section">
+          <div className="cx-between">
+            <div>
+              <h3>
+                <SlidersHorizontal size={14} />
+                {msg('工作状态 → 工单状态（按团队）')}
+              </h3>
+              <p>{msg('团队留空的状态沿用默认映射。')}</p>
+            </div>
+            {teamSelect}
+          </div>
+          <div className="mapping-grid cx-status-grid">
+            {workStatuses.map((workStatus) => {
+              const isRow = (row: (typeof rows)[number]) => row.teamId === team && row.workStatus === workStatus;
+              const { fallback, override } = statusFor(workStatus);
+              return (
+                <label key={workStatus} className="map-line status-line">
+                  {msg(statuses[workStatus])}
+                  <input
+                    disabled={disabled}
+                    className="field-input"
+                    maxLength={100}
+                    required={team === 'default'}
+                    placeholder={fallback.ticketStatus}
+                    value={override?.ticketStatus ?? ''}
+                    onChange={(e) => {
+                      const ticketStatus = e.target.value;
+                      const rest = rows.filter((r) => !isRow(r));
+                      setRows(ticketStatus ? [...rest, { teamId: team, workStatus, ticketStatus }] : rest);
+                    }}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
@@ -295,8 +308,8 @@ export function RotationForm({
         </label>
         {error && <p role="alert">{error}</p>}
       </fieldset>
-      <footer className="drawer-footer">
-        <button type="button" className="btn btn-secondary" onClick={close}>
+      <footer>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
           {msg('取消')}
         </button>
         <button className="btn btn-primary" disabled={busy}>
@@ -312,38 +325,63 @@ export function PolicyFields({
   value,
   change,
   provider,
+  children,
+  signed,
 }: {
+  children?: ReactNode;
+  signed?: boolean;
   value: ConnectorPolicies;
   change: (next: ConnectorPolicies) => void;
   provider: IntegrationProvider;
 }) {
   const msg = repositoryMessages(useFasrunLocale());
   return (
-    <div className="cx-section">
-      <strong>{msg('凭据托管与安全策略')}</strong>
-      {(provider === 'github' || provider === 'jira') && (
-        <span className="form-hint">{msg('启用 Webhook 后强制校验签名。')}</span>
-      )}
-      {provider === 'feishu' && <span className="form-hint">{msg('群聊问答强制按成员权限交集过滤。')}</span>}
-      <label className="cx-between">
-        {msg('只读模式（禁止回写）')}
-        <input
-          type="checkbox"
-          checked={value.readOnly}
-          onChange={(e) => change({ ...value, readOnly: e.target.checked })}
-        />
-      </label>
-      {(provider === 'github' || provider === 'jira') && (
-        <label className="cx-between">
-          {msg('允许对账同步')}
-          <input
-            type="checkbox"
-            checked={value.reconciliation}
-            onChange={(e) => change({ ...value, reconciliation: e.target.checked })}
-          />
-        </label>
-      )}
-    </div>
+    <section className="cx-section cx-base">
+      <div className="cx-between">
+        <h3>
+          <ShieldCheck size={14} />
+          {msg('凭据托管与安全策略')}
+        </h3>
+        <span className="cx-encryption">{msg('AES-256-GCM 网关加密')}</span>
+      </div>
+      {children}
+      <div className="form-group">
+        <strong>{msg('安全与隔离策略')}</strong>
+        <div className="cx-policies">
+          {(signed !== undefined || provider === 'jira') && (provider === 'github' || provider === 'jira') && (
+            <label>
+              <input type="checkbox" checked={signed ?? true} disabled />
+              {msg('Webhook 签名校验')}
+            </label>
+          )}
+          {(provider === 'github' || provider === 'jira') && (
+            <label>
+              <input
+                type="checkbox"
+                checked={value.reconciliation}
+                onChange={(e) => change({ ...value, reconciliation: e.target.checked })}
+              />
+              {msg('允许对账同步')}
+            </label>
+          )}
+          {provider === 'feishu' && (
+            <label>
+              <input type="checkbox" checked disabled />
+              {msg('群聊权限交集过滤')}
+            </label>
+          )}
+          <label>
+            <input
+              type="checkbox"
+              data-policy="readOnly"
+              checked={value.readOnly}
+              onChange={(e) => change({ ...value, readOnly: e.target.checked })}
+            />
+            {msg('只读访问约束')}
+          </label>
+        </div>
+      </div>
+    </section>
   );
 }
 export function ConnectorTabs({
