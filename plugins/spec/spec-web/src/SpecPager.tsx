@@ -12,17 +12,25 @@ export function useSpecPagination() {
 export function SpecPager({
   total,
   unit = '条需求',
+  scope,
   page,
   size,
   setPage,
   setSize,
-}: ReturnType<typeof useSpecPagination> & { total: number; unit?: string }) {
+}: ReturnType<typeof useSpecPagination> & {
+  total: number;
+  unit?: string;
+  scope?: { kind: string; name: string; count: number } | undefined;
+}) {
   const pages = Math.ceil(total / size) || 1;
   const start = page * size;
   return (
     <footer className="table-footer tabular">
       <span>
-        显示 {total ? start + 1 : 0}–{Math.min(start + size, total)} / 共 {total} {unit}
+        显示 {total ? start + 1 : 0}–{Math.min(start + size, total)} /{' '}
+        {scope
+          ? '当前' + scope.kind + '共 ' + scope.count + ' ' + unit + '（' + scope.name + '）'
+          : '共 ' + total + ' ' + unit}
       </span>
       <div className="pager-group">
         <Select

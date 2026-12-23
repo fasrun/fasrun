@@ -618,6 +618,12 @@ export const livingSpecsStyles = `
 .living-specs .form-field.full { grid-column: 1 / -1; }
 .living-specs .form-label { font-size: 12px; font-weight: 600; color: var(--text-primary); }
 .living-specs .req-star { color: var(--red-500); margin-left: 2px; }
+.living-specs .bdd-edit-row {display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;align-items:center}
+.living-specs .drawer-header .drawer-title[data-initial-focus]:focus {outline:none;box-shadow:none !important}
+.living-specs #spec-editor .form-field {min-width:0}
+.living-specs #spec-editor .fr-select {min-width:0;height:34px;font-weight:400;border-color:var(--border-default);border-radius:9px;color:var(--text-primary)}
+.living-specs #spec-editor .mono {font-family:var(--font-mono)}
+.living-specs #spec-editor .pill {max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .living-specs .sc-edit-card { background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .fr-shell .fr-body > main:has(> .fr-content > .living-specs){overflow:hidden}
 .fr-shell .fr-content:has(> .living-specs){height:100%;grid-template-rows:minmax(0,1fr)}

@@ -84,6 +84,9 @@ describe('@fasrun/plugin-spec-web B8 CurrentSpecsPage', () => {
           });
           expect(container.querySelector('[data-testid="spec-req-R-pay-002"]')).not.toBeNull();
           expect(container.querySelector('[data-testid="spec-req-R-trade-001"]')).toBeNull();
+          expect(container.querySelector('.table-footer')?.textContent).toContain(
+            '当前能力共 1 条需求（支付网关 · pay-gateway）',
+          );
         }
 
         const axeResults = await axe.run(container);
@@ -241,6 +244,86 @@ describe('多仓库现行规格', () => {
       unmount();
     }
   });
+  it('按能力建议编号、展示来源路径，并在确认后提交分步场景', async () => {
+    const repo = 'org/refunds';
+    const submit = vi.fn(async () => {
+      await Promise.resolve();
+    });
+    const requirements = ['auth', 'pay-refund'].map((capability, i) => ({
+      ...XINGHE_CURRENT_REQUIREMENTS[0]!,
+      repo,
+      capability,
+      capabilityLabel: i ? '退款' : '认证',
+      id: i ? 'R-refund-007' : 'R-auth-001',
+      specPath: 'fasrun/specs/' + capability + '/spec.md',
+    }));
+    const { container, unmount } = renderElement(
+      <CurrentSpecsPage
+        canCreateFixWork
+        actions={{ submit, createDriftFixWork: vi.fn() }}
+        state={{
+          repo,
+          orgId: 'org',
+          orgName: '组织',
+          requirements,
+          drifts: [],
+          lifecycle: { revision: 'abc', changes: [], reports: [] },
+        }}
+      />,
+    );
+    const get = (q: string) => container.querySelector<HTMLInputElement>(q)!;
+    function click(q: string) {
+      act(() => get(q).click());
+    }
+    function fill(name: string, value: string) {
+      const el = get('[name="' + name + '"]');
+      act(() => {
+        Reflect.set(Object.getPrototypeOf(el), 'value', value, el);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    try {
+      expect(get('.table-footer').textContent).toContain('当前仓库共 2 条需求（refunds）');
+      click('.page-header .btn-primary');
+      expect(get('[name=id]').value).toBe('R-auth-002');
+      click('[aria-label="仓库 / 能力"]');
+      click('[role=option]:nth-child(2)');
+      expect(get('[name=id]').value).toBe('R-refund-008');
+      expect(get('.form-field.full input').value).toBe('fasrun/specs/pay-refund/spec.md');
+      fill('id', 'R-refund-010');
+      expect(get('.drawer-sub-row .mono').textContent).toBe('R-refund-010');
+      click('#spec-editor .btn-outline');
+      fill('title1', '一次退款');
+      click('.sc-edit-card .btn-ghost');
+      expect(get('[name=title0]').value).toBe('一次退款');
+      expect(get('.sc-edit-card .btn-ghost').disabled).toBe(true);
+      expect(get('.sc-edit-card .pill').textContent).toBe('R-refund-010.S2');
+      fill('title', '退款');
+      fill('body', '说明');
+      fill('GIVEN0', '已支付');
+      fill('WHEN0', '申请退款');
+      fill('THEN0', '退回原账户');
+      click('[form=spec-editor]');
+      expect(submit).not.toHaveBeenCalled();
+      await act(async () => {
+        get('.spec-modal .btn-primary').click();
+        await Promise.resolve();
+      });
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: 'create',
+          capability: 'pay-refund',
+          repo,
+          requirementId: 'R-refund-010',
+          scenarios: [
+            { id: 'R-refund-010.S2', title: '一次退款', body: '- GIVEN 已支付\n- WHEN 申请退款\n- THEN 退回原账户' },
+          ],
+        }),
+      );
+    } finally {
+      unmount();
+    }
+  });
   it('TC-UI-005 主干通过仍展示漂移，场景缺失与对应扫描记录只计一次', () => {
     const base = XINGHE_CURRENT_REQUIREMENTS[0]!;
     const repo = base.repo;
@@ -316,7 +399,8 @@ describe('多仓库现行规格', () => {
       expect(rows[0]!.querySelector('.req-icon-circle.fail')).toBeTruthy();
       expect(rows[0]!.querySelector('.status-inline.ok')?.textContent).toBe('全部通过');
       expect(rows[0]!.querySelector('.tag-changing')?.textContent).toBe('PY-1051 MODIFIED');
-      expect(rows[0]!.querySelector('.req-line-2')?.textContent).toBe('SF-0987 登录处理（已归档）');
+      expect(rows[0]!.querySelector('.req-line-2')?.textContent).toBe('SF-0987 · 已归档');
+      expect(rows[1]!.querySelector('.req-line-2')?.textContent).toBe('暂无关联工作');
       expect(rows[1]!.querySelector('.req-icon-circle.warn')).toBeTruthy();
       expect(rows[1]!.querySelector('.status-inline.warn')?.textContent).toBe('缺少用例');
       expect(rows[1]!.querySelector('.scene-main')?.textContent).toBe('追溯 1/2 场景');
