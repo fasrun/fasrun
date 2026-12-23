@@ -194,6 +194,9 @@ function DriftPanel({
   );
 }
 
+function specKey(spec: SpecRequirementItem) {
+  return spec.status === 'synced' ? JSON.stringify([spec.repo, spec.specPath, spec.id]) : spec.id;
+}
 function summarize(spec: SpecRequirementItem, drifts: SpecWebStateSnapshot['drifts']) {
   const related = drifts.filter((d) => d.requirementId === spec.id);
   const pending = related.filter((d) => d.status === 'open').length;
@@ -203,6 +206,7 @@ function summarize(spec: SpecRequirementItem, drifts: SpecWebStateSnapshot['drif
   const text = [
     spec.id,
     spec.title,
+    spec.body,
     spec.repo,
     spec.capabilityLabel,
     spec.specPath,
@@ -230,7 +234,7 @@ function SpecCard({
   return (
     <article
       tabIndex={-1}
-      id={'spec-' + spec.id}
+      id={'spec-' + specKey(spec)}
       data-testid={'spec-req-' + spec.id}
       className={'spec-card bar-' + tone}
     >
@@ -289,14 +293,18 @@ function SpecCard({
                     )}
                   </div>
                 </div>
-                <div className="gherkin-grid">
-                  {(['given', 'when', 'then'] as const).map((k) => (
-                    <div key={k} style={{ display: 'contents' }}>
-                      <span className={'g-kw ' + k}>{k.toUpperCase()}</span>
-                      <span className="g-txt">{sc[k]}</span>
-                    </div>
-                  ))}
-                </div>
+                {sc.body ? (
+                  <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{sc.body}</pre>
+                ) : (
+                  <div className="gherkin-grid">
+                    {(['given', 'when', 'then'] as const).map((k) => (
+                      <div key={k} style={{ display: 'contents' }}>
+                        <span className={'g-kw ' + k}>{k.toUpperCase()}</span>
+                        <span className="g-txt">{sc[k]}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -320,7 +328,7 @@ function SpecsContent({ state, actions, canCreateFixWork = true }: CurrentSpecsP
   const [source, setSource] = useState('');
   const [inspector, setInspector] = useState<{ id: string; tab: InspectorTab } | null>(null);
   const items = requirements.map((r) => summarize(r, drifts));
-  const selected = items.find((i) => i.spec.id === inspector?.id);
+  const selected = items.find((i) => specKey(i.spec) === inspector?.id);
   const domains = new Map(requirements.map((r) => [r.capability, r.capabilityLabel]));
   const repos = [...new Set(requirements.map((r) => r.repo))];
   const scenes = requirements.flatMap((r) => r.scenarios);
@@ -540,11 +548,11 @@ function SpecsContent({ state, actions, canCreateFixWork = true }: CurrentSpecsP
           )}
           {filtered.map((item) => (
             <SpecCard
-              key={item.spec.id}
+              key={specKey(item.spec)}
               item={item}
               compact={compact}
               jump={jump}
-              inspect={(tab) => setInspector({ id: item.spec.id, tab })}
+              inspect={(tab) => setInspector({ id: specKey(item.spec), tab })}
             />
           ))}
           {!filtered.length && (

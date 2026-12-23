@@ -100,16 +100,16 @@ async function setupWebhookDualHost() {
   const orgId = newId('org');
   const admin = await directory.createMember({
     orgId,
-    name: 'Platform Admin',
+    name: 'Organization Admin',
     email: 'admin-wh@example.com',
     actorId: 'sys',
   });
   await authz.assignRole({
     orgId,
     memberId: admin.id,
-    roleCode: 'platform_admin',
-    scopeType: 'platform',
-    scopeRefId: 'plt_01J00000000000000000000001',
+    roleCode: 'org_admin',
+    scopeType: 'organization',
+    scopeRefId: orgId,
     actorId: 'sys',
     requestId: 'req-wh-admin',
   });

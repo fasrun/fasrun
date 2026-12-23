@@ -88,24 +88,13 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         (b10.container.querySelector('[data-testid="repo-edit-btn-xinghe/trade-core"]') as HTMLButtonElement).click();
       });
       // Selecting L3 when orgMaxAutonomyLevel is L2 MUST be blocked!
-      const select = b10.container.querySelector(
-        '[data-testid="repo-autonomy-select-xinghe/trade-core"]',
-      ) as HTMLSelectElement;
-      act(() => {
-        select.value = 'L3';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      act(() => {
-        (b10.container.querySelector('[data-testid="repo-save-btn-xinghe/trade-core"]') as HTMLButtonElement).click();
-      });
-      expect(b10.container.querySelector('[data-testid="repo-autonomy-error"]')).not.toBeNull();
+      const levels = b10.container.querySelector('[data-testid="repo-autonomy-select-xinghe/trade-core"]')!;
+      const blocked = levels.querySelector<HTMLInputElement>('[value="L3"]')!;
+      expect(blocked.disabled).toBe(true);
+      act(() => blocked.click());
+      expect(blocked.checked).toBe(false);
       expect(updateRepoSetting).not.toHaveBeenCalled();
-
-      // Selecting L1 succeeds!
-      act(() => {
-        select.value = 'L1';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      act(() => levels.querySelector<HTMLInputElement>('[value="L1"]')!.click());
       act(() => {
         (b10.container.querySelector('[data-testid="repo-save-btn-xinghe/trade-core"]') as HTMLButtonElement).click();
       });
@@ -181,17 +170,63 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     try {
       expect(container.querySelector('[data-testid^="repo-edit-btn-"]')).toBeNull();
       expect(container.querySelectorAll('.repo-table tbody tr')).toHaveLength(state.repoSettings.length);
+      expect(container.querySelector('.inspector-card')).toBeNull();
+      const open = () =>
+        act(() => {
+          container.querySelector<HTMLButtonElement>('.repo-name')!.click();
+        });
+      open();
       expect(container.querySelector('.inspector-card')).not.toBeNull();
+      expect(container.querySelector('[data-tab=config]')).toBeNull();
+      act(() => {
+        container.querySelector<HTMLButtonElement>('.fr-drawer header button')!.click();
+      });
       const cards = container.querySelectorAll<HTMLButtonElement>('.kpi-card');
       act(() => {
         cards[1]!.click();
       });
       expect(container.querySelector('.inspector-card')).toBeNull();
-      expect(container.querySelector('.empty')?.textContent).toContain('暂无仓库');
+      expect(container.querySelector('.empty')?.textContent).toContain('没有符合当前筛选条件的仓库');
       act(() => {
         cards[0]!.click();
       });
+      expect(container.querySelector('.fr-drawer')).toBeNull();
+      open();
       expect(container.querySelector('.inspector-card')).not.toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('shares one drawer and guards the configuration draft across repository tabs', () => {
+    const save = vi.fn(),
+      specs = vi.fn();
+    const { container, unmount } = renderElement(
+      <RepositoriesPage state={state} actions={{ updateRepoSetting: save }} onSpecs={specs} />,
+    );
+    const click = (s: string) =>
+      act(() => {
+        container.querySelector<HTMLButtonElement>(s)!.click();
+      });
+    try {
+      click('.repo-name');
+      const drawer = container.querySelector('.fr-drawer')!;
+      expect(drawer.querySelector('[data-tab=overview]')?.getAttribute('aria-selected')).toBe('true');
+      click('[data-tab=config]');
+      click('.repo-choice input[value=L1]');
+      click('[data-tab=runs]');
+      expect(drawer.querySelector('[data-tab=config] i')).not.toBeNull();
+      expect(drawer.textContent).toContain('最近 CI 状态');
+      click('.ins-foot button');
+      expect(container.querySelector('.fr-dialog')).not.toBeNull();
+      expect(specs).not.toHaveBeenCalled();
+      click('.fr-dialog header button');
+      click('[data-tab=config]');
+      expect(container.querySelector('.fr-drawer')).toBe(drawer);
+      expect(container.querySelectorAll('.fr-drawer')).toHaveLength(1);
+      expect(drawer.querySelector<HTMLInputElement>('[value=L1]')?.checked).toBe(true);
+      click('.repo-form button[type=submit]');
+      expect(save).toHaveBeenCalledOnce();
+      expect(container.querySelector('.fr-drawer')).toBeNull();
     } finally {
       unmount();
     }
@@ -207,9 +242,26 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     try {
       expect(container.querySelector('.kpi-val')?.textContent).toBe('0');
       expect(container.querySelector('[data-testid^="repo-edit-btn-"]')).toBeNull();
-      expect(container.querySelector('.empty')?.textContent).toContain('暂无仓库');
+      expect(container.querySelector('.empty')?.textContent).toContain('暂无已接入的代码仓库');
     } finally {
       unmount();
     }
   });
+});
+
+import { repositoryPath } from './RepositoryEditor.js';
+it('normalizes only GitHub repository remotes without accepting other hosts, embedded credentials or paths', () => {
+  for (const remote of [
+    'owner/repo',
+    'https://github.com/owner/repo.git',
+    'git@github.com:owner/repo.git',
+    'https://github.com/owner/repo/',
+  ])
+    expect(repositoryPath(remote)).toBe('owner/repo');
+  for (const remote of [
+    'https://other.example/owner/repo',
+    'https://name@github.com/owner/repo',
+    'https://github.com/owner/repo/issues',
+  ])
+    expect(repositoryPath(remote)).toBe(remote);
 });

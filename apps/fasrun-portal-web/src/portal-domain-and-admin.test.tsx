@@ -77,7 +77,7 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
       expect(find('.wl-primary:disabled')).toBeTruthy();
       click('.wl-option');
       click('.wl-primary');
-      expect(find('[data-testid="portal-notice-banner"]')?.textContent).toContain('已采纳推荐项');
+      expect(find('[data-testid="toast-stack"]')?.textContent).toContain('已采纳推荐项');
       expect(find('[data-testid="work-row-SF-1051"]')).toBeNull();
       expect(find('.wl-steps pre')).toBeNull();
     } finally {
@@ -112,7 +112,7 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
       expect(container.querySelectorAll('.wd-tabs button')).toHaveLength(5);
       expect(find('.wd-focus .wl-option[aria-pressed=true]')?.textContent).toContain('推荐');
       act(() => find('.wd-focus .wl-primary')!.click());
-      expect(find('[data-testid="portal-notice-banner"]')?.textContent).toContain('已采纳推荐项');
+      expect(find('[data-testid="toast-stack"]')?.textContent).toContain('已采纳推荐项');
       expect(find('.wd-focus .wl-primary')).toBeNull();
       act(() => {
         find('.wd-tabs button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
@@ -182,7 +182,7 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
       act(() => {
         (container.querySelector('[data-testid="inspect-data-ref-ref_spec_1051"]') as HTMLButtonElement).click();
       });
-      expect(container.querySelector('[data-testid="portal-notice-banner"]')?.textContent).toContain('ref_spec_1051');
+      expect(container.querySelector('[data-testid="toast-stack"]')?.textContent).toContain('ref_spec_1051');
 
       // Switch to 评审 tab and verify dependency-ordered PR chain + separation of duties
       act(() => {
@@ -289,6 +289,9 @@ describe('TC-UI-004 Admin Console (C1 Dispatch, C2 Traces, C3 Nodes), Role Visib
     const memberRender = renderApp(<PortalWorkbenchApp initialPath="/admin/traces" rolePreset="member" />);
     try {
       expect(memberRender.container.querySelector('[data-testid="page-forbidden"]')).not.toBeNull();
+      act(() =>
+        memberRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click(),
+      );
       expect(memberRender.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
     } finally {
       memberRender.unmount();

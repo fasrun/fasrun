@@ -1,3 +1,4 @@
+import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 // Edge gateway service for fasrun-connect-svc: ZERO database access, local AES-256-GCM envelope crypto (SF-5 T007, D-7, R-connect-001).
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
@@ -262,6 +263,7 @@ export function createConnectGatewayService(options: {
   }
 
   async function getCachedEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]> {
+    if (cacheTtlMs === 0) return options.storeClient.listEnvelopes(orgId, integrationId);
     const key = `${orgId}:${integrationId}`;
     const now = Date.now();
     const cached = envelopeCache.get(key);
@@ -406,15 +408,15 @@ export function createConnectGatewayService(options: {
         });
       }
 
-      const normalized = adapter.normalizeWebhook(eventType, parsedPayload);
       const binding = await options.storeClient.getIntegration(orgId, input.integrationId);
+      const normalized = adapter.normalizeWebhook(eventType, parsedPayload, binding?.config);
       if (
         !binding ||
         binding.disabledAt ||
         binding.provider !== 'github' ||
         (binding.config.credentialType &&
           normalized.workItem &&
-          !binding.scope.includes(normalized.workItem.repo.toLowerCase()))
+          !matchesIntegrationScope(binding.scope, normalized.workItem.repo.toLowerCase()))
       )
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid GitHub repository binding');
 

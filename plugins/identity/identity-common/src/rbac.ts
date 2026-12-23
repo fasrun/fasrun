@@ -100,7 +100,7 @@ export interface BuiltInPermissionRuleDefinition {
   readonly note?: string;
 }
 
-export const PERMISSION_MATRIX_VERSION = '2.17.0';
+export const PERMISSION_MATRIX_VERSION = '2.18.0';
 
 const WORK_VIEW_ROLES: readonly BuiltInRoleCode[] = [
   'org_admin',
@@ -268,7 +268,7 @@ export const BUILT_IN_PERMISSION_MATRIX: readonly BuiltInPermissionRuleDefinitio
   {
     ruleKey: 'builtin.member.manage',
     permission: 'member.manage',
-    grantedRoles: ['org_admin', 'platform_admin'],
+    grantedRoles: ['org_admin'],
     dynamicDomains: [],
     pendingObjectChecks: ['sod_on_assignment'],
   },
@@ -328,7 +328,7 @@ export const BUILT_IN_PERMISSION_MATRIX: readonly BuiltInPermissionRuleDefinitio
   {
     ruleKey: 'builtin.integration.manage',
     permission: 'integration.manage',
-    grantedRoles: ['platform_admin'],
+    grantedRoles: ['org_admin'],
     dynamicDomains: [],
   },
   {

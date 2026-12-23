@@ -8,7 +8,7 @@ import { buildPortalCspHeader } from '@fasrun/frontend-app';
 import type { FrontendPluginManifest } from '@fasrun/frontend-plugin-api';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { pino, type Logger } from 'pino';
-import { registerOidc, type PortalOidcOptions } from './auth.js';
+import { localRealmReady, registerOidc, type PortalOidcOptions } from './auth.js';
 import { registerHostRoutes } from './http.js';
 
 /** Loopback by default; container images and the Helm chart set 0.0.0.0 (SF-1 T018, T019). */
@@ -79,7 +79,50 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   const cspHeader = buildPortalCspHeader(options.plugins ?? [], extraOrigins.length > 0 ? { extraOrigins } : undefined);
   const server = Fastify({ logger: false });
   const oidc = options.oidc ?? (env.FASRUN_OIDC_ISSUER ? { issuer: env.FASRUN_OIDC_ISSUER } : undefined);
-  const auth = oidc ? registerOidc(server, oidc, env, coreUrl) : undefined;
+  // Separate from the container readiness probe. Avoid redirecting to an unavailable login service.
+  const ready = async (login: boolean) => {
+    try {
+      await access(index, constants.R_OK);
+      if (coreUrl) {
+        const response = await fetch(coreUrl + '/readyz', { redirect: 'error', signal: AbortSignal.timeout(2000) });
+        await response.text();
+        if (!response.ok) return false;
+      }
+      return (
+        !login ||
+        !oidc ||
+        new URL(oidc.issuer).hostname !== '127.0.0.1' ||
+        (await localRealmReady(oidc.issuer.replace(/\/+$/, '')))
+      );
+    } catch {
+      return false;
+    }
+  };
+  const maintenance = async () => {
+    const html = await readFile(index, 'utf8').catch(() => '');
+    // Reuse only the boot frame. No application entry points, session or tenant data.
+    const style = html.match(/<style>[\s\S]*?<\/style>/)?.[0] ?? '';
+    const frame =
+      html.match(/<section class="boot"[\s\S]*?<\/section>/)?.[0] ??
+      '<section class="boot" role="status"><strong>Fasrun</strong><progress></progress><span></span></section>';
+    return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭</title>${style}<script defer src="/maintenance.js"></script></head><body data-maintenance>${frame.replace('正在准备工作空间', '正在维护或更新，服务恢复后将自动刷新。')}</body></html>`;
+  };
+  server.get('/portal-ready', async (request, reply) => {
+    const login = (request.query as { login?: string }).login === '1';
+    return reply
+      .header('cache-control', 'no-store')
+      .code((await ready(login)) ? 204 : 503)
+      .send();
+  });
+  server.get('/maintenance.html', async (_, reply) =>
+    reply
+      .header('content-security-policy', cspHeader)
+      .header('referrer-policy', 'no-referrer')
+      .header('cache-control', 'no-store')
+      .type('text/html; charset=utf-8')
+      .send(await maintenance()),
+  );
+  const auth = oidc ? registerOidc(server, oidc, env, coreUrl, ready, maintenance, cspHeader) : undefined;
   registerHostRoutes(server, logger, { ready: () => access(index, constants.R_OK) });
 
   // Reverse proxy /api/* to FASRUN-CORE-SVC (including SSE streaming passthrough per SF-7 D-8)
@@ -206,6 +249,11 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
           );
       if (auth) {
         reply.header('cache-control', 'no-store');
+        if (!(await ready(false)))
+          return reply
+            .code(503)
+            .type(contentType)
+            .send(await maintenance());
         if (!(await auth.current(request))) {
           if (path.startsWith('/auth/') || path.startsWith('/static/')) return reply.code(404).send();
           return reply.redirect('/auth/login?returnTo=' + encodeURIComponent(request.url));

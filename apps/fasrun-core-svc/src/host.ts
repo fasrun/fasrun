@@ -1,3 +1,4 @@
+import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -39,8 +40,10 @@ import {
   createWebhookSubscriptionRepository,
   createWebhookSubscriptionService,
   parseMasterKeyring,
+  collaborationClient,
   githubClient,
   githubRepo,
+  gitRepo,
   type GithubSnapshot,
   registerConnectAdminRoutes,
   registerConnectExtensibilityRoutes,
@@ -649,7 +652,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const github = githubClient(config.get('CONNECT_URL'), internalToken);
   registerConnectAdminRoutes(assembled.server, {
     github,
-    recordGithubHealth: (orgId, id, status) => connectRepo.recordGithubHealth(orgId, id, status),
+    management: {
+      repository: connectRepo,
+      audit,
+      url: config.get('CONNECT_URL'),
+      internalToken,
+      teamIds: async (orgId) => (await identityDirectoryRepo.listTeams(orgId)).map((team) => team.id),
+    },
+    collaboration: collaborationClient(config.get('CONNECT_URL'), internalToken),
+    findProvider: async (orgId, id) => (await connectRepo.findIntegrationById(orgId, id))?.provider,
+    recordIntegrationHealth: (orgId, id, status) => connectRepo.recordIntegrationHealth(orgId, id, status),
     async authorizePull(request, repo, id) {
       const principal = request.fasrunPrincipal!;
       const teamId = request.fasrunScope?.teamId;
@@ -725,7 +737,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (
           !setting?.teamId ||
           integration?.disabledAt ||
-          !integration?.scope.includes(repo.data) ||
+          !integration ||
+          !matchesIntegrationScope(integration.scope, repo.data) ||
           cache?.parsedSummary.integrationId !== body.integrationId
         )
           return 'unmanaged';
@@ -1124,6 +1137,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       return { mode: 'forbidden', isOrgAdmin: false, isPurePlatformAdmin: true };
     },
+    teamScope: (request) => request.fasrunScope?.teamId,
     resolvePersonalScope: async ({ orgId, principalId }) => {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
       const hasOrgAdmin = assignments.some((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin');
@@ -1567,7 +1581,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     teamScope: (request) => request.fasrunScope?.teamId,
     async createManagedWork(input) {
       const { orgId, payload } = input;
-      const repo = payload.repo.toLowerCase();
+      const repo = githubRepo.safeParse(payload.repo).data ?? payload.repo;
       const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
       if (!setting) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先接入目标仓库');
       if (setting.teamId && setting.teamId !== payload.teamId)
@@ -1655,6 +1669,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     (async (orgId) => {
       const policies = await securityPolicyService.listActivePolicies(orgId);
       for (const pol of policies) {
+        if (pol.scopeType !== 'organization' || pol.scopeRefId !== orgId || pol.category !== 'content_exclusion')
+          continue;
         const ceiling = pol.rulePayload['maxAutonomyLevel'];
         if (ceiling === 'L1' || ceiling === 'L2' || ceiling === 'L3') return ceiling;
       }
@@ -1717,20 +1733,31 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           .filter((f) => repos.has(f.repo) && f.parsedSummary.integrationId)
           .map((f) => [f.repo, f.parsedSummary.integrationId]),
       );
-      return { environments, integrations };
+      const byId = new Map((await connectRepo.listIntegrations(orgId)).map((i) => [i.id, i.provider]));
+      const providers = Object.fromEntries(
+        Object.entries(integrations).map(([repo, id]) => [repo, byId.get(String(id))]),
+      );
+      return { environments, integrations, providers, orgMaxAutonomyLevel: await resolveOrgMaxAutonomyLevel(orgId) };
     },
     async syncRepository(orgId, actorId, requestId, input, connect, team) {
-      const repo = githubRepo.parse(input.repo);
+      const repo = githubRepo.safeParse(input.repo).data ?? gitRepo.parse(input.repo);
       await initializeDefaults(orgId);
       const previous = await knowledgeRepo.getRepoSetting(orgId, repo);
       if (!connect && !previous) throw new FasrunError(ErrorCodes.NOT_FOUND, '请先接入仓库');
       const current = (await knowledgeRepo.getLatestFasfileCache(orgId, repo))?.parsedSummary.integrationId;
-      const id = (connect && input.integrationId) || current;
-      const integration = (await connectRepo.listIntegrations(orgId)).find(
-        (item) =>
-          item.provider === 'github' && !item.disabledAt && item.scope.includes(repo) && (!id || id === item.id),
+      const id = connect ? input.integrationId : current;
+      const integration = selectIntegration(
+        (await connectRepo.listIntegrations(orgId)).filter(
+          (item) =>
+            ['github', 'gitlab', 'gitee', 'custom'].includes(item.provider) &&
+            (!input.provider || item.provider === input.provider) &&
+            (item.provider === 'github' ? githubRepo.safeParse(repo).success : gitRepo.safeParse(repo).success) &&
+            !item.disabledAt,
+        ),
+        repo,
+        typeof id === 'string' ? id : undefined,
       );
-      if (!integration) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先在外部接入中登记该仓库的 GitHub 凭据');
+      if (!integration) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先在连接器中登记该平台和仓库的凭据');
       const teams = await identityDirectoryRepo.listTeams(orgId);
       const teamId = (connect && input.teamId) || previous?.teamId || team || teams[0]?.id;
       if (
@@ -1774,7 +1801,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             branch,
             commitSha: sha,
             rawContent: fasfile,
-            sourceUrl: 'https://github.com/' + repo + '/blob/' + sha + '/Fasfile',
+            sourceUrl:
+              integration.provider === 'github'
+                ? 'https://github.com/' + repo + '/blob/' + sha + '/Fasfile'
+                : 'https://' +
+                  repo +
+                  (integration.provider === 'gitlab'
+                    ? '/-/blob/'
+                    : integration.provider === 'gitee'
+                      ? '/blob/'
+                      : '/src/commit/') +
+                  sha +
+                  '/Fasfile',
           },
           snapshot: { integrationId: integration.id, specFiles },
         });
@@ -1820,6 +1858,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           : undefined;
       if (targetWorkId) {
         const work = await orchestrationRepository.findWorkById(authInput.orgId, targetWorkId);
+        if (work && authInput.teamId && work.teamId !== authInput.teamId) return { allowed: false };
         if (work) {
           resource = {
             ...resource,
@@ -1965,10 +2004,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         now,
       });
     },
-    listReadableItems: async ({ orgId, query, contextRef }) => {
+    listReadableItems: async ({ orgId, query, contextRef, memberId }) => {
       const [works, todos, activePolicies, budgets, guidelines] = await Promise.all([
         orchestrationRepository.listWorks(orgId),
-        todoNotificationService.listTodos({ orgId, status: 'pending' }),
+        todoNotificationService.listTodos({
+          orgId,
+          status: 'pending',
+          ...(memberId ? { memberId } : {}),
+          ...(contextRef?.teamId ? { teamId: contextRef.teamId } : {}),
+        }),
         securityPolicyService.listActivePolicies(orgId),
         governanceBudgetService.listBudgetUsageSummaries(orgId),
         knowledgeService.listGuidelines(orgId),
@@ -1976,6 +2020,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
       const allItems: AssistantReadableItem[] = [];
       for (const w of works) {
+        if (contextRef?.teamId && w.teamId !== contextRef.teamId) continue;
         allItems.push({
           id: w.id,
           entityType: 'work',
@@ -2226,9 +2271,118 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
 
+  // Bind a read-only model catalog to a specific tenant and team. The catalog must
+  // be reachable without passing credentials through Core or the portal.
+  const assistantGateways = config.get('ASSISTANT_GATEWAYS');
+  async function probeAssistantCatalog(modelsUrl: string) {
+    const url = new URL(modelsUrl);
+    if (
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))
+    )
+      return new Set<string>();
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(3000),
+      redirect: 'error',
+      headers: { accept: 'application/json' },
+    });
+    const text = await response.text();
+    if (!response.ok) return new Set<string>();
+    const catalog = JSON.parse(text) as { data?: { id: string }[] };
+    return new Set(Array.isArray(catalog.data) ? catalog.data.map((m) => m?.id) : []);
+  }
+  async function assistantGateway(orgId: string, memberId: string, teamId: string) {
+    const teams = await resolveMemberTeams(orgId, memberId);
+    if (
+      !teams.includes(teamId) &&
+      !(await rbacRepo.listActiveRoleAssignments(orgId, memberId)).some(
+        (r) => r.scopeType === 'organization' && r.roleCode === 'org_admin',
+      )
+    )
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '当前账号无权使用该团队模型。');
+
+    if (!assistantGateways) return { status: 'unconfigured' } as const;
+    try {
+      const bindings: unknown = JSON.parse(assistantGateways);
+      if (!Array.isArray(bindings)) return { status: 'unavailable' } as const;
+      const scoped = bindings.filter(
+        (row: Record<string, unknown>) => row?.orgId === orgId && row.teamId === teamId,
+      ) as Record<string, unknown>[];
+      if (!scoped.length) return { status: 'unconfigured' } as const;
+      // Only configured models that still appear in their own catalog are selectable.
+      // Share a probe within one request, never across teams or subsequent sends.
+      const probes = new Map<string, Promise<Set<string>>>();
+      const candidates: { modelsUrl: string; provider: string; modelId: string }[] = [];
+      const seen = new Set<string>();
+      for (const { modelsUrl, provider, modelId } of scoped) {
+        if (
+          typeof modelsUrl !== 'string' ||
+          typeof provider !== 'string' ||
+          typeof modelId !== 'string' ||
+          !provider.trim() ||
+          !modelId.trim() ||
+          provider.length > 80 ||
+          modelId.length > 120
+        )
+          return { status: 'unavailable' } as const;
+        const key = JSON.stringify([provider, modelId]);
+        if (seen.has(key)) return { status: 'unavailable' } as const;
+        seen.add(key);
+        candidates.push({ modelsUrl, provider, modelId });
+      }
+      const available = await Promise.all(
+        candidates.map(async ({ modelsUrl, provider, modelId }) => {
+          let probe = probes.get(modelsUrl);
+          if (!probe) {
+            probe = probeAssistantCatalog(modelsUrl).catch(() => new Set<string>());
+            probes.set(modelsUrl, probe);
+          }
+          if ((await probe).has(modelId)) return { provider, modelId };
+        }),
+      );
+      const models = available.filter((m) => m !== undefined);
+      return models.length ? ({ status: 'ready', models } as const) : ({ status: 'unavailable' } as const);
+    } catch {
+      return { status: 'unavailable' } as const;
+    }
+  }
+  assembled.server.get(
+    '/api/entry/v1/assistant/gateway',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Check the selected team’s assistant model catalog',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401 });
+      const { orgId } = principal;
+      const teamId = request.fasrunScope?.teamId;
+      const memberId = principal.memberId ?? principal.principalId;
+      reply.header('cache-control', 'no-store');
+      if (!teamId) return { orgId, teamId: null, status: 'select-team' };
+      return { orgId, teamId, ...(await assistantGateway(orgId, memberId, teamId)) };
+    },
+  );
+
   registerEntryAssistantRoutes(assembled.server, {
     prefix: '/api/entry/v1',
     assistantService,
+    selectedTeam: (request) => request.fasrunScope?.teamId,
+    actionInTeam: async (orgId, teamId, id) => {
+      const msg = await assistantRepo.findMessageByActionCardId(orgId, id);
+      return (
+        !!msg && (await assistantRepo.getConversationById(orgId, msg.conversationId))?.contextRef.teamId === teamId
+      );
+    },
+    ...(assistantGateways ? { assistantGateway } : {}),
     resolveActorName: async (orgId, memberId) => {
       const m = await identityDirectoryRepo.getMemberById(orgId, memberId);
       return m?.name;
@@ -2340,6 +2494,183 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   };
 
   assembled.server.get(
+    '/api/entry/v1/admin-templates',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Execution environment template metadata for tenant management',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const { orgId } = principal,
+        teamId = request.fasrunScope?.teamId;
+      const roles = await rbacRepo.listActiveRoleAssignments(orgId, principal.memberId ?? principal.principalId);
+      if (
+        !roles.some(
+          (r) =>
+            (r.scopeType === 'organization' && ['org_admin', 'env_template_admin'].includes(r.roleCode)) ||
+            (r.scopeType === 'team' && r.scopeRefId === teamId && r.roleCode === 'env_template_admin'),
+        )
+      )
+        return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+      const [templates, repos] = await Promise.all([
+        environmentRepository.listEnvTemplates(orgId),
+        knowledgeService.listRepoSettings(orgId),
+      ]);
+      return {
+        items: templates.map((t) => ({
+          orgId,
+          id: t.id,
+          name: t.name,
+          version: t.version,
+          executorChain: t.executorChain.map((x) => x.executor),
+          allowedCallModes:
+            t.callModePreference === 'api_only'
+              ? ['team_api']
+              : t.allowApiFallback
+                ? ['personal_subscription', 'team_api']
+                : ['personal_subscription'],
+          sandboxMode: null,
+          networkEgressPolicy: t.allowedDomains.join('、') || '—',
+          updatedAt: t.updatedAt,
+          referencedRepos: repos
+            .filter((r) => (!teamId || r.teamId === teamId) && r.defaultEnvTemplateId === t.id)
+            .map((r) => r.repo),
+        })),
+      };
+    },
+  );
+
+  // Tenant console. Never return executor configuration, credentials, logs or work payloads.
+  assembled.server.get(
+    '/api/entry/v1/admin-runtime',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'observe.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Current tenant and team operational dashboard',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      const { orgId } = principal;
+      const memberId = principal.memberId ?? principal.principalId;
+      const teamId = request.fasrunScope?.teamId;
+      const roles = await rbacRepo.listActiveRoleAssignments(orgId, memberId);
+      const orgWide = roles.some(
+        (r) => r.scopeType === 'organization' && ['org_admin', 'operator'].includes(r.roleCode),
+      );
+      if (
+        !orgWide &&
+        (!teamId ||
+          !roles.some(
+            (r) => r.scopeType === 'team' && r.scopeRefId === teamId && ['team_lead', 'operator'].includes(r.roleCode),
+          ))
+      )
+        return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+      const now = Date.now();
+      const [runs, nodes, teams, limits, pending] = await Promise.all([
+        environmentRepository.listOperationalRuns(orgId, teamId ?? undefined, new Date(now - 86400000)),
+        environmentRepository.listNodes(orgId),
+        identityDirectoryRepo.listTeams(orgId),
+        todoNotificationService.listTeamPendingLimits(orgId),
+        todoNotificationService.listTodos({ orgId, status: 'pending', ...(teamId ? { teamId } : {}) }),
+      ]);
+      const teamNames = new Map(teams.map((t) => [t.id, t.name]));
+      const queue = runs.filter((r) => r.status === 'queued');
+      const works = new Map(
+        queue.length
+          ? (await orchestrationRepository.listWorks(orgId))
+              .filter((w) => !teamId || w.teamId === teamId)
+              .map((w) => [w.id, w])
+          : [],
+      );
+      const byTeam = new Map<string, number>();
+      for (const todo of pending) byTeam.set(todo.teamId, (byTeam.get(todo.teamId) ?? 0) + 1);
+      return {
+        orgId,
+        memberId,
+        teamId: teamId ?? null,
+        running: runs.filter((r) => r.status === 'running').length,
+        failed: runs.filter((r) => r.status === 'failed').length,
+        waiting: pending.length,
+        dispatchQueue: queue.map((run) => {
+          const work = works.get(run.workId);
+          return {
+            orgId,
+            id: run.id,
+            teamId: run.teamId ?? '',
+            teamName: teamNames.get(run.teamId ?? '') ?? '—',
+            workId: run.workId,
+            workKey: run.workId,
+            workTitle: work?.title ?? '',
+            executionId: run.id,
+            priority: work?.scheduleRuleId ? 'scheduled' : (work?.dispatchPriority ?? 0) > 0 ? 'urgent' : 'normal',
+            queueReason: run.queueReason ?? '—',
+            queuedDurationMs: Math.max(0, now - Date.parse(run.createdAt)),
+            callMode: run.callMode,
+          };
+        }),
+        escalations: pending
+          .filter((t) => t.escalationLevel > 0)
+          .map((t) => ({
+            orgId,
+            teamId: t.teamId,
+            teamName: teamNames.get(t.teamId) ?? t.teamId,
+            todoId: t.id,
+            workKey: t.workId,
+            title: t.title,
+            escalationLevel: t.escalationLevel,
+            escalatedTo: t.escalatedToMemberIds.join('、'),
+            overdueDurationMs: t.deadlineAt ? Math.max(0, now - Date.parse(t.deadlineAt)) : 0,
+          })),
+        teamBacklogs: limits
+          .filter((l) => !teamId || l.teamId === teamId)
+          .map((l) => {
+            const count = byTeam.get(l.teamId) ?? 0;
+            return {
+              orgId,
+              teamId: l.teamId,
+              teamName: teamNames.get(l.teamId) ?? l.teamId,
+              memberCount: l.memberCount,
+              pendingCount: count,
+              pendingLimit: l.maxPendingDecisions,
+              proactivePaused: count >= l.maxPendingDecisions,
+            };
+          }),
+        nodes: nodes
+          .filter((n) => n.status !== 'revoked' && (!teamId || n.teamIds.includes(teamId)))
+          .map((n) => ({
+            nodeId: n.id,
+            orgId,
+            teamIds: teamId ? [teamId] : n.teamIds,
+            teamNames: (teamId ? [teamId] : n.teamIds).map((id) => teamNames.get(id) ?? id),
+            hostname: n.name,
+            ownerName: n.ownerMemberId,
+            osArch: [n.labels.os, n.labels.arch].filter(Boolean).join('/') || '—',
+            status: n.status === 'online' && n.activeRuns ? 'busy' : n.status,
+            version: n.nodeVersion,
+            compatible: n.status !== 'incompatible',
+            callMode: n.enabledCallModes[0],
+            activeSlots: n.activeRuns,
+            maxSlots: n.maxConcurrency,
+            lastHeartbeatAt: n.lastSeenAt,
+            mtlsCertExpiresAt: '—',
+            offlineSpoolPendingCount: null,
+          })),
+      };
+    },
+  );
+
+  assembled.server.get(
     '/api/entry/v1/workbench-summary',
     {
       config: {
@@ -2385,6 +2716,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ).length,
         pendingTodos: todos.length,
         openDrifts: drifts.filter((d) => visibleRepos.has(d.repo)).length,
+        currentSpecs: await specRepo.countCurrentSpecs(orgId, [...visibleRepos]),
         repositories: visibleRepos.size,
         onlineNodes: visibleNodes.filter((n) => n.status === 'online').length,
         totalNodes: visibleNodes.length,

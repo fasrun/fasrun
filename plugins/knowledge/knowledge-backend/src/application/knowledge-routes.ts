@@ -15,6 +15,7 @@ import type { KnowledgeGovernanceService } from './knowledge-service.js';
 const repositoryInput = UpsertRepoSettingInputSchema.partial().extend({
   repo: z.string().trim().min(1),
   integrationId: z.string().optional(),
+  provider: z.enum(['github', 'gitlab', 'gitee', 'custom']).optional(),
 });
 export interface RegisterKnowledgeRoutesOptions {
   syncRepository?: (

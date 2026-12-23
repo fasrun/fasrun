@@ -59,8 +59,8 @@ export const GITHUB_PROVIDER_ADAPTER: ConnectProviderAdapter = {
     return verifyGitHubWebhookSignature(rawBody, signatureHeader, webhookSecret);
   },
 
-  normalizeWebhook(eventType, payload) {
-    return normalizeGitHubWebhookPayload(eventType, payload);
+  normalizeWebhook(eventType, payload, config) {
+    return normalizeGitHubWebhookPayload(eventType, payload, config);
   },
 
   executeWriteback(input) {

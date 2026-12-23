@@ -1,162 +1,592 @@
-// B10 Repositories & Project Parameters Page with org autonomy ceiling enforcement (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
-import { useLayoutEffect, useRef, useState } from 'react';
-import { compareAutonomyLevels, type KnowledgeAutonomyLevel } from '@fasrun/plugin-knowledge-common';
-import { X } from '@fasrun/ui';
-import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, RepoSettingView } from './types.js';
+import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
+import {
+  AlertTriangle,
+  Button,
+  ConfirmDialog,
+  Info,
+  Select,
+  SlideOverDrawer,
+  ShieldCheck,
+  useFasrunLocale,
+} from '@fasrun/ui';
+import { RepositoryDetails } from './RepositoryDetails.js';
+import { repositoryMessages } from './repository-messages.js';
+import { platforms, repositoryAddress, platformName, type RepositoryProvider } from './repository-address.js';
+import { PlatformIcon } from './GitHubIcon.js';
+import { useState, useId, useEffect, useRef } from 'react';
+import {
+  compareAutonomyLevels,
+  KNOWLEDGE_AUTONOMY_LEVELS,
+  type KnowledgeAutonomyLevel,
+} from '@fasrun/plugin-knowledge-common';
+import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, RepoSettingView, RepositoryManagement } from './types.js';
 
-const ENV_TEMPLATES = [
-  'Node 24 + PG 17 标准沙箱',
-  'Go 1.24 零外网安全沙箱',
-  'Node 24 + Chrome 无障碍校验环境',
-] as const;
+const descriptions = {
+  L1: ['辅助建议', '只生成计划，后续步骤需人工确认。'],
+  L2: ['人工审批执行', '自动执行任务，合并前需人工确认。'],
+  L3: ['自主闭环执行', '满足组织策略时可自动合并。'],
+} as const;
 
+export function repositoryPath(input: string) {
+  const value = input.trim();
+  const remote = /^(?:https:\/\/github\.com\/|git@github\.com:)([a-z0-9-]+\/[a-z0-9._-]+?)\/?$/i.exec(value);
+  return remote?.[1]?.replace(/\.git$/i, '') ?? value;
+}
 export function RepositoryEditor({
   item,
+  initialTab,
+  editable,
+  extra,
+  onSpecs,
   state,
   save,
+  management,
   close,
+  onPolicy,
+  credentials,
+  explain,
 }: {
-  item: RepoSettingView;
+  item: RepoSettingView | undefined;
+  initialTab: 'overview' | 'config';
+  editable: boolean;
+  extra: React.ReactNode;
+  onSpecs: (() => void) | undefined;
   state: KnowledgeWebStateSnapshot;
-  save: NonNullable<KnowledgeWebActions['updateRepoSetting']>;
+  save: KnowledgeWebActions['updateRepoSetting'];
+  management: RepositoryManagement | undefined;
   close: () => void;
+  onPolicy: (() => void) | undefined;
+  credentials: (() => void) | undefined;
+  explain: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const discard = useRef<HTMLDialogElement>(null);
-  const [process, setProcess] = useState(item.defaultProcessTemplateKey);
-  const [environment, setEnvironment] = useState(item.defaultEnvTemplateName);
-  const [level, setLevel] = useState(item.autonomyLevel);
+  const locale = useFasrunLocale();
+  const msg = repositoryMessages(locale);
+  const [tab, setTab] = useState<'overview' | 'config' | 'runs'>(item ? initialTab : 'config');
+  const active = tab === 'config' && !editable ? 'overview' : tab;
+  const [draft, setDraft] = useState<{ team?: string; process?: string; env?: string }>({});
+  const [name, setName] = useState(item?.repo ?? '');
+  const limit = state.orgMaxAutonomyLevel;
+  const [level, setLevel] = useState(item?.autonomyLevel ?? (limit === 'L1' ? 'L1' : 'L2'));
+  const [protocol, setProtocol] = useState('');
+  const [credential, setCredential] = useState('');
+  const fieldId = useId();
+  const address = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!item && window.matchMedia('(pointer: fine)').matches) address.current?.focus({ preventScroll: true });
+  }, [item]);
+  const [provider, setProvider] = useState<RepositoryProvider>(item?.provider ?? 'github');
+  const hints = { github: 'GitHub.com', gitlab: msg('GitLab.com 或自建实例'), gitee: 'Gitee.com', custom: 'Git HTTPS' };
   const [error, setError] = useState('');
-  useLayoutEffect(() => {
-    const el = dialog.current;
-    el?.showModal();
-    return () => el?.close();
-  }, []);
-  function requestClose() {
-    if (
-      process !== item.defaultProcessTemplateKey ||
-      environment !== item.defaultEnvTemplateName ||
-      level !== item.autonomyLevel
-    )
-      discard.current?.showModal();
+  const [addressError, setAddressError] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [discard, setDiscard] = useState<'close' | 'policy' | 'specs' | null>(null);
+  const restricted = limit !== 'L3';
+  const LimitIcon = restricted ? AlertTriangle : ShieldCheck;
+  const busy = management?.busy;
+  const addressInfo = repositoryAddress(name, provider);
+  const repo = item?.repo ?? addressInfo.repo;
+  const integrations = (credentials ? (management?.integrations ?? []) : []).filter(
+    (i) => (i.provider ?? 'github') === provider,
+  );
+  const choosePlatform = (next: RepositoryProvider) => {
+    if (provider === next) return;
+    setProvider(next);
+    setName('');
+    setCredential('');
+    setProtocol('');
+    markDirty();
+  };
+  const matches = integrations.filter((i) => matchesIntegrationScope(i.scope, repo));
+  const integrationId = credential || selectIntegration(integrations, repo)?.id || '';
+  const noCredentials = credentials ? msg('暂无可用连接器，请先配置') : msg('由系统按仓库地址匹配');
+  const leave = (destination: 'close' | 'policy' | 'specs') => {
+    if (busy) return;
+    if (destination === 'policy') onPolicy?.();
+    else if (destination === 'specs') onSpecs?.();
     else close();
-  }
-  function submit() {
-    if (compareAutonomyLevels(level, state.orgMaxAutonomyLevel) > 0) {
-      setError('仓库自主等级 ' + level + ' 不可超过组织安全上限 ' + state.orgMaxAutonomyLevel + '。');
-      return;
+  };
+  const requestLeave = (destination: 'close' | 'policy' | 'specs') => {
+    if (busy) return;
+    if (dirty) setDiscard(destination);
+    else leave(destination);
+  };
+  const requestClose = () => requestLeave('close');
+  const blocked = (l: KnowledgeAutonomyLevel) => compareAutonomyLevels(l, limit) > 0;
+  const processId =
+    item?.defaultProcessTemplateId ??
+    state.processTemplates.find((p) => p.templateKey === (item?.defaultProcessTemplateKey ?? 'std-feature-flow'))?.id;
+  const environments =
+    management?.environments ??
+    [
+      ...new Set([
+        item?.defaultEnvTemplateName,
+        'Node 24 + PG 17 标准沙箱',
+        'Go 1.24 零外网安全沙箱',
+        'Node 24 + Chrome 无障碍校验环境',
+      ]),
+    ].flatMap((name) => (name ? [{ id: name, name }] : []));
+  const remember = (field: keyof typeof draft) => (value: string) => {
+    setDraft((prev) => ({ ...prev, [field]: value }));
+    markDirty();
+  };
+  const markDirty = () => {
+    setDirty(true);
+    setError('');
+    setAddressError('');
+  };
+  function submit(form: HTMLFormElement) {
+    if (busy) return;
+    if (!item && !addressInfo.valid)
+      return setAddressError(
+        provider === 'github'
+          ? msg('请输入有效的 GitHub 仓库路径，格式为 owner/repo。')
+          : msg('请输入所选平台的 HTTPS 仓库地址。'),
+      );
+    if (!item && state.repoSettings.some((r) => r.repo === repo))
+      return setAddressError(msg('该仓库已接入，请勿重复添加。'));
+    if (!item && credentials && !matches.some((i) => i.id === integrationId))
+      return setAddressError(
+        integrations.length ? msg('所选连接器未覆盖此仓库，请检查地址或切换连接器。') : noCredentials,
+      );
+    if (blocked(level))
+      return setError(
+        msg('仓库自主等级 ') + level + msg(' 不可超过组织安全上限 ') + limit + (locale === 'en' ? '.' : '。'),
+      );
+    const fields = new FormData(form);
+    const field = (key: string) => {
+      const value = fields.get(key);
+      return typeof value === 'string' ? value : '';
+    };
+    const teamId = field('teamId');
+    const process = field('defaultProcessTemplateId');
+    const env = field('defaultEnvTemplateId');
+    const id = field('integrationId');
+    if (management) {
+      if (!teamId) return setError(msg('请先选择默认团队。'));
+      // Keep Escape and Tab inside the drawer when the submitting control is disabled.
+      form.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+      management.save(
+        {
+          repo,
+          ...(!item ? { provider } : {}),
+          teamId,
+          autonomyLevel: level,
+          ...(process ? { defaultProcessTemplateId: process } : {}),
+          ...(env ? { defaultEnvTemplateId: env } : {}),
+          ...(id && !item ? { integrationId: id } : {}),
+        },
+        !!item,
+        close,
+      );
+    } else if (item && save) {
+      save({
+        repo: item.repo,
+        defaultProcessTemplateKey:
+          state.processTemplates.find((p) => p.id === process)?.templateKey ?? item.defaultProcessTemplateKey,
+        defaultEnvTemplateName: env,
+        autonomyLevel: level,
+      });
+      close();
     }
-    save({
-      repo: item.repo,
-      defaultProcessTemplateKey: process,
-      defaultEnvTemplateName: environment,
-      autonomyLevel: level,
-    });
   }
+  const tabs = item
+    ? ([
+        { id: 'overview', label: msg('概览') },
+        ...(editable ? [{ id: 'config' as const, label: msg('配置') }] : []),
+        { id: 'runs', label: msg('运行与检查 (') + item.activeWorksCount + ')' },
+      ] as const)
+    : [];
+  const branch = state.fasfiles.find((f) => f.repo === repo)?.branch;
   return (
-    <dialog
-      className="drawer-panel"
-      aria-label="编辑仓库设置"
-      ref={dialog}
-      data-testid={'repo-editor-' + item.repo}
-      onCancel={(e) => {
-        if (e.target === e.currentTarget) {
-          e.preventDefault();
-          requestClose();
+    <>
+      <SlideOverDrawer
+        title={item ? item.repo : msg('接入代码仓库')}
+        subtitle={
+          item
+            ? [platformName(provider, msg), branch, item.teamName, item.autonomyLevel].filter(Boolean).join(' · ')
+            : msg('自动同步默认分支的 Fasfile 与现行规格')
         }
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left) requestClose();
-      }}
-    >
-      <div className="drawer-head">
-        <strong>编辑仓库设置</strong>
-        <button className="icon-btn" aria-label="关闭" onClick={requestClose}>
-          <X size={16} />
-        </button>
-      </div>
-      <div className="drawer-body">
-        <strong className="mono">{item.repo}</strong>
-        <label className="form-field">
-          <span className="form-label">仓库自主等级（组织上限 {state.orgMaxAutonomyLevel}）</span>
-          <select
-            className="form-select"
-            aria-label="仓库自主等级"
-            data-testid={'repo-autonomy-select-' + item.repo}
-            value={level}
-            onChange={(e) => {
-              setLevel(e.target.value as KnowledgeAutonomyLevel);
-              setError('');
-            }}
-          >
-            <option value="L1">L1（最严格）</option>
-            <option value="L2">L2（标准把关）</option>
-            <option value="L3">L3（高自主）</option>
-          </select>
-        </label>
-        {error && (
-          <p className="repo-error" role="alert" data-testid="repo-autonomy-error">
-            {error}
-          </p>
+        actions={
+          item && (
+            <span className={'repo-icon repo-detail-icon ' + provider}>
+              <PlatformIcon platform={provider} />
+            </span>
+          )
+        }
+        testId={'repo-editor-' + (item?.repo ?? 'new')}
+        onClose={requestClose}
+      >
+        {item && (
+          <div className="ins-tabs" role="tablist" aria-label={msg('仓库详情')}>
+            {tabs.map(({ id, label }, index) => (
+              <button
+                type="button"
+                key={id}
+                id={fieldId + '-' + id}
+                data-tab={id}
+                role="tab"
+                aria-selected={active === id}
+                aria-controls={fieldId + '-panel'}
+                tabIndex={active === id ? 0 : -1}
+                onClick={() => setTab(id)}
+                onKeyDown={(event) => {
+                  const offset = { ArrowLeft: -1, ArrowRight: 1, Home: -index, End: tabs.length - 1 - index }[
+                    event.key
+                  ];
+                  if (offset === undefined) return;
+                  event.preventDefault();
+                  const next = (index + offset + tabs.length) % tabs.length;
+                  const target = event.currentTarget.parentElement?.querySelectorAll('button')[next];
+                  target?.focus();
+                  target?.click();
+                }}
+              >
+                {label}
+                {id === 'config' && dirty && <i aria-label={msg('未保存')} title={msg('未保存')} />}
+              </button>
+            ))}
+          </div>
         )}
-        <label className="form-field">
-          <span className="form-label">默认处理流程</span>
-          <select
-            className="form-select"
-            aria-label="默认处理流程"
-            value={process}
-            onChange={(e) => setProcess(e.target.value)}
-          >
-            {!state.processTemplates.some((t) => t.templateKey === process) && (
-              <option value={process}>{process}</option>
-            )}
-            {state.processTemplates.map((t) => (
-              <option key={t.templateKey} value={t.templateKey}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="form-field">
-          <span className="form-label">默认执行环境模板</span>
-          <select
-            className="form-select"
-            aria-label="默认执行环境模板"
-            value={environment}
-            onChange={(e) => setEnvironment(e.target.value)}
-          >
-            {[...new Set([...ENV_TEMPLATES, item.defaultEnvTemplateName])].map((env) => (
-              <option key={env}>{env}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="drawer-foot">
-        <button className="btn btn-outline" onClick={requestClose}>
-          取消
-        </button>
-        <button className="btn btn-primary" data-testid={'repo-save-btn-' + item.repo} onClick={submit}>
-          保存仓库设置
-        </button>
-      </div>
-      <dialog ref={discard} className="discard" aria-label="存在未保存的仓库设置">
-        <h3>存在未保存的仓库设置</h3>
-        <p>关闭后将丢失未保存的修改，是否放弃？</p>
-        <div className="drawer-foot">
-          <button className="btn btn-outline" onClick={() => discard.current?.close()}>
-            继续编辑
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              discard.current?.close();
-              close();
-            }}
-          >
-            放弃并关闭
-          </button>
+        <div
+          className="repo-drawer-panel"
+          {...(item ? { role: 'tabpanel', id: fieldId + '-panel', 'aria-labelledby': fieldId + '-' + active } : {})}
+        >
+          {item && active !== 'config' ? (
+            <RepositoryDetails
+              item={item}
+              state={state}
+              runs={active === 'runs'}
+              editable={editable}
+              extra={extra}
+              busy={!!busy}
+              onSpecs={onSpecs ? () => requestLeave('specs') : undefined}
+              onClose={requestClose}
+            />
+          ) : (
+            <form
+              data-fasrun-form=""
+              className="repo-form"
+              noValidate
+              onChange={() => {
+                setDirty(true);
+                setError('');
+                setAddressError('');
+              }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit(e.currentTarget);
+              }}
+            >
+              <fieldset disabled={busy}>
+                {!item && (
+                  <>
+                    <div className="repo-notice">
+                      <Info size={16} />
+                      <span>
+                        {msg('请先在管理控制台「连接器」中配置该仓库的访问范围和凭据。同步仅从默认分支读取')}{' '}
+                        <code>Fasfile</code> {msg('和现行规格。')}
+                      </span>
+                    </div>
+                    <div className="field-group">
+                      <span className="field-label" id={fieldId + '-platform'}>
+                        {msg('代码托管平台')} <b aria-hidden="true">*</b>
+                      </span>
+                      <div
+                        className="repo-platforms"
+                        role="radiogroup"
+                        aria-labelledby={fieldId + '-platform'}
+                        aria-required="true"
+                      >
+                        {platforms.map((platform) => (
+                          <button
+                            key={platform}
+                            type="button"
+                            role="radio"
+                            aria-checked={platform === provider}
+                            tabIndex={platform === provider ? 0 : -1}
+                            onClick={() => choosePlatform(platform)}
+                            onKeyDown={(event) => {
+                              const delta = (
+                                { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>
+                              )[event.key];
+                              if (!delta) return;
+                              event.preventDefault();
+                              const index = (platforms.indexOf(platform) + delta + platforms.length) % platforms.length;
+                              choosePlatform(platforms[index]!);
+                              event.currentTarget.parentElement?.querySelectorAll('button')[index]?.focus();
+                            }}
+                          >
+                            <span className={'platform-icon ' + platform} aria-hidden="true">
+                              <PlatformIcon platform={platform} />
+                            </span>
+                            <span>
+                              {platformName(platform, msg)}
+                              <small>{hints[platform]}</small>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="field-group">
+                      <div className="repo-label-row">
+                        <label className="field-label" htmlFor={fieldId + '-credential'}>
+                          {msg('连接器')} <b aria-hidden="true">*</b>
+                        </label>
+                        <button type="button" onClick={credentials ?? explain}>
+                          {credentials ? msg('前往「连接器」管理') + ' ↗' : msg('查看凭据说明')}
+                        </button>
+                      </div>
+                      <Select
+                        id={fieldId + '-credential'}
+                        aria-label={msg('连接器')}
+                        value={integrationId}
+                        name="integrationId"
+                        className="field-select"
+                        disabled={!integrations.length}
+                        required
+                        onValueChange={(value) => {
+                          setCredential(value);
+                          const scope = integrations.find((i) => i.id === value)?.scope;
+                          if (scope?.length === 1 && scope[0] && !scope[0].endsWith('/*')) {
+                            setName(scope[0]);
+                            setProtocol('');
+                          }
+                          markDirty();
+                        }}
+                      >
+                        <option value="">{integrations.length ? msg('请选择连接器') : noCredentials}</option>
+                        {integrations.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.name} · {i.id.slice(-6)}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  </>
+                )}
+                <div className="field-group">
+                  <div className="repo-label-row">
+                    <label className="field-label" htmlFor={fieldId + '-repo'}>
+                      {msg('仓库地址')} {!item && <b aria-hidden="true">*</b>}
+                    </label>
+                    {!item && (
+                      <small>
+                        {provider === 'github'
+                          ? msg('支持直接粘贴完整 HTTPS / SSH 地址自动识别')
+                          : msg('粘贴完整地址，使用 HTTPS 凭据读取')}
+                      </small>
+                    )}
+                  </div>
+                  <div className="repo-path">
+                    <span>{provider === 'github' ? 'github.com/' : 'https://'}</span>
+                    <input
+                      ref={address}
+                      aria-invalid={!!addressError}
+                      aria-describedby={addressError ? fieldId + '-error' : undefined}
+                      id={fieldId + '-repo'}
+                      name="repo"
+                      value={name}
+                      required
+                      readOnly={!!item}
+                      placeholder={
+                        provider === 'github'
+                          ? 'owner/repo'
+                          : provider === 'custom'
+                            ? 'git.example.com/team/repo'
+                            : provider + '.com/owner/repo'
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(e) => {
+                        const value = e.target.value.trim();
+                        const parsed = repositoryAddress(value, provider);
+                        setProtocol(parsed.protocol);
+                        setName(
+                          parsed.valid && parsed.protocol
+                            ? parsed.repo
+                            : value.replace(/^https:\/\//i, provider === 'github' ? 'https://' : ''),
+                        );
+                      }}
+                    />
+                    {protocol && <small>{protocol}</small>}
+                  </div>
+                  {addressError && (
+                    <p
+                      className="repo-error"
+                      role="alert"
+                      id={fieldId + '-error'}
+                      ref={(el) => {
+                        if (el) address.current?.focus();
+                      }}
+                    >
+                      {addressError}
+                    </p>
+                  )}
+                </div>
+                <div className="repo-defaults">
+                  {management && (
+                    <label className="field-group">
+                      <span className="field-label">{msg('默认团队')}</span>
+                      <Select
+                        onValueChange={remember('team')}
+                        name="teamId"
+                        className="field-select"
+                        required
+                        value={draft.team ?? item?.teamId ?? management.teams[0]?.teamId ?? ''}
+                      >
+                        {management.teams.map((t) => (
+                          <option key={t.teamId} value={t.teamId}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  )}
+                  {management && (
+                    <label className="field-group">
+                      <span className="field-label">{msg('默认分支')}</span>
+                      <input
+                        className="field-input"
+                        readOnly
+                        value={state.fasfiles.find((f) => f.repo === repo)?.branch ?? ''}
+                        placeholder={msg('留空自动读取，如 main')}
+                      />
+                    </label>
+                  )}
+                  <label className="field-group">
+                    <span className="field-label">{msg('处理流程')}</span>
+                    <Select
+                      onValueChange={remember('process')}
+                      name="defaultProcessTemplateId"
+                      className="field-select"
+                      value={draft.process ?? processId ?? ''}
+                    >
+                      {!processId && <option value="">{item?.defaultProcessTemplateKey ?? msg('仓库默认流程')}</option>}
+                      {processId && !state.processTemplates.some((p) => p.id === processId) && (
+                        <option value={processId}>{item?.defaultProcessTemplateKey ?? processId}</option>
+                      )}
+                      {state.processTemplates.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="field-group">
+                    <span className="field-label">{msg('执行环境')}</span>
+                    <Select
+                      onValueChange={remember('env')}
+                      name="defaultEnvTemplateId"
+                      className="field-select"
+                      value={draft.env ?? item?.defaultEnvTemplateId ?? environments[0]?.id ?? ''}
+                    >
+                      {!environments.length && <option value="">{msg('默认环境')}</option>}
+                      {item?.defaultEnvTemplateId && !environments.some((e) => e.id === item.defaultEnvTemplateId) && (
+                        <option value={item.defaultEnvTemplateId}>{item.defaultEnvTemplateName}</option>
+                      )}
+                      {environments.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                </div>
+                <div className="field-label">{msg('自主等级')}</div>
+                <div
+                  data-testid={'repo-autonomy-select-' + (item?.repo ?? 'new')}
+                  role="radiogroup"
+                  aria-label={msg('选择自主等级')}
+                >
+                  {KNOWLEDGE_AUTONOMY_LEVELS.map((l) => (
+                    <label key={l} className="repo-choice" data-level={l}>
+                      <input
+                        name="autonomyLevel"
+                        type="radio"
+                        checked={level === l}
+                        disabled={blocked(l)}
+                        onChange={() => setLevel(l)}
+                        value={l}
+                      />
+                      <span>
+                        <span className="repo-level-head">
+                          <strong>{l}</strong>
+                          <span>{msg(descriptions[l][0])}</span>
+                          {blocked(l) && (
+                            <em>
+                              {msg('超出组织上限 ')}
+                              {limit}
+                            </em>
+                          )}
+                        </span>
+                        <small>{msg(descriptions[l][1])}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <p className="repo-limit" data-restricted={restricted}>
+                  <LimitIcon size={16} aria-hidden="true" />
+                  <span>
+                    {msg('当前组织自主等级上限为 ')}
+                    <strong>{limit}</strong>
+                    {locale === 'en' ? '.' : '。'}
+                    {onPolicy
+                      ? msg('调整上限须由另一位安全管理员确认。')
+                      : restricted && msg('如需提升请联系组织管理员。')}
+                    {onPolicy && (
+                      <button type="button" className="repo-policy-link" onClick={() => requestLeave('policy')}>
+                        {msg('调整上限')}
+                      </button>
+                    )}
+                  </span>
+                </p>
+                {error && (
+                  <p
+                    tabIndex={-1}
+                    ref={(el) => {
+                      el?.focus();
+                    }}
+                    className="repo-error"
+                    role="alert"
+                    data-testid="repo-autonomy-error"
+                  >
+                    {error}
+                  </p>
+                )}
+              </fieldset>
+              <footer>
+                <Button disabled={busy} onClick={requestClose}>
+                  {msg('取消')}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={busy}
+                  data-testid={'repo-save-btn-' + (item?.repo ?? 'new')}
+                >
+                  {busy ? msg('正在保存…') : item ? msg('保存配置') : msg('确认接入')}
+                </Button>
+              </footer>
+            </form>
+          )}
         </div>
-      </dialog>
-    </dialog>
+      </SlideOverDrawer>
+      {discard && (
+        <ConfirmDialog
+          title={msg('存在未保存的仓库设置')}
+          onClose={() => setDiscard(null)}
+          onConfirm={() => leave(discard)}
+          confirmLabel={
+            discard === 'specs'
+              ? msg('放弃并查看规格')
+              : discard === 'policy'
+                ? msg('放弃并前往调整')
+                : msg('放弃并关闭')
+          }
+        >
+          {msg('关闭后将丢失未保存的修改，是否放弃？')}
+        </ConfirmDialog>
+      )}
+    </>
   );
 }

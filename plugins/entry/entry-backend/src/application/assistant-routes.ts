@@ -6,11 +6,21 @@ import {
   SendAssistantMessageInputSchema,
 } from '@fasrun/plugin-entry-common';
 import type { ContextAssistantService } from '@fasrun/plugin-entry-node';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 
 export interface RegisterEntryAssistantRoutesOptions {
   readonly prefix?: string;
+  readonly selectedTeam?: (request: FastifyRequest) => string | null | undefined;
+  readonly actionInTeam?: (orgId: string, teamId: string, actionId: string) => Promise<boolean>;
+  readonly assistantGateway?: (
+    orgId: string,
+    memberId: string,
+    teamId: string,
+  ) => Promise<
+    | { status: 'ready'; models: readonly { provider: string; modelId: string }[] }
+    | { status: 'unavailable' | 'unconfigured' }
+  >;
   readonly assistantService: ContextAssistantService;
   readonly resolveActorName?: (orgId: string, memberId: string) => Promise<string | undefined>;
 }
@@ -78,7 +88,9 @@ export function registerEntryAssistantRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const ownerMemberId = principal.memberId ?? principal.principalId;
-      const items = await svc.listConversations({ orgId: principal.orgId, ownerMemberId });
+      const conversations = await svc.listConversations({ orgId: principal.orgId, ownerMemberId });
+      const teamId = options.selectedTeam?.(request);
+      const items = teamId ? conversations.filter((c) => c.contextRef.teamId === teamId) : conversations;
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -105,6 +117,11 @@ export function registerEntryAssistantRoutes(
           ownerMemberId,
           conversationId: params.id,
         });
+        if (
+          options.selectedTeam?.(request) &&
+          result.conversation.contextRef.teamId !== options.selectedTeam?.(request)
+        )
+          return reply.status(403).send({ status: 403 });
         return reply.status(200).send(result);
       } catch (error) {
         return sendAssistantError(reply, error);
@@ -128,6 +145,31 @@ export function registerEntryAssistantRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = SendAssistantMessageInputSchema.parse(request.body);
+        const teamId = options.selectedTeam?.(request);
+        if (teamId && payload.contextRef.teamId && teamId !== payload.contextRef.teamId)
+          return reply.status(403).send({ status: 403 });
+        if (teamId) payload.contextRef.teamId = teamId;
+        // Unconfigured legacy hosts may use their built-in default, never a client-supplied binding.
+        if (options.selectedTeam && !options.assistantGateway && (payload.modelProvider || payload.modelId))
+          return reply.status(503).send({ status: 503, detail: '该团队尚未接入模型。' });
+        if (options.assistantGateway) {
+          if (!teamId) return reply.status(403).send({ status: 403 });
+          const gateway = await options.assistantGateway(
+            principal.orgId,
+            principal.memberId ?? principal.principalId,
+            teamId,
+          );
+          if (gateway.status !== 'ready')
+            return reply.status(503).send({ status: 503, detail: '团队网关暂不可用，请重新检查。' });
+          // Older clients omit both fields. Never substitute a different model for a selection.
+          const selected =
+            payload.modelProvider === undefined && payload.modelId === undefined
+              ? gateway.models[0]
+              : gateway.models.find((m) => m.provider === payload.modelProvider && m.modelId === payload.modelId);
+          if (!selected) return reply.status(403).send({ status: 403, detail: '所选模型不可用，请重新选择。' });
+          payload.modelProvider = selected.provider;
+          payload.modelId = selected.modelId;
+        }
         const actorId = principal.memberId ?? principal.principalId;
         const actorDisplay =
           principal.actorDisplay || (await options.resolveActorName?.(principal.orgId, actorId)) || actorId;
@@ -162,6 +204,9 @@ export function registerEntryAssistantRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const params = request.params as { id: string };
+        const selected = options.selectedTeam?.(request);
+        if (selected && options.actionInTeam && !(await options.actionInTeam(principal.orgId, selected, params.id)))
+          return reply.status(403).send({ status: 403 });
         const payload = ConfirmAssistantActionInputSchema.parse(request.body ?? {});
         const actorId = principal.memberId ?? principal.principalId;
         const actorDisplay =

@@ -18,7 +18,7 @@ export interface ManagedNodeItem {
   readonly maxSlots: number;
   readonly lastHeartbeatAt: string;
   readonly mtlsCertExpiresAt: string;
-  readonly offlineSpoolPendingCount: number;
+  readonly offlineSpoolPendingCount: number | null;
 }
 
 export interface NodeVersionPolicyView {

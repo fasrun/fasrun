@@ -223,7 +223,7 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
                       >
                         <ShieldCheck size={13} aria-hidden="true" />
                         <span>有效期：{node.mtlsCertExpiresAt}</span>
-                        {node.offlineSpoolPendingCount > 0 ? (
+                        {node.offlineSpoolPendingCount !== null && node.offlineSpoolPendingCount > 0 ? (
                           <span style={{ color: 'var(--fasrun-color-warning)', fontWeight: 600 }}>
                             · 离线待补发 <TabularNumber value={node.offlineSpoolPendingCount} /> 条
                           </span>

@@ -1,3 +1,4 @@
+import { Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
 import { useState, type FormEvent } from 'react';
 import {
@@ -34,9 +35,9 @@ export interface OrgMemberView {
   readonly roles: readonly BuiltInRoleCode[];
   readonly active: boolean;
   readonly deactivatedAt: string | null;
-  readonly ownedNodesCount: number;
-  readonly activeWorksCount: number;
-  readonly pendingTodosCount: number;
+  readonly ownedNodesCount: number | null;
+  readonly activeWorksCount: number | null;
+  readonly pendingTodosCount: number | null;
 }
 
 export interface DirectorySyncRunView {
@@ -251,6 +252,9 @@ export const XINGHE_SERVICE_ACCOUNTS: readonly ServiceAccountView[] = [
 ];
 
 export interface AdminMembersRolesPageProps {
+  readonly orgName?: string;
+  readonly teamName?: string;
+  readonly readOnly?: boolean;
   readonly members?: readonly OrgMemberView[];
   readonly syncRuns?: readonly DirectorySyncRunView[];
   readonly pendingLinks?: readonly PendingExternalLinkView[];
@@ -287,6 +291,9 @@ const SYNC_STATUS_LABELS: Readonly<Record<DirectorySyncStatus, string>> = {
 const ASSIGNABLE_ROLES: readonly BuiltInRoleCode[] = BUILT_IN_ROLE_CODES.filter((r) => r !== 'platform_admin');
 
 export function AdminMembersRolesPage({
+  orgName = '星河科技',
+  teamName = '平台研发组',
+  readOnly = false,
   members: initialMembers,
   syncRuns: initialSyncRuns,
   pendingLinks: initialPendingLinks,
@@ -331,7 +338,7 @@ export function AdminMembersRolesPage({
   // Service account form state
   const [saName, setSaName] = useState('');
   const [saScopeType, setSaScopeType] = useState<ServiceAccountScopeType>('team');
-  const [saScopeLabel, setSaScopeLabel] = useState('团队：平台研发组');
+  const [saScopeLabel, setSaScopeLabel] = useState('团队：' + teamName);
   const [saDescription, setSaDescription] = useState('');
   const [saRequestedRole, setSaRequestedRole] = useState<string>('member');
   const [saError, setSaError] = useState<string | null>(null);
@@ -389,17 +396,17 @@ export function AdminMembersRolesPage({
         revokedAgentTokenCount: 1,
       },
       step2Nodes: {
-        revokedNodeIds: member.ownedNodesCount > 0 ? ['nod_personal_01'] : [],
-        disconnectedNodeIds: member.ownedNodesCount > 0 ? ['nod_personal_01'] : [],
-        requeuedRunIds: member.ownedNodesCount > 0 ? ['exe_requeued_01'] : [],
+        revokedNodeIds: (member.ownedNodesCount ?? 0) > 0 ? ['nod_personal_01'] : [],
+        disconnectedNodeIds: (member.ownedNodesCount ?? 0) > 0 ? ['nod_personal_01'] : [],
+        requeuedRunIds: (member.ownedNodesCount ?? 0) > 0 ? ['exe_requeued_01'] : [],
       },
       step3Works: {
-        pausedWorkIds: member.activeWorksCount > 0 ? ['wrk_paused_01'] : [],
-        createdTransferTodoIds: member.activeWorksCount > 0 ? ['tod_transfer_01'] : [],
+        pausedWorkIds: (member.activeWorksCount ?? 0) > 0 ? ['wrk_paused_01'] : [],
+        createdTransferTodoIds: (member.activeWorksCount ?? 0) > 0 ? ['tod_transfer_01'] : [],
       },
       step4Todos: {
-        reassignedTodoIds: member.pendingTodosCount > 0 ? ['tod_reassigned_01'] : [],
-        escalatedTodoIds: member.pendingTodosCount > 1 ? ['tod_escalated_01'] : [],
+        reassignedTodoIds: (member.pendingTodosCount ?? 0) > 0 ? ['tod_reassigned_01'] : [],
+        escalatedTodoIds: (member.pendingTodosCount ?? 0) > 1 ? ['tod_escalated_01'] : [],
         unaffectedTodoCount: 0,
       },
       step5Preservation: {
@@ -447,6 +454,7 @@ export function AdminMembersRolesPage({
 
   const handleCreateServiceAccount = (event: FormEvent) => {
     event.preventDefault();
+    if (readOnly) return;
     const trimmedName = saName.trim();
     if (!trimmedName) {
       setSaError('请填写服务账号名称（例如 sa-nightly-ci）。');
@@ -533,7 +541,7 @@ export function AdminMembersRolesPage({
             <span>成员与角色</span>
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            星河科技组织成员 RBAC 授权、五步离职工作流、OIDC/SCIM 目录同步与非交互服务账号管理
+            {orgName}组织成员 RBAC 授权、五步离职工作流、OIDC/SCIM 目录同步与非交互服务账号管理
           </p>
         </div>
       </header>
@@ -712,22 +720,22 @@ export function AdminMembersRolesPage({
                           </span>
                         ))}
                         <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                          节点 {member.ownedNodesCount} · 进行中工作 {member.activeWorksCount} · 待办{' '}
-                          {member.pendingTodosCount}
+                          节点 {member.ownedNodesCount ?? '—'} · 进行中工作 {member.activeWorksCount ?? '—'} · 待办{' '}
+                          {member.pendingTodosCount ?? '—'}
                         </span>
                       </div>
                     </div>
 
                     {member.active ? (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <select
+                        <Select
                           aria-label={`为 ${member.name} 选择追加角色`}
                           data-testid={`c4-role-select-${member.id}`}
                           value={draftRole}
-                          onChange={(e) =>
+                          onValueChange={(selectedValue) =>
                             setRoleDraftByMember((prev) => ({
                               ...prev,
-                              [member.id]: e.target.value as BuiltInRoleCode,
+                              [member.id]: selectedValue as BuiltInRoleCode,
                             }))
                           }
                           style={selectStyle}
@@ -737,10 +745,11 @@ export function AdminMembersRolesPage({
                               {ROLE_LABELS_ZH[r]}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                         <Button
                           variant="secondary"
                           data-testid={`c4-assign-role-${member.id}`}
+                          disabled={readOnly}
                           onClick={() => handleAssignRole(member)}
                         >
                           授予角色
@@ -748,6 +757,7 @@ export function AdminMembersRolesPage({
                         <Button
                           variant="danger"
                           data-testid={`c4-offboard-${member.id}`}
+                          disabled={readOnly}
                           onClick={() => handleOffboard(member)}
                         >
                           <Ban size={13} aria-hidden="true" />
@@ -769,7 +779,12 @@ export function AdminMembersRolesPage({
             title="企业身份目录同步（OIDC / SCIM 2.0）"
             subtitle="目录停用成员将自动联动触发五步离职工作流；歧义外部账号进入待人工关联列表"
             actions={
-              <Button variant="primary" data-testid="c4-trigger-sync-btn" onClick={handleTriggerSync}>
+              <Button
+                variant="primary"
+                data-testid="c4-trigger-sync-btn"
+                disabled={readOnly}
+                onClick={handleTriggerSync}
+              >
                 立即触发目录同步
               </Button>
             }
@@ -860,10 +875,12 @@ export function AdminMembersRolesPage({
                     </span>
                   ) : (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <select
+                      <Select
                         aria-label={`选择关联目标成员（${link.externalUserId}）`}
                         value={linkMemberDraft[link.id] ?? members.find((m) => m.active)?.name ?? '顾星辰'}
-                        onChange={(e) => setLinkMemberDraft((prev) => ({ ...prev, [link.id]: e.target.value }))}
+                        onValueChange={(selectedValue) =>
+                          setLinkMemberDraft((prev) => ({ ...prev, [link.id]: selectedValue }))
+                        }
                         style={selectStyle}
                       >
                         {members
@@ -873,10 +890,11 @@ export function AdminMembersRolesPage({
                               {m.name}（{m.teamName}）
                             </option>
                           ))}
-                      </select>
+                      </Select>
                       <Button
                         variant="primary"
                         data-testid={`c4-confirm-link-${link.id}`}
+                        disabled={readOnly}
                         onClick={() => handleConfirmLink(link)}
                       >
                         确认关联
@@ -936,28 +954,28 @@ export function AdminMembersRolesPage({
                   </label>
                   <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                     <span>归属范围（仅组织/团队）</span>
-                    <select
+                    <Select
                       aria-label="服务账号归属范围"
                       data-testid="c4-sa-scope-select"
                       value={saScopeType}
-                      onChange={(e) => {
-                        const next = e.target.value as ServiceAccountScopeType;
+                      onValueChange={(selectedValue) => {
+                        const next = selectedValue as ServiceAccountScopeType;
                         setSaScopeType(next);
-                        setSaScopeLabel(next === 'organization' ? '组织：星河科技' : '团队：平台研发组');
+                        setSaScopeLabel(next === 'organization' ? '组织：' + orgName : '团队：' + teamName);
                       }}
                       style={inputStyle}
                     >
-                      <option value="team">团队级（平台研发组）</option>
-                      <option value="organization">组织级（星河科技）</option>
-                    </select>
+                      <option value="team">团队级（{teamName}）</option>
+                      <option value="organization">组织级（{orgName}）</option>
+                    </Select>
                   </label>
                   <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                     <span>初始授权角色（禁止人工审批角色）</span>
-                    <select
+                    <Select
                       aria-label="服务账号初始角色"
                       data-testid="c4-sa-role-select"
                       value={saRequestedRole}
-                      onChange={(e) => setSaRequestedRole(e.target.value)}
+                      onValueChange={(selectedValue) => setSaRequestedRole(selectedValue)}
                       style={inputStyle}
                     >
                       <option value="member">成员（只读/发起工作）</option>
@@ -965,7 +983,7 @@ export function AdminMembersRolesPage({
                       <option value="merge_approver">合并审批人（人工审批 · 将被拦截）</option>
                       <option value="security_admin">安全管理员（治理角色 · 将被拦截）</option>
                       <option value="platform_auditor">平台审计员（治理角色 · 将被拦截）</option>
-                    </select>
+                    </Select>
                   </label>
                 </div>
 
@@ -1004,7 +1022,7 @@ export function AdminMembersRolesPage({
                 ) : null}
 
                 <div>
-                  <Button type="submit" variant="primary" data-testid="c4-sa-create-btn">
+                  <Button disabled={readOnly} type="submit" variant="primary" data-testid="c4-sa-create-btn">
                     <Plus size={14} aria-hidden="true" />
                     <span>创建服务账号</span>
                   </Button>
@@ -1066,6 +1084,7 @@ export function AdminMembersRolesPage({
                         <Button
                           variant="secondary"
                           data-testid={`c4-sa-rotate-${sa.name}`}
+                          disabled={readOnly}
                           onClick={() => handleRotateToken(sa)}
                         >
                           <KeyRound size={13} aria-hidden="true" />
@@ -1074,6 +1093,7 @@ export function AdminMembersRolesPage({
                         <Button
                           variant="danger"
                           data-testid={`c4-sa-revoke-${sa.name}`}
+                          disabled={readOnly}
                           onClick={() => handleRevokeToken(sa)}
                         >
                           吊销令牌

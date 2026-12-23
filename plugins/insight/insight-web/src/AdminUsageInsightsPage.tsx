@@ -35,6 +35,7 @@ import {
 import { XINGHE_USAGE_DAILY_ROLLUPS, XINGHE_USAGE_ORG_ID } from './xinghe-usage-data.js';
 
 export interface AdminUsageInsightsPageProps {
+  readonly report?: ReturnType<typeof computeUsageInsightReport> | undefined;
   readonly orgId?: string;
   readonly orgName?: string;
   readonly teamId?: string | null;
@@ -101,6 +102,7 @@ export function AdminUsageInsightsPage({
   orgName = '星河科技',
   teamId = null,
   teamName = '全部团队',
+  report: provided,
   rollups = XINGHE_USAGE_DAILY_ROLLUPS,
   m5AttributionRows = XINGHE_C13_M5_COHORT_ATTRIBUTION_ROWS,
   feedbacks = XINGHE_INITIAL_WORK_FEEDBACKS,
@@ -119,13 +121,14 @@ export function AdminUsageInsightsPage({
     const scopedRows = m5AttributionRows.filter((r) => r.orgId === orgId && (teamId === null || r.teamId === teamId));
     const scopedFeedbacks = feedbacks.filter((f) => f.orgId === orgId && (teamId === null || f.teamId === teamId));
     return {
-      ...computeM5HabitsAndAttribution({ rows: scopedRows, asOfDate: '2026-12-15' }),
+      ...computeM5HabitsAndAttribution({ rows: scopedRows, asOfDate: provided?.scope.toDate ?? '2026-12-15' }),
       feedback: computeWorkFeedbackSummary(scopedFeedbacks),
     };
-  }, [m5AttributionRows, feedbacks, orgId, teamId]);
+  }, [provided, m5AttributionRows, feedbacks, orgId, teamId]);
 
   const report = useMemo(
     () =>
+      provided ??
       computeUsageInsightReport({
         orgId,
         scope: {
@@ -137,7 +140,7 @@ export function AdminUsageInsightsPage({
         },
         rollups: scopedRollups,
       }),
-    [orgId, teamId, scopedRollups],
+    [provided, orgId, teamId, scopedRollups],
   );
 
   const attributionRows: readonly AttributionSummaryRow[] = report.value.attribution[attrTab];
@@ -174,8 +177,8 @@ export function AdminUsageInsightsPage({
             <span>使用洞察</span>
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            统计范围：{orgName} / {teamName}（2026-12-13 至 2026-12-15 · 每日 RLS 汇总，与 OpenTelemetry
-            运维链路严格分离）
+            统计范围：{orgName} / {teamName}（{report.scope.fromDate ?? '—'} 至 {report.scope.toDate ?? '—'} · 每日 RLS
+            汇总，与 OpenTelemetry 运维链路严格分离）
           </p>
         </div>
         <Button variant="primary" data-testid="c13-export-csv-btn" onClick={handleExportCsv}>
@@ -694,11 +697,17 @@ export function AdminUsageInsightsPage({
                     {m5Summary.attribution[m5AttrTab].map((row) => {
                       const label =
                         m5AttrTab === 'byTeam'
-                          ? (XINGHE_TEAM_DISPLAY_NAMES[row.key] ?? row.key)
+                          ? provided
+                            ? row.key
+                            : (XINGHE_TEAM_DISPLAY_NAMES[row.key] ?? row.key)
                           : m5AttrTab === 'byProject'
-                            ? (XINGHE_PROJECT_DISPLAY_NAMES[row.key] ?? row.key)
+                            ? provided
+                              ? row.key
+                              : (XINGHE_PROJECT_DISPLAY_NAMES[row.key] ?? row.key)
                             : m5AttrTab === 'byTriggerMember'
-                              ? (XINGHE_MEMBER_DISPLAY_NAMES[row.key] ?? row.key)
+                              ? provided
+                                ? row.key
+                                : (XINGHE_MEMBER_DISPLAY_NAMES[row.key] ?? row.key)
                               : row.key;
                       return (
                         <tr key={row.key} style={{ borderBottom: '1px solid var(--fasrun-color-border)' }}>

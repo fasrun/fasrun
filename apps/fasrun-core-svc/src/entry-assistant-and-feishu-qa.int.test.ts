@@ -6,6 +6,7 @@
 // TC-AST-002 — R-entry-008.S2: Feishu DM & group @Fasrun strictly read-only Q&A via DB-less connect-svc + FeishuSimulator,
 // refusing write operations with workbench URLs, filtering group responses strictly by the effective-permission intersection
 // of ALL group participants with zero unauthorized data leakage, and making zero Feishu /open-apis/contact/* calls.
+import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -70,7 +71,11 @@ afterEach(async () => {
   for (const db of dbs.splice(0)) await db.drop();
 });
 
-async function setupAssistantStack(options?: { readonly clock?: () => Date; readonly internalToken?: string }) {
+async function setupAssistantStack(options?: {
+  readonly catalog?: string;
+  readonly clock?: () => Date;
+  readonly internalToken?: string;
+}) {
   const db = await createTestDatabase(inject('fasrunPostgres'));
   dbs.push(db);
   await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO_ROOT) });
@@ -253,6 +258,33 @@ async function setupAssistantStack(options?: { readonly clock?: () => Date; read
       FASRUN_CORE_DATABASE_URL: db.appUrl,
       FASRUN_CORE_HOST: '127.0.0.1',
       FASRUN_CORE_PORT: '0',
+      ...(options?.catalog
+        ? {
+            FASRUN_CORE_ASSISTANT_GATEWAYS: JSON.stringify([
+              {
+                orgId: orgA.id,
+                teamId: teamAlpha.id,
+                modelsUrl: options.catalog,
+                provider: 'provider',
+                modelId: 'test-model',
+              },
+              {
+                orgId: orgA.id,
+                teamId: teamAlpha.id,
+                modelsUrl: options.catalog,
+                provider: 'second',
+                modelId: 'extra-model',
+              },
+              {
+                orgId: orgA.id,
+                teamId: 'other-team',
+                modelsUrl: options.catalog,
+                provider: 'provider',
+                modelId: 'private-model',
+              },
+            ]),
+          }
+        : {}),
       ...(options?.internalToken ? { FASRUN_CORE_INTERNAL_TOKEN: options.internalToken } : {}),
     },
     auth,
@@ -337,12 +369,84 @@ async function setupAssistantStack(options?: { readonly clock?: () => Date; read
 }
 
 describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 T009, R-entry-008)', () => {
+  it('checks the bound team model without returning gateway configuration', async () => {
+    let served = ['test-model', 'extra-model', 'private-model'];
+    let probes = 0;
+    const catalog = createServer((_req, res) => {
+      probes++;
+      res.end(JSON.stringify({ data: served.map((id) => ({ id })) }));
+    });
+    await new Promise<void>((resolve) => catalog.listen(0, '127.0.0.1', resolve));
+    try {
+      const stack = await setupAssistantStack({
+        catalog: 'http://127.0.0.1:' + (catalog.address() as AddressInfo).port + '/v1/models',
+      });
+      const server = stack.host.backend.server;
+      const headers = {
+        authorization: 'Bearer tok-member',
+        'x-fasrun-org-id': stack.orgA.id,
+        'x-fasrun-team-id': stack.teamAlpha.id,
+      };
+      const status = () => server.inject({ method: 'GET', url: '/api/entry/v1/assistant/gateway', headers });
+      const ready = await status();
+      expect(ready.json()).toEqual({
+        orgId: stack.orgA.id,
+        teamId: stack.teamAlpha.id,
+        status: 'ready',
+        models: [
+          { provider: 'provider', modelId: 'test-model' },
+          { provider: 'second', modelId: 'extra-model' },
+        ],
+      });
+      expect(probes).toBe(1);
+      const send = (teamId: string, selection?: { modelProvider?: string; modelId?: string }) =>
+        server.inject({
+          method: 'POST',
+          url: '/api/entry/v1/assistant/messages',
+          headers,
+          payload: { ...selection, message: '工作进展', surface: 'workbench', contextRef: { page: '/', teamId } },
+        });
+      expect((await send('other-team')).statusCode).toBe(403);
+      expect((await send(stack.teamAlpha.id)).statusCode).toBe(201);
+      const second = { modelProvider: 'second', modelId: 'extra-model' };
+      const selected = await send(stack.teamAlpha.id, second);
+      expect(selected.statusCode).toBe(201);
+      expect(selected.json()).toMatchObject({ assistantMessage: second });
+      for (const invalid of [
+        { modelId: 'extra-model' },
+        { modelProvider: 'provider', modelId: 'extra-model' },
+        { modelProvider: 'provider', modelId: 'private-model' },
+      ]) {
+        expect((await send(stack.teamAlpha.id, invalid)).statusCode).toBe(403);
+      }
+      served = ['test-model'];
+      expect((await send(stack.teamAlpha.id, second)).statusCode).toBe(403);
+      served = ['other-model'];
+      expect((await status()).json()).toMatchObject({ status: 'unavailable' });
+      expect((await send(stack.teamAlpha.id)).statusCode).toBe(503);
+    } finally {
+      catalog.close();
+    }
+  });
   it('TC-AST-001 enforces caller RBAC, confirmation cards with "<成员> 经助手" audit, dual-control proposals, prompt-injection defense, personal/RLS isolation, 30-day retention, policy & team_api billing', async () => {
     let now = new Date('2026-06-01T10:00:00.000Z');
     const stack = await setupAssistantStack({ clock: () => now });
     const server = stack.host.backend.server;
 
     // 1. Regular member asks for overview -> sees team work, NEVER sees restricted security policy or org budget!
+    const unbound = await server.inject({
+      method: 'POST',
+      url: '/api/entry/v1/assistant/messages',
+      headers: { authorization: 'Bearer tok-member' },
+      payload: {
+        surface: 'workbench',
+        message: '工作进度',
+        contextRef: { page: '/' },
+        modelProvider: 'unbound',
+        modelId: 'unknown',
+      },
+    });
+    expect(unbound.statusCode).toBe(503);
     const memberReadRes = await server.inject({
       method: 'POST',
       url: '/api/entry/v1/assistant/messages',

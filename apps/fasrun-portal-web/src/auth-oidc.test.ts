@@ -17,6 +17,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   let authorization: URLSearchParams;
   let issuer = '';
   let ready = false;
+  let coreReady = false;
   let requests = 0;
   let idToken = '';
   let logoutCalls = 0;
@@ -85,12 +86,18 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         });
         return res.end();
       }
+      if (req.url === '/readyz') {
+        expect(req.headers.authorization).toBeUndefined();
+        expect(req.headers.cookie).toBeUndefined();
+        res.statusCode = coreReady ? 200 : 503;
+        return res.end(JSON.stringify({ status: coreReady ? 'ready' : 'not_ready' }));
+      }
       paths.push(req.url!);
       if (
         req.headers.authorization !== 'Bearer ' + token ||
         req.headers.cookie ||
         req.headers['x-fasrun-org-id'] !== 'org-a' ||
-        req.headers['x-fasrun-team-id'] !== 'team-a'
+        (req.headers['x-fasrun-team-id'] !== 'team-a' && req.headers['x-fasrun-team-id'] !== undefined)
       ) {
         res.writeHead(403);
         return res.end();
@@ -99,7 +106,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         return res.end(
           JSON.stringify({
             currentOrgId: 'org-a',
-            currentTeamId: 'team-a',
+            currentTeamId: req.headers['x-fasrun-team-id'] ?? null,
             workbenchScopes: [
               {
                 orgId: 'org-a',
@@ -107,8 +114,8 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
                 name: '灵控智能',
                 slug: 'lingkong-ai',
                 teams: [{ teamId: 'team-a', name: '核心研发组', roles: ['viewer'], slug: 'core-engineering' }],
-                orgRoles: [],
-                allTeamsOption: false,
+                orgRoles: ['viewer'],
+                allTeamsOption: true,
               },
             ],
             adminScopes: [],
@@ -143,14 +150,28 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   });
   const get = (url: string, cookie = '') => host.server.inject({ method: 'GET', url, headers: { cookie } });
   try {
+    const unavailable = await get('/repos?team=a');
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.body).toContain('data-maintenance');
+    expect(unavailable.headers['cache-control']).toBe('no-store');
+    expect((await get('/portal-ready')).statusCode).toBe(503);
+    const fallback = await get('/maintenance.html');
+    expect(fallback.statusCode).toBe(200);
+    expect(fallback.body).not.toContain('fasrun-auth');
+    expect(fallback.headers['set-cookie']).toBeUndefined();
+    coreReady = true;
+    expect((await get('/portal-ready')).statusCode).toBe(204);
     const waiting = await get('/auth/login?idp_hint=feishu&returnTo=%2Fwork');
     expect(waiting.statusCode).toBe(503);
-    expect(waiting.headers.refresh).toBe('2; url=/auth/login?returnTo=%2Fwork&idp_hint=feishu&retry=1');
+    expect(waiting.body).toContain('data-maintenance');
+    expect(waiting.body).toContain('/maintenance.js');
+    expect((await get('/portal-ready?login=1')).statusCode).toBe(503);
     expect(waiting.headers['set-cookie']).toBeUndefined();
     const timedOut = await get('/auth/login?retry=30&returnTo=//example.org');
     expect(timedOut.headers.refresh).toBeUndefined();
     expect(timedOut.body).not.toContain('example.org');
     ready = true;
+    expect((await get('/portal-ready?login=1')).statusCode).toBe(204);
     expect((await get('/')).headers.location).toBe('/auth/login?returnTo=%2F');
     expect((await get('/auth/session')).statusCode).toBe(401);
     expect((await get('/api/private')).statusCode).toBe(401);
@@ -179,6 +200,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       expect(session.httpOnly).toBe(true);
       expect((await get('/', cookie)).body).toContain('fasrun-auth');
       const result = await get('/auth/session', cookie);
+      expect(Number(result.headers['x-fasrun-session-ttl-ms'])).toBeGreaterThan(0);
       expect(result.json()).toMatchObject({
         apiBacked: true,
         orgName: '灵控智能',
@@ -216,6 +238,22 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
           })
         ).statusCode,
       ).toBe(403);
+      const switchTo = (teamId: string | null) =>
+        host.server.inject({
+          url: '/auth/scope',
+          method: 'POST',
+          headers: { cookie },
+          payload: { orgId: 'org-a', teamId },
+        });
+      expect((await switchTo(null)).statusCode).toBe(204);
+      expect((await get('/auth/session', cookie)).json()).toMatchObject({
+        teamId: null,
+        teamName: null,
+        scopes: { currentTeamId: null },
+      });
+      expect(paths).toContain('/api/identity/v1/me/permissions');
+      expect((await switchTo('team-a')).statusCode).toBe(204);
+      expect((await get('/auth/session', cookie)).json()).toMatchObject({ teamId: 'team-a', teamName: '核心研发组' });
       const prior = logoutCalls;
       confirmLogout = path !== '/works?q=1';
       const logout = await host.server.inject({ url: '/auth/logout', method: 'POST', headers: { cookie } });

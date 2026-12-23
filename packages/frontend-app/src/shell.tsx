@@ -87,8 +87,8 @@ export function FasrunPortalShell({
         <button
           type="button"
           data-nav-item-id={item.id}
-          aria-label={mini ? item.label : undefined}
-          title={item.label}
+          aria-label={mini ? label : undefined}
+          title={mini && badge !== undefined ? label + ' (' + badge + ')' : label}
           aria-current={active ? 'page' : undefined}
           onClick={() => ctx.navigate(item.path)}
           style={{

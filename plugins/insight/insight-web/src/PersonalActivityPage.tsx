@@ -17,7 +17,9 @@ import {
 import { XINGHE_USAGE_ORG_ID, XINGHE_USAGE_TEAM_IDS } from './xinghe-usage-data.js';
 
 export interface PersonalActivityPageProps {
+  readonly report?: ReturnType<typeof computePersonalActivity>;
   readonly orgId?: string;
+  readonly teamNames?: ReadonlyMap<string, string>;
   readonly orgName?: string;
   readonly memberId?: string;
   readonly memberDisplayName?: string;
@@ -60,6 +62,8 @@ const KIND_BADGE: Readonly<Record<PersonalActivityItem['kind'], { label: string;
 };
 
 export function PersonalActivityPage({
+  report,
+  teamNames,
   orgId = XINGHE_USAGE_ORG_ID,
   orgName = '星河科技',
   memberId = XINGHE_PORTAL_MEMBER_IDS.guXingchen,
@@ -74,6 +78,7 @@ export function PersonalActivityPage({
   const [filter, setFilter] = useState<ActivityFilter>('all');
 
   const activity = useMemo(() => {
+    if (report) return report;
     const teamRows = attributionRows.filter(
       (r) => r.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(r.teamId)),
     );
@@ -93,7 +98,7 @@ export function PersonalActivityPage({
       teamFeedbacks,
       limit: 50,
     });
-  }, [orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks]);
+  }, [report, orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks]);
 
   const filteredItems = useMemo(() => {
     return activity.items.filter((item) => {
@@ -165,8 +170,14 @@ export function PersonalActivityPage({
           <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '10px' }}>
             {filteredItems.map((item) => {
               const badge = KIND_BADGE[item.kind];
-              const actorName = XINGHE_MEMBER_DISPLAY_NAMES[item.actorId] ?? item.actorId;
-              const teamName = XINGHE_TEAM_DISPLAY_NAMES[item.teamId] ?? item.teamId;
+              const actorName = report
+                ? item.actorId === memberId
+                  ? memberDisplayName
+                  : item.actorId
+                : (XINGHE_MEMBER_DISPLAY_NAMES[item.actorId] ?? item.actorId);
+              const teamName = report
+                ? (teamNames?.get(item.teamId) ?? item.teamId)
+                : (XINGHE_TEAM_DISPLAY_NAMES[item.teamId] ?? item.teamId);
               return (
                 <li
                   key={item.id}

@@ -104,6 +104,7 @@ export interface CreateContextAssistantServiceOptions {
   readonly listReadableItems: (input: {
     readonly orgId: string;
     readonly query: string;
+    readonly memberId?: string;
     readonly surface?: AssistantSurface;
     readonly contextRef?: AssistantContextRef;
     readonly teamId?: string;
@@ -449,6 +450,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
             { problemCode: 'entry.assistant_conversation_expired' },
           );
         }
+        if (existing.contextRef.teamId !== payload.contextRef.teamId || existing.surface !== payload.surface)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '会话范围已变更，请新建对话。');
         conversation = existing;
       } else {
         const configuredDays = options.resolveRetentionDays
@@ -501,6 +504,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       const rawCandidates = await options.listReadableItems({
         orgId: input.orgId,
         query: payload.message,
+        memberId: input.actorId,
         surface: payload.surface,
         contextRef: payload.contextRef,
         teamId,
@@ -677,6 +681,9 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         );
       }
 
+      const conversation = await options.repository.getConversationById(input.orgId, message.conversationId);
+      if (!conversation || Date.parse(conversation.retentionExpiresAt) <= clock().getTime())
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '会话已过期。');
       const card = message.pendingActionCard;
       if (!safeTokenEqual(card.confirmationToken, payload.confirmationToken)) {
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid confirmation token for assistant action card', {
@@ -735,6 +742,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         orgId: input.orgId,
         memberId: input.actorId,
         permission: requiredPermission,
+        ...(conversation.contextRef.teamId ? { teamId: conversation.contextRef.teamId } : {}),
         resource: { toolName: card.toolName, targetObject: card.targetObject },
       });
       if (!permDecision.allowed) {

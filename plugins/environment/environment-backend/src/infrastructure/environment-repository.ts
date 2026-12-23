@@ -16,7 +16,7 @@ import type {
   NodeStatus,
   QueueReason,
 } from '@fasrun/plugin-environment-common';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, or, inArray, isNull, sql } from 'drizzle-orm';
 import { executionEnvTemplate, executionNode, executionRun, nodeCertificateRevocation } from './schema/index.js';
 
 function toEnvTemplateRecord(row: typeof executionEnvTemplate.$inferSelect): ExecutionEnvTemplateRecord {
@@ -171,6 +171,7 @@ export interface EnvironmentRepository {
 
   createRun(input: CreateExecutionRunInput): Promise<ExecutionRunRecord>;
   findRunById(orgId: string, runId: string): Promise<ExecutionRunRecord | undefined>;
+  listOperationalRuns(orgId: string, teamId: string | undefined, since: Date): Promise<readonly ExecutionRunRecord[]>;
   listRunsByWork(orgId: string, workId: string): Promise<readonly ExecutionRunRecord[]>;
   listActiveRunsForNode(orgId: string, nodeId: string): Promise<readonly ExecutionRunRecord[]>;
   updateRunAckSeq(orgId: string, runId: string, lastSeqAcked: number, now?: Date): Promise<void>;
@@ -489,6 +490,25 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
       });
     },
 
+    async listOperationalRuns(orgId, teamId, since) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(executionRun)
+          .where(
+            and(
+              eq(executionRun.orgId, orgId),
+              teamId ? eq(executionRun.teamId, teamId) : undefined,
+              or(
+                inArray(executionRun.status, ['queued', 'preparing', 'running']),
+                and(eq(executionRun.status, 'failed'), gte(executionRun.finishedAt, since)),
+              ),
+            ),
+          )
+          .orderBy(asc(executionRun.createdAt), asc(executionRun.id));
+        return rows.map(toExecutionRunRecord);
+      });
+    },
     async listRunsByWork(orgId, workId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx

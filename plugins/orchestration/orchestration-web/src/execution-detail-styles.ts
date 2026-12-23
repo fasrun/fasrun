@@ -282,7 +282,7 @@ export const executionDetailStyles = `
     .step-card .status-pill {height:21px;font-size:11px;padding:0 7px}
     .copy-result:not(:empty) {position:fixed;bottom:60px;left:50%;transform:translateX(-50%);background:var(--bg-dark);color:white;border-radius:8px;padding:8px 14px;z-index:10}
     .copy-result:empty {position:absolute}
-    dialog {background:var(--bg-surface);color:inherit;border:1px solid var(--border);width:min(420px,90vw);padding:20px;border-radius:12px}
+    dialog {background:var(--bg-surface);color:inherit;border:1px solid var(--border);width:var(--fasrun-dialog-width);padding:20px;border-radius:12px}
     dialog::backdrop {background:rgba(15,23,42,.36)}
     dialog .ctrl-btns {justify-content:flex-end}
     @media(prefers-reduced-motion:no-preference){.step-node.run,.step-node.wait {animation:b5-pulse 1.6s infinite}}
@@ -299,14 +299,14 @@ export const executionDetailStyles = `
 }
 @keyframes b5-pulse {50% {box-shadow:0 0 0 6px transparent}}
 [data-theme="dark"] .b5-execution {
-  --bg-canvas:var(--fasrun-bg-subtle);--bg-muted:#24334a;--bg-hover:#131f33;
-  --border:var(--fasrun-border-default);--border-strong:#53617a;--border-subtle:#334155;
-  --text-secondary:#d3dded;--text-muted:#a5b4cb;
+  --bg-canvas:var(--fasrun-bg-canvas);--bg-muted:var(--fasrun-bg-subtle);--bg-hover:var(--fasrun-bg-hover);
+  --border:var(--fasrun-border-default);--border-strong:var(--fasrun-border-strong);--border-subtle:var(--fasrun-border-subtle);
+  --text-secondary:var(--fasrun-color-text-secondary);--text-muted:var(--fasrun-color-text-muted);
   --wait-bg:#302451;--wait-tx:#d4bcff;--wait-bd:#614595;
-  --brand-soft:#213861;--brand-border:#425c92;
-  --ok-bg:#103c35;--ok-tx:#6ee7b7;--ok-bd:#176c59;
-  --danger-bg:#4c202b;--danger-tx:#fca5a5;--danger-bd:#92303c;
-  --warn-bg:#412d19;--warn-tx:#fdba74;--warn-bd:#84512b;
+  --brand-soft:var(--fasrun-brand-50);--brand-border:var(--fasrun-brand-100);
+  --ok-bg:var(--fasrun-color-success-bg);--ok-tx:var(--fasrun-color-success);--ok-bd:#176c59;
+  --danger-bg:var(--fasrun-color-danger-bg);--danger-tx:var(--fasrun-color-danger);--danger-bd:#92303c;
+  --warn-bg:var(--fasrun-color-warning-bg);--warn-tx:var(--fasrun-color-warning);--warn-bd:#84512b;
   --run-bg:#203765;--run-tx:#93c5fd;--run-bd:#3964a2;
   .rec-tag,.log-filter-bar,.copy-id-pill:hover,.quick-chip:hover {color:var(--run-tx)}
   .log-line.warn .log-msg {color:var(--warn-tx)}

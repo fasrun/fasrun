@@ -908,7 +908,7 @@ export const workListStyles = `
   align-items: center;
 }
 .wl-export {
-  width: min(480px, 94vw);
+  width: var(--fasrun-dialog-width);
   min-height: min(288px, 90dvh);
   background: var(--paper);
   color: var(--ink);

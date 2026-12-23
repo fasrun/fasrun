@@ -269,7 +269,7 @@ export const todoInboxStyles = `
     .opt-reason {display:block}
     .qp-chip {height:auto;min-height:22px}
     .channels {font-size:11.5px;color:var(--text-tertiary)}
-    .todo-context {position:fixed;margin:0 0 0 auto;width:min(560px,100vw);height:100dvh;max-width:100vw;max-height:none;padding:0;border:0;color:inherit;background:var(--bg-surface);box-shadow:var(--shadow-modal)}
+    .todo-context {position:fixed;margin:0 0 0 auto;width:var(--fasrun-drawer-md);height:100dvh;max-width:100vw;max-height:none;padding:0;border:0;color:inherit;background:var(--bg-surface);box-shadow:var(--shadow-modal)}
     .todo-context::backdrop {background:rgba(15,23,42,.24)}
     .drawer-panel {display:flex;flex-direction:column;height:100%}
     .drawer-body {min-height:0;overscroll-behavior:contain}
@@ -291,13 +291,13 @@ export const todoInboxStyles = `
 }
 @keyframes todo-slide {from{transform:translateX(100%)}}
 [data-theme="dark"] .todo-inbox {
-    --bg-canvas:var(--fasrun-bg-subtle);--bg-subtle:#24334a;
-    --border:var(--fasrun-border-default);--border-subtle:#334155;--border-strong:#53617a;
-    --text-secondary:#d3dded;--text-tertiary:#a5b4cb;--text-muted:#a5b4cb;
-    --brand:#9dbdff;--brand-soft:#213861;--brand-border:#425c92;
+    --bg-canvas:var(--fasrun-bg-canvas);--bg-subtle:var(--fasrun-bg-subtle);
+    --border:var(--fasrun-border-default);--border-subtle:var(--fasrun-border-subtle);--border-strong:var(--fasrun-border-strong);
+    --text-secondary:var(--fasrun-color-text-secondary);--text-tertiary:var(--fasrun-color-text-muted);--text-muted:var(--fasrun-color-text-muted);
+    --brand:var(--fasrun-brand-600);--brand-soft:var(--fasrun-brand-50);--brand-border:var(--fasrun-brand-100);
     --wait-bg:#302451;--wait-tx:#d4bcff;--wait-bd:#614595;
-    --ok-bg:#103c35;--ok-tx:#6ee7b7;--ok-bd:#176c59;
-    --danger-bg:#4c202b;--danger-tx:#fca5a5;--danger-bd:#92303c;
+    --ok-bg:var(--fasrun-color-success-bg);--ok-tx:var(--fasrun-color-success);--ok-bd:#176c59;
+    --danger-bg:var(--fasrun-color-danger-bg);--danger-tx:var(--fasrun-color-danger);--danger-bd:#92303c;
     --human-bg:#412d19;--human-tx:#fdba74;--human-bd:#84512b;
     --info-bg:#122e45;--info-bd:#175772;--info-tx:#7dd3fc;
     .btn-primary {background:#1b56c6}

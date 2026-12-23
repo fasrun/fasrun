@@ -16,7 +16,7 @@ import type {
   UsageInsightScopeContext,
   UsageInsightService,
 } from '@fasrun/plugin-insight-node';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 export type ResolveAllowedObserveTeamsFn = (input: {
   readonly orgId: string;
@@ -42,6 +42,7 @@ export interface RegisterInsightRoutesOptions {
   readonly resolveUsageScope?: ResolveUsageInsightScopeFn;
   readonly productTelemetryService?: ProductTelemetryService;
   readonly m5InsightService?: M5InsightService;
+  readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly resolvePersonalScope?: ResolvePersonalInsightScopeFn;
 }
 
@@ -552,6 +553,18 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       return { mode: 'organization', memberId: principalId, isOrgAdmin: true };
     };
 
+    const selectedScope = async (
+      request: FastifyRequest,
+      orgId: string,
+      memberId: string,
+    ): Promise<PersonalInsightScopeContext> => {
+      const scope = await getPersonalScope(orgId, memberId);
+      const team = options.teamScope?.(request);
+      if (!team || scope.mode === 'forbidden') return scope;
+      if (scope.mode !== 'organization' && !scope.allowedTeamIds?.includes(team))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
+      return { ...scope, mode: scope.mode === 'organization' ? 'team' : scope.mode, allowedTeamIds: [team] };
+    };
     const parsePersonalQueryParams = (raw: Record<string, unknown>): PersonalInsightQuery => {
       const fromDate = typeof raw['fromDate'] === 'string' && raw['fromDate'].length > 0 ? raw['fromDate'] : undefined;
       const toDate = typeof raw['toDate'] === 'string' && raw['toDate'].length > 0 ? raw['toDate'] : undefined;
@@ -586,7 +599,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const memberId = principal.memberId ?? principal.principalId;
-          const scope = await getPersonalScope(principal.orgId, memberId);
+          const scope = await selectedScope(request, principal.orgId, memberId);
           if (scope.mode === 'forbidden' || scope.isPurePlatformAdmin) {
             return reply.status(403).send({
               type: 'https://fasrun.dev/errors/insight.usage_platform_admin_forbidden',
@@ -627,7 +640,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const memberId = principal.memberId ?? principal.principalId;
-          const scope = await getPersonalScope(principal.orgId, memberId);
+          const scope = await selectedScope(request, principal.orgId, memberId);
           const params = request.params as { id: string };
           const ctx = await m5Service.getWorkFeedbackForRetrospective({
             orgId: principal.orgId,
@@ -658,7 +671,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const memberId = principal.memberId ?? principal.principalId;
-          const scope = await getPersonalScope(principal.orgId, memberId);
+          const scope = await selectedScope(request, principal.orgId, memberId);
           const result = await m5Service.getPersonalAnalytics({
             orgId: principal.orgId,
             scope,
@@ -688,7 +701,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const memberId = principal.memberId ?? principal.principalId;
-          const scope = await getPersonalScope(principal.orgId, memberId);
+          const scope = await selectedScope(request, principal.orgId, memberId);
           const result = await m5Service.getPersonalCosts({
             orgId: principal.orgId,
             scope,
@@ -717,7 +730,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const memberId = principal.memberId ?? principal.principalId;
-          const scope = await getPersonalScope(principal.orgId, memberId);
+          const scope = await selectedScope(request, principal.orgId, memberId);
           const result = await m5Service.getPersonalActivity({
             orgId: principal.orgId,
             scope,

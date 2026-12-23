@@ -99,6 +99,20 @@
       "when": 1796780001000,
       "tag": "0013_webhook_subscriptions_rls_and_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797948000000,
+      "tag": "0014_add_git_repository_providers",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797948001000,
+      "tag": "0015_validate_git_repository_providers",
+      "breakpoints": true
     }
   ]
 }

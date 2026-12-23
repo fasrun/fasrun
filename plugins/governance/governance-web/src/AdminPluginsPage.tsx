@@ -10,6 +10,7 @@ import type {
 import { XINGHE_INSTALLED_PLUGINS, XINGHE_PLUGIN_REVIEW_REQUESTS } from './xinghe-governance-data.js';
 
 export interface AdminPluginsPageProps {
+  readonly readOnly?: boolean;
   readonly currentActorName?: string;
   readonly canSecurityReview?: boolean;
   readonly canApprove?: boolean;
@@ -62,7 +63,12 @@ const REQUEST_STATUS_LABELS = {
   },
 } as const;
 
+export function pendingPluginReviews(requests: readonly PluginReviewRequestView[]) {
+  return requests.filter((r) => r.status === 'pending_security_review' || r.status === 'security_reviewed').length;
+}
+
 export function AdminPluginsPage({
+  readOnly = false,
   currentActorName = '陈明远',
   canSecurityReview = false,
   canApprove = true,
@@ -72,7 +78,8 @@ export function AdminPluginsPage({
 }: AdminPluginsPageProps) {
   const [activeTab, setActiveTab] = useState<C5Tab>('installed');
   const [installed, setInstalled] = useState<readonly InstalledPluginView[]>(() => [...initialInstalled]);
-  const [requests, setRequests] = useState<readonly PluginReviewRequestView[]>(() => [...initialRequests]);
+  const [localRequests, setRequests] = useState<readonly PluginReviewRequestView[]>(() => [...initialRequests]);
+  const requests = readOnly ? initialRequests : localRequests;
   const [selectedConfigPluginId, setSelectedConfigPluginId] = useState<string>(initialInstalled[0]?.id ?? '');
   const [configScope, setConfigScope] = useState<ConfigScopeKey>('organization');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -95,7 +102,7 @@ export function AdminPluginsPage({
         if (p.id !== pluginId) return p;
         const nextState = p.lifecycleState === 'started' ? 'stopped' : 'started';
         notify(
-          `插件 ${p.displayName}（${p.version}）生命周期已切换为「${nextState === 'started' ? '运行中' : '已停止'}」（已写入审计）。`,
+          `适配器 ${p.displayName}（${p.version}）生命周期已切换为「${nextState === 'started' ? '运行中' : '已停止'}」（已写入审计）。`,
         );
         return { ...p, lifecycleState: nextState };
       }),
@@ -107,7 +114,7 @@ export function AdminPluginsPage({
       prev.map((p) => {
         if (p.id !== pluginId || !p.previousVersion) return p;
         notify(
-          `插件 ${p.displayName} 已自动回滚至原稳定版本 v${p.previousVersion}，配置与向后兼容数据保持完好（已记审计）。`,
+          `适配器 ${p.displayName} 已自动回滚至原稳定版本 v${p.previousVersion}，配置与向后兼容数据保持完好（已记审计）。`,
         );
         return {
           ...p,
@@ -146,7 +153,7 @@ export function AdminPluginsPage({
   const handleSaveConfig = (plugin: InstalledPluginView) => {
     const scopeLabel = configScope === 'organization' ? '组织级' : configScope === 'team' ? '团队级' : '项目级';
     notify(
-      `已保存插件 ${plugin.displayName} 的${scopeLabel}配置（密钥字段仅保存引用名、插件侧零明文，由接入网关出站填入；已记审计）。`,
+      `已保存适配器 ${plugin.displayName} 的${scopeLabel}配置（密钥字段仅保存引用名、适配器侧零明文，由接入网关出站填入；已记审计）。`,
     );
   };
 
@@ -155,7 +162,7 @@ export function AdminPluginsPage({
       prev.map((r) => {
         if (r.id !== reqId) return r;
         notify(
-          `安全管理员 ${currentActorName} 已完成插件 ${r.displayName} v${r.targetVersion} 新增权限独立安全审查（已记审计）。`,
+          `安全管理员 ${currentActorName} 已完成适配器 ${r.displayName} v${r.targetVersion} 新增权限独立安全审查（已记审计）。`,
         );
         return {
           ...r,
@@ -170,19 +177,20 @@ export function AdminPluginsPage({
     const target = requests.find((r) => r.id === reqId);
     if (!target) return;
     if (target.hasNewPermissions && target.status !== 'security_reviewed') {
-      notify(`批准受阻：插件 ${target.displayName} 声明了新增权限，必须先由安全管理员完成独立安全审查（403）。`);
+      notify(`批准受阻：适配器 ${target.displayName} 声明了新增权限，必须先由安全管理员完成独立安全审查（403）。`);
       return;
     }
     setRequests((prev) =>
       prev.map((r) => (r.id === reqId ? { ...r, status: 'approved', approvedBy: currentActorName } : r)),
     );
     notify(
-      `组织管理员 ${currentActorName} 已批准插件 ${target.displayName} v${target.targetVersion} 并完成权限点授予（已记审计）。`,
+      `组织管理员 ${currentActorName} 已批准适配器 ${target.displayName} v${target.targetVersion} 并完成权限点授予（已记审计）。`,
     );
   };
 
   const handleSubmitInstallRequest = (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     const trimmedName = newPluginName.trim();
     const trimmedRef = newSourceRef.trim();
     if (!trimmedName || !trimmedRef) return;
@@ -210,12 +218,10 @@ export function AdminPluginsPage({
     setRequests((prev) => [req, ...prev]);
     setNewPluginName('');
     setNewSourceRef('');
-    notify(`已提交插件「${trimmedName}」（${sourceKind}）安装申请，等待另一名安全管理员独立审查。`);
+    notify(`已提交适配器「${trimmedName}」（${sourceKind}）安装申请，等待另一名安全管理员独立审查。`);
   };
 
-  const pendingCount = requests.filter(
-    (r) => r.status === 'pending_security_review' || r.status === 'security_reviewed',
-  ).length;
+  const pendingCount = pendingPluginReviews(requests);
 
   return (
     <div data-testid="page-admin-plugins" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
@@ -231,11 +237,11 @@ export function AdminPluginsPage({
           }}
         >
           <Layers size={20} aria-hidden="true" />
-          <span>插件管理</span>
+          <span>适配器</span>
         </h1>
         <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
           管理进程内 / WebAssembly 沙箱（独立容器）/
-          独立容器进程三类插件；新增权限严格执行安全管理员独立审查与组织管理员批准职责分离
+          独立容器进程三类适配器；新增权限严格执行安全管理员独立审查与组织管理员批准职责分离
         </p>
       </header>
 
@@ -257,18 +263,18 @@ export function AdminPluginsPage({
       ) : null}
 
       <TabBar
-        label="插件管理视角切换"
+        label="适配器视角切换"
         activeKey={activeTab}
         onSelect={(key) => setActiveTab(key as C5Tab)}
         tabs={[
-          { key: 'installed', label: '已安装插件与配置', badgeCount: installed.length },
+          { key: 'installed', label: '已安装适配器与配置', badgeCount: installed.length },
           { key: 'requests', label: '安装 / 升级审批队列', badgeCount: pendingCount },
         ]}
       />
 
       {activeTab === 'installed' ? (
         <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-          <Card title={`已安装插件（${installed.length}）`} testId="c5-installed-list">
+          <Card title={`已安装适配器（${installed.length}）`} testId="c5-installed-list">
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '12px' }}>
               {installed.map((plugin) => {
                 const rt = RUNTIME_LABELS[plugin.runtimeMode];
@@ -359,6 +365,7 @@ export function AdminPluginsPage({
                           <Button
                             variant="secondary"
                             data-testid={`c5-toggle-lifecycle-${plugin.id}`}
+                            disabled={readOnly}
                             onClick={() => handleToggleLifecycle(plugin.id)}
                           >
                             {plugin.lifecycleState === 'started' ? '停止' : '启动'}
@@ -368,6 +375,7 @@ export function AdminPluginsPage({
                           <Button
                             variant="ghost"
                             data-testid={`c5-rollback-${plugin.id}`}
+                            disabled={readOnly}
                             onClick={() => handleRollbackPlugin(plugin.id)}
                           >
                             回滚至 v{plugin.previousVersion}
@@ -416,7 +424,7 @@ export function AdminPluginsPage({
           {selectedPlugin ? (
             <Card
               title={`清单配置 Schema 自动表单 · ${selectedPlugin.displayName}`}
-              subtitle="按组织 → 团队 → 项目三级覆盖；密钥字段仅保存引用名，由接入网关出站代填，插件侧零明文"
+              subtitle="按组织 → 团队 → 项目三级覆盖；密钥字段仅保存引用名，由接入网关出站代填，适配器侧零明文"
               testId="c5-auto-config-form-card"
             >
               <div style={{ display: 'grid', gap: '12px' }}>
@@ -516,6 +524,7 @@ export function AdminPluginsPage({
                   <Button
                     variant="primary"
                     data-testid="c5-save-config-btn"
+                    disabled={readOnly}
                     onClick={() => handleSaveConfig(selectedPlugin)}
                   >
                     保存当前层级配置
@@ -529,7 +538,7 @@ export function AdminPluginsPage({
         <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
           {/* Submit New Install / Offline Bundle Request */}
           <Card
-            title="提交插件安装 / 离线包申请"
+            title="提交适配器安装 / 离线包申请"
             subtitle="支持 npm、OCI 镜像或带 SHA-256 校验与发布者签名的离线归档包；提交后自动进入权限比对与安全审查队列"
             testId="c5-submit-request-card"
           >
@@ -561,7 +570,7 @@ export function AdminPluginsPage({
               >
                 <div style={{ display: 'grid', gap: '4px' }}>
                   <label htmlFor="c5-new-plugin-name" style={{ fontSize: '12px', fontWeight: 600 }}>
-                    插件名称
+                    适配器名称
                   </label>
                   <input
                     id="c5-new-plugin-name"
@@ -569,7 +578,7 @@ export function AdminPluginsPage({
                     type="text"
                     value={newPluginName}
                     onChange={(e) => setNewPluginName(e.target.value)}
-                    placeholder="例如：内部工单集成插件"
+                    placeholder="例如：内部工单集成适配器"
                     style={{
                       padding: '7px 10px',
                       borderRadius: 'var(--fasrun-radius-sm)',
@@ -603,7 +612,7 @@ export function AdminPluginsPage({
                 </div>
               </div>
               <div>
-                <Button type="submit" variant="primary" data-testid="c5-submit-install-btn">
+                <Button disabled={readOnly} type="submit" variant="primary" data-testid="c5-submit-install-btn">
                   提交安装申请
                 </Button>
               </div>
@@ -723,7 +732,7 @@ export function AdminPluginsPage({
                           ) : (
                             <Button
                               variant="primary"
-                              disabled={!canSecurityReview}
+                              disabled={readOnly || !canSecurityReview}
                               data-testid={`c5-security-review-btn-${req.id}`}
                               onClick={() => handleSecurityReview(req.id)}
                             >
@@ -735,7 +744,7 @@ export function AdminPluginsPage({
 
                         <Button
                           variant="primary"
-                          disabled={!canApprove || approveBlockedBySecurityReview}
+                          disabled={readOnly || !canApprove || approveBlockedBySecurityReview}
                           data-testid={`c5-approve-btn-${req.id}`}
                           onClick={() => handleApproveRequest(req.id)}
                         >

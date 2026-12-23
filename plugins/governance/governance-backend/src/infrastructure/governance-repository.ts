@@ -412,14 +412,23 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
               eq(securityPolicyProposal.id, input.proposalId),
               eq(securityPolicyProposal.status, 'proposed'),
             ),
-          );
+          )
+          .for('update');
         if (!existing) return undefined;
 
         if (existing.targetPolicyId) {
-          await tx
+          const [previous] = await tx
             .update(securityPolicy)
             .set({ status: 'superseded', updatedAt: input.now })
-            .where(and(eq(securityPolicy.orgId, input.orgId), eq(securityPolicy.id, existing.targetPolicyId)));
+            .where(
+              and(
+                eq(securityPolicy.orgId, input.orgId),
+                eq(securityPolicy.id, existing.targetPolicyId),
+                eq(securityPolicy.status, 'active'),
+              ),
+            )
+            .returning({ id: securityPolicy.id });
+          if (!previous) return undefined;
         }
 
         const [createdPolicy] = await tx
@@ -473,7 +482,8 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
               eq(securityPolicyProposal.id, input.proposalId),
               eq(securityPolicyProposal.status, 'proposed'),
             ),
-          );
+          )
+          .for('update');
         if (!existing) return undefined;
 
         const [updated] = await tx

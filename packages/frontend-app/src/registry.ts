@@ -40,6 +40,7 @@ export const BUILT_IN_RESERVED_PATHS: ReadonlySet<string> = new Set([
   '/admin/audit',
   '/admin/security-policies',
   '/admin/integrations',
+  '/admin/open-access',
   '/admin/proactive',
   '/admin/env-templates',
   '/admin/merge-rules',

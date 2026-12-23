@@ -63,7 +63,8 @@ it('streams actual module progress and shows just the ready frame on refresh', a
     const warm = await (await fetch(wizard.origin)).text();
     expect(warm.match(/<progress /g)).toHaveLength(1);
     expect(warm).toContain('max="4" value="4"');
-    expect(warm).toContain('准备就绪');
+    expect(warm).toContain('<span>准备就绪</span>');
+    expect(cold).not.toMatch(/<\/progress>\s*<span>[^<]*\d+\/\d+/);
     expect(warm).not.toContain('正在准备');
     expect(warm).toContain('action="/unlock"');
     expect(warm).toContain('Fasrun 帆驭');

@@ -1,3 +1,4 @@
+import type { ConnectorDetails, ConnectorMetrics } from './connector-management.js';
 // C9 external integration health summary & MCP pre-registered OAuth client contracts (SF-8 T005, D-5, R-connect-008, TC-MCP-001).
 import { z } from 'zod';
 import type { IntegrationHealthStatus, IntegrationProvider } from './integrations.js';
@@ -59,7 +60,7 @@ export const UpdateMcpClientInputSchema = z
 
 export type UpdateMcpClientInput = z.infer<typeof UpdateMcpClientInputSchema>;
 
-export interface IntegrationHealthSummary {
+export interface IntegrationHealthSummary extends ConnectorDetails {
   readonly id: string;
   readonly orgId: string;
   readonly provider: IntegrationProvider;
@@ -76,7 +77,7 @@ export interface IntegrationHealthSummary {
   readonly updatedAt: string;
 }
 
-export interface IntegrationHealthOverview {
+export interface IntegrationHealthOverview extends ConnectorMetrics {
   readonly items: readonly IntegrationHealthSummary[];
   readonly totalCount: number;
   readonly healthyCount: number;

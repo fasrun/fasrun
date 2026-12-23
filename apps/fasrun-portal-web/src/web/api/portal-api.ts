@@ -1,5 +1,33 @@
+import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
+import { adminData, adminLists, type Runtime } from './admin.js';
+import type {
+  PersonalActivityPageProps,
+  PersonalAnalyticsPageProps,
+  PersonalCostsPageProps,
+} from '@fasrun/plugin-insight-web';
+import type { KnowledgeWebStateSnapshot, RepositoryProvider } from '@fasrun/plugin-knowledge-web';
+import type {
+  ConnectorDetails,
+  ConnectorMetrics,
+  ConnectorMappings,
+  RotationInput,
+  IntegrationProvider,
+  ExternalIntegrationView,
+  McpClientView,
+} from '@fasrun/plugin-connect-web';
+import type {
+  NotificationItem,
+  TodoItem,
+  AssistantConversationRecord,
+  AssistantMessageRecord,
+  AssistantPendingActionCard,
+  AssistantSurface,
+  ConfirmAssistantActionResult,
+  SendAssistantMessageResult,
+} from '@fasrun/plugin-entry-common';
+import { unauthorized } from './login.js';
 import type { PortalAuthSession } from '../../auth.js';
-import type { NotificationItem, TodoItem } from '@fasrun/plugin-entry-common';
+
 import type {
   AboutFasrunResponse,
   MemberPermissionsResponse,
@@ -20,7 +48,6 @@ export const livePaths = [
   '/insights/analytics',
   '/insights/costs',
   '/insights/activity',
-  '/admin/integrations',
 ];
 export interface WorkbenchSummary {
   orgId: string;
@@ -29,24 +56,10 @@ export interface WorkbenchSummary {
   activeWorks: number;
   pendingTodos: number;
   openDrifts: number;
+  currentSpecs: number;
   repositories: number;
   onlineNodes: number;
   totalNodes: number;
-}
-interface Analytics {
-  personal: {
-    receivedWorkCount: number;
-    completedWorkCount: number;
-    mergedPrCount: number;
-    estimatedSavedHours: number;
-  };
-}
-interface Activity {
-  id: string;
-  occurredAt: string;
-  workId: string;
-  summary: string;
-  teamId: string;
 }
 export interface Work {
   teamId?: string | null;
@@ -67,7 +80,8 @@ export interface Repository {
   teamId: string;
   defaultProcessTemplateId: string;
   defaultEnvTemplateId: string;
-  autonomyLevel: string;
+  updatedAt: string;
+  autonomyLevel: KnowledgeWebStateSnapshot['orgMaxAutonomyLevel'];
 }
 interface Template {
   id: string;
@@ -76,27 +90,34 @@ interface Template {
   bodyMarkdown?: string;
 }
 interface Options {
+  orgMaxAutonomyLevel?: KnowledgeWebStateSnapshot['orgMaxAutonomyLevel'];
   items: Repository[];
   environments: Template[];
   integrations: Record<string, string>;
+  providers?: Record<string, RepositoryProvider>;
 }
 interface Capability {
   capability: string;
   specPath: string;
-  requirements: { id: string; title: string; body: string; scenarios: { id: string; title: string }[] }[];
+  requirements: { id: string; title: string; body: string; scenarios: { id: string; title: string; body: string }[] }[];
 }
 interface Cache {
   repo: string;
   branch: string;
   commitSha: string;
   rawContent: string;
+  syncedAt: string;
+  prReviewUrl: string | null;
   parsedSummary: { constraintsSummary?: unknown };
 }
-interface Integration {
+interface Integration extends Partial<ConnectorDetails> {
+  keyFingerprint?: string | null;
+  lastSyncedAt?: string | null;
+  lastSyncSummary?: string | null;
   id: string;
-  provider: string;
+  provider: ExternalIntegrationView['provider'];
   name: string;
-  healthStatus: string;
+  healthStatus: ExternalIntegrationView['healthStatus'];
   scope: string[];
   disabledAt: string | null;
 }
@@ -106,22 +127,32 @@ const works = '/api/orchestration/v1/works',
   entry = '/api/entry/v1/',
   integrations = '/api/connect/v1/integrations',
   me = '/api/identity/v1/me/';
-async function request<T>(url: string, signal?: AbortSignal, body?: object, key?: string): Promise<T> {
+async function request<T>(
+  url: string,
+  signal?: AbortSignal,
+  body?: object,
+  key?: string,
+  method: 'POST' | 'PUT' = 'POST',
+): Promise<T> {
   const response = await fetch(url, {
     cache: 'no-store',
     redirect: 'error',
     ...(signal ? { signal } : {}),
     ...(body
       ? {
-          method: 'POST',
+          method,
           headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
           body: JSON.stringify(body),
         }
       : {}),
+  }).catch((error: unknown) => {
+    if (!signal?.aborted) window.dispatchEvent(new Event('fasrun:check-service'));
+    throw error;
   });
+  if ([502, 503, 504].includes(response.status)) window.dispatchEvent(new Event('fasrun:check-service'));
   const text = await response.text();
   if (!response.ok) {
-    if (response.status === 401) throw Error('登录已过期，请刷新页面重新登录。');
+    if (response.status === 401 && !signal?.aborted) unauthorized();
     if (response.status === 403) throw Error('当前账号无此操作权限。');
     const detail = response.headers.get('content-type')?.includes('json')
       ? (JSON.parse(text) as { detail?: string }).detail
@@ -140,7 +171,62 @@ function weeklyQuery() {
     );
   return '?fromDate=' + day(monday) + '&toDate=' + day(today);
 }
+const policyUrl = '/api/governance/v1/security-policies';
+interface Policy extends Pick<
+  SecurityPolicyView,
+  'category' | 'scopeType' | 'status' | 'proposedBy' | 'confirmedBy' | 'confirmedAt' | 'version'
+> {
+  id: string;
+  scopeRefId: string;
+  name: string;
+  rulePayload: { maxAutonomyLevel?: 'L1' | 'L2' | 'L3'; excludedPaths?: string[] };
+}
+interface Proposal extends Omit<Policy, 'status'> {
+  targetPolicyId: string | null;
+  proposedBy: string;
+  status: 'proposed' | 'confirmed' | 'rejected';
+  createdAt: string;
+}
+interface BudgetUsage {
+  policy: { orgId: string; scopeType: string; scopeRefId: string; monthlyLimit: number };
+  usagePct: number;
+  teamApiCallCount: number;
+  personalSubscriptionCallCount: number;
+  personalSubscriptionTokens: number;
+}
 export const portalApi = {
+  adminLists: (session: PortalAuthSession, signal: AbortSignal) =>
+    adminLists(session, <T>(url: string) => request<T>(url, signal)),
+  async runtime(session: PortalAuthSession, signal: AbortSignal) {
+    const row = await request<Runtime>(entry + 'admin-runtime', signal);
+    if (row.orgId !== session.orgId || row.memberId !== session.user.memberId || row.teamId !== session.teamId)
+      throw Error('组织范围已更改，请刷新页面。');
+    return row;
+  },
+  reorder: (orderedWorkIds: string[]) =>
+    request('/api/orchestration/v1/dispatch/reorder', undefined, { orderedWorkIds }),
+  summary: (signal: AbortSignal) => request<WorkbenchSummary>(entry + 'workbench-summary', signal),
+
+  async quota(session: PortalAuthSession, signal: AbortSignal) {
+    const { items } = await request<{ items: BudgetUsage[] }>('/api/governance/v1/budgets', signal);
+    const visible = items.filter(({ policy }) => policy.orgId === session.orgId && policy.monthlyLimit > 0);
+    const row =
+      visible.find(({ policy }) => policy.scopeType === 'team' && policy.scopeRefId === session.teamId) ??
+      visible.find(({ policy }) => policy.scopeType === 'organization' && policy.scopeRefId === session.orgId);
+    return row && Number.isFinite(row.usagePct) ? row : undefined;
+  },
+  proposeLevel: (policy: Policy, level: string) =>
+    request(policyUrl + '/proposals', undefined, {
+      targetPolicyId: policy.id,
+      category: policy.category,
+      scopeType: policy.scopeType,
+      scopeRefId: policy.scopeRefId,
+      name: policy.name,
+      rulePayload: { ...policy.rulePayload, maxAutonomyLevel: level },
+    }),
+  decideLevel: (id: string, decision: 'confirm' | 'reject') =>
+    request(policyUrl + '/proposals/' + encodeURIComponent(id) + '/' + decision, undefined, {}),
+
   async load(session: PortalAuthSession, path: string, id: string | null, signal: AbortSignal) {
     const get = <T>(url: string) => request<T>(url, signal);
     const list = async <T>(url: string, enabled: boolean) => (enabled ? (await get<{ items: T[] }>(url)).items : []);
@@ -157,9 +243,10 @@ export const portalApi = {
     )
       throw Error('组织范围已更改，请刷新页面。');
     const permissions = new Set(access.effective.permissions.filter((p) => p.allowed).map((p) => p.permission));
+    const governance = path === '/admin/security-policies' && permissions.has('policy.propose');
     const view = permissions.has('work.view');
-    const repoPage = ['/repos', '/knowledge', '/specs', '/admin/integrations'].includes(path);
-    const catalog = path === '/knowledge' || path === '/repos' || path === '/works/new';
+    const repoPage = ['/repos', '/knowledge', '/specs'].includes(path);
+    const catalog = path === '/agent' || path === '/knowledge' || path === '/repos' || path === '/works/new';
     const home = path === '/';
     const insights = permissions.has('insight.usage_view');
     const insightUrl = (page: string) => '/api/insight/v1/me/' + page + weeklyQuery();
@@ -168,41 +255,63 @@ export const portalApi = {
       workList,
       work,
       todos,
-      notifications,
       processes,
       templates,
       guidelines,
       caches,
-      connections,
+      overview,
+      mcpClients,
       about,
       costs,
       summary,
       analytics,
       activity,
+      policies,
+      proposals,
     ] = await Promise.all([
-      view && (repoPage || path === '/insights/costs' || path === '/' || path === '/works/new' || path === '/works')
+      view &&
+      (repoPage ||
+        path === '/insights/costs' ||
+        path === '/' ||
+        path === '/works/new' ||
+        path === '/works' ||
+        path === '/works/detail')
         ? get<Options>(knowledge + 'repo-settings')
         : undefined,
-      list<Work>(works, view && (path === '/' || path === '/works')),
+      list<Work>(works, view && ['/', '/works', '/todos', '/repos', '/agent'].includes(path)),
       view && path === '/works/detail' && id ? get<Work>(works + '/' + encodeURIComponent(id)) : undefined,
-      list<TodoItem>(entry + 'todos' + team, view && (path === '/' || path === '/todos')),
-      list<NotificationItem>(entry + 'notifications', true),
-      list<Template>(knowledge + 'processes', view && catalog),
-      list<Template>(knowledge + 'spec-templates', view && path === '/knowledge'),
-      list<{ title: string; contentMarkdown: string }>(knowledge + 'guidelines', view && path === '/knowledge'),
+      list<TodoItem>(entry + 'todos' + team, view && ['/', '/works', '/works/detail', '/todos'].includes(path)),
+      list<KnowledgeWebStateSnapshot['processTemplates'][number]>(knowledge + 'processes', view && catalog),
+      list<KnowledgeWebStateSnapshot['specTemplates'][number]>(
+        knowledge + 'spec-templates',
+        view && path === '/knowledge',
+      ),
+      list<KnowledgeWebStateSnapshot['guidelines'][number]>(knowledge + 'guidelines', view && path === '/knowledge'),
       list<Cache>(knowledge + 'fasfile', view && repoPage),
-      list<Integration>(integrations, permissions.has('integration.manage') && (repoPage || home)),
+      permissions.has('integration.manage') && (repoPage || home || path === '/admin/integrations')
+        ? get<ConnectorMetrics & { items: Integration[] }>(integrations)
+        : undefined,
+      list<McpClientView>(
+        '/api/connect/v1/mcp-clients',
+        permissions.has('integration.manage') && path === '/admin/open-access',
+      ),
       home || path === '/machines'
         ? get<AboutFasrunResponse>('/api/identity/v1/about').catch(() => undefined)
         : undefined,
       (home || path === '/insights/costs') && insights
-        ? get<{ byRepository: { key: string; teamApiCostUsd: number }[] }>(insightUrl('costs')).catch(() => undefined)
+        ? get<PersonalCostsPageProps['report']>(insightUrl('costs')).catch(() => undefined)
         : undefined,
       view && !path.startsWith('/admin/')
         ? get<WorkbenchSummary>(entry + 'workbench-summary').catch(() => undefined)
         : undefined,
-      insights && path === '/insights/analytics' ? get<Analytics>(insightUrl('analytics')) : undefined,
-      list<Activity>(insightUrl('activity'), insights && path === '/insights/activity'),
+      insights && path === '/insights/analytics'
+        ? get<PersonalAnalyticsPageProps['report']>(insightUrl('analytics'))
+        : undefined,
+      insights && path === '/insights/activity'
+        ? get<PersonalActivityPageProps['report']>(insightUrl('activity'))
+        : undefined,
+      list<Policy>(policyUrl, governance),
+      list<Proposal>(policyUrl + '/proposals', governance),
     ]);
     if (
       summary &&
@@ -224,9 +333,35 @@ export const portalApi = {
         : [];
     return {
       permissions,
+      admin: await adminData(session, path, permissions, get),
+      securityPolicies: policies
+        .filter((p) => p.scopeType !== 'organization' || p.scopeRefId === session.orgId)
+        .map((p) => ({
+          ...p,
+          orgId: session.orgId,
+          scopeLabel: p.scopeRefId === session.orgId ? session.orgName : p.scopeRefId,
+          ruleSummary: p.rulePayload.maxAutonomyLevel ?? p.name,
+        })),
+      baseline: policies.find(
+        (p) =>
+          p.scopeType === 'organization' &&
+          p.scopeRefId === session.orgId &&
+          p.category === 'content_exclusion' &&
+          p.rulePayload.maxAutonomyLevel,
+      ),
+      proposals: proposals.filter(
+        (p) =>
+          p.targetPolicyId &&
+          p.scopeType === 'organization' &&
+          p.scopeRefId === session.orgId &&
+          p.category === 'content_exclusion' &&
+          p.rulePayload.maxAutonomyLevel,
+      ),
       summary,
       analytics,
-      activity: activity.filter((row) => !session.teamId || row.teamId === session.teamId),
+      activity,
+      costReport: costs,
+      orgMaxAutonomyLevel: settings?.orgMaxAutonomyLevel,
       nodes: about?.memberNodes,
       costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
@@ -234,21 +369,34 @@ export const portalApi = {
       repos,
       envs: settings?.environments ?? [],
       bindings: settings?.integrations ?? {},
+      providers: settings?.providers ?? {},
       workList,
       work,
       todos,
-      notifications,
       processes,
       templates,
       guidelines,
       caches,
-      connections,
+      connections: overview?.items ?? [],
+      overview,
+      mcpClients,
       specs,
     };
   },
-  register: (input: object) => request<{ id: string }>(integrations + '/github', undefined, input),
+  register: (input: object, provider: IntegrationProvider = 'github') =>
+    request<{ id: string }>(integrations + '/' + provider, undefined, input),
+  registerMcp: ({ clientId, name, description, allowedGroups, allowedScopes }: McpClientView) =>
+    request('/api/connect/v1/mcp-clients', undefined, { clientId, name, description, allowedGroups, allowedScopes }),
+  toggleMcp: (id: string, enabled: boolean) =>
+    request('/api/connect/v1/mcp-clients/' + encodeURIComponent(id), undefined, { enabled }, undefined, 'PUT'),
+  rotate: (id: string, input: RotationInput) =>
+    request(integrations + '/' + encodeURIComponent(id) + '/rotate', undefined, input),
+  disableConnector: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/disable', undefined, {}),
+  saveMappings: (id: string, input: ConnectorMappings) =>
+    request(integrations + '/' + encodeURIComponent(id) + '/mappings', undefined, input, undefined, 'PUT'),
   verify: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/verify', undefined, {}),
   connect: (input: object) => request<{ specCount: number }>(knowledge + 'repos/connect', undefined, input),
+  configure: (input: object) => request(knowledge + 'repo-settings', undefined, input, undefined, 'PUT'),
   sync: (repo: string) => request<{ specCount: number }>(knowledge + 'repos/sync', undefined, { repo }),
   pull: (id: string, repo: string) =>
     request<{ accepted: number; pending: number; duplicates: number }>(
@@ -257,12 +405,103 @@ export const portalApi = {
       { repo },
     ),
   create: (input: object, key: string) => request<{ work: Work }>(works, undefined, input, key),
-  resolve: (id: string, selectedOptionId: string, decision: string) =>
+  resolve: (id: string, selectedOptionId: string | undefined, decision: string, answerText?: string) =>
     request(entry + 'todos/' + encodeURIComponent(id) + '/resolve', undefined, {
       selectedOptionId,
+      answerText,
       decision: ['approve', 'reject', 'adopt_recommendation'].includes(decision) ? decision : 'answer',
       channel: 'workbench',
     }),
-  read: (id: string) => request(entry + 'notifications/' + encodeURIComponent(id) + '/read', undefined, {}),
+  notifications: async (session: PortalAuthSession, signal: AbortSignal) => {
+    const { items } = await request<{ items: NotificationItem[] }>(entry + 'notifications', signal);
+    return items.filter((item) => item.orgId === session.orgId && item.recipientMemberId === session.user.memberId);
+  },
+  save: (id: string, saved: boolean) =>
+    request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/save', undefined, { saved }),
+  read: (id: string) =>
+    request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/read', undefined, {}),
 };
 export type TenantData = Awaited<ReturnType<typeof portalApi.load>>;
+
+export function createAssistantClient(session: PortalAuthSession, surface: AssistantSurface) {
+  const prefix = entry + 'assistant/';
+  const url = (id: string) => prefix + 'conversations/' + encodeURIComponent(id);
+  const belongs = (c: AssistantConversationRecord) =>
+    c.orgId === session.orgId &&
+    c.ownerMemberId === session.user.memberId &&
+    c.surface === surface &&
+    (c.contextRef.teamId ?? null) === session.teamId;
+  const check = (conversation: AssistantConversationRecord, messages: readonly AssistantMessageRecord[]) => {
+    if (
+      !belongs(conversation) ||
+      messages.some(
+        (m) =>
+          m.orgId !== session.orgId ||
+          m.ownerMemberId !== session.user.memberId ||
+          m.conversationId !== conversation.id,
+      )
+    )
+      throw Error('会话范围已更改。');
+  };
+  return {
+    async gateway(signal: AbortSignal) {
+      const result = await request<{
+        orgId: string;
+        teamId: string | null;
+        status: 'ready' | 'unconfigured' | 'select-team' | 'unavailable';
+        models?: { provider: ExternalIntegrationView['provider']; modelId: string }[];
+      }>(prefix + 'gateway', signal);
+      if (result.orgId !== session.orgId || result.teamId !== session.teamId) throw Error('团队范围已更改。');
+      if (result.status !== 'ready') return { status: result.status };
+      if (!result.models?.length) throw Error('未找到团队模型。');
+      return { status: 'ready' as const, models: result.models };
+    },
+    async history() {
+      const result = await request<{ items: AssistantConversationRecord[] }>(prefix + 'conversations');
+      return result.items.filter(belongs);
+    },
+    async conversation(id: string) {
+      const data = await request<{ conversation: AssistantConversationRecord; messages: AssistantMessageRecord[] }>(
+        url(id),
+      );
+      check(data.conversation, data.messages);
+      if (data.conversation.id !== id) throw Error('会话已更改。');
+      return data.messages;
+    },
+    async send(
+      message: string,
+      page: string,
+      conversationId?: string,
+      workId?: string,
+      model?: { provider: ExternalIntegrationView['provider']; modelId: string },
+    ) {
+      if (!session.teamId || !model) throw Error('请先选择团队模型。');
+      const result = await request<SendAssistantMessageResult>(prefix + 'messages', undefined, {
+        message,
+        conversationId,
+        modelId: model.modelId,
+        modelProvider: model.provider,
+        surface,
+        contextRef: { page, teamId: session.teamId, workId },
+      });
+      check(result.conversation, [result.userMessage, result.assistantMessage]);
+      if (conversationId && result.conversation.id !== conversationId) throw Error('会话已更改。');
+      return result;
+    },
+    async decide(card: AssistantPendingActionCard, decision: 'confirm' | 'reject') {
+      const result = await request<ConfirmAssistantActionResult>(
+        prefix + 'actions/' + encodeURIComponent(card.id) + '/confirm',
+        undefined,
+        { decision, confirmationToken: card.confirmationToken },
+      );
+      if (
+        result.actionId !== card.id ||
+        result.kind !== card.kind ||
+        result.status !==
+          (decision === 'reject' ? 'rejected' : card.kind === 'draft_proposal' ? 'drafted' : 'confirmed')
+      )
+        throw Error('请重新查看会话以确认操作结果。');
+      return result;
+    },
+  };
+}

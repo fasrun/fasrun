@@ -137,7 +137,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       expect(c9.container.querySelector('[data-testid="page-admin-integrations"]')).not.toBeNull();
       expect(c9.container.textContent).toContain('GitHub App');
       expect(c9.container.textContent).toContain('Jira Cloud');
-      expect(c9.container.textContent).toContain('TokenHub 模型网关');
+      expect(c9.container.textContent).toContain('GitLab');
     } finally {
       c9.unmount();
     }
@@ -177,6 +177,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
           'governance.nav.admin.audit',
           'governance.nav.admin.security',
           'connect.nav.admin.integrations',
+          'connect.nav.admin.open-access',
           'orchestration.nav.admin.proactive',
           'environment.nav.admin.templates',
           'orchestration.nav.admin.merge_rules',
@@ -228,6 +229,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
     for (const nonAdminRole of ['member', 'viewer'] as const) {
       const home = renderApp(<PortalWorkbenchApp initialPath="/" rolePreset={nonAdminRole} />);
       try {
+        act(() => home.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
         expect(home.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       } finally {
         home.unmount();
@@ -254,6 +256,11 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       { path: '/admin/audit', role: 'platform_auditor', theme: 'light' },
       { path: '/admin/security-policies', role: 'security_admin', theme: 'dark' },
       { path: '/admin/integrations', role: 'org_admin', theme: 'light' },
+      { path: '/admin/integrations', role: 'org_admin', theme: 'dark' },
+      { path: '/admin/open-access', role: 'org_admin', theme: 'light' },
+      { path: '/admin/open-access', role: 'org_admin', theme: 'dark' },
+      { path: '/admin/plugins', role: 'org_admin', theme: 'light' },
+      { path: '/admin/plugins', role: 'org_admin', theme: 'dark' },
       { path: '/admin/env-templates', role: 'env_template_admin', theme: 'dark' },
     ];
 
@@ -262,6 +269,13 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
         <PortalWorkbenchApp initialPath={sc.path} rolePreset={sc.role} initialTheme={sc.theme} />,
       );
       try {
+        const title = (
+          { '/admin/plugins': '适配器', '/admin/integrations': '连接器', '/admin/open-access': '开放接入' } as Record<
+            string,
+            string
+          >
+        )[sc.path];
+        if (title) expect(rendered.container.querySelector('main h1')?.textContent).toContain(title);
         const results = await axe.run(rendered.container);
         const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
         expect(seriousOrCritical, `axe violations on ${sc.path} (${sc.theme})`).toEqual([]);

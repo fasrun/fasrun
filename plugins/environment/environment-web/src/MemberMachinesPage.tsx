@@ -7,6 +7,7 @@ export interface MemberMachineItem {
   readonly nodeId: string;
   readonly hostname: string;
   readonly ownerName: string;
+  readonly upgradeHint?: string;
   readonly osArch: string;
   readonly status: ManagedNodeItem['status'];
   readonly version: string;
@@ -16,6 +17,7 @@ export interface MemberMachineItem {
 }
 
 export interface MemberMachinesPageProps {
+  readonly statusSummary?: string;
   readonly orgName: string;
   readonly memberDisplayName: string;
   readonly availableTeams: readonly string[];
@@ -67,6 +69,7 @@ export const XINGHE_MEMBER_OWNED_MACHINES: readonly MemberMachineItem[] = [
 
 export function MemberMachinesPage({
   orgName,
+  statusSummary,
   memberDisplayName,
   availableTeams,
   machines,
@@ -99,7 +102,15 @@ export function MemberMachinesPage({
   };
 
   return (
-    <div data-testid="page-member-machines" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
+    <div
+      data-testid="page-member-machines"
+      style={{
+        gridTemplateColumns: 'minmax(0,1fr)',
+        overflowWrap: 'anywhere',
+        display: 'grid',
+        gap: 'var(--fasrun-space-4)',
+      }}
+    >
       <header
         style={{
           display: 'flex',
@@ -124,7 +135,7 @@ export function MemberMachinesPage({
             <span>我的执行机器</span>
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            {orgName} · 成员视角仅展示与管理归属「{memberDisplayName}」名下的执行机器（服务团队与允许的模型调用方式）
+            {orgName} · {memberDisplayName} {statusSummary}
           </p>
         </div>
         <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
@@ -141,6 +152,7 @@ export function MemberMachinesPage({
           <pre
             style={{
               margin: 0,
+              whiteSpace: 'pre-wrap',
               padding: '10px 12px',
               borderRadius: 'var(--fasrun-radius-md)',
               backgroundColor: 'var(--fasrun-color-surface-elevated)',
@@ -157,7 +169,11 @@ export function MemberMachinesPage({
             <Card
               key={machine.nodeId}
               title={machine.hostname}
-              subtitle={`架构：${machine.osArch} · 节点版本 v${machine.version} · mTLS 证书到期 ${machine.mtlsCertExpiresAt}`}
+              subtitle={
+                !onUpdateMachine
+                  ? ['节点版本 v' + machine.version, machine.upgradeHint].filter(Boolean).join(' · ')
+                  : `架构：${machine.osArch} · 节点版本 v${machine.version} · mTLS 证书到期 ${machine.mtlsCertExpiresAt}`
+              }
               testId={`member-machine-card-${machine.nodeId}`}
               actions={
                 <span
@@ -170,82 +186,90 @@ export function MemberMachinesPage({
                     fontWeight: 600,
                   }}
                 >
-                  {machine.status === 'online' ? '在线就绪' : machine.status}
+                  {machine.status === 'online'
+                    ? '在线就绪'
+                    : machine.status === 'busy'
+                      ? '忙碌'
+                      : machine.status === 'incompatible'
+                        ? '版本不兼容'
+                        : '离线'}
                 </span>
               }
             >
-              <div style={{ display: 'grid', gap: '14px' }}>
-                <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>服务的团队</div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {availableTeams.map((teamName) => {
-                      const active = machine.servedTeams.includes(teamName);
-                      return (
-                        <Button
-                          key={teamName}
-                          variant={active ? 'primary' : 'secondary'}
-                          aria-pressed={active}
-                          data-testid={`machine-team-${machine.nodeId}-${teamName}`}
-                          onClick={() => toggleTeam(machine, teamName)}
-                        >
-                          {teamName}
-                        </Button>
-                      );
-                    })}
+              {onUpdateMachine && (
+                <div style={{ display: 'grid', gap: '14px' }}>
+                  <div>
+                    <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>服务的团队</div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {availableTeams.map((teamName) => {
+                        const active = machine.servedTeams.includes(teamName);
+                        return (
+                          <Button
+                            key={teamName}
+                            variant={active ? 'primary' : 'secondary'}
+                            aria-pressed={active}
+                            data-testid={`machine-team-${machine.nodeId}-${teamName}`}
+                            onClick={() => toggleTeam(machine, teamName)}
+                          >
+                            {teamName}
+                          </Button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>允许的模型调用方式</div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <Button
-                      variant={machine.enabledCallModes.includes('personal_subscription') ? 'primary' : 'secondary'}
-                      aria-pressed={machine.enabledCallModes.includes('personal_subscription')}
-                      data-testid={`machine-mode-personal-${machine.nodeId}`}
-                      onClick={() => toggleCallMode(machine, 'personal_subscription')}
+                  <div>
+                    <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>允许的模型调用方式</div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <Button
+                        variant={machine.enabledCallModes.includes('personal_subscription') ? 'primary' : 'secondary'}
+                        aria-pressed={machine.enabledCallModes.includes('personal_subscription')}
+                        data-testid={`machine-mode-personal-${machine.nodeId}`}
+                        onClick={() => toggleCallMode(machine, 'personal_subscription')}
+                      >
+                        本机个人订阅（不计金额）
+                      </Button>
+                      <Button
+                        variant={machine.enabledCallModes.includes('team_api') ? 'primary' : 'secondary'}
+                        aria-pressed={machine.enabledCallModes.includes('team_api')}
+                        data-testid={`machine-mode-team-${machine.nodeId}`}
+                        onClick={() => toggleCallMode(machine, 'team_api')}
+                      >
+                        团队 API（计入团队预算）
+                      </Button>
+                    </div>
+                    <div
+                      style={{
+                        marginTop: '6px',
+                        fontSize: '12px',
+                        color: 'var(--fasrun-color-text-muted)',
+                        display: 'flex',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                      }}
                     >
-                      本机个人订阅（不计金额）
-                    </Button>
-                    <Button
-                      variant={machine.enabledCallModes.includes('team_api') ? 'primary' : 'secondary'}
-                      aria-pressed={machine.enabledCallModes.includes('team_api')}
-                      data-testid={`machine-mode-team-${machine.nodeId}`}
-                      onClick={() => toggleCallMode(machine, 'team_api')}
-                    >
-                      团队 API（计入团队预算）
-                    </Button>
+                      <span>
+                        个人订阅费用展示：
+                        <CostDisplay callMode="personal_subscription" quotaLabel="个人订阅配额（不计金额）" />
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <ShieldCheck size={13} aria-hidden="true" />
+                        <span>离职或停用时系统将自动吊销此机器证书</span>
+                      </span>
+                    </div>
                   </div>
-                  <div
-                    style={{
-                      marginTop: '6px',
-                      fontSize: '12px',
-                      color: 'var(--fasrun-color-text-muted)',
-                      display: 'flex',
-                      gap: '12px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span>
-                      个人订阅费用展示：
-                      <CostDisplay callMode="personal_subscription" quotaLabel="个人订阅配额（不计金额）" />
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <ShieldCheck size={13} aria-hidden="true" />
-                      <span>离职或停用时系统将自动吊销此机器证书</span>
-                    </span>
-                  </div>
-                </div>
 
-                {savedNodeId === machine.nodeId ? (
-                  <div
-                    role="status"
-                    data-testid="member-machine-saved"
-                    style={{ fontSize: '12px', color: 'var(--fasrun-color-success)', fontWeight: 600 }}
-                  >
-                    已更新机器 {machine.hostname} 的服务团队与调用方式配置。
-                  </div>
-                ) : null}
-              </div>
+                  {savedNodeId === machine.nodeId ? (
+                    <div
+                      role="status"
+                      data-testid="member-machine-saved"
+                      style={{ fontSize: '12px', color: 'var(--fasrun-color-success)', fontWeight: 600 }}
+                    >
+                      已更新机器 {machine.hostname} 的服务团队与调用方式配置。
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </Card>
           ))}
         </div>
@@ -262,7 +286,9 @@ export function MemberMachinesPage({
           }}
         >
           <Terminal size={14} aria-hidden="true" />
-          <code>fasrun-node register --server https://core.xinghe.tech --owner {memberDisplayName}</code>
+          <code style={{ minWidth: 0 }}>
+            fasrun-node register --server &lt;Core 地址&gt; --owner {memberDisplayName}
+          </code>
         </div>
       </Card>
     </div>

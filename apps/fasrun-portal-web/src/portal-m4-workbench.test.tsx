@@ -64,7 +64,7 @@ describe('TC-UI-005 M4 Personal Workbench (B6, B7, B8-B11, B19) on Xinghe Tech d
         (lead.container.querySelector('[data-testid="create-work-submit"]') as HTMLButtonElement).click();
       });
 
-      expect(lead.container.querySelector('[data-testid="portal-notice-banner"]')?.textContent).toContain(
+      expect(lead.container.querySelector('[data-testid="toast-stack"]')?.textContent).toContain(
         '星河清算对账幂等增强',
       );
       expect(lead.container.textContent).toContain('星河清算对账幂等增强');
@@ -112,7 +112,7 @@ describe('TC-UI-005 M4 Personal Workbench (B6, B7, B8-B11, B19) on Xinghe Tech d
       expect(libraryNav?.textContent).toContain('现行规格');
       expect(libraryNav?.textContent).toContain('知识与流程');
       expect(libraryNav?.textContent).toContain('仓库');
-      expect(libraryNav?.textContent).toContain('执行机器');
+      expect(libraryNav?.textContent).toContain('执行节点');
 
       // B8 Current Specs
       act(() => {

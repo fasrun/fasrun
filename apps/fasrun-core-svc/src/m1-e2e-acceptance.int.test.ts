@@ -413,7 +413,7 @@ describe('M1 Dual-Host Control-Plane End-to-End Acceptance (SF-5 T018)', () => {
     });
     const regRes = await fetch(`${connectUrl}/api/connect/v1/integrations`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${platformAdmin.id}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${aliceTrigger.id}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         provider: 'github',
         name: 'e2e-github',

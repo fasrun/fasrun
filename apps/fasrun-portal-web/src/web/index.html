@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fasrun 帆驭 Team</title>
+    <!-- Paint before the JS bundles arrive. Matches the startup wizard's boot frame. -->
+    <style>
+      .boot {
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', system-ui, sans-serif;
+        line-height: 1.5;
+      }
+      .boot {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 12px;
+        background:
+          radial-gradient(ellipse 32% 38% at 90% 10%, #c6dbff, transparent),
+          radial-gradient(ellipse 42% 45% at 9% 98%, #cceef9, transparent),
+          linear-gradient(135deg, #f2f7ff, #e6f1ff 53%, #f0f8ff);
+        color: #64748b;
+        font-size: 12px;
+      }
+      .boot svg {
+        height: 56px;
+        width: 56px;
+        filter: drop-shadow(0 5px 8px #1b56c62b);
+      }
+      .boot strong {
+        font-size: 19px;
+        letter-spacing: -0.5px;
+        color: #0f172a;
+      }
+      .boot progress {
+        appearance: none;
+        display: block;
+        width: 120px;
+        height: 3px;
+        background: #d5e1f0;
+        border: none;
+        border-radius: 5px;
+        margin-top: 20px;
+        overflow: hidden;
+        accent-color: #1b56c6;
+      }
+      .boot progress::-webkit-progress-bar {
+        background: #d5e1f0;
+      }
+      .boot progress::-webkit-progress-value {
+        background: #1b56c6;
+      }
+      .boot progress:indeterminate::-webkit-progress-bar {
+        background: linear-gradient(to right, transparent, #1b56c6, transparent) center / 55% 100% no-repeat #d5e1f0;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .boot progress:indeterminate::-webkit-progress-bar {
+          animation: waiting 1.6s ease-in-out infinite alternate;
+        }
+        @keyframes waiting {
+          from {
+            background-position: left;
+          }
+          to {
+            background-position: right;
+          }
+        }
+      }
+      .boot span {
+        text-align: center;
+        padding-inline: 16px;
+        color: #475569;
+      }
+    </style>
+    <script defer src="/maintenance.js"></script>
+  </head>
+  <body>
+    <div id="root">
+      <section class="boot" role="status">
+        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
+          <defs>
+            <linearGradient id="brand" x2="0" y2="1">
+              <stop stop-color="#2563eb" />
+              <stop offset="1" stop-color="#1B56C6" />
+            </linearGradient>
+          </defs>
+          <rect width="28" height="28" rx="7" fill="url(#brand)" />
+          <rect x=".5" y=".5" width="27" height="27" rx="6.5" fill="none" stroke="white" stroke-opacity=".22" />
+          <path
+            fill="white"
+            d="M9.8 6.5H21L19.9 10.6H13.2L12.6 13H16.3V11L20.8 14.9L16.3 18.8V16.8H11.6L10.2 21.7H5.9L9.8 6.5Z"
+          />
+        </svg>
+        <strong>Fasrun 帆驭</strong>
+        <progress aria-label="准备进度" max="4" value="1"></progress>
+        <span>正在准备工作空间</span>
+        <noscript>请启用 JavaScript 后重新加载。</noscript>
+      </section>
+    </div>
+  </body>
+</html>

@@ -59,18 +59,20 @@ export function SpecInspector({
     el?.showModal();
     return () => el?.close();
   }, []);
-  const markdown = [
-    '# ' + spec.id + ' ' + spec.title,
-    ...spec.scenarios.map((sc) =>
-      [
-        '## ' + sc.id + ' ' + sc.title,
-        '- GIVEN ' + sc.given,
-        '- WHEN ' + sc.when,
-        '- THEN ' + sc.then,
-        '- 用例 ' + (sc.tracedTestIds.join(', ') || '未关联'),
-      ].join('\n'),
-    ),
-  ].join('\n\n');
+  const markdown =
+    spec.body ||
+    [
+      '# ' + spec.id + ' ' + spec.title,
+      ...spec.scenarios.map((sc) =>
+        [
+          '## ' + sc.id + ' ' + sc.title,
+          '- GIVEN ' + sc.given,
+          '- WHEN ' + sc.when,
+          '- THEN ' + sc.then,
+          '- 用例 ' + (sc.tracedTestIds.join(', ') || '未关联'),
+        ].join('\n'),
+      ),
+    ].join('\n\n');
   const tabs = {
     source: '规格预览 (Markdown)',
     tests: '测试用例追溯',

@@ -227,7 +227,7 @@ export const livingSpecsStyles = `
 .living-specs .g-kw.when { background: #FEF3C7; color: #92400E; }
 .living-specs .g-kw.then { background: #DCFCE7; color: #166534; }
 .living-specs .g-txt { color: var(--text-secondary); }
-.living-specs .drawer-panel { width: 560px; max-width: 100vw; height: 100%; background: var(--bg-surface); box-shadow: var(--shadow-modal); display: flex; flex-direction: column; animation: specSlideIn 180ms var(--ease); }
+.living-specs .drawer-panel { width: var(--fasrun-drawer-md); max-width: 100vw; height: 100%; background: var(--bg-surface); box-shadow: var(--shadow-modal); display: flex; flex-direction: column; animation: specSlideIn 180ms var(--ease); }
     @keyframes specSlideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
 .living-specs .drawer-head { height: 56px; padding: 0 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
 .living-specs .drawer-tabs { display: flex; gap: 6px; padding: 8px 20px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); flex-shrink: 0; }
@@ -261,12 +261,12 @@ export const livingSpecsStyles = `
  .living-specs .dir-card {position:static;max-height:none}
 }
 [data-theme="dark"] .living-specs {
- --brand:#93c5fd;--brand-soft:#172f52;--brand-border:#365780;
- --bg-surface:#182235;--bg-subtle:#111c2e;--bg-hover:#263449;
- --border:#35455d;--border-strong:#64748b;--border-subtle:#303e54;
- --text-primary:#f1f5f9;--text-secondary:#cbd5e1;--text-muted:#afbed3;
- --warn-bg:#422b12;--warn-bd:#78470e;--warn-tx:#fcd58c;
- --ok-bg:#10342d;--ok-bd:#145b46;--ok-tx:#86efac;
+ --brand:var(--fasrun-brand-600);--brand-soft:var(--fasrun-brand-50);--brand-border:var(--fasrun-brand-100);
+ --bg-canvas:var(--fasrun-bg-canvas);--bg-surface:var(--fasrun-bg-surface);--bg-subtle:var(--fasrun-bg-subtle);--bg-hover:var(--fasrun-bg-hover);
+ --border:var(--fasrun-border-default);--border-strong:var(--fasrun-border-strong);--border-subtle:var(--fasrun-border-subtle);
+ --text-primary:var(--fasrun-color-text-primary);--text-secondary:var(--fasrun-color-text-secondary);--text-muted:var(--fasrun-color-text-muted);
+ --warn-bg:var(--fasrun-color-warning-bg);--warn-bd:#78470e;--warn-tx:var(--fasrun-color-warning);
+ --ok-bg:var(--fasrun-color-success-bg);--ok-bd:#145b46;--ok-tx:var(--fasrun-color-success);
  --info-bg:#162d4a;--info-bd:#265380;--info-tx:#93c5fd;
 }
 [data-theme="dark"] .living-specs .dp-head,[data-theme="dark"] .living-specs .confirm-box {background:var(--bg-subtle)}

@@ -2,6 +2,8 @@
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  defaultMappings,
+  mappingSchema,
   CreateMcpClientInputSchema,
   UpdateMcpClientInputSchema,
   type IntegrationHealthOverview,
@@ -15,7 +17,8 @@ import type { McpClientRepository } from '../infrastructure/mcp-client-repositor
 
 export interface CreateMcpClientRegistryServiceOptions {
   readonly mcpClientRepository: McpClientRepository;
-  readonly storeRepository: Pick<ConnectStoreRepository, 'listIntegrations'>;
+  readonly storeRepository: Pick<ConnectStoreRepository, 'listIntegrations'> &
+    Partial<Pick<ConnectStoreRepository, 'metrics'>>;
   readonly listReconciliationCursors?: (orgId: string) => Promise<readonly ReconciliationCursor[]>;
   readonly audit: AuditService;
   readonly clock?: () => Date;
@@ -28,8 +31,9 @@ export function createMcpClientRegistryService(
 
   return {
     async getIntegrationsHealth(orgId): Promise<IntegrationHealthOverview> {
-      const [integrations, cursors] = await Promise.all([
+      const [integrations, metrics, cursors] = await Promise.all([
         options.storeRepository.listIntegrations(orgId),
+        options.storeRepository.metrics?.(orgId),
         options.listReconciliationCursors ? options.listReconciliationCursors(orgId) : Promise.resolve([]),
       ]);
 
@@ -57,7 +61,20 @@ export function createMcpClientRegistryService(
         else if (effectiveHealth === 'degraded') degradedCount += 1;
         else if (effectiveHealth === 'disabled') disabledCount += 1;
 
+        const credentials = integration.credentials ?? [];
+        const mappings = mappingSchema.safeParse({
+          fieldMapping: integration.config.fieldMapping,
+          teamStatusMapping: integration.config.teamStatusMapping,
+        });
         return {
+          ...(mappings.success ? mappings.data : defaultMappings(integration.provider)),
+          credentials,
+          lastRotatedAt:
+            credentials
+              .flatMap((c) => (c.lastRotatedAt ? [c.lastRotatedAt] : []))
+              .sort()
+              .at(-1) ?? null,
+          lastEvent: metrics?.events.get(integration.id) ?? null,
           id: integration.id,
           orgId: integration.orgId,
           provider: integration.provider,
@@ -78,6 +95,16 @@ export function createMcpClientRegistryService(
       return {
         items,
         totalCount: items.length,
+        inboundEvents24h: metrics?.inboundEvents24h ?? 0,
+        medianLatencyMs: metrics?.medianLatencyMs ?? null,
+        failedRetries24h: metrics?.failedRetries24h ?? 0,
+        gatewaySecretsCount: items.reduce((n, i) => n + i.credentials.length, 0),
+        executorSecretsCount: 0,
+        lastRotatedAt:
+          items
+            .flatMap((i) => (i.lastRotatedAt ? [i.lastRotatedAt] : []))
+            .sort()
+            .at(-1) ?? null,
         healthyCount,
         degradedCount,
         disabledCount,

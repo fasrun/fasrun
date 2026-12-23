@@ -34,6 +34,7 @@ export interface MergeRiskAssessmentView {
 }
 
 export interface AdminMergeRulesPageProps {
+  readonly readOnly?: boolean;
   readonly orgName?: string;
   readonly currentActorName?: string;
   readonly initialRules?: readonly MergeAutoRuleView[];
@@ -166,6 +167,7 @@ const DECISION_BADGE = {
 } as const;
 
 export function AdminMergeRulesPage({
+  readOnly = false,
   orgName = '星河科技',
   currentActorName = '陈明远',
   initialRules = XINGHE_MERGE_AUTO_RULES,
@@ -321,6 +323,7 @@ export function AdminMergeRulesPage({
                       key={m}
                       variant={rule.mode === m ? 'primary' : 'secondary'}
                       data-testid={`c12-rule-${rule.id}-mode-${m}`}
+                      disabled={readOnly}
                       onClick={() => handleModeSwitch(rule, m)}
                     >
                       {m === 'observe' ? '观察模式' : m === 'auto' ? '自动模式' : '禁用'}
@@ -381,6 +384,7 @@ export function AdminMergeRulesPage({
                   <Button
                     variant="secondary"
                     data-testid="c12-add-path-btn"
+                    disabled={readOnly}
                     onClick={() => handleAddHighRiskPath(rule.id)}
                   >
                     追加路径

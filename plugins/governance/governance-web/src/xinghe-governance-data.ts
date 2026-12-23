@@ -318,7 +318,7 @@ export const XINGHE_INSTALLED_PLUGINS: readonly InstalledPluginView[] = [
         label: '网关凭据引用名',
         type: 'secret',
         required: true,
-        description: '仅保存接入网关凭据引用，沙箱插件永不读取明文',
+        description: '仅保存接入网关凭据引用，沙箱适配器永不读取明文',
         defaultValue: 'secret_ref:linear_gateway_token',
       },
       {
@@ -365,7 +365,7 @@ export const XINGHE_INSTALLED_PLUGINS: readonly InstalledPluginView[] = [
     deprecationNotice: {
       contractVersion: 'v0',
       sunsetFasrunVersion: 'v2.0.0',
-      message: '该插件使用上一主版本契约，当前处于过渡期正常运行，请升级至 @fasrun/plugin-sdk-container v1 契约。',
+      message: '该适配器使用上一主版本契约，当前处于过渡期正常运行，请升级至 @fasrun/plugin-sdk-container v1 契约。',
     },
     configSchema: [
       {

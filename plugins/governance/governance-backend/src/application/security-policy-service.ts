@@ -146,6 +146,34 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
             problemCode: 'governance.policy_not_found',
           });
         }
+        const before = existing.rulePayload['maxAutonomyLevel'];
+        const after = normalizedRule['maxAutonomyLevel'];
+        if (before !== undefined || after !== undefined) {
+          // The organization ceiling shares the baseline with content exclusions.
+          // A level-only approval must not also alter which files are protected.
+          const rule = ContentExclusionRuleSchema.parse(existing.rulePayload);
+          if (
+            !before ||
+            !after ||
+            existing.status !== 'active' ||
+            existing.scopeType !== 'organization' ||
+            existing.scopeRefId !== input.orgId ||
+            parsed.scopeType !== existing.scopeType ||
+            parsed.scopeRefId !== existing.scopeRefId ||
+            parsed.name !== existing.name ||
+            parsed.category !== existing.category ||
+            (before !== after &&
+              JSON.stringify({ ...rule, maxAutonomyLevel: after }) !== JSON.stringify(normalizedRule))
+          ) {
+            throw new FasrunError(ErrorCodes.CONFLICT, 'Invalid organization ceiling change', {
+              problemCode: 'governance.invalid_ceiling_change',
+            });
+          }
+        }
+      } else if (normalizedRule['maxAutonomyLevel'] !== undefined) {
+        throw new FasrunError(ErrorCodes.CONFLICT, 'An existing organization policy is required', {
+          problemCode: 'governance.missing_ceiling_target',
+        });
       }
 
       const proposal = await options.repository.createSecurityPolicyProposal({
@@ -271,6 +299,10 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
         reason: input.reason ?? null,
         now: clock(),
       });
+      if (!rejected)
+        throw new FasrunError(ErrorCodes.CONFLICT, 'Proposal already decided', {
+          problemCode: 'governance.policy_proposal_decided',
+        });
       await options.audit.record(
         { orgId: input.orgId, actorId: input.rejectedBy, requestId: input.requestId },
         'governance.security_policy.rejected',
@@ -281,7 +313,7 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
           reason: input.reason ?? null,
         },
       );
-      return rejected!;
+      return rejected;
     },
 
     listActivePolicies(orgId) {

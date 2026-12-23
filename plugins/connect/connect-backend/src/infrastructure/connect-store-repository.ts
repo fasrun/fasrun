@@ -1,3 +1,4 @@
+import type { ConnectorMappings, ConnectorDetails } from '@fasrun/plugin-connect-common';
 // PostgreSQL repository for connect.external_integration and connect.integration_secret (SF-5 T007, D-7).
 // Runs ONLY on fasrun-core-svc (connectStorePlugin); stores opaque AES-256-GCM envelopes and never sees plaintext or master keys.
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -10,14 +11,22 @@ import type {
   IntegrationProvider,
   IntegrationSecretKind,
 } from '@fasrun/plugin-connect-common';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { externalIntegration, integrationSecret } from './schema/index.js';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { webhookInbox, webhookDelivery, externalIntegration, integrationSecret } from './schema/index.js';
 
 function toExternalIntegration(
   row: typeof externalIntegration.$inferSelect,
   envelopes: readonly (typeof integrationSecret.$inferSelect)[],
 ): ExternalIntegration {
-  const primary = envelopes.find((e) => e.secretKind === 'private_key') ?? envelopes[0];
+  const credentials = envelopes.map((e) => ({
+    secretKind: e.secretKind as IntegrationSecretKind,
+    keyFingerprint: e.keyFingerprint,
+    lastRotatedAt: e.version > 1 ? e.updatedAt.toISOString() : null,
+  }));
+  const primary =
+    envelopes.find(
+      (e) => e.secretKind === 'private_key' || e.secretKind === 'access_token' || e.secretKind === 'app_secret',
+    ) ?? envelopes[0];
   return {
     id: row.id,
     orgId: row.orgId,
@@ -27,6 +36,7 @@ function toExternalIntegration(
     config: { ...row.config },
     healthStatus: row.healthStatus as IntegrationHealthStatus,
     disabledAt: row.disabledAt ? row.disabledAt.toISOString() : null,
+    credentials,
     secretConfigured: envelopes.length > 0,
     keyFingerprint: primary ? primary.keyFingerprint : null,
     createdAt: row.createdAt.toISOString(),
@@ -70,7 +80,15 @@ export interface ConnectStoreRepository {
   }): Promise<ExternalIntegration>;
   findIntegrationById(orgId: string, integrationId: string): Promise<ExternalIntegration | undefined>;
   listIntegrations(orgId: string): Promise<readonly ExternalIntegration[]>;
-  recordGithubHealth(orgId: string, integrationId: string, status: 'healthy' | 'degraded'): Promise<void>;
+  metrics(orgId: string): Promise<{
+    inboundEvents24h: number;
+    medianLatencyMs: number | null;
+    failedRetries24h: number;
+    events: Map<string, ConnectorDetails['lastEvent']>;
+  }>;
+  saveMappings(orgId: string, id: string, mappings: ConnectorMappings): Promise<boolean>;
+  rotateSecret(orgId: string, id: string, env: EncryptedSecretEnvelopePayload, version: number): Promise<boolean>;
+  recordIntegrationHealth(orgId: string, integrationId: string, status: 'healthy' | 'degraded'): Promise<void>;
   disableIntegration(orgId: string, integrationId: string, disabledAt: Date): Promise<ExternalIntegration | undefined>;
   listEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]>;
 }
@@ -154,7 +172,105 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
       });
     },
 
-    async recordGithubHealth(orgId, integrationId, status) {
+    async metrics(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [inbox] = await tx
+          .select({
+            count: sql<number>`count(*)::int`,
+            median: sql<
+              number | null
+            >`percentile_cont(0.5) within group(order by extract(epoch from (${webhookInbox.processedAt}-${webhookInbox.receivedAt}))*1000)`,
+          })
+          .from(webhookInbox)
+          .where(and(eq(webhookInbox.orgId, orgId), sql`${webhookInbox.receivedAt}>=now()-interval '24 hours'`));
+        const [retries] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(webhookDelivery)
+          .where(
+            and(
+              eq(webhookDelivery.orgId, orgId),
+              inArray(webhookDelivery.status, ['retrying', 'failed']),
+              sql`${webhookDelivery.updatedAt}>=now()-interval '24 hours'`,
+            ),
+          );
+        const latest = await tx
+          .selectDistinctOn([webhookInbox.integrationId], {
+            id: webhookInbox.integrationId,
+            receivedAt: webhookInbox.receivedAt,
+            eventType: webhookInbox.eventType,
+            status: webhookInbox.status,
+          })
+          .from(webhookInbox)
+          .where(eq(webhookInbox.orgId, orgId))
+          .orderBy(webhookInbox.integrationId, sql`${webhookInbox.receivedAt} desc`);
+        return {
+          inboundEvents24h: inbox!.count,
+          medianLatencyMs: inbox!.median,
+          failedRetries24h: retries!.count,
+          events: new Map(
+            latest.map((e) => [
+              e.id,
+              { receivedAt: e.receivedAt.toISOString(), eventType: e.eventType, status: e.status },
+            ]),
+          ),
+        };
+      });
+    },
+    async saveMappings(orgId, id, mappings) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .update(externalIntegration)
+          .set({
+            config: sql`${externalIntegration.config} || ${JSON.stringify(mappings)}::jsonb`,
+            updatedAt: new Date(),
+            version: sql`${externalIntegration.version}+1`,
+          })
+          .where(
+            and(
+              eq(externalIntegration.orgId, orgId),
+              eq(externalIntegration.id, id),
+              isNull(externalIntegration.disabledAt),
+            ),
+          )
+          .returning({ id: externalIntegration.id });
+        return rows.length === 1;
+      });
+    },
+    async rotateSecret(orgId, id, env, version) {
+      return database.withOrg(orgId, async (tx) => {
+        const active = and(
+          eq(externalIntegration.orgId, orgId),
+          eq(externalIntegration.id, id),
+          isNull(externalIntegration.disabledAt),
+        );
+        const [row] = await tx
+          .select({ id: externalIntegration.id })
+          .from(externalIntegration)
+          .where(active)
+          .for('update');
+        if (!row) return false;
+        const updatedAt = new Date();
+        const changed = await tx
+          .update(integrationSecret)
+          .set({ ...env, updatedAt, version: sql`${integrationSecret.version}+1` })
+          .where(
+            and(
+              eq(integrationSecret.orgId, orgId),
+              eq(integrationSecret.integrationId, id),
+              eq(integrationSecret.secretKind, env.secretKind),
+              eq(integrationSecret.version, version),
+            ),
+          )
+          .returning({ id: integrationSecret.id });
+        if (!changed.length) return false;
+        await tx
+          .update(externalIntegration)
+          .set({ updatedAt, healthStatus: 'unknown', version: sql`${externalIntegration.version}+1` })
+          .where(active);
+        return true;
+      });
+    },
+    async recordIntegrationHealth(orgId, integrationId, status) {
       await database.withOrg(orgId, async (tx) => {
         await tx
           .update(externalIntegration)
@@ -163,7 +279,7 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
             and(
               eq(externalIntegration.orgId, orgId),
               eq(externalIntegration.id, integrationId),
-              eq(externalIntegration.provider, 'github'),
+              inArray(externalIntegration.provider, ['github', 'gitlab', 'gitee', 'custom', 'jira', 'feishu']),
               isNull(externalIntegration.disabledAt),
             ),
           );

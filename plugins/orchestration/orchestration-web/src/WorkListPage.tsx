@@ -1,3 +1,4 @@
+import { Select } from '@fasrun/ui';
 import { Badge, Initiator, rowData } from './work-list-row.js';
 import { Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
 import { useEffect, useRef, useState } from 'react';
@@ -7,7 +8,10 @@ import { workListStyles } from './work-list-styles.js';
 
 export interface WorkListPageProps {
   readonly state: OrchestrationStateSnapshot;
-  readonly actions: OrchestrationActions;
+  readonly actions: Pick<OrchestrationActions, 'onOpenWorkDetail'> &
+    Partial<Pick<OrchestrationActions, 'onOpenExecutionDetail'>>;
+  readonly headerAction?: React.ReactNode;
+  readonly memberId?: string;
   readonly memberName?: string;
   readonly canViewLogs?: boolean;
   readonly getDecision?: (id: string) => WorkDecision | undefined;
@@ -39,6 +43,8 @@ export function WorkListPage({
   state,
   actions,
   memberName,
+  memberId,
+  headerAction,
   pendingIds = [],
   getDecision,
   canViewLogs = false,
@@ -47,7 +53,7 @@ export function WorkListPage({
 }: WorkListPageProps) {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<Tab>('all');
-  const [mine, setMine] = useState(Boolean(memberName));
+  const [mine, setMine] = useState(Boolean(memberName && !memberId));
   const [showExport, setShowExport] = useState(false);
   const [level, setLevel] = useState('');
   const [onlyFailed, setOnlyFailed] = useState(false);
@@ -64,7 +70,9 @@ export function WorkListPage({
   const scroll = useRef({ top: 0, left: 0 });
   const table = useRef<HTMLDivElement>(null);
   const pending = new Set(pendingIds);
-  const personal = state.works.filter((w) => pending.has(w.id) || w.triggerMemberName === memberName);
+  const personal = state.works.filter(
+    (w) => pending.has(w.id) || (memberId ? w.triggerMemberId === memberId : w.triggerMemberName === memberName),
+  );
   const scoped = mine ? personal : state.works;
   const matches = (w: DetailedWorkModel, t: Tab) =>
     ({
@@ -117,7 +125,7 @@ export function WorkListPage({
   function restore() {
     clearFilters();
     setQuery('');
-    setMine(Boolean(memberName));
+    setMine(Boolean(memberName && !memberId));
     setTab('all');
     setPreview('');
   }
@@ -343,6 +351,7 @@ export function WorkListPage({
               scope
             ) : (
               <span className="wl-end wl-flex">
+                {headerAction}
                 <span className="wl-view">
                   <button aria-pressed="true" onClick={() => setPreview('')}>
                     <List size={14} />
@@ -659,10 +668,10 @@ export function WorkListPage({
             <>
               <label>
                 分级
-                <select
+                <Select
                   value={level}
-                  onChange={(e) => {
-                    setLevel(e.target.value);
+                  onValueChange={(selectedValue) => {
+                    setLevel(selectedValue);
                     reset();
                   }}
                 >
@@ -670,14 +679,14 @@ export function WorkListPage({
                   {['L1', 'L2', 'L3'].map((v) => (
                     <option key={v}>{v}</option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label>
                 仓库筛选
-                <select
+                <Select
                   value={repo}
-                  onChange={(e) => {
-                    setRepo(e.target.value);
+                  onValueChange={(selectedValue) => {
+                    setRepo(selectedValue);
                     reset();
                   }}
                 >
@@ -685,14 +694,14 @@ export function WorkListPage({
                   {Array.from(new Set(scoped.map((w) => w.repository))).map((v) => (
                     <option key={v}>{v}</option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label>
                 排序方式
-                <select
+                <Select
                   value={sort}
-                  onChange={(e) => {
-                    setSort(e.target.value);
+                  onValueChange={(selectedValue) => {
+                    setSort(selectedValue);
                     reset();
                   }}
                 >
@@ -703,7 +712,7 @@ export function WorkListPage({
                   <option value="cost" disabled={!canViewCost}>
                     团队 API 成本从高到低
                   </option>
-                </select>
+                </Select>
               </label>
               <label className="wl-only">
                 <input

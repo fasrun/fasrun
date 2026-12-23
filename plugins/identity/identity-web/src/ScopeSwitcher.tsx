@@ -1,3 +1,5 @@
+import { useFasrunLocale } from '@fasrun/ui';
+import { messages } from './messages.js';
 // Shared Organization & Team Scope Switcher for Workbench & Admin Console (SF-7 T008, D-2, D-8, 1.6 Figma 范围切换).
 import { useState } from 'react';
 import type { FrontendSurface } from '@fasrun/frontend-plugin-api';
@@ -34,6 +36,8 @@ export function ScopeSwitcher({
   currentTeamId,
   onSelectScope,
 }: ScopeSwitcherProps) {
+  const locale = useFasrunLocale();
+  const msg = messages(locale);
   const [localOpen, setLocalOpen] = useState(false);
   const open = expanded ?? localOpen;
   const setOpen = (value: boolean) => {
@@ -56,14 +60,14 @@ export function ScopeSwitcher({
   const card = variant === 'workspace-card';
   const prefix = variant === 'breadcrumb' ? 'breadcrumb-scope' : 'scope-switcher';
   const org = activeOrg?.name ?? '星河科技',
-    team = activeTeam?.name ?? '全部团队';
+    team = activeTeam?.name ?? msg('全部团队');
   const label = org + ' / ' + team;
   function choose(id: string | null, orgId = currentOrgId) {
     onSelectScope(orgId, id);
     setOpen(false);
   }
   const teams = activeOrg
-    ? [...(activeOrg.allTeamsOption ? [{ teamId: null, name: '全部团队' }] : []), ...activeOrg.teams]
+    ? [...(activeOrg.allTeamsOption ? [{ teamId: null, name: msg('全部团队') }] : []), ...activeOrg.teams]
     : [];
   return (
     <div style={{ position: 'relative', minWidth: 0 }} data-testid={prefix}>
@@ -89,7 +93,9 @@ export function ScopeSwitcher({
                     <span className="workspace-title">{team}</span>
                     <span className="workspace-sub-row">
                       <span className="workspace-sub">{org}</span>
-                      <span className="role-mini-badge">{roleLabel ?? formatRoleListZh(activeRoles)}</span>
+                      <span className="role-mini-badge">
+                        {roleLabel ?? formatRoleListZh(activeRoles).split(' · ').map(msg).join(' · ')}
+                      </span>
                     </span>
                   </span>
                   <ChevronsUpDown size={14} />
@@ -129,7 +135,7 @@ export function ScopeSwitcher({
         >
           <Layers size={15} aria-hidden="true" />
           <span data-testid="scope-switcher-label">
-            {activeOrg?.name ?? '星河科技'} / {activeTeam ? activeTeam.name : '全部团队'}
+            {activeOrg?.name ?? '星河科技'} / {activeTeam ? activeTeam.name : msg('全部团队')}
           </span>
           <span
             style={{
@@ -140,7 +146,7 @@ export function ScopeSwitcher({
               color: 'var(--fasrun-color-info)',
             }}
           >
-            {formatRoleListZh(activeRoles)}
+            {formatRoleListZh(activeRoles).split(' · ').map(msg).join(' · ')}
           </span>
         </button>
       )}
@@ -148,13 +154,13 @@ export function ScopeSwitcher({
       {open && variant !== 'default' ? (
         <div
           role="dialog"
-          aria-label="切换组织与团队范围"
+          aria-label={msg('切换组织与团队范围')}
           data-testid={prefix + '-popover'}
           className="shell-pop fr-scope"
         >
           {activeOrg ? (
             <>
-              <h3>{surface === 'admin' ? '切换团队视角' : '切换团队工作空间'}</h3>
+              <h3>{surface === 'admin' ? msg('切换团队视角') : msg('切换团队工作空间')}</h3>
               {teams.map(({ teamId, name }) => (
                 <button
                   type="button"
@@ -171,7 +177,7 @@ export function ScopeSwitcher({
                 </button>
               ))}
               <hr />
-              <h3>切换所属组织</h3>
+              <h3>{msg('切换所属组织')}</h3>
               {availableOrgs.map((o) => (
                 <button
                   key={o.orgId}
@@ -204,19 +210,19 @@ export function ScopeSwitcher({
                       onCreateTeam();
                     }}
                   >
-                    + 创建新团队 / 工作空间
+                    {msg('+ 创建新团队 / 工作空间')}
                   </button>
                 </>
               )}
             </>
           ) : (
-            <p>当前账号在此视图暂无可切换的授权范围。</p>
+            <p>{msg('当前账号在此视图暂无可切换的授权范围。')}</p>
           )}
         </div>
       ) : open ? (
         <div
           role="dialog"
-          aria-label="切换组织与团队范围"
+          aria-label={msg('切换组织与团队范围')}
           data-testid={prefix + '-popover'}
           style={{
             position: 'absolute',
@@ -238,16 +244,18 @@ export function ScopeSwitcher({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <strong style={{ fontSize: '13px', color: 'var(--fasrun-color-text-primary)' }}>
-              {surface === 'admin' ? '管理控制台范围（仅列出有管理角色的范围）' : '工作范围切换（先选组织，再选团队）'}
+              {surface === 'admin'
+                ? msg('管理控制台范围（仅列出有管理角色的范围）')
+                : msg('工作范围切换（先选组织，再选团队）')}
             </strong>
-            <Button variant="ghost" aria-label="关闭范围切换器" onClick={() => setOpen(false)}>
+            <Button variant="ghost" aria-label={msg('关闭范围切换器')} onClick={() => setOpen(false)}>
               <X size={14} aria-hidden="true" />
             </Button>
           </div>
 
           {availableOrgs.length === 0 ? (
             <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', padding: '8px' }}>
-              当前账号在此视图暂无可切换的授权范围。
+              {msg('当前账号在此视图暂无可切换的授权范围。')}
             </div>
           ) : (
             availableOrgs.map((org) => {
@@ -270,7 +278,7 @@ export function ScopeSwitcher({
                     </span>
                     {org.orgRoles.length > 0 ? (
                       <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                        {formatRoleListZh(org.orgRoles)}
+                        {formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')}
                       </span>
                     ) : null}
                   </div>
@@ -306,9 +314,11 @@ export function ScopeSwitcher({
                           fontWeight: isOrgSelected && currentTeamId === null ? 600 : 400,
                         }}
                       >
-                        <span>全部团队</span>
+                        <span>{msg('全部团队')}</span>
                         <span style={{ fontSize: '11px', opacity: 0.85 }}>
-                          {org.orgRoles.length > 0 ? formatRoleListZh(org.orgRoles) : '跨团队视图'}
+                          {org.orgRoles.length > 0
+                            ? formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')
+                            : msg('跨团队视图')}
                         </span>
                       </button>
                     ) : null}
@@ -342,7 +352,7 @@ export function ScopeSwitcher({
                         >
                           <span>{team.name}</span>
                           <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                            {formatRoleListZh(team.roles)}
+                            {formatRoleListZh(team.roles).split(' · ').map(msg).join(' · ')}
                           </span>
                         </button>
                       );

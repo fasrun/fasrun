@@ -1,6 +1,9 @@
-// TC-ONB-001 · R-orchestration-013. Only the upstream GitHub HTTP protocol is stubbed.
+import { defaultMappings, type IntegrationHealthOverview } from '@fasrun/plugin-connect-common';
+// TC-ONB-001 · R-orchestration-013. Stub upstream GitHub, Jira and Feishu HTTP responses.
+import { execFileSync } from 'node:child_process';
+import { readGitRemote, type GitReader } from '@fasrun/plugin-connect-backend';
 import { createHmac, generateKeyPairSync, randomBytes, verify } from 'node:crypto';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -36,6 +39,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     appRepo = 'owner/app-project';
   let exchanges = 0;
   let repositoryAvailable = true;
+  let collaborationAvailable = true;
+  const replacement = random();
   const token = random(),
     webhookSecret = random(),
     internal = random(),
@@ -52,6 +57,39 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   });
   const server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
+    if (path.startsWith('/repo.git/')) {
+      if (req.headers.authorization !== 'Basic ' + Buffer.from('reader:' + token).toString('base64')) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const response = execFileSync('git', ['http-backend'], {
+          input: Buffer.concat(chunks),
+          env: {
+            PATH: process.env.PATH,
+            GIT_HTTP_EXPORT_ALL: '1',
+            GIT_PROJECT_ROOT: storage,
+            PATH_INFO: path,
+            REQUEST_METHOD: req.method,
+            QUERY_STRING: req.url!.split('?')[1] ?? '',
+            CONTENT_TYPE: req.headers['content-type'] ?? '',
+            CONTENT_LENGTH: req.headers['content-length'] ?? '',
+            REMOTE_ADDR: '127.0.0.1',
+            HTTP_GIT_PROTOCOL: (req.headers['git-protocol'] as string) ?? '',
+          },
+        });
+        const end = response.indexOf('\r\n\r\n');
+        for (const header of response.subarray(0, end).toString().split('\r\n')) {
+          const colon = header.indexOf(':');
+          if (colon > 0) res.setHeader(header.slice(0, colon), header.slice(colon + 1).trim());
+        }
+        res.end(response.subarray(end + 4));
+      });
+      return;
+    }
     const bearer = req.headers.authorization ?? '';
     if (path === '/app/installations/12/access_tokens' && req.method === 'POST') {
       const [header, claims, signature] = bearer.slice(7).split('.');
@@ -71,10 +109,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       res.end(JSON.stringify({ full_name: appRepo, default_branch: 'main' }));
       return;
     }
-    const base = '/repos/' + repo;
+    const currentRepo = /^\/repos\/(fasrun\/(?:app-a|special-repo|app-b))(?:\/|$)/.exec(path)?.[1] ?? repo;
+    const base = '/repos/' + currentRepo;
     const blob = (text: string) => ({ encoding: 'base64', content: Buffer.from(text).toString('base64') });
     const endpoints: Record<string, unknown> = {
-      [base]: { full_name: repo, default_branch: 'trunk' },
+      '/user': { login: 'maintainer' },
+      '/orgs/fasrun': { login: 'fasrun' },
+      [base]: { full_name: currentRepo, default_branch: 'trunk' },
       [base + '/commits/trunk']: { sha },
       [base + '/git/trees/' + sha]: {
         truncated: false,
@@ -90,7 +131,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       [base + '/issues']: [issue(1), issue(2), issue(3, 77), { ...issue(4), pull_request: {} }],
     };
     res.writeHead(
-      repositoryAvailable && req.headers.authorization === 'Bearer ' + token && endpoints[path] ? 200 : 404,
+      repositoryAvailable &&
+        [token, replacement].some((value) => req.headers.authorization === 'Bearer ' + value) &&
+        endpoints[path]
+        ? 200
+        : 404,
       {
         'content-type': 'application/json',
       },
@@ -100,6 +145,22 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   let core: CoreHost | undefined, connect: Backend | undefined;
   try {
     await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(root) });
+    const fixture = join(storage, 'source');
+    mkdirSync(join(fixture, 'fasrun/specs/sample'), { recursive: true });
+    writeFileSync(join(fixture, 'Fasfile'), readFileSync(join(root, 'Fasfile')));
+    writeFileSync(
+      join(fixture, 'fasrun/specs/sample/spec.md'),
+      '## Requirements\n### Requirement: R-sample-001 同步\n必须同步。\n#### Scenario: R-sample-001.S1 同步成功\n- WHEN 有变更\n- THEN 同步\n',
+    );
+    const git = (...args: string[]) =>
+      execFileSync('git', args, {
+        cwd: fixture,
+        env: { PATH: process.env.PATH, HOME: storage, GIT_CONFIG_NOSYSTEM: '1' },
+      });
+    git('init', '-q', '-b', 'release');
+    git('add', '.');
+    git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'repository');
+    git('clone', '--bare', '-q', '.', join(storage, 'repo.git'));
     const database = createDatabaseService(pool, 'identity');
     const owners = { createEnvironmentRepository, createGovernanceRepository };
     const setup = () =>
@@ -118,6 +179,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       teamId = plan.team.id;
     const memberId = plan.accounts.find((a) => a.role === 'org_admin')!.memberId;
     const platform = plan.accounts.find((a) => a.role === 'platform_admin')!.memberId;
+    const security = (
+      await createIdentityDirectoryRepository(database).createMember({
+        orgId,
+        name: '安全管理员',
+        email: 'security@example.test',
+        createdBy: memberId,
+      })
+    ).id;
     const knowledge = createKnowledgeRepository(createDatabaseService(pool, 'knowledge'));
     const templates = await knowledge.listProcessTemplates(orgId);
     expect(templates.map((t) => t.templateKey)).toEqual(
@@ -135,7 +204,16 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await setup();
     expect(await knowledge.listProcessTemplates(orgId)).toEqual(templates);
     expect(await knowledge.listGuidelines(orgId)).toContainEqual(expect.objectContaining({ title: '自定义评审' }));
-    expect(await createEnvironmentRepository(database).listEnvTemplates(orgId)).toHaveLength(1);
+    const envs = await createEnvironmentRepository(database).listEnvTemplates(orgId);
+    expect(envs).toHaveLength(4);
+    expect(envs.map((e) => e.requiredLabels)).toEqual(
+      expect.arrayContaining([
+        { node: '24' },
+        { node: '24', postgres: '17' },
+        { go: '1.24', network: 'offline' },
+        { node: '24', chrome: 'true' },
+      ]),
+    );
     expect(await createGovernanceRepository(database).listBudgetPolicies(orgId)).toHaveLength(1);
     await createIdentityDirectoryRepository(database).upsertExternalAccountLink({
       orgId,
@@ -153,7 +231,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       createConnectHost: (options: {
         env: Record<string, string>;
         logger: typeof logger;
+        collaborationFetch: typeof fetch;
         githubFetch: typeof fetch;
+        gitReader: GitReader;
       }) => { backend: Backend };
     };
     const socket = createServer();
@@ -172,7 +252,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         authenticate: (id) => Promise.resolve({ orgId, principalId: id, memberId: id, kind: 'member' }),
         authorize: ({ principal, permission }) =>
           Promise.resolve({
-            allowed: permission !== 'integration.manage' || principal.memberId === platform,
+            allowed:
+              permission === 'policy.confirm'
+                ? principal.memberId === security
+                : permission !== 'integration.manage' || principal.memberId === memberId,
           }),
       },
     });
@@ -182,10 +265,37 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     connect = createConnectHost({
       env: {
         FASRUN_CONNECT_CORE_URL: url,
+        FASRUN_CONNECT_GIT_HOSTS: 'git.example.test,gitlab.example.test',
         FASRUN_CONNECT_INTERNAL_TOKEN: internal,
         FASRUN_CONNECT_MASTER_KEY: randomBytes(32).toString('base64'),
       },
       logger,
+      gitReader: (remote, basic, snapshot) => {
+        if (!remote.startsWith('https://') || !remote.endsWith('.git')) throw new Error('Invalid Git URL');
+        return readGitRemote(local + '/repo.git', basic, snapshot);
+      },
+      collaborationFetch: (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (!collaborationAvailable || init?.redirect !== 'error')
+          return Promise.resolve(new Response(null, { status: 403 }));
+        if (
+          url === 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal' &&
+          typeof init.body === 'string' &&
+          init.body.includes(token)
+        ) {
+          return Promise.resolve(Response.json({ code: 0, tenant_access_token: appToken, expire: 120 }));
+        }
+        if (
+          new Headers(init.headers).get('authorization') ===
+          'Basic ' + Buffer.from('example@example.test:' + token).toString('base64')
+        ) {
+          if (url === 'https://example.atlassian.net/rest/api/3/myself')
+            return Promise.resolve(Response.json({ accountId: 'acct' }));
+          if (url === 'https://example.atlassian.net/rest/api/3/project/APP')
+            return Promise.resolve(Response.json({ key: 'APP' }));
+        }
+        return Promise.resolve(new Response(null, { status: 403 }));
+      },
       githubFetch: (input, init) =>
         fetch(
           (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).replace(
@@ -199,14 +309,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await connect.server.listen({ host: '127.0.0.1', port });
     async function request<T = unknown>(path: string, payload?: object, actor = memberId, status = 200) {
       const response = await api.inject({
-        method: payload ? 'POST' : 'GET',
+        method: path.endsWith('/mappings') ? 'PUT' : payload ? 'POST' : 'GET',
         url: '/api/' + path,
         headers: { authorization: 'Bearer ' + actor },
         ...(payload ? { payload } : {}),
       });
-      expect([token, webhookSecret, appToken, 'PRIVATE KEY'].some((secret) => response.body.includes(secret))).toBe(
-        false,
-      );
+      expect(
+        [token, replacement, webhookSecret, appToken, 'PRIVATE KEY'].some((secret) => response.body.includes(secret)),
+      ).toBe(false);
       expect(response.statusCode, response.statusCode === status ? '' : response.body.slice(0, 450)).toBe(status);
       return response.json<T>();
     }
@@ -229,11 +339,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       works = 'orchestration/v1/works';
     const payload = { repo, title: '创建订单', teamId, projectId: 'orders' };
     await request(works, payload, memberId, 422);
-    await request(integrations + 'github', { repo, token }, memberId, 403);
+    await request(integrations + 'github', { repo, token }, platform, 403);
     const { id } = await request<{ id: string }>(
       integrations + 'github',
       { repo, token, webhookSecret },
-      platform,
+      memberId,
       201,
     );
     const store = createConnectStoreRepository(createDatabaseService(pool, 'connect'));
@@ -245,10 +355,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         installationId: '12',
         privateKey: keys.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
       },
-      platform,
+      memberId,
       201,
     );
-    await request(integrations + app.id + '/verify', {}, platform);
+    await request(integrations + app.id + '/verify', {}, memberId);
     expect(exchanges).toBe(2);
     const appSecrets = await store.listEnvelopes(orgId, app.id);
     expect(appSecrets.map((e) => e.secretKind)).toEqual(['private_key']);
@@ -262,10 +372,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(stored.includes(token) || stored.includes(webhookSecret)).toBe(false);
     expect(await store.listEnvelopes(other, id)).toHaveLength(0);
     repositoryAvailable = false;
-    await request(integrations + id + '/verify', {}, platform, 422);
+    await request(integrations + id + '/verify', {}, memberId, 422);
     expect((await store.findIntegrationById(orgId, id))?.healthStatus).toBe('degraded');
     repositoryAvailable = true;
-    await request(integrations + id + '/verify', {}, platform);
+    await request(integrations + id + '/verify', {}, memberId);
     expect((await store.findIntegrationById(orgId, id))?.healthStatus).toBe('healthy');
     await request(
       'knowledge/v1/repos/connect',
@@ -309,11 +419,60 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       orgId,
       memberId,
       activeWorks: list.items.length,
+      currentSpecs: 1,
       repositories: 1,
       pendingTodos: 3,
       onlineNodes: 0,
       totalNodes: 0,
     });
+    const secondTeam = await createIdentityDirectoryRepository(database).createTeam({
+      orgId,
+      name: '测试组',
+      slug: 'testing',
+      createdBy: memberId,
+    });
+    const scoped = async (path: string, team?: string, organization = orgId) => {
+      const response = await api.inject({
+        method: 'GET',
+        url: '/api/' + path,
+        headers: {
+          authorization: 'Bearer ' + memberId,
+          'x-fasrun-org-id': organization,
+          ...(team ? { 'x-fasrun-team-id': team } : {}),
+        },
+      });
+      return response;
+    };
+    for (const page of ['analytics', 'costs', 'activity']) {
+      const report = await scoped('insight/v1/me/' + page + '?fromDate=2026-12-13&toDate=2026-12-15', secondTeam.id);
+      expect(report.statusCode).toBe(200);
+      expect(report.json()).toMatchObject({ orgId, scope: { teamIds: [secondTeam.id] } });
+    }
+    expect((await scoped('entry/v1/admin-runtime', secondTeam.id)).json()).toMatchObject({
+      orgId,
+      memberId,
+      teamId: secondTeam.id,
+      dispatchQueue: [],
+    });
+    expect((await scoped('entry/v1/admin-runtime', undefined, other)).statusCode).toBe(403);
+    const summaryPath = 'entry/v1/workbench-summary';
+    expect((await scoped(summaryPath, secondTeam.id)).json()).toMatchObject({
+      teamId: secondTeam.id,
+      activeWorks: 0,
+      currentSpecs: 0,
+      repositories: 0,
+      pendingTodos: 0,
+    });
+    expect((await scoped(summaryPath)).json()).toMatchObject({
+      teamId: null,
+      activeWorks: 3,
+      currentSpecs: 1,
+      repositories: 1,
+      pendingTodos: 3,
+    });
+    expect((await scoped(summaryPath, teamId)).json()).toMatchObject({ teamId, activeWorks: 3 });
+    expect((await scoped('identity/v1/me/permissions')).json()).toMatchObject({ effective: { roles: ['org_admin'] } });
+    expect((await scoped(summaryPath, undefined, other)).statusCode).toBe(403);
     expect(list.items).toHaveLength(3);
     expect(list.items).toContainEqual(
       expect.objectContaining({
@@ -347,6 +506,222 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect((await request<{ items: unknown[] }>(works)).items).toHaveLength(4);
     expect(await knowledge.listRepoSettings(other)).toHaveLength(0);
     expect(await core.orchestrationRepository.listWorks(other)).toHaveLength(0);
+    const policies = 'governance/v1/security-policies';
+    const proposals = policies + '/proposals';
+    const { items } = await request<{
+      items: {
+        id: string;
+        scopeType: string;
+        scopeRefId: string;
+        category: string;
+        name: string;
+        rulePayload: Record<string, unknown>;
+      }[];
+    }>(policies);
+    const baseline = items.find((p) => p.rulePayload.maxAutonomyLevel === 'L2')!;
+    const proposal = {
+      targetPolicyId: baseline.id,
+      scopeType: baseline.scopeType,
+      scopeRefId: orgId,
+      category: baseline.category,
+      name: baseline.name,
+      rulePayload: { ...baseline.rulePayload, maxAutonomyLevel: 'L3' },
+    };
+    const limit = async () =>
+      (await request<{ orgMaxAutonomyLevel: string }>('knowledge/v1/repo-settings')).orgMaxAutonomyLevel;
+    await request(proposals, { ...proposal, scopeRefId: other }, memberId, 409);
+    await request(proposals, { ...proposal, rulePayload: { maxAutonomyLevel: 'L3' } }, memberId, 409);
+    const propose = async (actor: string) =>
+      (await request<{ proposal: { id: string } }>(proposals, proposal, actor, 201)).proposal.id;
+    const own = proposals + '/' + (await propose(security));
+    await request(own + '/confirm', {}, security, 403);
+    const pending = proposals + '/' + (await propose(memberId));
+    expect(await limit()).toBe('L2');
+    await request(pending + '/confirm', {}, memberId, 403);
+    await request(pending + '/confirm', {}, security);
+    await request(pending + '/confirm', {}, security, 409);
+    await request(own + '/confirm', {}, security, 403);
+    await bootstrapOrganizationDefaults(database, orgId, owners);
+    expect(await limit()).toBe('L3');
+    const credentials = { username: 'reader', token };
+    const otherTemplates = await createEnvironmentRepository(database).listEnvTemplates(other);
+    expect(otherTemplates).toHaveLength(4);
+    expect(otherTemplates.some((t) => envs.some((e) => e.id === t.id))).toBe(false);
+    await request(integrations + 'custom', { ...credentials, repo: 'untrusted.example.test/org/repo' }, memberId, 422);
+    await request(
+      integrations + 'gitee',
+      { ...credentials, repo: 'gitee.com/org/repo', token: random() },
+      memberId,
+      422,
+    );
+    for (const [provider, key] of [
+      ['gitlab', 'gitlab.com/team/sub/Project'],
+      ['gitlab', 'gitlab.example.test/org/repo'],
+      ['gitee', 'gitee.com/org/repo'],
+      ['custom', 'git.example.test/org/repo'],
+    ] as const) {
+      await request(integrations + provider, { ...credentials, repo: key }, platform, 403);
+      const registration = await request<{ id: string }>(
+        integrations + provider,
+        { ...credentials, repo: key },
+        memberId,
+        201,
+      );
+      const saved = await store.findIntegrationById(orgId, registration.id);
+      expect(saved?.provider).toBe(provider);
+      expect(await store.findIntegrationById(other, registration.id)).toBeUndefined();
+      const serialized = JSON.stringify([registration, saved, await store.listEnvelopes(orgId, registration.id)]);
+      expect(serialized).not.toContain(token);
+      expect(serialized).not.toContain(Buffer.from('reader:' + token).toString('base64'));
+      await request(integrations + registration.id + '/verify', {}, memberId);
+      const input = { repo: key, provider, teamId, integrationId: registration.id };
+      await request(
+        'knowledge/v1/repos/connect',
+        { ...input, defaultEnvTemplateId: otherTemplates[0]!.id },
+        memberId,
+        422,
+      );
+      await request('knowledge/v1/repos/connect', { ...input, integrationId: id }, memberId, 422);
+      const env = envs.find((e) => e.requiredLabels.go)!;
+      expect(await request('knowledge/v1/repos/connect', { ...input, defaultEnvTemplateId: env.id })).toMatchObject({
+        branch: 'release',
+        specCount: 1,
+      });
+      expect((await knowledge.getRepoSetting(orgId, key))?.defaultEnvTemplateId).toBe(env.id);
+      expect(await request('knowledge/v1/repos/sync', { repo: key })).toMatchObject({
+        branch: 'release',
+        specCount: 1,
+      });
+      expect(JSON.stringify(await request('spec/v1/current?repo=' + encodeURIComponent(key)))).toContain(
+        'R-sample-001',
+      );
+    }
+    // TC-ONB-001: scope precedence, management RBAC and tenant-scoped credential lifecycle.
+    const registerScope = async (scope: string | string[]) =>
+      (await request<{ id: string }>(integrations + 'github', { scope, token }, memberId, 201)).id;
+    const wildcard = await registerScope('fasrun/*');
+    const exact = await registerScope('fasrun/special-repo');
+    await request('knowledge/v1/repos/connect', { repo: 'fasrun/app-a', teamId, integrationId: exact }, memberId, 422);
+    for (const [key, expected] of [
+      ['fasrun/app-a', wildcard],
+      ['fasrun/special-repo', exact],
+    ] as const) {
+      await request('knowledge/v1/repos/connect', { repo: key, teamId });
+      expect((await knowledge.getLatestFasfileCache(orgId, key))?.parsedSummary.integrationId).toBe(expected);
+    }
+    const multi = await registerScope(['fasrun/app-b', 'fasrun/special-repo']);
+    await request(integrations + multi + '/verify', {});
+    await request(integrations + 'github', { scope: 'fasrun/app-a,fasrun/unavailable', token }, memberId, 422);
+    await request(
+      integrations + 'gitlab',
+      { ...credentials, scope: 'gitlab.com/group/*', sampleRepo: 'gitlab.com/group/sub/repo' },
+      memberId,
+      201,
+    );
+    await request(integrations + 'custom', { ...credentials, scope: 'untrusted.example.test/group/*' }, memberId, 422);
+    const overview = () => request<IntegrationHealthOverview>('connect/v1/integrations');
+    await request('connect/v1/integrations', undefined, platform, 403);
+    const initial = await overview();
+    expect(initial.totalCount).toBe(initial.items.length);
+    expect(initial.healthyCount).toBe(initial.items.filter((i) => i.healthStatus === 'healthy').length);
+    expect(initial.inboundEvents24h).toBeGreaterThan(0);
+    expect(initial.medianLatencyMs).toEqual(expect.any(Number));
+    expect(initial.failedRetries24h).toBe(0);
+    expect(initial.executorSecretsCount).toBe(0);
+    expect(initial.gatewaySecretsCount).toBe(initial.items.reduce((total, i) => total + i.credentials.length, 0));
+    expect(initial.items.find((i) => i.id === id)?.lastEvent).toBeTruthy();
+    const mappings = defaultMappings('github');
+    mappings.fieldMapping.title = { field: 'summary', direction: 'both' };
+    mappings.teamStatusMapping.push({ teamId, workStatus: 'done', ticketStatus: 'Closed' });
+    const basePath = integrations + exact + '/';
+    const rotation = { secretKind: 'access_token', secret: replacement };
+    for (const [action, data] of [
+      ['rotate', rotation],
+      ['mappings', mappings],
+      ['disable', {}],
+    ] as const)
+      await request(basePath + action, data, platform, 403);
+    await request(
+      basePath + 'mappings',
+      { ...mappings, teamStatusMapping: [{ teamId: other, workStatus: 'done', ticketStatus: 'Done' }] },
+      memberId,
+      422,
+    );
+    await request(basePath + 'mappings', mappings);
+    const [oldSecret] = await store.listEnvelopes(orgId, exact);
+    await request(basePath + 'rotate', rotation);
+    const [newSecret] = await store.listEnvelopes(orgId, exact);
+    expect(newSecret!.ciphertext).not.toBe(oldSecret!.ciphertext);
+    expect(newSecret!.keyFingerprint).not.toBe(oldSecret!.keyFingerprint);
+    expect(newSecret!.version).toBe(oldSecret!.version + 1);
+    await request(basePath + 'verify', {});
+    const updated = await overview();
+    expect(updated.lastRotatedAt).toBeTruthy();
+    expect(updated.items.find((i) => i.id === exact)).toMatchObject({
+      ...mappings,
+      lastRotatedAt: updated.lastRotatedAt,
+      keyFingerprint: newSecret!.keyFingerprint,
+    });
+    await request(basePath + 'disable', {});
+    expect((await overview()).items.find((i) => i.id === exact)?.healthStatus).toBe('disabled');
+    await request(basePath + 'rotate', rotation, memberId, 404);
+    const auditRows = await createPostgresAuditService(pool).list!(orgId);
+    expect(auditRows.map((row) => row.action)).toEqual(
+      expect.arrayContaining([
+        'connect.integration_rotated',
+        'connect.integration_disabled',
+        'connect.integration_mappings_updated',
+      ]),
+    );
+    expect(JSON.stringify([newSecret, auditRows, updated])).not.toContain(replacement);
+    const beforeCollaboration = await store.listIntegrations(orgId);
+    const jira = {
+      name: 'Product',
+      siteUrl: 'https://example.atlassian.net/',
+      accountEmail: 'example@example.test',
+      projectKey: 'app',
+      token,
+      webhookSecret,
+    };
+    const feishu = {
+      name: 'Ops',
+      appId: 'cli_example',
+      scope: 'oc_team',
+      appSecret: token,
+      verificationToken: webhookSecret,
+      encryptKey: appToken,
+    };
+    await request(
+      integrations + 'jira',
+      { ...jira, siteUrl: 'https://example.atlassian.net.example.test' },
+      memberId,
+      422,
+    );
+    await request(integrations + 'jira', { ...jira, projectKey: 'DENIED' }, memberId, 422);
+    await request(integrations + 'feishu', { ...feishu, verificationToken: '' }, memberId, 422);
+    await request(integrations + 'feishu', { ...feishu, orgId: other }, memberId, 422);
+    await request(integrations + 'feishu', { ...feishu, appSecret: 'unavailable' }, memberId, 422);
+    expect(await store.listIntegrations(orgId)).toHaveLength(beforeCollaboration.length);
+    for (const [provider, fields, scope, count] of [
+      ['jira', jira, 'APP', 2],
+      ['feishu', feishu, 'oc_team', 3],
+    ] as const) {
+      await request(integrations + provider, fields, platform, 403);
+      const item = await request<{ id: string }>(integrations + provider, fields, memberId, 201);
+      const saved = await store.findIntegrationById(orgId, item.id);
+      expect(saved).toMatchObject({ provider, scope: [scope], healthStatus: 'healthy' });
+      expect(await store.findIntegrationById(other, item.id)).toBeUndefined();
+      const encrypted = await store.listEnvelopes(orgId, item.id);
+      expect(encrypted).toHaveLength(count);
+      for (const secret of [token, webhookSecret, appToken])
+        expect(JSON.stringify([saved, encrypted])).not.toContain(secret);
+      collaborationAvailable = false;
+      await request(integrations + item.id + '/verify', {}, memberId, 422);
+      expect((await store.findIntegrationById(orgId, item.id))?.healthStatus).toBe('degraded');
+      collaborationAvailable = true;
+      await request(integrations + item.id + '/verify', {});
+      expect((await store.findIntegrationById(orgId, item.id))?.healthStatus).toBe('healthy');
+    }
   } finally {
     await connect?.stop();
     await core?.stop();

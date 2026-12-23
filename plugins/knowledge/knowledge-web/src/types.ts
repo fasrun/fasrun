@@ -1,3 +1,4 @@
+import type { RepositoryProvider } from './repository-address.js';
 // View models for B9 Knowledge & Processes and B10 Repository Settings (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
 import type { KnowledgeAutonomyLevel, KnowledgeWorkType, SpecTemplateLayer } from '@fasrun/plugin-knowledge-common';
 
@@ -41,6 +42,10 @@ export interface FasfileCacheView {
 }
 
 export interface RepoSettingView {
+  readonly provider?: RepositoryProvider;
+  readonly teamId?: string;
+  readonly defaultProcessTemplateId?: string;
+  readonly defaultEnvTemplateId?: string;
   readonly repo: string;
   readonly teamName: string;
   readonly defaultProcessTemplateKey: string;
@@ -73,4 +78,23 @@ export interface KnowledgeWebActions {
     readonly defaultEnvTemplateName: string;
     readonly autonomyLevel: KnowledgeAutonomyLevel;
   }) => void;
+}
+
+export interface RepositoryConfiguration {
+  provider?: RepositoryProvider;
+  repo: string;
+  teamId: string;
+  defaultProcessTemplateId?: string;
+  defaultEnvTemplateId?: string;
+  integrationId?: string;
+  autonomyLevel: KnowledgeAutonomyLevel;
+}
+
+export interface RepositoryManagement {
+  busy: boolean;
+  teams: readonly { teamId: string; name: string }[];
+  environments: readonly { id: string; name: string }[];
+  integrations: readonly { provider?: string; id: string; name: string; scope: readonly string[] }[];
+  save: (input: RepositoryConfiguration, editing: boolean, done: () => void) => void;
+  sync: (repo: string, done: () => void) => void;
 }

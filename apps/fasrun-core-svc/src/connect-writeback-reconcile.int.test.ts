@@ -121,16 +121,16 @@ async function setupWritebackDualHost() {
   const orgId = newId('org');
   const admin = await directory.createMember({
     orgId,
-    name: 'Platform Admin',
+    name: 'Organization Admin',
     email: 'admin-wb@example.com',
     actorId: 'sys',
   });
   await authz.assignRole({
     orgId,
     memberId: admin.id,
-    roleCode: 'platform_admin',
-    scopeType: 'platform',
-    scopeRefId: 'plt_01J00000000000000000000001',
+    roleCode: 'org_admin',
+    scopeType: 'organization',
+    scopeRefId: orgId,
     actorId: 'sys',
     requestId: 'req-wb-admin',
   });

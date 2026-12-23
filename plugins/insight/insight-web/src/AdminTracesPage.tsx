@@ -216,12 +216,14 @@ export function AdminTracesPage({
                       </div>
                     </div>
 
-                    <CostDisplay
-                      callMode={trace.usageReconciliation.callMode}
-                      {...(trace.usageReconciliation.costCents !== undefined
-                        ? { costCents: trace.usageReconciliation.costCents }
-                        : {})}
-                    />
+                    {trace.usageReconciliation && (
+                      <CostDisplay
+                        callMode={trace.usageReconciliation.callMode}
+                        {...(trace.usageReconciliation.costCents !== undefined
+                          ? { costCents: trace.usageReconciliation.costCents }
+                          : {})}
+                      />
+                    )}
                   </button>
                 </li>
               );
@@ -413,66 +415,68 @@ export function AdminTracesPage({
             </Card>
 
             {/* Governance Audit Usage Reconciliation */}
-            <Card
-              title="用量与治理审计核对"
-              subtitle="自动比对 OTel 跨度用量与治理域审计表记录，个人订阅绝不折算金额"
-              testId="trace-audit-reconciliation-card"
-            >
-              <div style={{ display: 'grid', gap: '10px', fontSize: '13px' }}>
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 10px',
-                    borderRadius: 'var(--fasrun-radius-md)',
-                    backgroundColor: activeTrace.usageReconciliation.matched
-                      ? 'var(--fasrun-color-success-bg)'
-                      : 'var(--fasrun-color-danger-bg)',
-                    color: activeTrace.usageReconciliation.matched
-                      ? 'var(--fasrun-color-success)'
-                      : 'var(--fasrun-color-danger)',
-                    fontWeight: 600,
-                  }}
-                >
-                  {activeTrace.usageReconciliation.matched ? (
-                    <CheckCircle2 size={15} aria-hidden="true" />
-                  ) : (
-                    <ShieldCheck size={15} aria-hidden="true" />
-                  )}
-                  <span>{activeTrace.usageReconciliation.summary}</span>
-                </div>
+            {activeTrace.usageReconciliation && (
+              <Card
+                title="用量与治理审计核对"
+                subtitle="自动比对 OTel 跨度用量与治理域审计表记录，个人订阅绝不折算金额"
+                testId="trace-audit-reconciliation-card"
+              >
+                <div style={{ display: 'grid', gap: '10px', fontSize: '13px' }}>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 10px',
+                      borderRadius: 'var(--fasrun-radius-md)',
+                      backgroundColor: activeTrace.usageReconciliation.matched
+                        ? 'var(--fasrun-color-success-bg)'
+                        : 'var(--fasrun-color-danger-bg)',
+                      color: activeTrace.usageReconciliation.matched
+                        ? 'var(--fasrun-color-success)'
+                        : 'var(--fasrun-color-danger)',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {activeTrace.usageReconciliation.matched ? (
+                      <CheckCircle2 size={15} aria-hidden="true" />
+                    ) : (
+                      <ShieldCheck size={15} aria-hidden="true" />
+                    )}
+                    <span>{activeTrace.usageReconciliation.summary}</span>
+                  </div>
 
-                <dl
-                  style={{ margin: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}
-                >
+                  <dl
+                    style={{ margin: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}
+                  >
+                    <div>
+                      <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>OTel 跨度 Token</dt>
+                      <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
+                        <TabularNumber
+                          value={`${activeTrace.usageReconciliation.inputTokens.toLocaleString()} / ${activeTrace.usageReconciliation.outputTokens.toLocaleString()}`}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>治理审计 Token</dt>
+                      <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
+                        <TabularNumber
+                          value={`${activeTrace.usageReconciliation.auditInputTokens.toLocaleString()} / ${activeTrace.usageReconciliation.auditOutputTokens.toLocaleString()}`}
+                        />
+                      </dd>
+                    </div>
+                  </dl>
                   <div>
-                    <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>OTel 跨度 Token</dt>
-                    <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
-                      <TabularNumber
-                        value={`${activeTrace.usageReconciliation.inputTokens.toLocaleString()} / ${activeTrace.usageReconciliation.outputTokens.toLocaleString()}`}
-                      />
-                    </dd>
+                    <CostDisplay
+                      callMode={activeTrace.usageReconciliation.callMode}
+                      {...(activeTrace.usageReconciliation.costCents !== undefined
+                        ? { costCents: activeTrace.usageReconciliation.costCents }
+                        : {})}
+                    />
                   </div>
-                  <div>
-                    <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>治理审计 Token</dt>
-                    <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
-                      <TabularNumber
-                        value={`${activeTrace.usageReconciliation.auditInputTokens.toLocaleString()} / ${activeTrace.usageReconciliation.auditOutputTokens.toLocaleString()}`}
-                      />
-                    </dd>
-                  </div>
-                </dl>
-                <div>
-                  <CostDisplay
-                    callMode={activeTrace.usageReconciliation.callMode}
-                    {...(activeTrace.usageReconciliation.costCents !== undefined
-                      ? { costCents: activeTrace.usageReconciliation.costCents }
-                      : {})}
-                  />
                 </div>
-              </div>
-            </Card>
+              </Card>
+            )}
           </div>
         </div>
       ) : null}

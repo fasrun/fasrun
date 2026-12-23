@@ -1,3 +1,4 @@
+import { Select } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronRight, ConfirmDialog, formatDurationChinese, WORK_STATUS_META, X } from '@fasrun/ui';
 import type { ExecutionDetailModel, OrchestrationActions } from './types.js';
@@ -39,17 +40,17 @@ export function ExportDialog({ count, total, close }: { count: number; total: nu
         </header>
         <label>
           导出格式
-          <select>
+          <Select>
             <option>CSV 表格（.csv）</option>
             <option>JSON 数据（.json）</option>
-          </select>
+          </Select>
         </label>
         <label>
           导出范围
-          <select>
+          <Select>
             <option>当前筛选结果（{count} 项）</option>
             <option>当前可见工作（{total} 项）</option>
-          </select>
+          </Select>
         </label>
         <footer className="wl-flex">
           <small>当前没有工作列表导出授权</small>
@@ -240,7 +241,8 @@ export function Preview({
   failedRun,
 }: {
   row: Row;
-  actions: OrchestrationActions;
+  actions: Pick<OrchestrationActions, 'onOpenWorkDetail'> &
+    Partial<Pick<OrchestrationActions, 'onOpenExecutionDetail'>>;
   close: () => void;
   todos: (() => void) | undefined;
   decision: WorkDecision | undefined;
@@ -318,7 +320,7 @@ export function Preview({
             </span>
             {!failedRun && <small>暂无关联的失败执行记录</small>}
             {failedRun && canViewLogs && (
-              <button className="wl-end" onClick={() => actions.onOpenExecutionDetail(failedRun.id)}>
+              <button className="wl-end" onClick={() => actions.onOpenExecutionDetail?.(failedRun.id)}>
                 查看失败日志 →
               </button>
             )}
@@ -347,9 +349,9 @@ export function Preview({
         )}
         <div className="wl-jumps">
           <button
-            disabled={!run}
+            disabled={!run || !actions.onOpenExecutionDetail}
             data-testid="preview-open-execution-btn"
-            onClick={() => run && actions.onOpenExecutionDetail(run.id)}
+            onClick={() => run && actions.onOpenExecutionDetail?.(run.id)}
           >
             <span>
               执行详情<small>{run?.code ?? '暂无执行'}</small>

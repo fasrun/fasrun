@@ -1,5 +1,6 @@
 // GitHub webhook HMAC-SHA256 verification and payload normalization (SF-5 T008, D-8, R-connect-002).
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { inboundTicketMapping } from '@fasrun/plugin-connect-common';
 import type {
   NormalizedWebhookMessageInput,
   NormalizedWebhookWorkItemInput,
@@ -91,9 +92,25 @@ function normalizeState(raw: string, merged?: boolean): WorkItemState {
 export function normalizeGitHubWebhookPayload(
   eventType: string,
   rawPayload: Record<string, unknown>,
+  config?: Readonly<Record<string, unknown>>,
 ): NormalizedGitHubWebhook {
   const action = asString(rawPayload.action) || undefined;
   const repo = extractRepo(rawPayload);
+
+  function ticketContent(issue: Record<string, unknown>, number: number) {
+    const mapping = inboundTicketMapping(config);
+    const rawState = asString(issue[mapping.field('status', 'state')], 'open');
+    const status = mapping.status(rawState);
+    const state: WorkItemState = status ? (status === 'done' ? 'closed' : 'open') : normalizeState(rawState);
+    return {
+      title: asString(issue[mapping.field('title', 'title')], `Issue #${String(number)}`),
+      bodyText: asString(issue[mapping.field('description', 'body')], ''),
+      authorExternalId: extractLogin(issue.user ?? issue.authorLogin),
+      state,
+      assignees: extractStringArray(issue[mapping.field('assignee', 'assignees')], 'login'),
+      labels: extractStringArray(issue[mapping.field('priority', 'labels')], 'name'),
+    };
+  }
 
   if (eventType === 'issues') {
     const issue = asRecord(rawPayload.issue);
@@ -104,12 +121,7 @@ export function normalizeGitHubWebhookPayload(
       externalId,
       externalNumber: number,
       kind: 'issue',
-      title: asString(issue.title, `Issue #${String(number)}`),
-      bodyText: asString(issue.body, ''),
-      authorExternalId: extractLogin(issue.user ?? issue.authorLogin),
-      state: normalizeState(asString(issue.state, 'open')),
-      assignees: extractStringArray(issue.assignees, 'login'),
-      labels: extractStringArray(issue.labels, 'name'),
+      ...ticketContent(issue, number),
     };
     return {
       eventType,
@@ -135,12 +147,7 @@ export function normalizeGitHubWebhookPayload(
       externalId,
       externalNumber: number,
       kind: issue.pull_request ? 'pull_request' : 'issue',
-      title: asString(issue.title, `Issue #${String(number)}`),
-      bodyText: asString(issue.body, ''),
-      authorExternalId: extractLogin(issue.user ?? issue.authorLogin),
-      state: normalizeState(asString(issue.state, 'open')),
-      assignees: extractStringArray(issue.assignees, 'login'),
-      labels: extractStringArray(issue.labels, 'name'),
+      ...ticketContent(issue, number),
     };
     const commentId = asIdString(comment.id, `comment-${String(Date.now())}`);
     const message: NormalizedWebhookMessageInput = {

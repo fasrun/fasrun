@@ -10,6 +10,7 @@ import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS, XINGHE_ORG_MAIN_ID } from './xinghe-governance-data.js';
 
 export interface AdminAuditPageProps {
+  readonly orgName?: string;
   readonly events?: readonly GovernanceAuditEventView[];
   readonly canViewPlatformChain?: boolean;
   readonly currentActorDisplay?: string;
@@ -39,6 +40,7 @@ function verifyChainIntegrity(chainEvents: readonly GovernanceAuditEventView[]):
 }
 
 export function AdminAuditPage({
+  orgName = '星河科技',
   events: initialEvents,
   canViewPlatformChain = true,
   currentActorDisplay = '审计查看人',
@@ -182,7 +184,7 @@ export function AdminAuditPage({
         tabs={[
           {
             key: 'organization',
-            label: '组织审计链（星河科技）',
+            label: `组织审计链（${orgName}）`,
             badgeCount: events.filter((e) => e.chain === 'organization').length,
           },
           ...(canViewPlatformChain
@@ -245,7 +247,7 @@ export function AdminAuditPage({
       ) : null}
 
       <Card
-        title={chain === 'organization' ? '星河科技组织审计链' : '平台级独立审计链'}
+        title={chain === 'organization' ? `${orgName}组织审计链` : '平台级独立审计链'}
         subtitle="按序列号倒序展示，每条事件附带前序哈希与当前 SHA-256 事件哈希"
         actions={
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>

@@ -36,7 +36,7 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         id: 'environment.nav.machines',
         surface: 'workbench',
         group: 'library',
-        label: '执行机器',
+        label: '执行节点',
         path: '/machines',
         order: 40,
         requiredPermissions: ['work.view'],
@@ -59,7 +59,7 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         label: '执行环境与模板',
         path: '/admin/env-templates',
         order: 80,
-        requiredPermissions: ['env_template.manage'],
+        requiredPermissions: ['env_template.view'],
         badgeCount: () => (options.getEnvTemplates?.() ?? XINGHE_ENV_TEMPLATES).length,
       }),
       createPageExtension({
@@ -91,7 +91,7 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         surface: 'admin',
         path: '/admin/env-templates',
         title: '执行环境与模板',
-        requiredPermissions: ['env_template.manage'],
+        requiredPermissions: ['env_template.view'],
         render: () => (
           <AdminEnvTemplatesPage
             orgName={options.getState().orgName}

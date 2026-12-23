@@ -28,6 +28,7 @@ export interface ProactiveObservationView {
 }
 
 export interface AdminProactiveWorkPageProps {
+  readonly readOnly?: boolean;
   readonly orgName?: string;
   readonly teamName?: string;
   readonly currentActorName?: string;
@@ -108,6 +109,7 @@ export const XINGHE_PROACTIVE_OBSERVATIONS: readonly ProactiveObservationView[] 
 ];
 
 export function AdminProactiveWorkPage({
+  readOnly = false,
   orgName = '星河科技',
   teamName = '业务研发组',
   currentActorName = '陈明远',
@@ -129,7 +131,7 @@ export function AdminProactiveWorkPage({
   const [banner, setBanner] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
 
   const [newRuleName, setNewRuleName] = useState('');
-  const [newRuleSource, setNewRuleSource] = useState('jira:XINGHE/*');
+  const [newRuleSource, setNewRuleSource] = useState(readOnly ? '' : 'jira:XINGHE/*');
   const [newRuleCondition, setNewRuleCondition] = useState('type == "bug" && label == "triaged"');
 
   const notify = (kind: 'info' | 'error', text: string) => {
@@ -206,6 +208,7 @@ export function AdminProactiveWorkPage({
 
   const handleAddRule = (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     const trimmed = newRuleName.trim();
     if (!trimmed) return;
     setRules((prev) => [
@@ -292,7 +295,7 @@ export function AdminProactiveWorkPage({
                 <Button
                   key={m}
                   variant={orgMode === m ? 'primary' : 'secondary'}
-                  disabled={!isOrgAdmin}
+                  disabled={readOnly || !isOrgAdmin}
                   data-testid={`c10-org-mode-${m}`}
                   onClick={() => requestModeChange('org', m)}
                 >
@@ -325,6 +328,7 @@ export function AdminProactiveWorkPage({
                   key={m}
                   variant={teamMode === m ? 'primary' : 'secondary'}
                   data-testid={`c10-team-mode-${m}`}
+                  disabled={readOnly}
                   onClick={() => requestModeChange('team', m)}
                 >
                   {MODE_LABELS[m]}
@@ -363,7 +367,7 @@ export function AdminProactiveWorkPage({
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <Button
                   variant="primary"
-                  disabled={!isOrgAdmin}
+                  disabled={readOnly || !isOrgAdmin}
                   data-testid="c10-confirm-auto-btn"
                   onClick={confirmAutoSwitch}
                 >
@@ -445,6 +449,7 @@ export function AdminProactiveWorkPage({
                   <Button
                     variant="primary"
                     data-testid={`c10-convert-obs-${obs.id}`}
+                    disabled={readOnly}
                     onClick={() => handleConvert(obs)}
                   >
                     <CheckCircle2 size={14} aria-hidden="true" />
@@ -453,6 +458,7 @@ export function AdminProactiveWorkPage({
                   <Button
                     variant="secondary"
                     data-testid={`c10-ignore-obs-${obs.id}`}
+                    disabled={readOnly}
                     onClick={() => handleIgnore(obs)}
                   >
                     忽略
@@ -491,6 +497,7 @@ export function AdminProactiveWorkPage({
                 </div>
                 <Button
                   variant="secondary"
+                  disabled={readOnly}
                   onClick={() =>
                     setRules((prev) => prev.map((x) => (x.id === r.id ? { ...x, enabled: !x.enabled } : x)))
                   }
@@ -570,7 +577,7 @@ export function AdminProactiveWorkPage({
                 }}
               />
             </div>
-            <Button type="submit" variant="primary">
+            <Button disabled={readOnly} type="submit" variant="primary">
               添加主动规则
             </Button>
           </form>

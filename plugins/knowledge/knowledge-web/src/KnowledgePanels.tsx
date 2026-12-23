@@ -1,3 +1,4 @@
+import { Select } from '@fasrun/ui';
 import { useRef, useState, type ReactNode } from 'react';
 import { validateSpecTemplateAdditiveOnly } from '@fasrun/plugin-knowledge-common';
 import { Copy, X, ChevronRight } from '@fasrun/ui';
@@ -122,15 +123,17 @@ export function Constraints({ repos, files }: { repos: string[]; files: Knowledg
                   {file.rawYaml}
                 </pre>
               </Drawer>
-              <a
-                className="btn btn-outline btn-xs"
-                href={file.reviewPrUrl}
-                target="_blank"
-                rel="noreferrer"
-                data-testid={'fasfile-pr-link-' + file.repo}
-              >
-                前往 GitHub 提交修改 PR
-              </a>
+              {file.reviewPrUrl && (
+                <a
+                  className="btn btn-outline btn-xs"
+                  href={file.reviewPrUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-testid={'fasfile-pr-link-' + file.repo}
+                >
+                  前往 GitHub 提交修改 PR
+                </a>
+              )}
             </div>
           </div>
           <p className="subtle sync-time">
@@ -188,11 +191,11 @@ export function Guidelines({
               </label>
               <label>
                 规范分类
-                <select name="category" aria-label="规范分类">
+                <Select name="category" aria-label="规范分类">
                   <option value="engineering">工程规范</option>
                   <option value="security">安全红线</option>
                   <option value="review">评审标准</option>
-                </select>
+                </Select>
               </label>
               <label>
                 规范正文

@@ -18,18 +18,24 @@ const guidelines = [
   ],
   ['code-review', '代码评审规范', '变更须关联需求和验收用例。合并前由独立评审人核对测试结果、兼容性和回退方案。'],
 ] as const;
-function sandbox(orgId: string) {
+const environments: { name: string; labels: Record<string, string>; key: string }[] = [
+  { key: 'node', name: 'Node 24 标准沙箱', labels: { node: '24' } },
+  { key: 'node-pg', name: 'Node 24 + PG 17 标准沙箱', labels: { node: '24', postgres: '17' } },
+  { key: 'go-offline', name: 'Go 1.24 零外网安全沙箱', labels: { go: '1.24', network: 'offline' } },
+  { key: 'node-chrome', name: 'Node 24 + Chrome 无障碍校验环境', labels: { node: '24', chrome: 'true' } },
+];
+function sandbox(orgId: string, env: (typeof environments)[number]) {
   return {
     orgId,
-    createdBy,
+    createdBy: env.key === 'node' ? createdBy : createdBy + ':' + env.key,
     insertOnly: true,
     template: {
-      name: 'Node 24 标准沙箱',
+      name: env.name,
       templateVersion: '1.0.0',
       executorChain: [{ executor: 'codex' as const, maxAttempts: 2 }],
       callModePreference: 'api_only' as const,
       allowApiFallback: false,
-      requiredLabels: { node: '24' },
+      requiredLabels: env.labels,
       allowedDomains: [],
       allowedTools: [],
       allowedModels: [],
@@ -160,11 +166,12 @@ export async function bootstrapOrganizationDefaults(
           .insert(orgGuideline)
           .values({ id: newId('ogl'), orgId, slug, title, contentMarkdown, createdBy })
           .onConflictDoNothing();
-      const initial = sandbox(orgId);
-      if (
-        !(await env.listEnvTemplates(orgId)).some((t) => t.name === initial.template.name || t.createdBy === createdBy)
-      )
-        await env.createEnvTemplate(initial);
+      const existing = await env.listEnvTemplates(orgId);
+      for (const definition of environments) {
+        const initial = sandbox(orgId, definition);
+        if (!existing.some((t) => t.name === initial.template.name || t.createdBy === initial.createdBy))
+          await env.createEnvTemplate(initial);
+      }
       if (!(await governance.listBudgetPolicies(orgId)).some((p) => p.scopeType === 'organization'))
         await governance.upsertBudgetPolicy(budget(orgId, monthlyLimit));
       const baseline = policy(orgId);

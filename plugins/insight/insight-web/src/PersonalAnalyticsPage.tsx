@@ -18,6 +18,7 @@ import {
 import { XINGHE_USAGE_ORG_ID, XINGHE_USAGE_TEAM_IDS } from './xinghe-usage-data.js';
 
 export interface PersonalAnalyticsPageProps {
+  readonly report?: ReturnType<typeof computePersonalAnalytics>;
   readonly orgId?: string;
   readonly orgName?: string;
   readonly memberId?: string;
@@ -52,6 +53,7 @@ function fmtPct(rate: number): string {
 }
 
 export function PersonalAnalyticsPage({
+  report,
   orgId = XINGHE_USAGE_ORG_ID,
   orgName = '星河科技',
   memberId = XINGHE_PORTAL_MEMBER_IDS.guXingchen,
@@ -63,6 +65,7 @@ export function PersonalAnalyticsPage({
   feedbacks = XINGHE_INITIAL_WORK_FEEDBACKS,
 }: PersonalAnalyticsPageProps) {
   const analytics = useMemo(() => {
+    if (report) return report;
     const teamRows = attributionRows.filter(
       (r) => r.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(r.teamId)),
     );
@@ -81,7 +84,7 @@ export function PersonalAnalyticsPage({
       teamRows,
       teamFeedbacks,
     });
-  }, [orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks]);
+  }, [report, orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks]);
 
   const funnelStages = [
     { label: '接收工作', count: analytics.teamSummary.funnel.receivedCount, rate: 1 },
@@ -126,7 +129,7 @@ export function PersonalAnalyticsPage({
           <span>分析</span>
         </h1>
         <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-          统计视角：{memberDisplayName}（本人）与 {orgName} / {scopeLabel} 汇总 · 严格按成员所在团队范围隔离
+          {memberDisplayName} · {orgName} / {scopeLabel}
         </p>
       </header>
 

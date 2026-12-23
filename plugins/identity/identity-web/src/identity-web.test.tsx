@@ -258,12 +258,16 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
         saTab.click();
       });
       const nameInput = container.querySelector('[data-testid="c4-sa-name-input"]') as HTMLInputElement;
-      const roleSelect = container.querySelector('[data-testid="c4-sa-role-select"]') as HTMLSelectElement;
+      const roleSelect = container.querySelector('[data-testid="c4-sa-role-select"]') as HTMLButtonElement;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', 'sa-bad-approver', nameInput);
         nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-        Reflect.set(HTMLSelectElement.prototype, 'value', 'merge_approver', roleSelect);
-        roleSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        roleSelect.click();
+      });
+      act(() => {
+        container.querySelectorAll<HTMLElement>('[role=option]').forEach((option) => {
+          if (option.textContent?.includes('合并审批人')) option.click();
+        });
       });
       act(() => {
         (container.querySelector('[data-testid="c4-sa-create-btn"]') as HTMLButtonElement).click();

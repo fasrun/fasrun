@@ -1,4 +1,7 @@
+import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
+import { repositoryScope } from './repository-scope.js';
 // The public contract cannot select a base URL, submit arbitrary config, or read decrypted secrets.
+import { gitEndpoint, gitRegistration, gitRepo, readGitRemote, type GitReader } from './git-remote.js';
 import { sign } from 'node:crypto';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
@@ -14,9 +17,11 @@ export const githubRepo = z
   .regex(/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/(?!\.{1,2}$)[\w.-]{1,100}$/i)
   .transform((s) => s.toLowerCase());
 const credential = z.string().trim().min(1).max(16384);
+const githubScope = repositoryScope(githubRepo);
 const registration = z
   .object({
-    repo: githubRepo,
+    repo: githubScope.optional(),
+    scope: githubScope.optional(),
     webhookSecret: credential.optional(),
     token: credential.optional(),
     privateKey: credential.optional(),
@@ -24,13 +29,16 @@ const registration = z
     installationId: z.coerce.string().regex(/^\d+$/).optional(),
   })
   .strict()
+  .refine((v) => !!v.scope !== !!v.repo)
+  .transform(({ repo, scope, ...rest }) => ({ ...rest, scope: (scope ?? repo)! }))
   .refine((d) =>
     d.token ? !d.privateKey && !d.appId && !d.installationId : !!(d.privateKey && d.appId && d.installationId),
   );
 const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('registerGit'), payload: gitRegistration }),
   z.object({ action: z.literal('register'), payload: registration }),
   z.object({ action: z.literal('verify'), id: z.string() }),
-  z.object({ action: z.literal('snapshot'), id: z.string(), repo: githubRepo }),
+  z.object({ action: z.literal('snapshot'), id: z.string(), repo: z.union([githubRepo, gitRepo]) }),
   z.object({
     action: z.literal('issues'),
     id: z.string(),
@@ -61,7 +69,7 @@ export function githubClient(url?: string, internalToken?: string) {
       signal: AbortSignal.timeout(120000),
     }).catch(() => invalid('接入网关不可用。'));
     const text = await response.text();
-    if (!response.ok) invalid('GitHub 操作失败，请检查仓库名称、凭据、读取权限及网关状态。');
+    if (!response.ok) invalid('仓库操作失败，请检查仓库名称、凭据、读取权限及网关状态。');
     return JSON.parse(text) as T;
   };
 }
@@ -80,6 +88,8 @@ export function registerGithubOnboarding(
     internalToken: string;
     adapter: ConnectProviderAdapter;
     fetchFn?: typeof fetch;
+    gitHosts?: string;
+    gitReader?: GitReader;
   },
 ) {
   const { gateway, store, internalToken, adapter } = options;
@@ -110,17 +120,59 @@ export function registerGithubOnboarding(
     try {
       const { orgId, actorId } = z.object({ orgId: z.string(), actorId: z.string() }).parse(request.body);
       const op = command.parse(request.body);
-      const integration = op.action === 'register' ? undefined : await gateway.getIntegration(orgId, op.id);
+      const integration = 'id' in op ? await gateway.getIntegration(orgId, op.id) : undefined;
+      if (op.action === 'registerGit' || (integration && integration.provider !== 'github')) {
+        if (op.action === 'register' || op.action === 'issues' || integration?.disabledAt) invalid('无效接入');
+        const provider = op.action === 'registerGit' ? op.payload.provider : integration?.provider;
+        if (provider !== 'gitlab' && provider !== 'gitee' && provider !== 'custom') invalid('无效平台');
+        const scope = op.action === 'registerGit' ? op.payload.scope : integration!.scope;
+        const sample = op.action === 'registerGit' ? op.payload.sampleRepo : integration!.config.sampleRepo;
+        const repo = op.action === 'snapshot' ? op.repo : scope[0]!;
+        if (op.action === 'snapshot' && !matchesIntegrationScope(scope, repo)) invalid('仓库超出授权范围');
+        const endpointFor = (key: string) => gitEndpoint(provider, key, options.gitHosts ?? '');
+        const secret =
+          op.action === 'registerGit'
+            ? Buffer.from(op.payload.username + ':' + op.payload.token).toString('base64')
+            : await gateway.resolveDecryptedSecret(orgId, op.id, 'access_token');
+        if (!secret) invalid('无效凭据');
+        const read = options.gitReader ?? readGitRemote;
+        if (op.action === 'snapshot') return { ...(await read(endpointFor(repo), secret, true)), repo };
+        for (const key of scope) {
+          if (key.endsWith('/*')) endpointFor(key.slice(0, -1) + 'sample');
+          else await read(endpointFor(key), secret, false);
+        }
+        if (typeof sample === 'string') {
+          if (!matchesIntegrationScope(scope, sample)) invalid('校验仓库超出授权范围');
+          await read(endpointFor(sample), secret, false);
+        }
+        if (op.action === 'registerGit') {
+          const label = { gitlab: 'GitLab', gitee: 'Gitee', custom: 'Git' }[provider];
+          const item = await gateway.registerIntegration({
+            orgId,
+            actorId,
+            payload: {
+              provider,
+              scope,
+              name: label + ' · ' + repo.slice(0, 110),
+              config: { credentialType: 'https', ...(sample ? { sampleRepo: sample } : {}) },
+              secrets: { access_token: secret },
+            },
+          });
+          return { id: item.id, repo, healthStatus: item.healthStatus, secretConfigured: item.secretConfigured };
+        }
+        return { id: op.id, repo, healthStatus: 'healthy' };
+      }
       if (op.action !== 'register' && (!integration || integration.disabledAt || integration.provider !== 'github'))
         invalid('无效接入');
-      const repo = githubRepo.parse(
-        op.action === 'register' ? op.payload.repo : op.action === 'verify' ? integration?.scope[0] : op.repo,
-      );
-      if (integration && !integration.scope.includes(repo)) invalid('仓库超出授权范围');
+      const scope = op.action === 'register' ? op.payload.scope : integration!.scope;
+      const repo = op.action === 'register' || op.action === 'verify' ? scope[0]! : githubRepo.parse(op.repo);
+      if ((op.action === 'issues' || op.action === 'snapshot') && !matchesIntegrationScope(scope, repo))
+        invalid('仓库超出授权范围');
       let token =
         op.action === 'register'
           ? op.payload.token
           : await gateway.resolveDecryptedSecret(orgId, op.id, 'access_token');
+      const isApp = !token;
       if (!token) {
         const credentials = op.action === 'register' ? op.payload : integration!.config;
         const key =
@@ -133,9 +185,32 @@ export function registerGithubOnboarding(
           (await api<{ token: string }>('/app/installations/' + installationId + '/access_tokens', jwt, 'POST')).token,
         );
       }
-      const base = '/repos/' + repo;
-      const metadata = await api<{ default_branch: string; full_name: string }>(base, token);
-      if (metadata.full_name.toLowerCase() !== repo || !metadata.default_branch) invalid('仓库已移动');
+      async function metadataFor(key: string) {
+        const data = await api<{ default_branch: string; full_name: string }>(
+          '/repos/' + githubRepo.parse(key),
+          token!,
+        );
+        if (data.full_name.toLowerCase() !== key || !data.default_branch) invalid('仓库已移动');
+        return data;
+      }
+      if (op.action === 'register' || op.action === 'verify') {
+        for (const key of scope) {
+          if (!key.endsWith('/*')) {
+            await metadataFor(key);
+            continue;
+          }
+          const owner = githubRepo.parse(key.slice(0, -1) + 'sample').split('/')[0]!;
+          if (isApp) {
+            await api('/installation/repositories', token);
+          } else {
+            await api('/user', token);
+            const account = await api<{ login: string }>('/orgs/' + owner, token).catch(() =>
+              api<{ login: string }>('/users/' + owner, token),
+            );
+            if (account.login.toLowerCase() !== owner) invalid('命名空间不匹配');
+          }
+        }
+      }
       if (op.action === 'register') {
         const { appId, installationId, webhookSecret, privateKey } = op.payload;
         const item = await gateway.registerIntegration({
@@ -143,8 +218,8 @@ export function registerGithubOnboarding(
           actorId,
           payload: {
             provider: 'github',
-            scope: [repo],
-            name: 'GitHub · ' + repo,
+            scope,
+            name: 'GitHub · ' + repo.slice(0, 110),
             config: { credentialType: op.payload.token ? 'pat' : 'app', ...(appId ? { appId, installationId } : {}) },
             secrets: {
               ...(privateKey ? { private_key: privateKey } : { access_token: token }),
@@ -155,6 +230,8 @@ export function registerGithubOnboarding(
         return { id: item.id, repo, healthStatus: item.healthStatus, secretConfigured: item.secretConfigured };
       }
       if (op.action === 'verify') return { id: op.id, repo, healthStatus: 'healthy' };
+      const base = '/repos/' + repo;
+      const metadata = await metadataFor(repo);
       if (op.action === 'snapshot') {
         const branch = metadata.default_branch;
         const commit = await api<{ sha: string }>(base + '/commits/' + encodeURIComponent(branch), token);
@@ -193,11 +270,15 @@ export function registerGithubOnboarding(
         for (const issue of issues) {
           if (issue.pull_request || issue.state !== 'open') continue;
           const number = z.number().int().positive().parse(issue.number);
-          const normalized = adapter.normalizeWebhook!('issues', {
-            action: 'opened',
-            repository: { full_name: repo },
-            issue,
-          });
+          const normalized = adapter.normalizeWebhook!(
+            'issues',
+            {
+              action: 'opened',
+              repository: { full_name: repo },
+              issue,
+            },
+            integration?.config,
+          );
           const result = await store.submitInbox({
             orgId,
             integrationId: op.id,

@@ -40,7 +40,10 @@ export const externalIntegration = connectSchema.table(
     primaryKey({ name: 'pk_external_integration', columns: [t.id] }),
     idCheck(t.id, 'int'),
     idCheck(t.orgId, 'org'),
-    check('ck_external_integration_provider', sql`${t.provider} in ('github', 'gitlab', 'jira', 'feishu')`),
+    check(
+      'ck_external_integration_provider',
+      sql`${t.provider} in ('github', 'gitlab', 'gitee', 'custom', 'jira', 'feishu')`,
+    ),
     check('ck_external_integration_name_length', sql`char_length(${t.name}) >= 1 and char_length(${t.name}) <= 120`),
     check(
       'ck_external_integration_health_status',

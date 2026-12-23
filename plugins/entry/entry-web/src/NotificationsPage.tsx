@@ -1,3 +1,5 @@
+import { useFasrunLocale } from '@fasrun/ui';
+import { messages } from './messages.js';
 // B17 Notifications Panel ("通知") separated from actionable todos, with unread/saved filters & channel delivery status badges (SF-7 T008, D-4, D-8, 1.6 Figma).
 import { useState } from 'react';
 import type { NotificationItem } from '@fasrun/plugin-entry-common';
@@ -14,12 +16,20 @@ const CHANNEL_LABELS: Readonly<Record<string, string>> = {
 };
 
 export interface NotificationsPageProps {
-  readonly state: WorkbenchStateSnapshot;
-  readonly actions: WorkbenchActions;
+  readonly state: Pick<WorkbenchStateSnapshot, 'notifications'>;
+  readonly busy?: boolean;
+  readonly onRefresh?: () => void;
+  readonly onOpenWork?: ((id: string) => void) | undefined;
+  readonly actions: Pick<
+    WorkbenchActions,
+    'markNotificationRead' | 'markAllNotificationsRead' | 'toggleNotificationSaved'
+  >;
   readonly onNavigate: (path: string) => void;
 }
 
-export function NotificationsPage({ state, actions, onNavigate }: NotificationsPageProps) {
+export function NotificationsPage({ state, actions, onNavigate, busy, onRefresh, onOpenWork }: NotificationsPageProps) {
+  const locale = useFasrunLocale();
+  const msg = messages(locale);
   const [filter, setFilter] = useState<NotificationFilter>('all');
 
   const unreadItems = state.notifications.filter((n) => n.readAt === null);
@@ -28,7 +38,16 @@ export function NotificationsPage({ state, actions, onNavigate }: NotificationsP
     filter === 'unread' ? unreadItems : filter === 'saved' ? savedItems : state.notifications;
 
   return (
-    <div data-testid="page-notifications" style={{ display: 'grid', gap: 'var(--fasrun-space-4)', maxWidth: '940px' }}>
+    <div
+      data-testid="page-notifications"
+      style={{
+        display: 'grid',
+        gap: 'var(--fasrun-space-4)',
+        maxWidth: '940px',
+        overflowWrap: 'anywhere',
+        gridTemplateColumns: 'minmax(0,1fr)',
+      }}
+    >
       <header
         style={{
           display: 'flex',
@@ -40,43 +59,50 @@ export function NotificationsPage({ state, actions, onNavigate }: NotificationsP
       >
         <div style={{ display: 'grid', gap: '4px' }}>
           <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
-            通知
+            {msg('通知')}
           </h1>
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-            仅作状态知会（与「待我处理」分离）；普通非紧急通知在 5 分钟窗口内合并投递，外部渠道失败项会在此醒目标注
+            {msg(
+              '仅作状态知会（与「待我处理」分离）；普通非紧急通知在 5 分钟窗口内合并投递，外部渠道失败项会在此醒目标注',
+            )}
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {onRefresh && (
+            <Button onClick={onRefresh} disabled={busy}>
+              {msg('刷新')}
+            </Button>
+          )}
           <Button variant="secondary" onClick={() => onNavigate('/todos')}>
-            前往待我处理
+            {msg('前往待我处理')}
           </Button>
           <Button
             variant="ghost"
             data-testid="mark-all-notifications-read"
-            disabled={unreadItems.length === 0}
+            disabled={busy || unreadItems.length === 0}
             onClick={() => actions.markAllNotificationsRead()}
           >
-            全部标为已读
+            {msg('全部标为已读')}
           </Button>
         </div>
       </header>
 
       <TabBar
-        label="通知筛选"
+        label={msg('通知筛选')}
         activeKey={filter}
         onSelect={(k) => setFilter(k as NotificationFilter)}
         tabs={[
-          { key: 'all', label: '全部通知', badgeCount: state.notifications.length },
-          { key: 'unread', label: '未读', badgeCount: unreadItems.length },
-          { key: 'saved', label: '已保存', badgeCount: savedItems.length },
+          { key: 'all', label: msg('全部通知'), badgeCount: state.notifications.length },
+          { key: 'unread', label: msg('未读'), badgeCount: unreadItems.length },
+          { key: 'saved', label: msg('已保存'), badgeCount: savedItems.length },
         ]}
       />
 
       {visibleItems.length === 0 ? (
-        <Card title="暂无通知">
+        <Card title={msg('暂无通知')}>
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-            当前筛选条件下没有通知记录。
+            {msg('当前筛选条件下没有通知记录。')}
           </p>
         </Card>
       ) : (
@@ -108,7 +134,7 @@ export function NotificationsPage({ state, actions, onNavigate }: NotificationsP
                     gap: '8px',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
                     {item.severity === 'warning' || item.severity === 'error' ? (
                       <AlertTriangle size={16} aria-hidden="true" style={{ color: 'var(--fasrun-color-warning)' }} />
                     ) : (
@@ -128,7 +154,7 @@ export function NotificationsPage({ state, actions, onNavigate }: NotificationsP
                           color: 'var(--fasrun-color-info)',
                         }}
                       >
-                        未读
+                        {msg('未读')}
                       </span>
                     ) : null}
                     {isSaved ? (
@@ -141,27 +167,29 @@ export function NotificationsPage({ state, actions, onNavigate }: NotificationsP
                           color: 'var(--fasrun-color-success)',
                         }}
                       >
-                        已保存
+                        {msg('已保存')}
                       </span>
                     ) : null}
                   </div>
 
-                  <div style={{ display: 'flex', gap: '6px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                     {isUnread ? (
                       <Button
                         variant="secondary"
+                        disabled={busy}
                         data-testid={`notif-read-${item.id}`}
                         onClick={() => actions.markNotificationRead(item.id)}
                       >
-                        标为已读
+                        {msg('标为已读')}
                       </Button>
                     ) : null}
                     <Button
                       variant="ghost"
+                      disabled={busy}
                       data-testid={`notif-save-${item.id}`}
                       onClick={() => actions.toggleNotificationSaved(item.id)}
                     >
-                      {isSaved ? '取消保存' : '保存'}
+                      {isSaved ? msg('取消保存') : msg('保存')}
                     </Button>
                   </div>
                 </div>
@@ -171,6 +199,11 @@ export function NotificationsPage({ state, actions, onNavigate }: NotificationsP
                 </p>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', fontSize: '12px' }}>
+                  {item.workId && onOpenWork && (
+                    <Button variant="secondary" onClick={() => onOpenWork(item.workId!)}>
+                      {msg('查看工作')}
+                    </Button>
+                  )}
                   {channels.map(([channel, delivery]) => {
                     const failed = delivery === 'failed';
                     return (
@@ -196,8 +229,12 @@ export function NotificationsPage({ state, actions, onNavigate }: NotificationsP
                           <CheckCircle2 size={12} aria-hidden="true" />
                         )}
                         <span>
-                          {CHANNEL_LABELS[channel] ?? channel} ·{' '}
-                          {delivery === 'delivered' ? '已送达' : delivery === 'failed' ? '未送达' : '投递中'}
+                          {msg(CHANNEL_LABELS[channel] ?? channel)} ·{' '}
+                          {delivery === 'delivered'
+                            ? msg('已送达')
+                            : delivery === 'failed'
+                              ? msg('未送达')
+                              : msg('投递中')}
                         </span>
                       </span>
                     );

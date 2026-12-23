@@ -50,7 +50,7 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
       </FasrunThemeProvider>,
     );
     try {
-      expect(container.querySelector('[data-testid="page-admin-plugins"]')?.textContent).toContain('插件管理');
+      expect(container.querySelector('[data-testid="page-admin-plugins"]')?.textContent).toContain('适配器');
       const reqTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((b) =>
         b.textContent?.includes('审批队列'),
       )!;

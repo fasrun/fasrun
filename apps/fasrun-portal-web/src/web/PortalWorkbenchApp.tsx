@@ -1,10 +1,18 @@
+import { useAdminRuntime } from './api/use-admin-runtime.js';
+import { AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
+import { useFasrunLocale } from '@fasrun/ui';
+import { messages } from './messages.js';
+import { preferenceKey, readTheme, storePreference } from './shell/language.js';
+import { PortalLanguage } from './shell/PortalLanguage.js';
 // B1 Portal Application Chrome assembling all 9 built-in frontend plugins (entry, identity, orchestration, insight, environment, spec, knowledge, governance, connect) (SF-8 T011, D-9, TC-UI-006).
 import type { PortalAuthSession } from '../auth.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
-import { TenantPage } from './TenantPage.js';
-import { GettingStarted, firstVisit, type Intro } from './shell/GettingStarted.js';
-import { livePaths, type WorkbenchSummary } from './api/portal-api.js';
+import { LoginRedirect, redirectToLogin } from './api/login.js';
+import { PageSkeleton } from './shell/PageSkeleton.js';
+import { TenantPage, useTenantNotifications, useAdminBindings } from './TenantPage.js';
+import { GettingStarted, firstVisit, useGettingStarted } from './shell/GettingStarted.js';
+import { portalApi, createAssistantClient, livePaths, type WorkbenchSummary } from './api/portal-api.js';
 import { useShell } from './shell/use-shell.js';
 import { NotificationDrawer, ProfileDrawer, QuotaDrawer, StatusBar } from './shell/details.js';
 import { createFrontendAppRegistry, groupShellNav } from '@fasrun/frontend-app';
@@ -118,16 +126,13 @@ import {
   CircleHelp,
   Plus,
   ArrowLeft,
-  ArrowRight,
   PanelLeft,
   Bell,
   FasrunThemeProvider,
   formatCostDisplay,
   Menu,
-  Moon,
   Search,
   ShellIcon,
-  Sun,
   UiSpecimenPage,
   type ResolvedTheme,
 } from '@fasrun/ui';
@@ -191,6 +196,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'cost.view',
       'audit.view',
       'policy.propose',
+      'repo.settings',
       'integration.manage',
       'env_template.manage',
       'insight.usage_view',
@@ -262,8 +268,6 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'telemetry.manage',
       'platform.upgrade',
       'platform.backup_view',
-      'member.manage',
-      'integration.manage',
       'platform.manage',
     ]),
     hasTeamRole: false,
@@ -311,7 +315,25 @@ export interface PortalWorkbenchAppProps {
   readonly syncBrowserUrl?: boolean;
 }
 
-export function PortalWorkbenchApp({
+export function PortalWorkbenchApp(props: PortalWorkbenchAppProps) {
+  return (
+    <PortalLanguage key={preferenceKey(props.authSession)} account={preferenceKey(props.authSession)}>
+      <Workspace {...props} />
+    </PortalLanguage>
+  );
+}
+// Translate effective API capabilities into navigation keys only. Writes still require the original grants.
+function navigationPermissions(grants: Iterable<string>) {
+  const keys = new Set(grants);
+  if (keys.has('schedule.dispatch') && keys.has('observe.view')) {
+    keys.add('dispatch.view');
+    keys.add('node.view');
+  }
+  if (keys.has('plugin.approve') || keys.has('plugin.security_review')) keys.add('plugin.view');
+  if (keys.has('env_template.manage') || keys.has('member.manage')) keys.add('env_template.view');
+  return keys;
+}
+function Workspace({
   initialPath = '/',
   initialDirty = false,
   healthStatus,
@@ -335,19 +357,32 @@ export function PortalWorkbenchApp({
   sseStreamUrl,
   syncBrowserUrl = false,
 }: PortalWorkbenchAppProps) {
+  const locale = useFasrunLocale();
+  const msg = messages(locale);
   const rolePreset = authSession
     ? (authSession.roles.find((r): r is PortalRolePreset => Object.hasOwn(ROLE_PERSONAS, r)) ?? 'viewer')
     : demoRole;
   const live = authSession?.apiBacked === true;
-  const [liveUnread, setLiveUnread] = useState(0);
+
   const [summary, setSummary] = useState<WorkbenchSummary>();
-  const [intro, setIntro] = useState<Intro | null>(null);
+  const guideEnabled = live && authSession.permissions.includes('work.view');
+  const guide = useGettingStarted(
+    guideEnabled ? JSON.stringify([authSession.orgId, authSession.user.memberId]) : '',
+    live && authSession.permissions.includes('repo.settings'),
+    live && authSession.permissions.includes('work.create'),
+  );
+  const { mode: intro, setMode: setIntro } = guide;
+  const helpButton = useRef<HTMLButtonElement>(null);
+  const closeGuide = useCallback(() => {
+    setIntro(null);
+    helpButton.current?.focus({ preventScroll: true });
+  }, [setIntro]);
   const onHomeReady = useCallback(
     (empty: boolean) => {
-      if (authSession?.apiBacked && firstVisit(authSession.orgId, authSession.user.memberId) && empty)
+      if (authSession?.apiBacked && empty && firstVisit(authSession.orgId, authSession.user.memberId))
         setIntro('welcome');
     },
-    [authSession],
+    [authSession, setIntro],
   );
   const portalScopes = authSession?.scopes ?? XINGHE_PORTAL_SCOPES;
   const persona = authSession
@@ -368,7 +403,14 @@ export function PortalWorkbenchApp({
   const [activeSurface, setActiveSurface] = useState<FrontendSurface>(
     landingPath.startsWith('/admin') ? 'admin' : 'workbench',
   );
-  const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
+  const platformOnly = rolePreset === 'platform_admin';
+  const admin = activeSurface === 'admin';
+
+  const tenantAdmin = live && admin && !platformOnly && !currentPath.startsWith('/admin/platform/');
+  const runtimeSource = useAdminRuntime(tenantAdmin ? authSession : undefined);
+  const runtime = runtimeSource.snapshot?.runtime;
+  const lists = runtimeSource.snapshot?.lists;
+  const [theme, setTheme] = useState<ResolvedTheme>(() => readTheme(preferenceKey(authSession), initialTheme));
   const [orgId, setOrgId] = useState(authSession?.orgId ?? initialOrgId);
   const [teamId, setTeamId] = useState<string | null>(authSession ? authSession.teamId : initialTeamId);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -388,9 +430,11 @@ export function PortalWorkbenchApp({
     dismiss,
     progress,
     toast,
+    notify,
     logout,
     setCollapsed,
   } = shell;
+  const inbox = useTenantNotifications(authSession, currentPath, panel === 'notifications', notify);
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
   useEffect(() => {
     const clear = () => setTip(null);
@@ -400,24 +444,20 @@ export function PortalWorkbenchApp({
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
   const [settingsTab, setSettingsTab] = useState('');
   const settingsRoot = useRef<HTMLDivElement>(null);
-  const exit = useCallback(
-    () =>
-      logout(() => {
-        if (onLogoutConfirmed) {
-          void Promise.resolve(onLogoutConfirmed()).catch(() => setNoticeBanner('退出失败，请重试。'));
-          return;
-        }
-        setNoticeBanner('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。');
-      }),
-    [logout, onLogoutConfirmed],
-  );
+  const signOut = useCallback(() => {
+    if (onLogoutConfirmed) {
+      void Promise.resolve(onLogoutConfirmed()).catch(() => notify(msg('退出失败，请重试。'), 'error'));
+      return;
+    }
+    notify(msg('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。'));
+  }, [onLogoutConfirmed, notify, msg]);
+  const exit = useCallback(() => logout(signOut), [logout, signOut]);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(initialWorkId);
   const [selectedWorkTab, setSelectedWorkTab] = useState<WorkDetailTabKey>(initialWorkTab);
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(initialExecutionId);
   const [traceWorkFilter, setTraceWorkFilter] = useState(initialTraceFilter);
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(initialTraceId);
-  const [noticeBanner, setNoticeBanner] = useState<string | { title: string; message: string } | null>(null);
   const [windowMobile, setWindowMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
@@ -514,7 +554,8 @@ export function PortalWorkbenchApp({
         else if (commandPaletteOpen) setCommandPaletteOpen(false);
         else if (panel) setPanel(null);
         else if (popup) setPopup('');
-        else setDrawerOpen(false);
+        else if (drawerOpen) setDrawerOpen(false);
+        else if (intro === 'guide') closeGuide();
         return;
       }
       if (dialog || shortcuts) return;
@@ -547,6 +588,9 @@ export function PortalWorkbenchApp({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [
+    intro,
+    closeGuide,
+    drawerOpen,
     dialog,
     shortcuts,
     commandPaletteOpen,
@@ -569,15 +613,19 @@ export function PortalWorkbenchApp({
     [activeOrgScope, teamId],
   );
 
-  const activeScopeRoleSummary = useMemo(() => {
+  const roleSummary = useMemo(() => {
     if (rolePreset !== 'team_lead') return persona.roleSummary;
     if (activeTeamScope) return formatRoleListZh(activeTeamScope.roles);
     if (activeOrgScope && activeOrgScope.orgRoles.length > 0) return formatRoleListZh(activeOrgScope.orgRoles);
     return persona.roleSummary;
   }, [rolePreset, persona.roleSummary, activeOrgScope, activeTeamScope]);
 
+  const activeScopeRoleSummary = roleSummary
+    .split(' · ')
+    .map((part) => part.split(' / ').map(msg).join(' / '))
+    .join(' · ');
   const orgName = activeOrgScope?.name ?? authSession?.orgName ?? '星河科技';
-  const teamName = activeTeamScope?.name ?? '全部团队';
+  const teamName = activeTeamScope?.name ?? msg('全部团队');
 
   // Scoped Entry Workbench snapshot
   const scopedState = useMemo<WorkbenchStateSnapshot>(() => {
@@ -592,14 +640,19 @@ export function PortalWorkbenchApp({
       if (!n.workId || !allWorkIdsByOrg.has(n.workId)) return true;
       return scopedWorkIds.has(n.workId);
     });
-    const nodes = XINGHE_PORTAL_NODES.filter(
-      (node) => node.orgId === orgId && (teamId === null || node.teamIds.includes(teamId)),
-    );
-    const repos = XINGHE_PORTAL_REPOS.filter((repo) => repo.orgId === orgId);
-    const searchCorpus = XINGHE_SEARCH_CORPUS.filter(
-      (item) =>
-        item.orgId === orgId && (!teamId || !allWorkIdsByOrg.has(item.entityId) || scopedWorkIds.has(item.entityId)),
-    );
+    const nodes = authSession
+      ? []
+      : XINGHE_PORTAL_NODES.filter(
+          (node) => node.orgId === orgId && (teamId === null || node.teamIds.includes(teamId)),
+        );
+    const repos = authSession ? [] : XINGHE_PORTAL_REPOS.filter((repo) => repo.orgId === orgId);
+    const searchCorpus = authSession
+      ? []
+      : XINGHE_SEARCH_CORPUS.filter(
+          (item) =>
+            item.orgId === orgId &&
+            (!teamId || !allWorkIdsByOrg.has(item.entityId) || scopedWorkIds.has(item.entityId)),
+        );
 
     return {
       orgId,
@@ -625,12 +678,29 @@ export function PortalWorkbenchApp({
       teamName,
       works: allDetailedWorks.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId)),
       executions: allExecutions.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
-      dispatchQueue: allDispatchQueue.filter((q) => q.orgId === orgId && (teamId === null || q.teamId === teamId)),
+      dispatchQueue: authSession
+        ? (runtime?.dispatchQueue ?? [])
+        : allDispatchQueue.filter((q) => q.orgId === orgId && (teamId === null || q.teamId === teamId)),
       budgetReleases: allBudgetReleases.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
-      escalations: XINGHE_ESCALATIONS.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
-      teamBacklogs: XINGHE_TEAM_BACKLOGS.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
+      escalations: authSession
+        ? (runtime?.escalations ?? [])
+        : XINGHE_ESCALATIONS.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
+      teamBacklogs: authSession
+        ? (runtime?.teamBacklogs ?? [])
+        : XINGHE_TEAM_BACKLOGS.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
     }),
-    [orgId, orgName, teamId, teamName, allDetailedWorks, allExecutions, allDispatchQueue, allBudgetReleases],
+    [
+      orgId,
+      orgName,
+      teamId,
+      teamName,
+      allDetailedWorks,
+      allExecutions,
+      allDispatchQueue,
+      allBudgetReleases,
+      runtime,
+      authSession,
+    ],
   );
 
   // Scoped Spec snapshot (B8)
@@ -666,7 +736,9 @@ export function PortalWorkbenchApp({
       orgName,
       teamId,
       teamName,
-      traces: XINGHE_OBSERVABLE_TRACES.filter((t) => t.orgId === orgId && (teamId === null || t.teamId === teamId)),
+      traces: authSession
+        ? []
+        : XINGHE_OBSERVABLE_TRACES.filter((t) => t.orgId === orgId && (teamId === null || t.teamId === teamId)),
     }),
     [orgId, orgName, teamId, teamName],
   );
@@ -678,14 +750,16 @@ export function PortalWorkbenchApp({
       orgName,
       teamId,
       teamName,
-      versionPolicy: XINGHE_NODE_VERSION_POLICY,
-      nodes: XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (teamId === null || n.teamIds.includes(teamId))),
+      versionPolicy: authSession ? { minSupportedVersion: '—', maxSupportedVersion: '—' } : XINGHE_NODE_VERSION_POLICY,
+      nodes: authSession
+        ? (runtime?.nodes ?? [])
+        : XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (teamId === null || n.teamIds.includes(teamId))),
     }),
-    [orgId, orgName, teamId, teamName],
+    [orgId, orgName, teamId, teamName, authSession, runtime],
   );
 
   const navigate = useCallback(
-    (nextPath: string) => {
+    (nextPath: string, afterNavigation?: () => void) => {
       const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
       guard(() => {
         setPure(false);
@@ -701,34 +775,100 @@ export function PortalWorkbenchApp({
           const querySuffix = params.toString() ? `?${params.toString()}` : '';
           window.history.replaceState(null, '', `${normalized}${querySuffix}`);
         }
+        afterNavigation?.();
       });
     },
     [syncBrowserUrl, guard, progress, dismiss],
   );
+
+  const switching = useRef(false);
+  const [scopePending, setScopePending] = useState(false);
+  const switchSession = useCallback(
+    async (orgId: string, teamId: string | null, retry = false) => {
+      if (!authSession || switching.current) return;
+      switching.current = true;
+      setScopePending(true);
+      const target = { orgId, teamId };
+      const destination = window.location.pathname === '/works/detail' ? '/works' : window.location.pathname;
+      try {
+        const response = await fetch('/auth/scope', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(target),
+        });
+        await response.text();
+        if (response.ok) {
+          window.location.replace(destination);
+          return;
+        }
+        if (response.status === 401) {
+          // Resume once, only for the same identity. Core rechecks the requested scope.
+          if (!retry)
+            try {
+              sessionStorage.setItem(
+                'fasrun.pendingScope',
+                JSON.stringify({
+                  ...target,
+                  sub: authSession.user.sub,
+                  until: Date.now() + 300000,
+                }),
+              );
+            } catch {
+              /* Storage may be disabled. Login still restores the default scope. */
+            }
+          redirectToLogin(destination);
+          return;
+        }
+        notify(
+          response.status === 403
+            ? msg('当前账号无权访问该范围。')
+            : response.status === 409
+              ? msg('团队范围已变更，请刷新页面。')
+              : msg('暂时无法加载目标范围，请稍后重试。'),
+          'error',
+        );
+      } catch {
+        notify(msg('连接失败，请检查网络后重试。'), 'error');
+      }
+      switching.current = false;
+      setScopePending(false);
+    },
+    [authSession, notify, msg],
+  );
+  useEffect(() => {
+    if (!authSession) return;
+    try {
+      const raw = sessionStorage.getItem('fasrun.pendingScope');
+      if (!raw) return;
+      sessionStorage.removeItem('fasrun.pendingScope');
+      const target = JSON.parse(raw) as { sub: string; until: number; orgId: string; teamId: string | null };
+      if (
+        target.sub === authSession.user.sub &&
+        target.until > Date.now() &&
+        typeof target.orgId === 'string' &&
+        (target.teamId === null || typeof target.teamId === 'string') &&
+        (target.orgId !== authSession.orgId || target.teamId !== authSession.teamId)
+      ) {
+        void switchSession(target.orgId, target.teamId, true);
+      }
+    } catch {
+      /* No resumable switch. */
+    }
+  }, [authSession, switchSession]);
 
   const handleSelectScope = useCallback(
     (nextOrgId: string, nextTeamId: string | null) => {
       guard(() => {
         dismiss();
         setDrawerOpen(false);
+        if (authSession) {
+          void switchSession(nextOrgId, nextTeamId);
+          return;
+        }
         setSelectedWorkId(null);
         setSelectedExecutionId(null);
         setSelectedTraceId(null);
         setTraceWorkFilter('');
-        setNoticeBanner(null);
-        if (authSession) {
-          void fetch('/auth/scope', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ orgId: nextOrgId, teamId: nextTeamId }),
-          })
-            .then((response) => {
-              if (!response.ok) throw new Error();
-              window.location.replace(window.location.pathname);
-            })
-            .catch(() => setNoticeBanner('无法切换范围，请刷新页面重试。'));
-          return;
-        }
         setOrgId(nextOrgId);
         setTeamId(nextTeamId);
         if (syncBrowserUrl && typeof window !== 'undefined') {
@@ -743,7 +883,7 @@ export function PortalWorkbenchApp({
         }
       });
     },
-    [syncBrowserUrl, guard, dismiss, authSession],
+    [syncBrowserUrl, guard, dismiss, authSession, switchSession],
   );
 
   const actions = useMemo<WorkbenchActions>(
@@ -772,7 +912,7 @@ export function PortalWorkbenchApp({
             };
           }),
         );
-        setNoticeBanner(
+        notify(
           adoptedRecommendation
             ? `已采纳推荐项（处理人：${persona.displayName}）`
             : `已提交待办决策（处理人：${persona.displayName}）`,
@@ -879,7 +1019,7 @@ export function PortalWorkbenchApp({
             };
           }),
         );
-        setNoticeBanner(`已提交澄清回答并恢复执行，结论同步回写飞书卡片与工单。`);
+        notify(`已提交澄清回答并恢复执行，结论同步回写飞书卡片与工单。`);
       },
       onInterveneExecution: (executionId, action, note) => {
         const labels = {
@@ -910,13 +1050,13 @@ export function PortalWorkbenchApp({
             };
           }),
         );
-        setNoticeBanner(`${labels[action]}（操作人：${persona.displayName}，已写入审计）`);
+        notify(`${labels[action]}（操作人：${persona.displayName}，已写入审计）`);
       },
       onReleaseQueueItem: (queueItemId) => {
         setAllDispatchQueue((prev) =>
           prev.map((item) => (item.id === queueItemId ? { ...item, released: true } : item)),
         );
-        setNoticeBanner(`已由 ${persona.displayName} 放行优先调度（已写入治理审计）。`);
+        notify(`已由 ${persona.displayName} 放行优先调度（已写入治理审计）。`);
       },
       onReorderQueueItem: (queueItemId, direction) => {
         setAllDispatchQueue((prev) => {
@@ -929,23 +1069,20 @@ export function PortalWorkbenchApp({
           copy.splice(targetIdx, 0, moved!);
           return copy;
         });
-        setNoticeBanner(`已调整待调度队列顺序（操作人：${persona.displayName}，已写入治理审计）。`);
+        notify(`已调整待调度队列顺序（操作人：${persona.displayName}，已写入治理审计）。`);
       },
       onDecideBudgetRelease: (releaseId, decision) => {
         setAllBudgetReleases((prev) =>
           prev.map((item) => (item.id === releaseId ? { ...item, status: decision } : item)),
         );
-        setNoticeBanner(
+        notify(
           decision === 'approved'
             ? `已由 ${persona.displayName} 批准超预算强制上限放行（已写入治理审计）。`
             : `已由 ${persona.displayName} 拒绝超预算放行，任务将自动降级或保持挂起。`,
         );
       },
       onAuditDataRefRead: (workId, refId) => {
-        setNoticeBanner({
-          title: '访问审计',
-          message: `已校验权限并记录数据引用 ${refId}（工作 ${workId}）的访问审计。`,
-        });
+        notify(`已记录数据引用 ${refId}（工作 ${workId}）的访问审计。`, 'info');
       },
       onSubmitWorkFeedback: (workId, rating, comment) => {
         const now = new Date().toISOString();
@@ -985,7 +1122,7 @@ export function PortalWorkbenchApp({
             ...rest,
           ];
         });
-        setNoticeBanner(
+        notify(
           `已提交工作反馈（${rating === 'satisfied' ? '满意' : '不满意'}）：仅枚举评分已写入 product_event，备注仅用于洞察汇总与复盘。`,
         );
       },
@@ -1036,7 +1173,7 @@ export function PortalWorkbenchApp({
       };
       setAllPortalWorks((prev) => [newSummary, ...prev]);
       setAllDetailedWorks((prev) => [newDetailed, ...prev]);
-      setNoticeBanner(`已发起工作 ${key}「${values.title}」（触发人：${persona.displayName}，已签发不可变授权记录）。`);
+      notify(`已发起工作 ${key}「${values.title}」（触发人：${persona.displayName}，已签发不可变授权记录）。`);
     },
     [allDetailedWorks.length, orgId, persona.displayName, markDirty],
   );
@@ -1047,7 +1184,7 @@ export function PortalWorkbenchApp({
       setAllDrifts((prev) =>
         prev.map((d) => (d.id === drift.id ? { ...d, status: 'work_created', fixWorkId: fixKey } : d)),
       );
-      setNoticeBanner(`已确认发起漂移修正工作 ${fixKey}（仓库：${drift.repo}，操作人：${persona.displayName}）。`);
+      notify(`已确认发起漂移修正工作 ${fixKey}（仓库：${drift.repo}，操作人：${persona.displayName}）。`);
     },
     [persona.displayName],
   );
@@ -1238,6 +1375,19 @@ export function PortalWorkbenchApp({
     };
   }, []);
 
+  const bindings = useAdminBindings({
+    session: tenantAdmin ? authSession : undefined,
+    path: currentPath,
+    inbox,
+    notify,
+    navigate,
+    onSummary: setSummary,
+  });
+  const navPermissions = navigationPermissions(bindings.data?.permissions ?? persona.permissions);
+  const adminRef = useRef(bindings);
+  adminRef.current = bindings;
+  const operationalRef = useRef(runtimeSource);
+  operationalRef.current = runtimeSource;
   const registry = useMemo(() => {
     const stableActions: WorkbenchActions = {
       resolveTodo: (input) => actionsRef.current.resolveTodo(input),
@@ -1248,14 +1398,26 @@ export function PortalWorkbenchApp({
       recordEntityVisit: (t, id, title) => actionsRef.current.recordEntityVisit(t, id, title),
     };
 
+    const reorder = (id: string, direction: 'up' | 'down' | 'first') => {
+      const rows = orchStateRef.current.dispatchQueue;
+      const index = rows.findIndex((r) => r.id === id);
+      const dest = direction === 'first' ? 0 : index + (direction === 'up' ? -1 : 1);
+      if (index < 0 || dest < 0 || dest >= rows.length) return;
+      const ids = rows.map((r) => r.workId);
+      ids.splice(dest, 0, ...ids.splice(index, 1));
+      void portalApi
+        .reorder([...new Set(ids)])
+        .then(() => operationalRef.current.refresh())
+        .catch((err: Error) => notify(err.message, 'error'));
+    };
     const stableOrchActions: OrchestrationActions = {
       onOpenWorkDetail: (id, tab) => orchActionsRef.current.onOpenWorkDetail(id, tab),
       onOpenExecutionDetail: (id) => orchActionsRef.current.onOpenExecutionDetail(id),
       onOpenTraceForWork: (workKey, traceId) => orchActionsRef.current.onOpenTraceForWork(workKey, traceId),
       onAnswerWaitingInput: (id, ans) => orchActionsRef.current.onAnswerWaitingInput(id, ans),
       onInterveneExecution: (id, act, note) => orchActionsRef.current.onInterveneExecution(id, act, note),
-      onReleaseQueueItem: (id) => orchActionsRef.current.onReleaseQueueItem(id),
-      onReorderQueueItem: (id, dir) => orchActionsRef.current.onReorderQueueItem?.(id, dir),
+      onReleaseQueueItem: (id) => (live ? reorder(id, 'first') : orchActionsRef.current.onReleaseQueueItem(id)),
+      onReorderQueueItem: (id, dir) => (live ? reorder(id, dir) : orchActionsRef.current.onReorderQueueItem?.(id, dir)),
       onDecideBudgetRelease: (id, dec) => orchActionsRef.current.onDecideBudgetRelease?.(id, dec),
       onAuditDataRefRead: (wId, rId) => orchActionsRef.current.onAuditDataRefRead(wId, rId),
       onSubmitWorkFeedback: (wId, rating, comment) =>
@@ -1284,22 +1446,10 @@ export function PortalWorkbenchApp({
         ? {
             getPlatformOrgsProps: () => ({ organizations: authSession.organizations ?? [] }),
             getAdminMembersProps: () => ({
-              members: [
-                {
-                  id: authSession.user.memberId,
-                  orgId: authSession.orgId,
-                  name: authSession.user.name,
-                  email: authSession.user.email,
-                  teamName: authSession.teamName ?? '全部团队',
-                  source: authSession.provider !== 'local_admin' ? ('idp' as const) : ('local' as const),
-                  roles: authSession.roles,
-                  active: true,
-                  deactivatedAt: null,
-                  ownedNodesCount: 0,
-                  activeWorksCount: 0,
-                  pendingTodosCount: 0,
-                },
-              ],
+              readOnly: true,
+              orgName: authSession.orgName,
+              teamName: authSession.teamName ?? msg('全部团队'),
+              members: adminRef.current.data?.admin.members ?? [],
               syncRuns: [],
               pendingLinks: [],
               serviceAccounts: [],
@@ -1326,7 +1476,7 @@ export function PortalWorkbenchApp({
           }));
         },
       }),
-      onToggleTheme: () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light')),
+      onToggleTheme: toggleTheme,
       onLogout: exit,
     });
 
@@ -1388,45 +1538,64 @@ export function PortalWorkbenchApp({
           defaultAutonomyLevel: r.autonomyLevel,
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
-      getProactiveProps: () => ({
-        onAuditNotice: (msg) => setNoticeBanner(msg),
-        onConvertObservationToWork: (obs, createdKey) => {
-          const workId = `wrk_pro_${Date.now()}`;
-          setAllPortalWorks((prev) => [
-            {
-              id: workId,
-              key: createdKey,
-              orgId,
-              teamId: 'tem_01J0XINGHE0000000000000002',
-              teamName: '业务研发组',
-              title: obs.title,
-              repository: obs.repository,
-              triggerMemberName: persona.displayName,
-              status: 'specifying',
-              autonomyLevel: 'L2',
-              lastExecutionFailed: false,
-              activeDurationMs: 0,
+      getProactiveProps: () =>
+        authSession
+          ? {
+              readOnly: true,
+              teamName: orchStateRef.current.teamName,
+              pendingCount: operationalRef.current.snapshot?.runtime?.waiting ?? 0,
+              initialRules: [],
+              initialObservations: [],
+              ...adminRef.current.data?.admin.proactive,
+            }
+          : {
+              onAuditNotice: (msg) => notify(msg),
+              onConvertObservationToWork: (obs, createdKey) => {
+                const workId = `wrk_pro_${Date.now()}`;
+                setAllPortalWorks((prev) => [
+                  {
+                    id: workId,
+                    key: createdKey,
+                    orgId,
+                    teamId: 'tem_01J0XINGHE0000000000000002',
+                    teamName: '业务研发组',
+                    title: obs.title,
+                    repository: obs.repository,
+                    triggerMemberName: persona.displayName,
+                    status: 'specifying',
+                    autonomyLevel: 'L2',
+                    lastExecutionFailed: false,
+                    activeDurationMs: 0,
+                  },
+                  ...prev,
+                ]);
+              },
             },
-            ...prev,
-          ]);
-        },
-      }),
-      getMergeRulesProps: () => ({
-        onAuditNotice: (msg) => setNoticeBanner(msg),
-      }),
+      getMergeRulesProps: () =>
+        authSession
+          ? { readOnly: true, initialRules: [], initialAssessments: [], ...adminRef.current.data?.admin.merge }
+          : {
+              onAuditNotice: (msg) => notify(msg),
+            },
     });
 
     const insightPlugin = createInsightWebPlugin({
-      getState: () => insightStateRef.current,
+      getState: () => ({
+        ...insightStateRef.current,
+        ...(authSession ? { traces: operationalRef.current.snapshot?.lists.traces ?? [] } : {}),
+      }),
       actions: {
         onOpenWorkDetail: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'review'),
         onOpenExecutionDetail: (executionId) => orchActionsRef.current.onOpenExecutionDetail(executionId),
       },
       getInitialWorkFilter: () => traceWorkFilterRef.current,
       getInitialTraceId: () => selectedTraceIdRef.current,
-      getUsageInsightsProps: () => ({
-        feedbacks: workFeedbacksRef.current,
-      }),
+      getUsageInsightsProps: () =>
+        authSession
+          ? { rollups: [], m5AttributionRows: [], feedbacks: [], report: adminRef.current.data?.admin.report }
+          : {
+              feedbacks: workFeedbacksRef.current,
+            },
       getPersonalAnalyticsProps: () => ({
         orgName: orgNameRef.current,
         scopeMode: personalInsightScopeRef.current.scopeMode,
@@ -1455,14 +1624,19 @@ export function PortalWorkbenchApp({
     const environmentPlugin = createEnvironmentWebPlugin({
       getState: () => envStateRef.current,
       getMemberMachines: () => memberMachinesRef.current,
-      getEnvTemplates: () => envTemplatesRef.current,
-      onBumpEnvTemplateVersion: (templateId) => {
-        setAllEnvTemplates((prev) =>
-          prev.map((t) =>
-            t.id === templateId ? { ...t, version: t.version + 1, updatedAt: new Date().toISOString() } : t,
-          ),
-        );
-      },
+      getEnvTemplates: () =>
+        authSession ? (operationalRef.current.snapshot?.lists.templates ?? []) : envTemplatesRef.current,
+      ...(!authSession
+        ? {
+            onBumpEnvTemplateVersion: (templateId: string) => {
+              setAllEnvTemplates((prev) =>
+                prev.map((t) =>
+                  t.id === templateId ? { ...t, version: t.version + 1, updatedAt: new Date().toISOString() } : t,
+                ),
+              );
+            },
+          }
+        : {}),
       onUpdateMemberMachine: (nodeId, patch) => {
         setAllMemberMachines((prev) =>
           prev.map((m) =>
@@ -1542,11 +1716,41 @@ export function PortalWorkbenchApp({
     });
 
     const governancePlugin = createGovernanceWebPlugin({
-      getPluginsProps: () => ({
-        onAuditNotice: (msg) => setNoticeBanner(msg),
-      }),
+      ...(authSession
+        ? {
+            getAuditProps: () => ({
+              events: adminRef.current.data?.admin.events ?? [],
+              orgName: authSession.orgName,
+              canViewPlatformChain: false,
+            }),
+            getBudgetsProps: () => ({ canManageBudgets: false, policies: adminRef.current.data?.admin.budgets ?? [] }),
+            getSecurityPoliciesProps: () => ({
+              policies: adminRef.current.data?.securityPolicies ?? [],
+              proposals: [],
+              autonomy: adminRef.current.autonomy,
+            }),
+          }
+        : {}),
+      getPluginsProps: () =>
+        authSession
+          ? {
+              readOnly: true,
+              initialInstalled: adminRef.current.data?.admin.plugins ?? [],
+              initialRequests: operationalRef.current.snapshot?.lists.requests ?? [],
+            }
+          : {
+              initialRequests: envStateRef.current.orgId === XINGHE_ORG_MAIN_ID ? XINGHE_PLUGIN_REVIEW_REQUESTS : [],
+              onAuditNotice: (msg) => notify(msg),
+            },
     });
-    const connectPlugin = createConnectWebPlugin();
+    const connectPlugin = createConnectWebPlugin(
+      authSession
+        ? {
+            getIntegrationsProps: () => adminRef.current.integration ?? { integrations: [] },
+            getAccessProps: () => adminRef.current.access ?? { mcpClients: [] },
+          }
+        : {},
+    );
 
     return createFrontendAppRegistry([
       entryPlugin,
@@ -1575,56 +1779,80 @@ export function PortalWorkbenchApp({
     navigate,
   };
 
-  const platformOnly = rolePreset === 'platform_admin';
-  const admin = activeSurface === 'admin';
-  const visibleNavItems = live
-    ? registry
-        .getVisibleNavItems(activeSurface, persona.permissions)
-        .filter(
-          (item) =>
-            livePaths.includes(item.path) || item.path === '/admin/platform/orgs' || item.path === '/admin/members',
-        )
-    : platformOnly
-      ? admin
-        ? registry.getVisiblePlatformNavItems(persona.permissions)
-        : []
-      : registry.getVisibleNavItems(activeSurface, persona.permissions);
-  const groups = groupShellNav(visibleNavItems);
-  const adminNavItems = registry.getVisibleNavItems('admin', persona.permissions);
-  const liveAdminPath = ['/admin/integrations', '/admin/members', '/admin/platform/orgs'].find((path) =>
-    adminNavItems.some((item) => item.path === path),
+  const assistantClient = useMemo(
+    () => (live ? createAssistantClient(authSession, activeSurface) : undefined),
+    [live, authSession, activeSurface],
   );
-  const showAdminEntry = live
-    ? !!liveAdminPath
-    : registry.canAccessAdminConsole(persona.permissions) && adminNavItems.length > 0;
+  const adminNavItems = (
+    platformOnly
+      ? registry.getVisiblePlatformNavItems(navPermissions)
+      : registry.getVisibleNavItems('admin', navPermissions)
+  ).filter(
+    (item) => !authSession || item.group !== 'platform' || (platformOnly && item.path === '/admin/platform/orgs'),
+  );
+  const visibleNavItems = admin
+    ? adminNavItems
+    : platformOnly
+      ? []
+      : registry
+          .getVisibleNavItems('workbench', navPermissions)
+          .filter((item) => !live || livePaths.includes(item.path));
+  const groups = groupShellNav(visibleNavItems).map((section) => ({
+    ...section,
+    group: msg(section.group),
+    links: section.links.map((link) => ({ ...link, label: msg(link.label) })),
+  }));
+  const showAdminEntry =
+    adminNavItems.length > 0 &&
+    (!authSession ||
+      portalScopes.adminScopes.some((o) => o.orgId === orgId) ||
+      adminNavItems.some((item) => item.path !== '/admin/usage-insights'));
   const showBackupAlertStrip =
     !authSession &&
     activeSurface === 'admin' &&
     persona.permissions.has('platform.backup_view') &&
     (backupReport.alertLevel === 'critical' || !backupReport.status.walArchiveHealthy);
   const showCreateWork = registry.canShowCreateWorkAction(persona.permissions);
-  const showStatusBar = !live && admin && showAdminEntry;
-  const resolution = registry.resolvePage(currentPath, persona.permissions);
+  const showStatusBar = admin && showAdminEntry && !platformOnly;
+  const resolution = registry.resolvePage(currentPath, navPermissions);
 
-  const unreadNotificationCount = live ? liveUnread : scopedState.notifications.filter((n) => n.readAt === null).length;
+  const unreadNotificationCount = live
+    ? inbox.unread
+    : scopedState.notifications.filter((n) => n.readAt === null).length;
 
-  const counts =
-    live && summary?.orgId === orgId && summary.memberId === persona.memberId && summary.teamId === teamId
+  const counts = tenantAdmin
+    ? runtimeSource.snapshot?.summary
+    : live && summary?.orgId === orgId && summary.memberId === persona.memberId && summary.teamId === teamId
       ? summary
       : undefined;
+  const adminDataReady: Partial<Record<string, boolean>> = {
+    '/admin/dispatch': !!runtime,
+    '/admin/nodes': !!runtime,
+    '/admin/traces': !!lists?.traces,
+    '/admin/plugins': !!lists?.requests,
+    '/admin/env-templates': !!lists?.templates,
+  };
+  const missingRuntime =
+    tenantAdmin &&
+    adminDataReady[currentPath] === false &&
+    (currentPath !== '/admin/plugins' || persona.permissions.has('plugin.request'));
   const badges: Record<string, number | undefined> = {
     '/works': counts?.activeWorks,
     '/todos': counts?.pendingTodos,
     '/repos': counts?.repositories,
-    '/specs': counts?.openDrifts,
+    '/specs': counts?.currentSpecs,
   };
   const onlineNodeCount = live
     ? (counts?.onlineNodes ?? 0)
     : scopedState.nodes.filter((n) => n.status === 'online' || n.status === 'busy').length;
 
-  const currentPageTitle =
-    groups.flatMap((g) => g.links).find((link) => link.item.path === currentPath)?.label ??
-    (resolution.status === 'ok' ? resolution.page.title : '个人工作台');
+  const [agentState, reportAgent] = useState<AgentState>();
+  const showAgent = !admin && !platformOnly;
+  const agentActive = showAgent && currentPath === '/agent';
+  const currentPageTitle = agentActive
+    ? 'Fasrun Agent'
+    : (groups.flatMap((g) => g.links).find((link) => link.item.path === currentPath)?.label ??
+      (resolution.status === 'ok' ? resolution.page.title : msg('个人工作台')));
 
   const handleCreateWork = () => {
     navigate('/works/new');
@@ -1633,30 +1861,79 @@ export function PortalWorkbenchApp({
   const mini = shell.collapsed && !isMobile;
   const visibleNodes = platformOnly ? [] : scopedState.nodes;
   const total = live ? (counts?.totalNodes ?? 0) : visibleNodes.length;
-  const health = offline
+  const machineCount = live && !counts ? '—' : onlineNodeCount + '/' + total;
+  const health = runtimeSource.failed
     ? 'offline'
-    : (healthStatus ??
-      (platformOnly ? 'healthy' : !onlineNodeCount ? 'offline' : onlineNodeCount * 2 < total ? 'degraded' : 'healthy'));
-  const latency = health === 'offline' ? '—' : admin ? '24ms' : '18ms';
-  const healthLabel = (admin ? '集群' : '执行节点') + { healthy: '正常', offline: '离线', degraded: '降级' }[health];
-  const budget = persona.permissions.has('cost.view')
-    ? XINGHE_BUDGET_POLICIES.find(
-        (b) =>
-          b.orgId === orgId &&
-          (teamId ? b.scopeType === 'team' && b.scopeLabel === teamName : b.scopeType === 'organization'),
-      )
-    : undefined;
-  const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
-  const switchLabel = admin ? '返回工作台' : '进入管理控制台';
-  const switchSurface = () =>
-    live
-      ? navigate(admin ? '/' : (liveAdminPath ?? '/'))
-      : navigate(
-          admin
-            ? '/'
-            : ((platformOnly ? adminNavItems.find((n) => n.group === 'platform') : adminNavItems[0])?.path ??
-                '/admin/dispatch'),
-        );
+    : offline
+      ? 'offline'
+      : (healthStatus ??
+        (platformOnly || (tenantAdmin && !total)
+          ? 'healthy'
+          : !onlineNodeCount
+            ? 'offline'
+            : onlineNodeCount * 2 < total
+              ? 'degraded'
+              : 'healthy'));
+  const latency = tenantAdmin
+    ? runtimeSource.snapshot
+      ? runtimeSource.snapshot.latency + 'ms'
+      : '—'
+    : health === 'offline'
+      ? '—'
+      : admin
+        ? '24ms'
+        : '18ms';
+  const healthLabel =
+    tenantAdmin && !runtimeSource.snapshot
+      ? msg('集群') + ' —'
+      : (admin ? msg('集群') : msg('执行节点')) +
+        { healthy: msg('正常'), offline: msg('离线'), degraded: msg('降级') }[health];
+  const canSeeBudget = !platformOnly && persona.permissions.has('cost.view');
+  const [usage, setUsage] = useState<{
+    session: PortalAuthSession;
+    row: Awaited<ReturnType<typeof portalApi.quota>>;
+  }>();
+  const menuOpen = popup === 'user' || tenantAdmin;
+  useEffect(() => {
+    if (!live || !canSeeBudget || !menuOpen) return;
+    const controller = new AbortController();
+    void portalApi
+      .quota(authSession, controller.signal)
+      .catch(() => undefined)
+      .then((row) => {
+        if (!controller.signal.aborted) setUsage({ session: authSession, row });
+      });
+    return () => controller.abort();
+  }, [live, authSession, canSeeBudget, menuOpen]);
+  const quotaRow = live && usage?.session === authSession && canSeeBudget ? usage?.row : undefined;
+  const budget =
+    !authSession && canSeeBudget
+      ? XINGHE_BUDGET_POLICIES.find(
+          (b) =>
+            b.orgId === orgId &&
+            (teamId ? b.scopeType === 'team' && b.scopeLabel === teamName : b.scopeType === 'organization'),
+        )
+      : undefined;
+  const menuQuota = quotaRow
+    ? {
+        percent: Math.round(quotaRow.usagePct),
+        organization: quotaRow.policy.scopeType === 'organization',
+        example: false,
+      }
+    : budget && budget.monthlyLimitUsd > 0
+      ? {
+          percent: Math.round((100 * budget.teamApiSpendUsd) / budget.monthlyLimitUsd),
+          organization: budget.scopeType === 'organization',
+          example: true,
+        }
+      : undefined;
+  function toggleTheme() {
+    const next = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    storePreference(preferenceKey(authSession) + '.theme', next);
+  }
+  const switchLabel = admin ? msg('返回工作台') : msg('进入管理控制台');
+  const switchSurface = () => navigate(admin ? '/' : (adminNavItems[0]?.path ?? '/'));
   const canSwitch = showAdminEntry && !(admin && platformOnly);
   const expanded = (name: string) => ({
     expanded: popup === name,
@@ -1667,15 +1944,15 @@ export function PortalWorkbenchApp({
       if (live) return '';
       if (!admin)
         return (
-          '待办 ' +
+          msg('待办 ') +
           allTodos.filter((t) => t.orgId === orgId && (!id || t.teamId === id) && t.status === 'pending').length
         );
       if (!persona.permissions.has('node.view')) return '';
       const nodes = XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (!id || n.teamIds.includes(id)));
-      return nodes.filter((n) => ['busy', 'online'].includes(n.status)).length + '/' + nodes.length + ' 节点';
+      return nodes.filter((n) => ['busy', 'online'].includes(n.status)).length + '/' + nodes.length + msg(' 节点');
     },
     ...(admin && !platformOnly && persona.permissions.has('team.manage')
-      ? { onCreateTeam: () => setNoticeBanner('创建新团队 / 工作空间 · 请联系组织管理员配置团队成员与权限。') }
+      ? { onCreateTeam: () => notify(msg('创建新团队 / 工作空间 · 请联系组织管理员配置团队成员与权限。'), 'info') }
       : {}),
     scopes: live
       ? {
@@ -1697,7 +1974,7 @@ export function PortalWorkbenchApp({
     ...groups.flatMap(({ group, links }) =>
       links.map(({ item, Icon, label }) => ({
         label,
-        section: admin ? '管理台导航' : '工作台导航',
+        section: admin ? msg('管理台导航') : msg('工作台导航'),
         hint: group,
         icon: <Icon size={16} strokeWidth={1.75} />,
         run: () => navigate(item.path),
@@ -1706,8 +1983,8 @@ export function PortalWorkbenchApp({
     ...(!admin && !platformOnly
       ? scopedState.works.slice(0, 5).map((work) => ({
           label: work.key + ' · ' + work.title,
-          section: '近期工作项',
-          hint: '工作',
+          section: msg('近期工作项'),
+          hint: msg('工作'),
           icon: <ShellIcon name="inbox" />,
           run: () => orchestrationActions.onOpenWorkDetail(work.id),
         }))
@@ -1716,54 +1993,71 @@ export function PortalWorkbenchApp({
       ? []
       : scopes.flatMap((org) =>
           org.teams.map((t) => ({
-            label: '切换团队：' + t.name,
+            label: msg('切换团队：') + t.name,
             hint: org.name,
             icon: <ShellIcon name="home" />,
             run: () => handleSelectScope(org.orgId, t.teamId),
           })),
         )),
-    ...(canSwitch ? [{ label: switchLabel, icon: <ArrowLeft size={16} />, run: switchSurface }] : []),
+    ...(canSwitch
+      ? [{ label: switchLabel, icon: admin ? <ArrowLeft size={16} /> : <PanelLeft size={16} />, run: switchSurface }]
+      : []),
     {
-      label: admin ? '打开 AI 运维助手' : '打开 AI 助手',
+      label: admin ? msg('打开 AI 运维助手') : msg('打开 AI 助手'),
       hint: '⌘J',
       icon: <ShellIcon name="sparkle" />,
       run: () => shell.open('assistant'),
     },
     ...visibleNavItems
       .filter((item) => !groups.some((g) => g.links.some((l) => l.item === item)))
-      .map((item) => ({ label: item.label, section: '其他页面', run: () => navigate(item.path) })),
+      .map((item) => ({ label: item.label, section: msg('其他页面'), run: () => navigate(item.path) })),
   ];
   const quick = admin
     ? ([
-        ['发起高优工作', '投递至当前团队执行队列', '/works/new', <Plus key="plus" size={16} />],
-        ['下发节点巡检', '查看机器与执行节点', '/admin/nodes', <ShellIcon key="server" name="server" />],
+        [msg('发起高优工作'), msg('投递至当前团队执行队列'), '/works/new', <Plus key="plus" size={16} />],
+        [msg('下发节点巡检'), msg('查看机器与执行节点'), '/admin/nodes', <ShellIcon key="server" name="server" />],
         [
-          '新增安全策略提议',
-          '查看组织安全策略',
+          msg('新增安全策略提议'),
+          msg('查看组织安全策略'),
           '/admin/security-policies',
           <ShellIcon key="shield" name="shieldCheck" />,
         ],
-        ['登记团队预算放行', '查看团队预算与成本', '/admin/budgets', <ShellIcon key="coin" name="coin" />],
+        [msg('登记团队预算放行'), msg('查看团队预算与成本'), '/admin/budgets', <ShellIcon key="coin" name="coin" />],
       ] as const)
     : ([
-        ['新建执行工作', '投递至当前团队执行队列', '/works/new', <Plus key="plus" size={16} />],
-        ['从规格模板创建', '复用团队标准规格与验收清单', '/specs', <ShellIcon key="spec" name="fileText" />],
-        ['发起代码评审 (PR)', '触发 AI 预审与端到端验证', '/repos', <ShellIcon key="pr" name="gitBranch" />],
-        ['接入执行机器', '绑定个人开发机或团队 Runner', '/machines', <ShellIcon key="runner" name="server" />],
+        [msg('新建执行工作'), msg('投递至当前团队执行队列'), '/works/new', <Plus key="plus" size={16} />],
+        [msg('从规格模板创建'), msg('复用团队标准规格与验收清单'), '/specs', <ShellIcon key="spec" name="fileText" />],
+        [msg('发起代码评审 (PR)'), msg('触发 AI 预审与端到端验证'), '/repos', <ShellIcon key="pr" name="gitBranch" />],
+        [
+          msg('接入执行节点'),
+          msg('绑定个人开发机或团队 Runner'),
+          '/machines',
+          <ShellIcon key="runner" name="server" />,
+        ],
       ] as const);
   const inspect = () => {
     setPopup('');
-    toast({ id: 'check', tone: 'loading', message: '正在自检' + (admin ? '集群' : '执行节点') });
+    if (tenantAdmin) {
+      void runtimeSource.refresh().then((ok) =>
+        toast({
+          id: 'check',
+          tone: ok ? 'success' : 'error',
+          message: ok ? '已刷新当前范围的运行状态' : '无法获取运行状态',
+        }),
+      );
+      return;
+    }
+    toast({ id: 'check', tone: 'loading', message: msg('正在自检') + (admin ? msg('集群') : msg('执行节点')) });
     progress('check', 1200, () =>
       toast({
         id: 'check',
         tone: health === 'healthy' ? 'success' : health === 'offline' ? 'error' : 'warning',
-        message: '自检完成 · ' + healthLabel,
+        message: msg('自检完成 · ') + healthLabel,
       }),
     );
   };
-  const assistantLabel = admin ? 'AI 运维助手 ⌘J' : 'AI 助手 ⌘J';
-  const helpLabel = admin ? '帮助与文档' : '帮助中心';
+  const assistantLabel = admin ? msg('AI 运维助手 ⌘J') : msg('AI 助手 ⌘J');
+  const helpLabel = admin ? msg('帮助与文档') : msg('帮助中心');
   function showTip(event: React.MouseEvent | React.FocusEvent) {
     if (!(event.target instanceof Element)) return;
     const anchor = event.target.closest<HTMLElement>('[data-shell-tip]');
@@ -1788,7 +2082,7 @@ export function PortalWorkbenchApp({
             type="button"
             className="sidebar-edge-btn"
             data-testid="sidebar-toggle"
-            aria-label={mini ? '展开侧栏' : '收起侧栏'}
+            aria-label={mini ? msg('展开侧栏') : msg('收起侧栏')}
             aria-expanded={!mini}
             onClick={() => {
               setCollapsed(!mini);
@@ -1797,7 +2091,7 @@ export function PortalWorkbenchApp({
           >
             {mini ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
           </button>
-          <span className="edge-tooltip">{mini ? '展开侧栏' : '收起侧栏'} ⌘\</span>
+          <span className="edge-tooltip">{mini ? msg('展开侧栏') : msg('收起侧栏')} ⌘\</span>
         </div>
       )}
       <div
@@ -1815,20 +2109,17 @@ export function PortalWorkbenchApp({
       </div>
       <div className="sidebar-nav" onScroll={() => setTip(null)}>
         {groups.map(({ group, testId, links }) => (
-          <nav key={group} aria-label={group + '导航'} data-testid={testId} className="nav-group">
+          <nav key={group} aria-label={group + msg('导航')} data-testid={testId} className="nav-group">
             <div className="nav-group-title">{group}</div>
             {links
               .slice()
               .sort((a, b) => visibleNavItems.indexOf(a.item) - visibleNavItems.indexOf(b.item))
               .map(({ item, label, Icon, order }) => {
-                const badge = live
-                  ? badges[item.path]
-                  : (item.badgeCount?.(ctx) ??
-                    (item.path === '/admin/plugins' && orgId === XINGHE_ORG_MAIN_ID
-                      ? XINGHE_PLUGIN_REVIEW_REQUESTS.filter(
-                          (r) => r.status === 'pending_security_review' || r.status === 'security_reviewed',
-                        ).length
-                      : undefined));
+                const badge = live && !admin ? badges[item.path] : item.badgeCount?.(ctx);
+                const available = !tenantAdmin || adminDataReady[item.path] !== false;
+                const showBadge =
+                  available && badge !== undefined && (admin || badge > 0 || Object.hasOwn(badges, item.path));
+                const navLabel = showBadge ? label + ' (' + badge + ')' : label;
                 const active =
                   currentPath === item.path ||
                   (item.path === '/works' &&
@@ -1839,21 +2130,26 @@ export function PortalWorkbenchApp({
                     key={item.id}
                     style={{ order }}
                     data-nav-item-id={item.id}
+                    data-guide-target={guide.target === item.path || undefined}
                     data-testid={'nav-item-' + item.id}
-                    aria-label={mini ? item.label : undefined}
+                    aria-label={mini ? navLabel : undefined}
                     aria-current={active ? 'page' : undefined}
                     className={'nav-item' + (active ? ' active' : '')}
                     onClick={() => navigate(item.path)}
-                    data-shell-tip={mini ? label + (badge ? ' (' + badge + ')' : '') : undefined}
+                    data-shell-tip={mini ? navLabel : undefined}
                   >
                     <Icon size={16} strokeWidth={1.75} />
                     <span className="nav-item-label">
-                      {item.path === '/specs' && <span className="fr-sr">现行</span>}
+                      {item.path === '/specs' && <span className="fr-sr">{msg('现行')}</span>}
                       {label}
                     </span>
-                    {badge !== undefined && badge > 0 && (
+                    {showBadge && (
                       <span
-                        className={item.path === '/admin/plugins' ? 'nav-badge-gray fr-alert-count' : 'nav-badge-gray'}
+                        className={
+                          item.path === '/admin/plugins' && badge > 0
+                            ? 'nav-badge-gray fr-alert-count'
+                            : 'nav-badge-gray'
+                        }
                         data-testid={'nav-badge-' + item.id}
                       >
                         {badge}
@@ -1866,36 +2162,34 @@ export function PortalWorkbenchApp({
         ))}
       </div>
       <div className="sidebar-footer">
-        {canSwitch && (
-          <button
-            type="button"
-            aria-label={switchLabel}
-            className="console-entry-btn"
-            data-testid="toggle-surface-btn"
-            onClick={switchSurface}
-            data-shell-tip={mini ? switchLabel : undefined}
-          >
-            {admin ? <ArrowLeft size={16} /> : <PanelLeft size={16} />}
-            <span className="console-entry-text">{switchLabel}</span>
-            {!admin && <ArrowRight className="console-entry-arrow" size={14} />}
-          </button>
+        {showAgent && (
+          <AgentEntry
+            active={agentActive}
+            visit={() => navigate('/agent')}
+            status={agentState ?? (onlineNodeCount ? '在线' : '离线')}
+          />
         )}
-        {!platformOnly && (!live || (!admin && persona.permissions.has('work.view'))) && (
+        {!platformOnly && (!live || persona.permissions.has('work.view')) && (
           <button
             type="button"
             className={mini ? 'quota-mini-btn' : 'quota-card'}
             data-testid="quota-trigger"
-            aria-label={mini ? (admin ? `${FASRUN_EDITION} 版订阅` : '团队算力配额') : undefined}
+            aria-label={
+              mini
+                ? admin
+                  ? FASRUN_EDITION + msg(' 版订阅')
+                  : teamName + msg(' · 团队机器在线 ') + machineCount
+                : undefined
+            }
             onClick={() => {
               setDrawerOpen(false);
-              if (live) navigate('/machines');
+              if (live && !admin) navigate('/machines');
               else shell.open('quota');
             }}
             data-shell-tip={
               mini
-                ? admin
-                  ? `${FASRUN_EDITION} 版 · 执行节点配额 ` + onlineNodeCount + '/' + total
-                  : teamName + ' · ' + onlineNodeCount + '/' + total + ' 节点在线'
+                ? (admin ? FASRUN_EDITION + msg(' 版 · 执行节点配额 ') : teamName + msg(' · 团队机器在线 ')) +
+                  machineCount
                 : undefined
             }
           >
@@ -1906,22 +2200,14 @@ export function PortalWorkbenchApp({
                 <span className="quota-row">
                   <span className="quota-plan">
                     <ShellIcon name="sparkle" size={14} />
-                    {admin ? `${FASRUN_EDITION} 版` : teamName}
+                    {admin ? FASRUN_EDITION + msg(' 版') : teamName}
                   </span>
-                  <span className="quota-link">{admin ? '管理订阅' : '查看详情'}</span>
+                  <span className="quota-link">{admin ? msg('管理订阅') : msg('查看详情')}</span>
                 </span>
                 <span className="quota-row">
-                  <span className="quota-label">{admin ? '执行节点配额' : '团队算力配额'}</span>
+                  <span className="quota-label">{admin ? msg('执行节点配额') : msg('团队机器在线')}</span>
                   <span className="quota-val">
-                    {live && !counts ? (
-                      '—'
-                    ) : total === 0 && live ? (
-                      '暂无节点'
-                    ) : (
-                      <>
-                        {onlineNodeCount} / {total} 节点在线
-                      </>
-                    )}
+                    {live && !counts ? '—' : onlineNodeCount + ' / ' + total + msg(' 节点在线')}
                   </span>
                 </span>
                 <span className="quota-track">
@@ -1942,6 +2228,7 @@ export function PortalWorkbenchApp({
       <div
         className={'fr-shell' + (mini ? ' sidebar-collapsed' : '') + (showStatusBar ? ' with-status' : '')}
         data-testid="fasrun-portal-shell"
+        data-guiding={intro === 'guide' || undefined}
         data-mobile={String(isMobile)}
         data-theme={theme}
         data-surface={activeSurface}
@@ -1957,7 +2244,7 @@ export function PortalWorkbenchApp({
             {isMobile && (
               <button
                 className="tool-icon-btn"
-                aria-label="打开导航菜单"
+                aria-label={msg('打开导航菜单')}
                 type="button"
                 data-testid="mobile-menu-toggle"
                 onClick={() => setDrawerOpen(!drawerOpen)}
@@ -1967,15 +2254,17 @@ export function PortalWorkbenchApp({
             )}
             <button
               className="brand-lockup"
-              aria-label={`Fasrun 帆驭 ${FASRUN_EDITION}`}
-              data-shell-tip={`Fasrun 帆驭 ${FASRUN_EDITION} ` + (admin ? '管理控制台' : '个人工作台')}
+              aria-label={`${msg('Fasrun 帆驭')} ${FASRUN_EDITION}`}
+              data-shell-tip={
+                `${msg('Fasrun 帆驭')} ${FASRUN_EDITION} ` + (admin ? msg('管理控制台') : msg('个人工作台'))
+              }
               data-testid="brand-home-btn"
               type="button"
               onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}
             >
               <FasrunBrandMark />
               <span className="brand-text-wrap">
-                <span className="brand-wordmark">Fasrun 帆驭</span>
+                <span className="brand-wordmark">{msg('Fasrun 帆驭')}</span>
                 <span className="brand-edition-pill">{FASRUN_EDITION}</span>
               </span>
             </button>
@@ -1985,11 +2274,11 @@ export function PortalWorkbenchApp({
               <ScopeSwitcher {...workspace} {...expanded('breadcrumb')} variant="breadcrumb" />
               <span className="breadcrumb-slash">/</span>
               <strong className="breadcrumb-current">{currentPageTitle}</strong>
-              {admin && !showCreateWork && <span className="role-mini-badge">只读</span>}
+              {admin && !showCreateWork && <span className="role-mini-badge">{msg('只读')}</span>}
               {shell.dirty && (
                 <span className="draft-pill">
                   <span className="draft-dot" />
-                  未保存草稿
+                  {msg('未保存草稿')}
                 </span>
               )}
             </div>
@@ -1998,19 +2287,19 @@ export function PortalWorkbenchApp({
                 type="button"
                 className="search-trigger"
                 data-testid="topbar-search-trigger"
-                aria-label={isMobile ? '全局搜索与命令' : undefined}
-                data-shell-tip="全局搜索与命令 ⌘K"
+                aria-label={isMobile ? msg('全局搜索与命令') : undefined}
+                data-shell-tip={msg('全局搜索与命令 ⌘K')}
                 onClick={() => setCommandPaletteOpen(true)}
               >
                 <Search size={16} />
                 <span className="search-trigger-text">
-                  {admin ? '搜索工作、节点、策略或命令...' : '搜索工作、规格、执行或输入命令...'}
+                  {admin ? msg('搜索工作、节点、策略或命令...') : msg('搜索工作、规格、执行或输入命令...')}
                 </span>
                 <kbd className="kbd-cap">⌘K</kbd>
               </button>
             </div>
             <div ref={topbarActions} className="topbar-actions">
-              {!live && (
+              {(!live || (tenantAdmin && persona.permissions.has('work.view'))) && (
                 <div className="fr-anchor" data-popup="health">
                   <button
                     type="button"
@@ -2027,17 +2316,24 @@ export function PortalWorkbenchApp({
                   </button>
                   {popup === 'health' && (
                     <div className="shell-pop">
-                      <strong>{healthLabel} · 本地巡检</strong>
+                      <strong>
+                        {healthLabel} {!live && msg('· 本地巡检')}
+                      </strong>
+                      {live && (
+                        <span>
+                          {msg('机器在线')} · {machineCount}
+                        </span>
+                      )}
                       {visibleNodes.map((n, index) => (
                         <span key={n.id}>
                           {n.hostname} ·{' '}
                           {n.status === 'offline' || health === 'offline'
-                            ? '离线'
-                            : (n.status === 'busy' ? '忙碌' : '在线') + ' · ' + (18 + index * 3) + 'ms'}
+                            ? msg('离线')
+                            : (n.status === 'busy' ? msg('忙碌') : msg('在线')) + ' · ' + (18 + index * 3) + 'ms'}
                         </span>
                       ))}
                       <button type="button" data-testid="health-check" onClick={inspect}>
-                        一键自检
+                        {msg('一键自检')}
                       </button>
                     </div>
                   )}
@@ -2047,31 +2343,32 @@ export function PortalWorkbenchApp({
                 <div
                   className="fr-anchor fr-split"
                   data-popup="quick"
+                  data-guide-target={guide.target === '/works/new' || undefined}
                   data-shell-tip={
                     showCreateWork
                       ? undefined
                       : rolePreset === 'operator'
-                        ? '只读运维角色无发起权限'
-                        : '只读角色无发起权限'
+                        ? msg('只读运维角色无发起权限')
+                        : msg('只读角色无发起权限')
                   }
                 >
                   <button
                     type="button"
                     disabled={!showCreateWork}
                     className="primary-action-btn"
-                    aria-label={admin ? '快速发起' : '发起工作'}
+                    aria-label={admin ? msg('快速发起') : msg('发起工作')}
                     data-testid="topbar-create-work"
                     onClick={handleCreateWork}
                   >
                     <Plus size={15} />
-                    <span>{admin ? '快速发起' : '发起工作'}</span>
+                    <span>{admin ? msg('快速发起') : msg('发起工作')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={!showCreateWork}
                     data-testid="quick-actions"
                     className="primary-action-btn"
-                    aria-label="更多发起操作"
+                    aria-label={msg('更多发起操作')}
                     aria-expanded={popup === 'quick'}
                     onClick={() => shell.toggle('quick')}
                   >
@@ -2085,7 +2382,7 @@ export function PortalWorkbenchApp({
                             <button
                               type="button"
                               key={path}
-                              disabled={registry.resolvePage(path, persona.permissions).status !== 'ok'}
+                              disabled={registry.resolvePage(path, navPermissions).status !== 'ok'}
                               onClick={() => navigate(path)}
                             >
                               {icon}
@@ -2118,6 +2415,7 @@ export function PortalWorkbenchApp({
                   aria-label={helpLabel}
                   data-shell-tip={helpLabel}
                   data-testid="help-trigger"
+                  ref={helpButton}
                   aria-expanded={popup === 'help'}
                   onClick={() => shell.toggle('help')}
                 >
@@ -2125,25 +2423,50 @@ export function PortalWorkbenchApp({
                 </button>
                 {popup === 'help' && (
                   <div className="shell-pop fr-help">
-                    {live && persona.permissions.has('work.view') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPopup('');
-                          setIntro('guide');
-                        }}
-                      >
-                        新手入门
-                      </button>
+                    {guideEnabled && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={msg('新手入门')}
+                          onClick={() => {
+                            setPopup('');
+                            setIntro('guide');
+                          }}
+                        >
+                          {msg('新手入门')}
+                          <small>
+                            {guide.complete ? msg('已完成') : guide.done.length + ' / ' + guide.steps.length}
+                          </small>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPopup('');
+                            setIntro('welcome');
+                          }}
+                        >
+                          {msg('查看欢迎引导')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPopup('');
+                            guide.reset();
+                          }}
+                        >
+                          {msg('重置新手引导进度')}
+                        </button>
+                        <hr />
+                      </>
                     )}
                     <button
                       type="button"
                       onClick={() => {
                         setPopup('');
-                        setNoticeBanner('使用指南 · 切换工作空间，按 ⌘K 搜索页面，按 ⌘J 打开助手。');
+                        notify(msg('使用指南 · 切换工作空间，按 ⌘K 搜索页面，按 ⌘J 打开助手。'), 'info');
                       }}
                     >
-                      使用指南
+                      {msg('使用指南')}
                     </button>
                     <button
                       type="button"
@@ -2152,42 +2475,34 @@ export function PortalWorkbenchApp({
                         setShortcuts(true);
                       }}
                     >
-                      快捷键一览<kbd className="kbd-cap">?</kbd>
+                      {msg('快捷键一览')}
+                      <kbd className="kbd-cap">?</kbd>
                     </button>
                     <button type="button" onClick={() => navigate('/about')}>
-                      版本更新日志<small>v2.4</small>
+                      {msg('版本更新日志')}
+                      <small>v2.4</small>
                     </button>
                     <hr />
                     <button
                       type="button"
                       onClick={() => {
                         setPopup('');
-                        setNoticeBanner('问题反馈 · 请将页面路径、操作步骤及脱敏截图交给组织管理员。');
+                        notify(msg('问题反馈 · 请将页面路径、操作步骤及脱敏截图交给组织管理员。'), 'info');
                       }}
                     >
-                      问题反馈
+                      {msg('问题反馈')}
                     </button>
                   </div>
                 )}
               </div>
-              <button
-                type="button"
-                className="tool-icon-btn"
-                aria-label="切换浅色或深色主题"
-                data-shell-tip={theme === 'light' ? '切换深色主题' : '切换浅色主题'}
-                data-testid="topbar-theme-toggle"
-                onClick={toggleTheme}
-              >
-                {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-              </button>
               {!platformOnly && (
                 <button
                   type="button"
                   className="tool-icon-btn"
-                  aria-label={'通知中心 · ' + unreadNotificationCount + ' 条未读'}
+                  aria-label={msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读')}
                   data-testid="topbar-notifications-btn"
-                  data-shell-tip="通知中心"
-                  onClick={() => (live ? navigate('/notifications') : shell.open('notifications'))}
+                  data-shell-tip={msg('通知中心')}
+                  onClick={() => shell.open('notifications')}
                 >
                   <Bell size={16} />
                   {unreadNotificationCount > 0 && (
@@ -2199,7 +2514,7 @@ export function PortalWorkbenchApp({
               )}
               <div
                 data-popup="user"
-                data-shell-tip={popup === 'user' ? undefined : persona.displayName + ' · 个人信息中心'}
+                data-shell-tip={popup === 'user' ? undefined : persona.displayName + msg(' · 个人信息中心')}
               >
                 <UserMenu
                   {...expanded('user')}
@@ -2210,10 +2525,12 @@ export function PortalWorkbenchApp({
                   theme={theme}
                   onToggleTheme={toggleTheme}
                   onOpenAbout={() => navigate('/about')}
-                  onLogout={exit}
+                  onLogout={() => guard(signOut)}
                   onOpenSettings={() => shell.open('profile')}
+                  {...(canSwitch ? { surfaceLabel: switchLabel, onSwitchSurface: switchSurface } : {})}
                   onShortcuts={() => setShortcuts(true)}
-                  {...(!live && !platformOnly ? { onQuota: () => shell.open('quota') } : {})}
+                  {...(!platformOnly && (!authSession || quotaRow) ? { onQuota: () => shell.open('quota') } : {})}
+                  {...(menuQuota ? { quota: menuQuota } : {})}
                 />
               </div>
             </div>
@@ -2222,7 +2539,12 @@ export function PortalWorkbenchApp({
         <TopProgressBar active={shell.busy} />
         {(!isMobile || drawerOpen) && sidebar}
         {drawerOpen && isMobile && (
-          <button type="button" className="fr-mobile-mask" aria-label="关闭导航" onClick={() => setDrawerOpen(false)} />
+          <button
+            type="button"
+            className="fr-mobile-mask"
+            aria-label={msg('关闭导航')}
+            onClick={() => setDrawerOpen(false)}
+          />
         )}
         {tip && !commandPaletteOpen && !dialog && !shortcuts && !panel && (
           <span role="tooltip" className="fr-tip" style={{ top: tip.y, left: tip.x }}>
@@ -2230,23 +2552,28 @@ export function PortalWorkbenchApp({
           </span>
         )}
         <div className="fr-body">
+          {live && offline && (
+            <SystemBanner tone="offline" title={msg('网络已断开')}>
+              {msg('请检查网络连接，恢复后再试。')}
+            </SystemBanner>
+          )}
           {!live && health === 'offline' && (
             <SystemBanner
               tone="offline"
-              title="当前离线"
+              title={msg('当前离线')}
               action={
                 <button type="button" onClick={inspect}>
-                  重新检查
+                  {msg('重新检查')}
                 </button>
               }
             >
-              节点暂不可用。
+              {msg('节点暂不可用。')}
             </SystemBanner>
           )}
           {showBackupAlertStrip && (
             <SystemBanner
               tone="warning"
-              title="平台备份告警"
+              title={msg('平台备份告警')}
               testId="global-backup-alert-banner"
               action={
                 currentPath !== '/admin/platform/backups' ? (
@@ -2255,24 +2582,13 @@ export function PortalWorkbenchApp({
                     data-testid="global-backup-alert-goto"
                     onClick={() => navigate('/admin/platform/backups')}
                   >
-                    查看备份状态
+                    {msg('查看备份状态')}
                   </button>
                 ) : null
               }
             >
-              WAL 连续归档失败（累计 {backupReport.status.walArchiveFailedCount} 次），请立即排查 Barman Cloud /
-              SeaweedFS SSE-S3。
-            </SystemBanner>
-          )}
-          {noticeBanner && (
-            <SystemBanner
-              testId="portal-notice-banner"
-              role="status"
-              tone={typeof noticeBanner === 'string' ? 'info' : 'warning'}
-              title={typeof noticeBanner === 'string' ? '系统提示' : noticeBanner.title}
-              onClose={() => setNoticeBanner(null)}
-            >
-              {typeof noticeBanner === 'string' ? noticeBanner : noticeBanner.message}
+              {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
+              {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
             </SystemBanner>
           )}
           <main
@@ -2290,7 +2606,7 @@ export function PortalWorkbenchApp({
                     <h1>{currentPageTitle}</h1>
                     <span>App Shell Content Slot</span>
                     <button type="button" onClick={() => setPure(false)}>
-                      返回业务页面
+                      {msg('返回业务页面')}
                     </button>
                   </header>
                 )}
@@ -2308,76 +2624,136 @@ export function PortalWorkbenchApp({
                           <code key={label}>{label}</code>
                         ))}
                       </div>
-                      <strong>Fasrun 帆驭 {FASRUN_EDITION} · 纯空白内容插槽</strong>
+                      <strong>
+                        {msg('Fasrun 帆驭')} {FASRUN_EDITION} {msg('· 纯空白内容插槽')}
+                      </strong>
                       <p>
-                        业务模块将挂载于此独立插槽内。可在此检查通栏顶栏、侧栏边缘收缩控件、分组导航与底部 32px 状态栏。
+                        {msg(
+                          '业务模块将挂载于此独立插槽内。可在此检查通栏顶栏、侧栏边缘收缩控件、分组导航与底部 32px 状态栏。',
+                        )}
                       </p>
                     </>
                   ) : (
                     <>
                       <strong>
-                        内容插槽 · {teamName} / {currentPageTitle}
+                        {msg('内容插槽 ·')} {teamName} / {currentPageTitle}
                       </strong>
-                      <p>当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。</p>
+                      <p>{msg('当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。')}</p>
                       <button type="button" onClick={() => setPure(false)}>
-                        返回业务页面
+                        {msg('返回业务页面')}
                       </button>
                     </>
                   )}
                 </section>
               </>
             ) : (
-              <div className="fr-content" ref={settingsRoot}>
-                {live && livePaths.includes(currentPath) ? (
-                  <TenantPage
-                    key={[orgId, teamId, currentPath, selectedWorkId].join('/')}
-                    session={authSession}
-                    path={currentPath}
-                    workId={selectedWorkId}
-                    navigate={navigate}
-                    onUnread={setLiveUnread}
-                    onSummary={setSummary}
-                    onHomeReady={onHomeReady}
-                    onDirtyChange={markDirty}
-                    openWork={(id) => {
-                      markDirty(false);
-                      if (syncBrowserUrl) {
-                        const url = new URL(window.location.href);
-                        url.searchParams.set('work', id);
-                        window.history.replaceState(null, '', url);
-                      }
-                      orchestrationActions.onOpenWorkDetail(id);
-                    }}
-                  />
-                ) : live && !['/settings', '/admin/platform/orgs', '/admin/members'].includes(currentPath) ? (
-                  <section>
-                    <h1>当前页面暂不可用</h1>
-                    <button type="button" onClick={() => navigate('/')}>
-                      返回工作台
-                    </button>
-                  </section>
-                ) : resolution.status === 'ok' ? (
-                  resolution.page.render(ctx)
-                ) : resolution.status === 'forbidden' ? (
-                  <section role="alert" data-testid="page-forbidden">
-                    <h1>无权限访问</h1>
-                    <p>当前角色缺少访问「{resolution.page.title}」所需的权限。</p>
-                  </section>
-                ) : platformOnly ? (
-                  <section role="alert">无权限访问</section>
-                ) : (
-                  <WorkbenchHomePage
-                    memberId={persona.memberId}
-                    cards={homeCards}
-                    memberName={persona.displayName}
-                    getRun={(id) => getHomeRun(id, persona.permissions.has('cost.view'))}
-                    onDirtyChange={markDirty}
-                    state={scopedState}
-                    actions={actions}
-                    onNavigate={navigate}
-                  />
-                )}
-              </div>
+              <>
+                {scopePending && <PageSkeleton path={currentPath} />}
+                <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
+                  {showAgent && (
+                    <AgentPage
+                      key={JSON.stringify([orgId, teamId, persona.memberId])}
+                      active={agentActive}
+                      session={live ? authSession : undefined}
+                      onSummary={setSummary}
+                      go={navigate}
+                      openWork={(id) => {
+                        if (syncBrowserUrl) {
+                          const url = new URL(window.location.href);
+                          url.searchParams.set('work', id);
+                          window.history.replaceState(null, '', url);
+                        }
+                        orchestrationActions.onOpenWorkDetail(id);
+                      }}
+                      name={persona.displayName}
+                      client={assistantClient}
+                      report={reportAgent}
+                      notify={notify}
+                    />
+                  )}
+                  {agentActive ? null : live && livePaths.includes(currentPath) ? (
+                    <TenantPage
+                      key={[orgId, teamId, currentPath, selectedWorkId].join('/')}
+                      session={authSession}
+                      path={currentPath}
+                      workId={selectedWorkId}
+                      workTab={selectedWorkTab}
+                      navigate={navigate}
+                      inbox={inbox}
+                      notify={notify}
+                      onSummary={setSummary}
+                      onHomeReady={onHomeReady}
+                      onDirtyChange={markDirty}
+                      openWork={(id, tab) => {
+                        markDirty(false);
+                        if (syncBrowserUrl) {
+                          const url = new URL(window.location.href);
+                          url.searchParams.set('work', id);
+                          window.history.replaceState(null, '', url);
+                        }
+                        orchestrationActions.onOpenWorkDetail(id, tab);
+                      }}
+                    />
+                  ) : authSession &&
+                    admin &&
+                    (!showAdminEntry || !adminNavItems.some((item) => item.path === currentPath)) ? (
+                    <section role="alert" data-testid="page-forbidden">
+                      {msg('无权限访问')}
+                    </section>
+                  ) : tenantAdmin &&
+                    (bindings.loading ||
+                      (missingRuntime &&
+                        !runtimeSource.snapshot &&
+                        !runtimeSource.failed &&
+                        persona.permissions.has('work.view'))) ? (
+                    <PageSkeleton path={currentPath} />
+                  ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
+                    <section role="alert">
+                      <p>{msg('当前页面暂不可用')}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (bindings.loadFailed) bindings.refresh();
+                          if (missingRuntime) void runtimeSource.refresh();
+                        }}
+                      >
+                        {msg('重试')}
+                      </button>
+                    </section>
+                  ) : live && !admin && currentPath !== '/settings' ? (
+                    <section>
+                      <h1>{msg('当前页面暂不可用')}</h1>
+                      <button type="button" onClick={() => navigate('/')}>
+                        {msg('返回工作台')}
+                      </button>
+                    </section>
+                  ) : resolution.status === 'ok' ? (
+                    resolution.page.render(ctx)
+                  ) : resolution.status === 'forbidden' ? (
+                    <section role="alert" data-testid="page-forbidden">
+                      <h1>{msg('无权限访问')}</h1>
+                      <p>
+                        {msg('当前角色缺少访问「')}
+                        {resolution.page.title}
+                        {msg('」所需的权限。')}
+                      </p>
+                    </section>
+                  ) : platformOnly ? (
+                    <section role="alert">{msg('无权限访问')}</section>
+                  ) : (
+                    <WorkbenchHomePage
+                      memberId={persona.memberId}
+                      cards={homeCards}
+                      memberName={persona.displayName}
+                      getRun={(id) => getHomeRun(id, persona.permissions.has('cost.view'))}
+                      onDirtyChange={markDirty}
+                      state={scopedState}
+                      actions={actions}
+                      onNavigate={navigate}
+                    />
+                  )}
+                </div>
+              </>
             )}
           </main>
         </div>
@@ -2388,8 +2764,11 @@ export function PortalWorkbenchApp({
             state={scopedState}
             orchestration={scopedOrchestration}
             environment={scopedEnvironment}
-            permissions={persona.permissions}
+            permissions={navPermissions}
             budget={budget}
+            {...(tenantAdmin
+              ? { source: { runtime, summary: counts, refresh: runtimeSource.refresh, percent: menuQuota?.percent } }
+              : {})}
             scope={() => {
               if (isMobile) setDrawerOpen(true);
               shell.toggle('workspace');
@@ -2412,16 +2791,42 @@ export function PortalWorkbenchApp({
           />
         )}
         {panel === 'quota' && !platformOnly && (
-          <QuotaDrawer admin={admin} online={onlineNodeCount} total={total} budget={budget} close={dismiss} />
+          <QuotaDrawer
+            admin={admin}
+            online={onlineNodeCount}
+            total={total}
+            budget={quotaRow ?? budget}
+            close={dismiss}
+            {...(live && (!admin || quotaRow)
+              ? {
+                  scope: quotaRow?.policy.scopeType === 'organization' ? orgName : teamName,
+                  percent: menuQuota?.percent,
+                }
+              : {})}
+          />
         )}
         {panel === 'notifications' && !platformOnly && (
           <NotificationDrawer
             admin={admin}
-            state={scopedState}
+            state={live ? inbox : scopedState}
+            busy={live && (inbox.busy || inbox.loading)}
+            retry={live && inbox.loadFailed ? inbox.refresh : undefined}
+            canVisit={live ? authSession.permissions.includes('work.view') : undefined}
             close={dismiss}
             navigate={navigate}
-            visit={(id) => orchestrationActions.onOpenWorkDetail(id)}
+            visit={(id) => {
+              if (live && syncBrowserUrl) {
+                const url = new URL(window.location.href);
+                url.searchParams.set('work', id);
+                window.history.replaceState(null, '', url);
+              }
+              orchestrationActions.onOpenWorkDetail(id);
+            }}
             read={(ids) => {
+              if (live) {
+                void inbox.update(ids);
+                return;
+              }
               const now = new Date().toISOString();
               setAllNotifications((prev) =>
                 prev.map((n) => (ids.includes(n.id) && !n.readAt ? { ...n, readAt: now } : n)),
@@ -2429,7 +2834,7 @@ export function PortalWorkbenchApp({
               toast({
                 id: 'read',
                 tone: 'success',
-                message: '已读 ' + ids.length + ' 条通知',
+                message: msg('已读 ') + ids.length + msg(' 条通知'),
                 undo: () =>
                   setAllNotifications((prev) =>
                     prev.map((n) => (ids.includes(n.id) && n.readAt === now ? { ...n, readAt: null } : n)),
@@ -2438,28 +2843,21 @@ export function PortalWorkbenchApp({
             }}
           />
         )}
-        {live && intro && (
-          <GettingStarted
-            mode={intro}
-            orgName={orgName}
-            setMode={setIntro}
-            navigate={navigate}
-            canConnect={persona.permissions.has('repo.settings')}
-            canCreate={showCreateWork}
-          />
+        {guideEnabled && intro && (
+          <GettingStarted guide={guide} orgName={orgName} close={closeGuide} navigate={navigate} />
         )}
         {shortcuts && (
           <ConfirmDialog
-            title="快捷键一览"
-            confirmLabel="知道了"
+            title={msg('快捷键一览')}
+            confirmLabel={msg('知道了')}
             onClose={() => setShortcuts(false)}
             onConfirm={() => setShortcuts(false)}
           >
-            <p>⌘ / Ctrl + K 全局命令面板</p>
-            <p>⌘ / Ctrl + \ 折展侧栏</p>
-            <p>⌘ / Ctrl + J AI 助手</p>
-            <p>? 快捷键一览</p>
-            <p>Esc 关闭当前浮层</p>
+            <p>{msg('⌘ / Ctrl + K 全局命令面板')}</p>
+            <p>{msg('⌘ / Ctrl + \\ 折展侧栏')}</p>
+            <p>{msg('⌘ / Ctrl + J AI 助手')}</p>
+            <p>{msg('? 快捷键一览')}</p>
+            <p>{msg('Esc 关闭当前浮层')}</p>
           </ConfirmDialog>
         )}
         {dialog && (
@@ -2501,21 +2899,36 @@ export function PortalWorkbenchApp({
         />
 
         <ContextAssistantDrawer
-          key={orgId + teamId}
+          key={JSON.stringify([orgId, teamId, persona.memberId, activeSurface])}
+          client={assistantClient}
+          onModelChange={(name) => notify(msg('已切换模型 · ') + name)}
+          workId={currentPath === '/works/detail' ? (selectedWorkId ?? undefined) : undefined}
+          onError={(err, message) => {
+            if (!(err instanceof LoginRedirect)) notify(message, 'error');
+          }}
+          onOpenWork={(id) => {
+            setPanel(null);
+            if (live && syncBrowserUrl) {
+              const url = new URL(window.location.href);
+              url.searchParams.set('work', id);
+              window.history.replaceState(null, '', url);
+            }
+            orchestrationActions.onOpenWorkDetail(id);
+          }}
           open={panel === 'assistant'}
           surface={activeSurface}
           currentPageTitle={currentPageTitle}
           currentPath={currentPath}
           orgName={scopedState.orgName}
           teamName={scopedState.teamName}
-          memberDisplayName={persona.displayName}
+          memberDisplayName={authSession?.user.name || persona.displayName}
           effectivePermissions={persona.permissions}
           onClose={() => setPanel(null)}
           onNavigate={navigate}
           onActionConfirmed={(card, actorDisplay) =>
-            setNoticeBanner(
+            notify(
               card.kind === 'draft_proposal'
-                ? `助手已草拟安全策略提议（${card.proposalId ?? 'prp'}），等待第二位安全管理员确认（审计：${actorDisplay}）。`
+                ? `助手已草拟安全策略提议（${card.proposalId ?? msg('待确认')}），等待第二位安全管理员确认（审计：${actorDisplay}）。`
                 : `助手操作「${card.actionLabel}」已确认执行（审计标记：${actorDisplay}）。`,
             )
           }
