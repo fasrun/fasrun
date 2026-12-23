@@ -55,3 +55,5 @@ export { FASRUN_FORM_CSS, FORM_SIZES, type FormSize } from './forms.js';
 export { type FasrunLocale, FasrunLocaleContext, useFasrunLocale, createMessages } from './locale.js';
 export { Select } from './Select.js';
 export { ProviderLogo } from './ProviderLogo.js';
+
+export { TablePagination, usePagination, usePagedRows } from './TablePagination.js';

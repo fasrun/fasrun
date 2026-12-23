@@ -121,7 +121,7 @@ export const XINGHE_REPO_SETTINGS: readonly RepoSettingView[] = [
   },
   {
     repo: 'xinghe/pay-gateway',
-    teamName: '平台基础组',
+    teamName: '平台研发组',
     defaultProcessTemplateKey: 'std-feature-flow',
     defaultEnvTemplateName: 'Go 1.24 零外网安全沙箱',
     autonomyLevel: 'L1',

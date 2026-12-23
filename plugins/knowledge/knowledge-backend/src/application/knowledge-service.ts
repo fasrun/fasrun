@@ -129,6 +129,7 @@ export function createKnowledgeGovernanceService(
       const parsed = CreateProcessTemplateInputSchema.parse(input.payload);
       const created = await options.repository.insertProcessTemplate({
         orgId: input.orgId,
+        expectedVersion: parsed.expectedVersion,
         templateKey: parsed.templateKey,
         name: parsed.name,
         description: parsed.description ?? null,
@@ -187,6 +188,7 @@ export function createKnowledgeGovernanceService(
 
       const created = await options.repository.insertSpecTemplate({
         orgId: input.orgId,
+        expectedVersion: parsed.expectedVersion,
         layer: parsed.layer,
         name: parsed.name,
         sections: parsed.sections,
@@ -216,6 +218,7 @@ export function createKnowledgeGovernanceService(
       const parsed = UpsertOrgGuidelineInputSchema.parse(input.payload);
       const saved = await options.repository.upsertGuideline({
         orgId: input.orgId,
+        expectedVersion: parsed.expectedVersion,
         slug: parsed.slug,
         title: parsed.title,
         category: parsed.category,

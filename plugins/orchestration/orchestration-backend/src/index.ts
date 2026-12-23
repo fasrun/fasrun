@@ -158,6 +158,8 @@ export {
 } from './application/search-provider.js';
 export {
   createOrchestrationRepository,
+  visibleTeamWorkIds,
+  listProcessUsage,
   repositoryWorkQuery,
   type OrchestrationRepository,
 } from './infrastructure/orchestration-repository.js';

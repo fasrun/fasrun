@@ -444,15 +444,23 @@ export function createOnboardingAndRetrospectiveService(
       let appliedResult: Record<string, unknown>;
       if (proposal.targetKind === 'process_template') {
         const payload = proposal.proposedPayload;
+        const base = (await options.knowledgeGovernanceService.listProcessTemplates(input.orgId))
+          .filter((t) => t.templateKey === proposal.targetRef)
+          .sort((l, r) => r.templateVersion - l.templateVersion)[0];
         const name =
           typeof payload['name'] === 'string' && payload['name'].trim().length > 0
             ? payload['name'].trim()
-            : proposal.title;
+            : (base?.name ?? proposal.title);
         const workTypes = Array.isArray(payload['applicableWorkTypes'])
           ? (payload['applicableWorkTypes'] as KnowledgeWorkType[])
-          : (['feature'] as KnowledgeWorkType[]);
-        const gateTimeoutHours = typeof payload['gateTimeoutHours'] === 'number' ? payload['gateTimeoutHours'] : 24;
-        const maxReplans = typeof payload['maxReplans'] === 'number' ? payload['maxReplans'] : 2;
+          : base
+            ? [...base.applicableWorkTypes]
+            : (['feature'] as KnowledgeWorkType[]);
+        const gateTimeoutHours =
+          typeof payload['gateTimeoutHours'] === 'number'
+            ? payload['gateTimeoutHours']
+            : (base?.gateTimeoutHours ?? 24);
+        const maxReplans = typeof payload['maxReplans'] === 'number' ? payload['maxReplans'] : (base?.maxReplans ?? 2);
         const frontPhaseDefinition =
           payload['frontPhaseDefinition'] &&
           typeof payload['frontPhaseDefinition'] === 'object' &&
@@ -463,11 +471,12 @@ export function createOnboardingAndRetrospectiveService(
         const newVersion = await options.knowledgeGovernanceService.createProcessTemplate({
           orgId: input.orgId,
           payload: {
+            expectedVersion: base?.templateVersion ?? 0,
             templateKey: proposal.targetRef,
             name,
             description: proposal.rationale.slice(0, 500),
             applicableWorkTypes: workTypes,
-            frontPhaseDefinition,
+            frontPhaseDefinition: { ...base?.frontPhaseDefinition, ...frontPhaseDefinition },
             gateTimeoutHours,
             maxReplans,
           },

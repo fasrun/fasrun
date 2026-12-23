@@ -1,6 +1,6 @@
 // PostgreSQL RLS repository for knowledge.* tables (SF-8 T006, D-6, R-knowledge-001).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
-import { newId } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import type {
   FasfileCacheRecord,
   KnowledgeAutonomyLevel,
@@ -104,6 +104,7 @@ function toRepoSetting(row: typeof repoSetting.$inferSelect): RepoSettingRecord 
 
 export interface KnowledgeRepository {
   insertProcessTemplate(input: {
+    readonly expectedVersion?: number | undefined;
     readonly orgId: string;
     readonly templateKey: string;
     readonly name: string;
@@ -119,6 +120,7 @@ export interface KnowledgeRepository {
   getProcessTemplateById(orgId: string, id: string): Promise<ProcessTemplateRecord | undefined>;
 
   insertSpecTemplate(input: {
+    readonly expectedVersion?: number | undefined;
     readonly orgId: string;
     readonly layer: SpecTemplateLayer;
     readonly name: string;
@@ -129,6 +131,7 @@ export interface KnowledgeRepository {
   listSpecTemplates(orgId: string, layer?: SpecTemplateLayer): Promise<readonly SpecTemplateRecord[]>;
 
   upsertGuideline(input: {
+    readonly expectedVersion?: number | undefined;
     readonly orgId: string;
     readonly slug: string;
     readonly title: string;
@@ -175,10 +178,15 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
   return {
     async insertProcessTemplate(input) {
       return database.withOrg(input.orgId, async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${input.orgId + ':ProcessTemplate:' + input.templateKey},0))`,
+        );
         const [agg] = await tx
           .select({ maxVer: max(processTemplate.templateVersion) })
           .from(processTemplate)
           .where(and(eq(processTemplate.orgId, input.orgId), eq(processTemplate.templateKey, input.templateKey)));
+        if (input.expectedVersion !== undefined && input.expectedVersion !== (agg?.maxVer ?? 0))
+          throw new FasrunError(ErrorCodes.CONFLICT, '已有更新版本，请复制草稿并刷新后重新编辑。');
         const nextVer = (agg?.maxVer ?? 0) + 1;
         const [inserted] = await tx
           .insert(processTemplate)
@@ -224,10 +232,15 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
 
     async insertSpecTemplate(input) {
       return database.withOrg(input.orgId, async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${input.orgId + ':SpecTemplate:' + input.layer},0))`,
+        );
         const [agg] = await tx
           .select({ maxVer: max(specTemplate.templateVersion) })
           .from(specTemplate)
           .where(and(eq(specTemplate.orgId, input.orgId), eq(specTemplate.layer, input.layer)));
+        if (input.expectedVersion !== undefined && input.expectedVersion !== (agg?.maxVer ?? 0))
+          throw new FasrunError(ErrorCodes.CONFLICT, '已有更新版本，请复制草稿并刷新后重新编辑。');
         const nextVer = (agg?.maxVer ?? 0) + 1;
         const [inserted] = await tx
           .insert(specTemplate)
@@ -261,12 +274,19 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
 
     async upsertGuideline(input) {
       return database.withOrg(input.orgId, async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${input.orgId + ':Guideline:' + input.slug},0))`,
+        );
         const [existing] = await tx
           .select()
           .from(orgGuideline)
           .where(and(eq(orgGuideline.orgId, input.orgId), eq(orgGuideline.slug, input.slug)));
 
         if (existing) {
+          if (input.expectedVersion !== undefined && input.expectedVersion !== existing.version)
+            throw new FasrunError(ErrorCodes.CONFLICT, '规范已更新，请复制草稿并刷新后重新编辑。');
+          if ((existing.teamId ?? null) !== (input.teamId ?? null))
+            throw new FasrunError(ErrorCodes.CONFLICT, '规范标识已用于其他范围');
           const [updated] = await tx
             .update(orgGuideline)
             .set({

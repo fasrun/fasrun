@@ -393,7 +393,7 @@ export function Editor({
               </Select>
               {!choice && (
                 <input
-                  className="input mono"
+                  className="input field-input mono"
                   aria-label="新建能力"
                   required
                   pattern="[a-z][a-z0-9\-]*"
@@ -408,7 +408,7 @@ export function Editor({
               <FieldLabel>规格编号</FieldLabel>
               <input
                 name="id"
-                className="input mono"
+                className="input field-input mono"
                 readOnly={!!spec}
                 required
                 maxLength={150}
@@ -420,13 +420,18 @@ export function Editor({
             </label>
             <label className="form-field full">
               <span className="form-label">来源文件路径</span>
-              <input className="input mono" readOnly value={path} placeholder="fasrun/specs/orders/spec.md" />
+              <input
+                className="input field-input mono"
+                readOnly
+                value={path}
+                placeholder="fasrun/specs/orders/spec.md"
+              />
             </label>
             <label className="form-field full">
               <FieldLabel>需求标题</FieldLabel>
               <input
                 name="title"
-                className="input"
+                className="input field-input"
                 required
                 maxLength={300}
                 defaultValue={spec?.title}
@@ -437,7 +442,7 @@ export function Editor({
               <FieldLabel>规格说明</FieldLabel>
               <textarea
                 name="body"
-                className="textarea"
+                className="textarea field-input"
                 required
                 maxLength={32000}
                 defaultValue={spec?.body}
@@ -492,7 +497,7 @@ export function Editor({
               </div>
               <input
                 name={'title' + i}
-                className="input"
+                className="input field-input"
                 aria-label={'场景标题 ' + (i + 1)}
                 required
                 maxLength={300}
@@ -504,7 +509,7 @@ export function Editor({
                   <label key={key} className="bdd-edit-row">
                     <span className={'bdd-kw ' + key.toLowerCase()}>{key}</span>
                     <input
-                      className="input"
+                      className="input field-input"
                       required
                       aria-label={key + ' ' + (i + 1)}
                       name={key + i}
@@ -515,7 +520,7 @@ export function Editor({
               ) : (
                 <textarea
                   name={'body' + i}
-                  className="textarea"
+                  className="textarea field-input"
                   aria-label={'场景正文 ' + (i + 1)}
                   required
                   defaultValue={f.body}
@@ -524,14 +529,14 @@ export function Editor({
               )}
               <div className="form-grid">
                 <input
-                  className="input mono"
+                  className="input field-input mono"
                   aria-label={'测试文件 ' + (i + 1)}
                   name={'file' + i}
                   placeholder="测试文件（如 reconcile_test.go）"
                 />
                 <input
                   name={'fn' + i}
-                  className="input mono"
+                  className="input field-input mono"
                   aria-label={'测试函数 ' + (i + 1)}
                   placeholder="测试函数（如 TestRetryLimit）"
                 />

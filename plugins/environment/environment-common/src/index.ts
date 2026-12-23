@@ -23,6 +23,8 @@ export {
   QueueReasonSchema,
   CallModePreferenceSchema,
   CallModeSchema,
+  MemberNodeSettingsSchema,
+  RemoveMemberNodeSchema,
   type CallMode,
   type CallModePreference,
   type E2eEvidenceArtifact,

@@ -2,11 +2,11 @@
 
 初始化向导与工作台共用 [forms.ts](src/forms.ts)。尺寸参考 [CPAMP 的控件规范](https://github.com/cpamp-hq/cpamp/blob/a67352428894579fb06416797b8d56153b45bd5e/docs/development/ui-design-system.md#4-control-heights)和[表单组件](https://github.com/cpamp-hq/cpamp/blob/a67352428894579fb06416797b8d56153b45bd5e/apps/web/src/styles/components.scss)，字体栈、颜色和主题沿用 Fasrun。
 
-| 使用场景 | size | 控件高度 | 按钮字号 | 按钮水平内边距 | 图文间距 |
-| --- | --- | --- | --- | --- | --- |
-| 表单、弹窗和主操作 | md | 36px | 14px | 14px | 8px |
-| 筛选和紧凑工具栏 | sm | 32px | 13px | 12px | 6px |
-| 行内操作、复制和显隐 | xs | 28px | 12px | 10px | 6px |
+| 使用场景             | size | 控件高度 | 按钮字号 | 按钮水平内边距 | 图文间距 |
+| -------------------- | ---- | -------- | -------- | -------------- | -------- |
+| 表单、弹窗和主操作   | md   | 36px     | 14px     | 14px           | 8px      |
+| 筛选和紧凑工具栏     | sm   | 32px     | 13px     | 12px           | 6px      |
+| 行内操作、复制和显隐 | xs   | 28px     | 12px     | 10px           | 6px      |
 
 - 同一行的输入框、选择器和操作按钮使用相同尺寸。图标按钮为正方形，提供可访问名称。
 - 控件圆角 8px，按钮字重 600。字段标签 14px、字重 600，常规输入文字 14px、字重 400，选择器 13px、字重 500，说明文字 13px。
@@ -28,4 +28,4 @@ React 页面使用 `FasrunThemeProvider` 和 `Button`，通过 `size` 选择尺�
 </form>
 ```
 
-下拉框使用 `field-select`。在控件或行容器上添加 `data-size="sm"` 或 `data-size="xs"` 可切换尺寸。页面负责品牌色、边框、焦点与状态样式，调整共享尺寸请修改 `FORM_SIZES`。
+下拉框使用 `field-select`。在控件或行容器上添加 `data-size="sm"` 或 `data-size="xs"` 可切换尺寸。在应用外壳上声明 `data-fasrun-focus` 可将共享焦点样式应用到键盘焦点。输入框使用 `field-input`，搜索容器使用 `field-search`，由外框显示焦点的组合输入使用 `field-frame`。这些控件和共享 `Select` 自动使用统一焦点样式，无需启用表单尺寸。页面只定义常态与校验错误样式。调整共享尺寸请修改 `FORM_SIZES`。

@@ -509,16 +509,22 @@ export function SpecInspector({
                     >
                       <input
                         required
-                        className="input"
+                        className="input field-input"
                         name="tc"
                         aria-label="用例编号"
                         placeholder="TC-ORD-001"
                         pattern="TC-[A-Z]+-[0-9]{3}"
                       />
-                      <input required className="input" name="file" aria-label="测试文件" placeholder="测试文件" />
                       <input
                         required
-                        className="input"
+                        className="input field-input"
+                        name="file"
+                        aria-label="测试文件"
+                        placeholder="测试文件"
+                      />
+                      <input
+                        required
+                        className="input field-input"
                         name="fn"
                         aria-label="测试函数"
                         placeholder="测试函数（如 TestLimit）"

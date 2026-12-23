@@ -703,15 +703,25 @@ function Workspace({
     ],
   );
 
+  // The local workbench uses the same team boundary as the live session.
+  const visibleRepoSettings = useMemo(
+    () =>
+      orgId === XINGHE_ORG_MAIN_ID
+        ? allRepoSettings.filter((r) => !teamId || (r.teamId ? r.teamId === teamId : r.teamName === teamName))
+        : [],
+    [allRepoSettings, orgId, teamId, teamName],
+  );
+  const visibleRepoNames = useMemo(() => new Set(visibleRepoSettings.map((r) => r.repo)), [visibleRepoSettings]);
+
   // Scoped Spec snapshot (B8)
   const scopedSpec = useMemo<SpecWebStateSnapshot>(
     () => ({
       orgId,
       orgName,
-      requirements: XINGHE_CURRENT_REQUIREMENTS,
-      drifts: allDrifts,
+      requirements: XINGHE_CURRENT_REQUIREMENTS.filter((r) => visibleRepoNames.has(r.repo)),
+      drifts: allDrifts.filter((d) => visibleRepoNames.has(d.repo)),
     }),
-    [orgId, orgName, allDrifts],
+    [orgId, orgName, allDrifts, visibleRepoNames],
   );
 
   // Scoped Knowledge snapshot (B9/B10)
@@ -720,13 +730,13 @@ function Workspace({
       orgId,
       orgName,
       orgMaxAutonomyLevel: 'L2',
-      guidelines: allGuidelines,
+      guidelines: allGuidelines.filter((g) => !teamId || !g.teamId || g.teamId === teamId),
       processTemplates: XINGHE_PROCESS_TEMPLATES,
       specTemplates: XINGHE_SPEC_TEMPLATES,
-      fasfiles: XINGHE_FASFILE_CACHES,
-      repoSettings: allRepoSettings,
+      fasfiles: XINGHE_FASFILE_CACHES.filter((f) => visibleRepoNames.has(f.repo)),
+      repoSettings: visibleRepoSettings,
     }),
-    [orgId, orgName, allGuidelines, allRepoSettings],
+    [orgId, orgName, teamId, allGuidelines, visibleRepoSettings, visibleRepoNames],
   );
 
   // Scoped Insight Traces snapshot (C2)
@@ -1203,7 +1213,12 @@ function Workspace({
   const knowledgeStateRef = useRef(scopedKnowledge);
   knowledgeStateRef.current = scopedKnowledge;
   const memberMachinesRef = useRef(allMemberMachines);
-  memberMachinesRef.current = allMemberMachines;
+  memberMachinesRef.current =
+    orgId === XINGHE_ORG_MAIN_ID
+      ? allMemberMachines.filter(
+          (n) => !teamId || n.orgShared || (n.teamIds ? n.teamIds.includes(teamId) : n.servedTeams.includes(teamName)),
+        )
+      : [];
   const envTemplatesRef = useRef(allEnvTemplates);
   envTemplatesRef.current = allEnvTemplates;
   const backupReportRef = useRef(backupReport);
@@ -2213,6 +2228,7 @@ function Workspace({
     <FasrunThemeProvider theme={theme}>
       <div
         className={'fr-shell' + (mini ? ' sidebar-collapsed' : '') + (showStatusBar ? ' with-status' : '')}
+        data-fasrun-focus=""
         data-testid="fasrun-portal-shell"
         data-guiding={intro === 'guide' || undefined}
         data-mobile={String(isMobile)}

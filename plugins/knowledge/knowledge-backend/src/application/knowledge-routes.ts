@@ -26,6 +26,11 @@ export interface RegisterKnowledgeRoutesOptions {
     connect: boolean,
     team?: string | null,
   ) => Promise<unknown>;
+  processUsage?: (
+    orgId: string,
+    teamId: string | null | undefined,
+    items: Awaited<ReturnType<KnowledgeGovernanceService['listProcessTemplates']>>,
+  ) => Promise<readonly object[]>;
   repoOptions?: (orgId: string, repos: ReadonlySet<string>) => Promise<object>;
   teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly prefix?: string;
@@ -91,7 +96,11 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await options.knowledgeService.listProcessTemplates(principal.orgId);
+      const templates = await options.knowledgeService.listProcessTemplates(principal.orgId);
+      const items =
+        options.processUsage && (request.query as { usage?: string }).usage === '30d'
+          ? await options.processUsage(principal.orgId, options.teamScope?.(request), templates)
+          : templates;
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -194,10 +203,12 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const query = request.query as { category?: string; teamId?: string };
-      const items = await options.knowledgeService.listGuidelines(principal.orgId, {
+      const scope = options.teamScope?.(request);
+      const rows = await options.knowledgeService.listGuidelines(principal.orgId, {
         ...(query.category ? { category: query.category } : {}),
         ...(query.teamId ? { teamId: query.teamId } : {}),
       });
+      const items = scope ? rows.filter((row) => !row.teamId || row.teamId === scope) : rows;
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -218,6 +229,9 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = UpsertOrgGuidelineInputSchema.parse(request.body);
+        const scope = options.teamScope?.(request);
+        if (scope && payload.teamId && scope !== payload.teamId)
+          return reply.status(403).send({ code: 'knowledge.team_forbidden' });
         const guideline = await options.knowledgeService.upsertGuideline({
           orgId: principal.orgId,
           payload,
@@ -371,6 +385,12 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = UpsertRepoSettingInputSchema.parse(request.body);
+        const team = options.teamScope?.(request);
+        if (team) {
+          const previous = await options.knowledgeService.getRepoSetting(principal.orgId, payload.repo);
+          if (payload.teamId !== team || (previous && previous.teamId !== team))
+            return reply.status(403).send({ code: 'knowledge.team_forbidden' });
+        }
         const setting = await options.knowledgeService.upsertRepoSetting({
           orgId: principal.orgId,
           payload,

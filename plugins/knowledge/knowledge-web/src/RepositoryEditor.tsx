@@ -427,7 +427,7 @@ export function RepositoryEditor({
                         </small>
                       )}
                     </div>
-                    <div className="repo-path">
+                    <div className="repo-path field-frame">
                       <span>{provider === 'github' ? 'github.com/' : 'https://'}</span>
                       <input
                         ref={address}
