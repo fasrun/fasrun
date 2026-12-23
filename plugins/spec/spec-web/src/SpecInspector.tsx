@@ -1,3 +1,4 @@
+import { FailureCard, FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import type { SpecChange, SpecChangeView, SpecLifecycle } from '@fasrun/plugin-spec-common';
 import { fieldText, Overlay, Close, Changes, ConfirmChange, type Submit } from './Lifecycle.js';
@@ -84,6 +85,7 @@ function CopyButton({ text }: { text: string }) {
 
 export function SpecInspector({
   spec,
+  workflow,
   branch = '默认分支',
   archive,
   modifying,
@@ -95,8 +97,10 @@ export function SpecInspector({
   lifecycle,
   edit,
   fix,
+  confirmFix,
 }: {
   spec: SpecRequirementItem;
+  workflow: string | undefined;
   branch: string | undefined;
   archive: SpecChangeView | undefined;
   modifying: string | undefined;
@@ -107,6 +111,7 @@ export function SpecInspector({
   submit: Submit | undefined;
   lifecycle: SpecLifecycle | undefined;
   edit: () => void;
+  confirmFix: ((d: SpecDriftFindingView) => void) | undefined;
   fix: (d: SpecDriftFindingView) => void;
 }) {
   const [tab, setTab] = useState(initial);
@@ -145,6 +150,19 @@ export function SpecInspector({
     setTab('tests');
     requestAnimationFrame(() => document.getElementById('trace-' + id)?.focus());
   }
+  const change = active.find((c) => c.layers.some((l) => l.prUrl));
+  const changeLink = change && (
+    <button className="btn btn-xs btn-secondary" onClick={() => setTab('changes')}>
+      查看 {change.workId} 变更 PR
+    </button>
+  );
+  const bindingLink = (id: string) =>
+    submit &&
+    cases.some((c) => c.sc.id === id) && (
+      <button className="btn btn-xs btn-primary" onClick={() => trace(id)}>
+        前往绑定 TC-* 用例
+      </button>
+    );
   const failed = report?.results.filter((r) => !r.passed && spec.scenarios.some((sc) => sc.id === r.scenarioId)) ?? [];
   const open = drifts.filter((d) => d.status === 'open');
   const checked = spec.scenarios.every((sc) => sc.traceStatus !== 'unchecked');
@@ -208,7 +226,7 @@ export function SpecInspector({
               ) : passed && checked ? (
                 <span className="pill pill-green">全部通过</span>
               ) : (
-                <span className="pill pill-neutral">{checked ? '主干未采集' : '未核对'}</span>
+                <span className="pill pill-neutral">{workflow ?? (checked ? '主干未采集' : '未核对')}</span>
               )}
             </div>
             <h2 className="drawer-title">
@@ -298,7 +316,9 @@ export function SpecInspector({
                     场景 ({total}) ·{' '}
                     {report
                       ? '测试结果取 ' + branch + ' 最近一次运行 (' + dateLabel(report.runAt, true) + ')'
-                      : '暂无主干测试报告'}
+                      : workflow
+                        ? '仓库 ' + workflow + ' · 尚无逐场景报告'
+                        : '暂无主干测试报告'}
                   </span>
                   <button className="btn btn-xs btn-ghost" onClick={() => setTab('tests')}>
                     <svg
@@ -370,7 +390,7 @@ export function SpecInspector({
                           {result.passed ? '通过' : '未通过'} · {branch}
                         </strong>
                       ) : (
-                        <span>主干结果未采集</span>
+                        <span>{workflow ? '暂无场景报告' : '主干结果未采集'}</span>
                       )}
                     </div>
                   </article>
@@ -406,7 +426,9 @@ export function SpecInspector({
                     branch +
                     '） · ' +
                     dateLabel(report.runAt, true)
-                  : '主干结果未采集';
+                  : workflow
+                    ? '仓库 ' + workflow + ' · 暂无场景报告'
+                    : '主干结果未采集';
               return (
                 <section key={sc.id} id={'trace-' + sc.id} tabIndex={-1} className="d-card trace-card">
                   <div className="scenario-heading">
@@ -514,15 +536,30 @@ export function SpecInspector({
         {tab === 'drifts' && (
           <>
             {failed.map((r) => (
-              <article key={r.scenarioId} className="d-card">
-                <strong>{r.scenarioId} · 主干失败</strong>
-                <pre className="code-view">{r.diagnostic ?? '无诊断信息'}</pre>
-              </article>
+              <FailureCard
+                key={r.scenarioId}
+                scenario={r.scenarioId}
+                title={r.scenarioId.split('.').pop() + ' 未通过'}
+                source={branch + ' · 主干测试报告 ' + dateLabel(report!.runAt, true)}
+                description={spec.scenarios.find((sc) => sc.id === r.scenarioId)?.title ?? spec.title}
+                log={r.diagnostic}
+              >
+                {changeLink}
+              </FailureCard>
             ))}
             {gaps.map((sc) => (
-              <article className="d-card" key={sc.id}>
-                {sc.id} · {sc.title} · {sc.traceStatus === 'failing' ? '追溯用例失败' : '缺失用例追溯'}
-              </article>
+              <FailureCard
+                key={sc.id}
+                scenario={sc.id}
+                warning={sc.traceStatus !== 'failing'}
+                title={sc.traceStatus === 'failing' ? '追溯用例失败' : '缺失用例追溯'}
+                description={sc.title}
+                source={branch + ' · 测试追溯'}
+                log={[spec.specPath, ...(sc.testFiles ?? [])].join('\n')}
+              >
+                {bindingLink(sc.id)}
+                {changeLink}
+              </FailureCard>
             ))}
             {!issues && (
               <div className="d-card inspector-empty">
@@ -537,14 +574,17 @@ export function SpecInspector({
                 </span>
               </div>
             )}
-            {drifts.map((d) => (
-              <article className="d-card" key={d.id}>
-                <strong>{d.title}</strong>
-                <p>{d.summary}</p>
-                <code>{d.affectedPath}</code>
-                {d.evidence && <pre className="code-view">{JSON.stringify(d.evidence, null, 2)}</pre>}
-                {d.fixWorkId}
-              </article>
+            {open.map((d) => (
+              <FindingCard key={d.id} finding={d} branch={branch}>
+                {confirmFix && (
+                  <button className="btn btn-xs btn-primary" onClick={() => confirmFix(d)}>
+                    <Plus size={13} />
+                    发起工作修正
+                  </button>
+                )}
+                {d.sourceKind === 'missing_test_trace' && d.scenarioId && bindingLink(d.scenarioId)}
+                {changeLink}
+              </FindingCard>
             ))}
           </>
         )}

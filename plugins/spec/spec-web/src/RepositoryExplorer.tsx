@@ -17,6 +17,7 @@ function toState(
     orgName,
     repo: catalog.repo,
     branch: catalog.branch,
+    mainline: catalog.mainline,
     lifecycle: catalog.lifecycle,
     traceVerified: catalog.traceVerified === true,
     requirements: catalog.capabilities.flatMap((c) =>

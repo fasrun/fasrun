@@ -116,6 +116,8 @@ describe('现行规格筛选与修正确认', () => {
     );
     try {
       expect(container.querySelector('[data-testid^="drift-start-fix-"]')).toBeNull();
+      expect(container.querySelector('.drift-strip, .header-status-pill')).toBeNull();
+      act(() => container.querySelector<HTMLButtonElement>('.tree-trace button')!.click());
       expect(container.textContent).toContain('已解决');
       expect(container.textContent).toContain('已忽略');
       expect(container.textContent).toContain('修正工作进行中');
@@ -130,7 +132,7 @@ describe('现行规格筛选与修正确认', () => {
     );
     try {
       expect(container.textContent).toContain('暂无现行规格');
-      expect(container.textContent).toContain('暂无漂移记录');
+      expect(container.querySelector('.drift-strip, .header-status-pill, .tree-trace button')).toBeNull();
       expect(container.textContent).not.toContain('NaN');
     } finally {
       unmount();
@@ -162,6 +164,83 @@ describe('现行规格筛选与修正确认', () => {
 });
 
 describe('多仓库现行规格', () => {
+  it('TC-UI-005 实现漂移与用例缺失分色，原始证据默认收起，修正需要确认', () => {
+    const base = XINGHE_CURRENT_REQUIREMENTS[0]!;
+    const sc = base.scenarios[0]!;
+    const createDriftFixWork = vi.fn();
+    const { container, unmount } = renderElement(
+      <CurrentSpecsPage
+        canCreateFixWork
+        actions={{ createDriftFixWork, submit: vi.fn() }}
+        state={{
+          orgId: 'org',
+          orgName: 'org',
+          repo: base.repo,
+          branch: 'main',
+          traceVerified: true,
+          requirements: [
+            { ...base, scenarios: [{ ...sc, traceStatus: 'covered', testFiles: ['tests/refund_test.go'] }] },
+          ],
+          drifts: [
+            {
+              ...XINGHE_SPEC_DRIFT_FINDINGS[0]!,
+              repo: base.repo,
+              capability: base.capability,
+              requirementId: base.id,
+              scenarioId: sc.id,
+              status: 'open',
+              sourceKind: 'periodic_agent_audit',
+              evidence: { log: 'threshold mismatch' },
+            },
+          ],
+        }}
+      />,
+    );
+    try {
+      const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+      expect(container.querySelector('.status-inline.fail')?.textContent).toBe('实现漂移');
+      expect(container.querySelector('.req-icon-circle.fail')).toBeTruthy();
+      click('.delta-fail-note');
+      expect(container.querySelector('.fail-callout:not(.warn-type) .pill-red')?.textContent).toBe(sc.id);
+      expect(container.querySelector('.fail-source')?.textContent).toContain('每周漂移核对');
+      expect(container.querySelector('.fail-log-box')?.textContent).toContain('threshold mismatch');
+      expect(container.querySelector<HTMLDetailsElement>('.fail-evidence')?.open).toBe(false);
+      click('.fail-actions .btn-primary');
+      expect(createDriftFixWork).not.toHaveBeenCalled();
+      expect(container.querySelector('.confirm-box')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+  it('TC-UI-005 仓库 CI 不冒充场景报告，缺少追溯优先展示', () => {
+    const base = XINGHE_CURRENT_REQUIREMENTS[0]!;
+    const { container, unmount } = renderElement(
+      <CurrentSpecsPage
+        actions={{ createDriftFixWork: vi.fn() }}
+        state={{
+          repo: base.repo,
+          orgId: 'org',
+          orgName: 'org',
+          drifts: [],
+          traceVerified: true,
+          mainline: { revision: 'abc', runAt: '2026-10-10T00:00:00Z', status: 'success', runId: 7 },
+          requirements: (['covered', 'missing'] as const).map((traceStatus, n) => ({
+            ...base,
+            id: 'R-auth-00' + n,
+            scenarios: [{ ...base.scenarios[0]!, traceStatus }],
+          })),
+        }}
+      />,
+    );
+    try {
+      const table = container.querySelector('.spec-table')!;
+      expect(table.querySelector('.status-inline.ok')?.textContent).toBe('CI 通过');
+      expect(table.querySelector('.status-inline.warn')?.textContent).toBe('缺少用例');
+      expect(table.textContent).not.toContain('全部通过');
+    } finally {
+      unmount();
+    }
+  });
   it('TC-UI-005 主干通过仍展示漂移，场景缺失与对应扫描记录只计一次', () => {
     const base = XINGHE_CURRENT_REQUIREMENTS[0]!;
     const repo = base.repo;
@@ -467,11 +546,10 @@ describe('多仓库现行规格', () => {
           expect(get('.cap-nav-btn')).toBeTruthy();
           expect(get('.tree-summary').textContent).toContain('125 仓 · 125 能力');
           expect(get('.kpi-grid').textContent).toContain('以能力划分 · 共 125 个仓库、125 个能力');
-          expect(get('.header-status-pill').textContent).toBe('漂移提示 0 条');
+          expect(container.querySelector('.drift-strip, .header-status-pill')).toBeNull();
           expect(get('.pager-group').textContent).toContain('10 条/页');
-          await click('.header-status-pill');
-          expect(container.querySelector('.spec-card')).toBeNull();
-          await click('.dp-head-right .btn-primary');
+          expect(get('.tree-trace button').textContent).toBe('执行漂移核对');
+          await click('.tree-trace button');
           expect(scan).toHaveBeenCalledWith(hit.repo);
           expect(container.textContent).toContain('缺失用例追溯');
           expect(get('.spec-table')).toBeTruthy();
@@ -481,6 +559,12 @@ describe('多仓库现行规格', () => {
           expect(get('.status-inline.fail').textContent).toBe('测试失败');
           expect(get('.delta-scenario').textContent).toBe('R-auth-001.S1');
           expect(get('.delta-fail-note').textContent).toContain('2 项失败/异常');
+          await click('.delta-fail-note');
+          expect(get('.fail-callout:not(.warn-type) .fail-log-box').textContent).toContain('登录断言失败');
+          expect(get('.fail-callout.warn-type .pill-amber').textContent).toContain('R-auth-001.S1');
+          await click('.warn-type .fail-actions button:nth-child(2)');
+          expect(get('.trace-card').textContent).toContain('R-auth-001.S1');
+          await click('.fr-drawer-close');
           await click('.header-status-pill');
           expect(get('.drift-strip-body').textContent).toContain('发起工作修正');
           await click('.drift-item-actions .btn-outline');
@@ -491,7 +575,11 @@ describe('多仓库现行规格', () => {
           await accessible();
           await click('.confirm-box .btn-primary');
           expect(fix).toHaveBeenCalledWith(XINGHE_SPEC_DRIFT_FINDINGS[0]!.id);
-          expect(container.textContent).toContain('wrk_demo');
+          expect(container.querySelector('.drift-strip, .header-status-pill')).toBeNull();
+          expect(get('.tree-trace button').textContent).toBe('查看记录');
+          await click('.tree-trace button');
+          expect(get('dialog').textContent).toContain('wrk_demo');
+          await click('.fr-drawer-close');
           await click('.spec-tabs button:first-child');
           expect(get('.tree-pane-head').textContent).toContain('仓库能力树');
           await click('.delta-fail-note');

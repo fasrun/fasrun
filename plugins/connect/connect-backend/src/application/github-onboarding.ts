@@ -1,8 +1,8 @@
 import { registrationOptions, registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
-import { snapshotTraces } from './snapshot-traces.js';
-import type { TestTraceEntry } from '@fasrun/plugin-spec-common';
+import { snapshotTraces, testBlobs } from './snapshot-traces.js';
+import type { MainlineCheck, TestTraceEntry } from '@fasrun/plugin-spec-common';
 // The public contract cannot select a base URL, submit arbitrary config, or read decrypted secrets.
 import { gitEndpoint, gitRegistration, gitRepo, readGitRemote, type GitReader } from './git-remote.js';
 import { sign } from 'node:crypto';
@@ -63,6 +63,7 @@ export interface GithubSnapshot {
   sha: string;
   fasfile: string;
   specFiles: Record<string, string>;
+  mainline?: MainlineCheck;
   testTraces?: TestTraceEntry[] | undefined;
 }
 const endpoint = '/internal/connect/v1/github';
@@ -129,13 +130,55 @@ export function registerGithubOnboarding(
       signal: AbortSignal.timeout(15000),
       headers: {
         accept: 'application/vnd.github+json',
-        authorization: 'Bearer ' + token,
+        ...(token ? { authorization: 'Bearer ' + token } : {}),
         'user-agent': 'Fasrun-Connect',
       },
     });
     const text = await res.text();
     if (!res.ok || text.length > 16000000) invalid('GitHub 请求失败');
     return JSON.parse(text) as T;
+  }
+  // Actions read access is optional. Only consider a push to this exact default branch and commit.
+  async function mainlineCheck(
+    base: string,
+    branch: string,
+    sha: string,
+    token: string,
+    isPublic: boolean,
+  ): Promise<MainlineCheck | undefined> {
+    const query = new URLSearchParams({ branch, head_sha: sha, event: 'push', per_page: '100' });
+    const path = base + '/actions/runs?' + query.toString();
+    const data = await api<unknown>(path, token).catch(async () => (isPublic ? api<unknown>(path, '') : undefined));
+    const parsed = z
+      .object({
+        workflow_runs: z.array(
+          z.object({
+            name: z.string().nullable(),
+            head_branch: z.string().nullable(),
+            head_sha: z.string(),
+            event: z.string(),
+            id: z.number().int().positive(),
+            updated_at: z.string().datetime(),
+            status: z.string(),
+            conclusion: z.string().nullable(),
+          }),
+        ),
+      })
+      .safeParse(data);
+    if (!parsed.success) return;
+    const run = parsed.data.workflow_runs
+      .filter(
+        (r) =>
+          r.head_branch === branch &&
+          r.head_sha === sha &&
+          r.event === 'push' &&
+          /^(ci|tests?|unit tests?)$/i.test(r.name ?? ''),
+      )
+      .sort((a, b) => b.id - a.id)[0];
+    if (!run) return;
+    const status = run.status !== 'completed' ? 'running' : run.conclusion;
+    if (status !== 'success' && status !== 'failure' && status !== 'running') return;
+    return { status, runAt: run.updated_at, revision: sha, runId: run.id };
   }
   server.post(endpoint, { config }, async (request, reply) => {
     verifyInternalToken(internalToken, request.headers[CONNECT_INTERNAL_TOKEN_HEADER] as string);
@@ -235,7 +278,7 @@ export function registerGithubOnboarding(
         );
       }
       async function metadataFor(key: string) {
-        const data = await api<{ default_branch: string; full_name: string }>(
+        const data = await api<{ default_branch: string; full_name: string; private?: boolean }>(
           '/repos/' + githubRepo.parse(key),
           token!,
         );
@@ -294,11 +337,25 @@ export function registerGithubOnboarding(
           .string()
           .regex(/^[a-f0-9]{40}$/i)
           .parse(commit.sha);
+        const mainline = mainlineCheck(base, branch, sha, token, metadata.private === false).catch(() => undefined);
         const tree = await api<{
           truncated: boolean;
           tree: { mode?: string; type: string; path: string; sha: string; size: number }[];
         }>(base + '/git/trees/' + sha + '?recursive=1', token);
         if (tree.truncated) invalid('目录树不完整');
+        const blobs = tree.tree.filter((f) => f.type === 'blob' && f.mode !== '120000');
+        // Avoid hundreds of per-file REST requests on a bounded repository. Never mix revisions.
+        if (testBlobs(blobs).length > 48 && blobs.reduce((n, f) => n + f.size, 0) <= 64000000) {
+          const basic = Buffer.from('x-access-token:' + token).toString('base64');
+          const full = await (options.gitReader ?? readGitRemote)(
+            'https://github.com/' + repo + '.git',
+            basic,
+            true,
+          ).catch(() => undefined);
+          if (full?.sha === sha && full.branch === branch && full.testTraces) {
+            return { ...full, repo, mainline: await mainline };
+          }
+        }
         const snapshot: GithubSnapshot = { repo, branch, sha, fasfile: '', specFiles: {} };
         let bytes = 0;
         for (const file of tree.tree) {
@@ -315,16 +372,13 @@ export function registerGithubOnboarding(
           else snapshot.specFiles[file.path] = content;
         }
         if (!snapshot.fasfile) invalid('缺少 Fasfile');
-        snapshot.testTraces = await snapshotTraces(
-          tree.tree.filter((f) => f.type === 'blob' && f.mode !== '120000'),
-          async (hash) => {
-            if (!/^[a-f0-9]{40}$/i.test(hash)) invalid('测试文件无效');
-            const blob = await api<{ content: string; encoding: string }>(base + '/git/blobs/' + hash, token);
-            if (blob.encoding !== 'base64' || blob.content.length > 1500000) invalid('测试文件无效');
-            return Buffer.from(blob.content, 'base64').toString('utf8');
-          },
-        );
-        return snapshot;
+        snapshot.testTraces = await snapshotTraces(blobs, async (hash) => {
+          if (!/^[a-f0-9]{40}$/i.test(hash)) invalid('测试文件无效');
+          const blob = await api<{ content: string; encoding: string }>(base + '/git/blobs/' + hash, token);
+          if (blob.encoding !== 'base64' || blob.content.length > 1500000) invalid('测试文件无效');
+          return Buffer.from(blob.content, 'base64').toString('utf8');
+        });
+        return { ...snapshot, mainline: await mainline };
       }
       const stats = { accepted: 0, duplicates: 0, pending: 0 };
       for (let page = 1; ; page++) {

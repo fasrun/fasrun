@@ -41,6 +41,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   let exchanges = 0;
   let repositoryAvailable = true;
   let testReadable = false;
+  let batchReads = 0;
   let collaborationAvailable = true;
   const replacement = random();
   const token = random(),
@@ -49,6 +50,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     repo = 'owner/project';
   const sha = 'a'.repeat(40),
     specSha = 'b'.repeat(40);
+  const ordersMarkdown =
+    '## Requirements\n### Requirement: R-orders-001 订单校验\n订单必须校验。\n#### Scenario: R-orders-001.S1 校验通过\n- WHEN 输入合法\n- THEN 创建订单\n';
   const issue = (number: number, user = 42) => ({
     id: 100 + number,
     number,
@@ -124,14 +127,56 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       '/orgs/fasrun': { login: 'fasrun' },
       [base]: { full_name: currentRepo, default_branch: 'trunk' },
       [base + '/commits/trunk']: { sha },
+      [base + '/actions/runs']: {
+        workflow_runs: [
+          {
+            id: 102,
+            name: 'CI',
+            head_sha: sha,
+            head_branch: 'feature',
+            event: 'push',
+            updated_at: '2026-01-01T00:00:00Z',
+            status: 'completed',
+            conclusion: 'failure',
+          },
+          {
+            id: 101,
+            name: 'CI',
+            head_sha: '0'.repeat(40),
+            head_branch: 'trunk',
+            event: 'push',
+            updated_at: '2026-01-01T00:00:00Z',
+            status: 'completed',
+            conclusion: 'failure',
+          },
+          {
+            id: 100,
+            name: 'CI',
+            head_sha: sha,
+            head_branch: 'trunk',
+            event: 'push',
+            updated_at: '2026-01-01T00:00:00Z',
+            status: 'completed',
+            conclusion: 'success',
+          },
+        ],
+      },
       [base + '/git/trees/' + sha]: {
         truncated: false,
         tree: [
-          { type: 'blob', path: 'Fasfile', sha },
+          { type: 'blob', path: 'Fasfile', sha, size: 1000 },
+          ...(currentRepo === 'fasrun/app-a'
+            ? Array.from({ length: 50 }, (_, i) => ({
+                type: 'blob',
+                path: 'tests/' + i + '.test.ts',
+                sha: 'd'.repeat(40),
+                size: 90,
+              }))
+            : []),
           ...(currentRepo === 'fasrun/app-a' || currentRepo === 'fasrun/special-repo'
             ? [{ type: 'blob', path: 'tests/order.test.ts', sha: 'c'.repeat(40), size: 90 }]
             : []),
-          { type: 'blob', path: 'fasrun/specs/orders/spec.md', sha: specSha },
+          { type: 'blob', path: 'fasrun/specs/orders/spec.md', sha: specSha, size: 500 },
         ],
       },
       [base + '/git/blobs/' + sha]: blob(readFileSync(join(root, 'Fasfile'), 'utf8')),
@@ -141,9 +186,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           : currentRepo === 'fasrun/special-repo'
             ? blob('// no annotations')
             : blob('// R-orders-001.S1 TC-ORD-001 private test source'),
-      [base + '/git/blobs/' + specSha]: blob(
-        '## Requirements\n### Requirement: R-orders-001 订单校验\n订单必须校验。\n#### Scenario: R-orders-001.S1 校验通过\n- WHEN 输入合法\n- THEN 创建订单\n',
-      ),
+      [base + '/git/blobs/' + specSha]: blob(ordersMarkdown),
       [base + '/issues']: [issue(1), issue(2), issue(3, 77), { ...issue(4), pull_request: {} }],
     };
     res.writeHead(
@@ -289,6 +332,24 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       logger,
       gitReader: (remote, basic, snapshot) => {
         if (!remote.startsWith('https://') || !remote.endsWith('.git')) throw new Error('Invalid Git URL');
+        if (remote === 'https://github.com/fasrun/app-a.git') {
+          batchReads++;
+          return Promise.resolve({
+            repo: 'fasrun/app-a',
+            branch: 'trunk',
+            sha,
+            fasfile: readFileSync(join(root, 'Fasfile'), 'utf8'),
+            specFiles: { 'fasrun/specs/orders/spec.md': ordersMarkdown },
+            testTraces: [
+              {
+                file: 'tests/order.test.ts',
+                scenarioIds: ['R-orders-001.S1'],
+                testCaseIds: ['TC-ORD-001'],
+                passed: true,
+              },
+            ],
+          });
+        }
         return readGitRemote(local + '/repo.git', basic, snapshot);
       },
       collaborationFetch: (input, init) => {
@@ -646,6 +707,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const specs = 'spec/v1/';
     const target = 'fasrun/special-repo';
     const summaries = async () => (await request<{ items: { repo: string }[] }>(specs + 'repos/summary')).items;
+    expect(batchReads).toBeGreaterThan(0);
     const rows = await summaries();
     expect(rows.find((r) => r.repo === 'fasrun/app-a')).toMatchObject({
       teamId,
@@ -660,7 +722,16 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await request(specs + 'drifts/scan', { repo: target }, memberId, 409);
     expect(await request(specs + 'drifts?repo=' + target)).toMatchObject({ count: 0 });
     testReadable = true;
+    expect(await request('knowledge/v1/repos/sync', { repo: target })).toMatchObject({ traceVerified: true });
+    expect((await summaries()).find((r) => r.repo === target)).toMatchObject({
+      openDriftCount: 1,
+      traceVerified: true,
+    });
     const catalog = await request(specs + 'catalog?repo=fasrun/app-a');
+    expect(catalog).toMatchObject({
+      mainline: { revision: sha, runId: 100, status: 'success' },
+      lifecycle: { reports: [] },
+    });
     expect(JSON.stringify(catalog)).toContain('TC-ORD-001');
     expect(JSON.stringify(catalog)).not.toContain('private test source');
     expect(
@@ -689,6 +760,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       traceVerified: true,
     });
     expect(await request(specs + 'current?repo=' + target)).toMatchObject({ traceVerified: true, coveredScenarios: 0 });
+    testReadable = false;
+    expect(await request('knowledge/v1/repos/sync', { repo: target })).toMatchObject({ traceVerified: true });
+    expect(await request(specs + 'current?repo=' + target)).toMatchObject({
+      traceVerified: true,
+      mainline: { runId: 100 },
+    });
+    testReadable = true;
     const fix = specs + 'drifts/' + scan.findings[0]!.id + '/create-work';
     await request(fix, { confirmed: false }, memberId, 422);
     const repaired = await request<{ workId: string }>(fix, { confirmed: true }, memberId, 201);

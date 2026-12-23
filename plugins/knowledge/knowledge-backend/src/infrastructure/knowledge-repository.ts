@@ -11,7 +11,7 @@ import type {
   SpecTemplateLayer,
   SpecTemplateRecord,
 } from '@fasrun/plugin-knowledge-common';
-import type { TestTraceEntry } from '@fasrun/plugin-spec-common';
+import type { MainlineCheck, TestTraceEntry } from '@fasrun/plugin-spec-common';
 import { and, desc, eq, max, sql } from 'drizzle-orm';
 import { fasfileCache, orgGuideline, processTemplate, repoSetting, specTemplate } from './schema/index.js';
 
@@ -483,12 +483,13 @@ export function cacheSnapshotTraces(
   orgId: string,
   cacheId: string,
   traces: readonly TestTraceEntry[],
+  mainline?: MainlineCheck,
 ) {
   return database.withOrg(orgId, async (tx) => {
     await tx
       .update(fasfileCache)
       .set({
-        parsedSummary: sql`jsonb_set(${fasfileCache.parsedSummary},'{testTraces}',${JSON.stringify(traces)}::jsonb)`,
+        parsedSummary: sql`${fasfileCache.parsedSummary} || ${JSON.stringify({ testTraces: traces, mainline })}::jsonb`,
       })
       .where(and(eq(fasfileCache.orgId, orgId), eq(fasfileCache.id, cacheId)));
   });

@@ -83,7 +83,16 @@ export interface SpecSearchHit {
   snippet: string;
 }
 
+/** A repository workflow result, never evidence that any individual scenario passed. */
+export interface MainlineCheck {
+  revision: string;
+  runAt: string;
+  status: 'success' | 'failure' | 'running';
+  runId: number;
+}
+
 export interface SpecCatalogResponse {
+  readonly mainline?: MainlineCheck;
   readonly branch?: string;
   readonly lifecycle?: SpecLifecycle;
   readonly traceVerified: boolean;
