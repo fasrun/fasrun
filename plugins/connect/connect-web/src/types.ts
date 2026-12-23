@@ -1,10 +1,11 @@
+import type { ConnectorDetails } from '@fasrun/plugin-connect-common';
 // Shared UI view types for @fasrun/plugin-connect-web (C9 External Integrations & MCP Clients) (SF-8 T011, D-9, R-connect-008).
 import type { IntegrationHealthStatus, IntegrationProvider, McpClientGroup } from '@fasrun/plugin-connect-common';
 
-export interface ExternalIntegrationView {
+export interface ExternalIntegrationView extends Partial<ConnectorDetails> {
   readonly id: string;
   readonly orgId: string;
-  readonly provider: IntegrationProvider | 'model_gateway';
+  readonly provider: IntegrationProvider;
   readonly providerLabel: string;
   readonly name: string;
   readonly scope: readonly string[];

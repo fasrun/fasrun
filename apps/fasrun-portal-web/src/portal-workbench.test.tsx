@@ -35,11 +35,13 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('3');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('3');
       expect(container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
       });
       expect(container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="status-bar-pending-count"]')?.textContent).toContain('3');
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
       });
@@ -57,11 +59,13 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('2');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('2');
       expect(container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
       });
       expect(container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="status-bar-pending-count"]')?.textContent).toContain('2');
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
       });
@@ -125,6 +129,9 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
     const memberRender = renderApp(<PortalWorkbenchApp rolePreset="member" />);
     try {
       expect(memberRender.container.querySelector('[data-testid="topbar-create-work"]')).not.toBeNull();
+      act(() =>
+        memberRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click(),
+      );
       expect(memberRender.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       expect(memberRender.container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
     } finally {
@@ -135,6 +142,9 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
     const viewerRender = renderApp(<PortalWorkbenchApp rolePreset="viewer" />);
     try {
       expect(viewerRender.container.querySelector('[data-testid="topbar-create-work"]')).toBeNull();
+      act(() =>
+        viewerRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click(),
+      );
       expect(viewerRender.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       expect(viewerRender.container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
     } finally {
@@ -149,12 +159,17 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(shell?.getAttribute('data-theme')).toBe('light');
       expect(shell?.getAttribute('data-mobile')).toBe('true');
 
-      // Toggle dark theme
+      expect(container.querySelector('[data-testid="topbar-theme-toggle"]')).toBeNull();
+      for (const key of ['user-menu-trigger-topbar', 'open-profile'])
+        act(() => container.querySelector<HTMLButtonElement>('[data-testid="' + key + '"]')!.click());
       act(() => {
-        (container.querySelector('[data-testid="topbar-theme-toggle"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="profile-theme-toggle"]') as HTMLButtonElement).click();
       });
       expect(shell?.getAttribute('data-theme')).toBe('dark');
 
+      expect(localStorage.getItem('fasrun.personal.offline.theme')).toBe('dark');
+      localStorage.removeItem('fasrun.personal.offline.theme');
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="profile-drawer"] header button')!.click());
       // Open mobile drawer and navigate to B20 About via topbar UserMenu
       act(() => {
         (container.querySelector('[data-testid="mobile-menu-toggle"]') as HTMLButtonElement).click();

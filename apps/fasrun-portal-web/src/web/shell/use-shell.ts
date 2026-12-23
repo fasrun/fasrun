@@ -1,8 +1,12 @@
+import { useFasrunLocale } from '@fasrun/ui';
+import { messages } from '../messages.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ShellToast } from '@fasrun/ui';
 type Drawer = 'assistant' | 'quota' | 'profile' | 'notifications';
 type Modal = { title: string; message: string; confirmLabel: string; word?: string; run: () => void };
 export function useShell(initialAssistant: boolean, initialDirty: boolean) {
+  const locale = useFasrunLocale();
+  const msg = messages(locale);
   const [collapsed, setCollapsed] = useState(false);
   const [panel, setPanel] = useState<Drawer | null>(initialAssistant ? 'assistant' : null);
   const [popup, setPopup] = useState('');
@@ -24,31 +28,39 @@ export function useShell(initialAssistant: boolean, initialDirty: boolean) {
         return;
       }
       setDialog({
-        title: '未保存草稿',
-        message: '离开后将丢弃尚未保存的更改。',
-        confirmLabel: '放弃并离开',
+        title: msg('未保存草稿'),
+        message: msg('离开后将丢弃尚未保存的更改。'),
+        confirmLabel: msg('放弃并离开'),
         run: () => {
           markDirty(false);
           run();
         },
       });
     },
-    [markDirty],
+    [markDirty, msg],
   );
   const logout = useCallback(
     (run: () => void) =>
       setDialog({
-        title: '退出登录',
-        message: '仅退出当前浏览器会话，已签发的 PAT 与客户端不受影响。',
-        word: '退出',
-        confirmLabel: '确认退出',
+        title: msg('退出登录'),
+        message: msg('仅退出当前浏览器会话，已签发的 PAT 与客户端不受影响。'),
+        word: msg('退出'),
+        confirmLabel: msg('确认退出'),
         run,
       }),
-    [],
+    [msg],
   );
   const toast = useCallback(
     (item: ShellToast) => setToasts((old) => [...old.filter((t) => t.id !== item.id), item].slice(-4)),
     [],
+  );
+  // Transient feedback belongs to the toast stack. SystemBanner is reserved for ongoing conditions.
+  const sequence = useRef(0);
+  const notify = useCallback(
+    (message: string, tone: ShellToast['tone'] = 'success') => {
+      toast({ id: 'notice-' + ++sequence.current, tone, message });
+    },
+    [toast],
   );
   const progress = useCallback((id: string, ms: number, done?: () => void) => {
     clearTimeout(timers.current.get(id));
@@ -111,6 +123,7 @@ export function useShell(initialAssistant: boolean, initialDirty: boolean) {
     toasts,
     setToasts,
     toast,
+    notify,
     dirty,
     markDirty,
     guard,

@@ -12,6 +12,7 @@
   "references": [
     { "path": "../../../packages/frontend-plugin-api" },
     { "path": "../../../packages/ui" },
+    { "path": "../../connect/connect-common" },
     { "path": "../knowledge-common" }
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx"]

@@ -104,7 +104,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
       createdBy: 'sys',
     });
 
-    const platformAdmin = await directoryRepo.createMember({
+    const orgAdmin = await directoryRepo.createMember({
       orgId: orgA.id,
       name: '林平台',
       email: 'padmin@jira.test',
@@ -129,8 +129,8 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
 
     await authz.assignRole({
       orgId: orgA.id,
-      memberId: platformAdmin.id,
-      roleCode: 'platform_admin',
+      memberId: orgAdmin.id,
+      roleCode: 'org_admin',
       scopeType: 'organization',
       scopeRefId: orgA.id,
       actorId: 'sys',
@@ -148,7 +148,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
     await authz.assignRole({
       orgId: orgB.id,
       memberId: orgBAdmin.id,
-      roleCode: 'platform_admin',
+      roleCode: 'org_admin',
       scopeType: 'organization',
       scopeRefId: orgB.id,
       actorId: 'sys',
@@ -156,7 +156,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
     });
 
     const tokenMap = new Map<string, { memberId: string; orgId: string }>([
-      ['tok-padmin', { memberId: platformAdmin.id, orgId: orgA.id }],
+      ['tok-org-admin', { memberId: orgAdmin.id, orgId: orgA.id }],
       ['tok-dev', { memberId: devMember.id, orgId: orgA.id }],
       ['tok-orgb', { memberId: orgBAdmin.id, orgId: orgB.id }],
     ]);
@@ -267,7 +267,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
     const regJiraRes = await fetch(`${connectUrl}/api/connect/v1/integrations`, {
       method: 'POST',
       headers: {
-        authorization: 'Bearer tok-padmin',
+        authorization: 'Bearer tok-org-admin',
         'content-type': 'application/json',
       },
       body: JSON.stringify({
@@ -359,7 +359,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
       issueKey: cleanIssue.key,
       body: 'Fasrun 已受理该工单并进入前段规格阶段',
       idempotencyKey: 'jira-wb-comment-1',
-      actorId: platformAdmin.id,
+      actorId: orgAdmin.id,
     };
     const wb1Res = await fetch(`${connectUrl}/internal/connect/v1/jira/comment`, {
       method: 'POST',
@@ -400,7 +400,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
         issueKey: cleanIssue.key,
         targetStatus: 'In Progress',
         idempotencyKey: 'jira-wb-trans-1',
-        actorId: platformAdmin.id,
+        actorId: orgAdmin.id,
       }),
     });
     expect(transRes.status).toBe(200);
@@ -475,7 +475,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
     const healthRes = await server.inject({
       method: 'GET',
       url: '/api/connect/v1/integrations',
-      headers: { authorization: 'Bearer tok-padmin' },
+      headers: { authorization: 'Bearer tok-org-admin' },
     });
     expect(healthRes.statusCode).toBe(200);
     const health = healthRes.json<IntegrationHealthOverview>();
@@ -514,7 +514,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
     const regClientRes = await server.inject({
       method: 'POST',
       url: '/api/connect/v1/mcp-clients',
-      headers: { authorization: 'Bearer tok-padmin' },
+      headers: { authorization: 'Bearer tok-org-admin' },
       payload: {
         clientId: 'cursor-ide-mcp',
         name: 'Cursor IDE (星河研发)',
@@ -570,7 +570,7 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
     const disableClientRes = await server.inject({
       method: 'POST',
       url: `/api/connect/v1/mcp-clients/${mcpClient.id}/disable`,
-      headers: { authorization: 'Bearer tok-padmin' },
+      headers: { authorization: 'Bearer tok-org-admin' },
     });
     expect(disableClientRes.statusCode).toBe(200);
     expect(disableClientRes.json<{ client: McpClientRegistration }>().client.enabled).toBe(false);

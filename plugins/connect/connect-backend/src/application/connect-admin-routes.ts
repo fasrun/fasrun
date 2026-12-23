@@ -1,14 +1,24 @@
+import { registerConnectorManagement, type ManagementOptions } from './connector-management.js';
 // Control-plane C9 HTTP routes for external integration health overview and MCP pre-registered client management (SF-8 T005, D-5, R-connect-008, TC-MCP-001).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
-import { CreateMcpClientInputSchema, UpdateMcpClientInputSchema } from '@fasrun/plugin-connect-common';
+import type { collaborationClient } from './collaboration-onboarding.js';
+import {
+  collaborationRegistration,
+  CreateMcpClientInputSchema,
+  UpdateMcpClientInputSchema,
+} from '@fasrun/plugin-connect-common';
 import type { McpClientRegistryService } from '@fasrun/plugin-connect-node';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { gitPlatforms, gitRegistration } from './git-remote.js';
 import { githubRegistration, githubRepo, type githubClient } from './github-onboarding.js';
 import { z, ZodError } from 'zod';
 
 export interface RegisterConnectAdminRoutesOptions {
+  management?: ManagementOptions;
+  collaboration?: ReturnType<typeof collaborationClient>;
+  findProvider?: (orgId: string, id: string) => Promise<string | undefined>;
   github?: ReturnType<typeof githubClient>;
-  recordGithubHealth?: (orgId: string, id: string, status: 'healthy' | 'degraded') => Promise<void>;
+  recordIntegrationHealth?: (orgId: string, id: string, status: 'healthy' | 'degraded') => Promise<void>;
   authorizePull?: (request: FastifyRequest, repo: string, id: string) => Promise<void>;
   readonly prefix?: string;
   readonly mcpClientRegistryService: McpClientRegistryService;
@@ -58,18 +68,58 @@ function sendConnectAdminError(reply: FastifyReply, error: unknown): FastifyRepl
 export function registerConnectAdminRoutes(server: FastifyInstance, options: RegisterConnectAdminRoutesOptions): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
+  if (options.management) registerConnectorManagement(server, prefix, options.management);
+  const collaboration = options.collaboration;
+  if (collaboration)
+    for (const provider of ['jira', 'feishu'] as const) {
+      server.post(
+        prefix + '/integrations/' + provider,
+        {
+          config: {
+            fasrunAuth: {
+              permission: 'integration.manage',
+              risk: { readOnly: false, destructive: false, idempotent: false },
+              summary: 'Register ' + provider + ' integration',
+            },
+          },
+        },
+        async (request, reply) => {
+          const principal = request.fasrunPrincipal;
+          if (!principal) return reply.status(401).send();
+          try {
+            const parsed = collaborationRegistration.safeParse({ ...(request.body as object), provider });
+            if (!parsed.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查连接器配置和凭据。');
+            return reply.status(201).send(
+              await collaboration(principal.orgId, principal.memberId ?? principal.principalId, {
+                action: 'register',
+                payload: parsed.data,
+              }),
+            );
+          } catch (error) {
+            return sendConnectAdminError(reply, error);
+          }
+        },
+      );
+    }
   const github = options.github;
   if (github)
-    for (const action of ['register', 'verify', 'issues'] as const) {
-      const path = action === 'register' ? 'github' : action === 'verify' ? ':id/verify' : ':id/sync-issues';
+    for (const action of ['register', 'verify', 'issues', ...gitPlatforms] as const) {
+      const path =
+        action === 'register'
+          ? 'github'
+          : action === 'verify'
+            ? ':id/verify'
+            : action === 'issues'
+              ? ':id/sync-issues'
+              : action;
       server.post(
         prefix + '/integrations/' + path,
         {
           config: {
             fasrunAuth: {
               permission: action === 'issues' ? 'authenticated' : 'integration.manage',
-              risk: { readOnly: false, destructive: false, idempotent: action !== 'register' },
-              summary: 'GitHub ' + action,
+              risk: { readOnly: false, destructive: false, idempotent: action === 'verify' || action === 'issues' },
+              summary: 'Repository integration ' + action,
             },
           },
         },
@@ -83,13 +133,25 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
               if (!parsed.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查仓库和 GitHub 凭据。');
               return reply.status(201).send(await github(principal.orgId, actor, { action, payload: parsed.data }));
             }
+            if (action !== 'verify' && action !== 'issues') {
+              const parsed = gitRegistration.safeParse({ ...(request.body as object), provider: action });
+              if (!parsed.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查仓库地址和 HTTPS 凭据。');
+              return reply
+                .status(201)
+                .send(await github(principal.orgId, actor, { action: 'registerGit', payload: parsed.data }));
+            }
             const { id } = request.params as { id: string };
             if (action === 'verify') {
-              const result = await github(principal.orgId, actor, { action, id }).catch(async (error: unknown) => {
-                await options.recordGithubHealth?.(principal.orgId, id, 'degraded');
+              const provider = await options.findProvider?.(principal.orgId, id);
+              const execute =
+                collaboration && (provider === 'jira' || provider === 'feishu')
+                  ? collaboration(principal.orgId, actor, { action, id })
+                  : github(principal.orgId, actor, { action, id });
+              const result = await execute.catch(async (error: unknown) => {
+                await options.recordIntegrationHealth?.(principal.orgId, id, 'degraded');
                 throw error;
               });
-              await options.recordGithubHealth?.(principal.orgId, id, 'healthy');
+              await options.recordIntegrationHealth?.(principal.orgId, id, 'healthy');
               return reply.send(result);
             }
             const { repo, labels } = z

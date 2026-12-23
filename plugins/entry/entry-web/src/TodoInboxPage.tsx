@@ -1,3 +1,4 @@
+import { Select } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { TODO_CHANNEL_LABELS, type TodoItem, type TodoStatus, type TodoKind } from '@fasrun/plugin-entry-common';
 import {
@@ -14,9 +15,11 @@ import {
 import type { WorkbenchActions, WorkbenchStateSnapshot, WorkbenchWorkSummary } from './types.js';
 import { todoInboxStyles } from './todo-inbox-styles.js';
 
+type TodoWork = Pick<WorkbenchWorkSummary, 'id' | 'key' | 'teamName' | 'repository' | 'triggerMemberName'>;
 export interface TodoInboxPageProps {
-  readonly state: WorkbenchStateSnapshot;
-  readonly actions: WorkbenchActions;
+  readonly state: Pick<WorkbenchStateSnapshot, 'orgName' | 'teamName' | 'todos'> & { works: readonly TodoWork[] };
+  readonly actions: Pick<WorkbenchActions, 'resolveTodo'>;
+  readonly externalFeedback?: boolean;
   readonly memberId?: string;
   readonly canDecide?: boolean;
   readonly getExecution?: ((id: string) => string | undefined) | undefined;
@@ -67,7 +70,15 @@ function Timing({ todo, now }: { todo: TodoItem; now: number }) {
   );
 }
 
-export function TodoInboxPage({ state, actions, memberId, canDecide, getExecution, onOpenWork }: TodoInboxPageProps) {
+export function TodoInboxPage({
+  state,
+  actions,
+  externalFeedback,
+  memberId,
+  canDecide,
+  getExecution,
+  onOpenWork,
+}: TodoInboxPageProps) {
   const [tab, setTab] = useState<TodoStatus>('pending');
   const [filter, setFilter] = useState('全部');
   const [query, setQuery] = useState('');
@@ -152,14 +163,16 @@ export function TodoInboxPage({ state, actions, memberId, canDecide, getExecutio
   }
   function submit(todo: TodoItem, option: string | undefined, note: string) {
     if (!allowed(todo) || submitted.current.has(todo.id) || (!option && !note)) return;
+    const input = {
+      todoId: todo.id,
+      ...(option ? { selectedOptionId: option } : {}),
+      ...(note ? { freeTextAnswer: note } : {}),
+      adoptedRecommendation: !!option && option === recommended(todo)?.id,
+    };
+    if (externalFeedback) return actions.resolveTodo(input);
     submitted.current.add(todo.id);
     try {
-      actions.resolveTodo({
-        todoId: todo.id,
-        ...(option ? { selectedOptionId: option } : {}),
-        ...(note ? { freeTextAnswer: note } : {}),
-        adoptedRecommendation: !!option && option === recommended(todo)?.id,
-      });
+      actions.resolveTodo(input);
       setFeedback('已提交「' + todo.title + '」');
     } catch {
       submitted.current.delete(todo.id);
@@ -248,17 +261,17 @@ export function TodoInboxPage({ state, actions, memberId, canDecide, getExecutio
               </button>
             )}
           </div>
-          <select
+          <Select
             className="sort-select"
             aria-label="待办排序"
             value={isPending ? sort : 'updated'}
-            onChange={(e) => setSort(e.target.value)}
+            onValueChange={(selectedValue) => setSort(selectedValue)}
             hidden={!isPending}
           >
             <option value="urgency">紧迫度优先</option>
             <option value="wait">等待最久</option>
             <option value="updated">最近更新</option>
-          </select>
+          </Select>
           {isPending && (
             <div className="seg-group density">
               {[false, true].map((value) => (
@@ -319,7 +332,7 @@ export function TodoInboxPage({ state, actions, memberId, canDecide, getExecutio
 
 interface CardProps {
   todo: TodoItem;
-  work: WorkbenchWorkSummary | undefined;
+  work: TodoWork | undefined;
   execution: string | undefined;
   now: number;
   onOpenWork: TodoInboxPageProps['onOpenWork'];

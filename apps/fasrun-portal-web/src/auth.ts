@@ -75,6 +75,11 @@ function headers(token: string, orgId: string, teamId: string | null): Record<st
     ...(teamId ? { 'x-fasrun-team-id': teamId } : {}),
   };
 }
+class ScopeResponseError extends Error {
+  constructor(readonly status: number) {
+    super('Core rejected scope');
+  }
+}
 const identity = '/api/identity/v1';
 async function snapshot(payload: JWTPayload, token: string, core: string | null): Promise<PortalAuthSession> {
   const orgId = claim(payload.org_id);
@@ -97,7 +102,10 @@ async function snapshot(payload: JWTPayload, token: string, core: string | null)
         redirect: 'error',
         signal: AbortSignal.timeout(5000),
       });
-      if (!res.ok) throw new Error('Core rejected session');
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new ScopeResponseError(res.status);
+      }
       return res.json() as Promise<unknown>;
     };
     const [accessible, access] = await Promise.all([
@@ -143,7 +151,7 @@ async function snapshot(payload: JWTPayload, token: string, core: string | null)
     !roles.length ||
     (roles.includes('platform_admin') && roles.includes('platform_auditor'))
   )
-    throw new Error('No eligible scope');
+    throw new ScopeResponseError(403);
   return {
     authMode: 'oidc',
     apiBacked: Boolean(core),
@@ -172,7 +180,7 @@ interface Session {
   view: PortalAuthSession;
 }
 // Docker can accept connections before Keycloak has imported the local realm.
-async function localRealmReady(issuer: string) {
+export async function localRealmReady(issuer: string) {
   try {
     const response = await fetch(issuer + '/.well-known/openid-configuration', {
       redirect: 'error',
@@ -194,6 +202,9 @@ export function registerOidc(
   options: PortalOidcOptions,
   env: Readonly<Record<string, string | undefined>>,
   core: string | null,
+  ready: (login: boolean) => Promise<boolean>,
+  maintenance: () => Promise<string>,
+  csp: string,
 ) {
   const issuer = endpoint(options.issuer);
   const portal = endpoint(options.portalUrl ?? env.FASRUN_PORTAL_BASE_URL ?? 'http://127.0.0.1:7013');
@@ -279,27 +290,13 @@ export function registerOidc(
   server.get('/auth/login', async (req, reply) => {
     if (transactions.size >= 2048) return reply.code(429).send();
     const query = req.query as Record<string, unknown>;
-    if (new URL(issuer).hostname === '127.0.0.1' && !(await localRealmReady(issuer))) {
-      const attempt = typeof query.retry === 'string' && /^\d{1,2}$/.test(query.retry) ? Number(query.retry) : 0;
-      const params = new URLSearchParams({ returnTo: safeReturn(query.returnTo) });
-      if (query.idp_hint === 'feishu' || query.idp_hint === 'slack') params.set('idp_hint', query.idp_hint);
-      const retry = '/auth/login?' + params.toString().replaceAll('&', '&amp;');
-      const waiting = attempt < 30;
-      if (waiting) {
-        params.set('retry', String(attempt + 1));
-        reply.header('refresh', '2; url=/auth/login?' + params.toString()).header('retry-after', '2');
-      }
-      const title = waiting ? '正在准备登录服务' : '登录服务暂时不可用';
+    if (!(await ready(true))) {
       return reply
         .code(503)
-        .header(
-          'content-security-policy',
-          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-        )
+        .header('retry-after', '3')
+        .header('content-security-policy', csp)
         .type('text/html; charset=utf-8')
-        .send(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Fasrun</title>
-        <style>body{display:grid;place-items:center;min-height:100dvh;margin:0;background:#f5f8ff;color:#0f172a;font:14px/1.6 system-ui}main{padding:24px;text-align:center}h1{font-size:21px}p{color:#475569}strong,a{color:#1b56c6}</style></head>
-        <body><main><strong>Fasrun 帆驭</strong><h1>${title}</h1><p>${waiting ? '正在等待本机 Keycloak 就绪。页面将自动重试，无需重新初始化。' : '请检查本机 Keycloak 服务和身份域配置后重试。'}</p><a href="${retry}">重新尝试</a></main></body></html>`);
+        .send(await maintenance());
     }
     const state = random(),
       nonce = random(),
@@ -369,12 +366,16 @@ export function registerOidc(
       sessions.set(id, { token, idToken, view, expires: Date.now() + age * 1000 });
       return reply.header('set-cookie', cookie(sid, encrypted, age)).redirect(safeReturn(ticket.returnTo));
     } catch {
+      if (!(await ready(true)))
+        return reply.redirect('/auth/login?returnTo=' + encodeURIComponent(safeReturn(ticket.returnTo)));
       return reply.code(401).send({ error: '登录验证失败，请重新登录。' });
     }
   });
   server.get('/auth/session', async (req, reply) => {
     const session = await current(req);
-    return session ? reply.send(session.view) : reply.code(401).send();
+    return session
+      ? reply.header('x-fasrun-session-ttl-ms', Math.max(1, session.expires - Date.now())).send(session.view)
+      : reply.code(401).send();
   });
   server.post('/auth/scope', async (req, reply) => {
     const session = await current(req);
@@ -386,9 +387,10 @@ export function registerOidc(
       return reply.code(403).send();
     if (org.orgId === session.view.orgId && teamId === session.view.teamId) return reply.code(204).send();
     if (!core) return reply.code(403).send();
-    const { user, provider } = session.view;
+    const previous = session.view;
+    const { user, provider } = previous;
     try {
-      session.view = await snapshot(
+      const next = await snapshot(
         {
           sub: user.sub,
           name: user.name,
@@ -401,9 +403,17 @@ export function registerOidc(
         session.token,
         core,
       );
+      if (session.view !== previous) return reply.code(409).send();
+      const allowed = next.scopes.workbenchScopes.find(
+        (o) => o.orgId === next.orgId && o.memberId === next.user.memberId,
+      );
+      if (teamId === null && !allowed?.allTeamsOption) return reply.code(403).send();
+      session.view = next;
       return reply.code(204).send();
-    } catch {
-      return reply.code(403).send();
+    } catch (error) {
+      if (error instanceof ScopeResponseError && [401, 403].includes(error.status))
+        return reply.code(error.status).send();
+      return reply.code(502).send();
     }
   });
   server.post('/auth/logout', async (req, reply) => {

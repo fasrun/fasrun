@@ -120,3 +120,10 @@ export {
   registerGithubOnboarding,
   type GithubSnapshot,
 } from './application/github-onboarding.js';
+export { gitAdapter, gitPlatforms, gitRepo, readGitRemote, type GitReader } from './application/git-remote.js';
+export {
+  collaborationClient,
+  registerCollaborationOnboarding,
+  type CollaborationCheck,
+} from './application/collaboration-onboarding.js';
+export { registerRotationGateway } from './application/connector-management.js';

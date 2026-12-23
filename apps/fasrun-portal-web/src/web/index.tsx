@@ -1,10 +1,10 @@
-// FASRUN-PORTAL-WEB browser entry assembling all 5 frontend plugins (B1-B5, B7, B16-B18, B20, C1-C3) on Xinghe Tech dataset (SF-7 T008 & T009, D-1, D-8).
+import { applyLanguage, readPortalLocale } from './shell/language.js';
+import { redirectToLogin, scheduleLogin } from './api/login.js';
 import type { PortalAuthSession } from '../auth.js';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { XINGHE_ORG_MAIN_ID } from '@fasrun/plugin-entry-web';
 import type { WorkDetailTabKey } from '@fasrun/plugin-orchestration-web';
-import { PortalWorkbenchApp, type PortalRolePreset } from './PortalWorkbenchApp.js';
+import type { PortalWorkbenchApp as Workbench, PortalRolePreset } from './PortalWorkbenchApp.js';
 
 const VALID_ROLES = new Set<PortalRolePreset>([
   'team_lead',
@@ -26,11 +26,17 @@ async function logout() {
   const { logoutUrl } = (await response.json()) as { logoutUrl: string };
   window.location.assign(logoutUrl);
 }
-function BrowserApp({ session }: { session?: PortalAuthSession }) {
+function BrowserApp({
+  session,
+  PortalWorkbenchApp,
+}: {
+  session?: PortalAuthSession;
+  PortalWorkbenchApp: typeof Workbench;
+}) {
   const initialPath = typeof window !== 'undefined' ? window.location.pathname || '/' : '/';
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const initialTheme = params.get('theme') === 'dark' ? 'dark' : 'light';
-  const initialOrgId = params.get('org') || XINGHE_ORG_MAIN_ID;
+  const initialOrgId = params.get('org');
   const initialTeamId = params.get('team') || null;
   const roleParam = params.get('role') as PortalRolePreset | null;
   const rolePreset: PortalRolePreset = roleParam && VALID_ROLES.has(roleParam) ? roleParam : 'team_lead';
@@ -52,7 +58,7 @@ function BrowserApp({ session }: { session?: PortalAuthSession }) {
       previewSlot={!session && params.get('slot') === 'pure'}
       initialPath={initialPath}
       initialTheme={initialTheme}
-      initialOrgId={initialOrgId}
+      {...(initialOrgId ? { initialOrgId } : {})}
       initialTeamId={initialTeamId}
       rolePreset={rolePreset}
       {...(mobileViewport !== undefined ? { mobileViewport } : {})}
@@ -70,27 +76,75 @@ function BrowserApp({ session }: { session?: PortalAuthSession }) {
 }
 
 async function mount(root: HTMLElement) {
-  let session: PortalAuthSession | undefined;
-  if (document.querySelector('meta[name="fasrun-auth"][content="oidc"]')) {
-    try {
-      const response = await fetch('/auth/session', { cache: 'no-store' });
+  const progress = root.querySelector('progress');
+  const locale = readPortalLocale();
+  const brand = applyLanguage(locale);
+  const labelFor = (cn: string, en: string, tw: string) => (locale === 'en' ? en : locale === 'zh-TW' ? tw : cn);
+  const name = root.querySelector('.boot strong');
+  if (name) name.textContent = brand;
+  progress?.setAttribute('aria-label', labelFor('准备进度', 'Loading progress', '準備進度'));
+  const label = root.querySelector('.boot span');
+  const stage = (step: number, text: string) => {
+    if (progress && label) {
+      progress.value = step;
+      label.textContent = text;
+    }
+  };
+  const authenticated = document.querySelector('meta[name="fasrun-auth"][content="oidc"]');
+  stage(
+    2,
+    authenticated
+      ? labelFor('正在确认登录信息', 'Checking sign-in', '正在確認登入資訊')
+      : labelFor('正在加载工作空间', 'Loading workspace', '正在載入工作空間'),
+  );
+  try {
+    // Fetch the application and session together without showing tenant data before authentication.
+    const app = import('./PortalWorkbenchApp.js');
+    const auth = authenticated ? fetch('/auth/session', { cache: 'no-store' }) : undefined;
+    const [module, response] = await Promise.all([app, auth]);
+    let session: PortalAuthSession | undefined;
+    if (response) {
       if (response.status === 401) {
-        window.location.replace('/auth/login');
+        await response.text();
+        redirectToLogin();
         return;
       }
       if (!response.ok) throw new Error();
       session = (await response.json()) as PortalAuthSession;
       if (session.authMode !== 'oidc') throw new Error();
-    } catch {
-      root.textContent = '无法读取登录信息，请刷新页面重试。';
-      return;
+      scheduleLogin(Number(response.headers.get('x-fasrun-session-ttl-ms')));
     }
+    stage(3, labelFor('正在准备工作台', 'Preparing workspace', '正在準備工作台'));
+    await document.fonts.ready;
+    stage(4, labelFor('准备就绪', 'Ready', '準備就緒'));
+    // As in setup, keep the first frame visible even on a warm cache.
+    if (authenticated && progress && performance.now() < 800)
+      await new Promise((resolve) => window.setTimeout(resolve, 800 - performance.now()));
+    createRoot(root).render(
+      <StrictMode>
+        <BrowserApp PortalWorkbenchApp={module.PortalWorkbenchApp} {...(session ? { session } : {})} />
+      </StrictMode>,
+    );
+  } catch {
+    window.dispatchEvent(new Event('fasrun:check-service'));
+    if (label && progress) {
+      progress.remove();
+      label.textContent = labelFor(
+        '工作空间加载失败，请刷新页面重试。',
+        'Could not load the workspace. Please reload.',
+        '工作空間載入失敗，請重新整理頁面。',
+      );
+      const retry = document.createElement('a');
+      retry.href = window.location.href;
+      retry.textContent = labelFor('重新加载', 'Reload', '重新載入');
+      label.after(retry);
+    } else
+      root.textContent = labelFor(
+        '工作空间加载失败，请刷新页面重试。',
+        'Could not load the workspace. Please reload.',
+        '工作空間載入失敗，請重新整理頁面。',
+      );
   }
-  createRoot(root).render(
-    <StrictMode>
-      <BrowserApp {...(session ? { session } : {})} />
-    </StrictMode>,
-  );
 }
 const root = document.getElementById('root');
 if (root) void mount(root);

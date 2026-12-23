@@ -1,3 +1,4 @@
+import { defaultMappings } from '@fasrun/plugin-connect-common';
 // Unit tests for @fasrun/plugin-connect-backend-module-jira against local 127.0.0.1 JiraSimulator (SF-8 T005, D-5, R-connect-008, TC-TEAM-002).
 import { ErrorCodes } from '@fasrun/contracts-core';
 import { createJiraSimulator, type JiraSimulatorHttpServer } from '@fasrun/test-utils';
@@ -407,4 +408,17 @@ describe('Jira Cloud REST v3 client, reconciliation & internal routes against Ji
     await server.close();
     expect(connectJiraModule.$$type).toBe('@fasrun/BackendFeature');
   });
+});
+
+it('applies saved connector fields and team overrides without reading write-only values', () => {
+  const mapping = defaultMappings('jira');
+  mapping.fieldMapping.title = { field: 'customTitle', direction: 'both' };
+  mapping.fieldMapping.description.direction = 'write';
+  mapping.teamStatusMapping.push({ teamId: 'team-a', workStatus: 'done', ticketStatus: 'Approved' });
+  const normalized = JIRA_PROVIDER_ADAPTER.normalizeWebhook!(
+    'jira:issue_updated',
+    { issue: { key: 'APP-7', fields: { customTitle: 'Mapped', description: 'ignored', status: 'Approved' } } },
+    { ...mapping, teamId: 'team-a' },
+  );
+  expect(normalized.workItem).toMatchObject({ title: 'Mapped', bodyText: '', state: 'closed' });
 });

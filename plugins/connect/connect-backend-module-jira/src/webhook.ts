@@ -1,6 +1,7 @@
 // Jira Cloud webhook HMAC-SHA256 verification and configurable field/status normalization (SF-8 T005, D-5, R-connect-008).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
+  inboundTicketMapping,
   mapJiraUnifiedStatusToWorkItemState,
   resolveJiraUnifiedStatus,
   type JiraFieldMapping,
@@ -120,19 +121,22 @@ export function normalizeJiraWebhookPayload(
     };
   }
 
-  const issueTypeKey = fieldMapping?.issueTypeField ?? 'issuetype';
-  const priorityKey = fieldMapping?.priorityField ?? 'priority';
+  const mapping = inboundTicketMapping(config);
+  const issueTypeKey = mapping.field('type', fieldMapping?.issueTypeField ?? 'issuetype');
+  const priorityKey = mapping.field('priority', fieldMapping?.priorityField ?? 'priority');
   const labelsKey = fieldMapping?.labelsField ?? 'labels';
-  const assigneeKey = fieldMapping?.assigneeField ?? 'assignee';
+  const assigneeKey = mapping.field('assignee', fieldMapping?.assigneeField ?? 'assignee');
 
   const issueType = readNamedField(fields, issueTypeKey) ?? 'Task';
   const priority = readNamedField(fields, priorityKey) ?? 'Medium';
-  const rawStatus = readNamedField(fields, 'status') ?? 'To Do';
-  const unifiedStatus = resolveJiraUnifiedStatus(rawStatus, {
-    ...(teamId ? { teamId } : {}),
-    projectKey,
-    ...(teamStatusMap ? { teamStatusMap } : {}),
-  });
+  const rawStatus = readNamedField(fields, mapping.field('status', 'status')) ?? 'To Do';
+  const unifiedStatus =
+    mapping.status(rawStatus) ??
+    resolveJiraUnifiedStatus(rawStatus, {
+      ...(teamId ? { teamId } : {}),
+      projectKey,
+      ...(teamStatusMap ? { teamStatusMap } : {}),
+    });
   const state = mapJiraUnifiedStatusToWorkItemState(unifiedStatus);
 
   const rawLabels = fields[labelsKey];
@@ -159,9 +163,9 @@ export function normalizeJiraWebhookPayload(
     (typeof reporterRec?.['displayName'] === 'string' ? reporterRec['displayName'] : undefined) ??
     'jira-unknown';
 
-  const summary =
-    typeof fields['summary'] === 'string' && fields['summary'].trim().length > 0 ? fields['summary'].trim() : issueKey;
-  const description = extractText(fields['description']);
+  const title = fields[mapping.field('title', 'summary')];
+  const summary = typeof title === 'string' && title.trim() ? title.trim() : issueKey;
+  const description = extractText(fields[mapping.field('description', 'description')]);
 
   payloadSummary['jiraStatus'] = rawStatus;
   payloadSummary['unifiedStatus'] = unifiedStatus;

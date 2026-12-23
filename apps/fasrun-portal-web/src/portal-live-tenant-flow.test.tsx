@@ -34,6 +34,7 @@ const permissions = [
   'work.answer',
   'repo.settings',
   'integration.manage',
+  'cost.view',
   'insight.usage_view',
 ];
 const tenant = { ...session, apiBacked: true, permissions };
@@ -46,11 +47,35 @@ it.each(['light', 'dark'] as const)(
     let active = tenant,
       revision = 0;
     let pending = true;
+    let traceFailure = false;
+    let failRead = true;
+    const notices = ['n1', 'n2', 'n3'].map((id, index) => ({
+      id,
+      orgId: org.orgId,
+      recipientMemberId: org.memberId,
+      title: '订单更新 ' + id,
+      summary: '已受理',
+      workId: 'wrk_1',
+      createdAt: '2026-12-20T00:00:00Z',
+      channelDeliveryStatus: { workbench: 'delivered' },
+      readAt: index === 2 ? '2026-12-20T00:01:00Z' : null,
+      savedAt: null as string | null,
+    }));
+    const baseline = {
+      id: 'pol_active',
+      category: 'content_exclusion',
+      scopeType: 'organization',
+      scopeRefId: org.orgId,
+      name: '组织安全基线',
+      rulePayload: { maxAutonomyLevel: 'L2', excludedPaths: ['.env'] },
+    };
+    let proposal: object | undefined;
     const called: string[] = [];
     const connections: object[] = [];
-    const repos: { id: string; repo: string; teamId: string }[] = [],
+    const repos: { id: string; repo: string; teamId: string; autonomyLevel: string; updatedAt: string }[] = [],
       works: { id: string; title: string }[] = [];
     const repo = 'owner/orders';
+    let mcpEnabled = true;
     const respond = (value: unknown) =>
       Promise.resolve(new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal(
@@ -59,6 +84,49 @@ it.each(['light', 'dark'] as const)(
         called.push(url);
         const body = JSON.parse(typeof options.body === 'string' ? options.body : '{}') as Record<string, string>;
         const path = url.split('?')[0]!;
+        if (path.endsWith('/budgets'))
+          return respond({
+            items: [
+              { policy: { orgId: 'other', scopeType: 'team', scopeRefId: 'team-a', monthlyLimit: 100 }, usagePct: 99 },
+              {
+                policy: { orgId: 'org-a', scopeType: 'organization', scopeRefId: 'org-a', monthlyLimit: 100 },
+                usagePct: 34,
+              },
+              {
+                policy: { orgId: 'org-a', scopeType: 'team', scopeRefId: 'team-a', monthlyLimit: 100 },
+                usagePct: 47,
+                teamApiCallCount: 15,
+                personalSubscriptionCallCount: 2,
+                personalSubscriptionTokens: 150,
+              },
+            ],
+          });
+        if (path.endsWith('/security-policies')) return respond({ items: [baseline] });
+        if (path.endsWith('/security-policies/proposals')) {
+          if (options.method === 'POST') {
+            expect(body).toMatchObject({
+              targetPolicyId: baseline.id,
+              rulePayload: { maxAutonomyLevel: 'L3', excludedPaths: ['.env'] },
+            });
+            proposal = {
+              ...body,
+              id: 'proposal',
+              proposedBy: org.memberId,
+              status: 'proposed',
+              createdAt: new Date().toISOString(),
+            };
+            return respond({ proposal });
+          }
+          return respond({ items: proposal ? [proposal] : [] });
+        }
+        if (path.endsWith('/proposals/proposal/confirm')) {
+          expect(active.user.memberId).not.toBe(org.memberId);
+          baseline.rulePayload.maxAutonomyLevel = 'L3';
+          proposal = undefined;
+          return respond({});
+        }
+        if (path.endsWith('/assistant/gateway'))
+          return respond({ orgId: active.orgId, teamId: active.teamId, status: 'unconfigured' });
         if (path.endsWith('/me/scopes')) return respond(active.scopes);
         if (path.endsWith('/me/profile')) return respond({ member: { name: active.user.name, orgId: active.orgId } });
         if (path.endsWith('/me/permissions'))
@@ -66,6 +134,41 @@ it.each(['light', 'dark'] as const)(
             orgId: active.orgId,
             memberId: active.user.memberId,
             effective: { permissions: active.permissions.map((permission) => ({ permission, allowed: true })) },
+          });
+        if (path.endsWith('/traces')) {
+          if (traceFailure) return Promise.resolve(new Response(null, { status: 503 }));
+          return respond({
+            items: [
+              { orgId: org.orgId, teamId: 'team-a', status: 'error', startTimeMs: 1 },
+              { orgId: org.orgId, teamId: 'team-a', status: 'ok', startTimeMs: 1 },
+              { orgId: org.orgId, teamId: 'team-b', status: 'error', startTimeMs: 1 },
+              { orgId: 'other', teamId: 'team-a', status: 'error', startTimeMs: 1 },
+            ],
+          });
+        }
+        if (path.endsWith('/plugins/requests'))
+          return respond({
+            items: [
+              { orgId: org.orgId, status: 'pending_security_review' },
+              { orgId: org.orgId, status: 'security_reviewed' },
+              { orgId: org.orgId, status: 'approved' },
+              { orgId: 'other', status: 'security_reviewed' },
+            ],
+          });
+        if (path.endsWith('/admin-templates'))
+          return respond({ items: [org.orgId, org.orgId, org.orgId, 'other'].map((orgId) => ({ orgId })) });
+        if (path.endsWith('/admin-runtime'))
+          return respond({
+            orgId: active.orgId,
+            memberId: active.user.memberId,
+            teamId: active.teamId,
+            nodes: [],
+            dispatchQueue: [],
+            escalations: [],
+            teamBacklogs: [],
+            running: 1,
+            failed: 0,
+            waiting: 2,
           });
         if (path.endsWith('/workbench-summary')) {
           const matching = active.orgId === org.orgId;
@@ -76,6 +179,7 @@ it.each(['light', 'dark'] as const)(
             teamId: active.teamId,
             activeWorks,
             pendingTodos: activeWorks && pending ? 1 : 0,
+            currentSpecs: matching ? repos.length : 0,
             openDrifts: 0,
             repositories: matching ? repos.length : 0,
             totalNodes: activeWorks ? 1 : 0,
@@ -98,6 +202,23 @@ it.each(['light', 'dark'] as const)(
             byRepository: active.orgId === org.orgId && works.length ? [{ key: repo, teamApiCostUsd: 3.25 }] : [],
           });
         if (active.orgId !== org.orgId) return respond({ items: [] });
+        if (path.endsWith('/notifications'))
+          return respond({
+            items: [
+              ...notices,
+              { ...notices[0], orgId: 'other', title: '外部组织私信' },
+              { ...notices[0], recipientMemberId: 'other', title: '其他收件人' },
+            ],
+          });
+        if (path.includes('/notifications/')) {
+          const item = notices.find((n) => path.includes('/' + n.id + '/'))!;
+          const now = new Date().toISOString();
+          if (path.endsWith('/read')) {
+            if (failRead && item.id === 'n2') return Promise.resolve(new Response('', { status: 503 }));
+            item.readAt = now;
+          } else if (path.endsWith('/save')) item.savedAt = body.saved ? now : null;
+          return respond(item);
+        }
         if (path.endsWith('/todos'))
           return respond({
             items:
@@ -105,6 +226,9 @@ it.each(['light', 'dark'] as const)(
                 ? [
                     {
                       id: 'td1',
+                      assigneeMemberIds: [active.user.memberId],
+                      externalCardRefs: [],
+                      createdAt: new Date().toISOString(),
                       workId: 'wrk_2',
                       status: 'pending',
                       kind: 'waiting_input',
@@ -112,6 +236,7 @@ it.each(['light', 'dark'] as const)(
                       changeSummarySinceLastView: [],
                       decisionCard: {
                         blockingReason: '请核对受理信息',
+                        allowFreeTextAnswer: true,
                         options: [{ id: 'confirm', label: '确认', value: 'confirmed', recommended: true }],
                       },
                     },
@@ -119,9 +244,19 @@ it.each(['light', 'dark'] as const)(
                 : [],
           });
         if (path.endsWith('/todos/td1/resolve')) {
+          if (body.answerText) {
+            expect(body.answerText).toBe('保留订单备注');
+            expect(body.selectedOptionId).toBeUndefined();
+            return Promise.resolve(new Response('', { status: 503 }));
+          }
           expect(body.selectedOptionId).toBe('confirm');
           pending = false;
           return respond({});
+        }
+        if (path.endsWith('/integrations/jira') || path.endsWith('/integrations/feishu')) {
+          expect(body.repo).toBeUndefined();
+          expect(body.orgId).toBeUndefined();
+          return respond({ id: 'collaboration' });
         }
         if (path.endsWith('/integrations/github')) {
           expect(body.repo).toBe(repo);
@@ -135,6 +270,24 @@ it.each(['light', 'dark'] as const)(
           });
           return respond({ id: 'int_1' });
         }
+        if (path.endsWith('/mcp-clients/mcp1') && options.method === 'PUT') {
+          expect(body).toEqual({ enabled: false });
+          mcpEnabled = false;
+          return respond({});
+        }
+        if (path.endsWith('/mcp-clients'))
+          return respond({
+            items: [
+              {
+                id: 'mcp1',
+                clientId: 'team-ide',
+                name: 'Team IDE',
+                allowedGroups: ['work'],
+                allowedScopes: ['work.view'],
+                enabled: mcpEnabled,
+              },
+            ],
+          });
         if (path.endsWith('/integrations')) return respond({ items: connections });
         if (path.endsWith('/repo-settings'))
           return respond({
@@ -144,7 +297,9 @@ it.each(['light', 'dark'] as const)(
           });
         if (path.endsWith('/repos/connect')) {
           expect(body.repo).toBe(repo);
-          repos.push({ id: 'repo', repo, teamId: 'team-a' });
+          expect(body.integrationId).toBe('int_1');
+          expect(body.autonomyLevel).toBe('L2');
+          repos.push({ id: 'repo', repo, teamId: 'team-a', autonomyLevel: 'L2', updatedAt: new Date().toISOString() });
           return respond({ specCount: 1 });
         }
         if (path.endsWith('/repos/sync')) return respond({ specCount: 1 });
@@ -210,9 +365,9 @@ it.each(['light', 'dark'] as const)(
     const click = async (text: string) => {
       const button = [
         ...el.querySelectorAll<HTMLButtonElement>(
-          '.tenant-page button, .hb-home button,.fr-intro button,.fr-help button',
+          '[data-testid=page-admin-open-access] button,[data-testid=page-admin-integrations] button, .wl button, .repo-page button, .tenant-page button, .hb-home button,.fr-intro button,.fr-help button',
         ),
-      ].find((b) => b.textContent === text);
+      ].find((b) => b.textContent === text || b.getAttribute('aria-label') === text);
       expect(button, text).toBeDefined();
       await act(async () => {
         button!.click();
@@ -225,20 +380,34 @@ it.each(['light', 'dark'] as const)(
       );
     try {
       await render('/');
+      const press = async (node: HTMLElement | null | undefined) => {
+        expect(node).toBeTruthy();
+        await act(async () => {
+          node!.click();
+          await Promise.resolve();
+        });
+      };
       const get = (testId: string) => el.querySelector<HTMLElement>('[data-testid="' + testId + '"]');
       expect(get('page-workbench-home')).toBeTruthy();
       expect(get('home-todos-empty')?.textContent).not.toContain('接入第一个开发仓库');
       expect(el.querySelector('dialog[open]')?.textContent).toContain('接入第一个开发仓库');
       expect(get('nav-item-environment.nav.machines')).toBeTruthy();
-      expect(get('toggle-surface-btn')).toBeTruthy();
-      expect(get('quota-trigger')?.textContent).toContain('暂无节点');
+      expect(get('toggle-surface-btn')).toBeNull();
+      expect(get('quota-trigger')?.textContent).toContain('团队机器在线0 / 0 节点在线');
       await accessible();
       await click('了解功能');
       expect(el.querySelector('[aria-current="step"]')?.textContent).toContain('接入开发仓库');
       await click('下一步');
       expect(el.querySelector('[aria-current="step"]')?.textContent).toContain('查看现行规格');
       await accessible();
-      await click('稍后再说');
+      expect(el.querySelector('dialog[open]')).toBeNull();
+      expect(el.querySelector('[data-guide-target]')?.textContent).toContain('规格');
+      await click('标记完成');
+      await click('撤销完成标记');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 1 / 6');
+      await click('收起引导');
+      expect(el.querySelector('[data-guide-target]')).toBeNull();
+      expect(document.activeElement).toBe(get('help-trigger'));
       await render('/');
       expect(el.querySelector('dialog[open]')).toBeNull();
       expect(el.textContent).not.toContain('接入第一个开发仓库');
@@ -246,42 +415,241 @@ it.each(['light', 'dark'] as const)(
       expect(get('workbench-card-machines')).toBeTruthy();
       expect(get('workbench-card-cost')).toBeTruthy();
       await click('编辑卡片');
-      expect(get('workbench-edit-panel')).toBeTruthy();
+      expect(get('workbench-edit-panel')?.querySelector('[data-fasrun-form] .hint-muted')).toBeTruthy();
+      for (const label of ['取消', '恢复默认', '添加卡片']) {
+        const control = el.querySelector<HTMLButtonElement>('.hb-heading button[aria-label="' + label + '"]')!;
+        expect(control.querySelector('svg')).toBeTruthy();
+        expect([control.style.width, control.style.height]).toEqual(['36px', '36px']);
+        expect(control.dataset.shellTip).toBe(label);
+      }
+      const editor = get('home-card-editor')!;
+      expect(editor.querySelector('[data-fasrun-form] .field-label')).toBeTruthy();
+      expect(editor.querySelector('.hb-editor-fields .hb-submit-bar')).toBeNull();
+      expect(editor.querySelector('.hb-submit-bar')).toBeTruthy();
+      await click('执行中全宽');
+      expect(get('workbench-card-running')?.dataset.wide).toBe('true');
+      await click('执行中单列');
+      expect(get('workbench-card-running')?.dataset.wide).toBe('false');
       await click('完成编辑');
       await accessible();
+      const nav = () =>
+        Array.from(el.querySelectorAll('[data-nav-item-id]'), (item) => item.getAttribute('data-nav-item-id'));
+      act(() => {
+        root.render(
+          <PortalWorkbenchApp
+            key={++revision}
+            initialPath="/admin/dispatch"
+            rolePreset="org_admin"
+            initialTheme={theme}
+          />,
+        );
+      });
+      const expected = nav();
+      expect(expected).toHaveLength(14);
+      expect(expected).toContain('connect.nav.admin.open-access');
+      const beforeAdmin = active;
+      active = {
+        ...tenant,
+        roles: ['org_admin'],
+        permissions: [
+          ...permissions,
+          'member.manage',
+          'plugin.approve',
+          'plugin.request',
+          'policy.propose',
+          'automation.manage',
+          'merge.auto_rule',
+          'audit.view',
+          'schedule.dispatch',
+          'observe.view',
+        ],
+      };
+      await render('/admin/dispatch');
+      expect(nav()).toEqual(expected);
+      for (const id of ['page-admin-dispatch', 'global-status-bar', 'health-trigger', 'quota-trigger'])
+        expect(get(id)).toBeTruthy();
+      expect(get('nav-item-connect.nav.admin.integrations')?.textContent).toContain('连接器');
+      expect(get('status-bar-active-works')?.textContent).toContain('1');
+      const navCounts = () =>
+        Array.from(el.querySelectorAll('[data-testid^="nav-badge-"]'), (item) => item.textContent);
+      expect(navCounts()).toEqual(['0', '1', '0', '2', '3']);
       await render('/admin/integrations');
+      expect(navCounts()).toEqual(['0', '1', '0', '2', '3']);
+      expect(get('nav-badge-governance.nav.admin.plugins')?.classList.contains('fr-alert-count')).toBe(true);
+      active = { ...active, teamId: 'team-c' };
+      await render('/admin/integrations');
+      expect(navCounts()).toEqual(['0', '0', '0', '2', '3']);
+      traceFailure = true;
+      await render('/admin/integrations');
+      expect(get('nav-badge-insight.nav.admin.traces')).toBeNull();
+      expect(navCounts()).toEqual(['0', '0', '2', '3']);
+      traceFailure = false;
+      const requestStart = called.length;
+      active = beforeAdmin;
+      await render('/admin/integrations');
+      expect(navCounts()).toEqual([]);
+      expect(called.slice(requestStart).some((url) => /traces|admin-templates|plugins\/requests/.test(url))).toBe(
+        false,
+      );
+      expect(get('c9-tab-integrations')).toBeTruthy();
+      expect(get('page-admin-integrations')?.textContent).not.toContain('MCP');
+      expect(el.textContent).not.toContain('星河');
+      await click('新增连接器');
+      for (const [provider, fields] of [
+        [
+          'jira',
+          {
+            siteUrl: 'https://example.atlassian.net',
+            accountEmail: 'admin@example.test',
+            projectKey: 'APP',
+            token: 'offline-test',
+            webhookSecret: 'test-webhook',
+          },
+        ],
+        [
+          'feishu',
+          { appId: 'cli_test', scope: 'oc_team', appSecret: 'offline-test', verificationToken: 'test-verification' },
+        ],
+      ] as const) {
+        await press(el.querySelector('[data-provider=' + provider + ']'));
+        for (const [field, value] of Object.entries(fields))
+          el.querySelector<HTMLInputElement>('input[name=' + field + ']')!.value = value;
+        await submit('name', provider);
+        expect(called).toContain('/api/connect/v1/integrations/' + provider);
+        expect(el.querySelector('[data-testid=c9-register-submit]')).toBeNull();
+        await click('新增连接器');
+      }
       el.querySelector<HTMLInputElement>('input[name="token"]')!.value = 'offline-test';
-      await submit('repo', repo);
+      const scope = el.querySelector<HTMLTextAreaElement>('textarea[name=repo]')!;
+      scope.value = repo;
+      await act(async () => {
+        scope.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
       expect(el.textContent).toContain('GitHub · ' + repo);
       await click('验证连接');
       expect(called).toContain('/api/connect/v1/integrations/int_1/verify');
+      await render('/admin/open-access');
+      expect(get('page-admin-open-access')).toBeTruthy();
+      expect(get('c9-mcp-row-team-ide')).toBeTruthy();
+      await press(get('c9-mcp-toggle-team-ide'));
+      expect(mcpEnabled).toBe(true);
+      await click('取消');
+      expect(mcpEnabled).toBe(true);
+      await press(get('c9-mcp-toggle-team-ide'));
+      await click('确认停用并拒签');
+      expect(get('c9-mcp-status-team-ide')?.textContent).toContain('已停用');
       await accessible();
       await render('/');
       act(() => get('help-trigger')!.click());
       await click('新手入门');
-      await click('前往仓库 →');
-      await submit('repo', repo);
+      const path = () => el.querySelector('[aria-current="step"]')?.textContent;
+      expect(path()).toContain('查看现行规格');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 1 / 6');
+      const jump = (i: number) =>
+        act(() => el.querySelectorAll<HTMLButtonElement>('.fr-intro-guide ol button')[i]!.click());
+      jump(5);
+      await click('完成引导');
+      expect(path()).toContain('查看现行规格');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 2 / 6');
+      await click('下一步');
+      await click('下一步');
+      expect(get('topbar-create-work')!.parentElement?.hasAttribute('data-guide-target')).toBe(true);
+      await click('下一步');
+      await click('下一步');
+      expect(el.textContent).toContain('入门路径已全部完成');
+      await click('重新浏览');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 6');
+      await click('前往仓库');
+      if (window.matchMedia('(max-width: 1180px)').matches) {
+        expect(el.querySelector('.fr-intro-guide')).toBeNull();
+        act(() => get('help-trigger')!.click());
+        await click('新手入门');
+      }
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 1 / 6');
+      await click('关闭新手入门');
+      expect(el.textContent).toContain('暂无已接入仓库');
+      await press(el.querySelector('.repo-guide'));
+      expect(el.querySelector('.fr-dialog')).toBeNull();
+      expect(get('c9-tab-integrations')).toBeTruthy();
+      await click('新增连接器');
+      expect(el.querySelector('[name=token]')).not.toBeNull();
+      await render('/repos');
+      await click('添加仓库');
+      expect(el.querySelectorAll('.repo-platforms [role=radio]')).toHaveLength(4);
+      expect(el.querySelectorAll('.repo-platforms button:disabled')).toHaveLength(0);
+      expect(el.querySelector<HTMLInputElement>('input[placeholder="留空自动读取，如 main"]')?.readOnly).toBe(true);
+      for (const choice of [1, 2, 3, 0]) {
+        const button = el.querySelectorAll<HTMLButtonElement>('.repo-platforms button')[choice]!;
+        await press(button);
+        expect(button.getAttribute('aria-checked')).toBe('true');
+      }
+      expect(el.querySelector('.repo-limit')?.textContent).toContain('如需提升请联系组织管理员');
+      expect(el.querySelector('.repo-limit button')).toBeNull();
+      expect(el.querySelector<HTMLInputElement>('.repo-choice input:checked')?.value).toBe('L2');
+      expect(el.querySelector<HTMLInputElement>('.repo-choice input[value=L3]')?.disabled).toBe(true);
+      await accessible();
+      await submit('repo', 'invalid');
+      expect(el.textContent).toContain('请输入有效的 GitHub 仓库路径');
+      await submit('repo', 'git@github.com:owner/other.git');
+      expect(el.querySelector('.repo-path small')?.textContent).toBe('SSH');
+      expect(el.textContent).toContain('所选连接器未覆盖此仓库');
+      await submit('repo', 'https://github.com/' + repo + '.git');
       expect(el.textContent).toContain(repo);
+      await press(el.querySelector<HTMLButtonElement>('.repo-name'));
       await click('同步 Fasfile 与规格');
       await click('同步仓库 Issue');
       expect(el.textContent).toContain('新增 1 项工作');
       await accessible();
       await render('/specs');
-      expect(el.textContent).toContain('R-orders-001');
+      expect(get('page-current-specs')?.textContent).toContain('R-orders-001');
       await render('/knowledge');
+      expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
       await render('/todos');
+      expect(get('page-todo-inbox')?.textContent).toContain('确认订单受理');
+      await press(get('topbar-notifications-btn'));
+      const drawer = get('notifications-drawer')!;
+      expect(drawer.textContent).toContain('全部 (3)');
+      expect(drawer.textContent).toContain('未读 (2)');
+      expect(drawer.textContent).not.toMatch(/外部组织私信|其他收件人/);
+      await press(drawer.querySelector<HTMLElement>('nav button:nth-child(2)'));
+      expect(drawer.querySelectorAll('article')).toHaveLength(2);
+      await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
+      expect(get('toast-stack')?.textContent).toContain('1 条通知更新失败');
+      expect(drawer.querySelectorAll('article')).toHaveLength(1);
+      expect(get('topbar-notifications-btn')?.getAttribute('aria-label')).toContain('1 条未读');
+      failRead = false;
+      await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
+      expect(drawer.textContent).toContain('暂无未读通知');
       await render('/notifications');
+      expect(get('page-notifications')?.textContent).not.toMatch(/外部组织私信|其他收件人/);
+      expect(get('topbar-notifications-btn')?.getAttribute('aria-label')).toContain('0 条未读');
+      await press(get('notif-save-n1'));
+      await render('/notifications');
+      expect(get('notif-save-n1')?.textContent).toBe('取消保存');
+      await press(get('notif-save-n1'));
+      expect(get('notif-save-n1')?.textContent).toBe('保存');
+      await accessible();
       await render('/admin/integrations');
       await render('/works');
       expect(el.textContent).toContain('修复订单校验');
+      expect(get('work-list-search')).toBeTruthy();
+      await click('分屏');
+      expect(el.querySelector('.wl-preview')).toBeTruthy();
+      await click('关闭分屏');
       await click('发起工作');
+      expect(get('page-create-work')).toBeTruthy();
       await submit('title', '确认订单状态');
-      expect(el.textContent).toContain('auth_1');
+      expect(get('page-work-detail')?.textContent).toContain('auth_1');
       await render('/works');
       expect(el.textContent).toContain('确认订单状态');
       expect(called).toContain('/api/connect/v1/integrations/int_1/sync-issues');
+      const welcomeKey = 'fasrun.welcome.' + JSON.stringify([active.orgId, active.user.memberId]);
+      localStorage.removeItem(welcomeKey);
       await render('/');
       expect(get('kpi-running-value')?.textContent).toBe('1');
+      expect(el.querySelector('.fr-intro')).toBeNull();
+      expect(localStorage.getItem(welcomeKey)).toBeNull();
       expect(get('workbench-card-running')?.textContent).toContain('修复订单校验');
       expect(get('workbench-card-machines')?.textContent).toContain('runner-orders');
       expect(get('workbench-card-cost')?.textContent).toContain('$3.25');
@@ -289,18 +657,36 @@ it.each(['light', 'dark'] as const)(
       await accessible();
       expect(get('nav-badge-orchestration.nav.works')?.textContent).toBe('2');
       expect(get('nav-badge-knowledge.nav.repos')?.textContent).toBe('1');
+      expect(get('nav-badge-spec.nav.current')?.textContent).toBe('1');
       expect(get('nav-badge-entry.nav.todos')?.textContent).toBe('1');
-      expect(get('quota-trigger')?.textContent).toContain('1 / 1 节点在线');
+      expect(get('quota-trigger')?.textContent).toContain('团队机器在线1 / 1 节点在线');
+      expect(get('quota-trigger')?.querySelector('.quota-plan')?.textContent).toContain('核心研发组');
+      expect(get('quota-trigger')?.querySelector('.quota-link')?.textContent).toBe('查看详情');
+      expect(get('quota-trigger')?.querySelector<HTMLElement>('.quota-fill')?.style.width).toBe('100%');
+      await click('含在跑列 1');
+      expect(el.querySelectorAll('.hb-lane')).toHaveLength(4);
+      expect(get('kpi-pending-todos-value')?.textContent).toBe('1');
+      await click('回复与详情');
+      const reply = get('home-decision-drawer')!.querySelector('textarea')!;
+      act(() => {
+        Reflect.set(HTMLTextAreaElement.prototype, 'value', '保留订单备注', reply);
+        reply.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await click('提交回复');
+      expect(reply.value).toBe('保留订单备注');
+      expect(get('toast-stack')?.textContent).toContain('请求失败');
+      expect(get('home-decision-drawer')?.querySelector('[role=alert]')).toBeNull();
+      await click('关闭待办详情');
       await click('采用推荐');
       expect(get('kpi-pending-todos-value')?.textContent).toBe('0');
       await render('/');
       expect(get('home-todo-item-td1')).toBeNull();
-      expect(get('nav-badge-entry.nav.todos')).toBeNull();
+      expect(get('nav-badge-entry.nav.todos')?.textContent).toBe('0');
       await act(async () => {
         get('quota-trigger')!.click();
         await Promise.resolve();
       });
-      expect(el.querySelector('.tenant-page')?.textContent).toContain('runner-orders');
+      expect(get('page-member-machines')?.textContent).toContain('runner-orders');
       for (const page of ['analytics', 'costs', 'activity']) {
         await act(async () => {
           get('nav-item-insight.nav.workbench.' + page)!.click();
@@ -308,6 +694,67 @@ it.each(['light', 'dark'] as const)(
         });
         expect(called.some((url) => url.startsWith('/api/insight/v1/me/' + page + '?'))).toBe(true);
       }
+      pending = true;
+      await render('/todos');
+      await press(get('todo-adopt-btn-td1'));
+      expect(pending).toBe(false);
+      expect(get('todo-card-td1')).toBeNull();
+      expect(get('toast-stack')?.textContent).toContain('待办已处理');
+      await press(get('agent-entry'));
+      expect(get('agent-page')?.textContent).toContain('团队尚未接入模型网关');
+      expect(get('agent-page')?.textContent).toContain('修复订单校验');
+      expect(el.querySelector('.fr-drawer')).toBeNull();
+      expect(get('agent-entry')?.getAttribute('aria-label')).toContain('离线');
+      await accessible();
+      active = { ...tenant, permissions: [...permissions, 'policy.propose'] };
+      await render('/repos');
+      await press(get('user-menu-trigger-topbar'));
+      expect(get('menu-quota')?.textContent).toContain('47%');
+      expect(get('menu-quota')?.textContent).not.toContain('示例数据');
+      await press(get('menu-quota'));
+      expect(get('quota-drawer')?.textContent).toContain('47%');
+      await press(el.querySelector('[data-testid=quota-drawer] header button'));
+      await press(get('user-menu-trigger-topbar'));
+      await press(get('open-profile'));
+      await press(el.querySelector('[data-language=en]'));
+      await press(get('profile-theme-toggle'));
+      await render('/repos');
+      expect(get('page-repositories')?.querySelector('h1')?.textContent).toBe('Repositories');
+      expect(get('fasrun-portal-shell')?.getAttribute('data-theme')).toBe(theme === 'dark' ? 'light' : 'dark');
+      await click('Add repository');
+      expect(get('repo-editor-new')?.textContent).toContain('Connect repository');
+      expect(el.querySelector('.repo-limit button')?.textContent).toBe('Change limit');
+      await accessible();
+      expect(el.querySelector('select')).toBeNull();
+      const pref = 'fasrun.personal.' + JSON.stringify([active.orgId, active.user.memberId]);
+      localStorage.removeItem(pref + '.locale');
+      localStorage.removeItem(pref + '.theme');
+      await render('/repos');
+      expect(el.querySelector('.repo-heading')?.textContent).not.toContain('调整上限');
+      await click('添加仓库');
+      expect(el.querySelector('.repo-limit strong')?.textContent).toBe('L2');
+      await press(el.querySelector('.repo-choice input[value=L1]'));
+      await click('调整上限');
+      expect(el.querySelector('.fr-dialog')?.textContent).toContain('放弃并前往调整');
+      await press(el.querySelector('.fr-dialog footer button'));
+      expect(el.querySelector<HTMLInputElement>('.repo-choice input:checked')?.value).toBe('L1');
+      await click('调整上限');
+      await click('放弃并前往调整');
+      expect(get('page-admin-security-policies')?.textContent).toContain('L2');
+      await press(el.querySelector('.tenant-page [role=combobox]'));
+      await press([...el.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === 'L3'));
+      await click('提交提案');
+      expect(get('page-admin-security-policies')?.textContent).toContain('不能确认自己的提案');
+      active = {
+        ...active,
+        user: { ...active.user, memberId: 'sec-admin' },
+        roles: ['security_admin'],
+        permissions: [...active.permissions, 'policy.confirm'],
+      };
+      await render('/admin/security-policies');
+      await accessible();
+      await click('确认变更');
+      expect(get('page-admin-security-policies')?.textContent).toContain('组织自主等级上限 · L3');
       const other = { ...org, orgId: 'org-b', name: '第二组织', memberId: 'member-b', teams: [], allTeamsOption: true };
       active = {
         ...tenant,
@@ -321,9 +768,18 @@ it.each(['light', 'dark'] as const)(
       };
       await render('/');
       expect(el.textContent).toContain('第二组织');
-      expect(get('nav-badge-knowledge.nav.repos')).toBeNull();
+      for (const id of ['knowledge.nav.repos', 'spec.nav.current', 'entry.nav.todos', 'orchestration.nav.works']) {
+        expect(get('nav-badge-' + id)?.textContent).toBe('0');
+      }
+      expect(get('nav-item-entry.nav.home')?.textContent).toBe('概览');
+      expect(get('nav-item-orchestration.nav.works')?.querySelector('.nav-item-label')?.textContent).toBe('工作');
+      expect(get('nav-item-entry.nav.todos')?.querySelector('.nav-item-label')?.textContent).toBe('收件箱');
       await click('接入第一个开发仓库');
-      expect(el.querySelector('.tenant-page h1')?.textContent).toBe('仓库');
+      expect(get('page-repositories')?.querySelector('h1')?.textContent).toBe('仓库');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 6');
+      await click('稍后再说');
+      await press(get('user-menu-trigger-topbar'));
+      expect(get('user-menu-popover-topbar')?.contains(get('toggle-surface-btn'))).toBe(true);
       await act(async () => {
         get('toggle-surface-btn')!.click();
         await Promise.resolve();
@@ -331,6 +787,27 @@ it.each(['light', 'dark'] as const)(
       expect(get('nav-item-identity.nav.admin.members')).toBeTruthy();
       expect(get('nav-item-connect.nav.admin.integrations')).toBeNull();
       expect(el.textContent).not.toMatch(/灵控智能|runner-orders|修复订单校验|确认订单状态|owner\/orders/);
+      const key = JSON.stringify([other.orgId, 'read-only']);
+      localStorage.setItem('fasrun.welcome.' + key, 'seen');
+      localStorage.setItem('fasrun.welcome.progress.' + key, '{"index":-1,"done":[98]}');
+      active = { ...active, user: { ...active.user, memberId: 'read-only' }, permissions: ['work.view'] };
+      await render('/');
+      expect(el.querySelector('.fr-intro')).toBeNull();
+      act(() => get('help-trigger')!.click());
+      await click('查看欢迎引导');
+      expect(el.textContent).not.toContain('接入第一个开发仓库');
+      await click('了解功能');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 6');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('查看工作');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).not.toContain('发起工作');
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      });
+      expect(el.querySelector('.fr-intro')).toBeNull();
+      active = { ...active, permissions: [] };
+      await render('/');
+      act(() => get('help-trigger')!.click());
+      expect(el.querySelector('.fr-help')?.textContent).not.toContain('新手入门');
     } finally {
       act(() => root.unmount());
       el.remove();
@@ -339,3 +816,45 @@ it.each(['light', 'dark'] as const)(
     }
   },
 );
+
+it.each([
+  ['/', '.sk-lanes'],
+  ['/works', '.sk-rows'],
+  ['/works/new', '.sk-form'],
+])('loads %s inside the shell', (path, layout) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise<Response>(() => {})),
+  );
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  try {
+    act(() => root.render(<PortalWorkbenchApp authSession={tenant} initialPath={path} />));
+    expect(el.querySelector('[data-testid="page-skeleton"] ' + layout)).toBeTruthy();
+    expect(el.querySelector('.tenant-page')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it('redirects concurrent expired API requests only once and does not replay writes', async () => {
+  const replace = vi.fn();
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('', { status: 403 }))
+    .mockImplementation(() => Promise.resolve(new Response('', { status: 401 })));
+  const { portalApi } = await import('./web/api/portal-api.js');
+  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('window', { location: { pathname: '/works/detail', search: '?work=wrk_1', replace } });
+  try {
+    await expect(portalApi.read('n1')).rejects.toThrow('无此操作权限');
+    expect(replace).not.toHaveBeenCalled();
+    await Promise.allSettled([portalApi.read('n2'), portalApi.read('n3')]);
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/auth/login?returnTo=%2Fworks%2Fdetail%3Fwork%3Dwrk_1');
+  } finally {
+    vi.unstubAllGlobals();
+    sessionStorage.removeItem('fasrun.lastUnauthorized');
+  }
+});

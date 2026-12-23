@@ -128,9 +128,7 @@ describe('TC-UI-008: Personal Workbench B13–B15 Insights & Work Detail M5 Risk
       const submitted = app.container.querySelector('[data-testid="work-feedback-submitted-banner"]')!;
       expect(submitted.textContent).toContain('满意');
       expect(submitted.textContent).toContain('仅枚举评分已写入');
-      expect(app.container.querySelector('[data-testid="portal-notice-banner"]')?.textContent).toContain(
-        'product_event',
-      );
+      expect(app.container.querySelector('[data-testid="toast-stack"]')?.textContent).toContain('product_event');
 
       // Navigate to B15 Activity and verify new feedback appears in live timeline
       act(() => {

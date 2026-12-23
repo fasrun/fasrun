@@ -1,6 +1,7 @@
+import type { ConnectorDetails } from './connector-management.js';
 // External integration and encrypted secret envelope contracts (SF-5 T007, D-7, R-connect-001).
 
-export type IntegrationProvider = 'github' | 'gitlab' | 'jira' | 'feishu';
+export type IntegrationProvider = 'github' | 'gitlab' | 'gitee' | 'custom' | 'jira' | 'feishu';
 
 export type IntegrationHealthStatus = 'healthy' | 'degraded' | 'disabled' | 'unknown';
 
@@ -13,7 +14,14 @@ export type IntegrationSecretKind =
   | 'verification_token'
   | 'encrypt_key';
 
-export const INTEGRATION_PROVIDERS: readonly IntegrationProvider[] = ['github', 'gitlab', 'jira', 'feishu'];
+export const INTEGRATION_PROVIDERS: readonly IntegrationProvider[] = [
+  'github',
+  'gitlab',
+  'gitee',
+  'custom',
+  'jira',
+  'feishu',
+];
 export const INTEGRATION_SECRET_KINDS: readonly IntegrationSecretKind[] = [
   'private_key',
   'webhook_secret',
@@ -26,6 +34,7 @@ export const INTEGRATION_SECRET_KINDS: readonly IntegrationSecretKind[] = [
 
 /** Sanitized view of an external integration returned by HTTP APIs (never includes secret plaintext). */
 export interface ExternalIntegration {
+  readonly credentials?: ConnectorDetails['credentials'];
   readonly id: string;
   readonly orgId: string;
   readonly provider: IntegrationProvider;
@@ -66,7 +75,7 @@ export interface EncryptedSecretEnvelope extends EncryptedSecretEnvelopePayload 
   readonly version: number;
 }
 
-/** Input accepted by fasrun-connect-svc when registering a new external integration (platform_admin only). */
+/** Input accepted by fasrun-connect-svc when registering a new external integration (organization integration.manage permission). */
 export interface RegisterExternalIntegrationInput {
   readonly provider: IntegrationProvider;
   readonly name: string;

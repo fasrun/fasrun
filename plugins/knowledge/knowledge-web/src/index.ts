@@ -18,3 +18,4 @@ export {
   XINGHE_REPO_SETTINGS,
   XINGHE_SPEC_TEMPLATES,
 } from './xinghe-knowledge-data.js';
+export { repositoryAddress, platformName, platforms, type RepositoryProvider } from './repository-address.js';

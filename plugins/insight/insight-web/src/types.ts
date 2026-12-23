@@ -54,7 +54,7 @@ export interface ObservableTraceModel {
   readonly startedAt: string;
   readonly spans: readonly TraceSpanNode[];
   readonly logs: readonly CorrelatedTraceLog[];
-  readonly usageReconciliation: TraceAuditReconciliation;
+  readonly usageReconciliation: TraceAuditReconciliation | null;
 }
 
 export interface InsightTracesStateSnapshot {

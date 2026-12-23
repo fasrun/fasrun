@@ -1,3 +1,4 @@
+import { Select } from '@fasrun/ui';
 // C8 Security Policies Page: 4-category security policies with mandatory dual-control SoD (propose / confirm) (SF-8 T011, D-9, R-governance-002, TC-UI-006).
 import { useState, type FormEvent } from 'react';
 import type { SecurityPolicyCategory } from '@fasrun/plugin-governance-common';
@@ -6,6 +7,7 @@ import type { SecurityPolicyProposalView, SecurityPolicyView } from './types.js'
 import { XINGHE_ORG_MAIN_ID, XINGHE_SECURITY_POLICIES, XINGHE_SECURITY_PROPOSALS } from './xinghe-governance-data.js';
 
 export interface AdminSecurityPoliciesPageProps {
+  readonly autonomy?: React.ReactNode;
   readonly policies?: readonly SecurityPolicyView[];
   readonly proposals?: readonly SecurityPolicyProposalView[];
   readonly currentActorName?: string;
@@ -25,6 +27,7 @@ const CATEGORY_LABELS: Readonly<Record<SecurityPolicyCategory, string>> = {
 type CategoryFilter = 'all' | SecurityPolicyCategory;
 
 export function AdminSecurityPoliciesPage({
+  autonomy,
   policies: initialPolicies,
   proposals: initialProposals,
   currentActorName = '许知微',
@@ -169,6 +172,7 @@ export function AdminSecurityPoliciesPage({
         <span style={pillStyle}>当前操作人：{currentActorName}</span>
       </header>
 
+      {autonomy}
       <TabBar
         label="安全策略四分类筛选"
         activeKey={categoryFilter}
@@ -313,7 +317,7 @@ export function AdminSecurityPoliciesPage({
         </div>
       </Card>
 
-      {canPropose ? (
+      {canPropose && !autonomy ? (
         <Card title="草拟新安全策略提议" subtitle="提交后进入待双人确认队列，不会绕过独立复核直接生效">
           <form onSubmit={handlePropose} style={{ display: 'grid', gap: '10px' }}>
             <div
@@ -325,18 +329,18 @@ export function AdminSecurityPoliciesPage({
             >
               <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                 <span>策略类别</span>
-                <select
+                <Select
                   aria-label="安全策略类别"
                   data-testid="c8-propose-category"
                   value={draftCategory}
-                  onChange={(e) => setDraftCategory(e.target.value as SecurityPolicyCategory)}
+                  onValueChange={(selectedValue) => setDraftCategory(selectedValue as SecurityPolicyCategory)}
                   style={inputStyle}
                 >
                   <option value="content_exclusion">内容排除</option>
                   <option value="model_provider">模型供应商</option>
                   <option value="mcp_tool">MCP 工具</option>
                   <option value="network_egress">外网出站</option>
-                </select>
+                </Select>
               </label>
               <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                 <span>策略名称</span>

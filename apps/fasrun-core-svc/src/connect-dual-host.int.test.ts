@@ -1,6 +1,6 @@
 // Dual-host integration tests for external system integration, AES-256-GCM envelope crypto, and RBAC (SF-5 T007, D-7).
-// TC-CONNECT-001 — R-connect-001.S1: platform_admin registers GitHub App via fasrun-connect-svc (no DB); credentials stored as AES-256-GCM envelopes in fasrun-core-svc; zero plaintext in DB/API/audit/logs.
-// TC-CONNECT-002 — R-connect-001.S2: ordinary member and org_admin are rejected with 403 (missing integration.manage) and written to audit.
+// TC-CONNECT-001 — R-connect-001.S1: org_admin registers GitHub App via fasrun-connect-svc (no DB); credentials stored as AES-256-GCM envelopes in fasrun-core-svc; zero plaintext in DB/API/audit/logs.
+// TC-CONNECT-002 — R-connect-001.S2: ordinary member and platform_admin are rejected with 403 (missing integration.manage) and written to audit.
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -182,8 +182,8 @@ async function setupDualHost() {
 }
 
 describe('Dual-host connect gateway & core store integration (R-connect-001, D-7)', () => {
-  it('TC-CONNECT-001 lets platform_admin register a GitHub App with AES-256-GCM envelope crypto and zero plaintext leakage', async () => {
-    const { orgId, platformAdmin, connectBackend, coreUrl, internalToken, masterKeyB64, ownerPool, audit } =
+  it('TC-CONNECT-001 lets org_admin register a GitHub App with AES-256-GCM envelope crypto and zero plaintext leakage', async () => {
+    const { orgId, orgAdmin, connectBackend, coreUrl, internalToken, masterKeyB64, ownerPool, audit } =
       await setupDualHost();
 
     // Dynamically generate synthetic RSA PEM private key & webhook secret at runtime (no hardcoded secrets).
@@ -197,7 +197,7 @@ describe('Dual-host connect gateway & core store integration (R-connect-001, D-7
     const createRes = await connectBackend.server.inject({
       method: 'POST',
       url: '/api/connect/v1/integrations',
-      headers: { authorization: `Bearer ${platformAdmin.id}` },
+      headers: { authorization: `Bearer ${orgAdmin.id}` },
       payload: {
         provider: 'github',
         name: 'acme-github-app',
@@ -226,7 +226,7 @@ describe('Dual-host connect gateway & core store integration (R-connect-001, D-7
     const getRes = await connectBackend.server.inject({
       method: 'GET',
       url: `/api/connect/v1/integrations/${created.id}`,
-      headers: { authorization: `Bearer ${platformAdmin.id}` },
+      headers: { authorization: `Bearer ${orgAdmin.id}` },
     });
     expect(getRes.statusCode).toBe(200);
     expect(getRes.body).not.toContain(privateKey);
@@ -263,7 +263,7 @@ describe('Dual-host connect gateway & core store integration (R-connect-001, D-7
     const disableRes = await connectBackend.server.inject({
       method: 'POST',
       url: `/api/connect/v1/integrations/${created.id}/disable`,
-      headers: { authorization: `Bearer ${platformAdmin.id}` },
+      headers: { authorization: `Bearer ${orgAdmin.id}` },
     });
     expect(disableRes.statusCode).toBe(200);
     expect(disableRes.json<ExternalIntegration>().healthStatus).toBe('disabled');
@@ -284,8 +284,8 @@ describe('Dual-host connect gateway & core store integration (R-connect-001, D-7
     expect(JSON.stringify(redactedLog)).not.toContain('BEGIN PRIVATE KEY');
   });
 
-  it('TC-CONNECT-002 rejects non-platform_admin (member and org_admin) with 403 integration.manage and writes audit', async () => {
-    const { orgId, orgAdmin, regularMember, connectBackend, ownerPool, audit } = await setupDualHost();
+  it('TC-CONNECT-002 rejects member and platform_admin with 403 integration.manage and writes audit', async () => {
+    const { orgId, platformAdmin, regularMember, connectBackend, ownerPool, audit } = await setupDualHost();
 
     const payload = {
       provider: 'github',
@@ -298,7 +298,7 @@ describe('Dual-host connect gateway & core store integration (R-connect-001, D-7
       },
     };
 
-    for (const actor of [regularMember, orgAdmin]) {
+    for (const actor of [regularMember, platformAdmin]) {
       const res = await connectBackend.server.inject({
         method: 'POST',
         url: '/api/connect/v1/integrations',

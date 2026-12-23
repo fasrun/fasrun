@@ -1,3 +1,4 @@
+import { Select } from '@fasrun/ui';
 // B6 Create Work Form Page aligned with 1.6 Figma prototype & R-orchestration-010 (SF-8 T010, D-9, TC-UI-005).
 import { useState, type FormEvent } from 'react';
 import { Button, Card, CostDisplay, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
@@ -26,12 +27,15 @@ export interface CreateWorkTeamOption {
 
 export interface CreateWorkRepoOption {
   readonly repo: string;
+  readonly teamId?: string;
   readonly defaultProcessKey: string;
   readonly defaultAutonomyLevel: CreateWorkAutonomyLevel;
 }
 
 export interface CreateWorkPageProps {
   readonly orgName: string;
+  readonly processOptions?: readonly { key: string; label: string }[];
+  readonly busy?: boolean;
   readonly teams: readonly CreateWorkTeamOption[];
   readonly repos: readonly CreateWorkRepoOption[];
   readonly defaultTeamId?: string | null;
@@ -61,6 +65,8 @@ const AUTONOMY_RANK: Readonly<Record<CreateWorkAutonomyLevel, number>> = { L1: 1
 
 export function CreateWorkPage({
   orgName,
+  processOptions,
+  busy,
   teams,
   repos,
   defaultTeamId,
@@ -70,16 +76,17 @@ export function CreateWorkPage({
 }: CreateWorkPageProps) {
   const initialTeam = teams.find((t) => t.teamId === defaultTeamId) ??
     teams[0] ?? {
-      teamId: 'tem_01J0XINGHE0000000000000001',
-      teamName: '业务研发组',
+      teamId: '',
+      teamName: '',
     };
-  const initialRepo = repos[0] ?? {
-    repo: 'xinghe/trade-core',
-    defaultProcessKey: 'std-feature-flow',
-    defaultAutonomyLevel: 'L2' as const,
-  };
+  const initialRepo = repos.find((r) => r.teamId === initialTeam.teamId) ??
+    repos[0] ?? {
+      repo: '',
+      defaultProcessKey: 'std-feature-flow',
+      defaultAutonomyLevel: 'L2' as const,
+    };
 
-  const [teamId, setTeamId] = useState(initialTeam.teamId);
+  const [teamId, setTeamId] = useState(initialRepo.teamId ?? initialTeam.teamId);
   const [repo, setRepo] = useState(initialRepo.repo);
   const [workType, setWorkType] = useState<CreateWorkTypeOption>('feature');
   const [title, setTitle] = useState('');
@@ -110,7 +117,7 @@ export function CreateWorkPage({
       setErrorMessage('请填写工作标题（例如：结算服务幂等重试优化）。');
       return;
     }
-    if (!cleanGoal) {
+    if (!processOptions && !cleanGoal) {
       setErrorMessage('请填写目标与验收说明，便于 Agent 起草准确规格。');
       return;
     }
@@ -157,19 +164,25 @@ export function CreateWorkPage({
 
       <form
         onSubmit={handleSubmit}
+        data-fasrun-form=""
         data-testid="create-work-form"
         style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}
       >
         <Card title="1. 归属与工作目标" subtitle="选择负责团队、目标仓库与工作类型">
           <div style={{ display: 'grid', gap: '14px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-              <label style={labelStyle}>
+              <label className="field-group field-label" style={labelStyle}>
                 <span>所属团队</span>
-                <select
+                <Select
+                  className="field-select"
                   aria-label="所属团队"
                   data-testid="create-work-team"
                   value={teamId}
-                  onChange={(e) => setTeamId(e.target.value)}
+                  onValueChange={(selectedValue) => {
+                    setTeamId(selectedValue);
+                    const first = repos.find((r) => r.teamId === selectedValue);
+                    if (first) handleRepoChange(first.repo);
+                  }}
                   style={inputStyle}
                 >
                   {teams.map((t) => (
@@ -177,33 +190,37 @@ export function CreateWorkPage({
                       {t.teamName}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
-              <label style={labelStyle}>
+              <label className="field-group field-label" style={labelStyle}>
                 <span>目标仓库</span>
-                <select
+                <Select
+                  className="field-select"
                   aria-label="目标仓库"
                   data-testid="create-work-repo"
                   value={repo}
-                  onChange={(e) => handleRepoChange(e.target.value)}
+                  onValueChange={(selectedValue) => handleRepoChange(selectedValue)}
                   style={inputStyle}
                 >
-                  {repos.map((r) => (
-                    <option key={r.repo} value={r.repo}>
-                      {r.repo}
-                    </option>
-                  ))}
-                </select>
+                  {repos
+                    .filter((r) => !r.teamId || r.teamId === teamId)
+                    .map((r) => (
+                      <option key={r.repo} value={r.repo}>
+                        {r.repo}
+                      </option>
+                    ))}
+                </Select>
               </label>
 
-              <label style={labelStyle}>
+              <label className="field-group field-label" style={labelStyle}>
                 <span>工作类型</span>
-                <select
+                <Select
+                  className="field-select"
                   aria-label="工作类型"
                   data-testid="create-work-type"
                   value={workType}
-                  onChange={(e) => setWorkType(e.target.value as CreateWorkTypeOption)}
+                  onValueChange={(selectedValue) => setWorkType(selectedValue as CreateWorkTypeOption)}
                   style={inputStyle}
                 >
                   {WORK_TYPE_OPTIONS.map((opt) => (
@@ -211,14 +228,17 @@ export function CreateWorkPage({
                       {opt.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </div>
 
-            <label style={labelStyle}>
+            <label className="field-group field-label" style={labelStyle}>
               <span>工作标题</span>
               <input
                 type="text"
+                className="field-input"
+                name="title"
+                maxLength={500}
                 data-testid="create-work-title"
                 placeholder="例如：订单结算服务补齐幂等重试与对账监控"
                 value={title}
@@ -227,10 +247,13 @@ export function CreateWorkPage({
               />
             </label>
 
-            <label style={labelStyle}>
+            <label className="field-group field-label" style={labelStyle}>
               <span>目标与验收说明</span>
               <textarea
                 rows={4}
+                className="field-input"
+                name="goal"
+                maxLength={4000}
                 data-testid="create-work-goal"
                 placeholder="描述业务背景、约束条件与可验证的完成标准（先规格后代码）"
                 value={goal}
@@ -244,41 +267,45 @@ export function CreateWorkPage({
         <Card title="2. 执行流程、自主等级与模型调用方式" subtitle="自动继承仓库默认参数，自主等级受组织安全上限约束">
           <div style={{ display: 'grid', gap: '14px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-              <label style={labelStyle}>
+              <label className="field-group field-label" style={labelStyle}>
                 <span>处理流程模板</span>
-                <select
+                <Select
+                  className="field-select"
                   aria-label="处理流程模板"
                   data-testid="create-work-process"
                   value={processTemplateKey}
-                  onChange={(e) => setProcessTemplateKey(e.target.value)}
+                  onValueChange={(selectedValue) => setProcessTemplateKey(selectedValue)}
                   style={inputStyle}
                 >
-                  {PROCESS_TEMPLATES.map((tpl) => (
+                  {(processOptions ?? PROCESS_TEMPLATES).map((tpl) => (
                     <option key={tpl.key} value={tpl.key}>
                       {tpl.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
-              <label style={labelStyle}>
+              <label className="field-group field-label" style={labelStyle}>
                 <span>自主等级（组织上限：{orgMaxAutonomyLevel}）</span>
-                <select
+                <Select
+                  className="field-select"
                   aria-label="自主等级"
                   data-testid="create-work-autonomy"
+                  disabled={!!processOptions}
                   value={autonomyLevel}
-                  onChange={(e) => setAutonomyLevel(e.target.value as CreateWorkAutonomyLevel)}
+                  onValueChange={(selectedValue) => setAutonomyLevel(selectedValue as CreateWorkAutonomyLevel)}
                   style={inputStyle}
                 >
                   <option value="L1">L1 — 每步人工确认</option>
                   <option value="L2">L2 — 规格与合并人工把关（推荐）</option>
                   <option value="L3">L3 — 全自动执行（受组织上限控制）</option>
-                </select>
+                </Select>
               </label>
 
-              <label style={labelStyle}>
+              <label className="field-group field-label" style={labelStyle}>
                 <span>最大重规划次数</span>
                 <input
+                  className="field-input"
                   type="number"
                   min={0}
                   max={5}
@@ -322,8 +349,7 @@ export function CreateWorkPage({
                   <div>
                     <div style={{ fontWeight: 600, fontSize: '13px' }}>团队 API（TokenHub 预算计费）</div>
                     <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
-                      预计单次规格+编码开销：
-                      <CostDisplay callMode="team_api" costCents={420} />
+                      按实际用量计费
                     </div>
                   </div>
                 </label>
@@ -408,7 +434,7 @@ export function CreateWorkPage({
                 <Button variant="secondary" onClick={onCancel}>
                   取消
                 </Button>
-                <Button type="submit" variant="primary" data-testid="create-work-submit">
+                <Button type="submit" disabled={busy} variant="primary" data-testid="create-work-submit">
                   <Plus size={14} aria-hidden="true" />
                   <span>创建并启动工作</span>
                 </Button>
@@ -422,22 +448,14 @@ export function CreateWorkPage({
 }
 
 const labelStyle: React.CSSProperties = {
-  display: 'grid',
-  gap: '6px',
-  fontSize: '13px',
-  fontWeight: 500,
+  marginBottom: 0,
   color: 'var(--fasrun-color-text-primary)',
 };
 
 const inputStyle: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '8px 10px',
-  borderRadius: 'var(--fasrun-radius-md)',
   border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface)',
   color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
 };
 
 function radioCardStyle(active: boolean): React.CSSProperties {

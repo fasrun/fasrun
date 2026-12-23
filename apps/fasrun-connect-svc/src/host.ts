@@ -5,6 +5,12 @@ import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   createConnectGatewayService,
   registerGithubOnboarding,
+  gitPlatforms,
+  registerRotationGateway,
+  registerCollaborationOnboarding,
+  type CollaborationCheck,
+  gitAdapter,
+  type GitReader,
   createEphemeralTestAccountService,
   createExternalCheckService,
   createHttpConnectStoreClient,
@@ -18,6 +24,7 @@ import {
   type ExternalCheckService,
 } from '@fasrun/plugin-connect-backend';
 import {
+  FEISHU_PROVIDER_ADAPTER,
   createFeishuConnectAdapter,
   createFeishuQaHandler,
   FEISHU_INTERNAL_TOKEN_HEADER,
@@ -25,7 +32,12 @@ import {
   type FeishuQaAnswerPayload,
 } from '@fasrun/plugin-connect-backend-module-feishu';
 import { GITHUB_PROVIDER_ADAPTER } from '@fasrun/plugin-connect-backend-module-github';
-import { JIRA_PROVIDER_ADAPTER, registerJiraInternalRoutes } from '@fasrun/plugin-connect-backend-module-jira';
+import {
+  checkJiraHealth,
+  createJiraAuthHeader,
+  JIRA_PROVIDER_ADAPTER,
+  registerJiraInternalRoutes,
+} from '@fasrun/plugin-connect-backend-module-jira';
 import { pino, type Logger } from 'pino';
 import { registerHostRoutes } from './http.js';
 import { plugins as defaultPlugins } from './plugins.js';
@@ -36,7 +48,9 @@ export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 7011;
 
 export interface ConnectHostOptions {
+  collaborationFetch?: typeof fetch;
   githubFetch?: typeof fetch;
+  gitReader?: GitReader;
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
   plugins?: readonly BackendFeature[];
@@ -173,18 +187,29 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       handleQaEvent: (event) => feishuQaHandler.handleMentionQuestion(event),
     });
 
+    registerRotationGateway(backend.server, coreStore, keyring, internalToken);
     const providerGateway = createConnectGatewayService({
+      envelopeCacheTtlMs: 0,
       keyring,
       storeClient: coreStore,
       providers: new Map([
+        ...gitPlatforms.map((p) => [p, gitAdapter(p)] as const),
         ['jira', JIRA_PROVIDER_ADAPTER],
+        ['feishu', FEISHU_PROVIDER_ADAPTER],
         ['github', GITHUB_PROVIDER_ADAPTER],
       ]),
+    });
+    registerCollaborationOnboarding(backend.server, {
+      gateway: providerGateway,
+      internalToken,
+      check: (input) => checkCollaboration(input, options.collaborationFetch ?? fetch),
     });
     registerGithubOnboarding(backend.server, {
       gateway: providerGateway,
       store: coreStore,
       adapter: GITHUB_PROVIDER_ADAPTER,
+      gitHosts: config.get('GIT_HOSTS') ?? '',
+      ...(options.gitReader ? { gitReader: options.gitReader } : {}),
       internalToken,
       ...(options.githubFetch ? { fetchFn: options.githubFetch } : {}),
     });
@@ -207,4 +232,27 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
     ...(externalCheckService ? { externalCheckService } : {}),
     stop: () => backend.stop(),
   };
+}
+
+async function checkCollaboration(input: CollaborationCheck, request: typeof fetch) {
+  const fetchFn: typeof fetch = (url, init) =>
+    request(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(12000) });
+  if (input.provider === 'feishu') {
+    await createFeishuConnectAdapter({
+      apiBaseUrl: 'https://open.feishu.cn',
+      appId: input.appId,
+      appSecret: input.appSecret,
+      fetchFn,
+    }).getTenantAccessToken();
+    return;
+  }
+  const { siteUrl, accountEmail, token, projectKey } = input;
+  const account = await checkJiraHealth({ config: { siteUrl, accountEmail }, credential: token, fetchFn });
+  const authorization = createJiraAuthHeader(accountEmail, token);
+  if (!authorization || !account.healthy || !account.accountId) throw Error('Jira account unavailable');
+  const response = await fetchFn(siteUrl + '/rest/api/3/project/' + encodeURIComponent(projectKey), {
+    headers: { authorization, accept: 'application/json' },
+  });
+  if (!response.ok || ((await response.json()) as { key?: string }).key !== projectKey)
+    throw Error('Jira project unavailable');
 }

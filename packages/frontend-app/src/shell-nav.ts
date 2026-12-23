@@ -88,6 +88,7 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/env-templates', '治理', shellIcon('terminal')],
   ['/admin/security-policies', '治理', shellIcon('shieldCheck')],
   ['/admin/integrations', '治理', 'Plug'],
+  ['/admin/open-access', '治理', 'Network'],
   ['/admin/proactive', '治理', shellIcon('inbox')],
   ['/admin/merge-rules', '治理', shellIcon('gitMerge')],
   ['/admin/budgets', '治理', shellIcon('coin')],
@@ -100,6 +101,9 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/platform/backups', '平台设置', 'DatabaseBackup'],
 ];
 const shellLabels: Readonly<Record<string, string>> = {
+  '/': '概览',
+  '/works': '工作',
+  '/todos': '收件箱',
   '/specs': '规格',
   '/admin/budgets': '成本与度量',
   '/admin/traces': '可观测：执行链路',

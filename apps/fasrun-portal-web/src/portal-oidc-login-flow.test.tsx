@@ -48,10 +48,10 @@ it.each(['light', 'dark'] as const)(
       );
       expect(el.textContent).toContain('陈月');
       expect(el.textContent).toContain('灵控智能');
+      act(() => el.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
       expect(el.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       const results = await axe.run(el);
       expect(results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
-      act(() => el.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
       expect(el.textContent).toContain('chen@example.org');
       act(() =>
         Array.from(el.querySelectorAll('button'))
@@ -59,13 +59,8 @@ it.each(['light', 'dark'] as const)(
           .click(),
       );
       expect(logout).not.toHaveBeenCalled();
-      const dialog = el.querySelector('[data-testid="shell-confirm"]')!;
-      const input = dialog.querySelector('input')!;
-      act(() => {
-        Reflect.set(HTMLInputElement.prototype, 'value', '退出', input);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      act(() => dialog.querySelector<HTMLButtonElement>('footer button:last-child')!.click());
+      expect(el.querySelector('.fr-logout')?.textContent).toContain('再次点击确认退出');
+      act(() => el.querySelector<HTMLButtonElement>('.fr-logout')!.click());
       expect(logout).toHaveBeenCalledOnce();
     } finally {
       act(() => root.unmount());
@@ -89,6 +84,7 @@ it('TC-UI-011 shows the admin console for a server-authorized organization admin
         />,
       ),
     );
+    act(() => el.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
     expect(el.querySelector('[data-testid="toggle-surface-btn"]')).not.toBeNull();
   } finally {
     act(() => root.unmount());

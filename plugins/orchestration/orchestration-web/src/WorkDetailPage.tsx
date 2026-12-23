@@ -26,7 +26,7 @@ export type WorkDetailTabKey = 'spec' | 'plan' | 'executions' | 'review' | 'acti
 
 export interface WorkDetailPageProps {
   readonly state: OrchestrationStateSnapshot;
-  readonly actions: OrchestrationActions;
+  readonly actions: Partial<OrchestrationActions>;
   readonly workId?: string | null;
   readonly initialTab?: WorkDetailTabKey;
   readonly canReadDataRef?: boolean;
@@ -89,6 +89,7 @@ export function WorkDetailPage({
   const workExecutions: readonly ExecutionDetailModel[] = state.executions.filter((e) => e.workId === work.id);
 
   const handleInspectRef = (refId: string, summary: string) => {
+    if (!actions.onAuditDataRefRead) return;
     actions.onAuditDataRefRead(work.id, refId);
     setInspectedRefs((prev) => ({
       ...prev,
@@ -203,7 +204,13 @@ export function WorkDetailPage({
               <div className="wd-row">
                 <code>ref://work/{work.key}</code>
                 <code>ref://repo/{work.repository}</code>
-                <code>分级 {work.autonomyLevel}</code>
+                {work.autonomyLevel && <code>分级 {work.autonomyLevel}</code>}
+                {work.authorizationRecordId && <code>授权记录 · {work.authorizationRecordId}</code>}
+                {work.externalUrl && (
+                  <a href={work.externalUrl} rel="noreferrer" target="_blank">
+                    GitHub Issue
+                  </a>
+                )}
               </div>
             </article>
             <details className="wd-card">
@@ -310,7 +317,7 @@ export function WorkDetailPage({
                   <button
                     className="wd-back"
                     data-testid="work-detail-open-trace-btn"
-                    onClick={() => actions.onOpenTraceForWork(work.key, work.latestTraceId)}
+                    onClick={() => actions.onOpenTraceForWork?.(work.key, work.latestTraceId)}
                   >
                     查看调用链
                   </button>
@@ -318,7 +325,7 @@ export function WorkDetailPage({
                 <button
                   className="wd-back"
                   data-testid="work-detail-open-latest-exec-btn"
-                  onClick={() => actions.onOpenExecutionDetail(latest.id)}
+                  onClick={() => actions.onOpenExecutionDetail?.(latest.id)}
                 >
                   进入最新执行
                 </button>
@@ -342,7 +349,7 @@ export function WorkDetailPage({
                         <td>
                           <button
                             data-testid={'open-exec-' + exec.code}
-                            onClick={() => actions.onOpenExecutionDetail(exec.id)}
+                            onClick={() => actions.onOpenExecutionDetail?.(exec.id)}
                           >
                             {exec.code}
                           </button>
@@ -617,7 +624,7 @@ export function WorkDetailPage({
         )}
       </div>
       {/* Completed-Work Lightweight Feedback Card (R-insight-005.S2, TC-UI-008) */}
-      {work.status === 'completed' ? (
+      {work.status === 'completed' && (actions.onSubmitWorkFeedback || work.feedback) ? (
         <Card title="工作反馈" subtitle="反馈用于团队复盘，备注不会用于产品使用分析。" testId="work-feedback-card">
           {(() => {
             const effectiveFeedback =

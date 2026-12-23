@@ -1875,6 +1875,9 @@ importers:
       '@fasrun/frontend-plugin-api':
         specifier: workspace:*
         version: link:../../../packages/frontend-plugin-api
+      '@fasrun/plugin-connect-common':
+        specifier: workspace:*
+        version: link:../../connect/connect-common
       '@fasrun/plugin-knowledge-common':
         specifier: workspace:*
         version: link:../knowledge-common

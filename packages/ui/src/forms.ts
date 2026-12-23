@@ -80,6 +80,21 @@ ${sizes.join('\n')}
   line-height: 1.5;
 }
 [data-fasrun-form] .field-select { font-size: 13px; font-weight: 500; }
+[data-fasrun-form] .field-input::placeholder,
+[data-fasrun-form] .field-search > svg {
+  color: var(--fasrun-color-placeholder, #94a3b8);
+  opacity: 1;
+}
+[data-fasrun-form] .field-search > svg { pointer-events: none; }
+[data-fasrun-form] :is(.field-input, .field-select, button.fr-select[role=combobox]):focus,
+[data-fasrun-form] button.fr-select[aria-expanded=true] {
+  outline: none;
+  border-color: var(--fasrun-brand-500, #2563eb);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fasrun-brand-500, #2563eb) 12%, transparent);
+}
+@media (forced-colors:active) {
+  [data-fasrun-form] :is(.field-input, .field-select, button.fr-select[role=combobox]):focus { outline: 2px solid Highlight; }
+}
 [data-fasrun-form] .field-input.has-suffix { padding-right: 48px; }
 [data-fasrun-form] textarea.field-input { height: auto; min-height: var(--fasrun-control-height); padding-block: 10px; }
 `;

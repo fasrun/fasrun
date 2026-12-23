@@ -1,549 +1,455 @@
-// C9 External Integrations Health & MCP Pre-Registered Clients Page (SF-8 T011, D-9, R-connect-008, TC-UI-006).
-import { useState, type FormEvent } from 'react';
-import { MCP_CLIENT_GROUPS, type IntegrationHealthStatus, type McpClientGroup } from '@fasrun/plugin-connect-common';
+import { useState, type ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
-  Ban,
-  Button,
-  Card,
-  CheckCircle2,
-  KeyRound,
+  ChevronRight,
+  ConfirmDialog,
   Plus,
+  Plug,
+  RefreshCw,
   ShieldCheck,
-  TabBar,
-  TabularNumber,
-  Terminal,
+  SlideOverDrawer,
 } from '@fasrun/ui';
-import type { ExternalIntegrationView, McpClientView } from './types.js';
-import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_MCP_CLIENTS, XINGHE_ORG_MAIN_ID } from './xinghe-connect-data.js';
+import { type ConnectorMetrics, type ConnectorMappings, type RotationInput } from '@fasrun/plugin-connect-common';
+import { useManagementPage, type PageProps, statusLabels } from './management-page.js';
+import type { ExternalIntegrationView as Integration } from './types.js';
+import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_ORG_MAIN_ID } from './xinghe-connect-data.js';
+import { PlatformIcon } from './PlatformIcon.js';
+import { CredentialForm, platforms } from './ConnectorForms.js';
+import { MappingEditor, RotationForm, secretLabels } from './connector-settings.js';
+export interface AdminIntegrationsPageProps extends PageProps {
+  readonly integrations?: readonly Integration[];
+  readonly actions?: (item: Integration) => ReactNode;
+  readonly onTriggerReconcile?: (id: string) => void;
+  readonly onVerify?: (id: string) => Promise<unknown>;
+  readonly onRegisterCredential?: (provider: Integration['provider'], fields: Record<string, string>) => Promise<void>;
 
-export interface AdminIntegrationsPageProps {
-  readonly integrations?: readonly ExternalIntegrationView[];
-  readonly mcpClients?: readonly McpClientView[];
-  readonly onTriggerReconcile?: (integrationId: string) => void;
-  readonly onRegisterMcpClient?: (client: McpClientView) => void;
-  readonly onToggleMcpClient?: (clientId: string, enabled: boolean) => void;
+  metrics?: ConnectorMetrics;
+  teams?: readonly { teamId: string; name: string }[];
+  onDisable?: (id: string) => Promise<unknown>;
+  onRotate?: (id: string, input: RotationInput) => Promise<unknown>;
+  onMappings?: (id: string, mappings: ConnectorMappings) => Promise<unknown>;
 }
+type Overlay = 'credential' | { rotate: string } | { disable: string };
+function canVerify(item: Integration) {
+  return item.healthStatus !== 'disabled' && Object.hasOwn(platforms, item.provider);
+}
+export function AdminIntegrationsPage(props: AdminIntegrationsPageProps) {
+  return <ConnectorWorkspace key={props.orgId ?? 'preview'} {...props} />;
+}
+function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
+  const [local, setLocal] = useState<readonly Integration[]>(XINGHE_EXTERNAL_INTEGRATIONS);
 
-type IntegrationsTabKey = 'integrations' | 'mcp-clients';
+  const preview = props.integrations === undefined && !props.orgId;
+  const integrations = props.integrations ?? (preview ? local : []);
 
-const HEALTH_META: Readonly<
-  Record<IntegrationHealthStatus, { readonly label: string; readonly bg: string; readonly color: string }>
-> = {
-  healthy: { label: '健康', bg: 'var(--fasrun-color-success-bg)', color: 'var(--fasrun-color-success)' },
-  degraded: { label: '降级', bg: 'var(--fasrun-color-warning-bg)', color: 'var(--fasrun-color-warning)' },
-  disabled: { label: '已停用', bg: 'var(--fasrun-color-surface-elevated)', color: 'var(--fasrun-color-text-muted)' },
-  unknown: { label: '未知', bg: 'var(--fasrun-color-surface-elevated)', color: 'var(--fasrun-color-text-muted)' },
-};
-
-const MCP_GROUP_LABELS: Readonly<Record<McpClientGroup, string>> = {
-  work: '工作',
-  spec: '规格',
-  todo: '待办',
-  knowledge: '知识',
-  data: '数据引用',
-  admin: '管理组（独立端点）',
-};
-
-export function AdminIntegrationsPage({
-  integrations: initialIntegrations,
-  mcpClients: initialMcpClients,
-  onTriggerReconcile,
-  onRegisterMcpClient,
-  onToggleMcpClient,
-}: AdminIntegrationsPageProps) {
-  const [activeTab, setActiveTab] = useState<IntegrationsTabKey>('integrations');
-  const [localIntegrations, setLocalIntegrations] = useState<readonly ExternalIntegrationView[]>(
-    initialIntegrations ?? XINGHE_EXTERNAL_INTEGRATIONS,
+  const [expanded, setExpanded] = useState<string>();
+  const {
+    msg,
+    toolbar,
+    chrome,
+    overlay,
+    open,
+    stamp,
+    error,
+    setError,
+    copy,
+    save,
+    operation,
+    setOperation,
+    busy,
+    status,
+    notify,
+    matches,
+    reset,
+  } = useManagementPage<Overlay>(
+    props,
+    '搜索名称、平台或 SHA-256 指纹…',
+    [
+      'all',
+      'healthy',
+      'degraded',
+      ...(integrations.some((i) => i.healthStatus === 'disabled') ? ['disabled' as const] : []),
+      ...(integrations.some((i) => i.healthStatus === 'unknown') ? ['unknown' as const] : []),
+    ],
+    '操作失败，请检查平台配置、权限和凭据后重试。',
   );
-  const [localMcpClients, setLocalMcpClients] = useState<readonly McpClientView[]>(
-    initialMcpClients ?? XINGHE_MCP_CLIENTS,
-  );
-
-  const integrations = initialIntegrations ?? localIntegrations;
-  const mcpClients = initialMcpClients ?? localMcpClients;
-
-  const [reconcileBanner, setReconcileBanner] = useState<string | null>(null);
-  const [clientIdDraft, setClientIdDraft] = useState('');
-  const [clientNameDraft, setClientNameDraft] = useState('');
-  const [clientDescDraft, setClientDescDraft] = useState('');
-  const [selectedGroups, setSelectedGroups] = useState<readonly McpClientGroup[]>(['work', 'spec', 'todo']);
-  const [clientError, setClientError] = useState<string | null>(null);
-  const [clientNotice, setClientNotice] = useState<string | null>(null);
-
-  const healthyCount = integrations.filter((i) => i.healthStatus === 'healthy').length;
-  const degradedCount = integrations.filter((i) => i.healthStatus === 'degraded').length;
-  const enabledMcpCount = mcpClients.filter((c) => c.enabled).length;
-
-  const handleReconcile = (item: ExternalIntegrationView) => {
-    if (!initialIntegrations) {
-      setLocalIntegrations((prev) =>
-        prev.map((row) =>
-          row.id === item.id
+  const rotating =
+    typeof overlay === 'object' && 'rotate' in overlay ? integrations.find((i) => i.id === overlay.rotate) : undefined;
+  const disabling =
+    typeof overlay === 'object' && 'disable' in overlay
+      ? integrations.find((i) => i.id === overlay.disable)
+      : undefined;
+  const metrics = props.metrics;
+  const cards = [
+    ['已接入', metrics?.totalCount ?? integrations.length, msg('连接器')],
+    ['连接正常', metrics?.healthyCount ?? integrations.filter((i) => i.healthStatus === 'healthy').length, msg('健康')],
+    [
+      '入站事件 24h',
+      metrics?.inboundEvents24h ?? '—',
+      msg('中位延迟') + ' · ' + (metrics?.medianLatencyMs == null ? '—' : Math.round(metrics.medianLatencyMs) + ' ms'),
+    ],
+    ['失败重试 24h', metrics?.failedRetries24h ?? '—', msg('重试中或已失败的投递')],
+    [
+      '网关持有的凭据',
+      metrics?.gatewaySecretsCount ?? '—',
+      msg('最近轮换') + ' · ' + stamp(metrics?.lastRotatedAt ?? null),
+    ],
+  ] as const;
+  function updateLocal(id: string, patch: Partial<Integration>) {
+    setLocal((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  }
+  const available = integrations.filter((i) => canVerify(i));
+  async function check(items: readonly Integration[], op: string) {
+    if (busy || !items.length) return;
+    if (preview) {
+      setLocal((prev) =>
+        prev.map((i) =>
+          items.includes(i)
             ? {
-                ...row,
+                ...i,
                 healthStatus: 'healthy',
-                lastSyncedAt: '刚刚',
-                lastSyncSummary: '手动触发增量对账完成：游标一致，零漏事件。',
+                lastSyncedAt: new Date().toISOString(),
+                lastSyncSummary: msg('演示验证已完成'),
               }
-            : row,
+            : i,
         ),
       );
-    }
-    onTriggerReconcile?.(item.id);
-    setReconcileBanner(`已触发「${item.name}」即时对账，连接健康度已刷新。`);
-  };
-
-  const toggleGroup = (group: McpClientGroup) => {
-    setSelectedGroups((prev) => (prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group]));
-  };
-
-  const handleRegisterClient = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmedId = clientIdDraft.trim();
-    const trimmedName = clientNameDraft.trim();
-    if (!/^[a-zA-Z0-9._:-]{2,120}$/.test(trimmedId)) {
-      setClientError('客户端标识（clientId）须为 2–120 位字母、数字、点、下划线、冒号或短横线。');
+      items.forEach((i) => props.onTriggerReconcile?.(i.id));
+      notify(msg('演示验证已完成'));
       return;
     }
-    if (!trimmedName) {
-      setClientError('请填写 MCP 客户端展示名称。');
-      return;
+    if (!props.onVerify) return;
+    setOperation(op);
+    const passed: string[] = [],
+      failed: string[] = [];
+    try {
+      for (const item of items) {
+        try {
+          await props.onVerify(item.id);
+          passed.push(item.name);
+        } catch {
+          failed.push(item.name);
+        }
+      }
+      notify(
+        failed.length
+          ? msg('验证通过') + ' ' + passed.length + ' · ' + msg('验证失败') + ' ' + failed.join('、')
+          : msg('验证通过') + ' · ' + passed.length,
+        failed.length ? 'error' : 'success',
+      );
+      props.refresh?.();
+    } finally {
+      setOperation('');
     }
-    if (selectedGroups.length === 0) {
-      setClientError('请至少选择一个允许调用的 MCP 工具分组。');
-      return;
-    }
-    if (mcpClients.some((c) => c.clientId === trimmedId)) {
-      setClientError(`客户端标识「${trimmedId}」已登记，请勿重复注册。`);
-      return;
-    }
-    setClientError(null);
-    const created: McpClientView = {
-      id: `mcp_${Date.now().toString(36)}`,
-      orgId: XINGHE_ORG_MAIN_ID,
-      clientId: trimmedId,
-      name: trimmedName,
-      description: clientDescDraft.trim() || '预登记 MCP 客户端（受服务端分组与权限双重约束）',
-      allowedScopes: ['work.view'],
-      allowedGroups: [...selectedGroups],
-      enabled: true,
-      lastUsedAt: null,
-    };
-    if (!initialMcpClients) {
-      setLocalMcpClients((prev) => [created, ...prev]);
-    }
-    onRegisterMcpClient?.(created);
-    setClientIdDraft('');
-    setClientNameDraft('');
-    setClientDescDraft('');
-    setClientNotice(`已预登记 MCP 客户端「${created.name}」（${created.clientId}），仅白名单客户端可换取 OAuth 令牌。`);
-  };
-
-  const handleToggleClient = (client: McpClientView) => {
-    const nextEnabled = !client.enabled;
-    if (!initialMcpClients) {
-      setLocalMcpClients((prev) => prev.map((c) => (c.id === client.id ? { ...c, enabled: nextEnabled } : c)));
-    }
-    onToggleMcpClient?.(client.id, nextEnabled);
-    setClientNotice(
-      nextEnabled
-        ? `已重新启用 MCP 客户端「${client.name}」。`
-        : `已停用 MCP 客户端「${client.name}」，服务端将拒绝该客户端的新令牌签发请求。`,
-    );
-  };
-
-  return (
-    <div data-testid="page-admin-integrations" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
+  }
+  function verify(item: Integration) {
+    if (!canVerify(item) || (!preview && !props.onVerify)) return null;
+    return (
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        data-testid={'c9-reconcile-btn-' + item.id}
+        disabled={busy}
+        onClick={() => void check([item], item.id)}
       >
-        <div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '20px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
+        <RefreshCw className={operation === item.id ? 'c9-busy' : ''} size={14} />
+        {msg(operation === item.id ? '处理中…' : '验证连接')}
+      </button>
+    );
+  }
+
+  const rows = integrations.filter(
+    (i) =>
+      (status === 'all' || i.healthStatus === status) &&
+      matches([i.name, i.providerLabel, i.keyFingerprint, i.lastSyncSummary, ...i.scope].join(' ')),
+  );
+
+  const first = !integrations.length,
+    count = rows.length;
+  const credentialButton = (
+    <button
+      type="button"
+      className="btn btn-primary"
+      disabled={busy || (!preview && !props.onRegisterCredential)}
+      onClick={() => open('credential')}
+    >
+      <Plus size={15} />
+      {msg('新增连接器')}
+    </button>
+  );
+  return (
+    <div data-testid="page-admin-integrations" className="c9">
+      {chrome}
+      <header className="page-header">
+        <div className="page-title-group">
+          <span className="page-icon-badge">
+            <Activity size={20} />
+          </span>
+          <div>
+            <h1 className="page-title">{msg('连接器')}</h1>
+            <p className="page-subtitle">{msg('管理代码托管与协作系统的授权范围、凭据和工单映射。')}</p>
+          </div>
+        </div>
+        <div className="page-actions">
+          <button
+            className="btn btn-secondary"
+            type="button"
+            disabled={busy || !available.length || (!preview && !props.onVerify)}
+            onClick={() => void check(available, 'all')}
           >
-            <Activity size={20} aria-hidden="true" />
-            <span>外部接入与 MCP 客户端</span>
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            GitHub / Jira Cloud / 飞书 / TokenHub 接入健康度与信封加密指纹；MCP
-            预登记客户端白名单（未登记/已停用客户端一律拒签令牌）
-          </p>
+            <RefreshCw size={14} className={operation === 'all' ? 'c9-busy' : ''} />
+            {msg(operation === 'all' ? '处理中…' : '全部验证')}
+          </button>
+          {credentialButton}
         </div>
       </header>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: 'var(--fasrun-space-3)',
-        }}
-      >
-        <Card title="已接入外部系统">
-          <div style={{ fontSize: '26px', fontWeight: 700 }}>
-            <TabularNumber value={integrations.length} />
+      <section className="kpi-grid">
+        {cards.map(([name, value, description], index) => (
+          <div key={name} className="kpi-card">
+            <span className="kpi-label">{msg(name)}</span>
+            <strong className="kpi-number">{value}</strong>
+            <span className="form-hint">{description}</span>
+            {index === 4 && <span className="form-hint">{msg('执行器 0 项')}</span>}
           </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-            健康 <TabularNumber value={healthyCount} /> · 降级 <TabularNumber value={degradedCount} />
+        ))}
+      </section>
+      <div className="c9-workspace">
+        {toolbar}
+        <div className="workspace-body" data-testid="c9-tab-integrations">
+          <div className="policy-banner">
+            <span className="policy-banner-left">
+              <ShieldCheck size={16} />
+              {msg('网关持有 · 执行器不持有')} · {msg('AES-256-GCM 信封加密')}
+            </span>
+            <span aria-live="polite">
+              {count} {msg('项')}
+            </span>
           </div>
-        </Card>
-        <Card title="凭据存储安全">
-          <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--fasrun-color-success)' }}>
-            AES-256-GCM 信封加密
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            零明文展示 · 仅保留密钥指纹
-          </div>
-        </Card>
-        <Card title="已启用 MCP 客户端">
-          <div style={{ fontSize: '26px', fontWeight: 700 }}>
-            <TabularNumber value={enabledMcpCount} /> / <TabularNumber value={mcpClients.length} />
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>未登记客户端禁止签发令牌</div>
-        </Card>
-      </div>
-
-      <TabBar
-        label="外部接入与 MCP 分组"
-        activeKey={activeTab}
-        onSelect={(key) => setActiveTab(key as IntegrationsTabKey)}
-        tabs={[
-          { key: 'integrations', label: '外部系统接入', badgeCount: integrations.length },
-          { key: 'mcp-clients', label: 'MCP 预登记客户端', badgeCount: enabledMcpCount },
-        ]}
-      />
-
-      {activeTab === 'integrations' ? (
-        <div data-testid="c9-tab-integrations" style={{ display: 'grid', gap: 'var(--fasrun-space-3)' }}>
-          {reconcileBanner ? (
-            <div
-              role="status"
-              data-testid="c9-reconcile-banner"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius-md)',
-                backgroundColor: 'var(--fasrun-color-success-bg)',
-                color: 'var(--fasrun-color-success)',
-                fontSize: '13px',
-                fontWeight: 600,
-              }}
-            >
-              <CheckCircle2 size={15} aria-hidden="true" />
-              <span>{reconcileBanner}</span>
-            </div>
-          ) : null}
-
-          <Card
-            title="外部系统接入状态与对账健康度"
-            subtitle="外部凭据仅存接入网关密文信封，控制台仅展示 SHA-256 指纹与同步对账状态"
-          >
-            <div style={{ display: 'grid', gap: '12px' }}>
-              {integrations.map((item) => {
-                const health = HEALTH_META[item.healthStatus];
-                return (
-                  <div
-                    key={item.id}
-                    data-testid={`c9-integration-row-${item.id}`}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '12px',
-                      padding: '12px 14px',
-                      borderRadius: 'var(--fasrun-radius-md)',
-                      border: '1px solid var(--fasrun-color-border)',
-                    }}
-                  >
-                    <div style={{ display: 'grid', gap: '4px', maxWidth: '720px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={providerPillStyle}>{item.providerLabel}</span>
-                        <strong style={{ fontSize: '14px' }}>{item.name}</strong>
-                        <span
-                          data-testid={`c9-health-${item.id}`}
-                          style={{
-                            padding: '2px 8px',
-                            borderRadius: 'var(--fasrun-radius-full)',
-                            backgroundColor: health.bg,
-                            color: health.color,
-                            fontSize: '11px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {health.label}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                        {item.lastSyncSummary}
-                      </div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '10px',
-                          flexWrap: 'wrap',
-                          fontSize: '11px',
-                          color: 'var(--fasrun-color-text-muted)',
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <KeyRound size={12} aria-hidden="true" />
-                          <code>{item.keyFingerprint}</code>
-                        </span>
-                        <span>{item.envelopeMode}</span>
-                        <span>最近同步：{item.lastSyncedAt}</span>
-                      </div>
-                    </div>
-
-                    <Button
-                      variant="secondary"
-                      data-testid={`c9-reconcile-btn-${item.id}`}
-                      onClick={() => handleReconcile(item)}
-                    >
-                      立即对账
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        </div>
-      ) : null}
-
-      {activeTab === 'mcp-clients' ? (
-        <div data-testid="c9-tab-mcp-clients" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-          {clientNotice ? (
-            <div
-              role="status"
-              data-testid="c9-mcp-notice"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius-md)',
-                backgroundColor: 'var(--fasrun-color-success-bg)',
-                color: 'var(--fasrun-color-success)',
-                fontSize: '13px',
-                fontWeight: 600,
-              }}
-            >
-              <CheckCircle2 size={15} aria-hidden="true" />
-              <span>{clientNotice}</span>
-            </div>
-          ) : null}
-
-          <Card
-            title="预登记新 MCP 客户端"
-            subtitle="采用严格白名单模式：未登记或已停用的 MCP 客户端发起令牌签发请求时，服务端将直接拒绝"
-          >
-            <form onSubmit={handleRegisterClient} style={{ display: 'grid', gap: '10px' }}>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                  gap: '10px',
-                }}
+          {!count ? (
+            <div className={first ? 'empty-state first-connector' : 'empty-state'}>
+              <span className="empty-icon">
+                {first ? <Activity size={20} aria-hidden="true" /> : <Plug size={24} />}
+              </span>
+              <strong className="empty-title">{msg(first ? '暂无连接器' : '未找到匹配的连接器')}</strong>
+              <p className="empty-desc">
+                {msg(
+                  first
+                    ? '点击右上角「新增连接器」接入代码仓库、Jira Cloud 或飞书，所有凭据均以密文信封隔离存储。'
+                    : '请调整搜索关键词或筛选条件。',
+                )}
+              </p>
+              <button
+                className={first ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                type="button"
+                disabled={first && (busy || (!preview && !props.onRegisterCredential))}
+                onClick={() => (first ? open('credential') : reset())}
               >
-                <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
-                  <span>客户端标识（clientId）</span>
-                  <input
-                    type="text"
-                    aria-label="MCP 客户端标识"
-                    data-testid="c9-mcp-client-id-input"
-                    placeholder="例如：vscode-xinghe-mcp"
-                    value={clientIdDraft}
-                    onChange={(e) => setClientIdDraft(e.target.value)}
-                    style={inputStyle}
-                  />
-                </label>
-                <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
-                  <span>客户端名称</span>
-                  <input
-                    type="text"
-                    aria-label="MCP 客户端名称"
-                    data-testid="c9-mcp-client-name-input"
-                    placeholder="例如：VS Code Copilot MCP"
-                    value={clientNameDraft}
-                    onChange={(e) => setClientNameDraft(e.target.value)}
-                    style={inputStyle}
-                  />
-                </label>
-                <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
-                  <span>用途说明</span>
-                  <input
-                    type="text"
-                    aria-label="MCP 客户端用途说明"
-                    data-testid="c9-mcp-client-desc-input"
-                    placeholder="例如：只读检索规格与工作状态"
-                    value={clientDescDraft}
-                    onChange={(e) => setClientDescDraft(e.target.value)}
-                    style={inputStyle}
-                  />
-                </label>
-              </div>
-
-              <fieldset
-                style={{
-                  border: '1px solid var(--fasrun-color-border)',
-                  borderRadius: 'var(--fasrun-radius-md)',
-                  padding: '8px 12px',
-                  margin: 0,
-                }}
-              >
-                <legend style={{ fontSize: '12px', fontWeight: 600, padding: '0 4px' }}>允许调用的工具分组</legend>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '12px' }}>
-                  {MCP_CLIENT_GROUPS.map((group) => (
-                    <label key={group} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <input
-                        type="checkbox"
-                        checked={selectedGroups.includes(group)}
-                        onChange={() => toggleGroup(group)}
-                      />
-                      <span>{MCP_GROUP_LABELS[group]}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-
-              {clientError ? (
-                <div
-                  role="alert"
-                  data-testid="c9-mcp-error"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--fasrun-radius-sm)',
-                    backgroundColor: 'var(--fasrun-color-danger-bg)',
-                    color: 'var(--fasrun-color-danger)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                  }}
+                {first && <Plus size={15} strokeWidth={2.2} aria-hidden="true" />}
+                {msg(first ? '新增第一个连接器' : '重置筛选条件')}
+              </button>
+            </div>
+          ) : (
+            <div className="item-list">
+              {rows.map((i) => (
+                <article
+                  key={i.id}
+                  data-testid={'c9-integration-row-' + i.id}
+                  className={
+                    'connector-card accordion ' + (i.healthStatus === 'disabled' ? 'disabled-card' : i.healthStatus)
+                  }
                 >
-                  <AlertTriangle size={14} aria-hidden="true" />
-                  <span>{clientError}</span>
-                </div>
-              ) : null}
-
-              <div>
-                <Button type="submit" variant="primary" data-testid="c9-mcp-register-btn">
-                  <Plus size={14} aria-hidden="true" />
-                  <span>登记 MCP 客户端</span>
-                </Button>
-              </div>
-            </form>
-          </Card>
-
-          <Card
-            title="已预登记 MCP 客户端白名单"
-            subtitle="代办审计将明确记录「<成员> 经 <客户端名称>」；停用后即刻阻断新令牌签发"
-          >
-            <div style={{ display: 'grid', gap: '10px' }}>
-              {mcpClients.map((client) => (
-                <div
-                  key={client.id}
-                  data-testid={`c9-mcp-row-${client.clientId}`}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '12px',
-                    padding: '12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
-                    border: '1px solid var(--fasrun-color-border)',
-                    opacity: client.enabled ? 1 : 0.78,
-                  }}
-                >
-                  <div style={{ display: 'grid', gap: '4px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <Terminal size={14} aria-hidden="true" />
-                      <strong style={{ fontSize: '14px' }}>{client.name}</strong>
-                      <code style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-                        {client.clientId}
-                      </code>
-                      <span
-                        data-testid={`c9-mcp-status-${client.clientId}`}
-                        style={{
-                          padding: '2px 8px',
-                          borderRadius: 'var(--fasrun-radius-full)',
-                          backgroundColor: client.enabled
-                            ? 'var(--fasrun-color-success-bg)'
-                            : 'var(--fasrun-color-danger-bg)',
-                          color: client.enabled ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-danger)',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {client.enabled ? '已启用' : '已停用（拒签令牌）'}
-                      </span>
+                  <div className="connector-head">
+                    <div className="connector-main">
+                      <PlatformIcon provider={i.provider} />
+                      <div className="connector-info">
+                        <div className="connector-row-1">
+                          <span className="platform-tag">{i.providerLabel}</span>
+                          <button
+                            type="button"
+                            className="connector-name"
+                            aria-expanded={expanded === i.id}
+                            onClick={() => setExpanded(expanded === i.id ? undefined : i.id)}
+                          >
+                            <ChevronRight size={14} />
+                            {i.name}
+                          </button>
+                          <span data-testid={'c9-health-' + i.id} className={'status-badge ' + i.healthStatus}>
+                            <span className="pulse-dot" />
+                            {msg(statusLabels[i.healthStatus])}
+                          </span>
+                        </div>
+                        <div className={'connector-summary' + (i.healthStatus === 'degraded' ? ' warning-text' : '')}>
+                          {i.healthStatus === 'degraded' && <AlertTriangle size={14} />}
+                          <span>{i.lastSyncSummary}</span>
+                        </div>
+                        <div className="connector-meta-row">
+                          <span>SHA-256</span>
+                          {copy(i.keyFingerprint, true)}
+                          <span>
+                            {msg('最近轮换')} · {stamp(i.lastRotatedAt ?? null)}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                      {client.description}
-                    </div>
-                    <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                      允许分组：{client.allowedGroups.map((g) => MCP_GROUP_LABELS[g]).join(' · ')}
-                      {client.lastUsedAt ? ` · 最近使用：${client.lastUsedAt}` : ' · 尚未使用'}
+                    <div className="connector-actions">
+                      {verify(i)}
+
+                      {i.healthStatus !== 'disabled' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={busy || (!preview && (!props.onRotate || !i.credentials?.length))}
+                            onClick={() => open({ rotate: i.id })}
+                          >
+                            {msg('轮换凭据')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger-outline btn-sm"
+                            disabled={busy || (!preview && !props.onDisable)}
+                            onClick={() => open({ disable: i.id })}
+                          >
+                            {msg('停用')}
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
-
-                  <Button
-                    variant={client.enabled ? 'danger' : 'secondary'}
-                    data-testid={`c9-mcp-toggle-${client.clientId}`}
-                    onClick={() => handleToggleClient(client)}
-                  >
-                    {client.enabled ? (
-                      <Ban size={13} aria-hidden="true" />
-                    ) : (
-                      <ShieldCheck size={13} aria-hidden="true" />
-                    )}
-                    <span>{client.enabled ? '停用客户端' : '重新启用'}</span>
-                  </Button>
-                </div>
+                  {expanded === i.id && (
+                    <div className="connector-panel">
+                      <div className="scope-list">
+                        <strong>{msg('授权范围')}</strong>
+                        {i.scope.map((key) => (
+                          <span key={key} className="scope-chip">
+                            {key}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="connector-meta-row">
+                        {msg('最近事件')} ·{' '}
+                        {i.lastEvent
+                          ? [stamp(i.lastEvent.receivedAt), i.lastEvent.eventType, i.lastEvent.status].join(' · ')
+                          : '—'}{' '}
+                        · {msg('最近同步')} · {stamp(i.lastSyncedAt)}
+                      </div>
+                      {i.credentials?.map((cred) => (
+                        <div className="connector-meta-row" key={cred.secretKind}>
+                          {msg(secretLabels[cred.secretKind])}
+                          {copy(cred.keyFingerprint, true)}
+                          {msg('最近轮换')} · {stamp(cred.lastRotatedAt)}
+                        </div>
+                      ))}
+                      {props.actions?.(i)}
+                      {i.provider !== 'feishu' && (
+                        <MappingEditor
+                          item={i}
+                          teams={props.teams ?? []}
+                          disabled={busy || i.healthStatus === 'disabled' || (!preview && !props.onMappings)}
+                          submit={(mapping) =>
+                            void save(async () => {
+                              if (props.onMappings) await props.onMappings(i.id, mapping);
+                              else if (preview) updateLocal(i.id, mapping);
+                            }, msg('映射已保存'))
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
+                </article>
               ))}
             </div>
-          </Card>
+          )}
         </div>
-      ) : null}
+      </div>
+      {overlay === 'credential' && (
+        <SlideOverDrawer
+          title={msg('新增连接器')}
+          subtitle={msg('凭据由接入网关加密保存，登记后仅显示指纹。')}
+          testId="integration-registration"
+          onClose={() => open()}
+        >
+          <CredentialForm
+            clearError={() => setError('')}
+            preview={preview}
+            close={() => open()}
+            busy={busy}
+            error={error}
+            submit={(provider, data) =>
+              void save(
+                async () => {
+                  if (props.onRegisterCredential) return props.onRegisterCredential(provider, data);
+                  if (!preview) throw Error(msg('当前不可登记'));
+                  if (provider !== 'jira' && provider !== 'feishu' && (!data.repo || !data.repo.includes('/')))
+                    throw Error(msg('请检查仓库地址。'));
+                  setLocal((prev) => [
+                    {
+                      id: 'preview-' + Date.now(),
+                      orgId: XINGHE_ORG_MAIN_ID,
+                      provider,
+                      providerLabel: msg(platforms[provider]),
+                      name: data.name ?? data.repo ?? '',
+                      scope: [data.projectKey ?? data.scope ?? data.repo ?? ''],
+                      healthStatus: 'unknown',
+                      keyFingerprint: '—',
+                      lastSyncedAt: '—',
+                      lastSyncSummary: msg('仅本地演示，未发送凭据。'),
+                      envelopeMode: '',
+                    },
+                    ...prev,
+                  ]);
+                },
+                msg(
+                  preview
+                    ? '仅本地演示，未发送凭据。'
+                    : provider === 'jira' || provider === 'feishu'
+                      ? '连接器已登记。'
+                      : '凭据已登记。请到「仓库」完成接入。',
+                ),
+              )
+            }
+          />
+        </SlideOverDrawer>
+      )}
+
+      {rotating && (
+        <SlideOverDrawer title={msg('轮换凭据')} subtitle={rotating.name} onClose={() => open()}>
+          <RotationForm
+            busy={busy}
+            error={error}
+            item={rotating}
+            preview={preview}
+            close={() => open()}
+            submit={(input) =>
+              void save(
+                async () => {
+                  if (props.onRotate) await props.onRotate(rotating.id, input);
+                },
+                msg(preview ? '仅本地演示，未发送凭据。' : '凭据已轮换，请验证连接。'),
+              )
+            }
+          />
+        </SlideOverDrawer>
+      )}
+      {disabling && (
+        <ConfirmDialog
+          title={msg('停用连接器')}
+          confirmLabel={msg('确认停用')}
+          onClose={() => open()}
+          onConfirm={() =>
+            void save(async () => {
+              if (props.onDisable) await props.onDisable(disabling.id);
+              else if (preview) updateLocal(disabling.id, { healthStatus: 'disabled' });
+            }, msg('已停用'))
+          }
+        >
+          <strong>{disabling.name}</strong>
+          <p>{msg('停用后将停止该连接器的事件接收和仓库同步。')}</p>
+          {error && <p role="alert">{error}</p>}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }
-
-const providerPillStyle: React.CSSProperties = {
-  padding: '2px 8px',
-  borderRadius: 'var(--fasrun-radius-full)',
-  backgroundColor: 'var(--fasrun-color-accent-soft)',
-  color: 'var(--fasrun-color-accent)',
-  fontSize: '11px',
-  fontWeight: 600,
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '7px 10px',
-  borderRadius: 'var(--fasrun-radius-md)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
-};

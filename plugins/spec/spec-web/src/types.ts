@@ -2,6 +2,7 @@
 import type { DriftSourceKind, DriftStatus } from '@fasrun/plugin-spec-common';
 
 export interface SpecScenarioItem {
+  readonly body?: string;
   readonly id: string;
   readonly title: string;
   readonly given: string;
@@ -17,7 +18,8 @@ export interface SpecRequirementItem {
   readonly title: string;
   readonly repo: string;
   readonly specPath: string;
-  readonly status: 'verified' | 'drift_detected';
+  readonly body?: string;
+  readonly status: 'verified' | 'drift_detected' | 'synced';
   readonly updatedAt: string;
   readonly scenarios: readonly SpecScenarioItem[];
 }

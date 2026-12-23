@@ -20,6 +20,7 @@ export type SecurityPolicyProposalStatus = (typeof SECURITY_POLICY_PROPOSAL_STAT
 
 export const ContentExclusionRuleSchema = z
   .object({
+    maxAutonomyLevel: z.enum(['L1', 'L2', 'L3']).optional(),
     excludedPaths: z.array(z.string().min(1)).default([]),
     excludedRepos: z.array(z.string().min(1)).default([]),
     excludedEntityIds: z.array(z.string().min(1)).default([]),

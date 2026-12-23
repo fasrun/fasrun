@@ -11,7 +11,16 @@ export const FASRUN_FONT_SANS =
 export const FASRUN_FONT_MONO =
   "'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', monospace";
 
+// Shared workspace geometry (cpamp WorkspaceDrawer). Assistant and notifications own their widths.
+const workspaceSizes = {
+  '--fasrun-drawer-sm': 'clamp(480px, 42vw, 580px)',
+  '--fasrun-drawer-md': 'clamp(540px, 46vw, 720px)',
+  '--fasrun-drawer-lg': 'clamp(560px, 50vw, 780px)',
+  '--fasrun-dialog-width': 'min(520px, calc(100vw - 48px))',
+  '--fasrun-workspace-gap': '20px',
+};
 export const FASRUN_LIGHT_TOKENS: Readonly<Record<string, string>> = {
+  ...workspaceSizes,
   '--fasrun-brand-700': '#1546A6',
   '--fasrun-brand-600': '#1B56C6',
   '--fasrun-brand-500': '#2563EB',
@@ -42,6 +51,7 @@ export const FASRUN_LIGHT_TOKENS: Readonly<Record<string, string>> = {
   '--fasrun-color-text-primary': '#0f172a',
   '--fasrun-color-text-secondary': '#334155',
   '--fasrun-color-text-muted': '#475569',
+  '--fasrun-color-placeholder': '#94A3B8',
   '--fasrun-color-accent': '#1d4ed8',
   '--fasrun-color-accent-contrast': '#ffffff',
   '--fasrun-color-info': '#0369a1',
@@ -76,18 +86,19 @@ export const FASRUN_LIGHT_TOKENS: Readonly<Record<string, string>> = {
 };
 
 export const FASRUN_DARK_TOKENS: Readonly<Record<string, string>> = {
+  ...workspaceSizes,
   '--fasrun-brand-700': '#BFDBFE',
   '--fasrun-brand-600': '#93C5FD',
   '--fasrun-brand-500': '#60A5FA',
   '--fasrun-brand-100': '#233F6A',
   '--fasrun-brand-50': '#172F51',
-  '--fasrun-bg-canvas': '#0B1220',
-  '--fasrun-bg-surface': '#111C30',
-  '--fasrun-bg-subtle': '#19273E',
-  '--fasrun-bg-hover': '#20324E',
-  '--fasrun-border-subtle': '#22324A',
-  '--fasrun-border-default': '#334761',
-  '--fasrun-border-strong': '#526680',
+  '--fasrun-bg-canvas': '#101014',
+  '--fasrun-bg-surface': '#18181c',
+  '--fasrun-bg-subtle': '#1e1e23',
+  '--fasrun-bg-hover': '#27272e',
+  '--fasrun-border-subtle': '#25252b',
+  '--fasrun-border-default': '#303037',
+  '--fasrun-border-strong': '#62626d',
   '--fasrun-shadow-xs': '0 1px 2px rgba(0, 0, 0, 0.4)',
   '--fasrun-shadow-sm': '0 1px 3px rgba(0, 0, 0, 0.6), 0 1px 2px -1px rgba(0, 0, 0, 0.4)',
   '--fasrun-shadow-md':
@@ -99,31 +110,32 @@ export const FASRUN_DARK_TOKENS: Readonly<Record<string, string>> = {
   '--fasrun-sidebar-w-collapsed': '64px',
   '--fasrun-statusbar-h': '32px',
   '--fasrun-ease': 'cubic-bezier(0.22, 1, 0.36, 1)',
-  '--fasrun-color-bg': '#0b1120',
-  '--fasrun-color-surface': '#111827',
-  '--fasrun-color-surface-elevated': '#1e293b',
-  '--fasrun-color-border': '#334155',
-  '--fasrun-color-text-primary': '#f8fafc',
-  '--fasrun-color-text-secondary': '#cbd5e1',
-  '--fasrun-color-text-muted': '#94a3b8',
+  '--fasrun-color-bg': '#101014',
+  '--fasrun-color-surface': '#18181c',
+  '--fasrun-color-surface-elevated': '#1e1e23',
+  '--fasrun-color-border': '#393940',
+  '--fasrun-color-text-primary': '#f4f4f2',
+  '--fasrun-color-text-secondary': '#c5c5cd',
+  '--fasrun-color-text-muted': '#a1a1ad',
+  '--fasrun-color-placeholder': '#a1a1ad',
   '--fasrun-color-accent': '#60a5fa',
-  '--fasrun-color-accent-contrast': '#0b1120',
+  '--fasrun-color-accent-contrast': '#101014',
   '--fasrun-color-info': '#7dd3fc',
-  '--fasrun-color-info-bg': '#0c4a6e',
-  '--fasrun-color-success': '#86efac',
-  '--fasrun-color-success-bg': '#14532d',
+  '--fasrun-color-info-bg': '#152e43',
+  '--fasrun-color-success': '#35d6a2',
+  '--fasrun-color-success-bg': '#12352e',
   '--fasrun-color-warning': '#fcd34d',
-  '--fasrun-color-warning-bg': '#78350f',
-  '--fasrun-color-danger': '#fca5a5',
-  '--fasrun-color-danger-bg': '#7f1d1d',
+  '--fasrun-color-warning-bg': '#382c18',
+  '--fasrun-color-danger': '#fda4af',
+  '--fasrun-color-danger-bg': '#441f29',
   '--fasrun-color-waiting': '#ddd6fe',
-  '--fasrun-color-waiting-bg': '#4c1d95',
+  '--fasrun-color-waiting-bg': '#302451',
   '--fasrun-color-needs-human': '#fdba74',
-  '--fasrun-color-needs-human-bg': '#7c2d12',
-  '--fasrun-color-cancelled': '#cbd5e1',
-  '--fasrun-color-cancelled-bg': '#334155',
-  '--fasrun-color-neutral': '#e2e8f0',
-  '--fasrun-color-neutral-bg': '#1e293b',
+  '--fasrun-color-needs-human-bg': '#402a1e',
+  '--fasrun-color-cancelled': '#c5c5cd',
+  '--fasrun-color-cancelled-bg': '#2b2b32',
+  '--fasrun-color-neutral': '#e4e4e9',
+  '--fasrun-color-neutral-bg': '#29292f',
   '--fasrun-space-1': '4px',
   '--fasrun-space-2': '8px',
   '--fasrun-space-3': '12px',
@@ -152,6 +164,19 @@ export const FASRUN_TOKENS_CSS = [
   `.fr-progress{position:fixed;top:var(--fasrun-topbar-h);height:2px;left:0;right:0;overflow:hidden;z-index:1500}
 .fr-progress span{display:block;height:100%;width:45%;background:linear-gradient(90deg,transparent,var(--fasrun-brand-500),transparent);animation:fr-flow 1s linear infinite}
 @keyframes fr-flow{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
+button.fr-select[role=combobox]{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;max-width:100%;height:var(--fasrun-control-height,36px);padding:0 12px;border-radius:var(--fasrun-control-radius,8px);border:1px solid var(--fasrun-border-strong);color:var(--fasrun-color-text-secondary);background:var(--fasrun-bg-surface);font:500 13px/1.5 var(--fasrun-font-sans);cursor:pointer;text-align:left}
+button.fr-select[hidden]{display:none}
+button.fr-select[role=combobox]>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.fr-select[role=combobox]>svg{flex:none;color:var(--fasrun-color-text-muted)}
+button.fr-select[aria-expanded=true]>svg{transform:rotate(180deg)}
+button.fr-select[aria-expanded=true],button.fr-select[role=combobox]:focus-visible{outline:2px solid var(--fasrun-brand-500);outline-offset:0}
+button.fr-select[role=combobox]:disabled{cursor:not-allowed;opacity:.65}
+span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:border-box;padding:6px;border:1px solid var(--fasrun-brand-100);border-radius:12px;z-index:1500;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-secondary);box-shadow:var(--fasrun-shadow-md);font:500 13px/1.5 var(--fasrun-font-sans);overflow:auto;overscroll-behavior:contain;text-align:left}
+.fr-select-list [role=option]{display:flex;box-sizing:border-box;align-items:center;min-height:36px;padding:8px 12px;border:1px solid transparent;border-radius:8px;cursor:pointer;overflow-wrap:anywhere}
+.fr-select-list [role=option]+[role=option]{margin-top:4px}
+.fr-select-list [role=option]:is([data-active=true],:hover){background:var(--fasrun-bg-hover)}
+.fr-select-list [role=option][aria-selected=true]{font-weight:600;background:var(--fasrun-brand-50);border-color:var(--fasrun-brand-100);color:var(--fasrun-brand-600)}
+.fr-select-list [role=option][aria-disabled=true]{opacity:.6;cursor:not-allowed}
 .fr-toast,.fr-drawer>header,.fr-dialog>header,.fr-dialog footer{display:flex;align-items:center;gap:10px;padding:8px 18px;font-size:13px}
 .fr-banner{box-sizing:border-box;min-height:42px;display:flex;align-items:center;justify-content:space-between;flex:none;gap:12px;padding:8px 20px;font-size:12.5px;line-height:1.5;border-bottom:1px solid var(--info-border,#bfdbfe);background:#eff6ff;color:var(--fasrun-brand-700);animation:fr-in 180ms var(--ease,var(--fasrun-ease))}
 .fr-banner[data-tone=warning]{background:var(--warning-soft,#fffbeb);border-color:var(--warning-border,#fde68a);color:#92400e}
@@ -174,9 +199,10 @@ export const FASRUN_TOKENS_CSS = [
 @media(max-width:720px){.fr-banner{flex-wrap:wrap;padding:8px 12px;gap:6px}.fr-banner-copy{flex-wrap:wrap;gap:4px 9px;flex:1 1 200px}.fr-banner-copy>strong+span{flex-basis:100%}.fr-banner-actions{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){.fr-banner{animation:none}}
 .fr-toast span,.fr-drawer>header strong,.fr-dialog>header strong{flex:1}
-.fr-toasts{position:fixed;bottom:44px;right:16px;display:grid;gap:8px;z-index:1600}
+.fr-toasts{position:fixed;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));display:grid;justify-items:end;gap:8px;z-index:1600;pointer-events:none}
+.fr-toast{pointer-events:auto;overflow-wrap:anywhere}
 .fr-toast,.fr-drawer,.fr-dialog{box-sizing:border-box;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-lg);border-radius:12px;overflow:hidden}
-.fr-toast{position:relative;width:min(360px,92vw);animation:fr-in .2s;transition:color .2s}
+.fr-toast{position:relative;width:min(360px,calc(100vw - 32px - env(safe-area-inset-right) - env(safe-area-inset-left)));animation:fr-in .2s;transition:color .2s}
 .fr-toast[data-tone=success]>svg{color:var(--fasrun-color-success)}
 .fr-toast[data-tone=error]>svg{color:var(--fasrun-color-danger)}
 .fr-toast[data-tone=warning]>svg{color:var(--fasrun-color-warning)}
@@ -187,10 +213,19 @@ export const FASRUN_TOKENS_CSS = [
 @keyframes fr-in{from{opacity:0;transform:translateY(-6px)}}
 .fr-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(15,23,42,.36);display:grid;place-items:center}
 .fr-backdrop[data-drawer=true]{z-index:900;justify-items:end}
-.fr-drawer,.fr-dialog{width:min(420px,100vw);display:flex;flex-direction:column;font-size:14px;outline:none}
-.fr-drawer{height:100dvh;border-radius:0;animation:fr-slide .24s cubic-bezier(.2,0,0,1)}
+.fr-drawer,.fr-dialog{display:flex;flex-direction:column;font-size:14px;outline:none}
+.fr-drawer{width:var(--fasrun-drawer-md);max-width:100vw;height:100dvh;border-radius:0;animation:fr-slide .24s cubic-bezier(.2,0,0,1)}
 @keyframes fr-slide{from{transform:translateX(100%)}}
-.fr-dialog{max-width:94vw;max-height:92dvh;animation:fr-in .18s}
+.fr-drawer[data-size=sm]{width:var(--fasrun-drawer-sm)}
+.fr-drawer[data-size=lg]{width:var(--fasrun-drawer-lg)}
+.fr-drawer[data-size=notifications]{width:min(420px,100vw)}
+@media(max-width:768px){
+ :root,[data-theme]{--fasrun-drawer-sm:100vw;--fasrun-drawer-md:100vw;--fasrun-drawer-lg:100vw;--fasrun-workspace-gap:12px}
+}
+.fr-dialog{width:var(--fasrun-dialog-width);max-height:92dvh;animation:fr-in .18s}
+.fr-drawer>header:has(.fr-drawer-heading){height:auto;min-height:74px;padding:15px 23px;flex-shrink:0}
+.fr-drawer-heading{flex:1;font-size:15px;line-height:22px}
+.fr-drawer-heading p{font:400 12px/18px var(--font-sans,sans-serif);color:var(--fasrun-color-text-muted);margin:2px 0 0}
 .fr-overlay-content{overflow:auto;padding:16px 18px;flex:1;min-height:0}
 .fr-drawer>header,.fr-dialog>header{box-sizing:border-box;height:56px;border-bottom:1px solid var(--fasrun-border-subtle);font-size:15px}
 .fr-dialog footer{justify-content:flex-end;padding:18px 0 0}

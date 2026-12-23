@@ -10,6 +10,7 @@ import {
 import { XINGHE_USAGE_ORG_ID, XINGHE_USAGE_TEAM_IDS } from './xinghe-usage-data.js';
 
 export interface PersonalCostsPageProps {
+  readonly report?: ReturnType<typeof computePersonalCosts>;
   readonly orgId?: string;
   readonly orgName?: string;
   readonly memberId?: string;
@@ -27,6 +28,7 @@ function fmtUsd(amount: number): string {
 }
 
 export function PersonalCostsPage({
+  report,
   orgId = XINGHE_USAGE_ORG_ID,
   orgName = '星河科技',
   memberId = XINGHE_PORTAL_MEMBER_IDS.guXingchen,
@@ -39,6 +41,7 @@ export function PersonalCostsPage({
   const [breakdownTab, setBreakdownTab] = useState<CostBreakdownTab>('byProject');
 
   const costs = useMemo(() => {
+    if (report) return report;
     const teamRows = attributionRows.filter(
       (r) => r.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(r.teamId)),
     );
@@ -53,7 +56,7 @@ export function PersonalCostsPage({
       },
       teamRows,
     });
-  }, [orgId, memberId, scopeMode, allowedTeamIds, attributionRows]);
+  }, [report, orgId, memberId, scopeMode, allowedTeamIds, attributionRows]);
 
   const breakdownRows = breakdownTab === 'byProject' ? costs.byProject : costs.byRepository;
 
@@ -62,8 +65,7 @@ export function PersonalCostsPage({
       <header style={{ display: 'grid', gap: '4px' }}>
         <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>成本</h1>
         <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-          统计视角：{memberDisplayName}（本人）与 {orgName} / {scopeLabel} 团队 API 成本趋势 ·
-          个人订阅仅记调用次数不显金额
+          {memberDisplayName}（本人）与 {orgName} / {scopeLabel} 团队 API 成本趋势 · 个人订阅仅记调用次数不显金额
         </p>
       </header>
 
@@ -199,7 +201,9 @@ export function PersonalCostsPage({
                 {breakdownRows.map((item) => (
                   <tr key={item.key} style={{ borderBottom: '1px solid var(--fasrun-color-border)' }}>
                     <td style={{ padding: '8px 10px', fontWeight: 500 }}>
-                      {breakdownTab === 'byProject' ? (XINGHE_PROJECT_DISPLAY_NAMES[item.key] ?? item.key) : item.key}
+                      {!report && breakdownTab === 'byProject'
+                        ? (XINGHE_PROJECT_DISPLAY_NAMES[item.key] ?? item.key)
+                        : item.key}
                     </td>
                     <td style={{ padding: '8px 10px' }}>
                       <TabularNumber value={item.completedWorkCount} />

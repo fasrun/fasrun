@@ -180,3 +180,11 @@ export interface ConnectStatus {
   plugin: typeof CONNECT_PLUGIN_ID;
   status: 'ok';
 }
+export {
+  collaborationRegistration,
+  jiraCloudSite,
+  jiraProjectKey,
+  type CollaborationRegistration,
+} from './collaboration.js';
+export { matchesIntegrationScope, selectIntegration } from './integration-scope.js';
+export * from './connector-management.js';

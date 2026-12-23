@@ -1071,11 +1071,11 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
     const saWork2Body = saWork2.json<{ work: { id: string } }>();
     expect(saWork2Body.work.id).toBe(saWork1Body.work.id);
 
-    // 4. CloudEvents 1.0 HMAC-SHA256 webhook subscription (integration.manage -> platform_admin): 503 retry -> delivered with valid signature
+    // 4. CloudEvents 1.0 HMAC-SHA256 webhook subscription (integration.manage -> org_admin): 503 retry -> delivered with valid signature
     const whSubRes = await server.inject({
       method: 'POST',
       url: '/api/connect/v1/webhook-subscriptions',
-      headers: { authorization: 'Bearer tok-platform-admin' },
+      headers: { authorization: 'Bearer tok-org-admin' },
       payload: {
         name: 'Xinghe External Workflow Receiver',
         targetUrl: webhookReceiver.webhookUrl,
@@ -1093,7 +1093,7 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
     const dispatchRes = await server.inject({
       method: 'POST',
       url: '/api/connect/v1/webhook-subscriptions/dispatch',
-      headers: { authorization: 'Bearer tok-platform-admin' },
+      headers: { authorization: 'Bearer tok-org-admin' },
       payload: {
         eventId: whEventId,
         workId: saWork1Body.work.id,

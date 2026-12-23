@@ -53,7 +53,7 @@ export function progress(completed: number, total: number, stage: string, failed
   const label = failed ? stage + '准备失败，请检查本机安装后重试。' : stage ? '正在准备' + stage : '准备就绪';
   return `<section class="boot" role="status">${logo.replaceAll('brand', 'boot' + String(completed) + (failed ? 'error' : ''))}<strong>Fasrun 帆驭</strong>
   <progress aria-label="准备进度" max="${total}" value="${completed}"></progress>
-  <span>${esc(label)} · ${completed}/${total}</span>${failed ? '<a class="btn btn-secondary" href="/">重试</a>' : ''}</section>`;
+  <span>${esc(label)}</span>${failed ? '<a class="btn btn-secondary" href="/">重试</a>' : ''}</section>`;
 }
 
 export function page(step: number, title: string, body: string, deadline: number, streamed = false) {

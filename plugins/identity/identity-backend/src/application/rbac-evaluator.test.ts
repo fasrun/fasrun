@@ -82,6 +82,30 @@ describe('14 built-in roles × 2.17 permission matrix & inheritance (R-identity-
       }
     }
 
+    // Tenant administration and platform operations have independent authority.
+    for (const permission of ['integration.manage', 'member.manage', 'org.provision', 'telemetry.manage'] as const) {
+      const tenantPermission = permission === 'integration.manage' || permission === 'member.manage';
+      for (const role of ['org_admin', 'platform_admin'] as const) {
+        const { scopeType, scopeRefId } = DEFAULT_SCOPE_FOR_ROLE[role];
+        const assignments = [makeAssignment(role, scopeType, scopeRefId)];
+        const request = {
+          orgId: ORG_ID,
+          principalId: MEMBER_ID,
+          permission,
+          scope: fullScope,
+          requestId: 'role-boundary',
+        };
+        expect(evaluateAuthz({ request, assignments, rules }).allowed).toBe(
+          tenantPermission === (role === 'org_admin'),
+        );
+        if (role === 'org_admin')
+          expect(
+            evaluateAuthz({ request: { ...request, orgId: 'other', scope: { orgId: 'other' } }, assignments, rules })
+              .allowed,
+          ).toBe(false);
+      }
+    }
+
     // Read-only invariant: viewer and platform_auditor hold zero mutating/approval permissions.
     const viewerPerms = PERMISSION_POINTS.filter((p) =>
       BUILT_IN_PERMISSION_MATRIX.some((r) => r.permission === p && r.grantedRoles.includes('viewer')),

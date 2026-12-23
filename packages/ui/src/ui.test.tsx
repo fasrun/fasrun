@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Unit & accessibility tests for @fasrun/ui tokens, 15+6 dual-layer status badges, formatters, and UiSpecimenPage (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
+import { readFileSync } from 'node:fs';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -8,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
   Button,
+  Select,
   EXECUTION_STATUS_CODES,
   EXECUTION_STATUS_META,
   FASRUN_DARK_TOKENS,
@@ -59,6 +61,20 @@ describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page 
       expect(FASRUN_TOKENS_CSS).toContain('--fasrun-control-height: 36px');
     } finally {
       unmount();
+    }
+  });
+
+  it('keeps the shared dark surfaces and Fasrun blues identical in both token exports', () => {
+    const css = readFileSync(import.meta.dirname + '/tokens.css', 'utf8').split("[data-theme='dark'] {")[1];
+    expect(FASRUN_DARK_TOKENS).toMatchObject({
+      '--fasrun-bg-canvas': '#101014',
+      '--fasrun-bg-surface': '#18181c',
+      '--fasrun-bg-subtle': '#1e1e23',
+      '--fasrun-brand-600': '#93C5FD',
+      '--fasrun-color-accent': '#60a5fa',
+    });
+    for (const [name, value] of Object.entries(FASRUN_DARK_TOKENS)) {
+      if (value.startsWith('#')) expect(css).toContain(`${name}: ${value};`);
     }
   });
 
@@ -147,4 +163,41 @@ describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page 
       }
     }
   }, 15_000);
+});
+
+it('uses a keyboard-accessible shared popup, skips disabled options and submits only the chosen value', () => {
+  const { container, unmount } = renderElement(
+    <form>
+      <Select name="level" aria-label="等级">
+        <option value="a">第一个</option>
+        <option disabled value="b">
+          第二个
+        </option>
+        <option value="c">第三个</option>
+      </Select>
+    </form>,
+  );
+  try {
+    const trigger = container.querySelector<HTMLButtonElement>('[role=combobox]')!;
+    const press = (key: string) =>
+      act(() => {
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      });
+    const value = () => new FormData(container.querySelector('form')!).get('level');
+    expect(container.querySelector('select')).toBeNull();
+    act(() => trigger.click());
+    expect(container.querySelectorAll('[role=option]')).toHaveLength(3);
+    press('ArrowDown');
+    press('Escape');
+    expect(value()).toBe('a');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    press('Enter');
+    press('ArrowDown');
+    press('Enter');
+    expect(value()).toBe('c');
+    act(() => container.querySelector('form')!.reset());
+    expect(value()).toBe('a');
+  } finally {
+    unmount();
+  }
 });

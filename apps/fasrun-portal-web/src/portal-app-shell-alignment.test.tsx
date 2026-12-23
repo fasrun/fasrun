@@ -2,6 +2,7 @@
 import axe from 'axe-core';
 import { XINGHE_ORG_BRANCH_ID } from '@fasrun/plugin-entry-web';
 import { act } from 'react';
+import { AgentEntry } from './web/shell/AgentPage.js';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS } from '@fasrun/ui';
@@ -40,6 +41,24 @@ afterEach(() => {
 });
 
 describe('TC-UI-010 · R-entry-011.S1/S2', () => {
+  it('announces Agent status changes and opens the standalone page from the navigation row', () => {
+    const element = document.createElement('div');
+    const root = createRoot(element);
+    const visit = vi.fn();
+    try {
+      for (const status of ['在线', '运行中', '待确认', '离线'] as const) {
+        act(() => root.render(<AgentEntry active={false} status={status} visit={visit} />));
+        const entry = element.querySelector('button')!;
+        expect(entry.getAttribute('aria-label')).toBe('Fasrun Agent · ' + status);
+        expect(entry.querySelector('.fr-agent-dot')?.getAttribute('data-state')).toBe(status);
+        act(() => entry.click());
+      }
+      expect(visit).toHaveBeenCalledTimes(4);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it('shares saved layouts across organizations but isolates accounts', () => {
     const rolePreset = 'team_lead';
     const first = mount({ rolePreset });
@@ -149,11 +168,11 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       key('\\', true);
       expect(find('fasrun-portal-shell')?.dataset.collapsed).toBe('true');
       act(() => find('nav-item-entry.nav.todos')!.focus());
-      expect(container.querySelector('[role=tooltip]')?.textContent).toContain('待我处理');
+      expect(container.querySelector('[role=tooltip]')?.textContent).toContain('收件箱');
       click('sidebar-toggle');
       expect(find('fasrun-portal-shell')?.dataset.collapsed).toBe('false');
       click('quick-actions');
-      expect(container.textContent).toContain('接入执行机器');
+      expect(container.textContent).toContain('接入执行节点');
     } finally {
       unmount();
     }
@@ -171,12 +190,13 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       key('k', true);
       const input = find('command-palette-input')!;
       const rows = container.querySelectorAll('[role=option]');
-      expect(rows[0]?.textContent).toBe('工作台工作');
+      expect(rows[0]?.textContent).toBe('概览工作');
       key('ArrowDown', false, input);
       expect(rows[1]?.getAttribute('aria-selected')).toBe('true');
       key('Enter', false, input);
       expect(find('command-palette-modal')).toBeNull();
       expect(find('shell-content-slot')).toBeNull();
+      click('user-menu-trigger-topbar');
       click('toggle-surface-btn');
       expect(container.querySelector('.fr-alert-count')?.textContent).toBe('2');
       click('scope-switcher-trigger');
@@ -250,7 +270,8 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       unmount();
     }
   });
-  it('blocks dirty routes and requires the precise logout confirmation word', () => {
+  it('blocks dirty routes and expires inline logout confirmation', () => {
+    vi.useFakeTimers();
     const { find, click, container, text, unmount } = mount({ initialPath: '/works/new' });
     try {
       act(() => {
@@ -266,17 +287,16 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('page-todo-inbox')).not.toBeNull();
       click('user-menu-trigger-topbar');
       text('退出登录');
-      const input = find('shell-confirm')!.querySelector('input')!;
-      const submit = find('shell-confirm')!.querySelector<HTMLButtonElement>('footer button:last-child')!;
-      for (const value of ['退', '退出']) {
-        act(() => {
-          Reflect.set(HTMLInputElement.prototype, 'value', value, input);
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        expect(submit.disabled).toBe(value !== '退出');
-      }
-      act(() => submit.click());
-      expect(find('portal-notice-banner')?.textContent).toContain('OIDC');
+      expect(container.querySelector('.fr-logout')?.textContent).toContain('再次点击确认退出');
+      advance(4001);
+      expect(container.querySelector('.fr-logout')?.textContent).toBe('退出登录');
+      text('退出登录');
+      key('Escape');
+      click('user-menu-trigger-topbar');
+      expect(container.querySelector('.fr-logout')?.textContent).toBe('退出登录');
+      text('退出登录');
+      text('再次点击确认退出');
+      expect(find('toast-stack')?.textContent).toContain('OIDC');
     } finally {
       unmount();
     }
@@ -349,4 +369,35 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
         90_000,
       );
     }
+});
+
+it('switches the workspace between UTF-8 locales without changing tenant names and retains the choice on reload', () => {
+  sessionStorage.setItem('wizardLocale', 'en');
+  const view = mount();
+  try {
+    expect(document.documentElement.lang).toBe('en');
+    expect(view.find('nav-item-entry.nav.home')?.textContent).toContain('Overview');
+    expect(view.find('workbench-edit-toggle')?.textContent).toContain('Edit cards');
+    view.click('user-menu-trigger-topbar');
+    view.click('open-profile');
+    act(() => view.container.querySelector<HTMLButtonElement>('[data-language="zh-TW"]')!.click());
+    expect(document.documentElement.lang).toBe('zh-TW');
+    expect(view.find('nav-item-entry.nav.home')?.textContent).toContain('概覽');
+    expect(view.find('workbench-edit-toggle')?.textContent).toContain('編輯卡片');
+    expect(view.container.textContent).toContain('星河科技');
+    const reloaded = mount();
+    try {
+      expect(reloaded.find('nav-item-entry.nav.home')?.textContent).toContain('概覽');
+      reloaded.click('user-menu-trigger-topbar');
+      reloaded.click('open-profile');
+      act(() => reloaded.container.querySelector<HTMLButtonElement>('[data-language="zh-CN"]')!.click());
+      expect(reloaded.find('nav-item-entry.nav.home')?.textContent).toContain('概览');
+    } finally {
+      reloaded.unmount();
+    }
+  } finally {
+    view.unmount();
+    sessionStorage.removeItem('wizardLocale');
+    localStorage.removeItem('fasrun.personal.offline.locale');
+  }
 });

@@ -1,3 +1,4 @@
+import { useFasrunLocale } from './locale.js';
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
 import { buttonMetrics, type FormSize } from './forms.js';
 import { useState, useEffect, useRef, useId } from 'react';
@@ -370,15 +371,18 @@ export function ToastStack({ items, onDismiss }: { items: readonly ShellToast[];
   );
 }
 
-type OverlayProps = { title: string; children: ReactNode; onClose: () => void; testId?: string };
+type OverlayProps = { title: string; subtitle?: string; children: ReactNode; onClose: () => void; testId?: string };
 function Overlay({
+  subtitle,
   title,
   children,
   onClose,
   testId,
   drawer = false,
+  size,
   actions,
-}: { drawer?: boolean; actions?: ReactNode } & OverlayProps) {
+}: { drawer?: boolean; size?: DrawerSize; actions?: ReactNode } & OverlayProps) {
+  const locale = useFasrunLocale();
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => {
@@ -403,6 +407,7 @@ function Overlay({
         aria-modal="true"
         aria-labelledby={id}
         data-testid={testId}
+        data-size={size}
         className={drawer ? 'fr-drawer' : 'fr-dialog'}
         onKeyDown={(ev) => {
           if (ev.key === 'Escape') {
@@ -426,9 +431,22 @@ function Overlay({
         }}
       >
         <header>
-          <strong id={id}>{title}</strong>
+          {subtitle ? (
+            <div className="fr-drawer-heading">
+              <strong id={id}>{title}</strong>
+              <p>{subtitle}</p>
+            </div>
+          ) : (
+            <strong id={id}>{title}</strong>
+          )}
           {actions}
-          <Button size="xs" iconOnly variant="ghost" aria-label={'关闭' + title} onClick={onClose}>
+          <Button
+            size={subtitle ? 'sm' : 'xs'}
+            iconOnly
+            variant="ghost"
+            aria-label={(locale === 'en' ? 'Close ' : locale === 'zh-TW' ? '關閉' : '关闭') + title}
+            onClick={onClose}
+          >
             <X size={16} />
           </Button>
         </header>
@@ -437,15 +455,17 @@ function Overlay({
     </div>
   );
 }
-export function SlideOverDrawer(props: OverlayProps & { actions?: ReactNode }) {
+type DrawerSize = 'sm' | 'md' | 'lg' | 'notifications';
+export function SlideOverDrawer(props: OverlayProps & { actions?: ReactNode; size?: DrawerSize }) {
   return <Overlay {...props} drawer />;
 }
 export function ConfirmDialog({
   onConfirm,
   word,
-  confirmLabel = '确认',
+  confirmLabel,
   ...props
 }: OverlayProps & { onConfirm: () => void; word?: string; confirmLabel?: string }) {
+  const locale = useFasrunLocale();
   const [value, setValue] = useState('');
   return (
     <Overlay {...props}>
@@ -453,7 +473,13 @@ export function ConfirmDialog({
       {word && (
         <div data-fasrun-form="">
           <label className="field-group">
-            <span className="field-label">输入「{word}」以确认</span>
+            <span className="field-label">
+              {locale === 'en'
+                ? 'Type “' + word + '” to confirm'
+                : locale === 'zh-TW'
+                  ? '輸入「' + word + '」以確認'
+                  : '输入「' + word + '」以确认'}
+            </span>
             <input
               className="field-input"
               autoComplete="off"
@@ -464,9 +490,9 @@ export function ConfirmDialog({
         </div>
       )}
       <footer>
-        <Button onClick={props.onClose}>取消</Button>
+        <Button onClick={props.onClose}>{locale === 'en' ? 'Cancel' : '取消'}</Button>
         <Button variant={word ? 'danger' : 'primary'} disabled={!!word && word !== value} onClick={onConfirm}>
-          {confirmLabel}
+          {confirmLabel ?? (locale === 'en' ? 'Confirm' : locale === 'zh-TW' ? '確認' : '确认')}
         </Button>
       </footer>
     </Overlay>

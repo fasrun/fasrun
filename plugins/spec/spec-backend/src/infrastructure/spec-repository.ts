@@ -11,7 +11,7 @@ import type {
 } from '@fasrun/plugin-spec-common';
 import { parseSpecFile } from '@fasrun/plugin-spec-common';
 import { createHash } from 'node:crypto';
-import { and, notInArray, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, count, inArray, notInArray, asc, desc, eq, sql } from 'drizzle-orm';
 import { changeProposal, currentSpecIndex, specLayer } from './schema/index.js';
 
 function toSpecLayer(row: typeof specLayer.$inferSelect): SpecLayerRecord {
@@ -114,6 +114,7 @@ export interface SpecRepository {
     readonly createdBy: string;
   }): Promise<CurrentSpecIndexRecord>;
 
+  countCurrentSpecs(orgId: string, repos: readonly string[]): Promise<number>;
   listCurrentSpecIndex(orgId: string, repo: string): Promise<readonly CurrentSpecIndexRecord[]>;
 }
 
@@ -299,6 +300,17 @@ export function createSpecRepository(database: OrgScopedDatabaseService): SpecRe
           })
           .returning();
         return toCurrentSpecIndex(created!);
+      });
+    },
+
+    async countCurrentSpecs(orgId, repos) {
+      if (repos.length === 0) return 0;
+      return database.withOrg(orgId, async (tx) => {
+        const [result] = await tx
+          .select({ total: count() })
+          .from(currentSpecIndex)
+          .where(and(eq(currentSpecIndex.orgId, orgId), inArray(currentSpecIndex.repo, [...repos])));
+        return result?.total ?? 0;
       });
     },
 

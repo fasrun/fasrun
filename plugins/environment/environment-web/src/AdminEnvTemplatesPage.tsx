@@ -8,7 +8,7 @@ export interface EnvTemplateAdminItem {
   readonly version: number;
   readonly executorChain: readonly ('claude-code' | 'codex' | 'agy')[];
   readonly allowedCallModes: readonly ('team_api' | 'personal_subscription')[];
-  readonly sandboxMode: 'docker_isolated' | 'seatbelt_worktree';
+  readonly sandboxMode: 'docker_isolated' | 'seatbelt_worktree' | null;
   readonly networkEgressPolicy: string;
   readonly referencedRepos: readonly string[];
   readonly updatedAt: string;
@@ -169,6 +169,7 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
               <Button
                 variant="primary"
                 data-testid="env-template-bump-version"
+                disabled={!onBumpTemplateVersion}
                 onClick={() => {
                   onBumpTemplateVersion?.(selected.id);
                   setSavedNotice(`已发布环境模板「${selected.name}」新版本 v${selected.version + 1}。`);
@@ -228,9 +229,11 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                     <ShieldCheck size={14} aria-hidden="true" />
                     <span>
                       沙箱模式：
-                      {selected.sandboxMode === 'docker_isolated'
-                        ? '容器隔离（禁止宿主机敏感路径）'
-                        : 'OS Seatbelt Worktree 隔离'}
+                      {!selected.sandboxMode
+                        ? '—'
+                        : selected.sandboxMode === 'docker_isolated'
+                          ? '容器隔离（禁止宿主机敏感路径）'
+                          : 'OS Seatbelt Worktree 隔离'}
                     </span>
                   </span>
                   <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>

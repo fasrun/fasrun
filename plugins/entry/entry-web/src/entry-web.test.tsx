@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Unit, DOM & accessibility tests for @fasrun/plugin-entry-web B2/B7/B16/B17/B18 components (SF-7 T008, D-8, TC-UI-002).
+import { TODO_KINDS } from '@fasrun/plugin-entry-common';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -74,6 +75,41 @@ function buildMockActions(): WorkbenchActions {
 }
 
 describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
+  it('keeps all ten pending kinds on the board without counting running work as a decision', () => {
+    const state = buildMainOrgState();
+    const pending = state.todos.find((t) => t.status === 'pending')!;
+    const actions = buildMockActions();
+    const todos = TODO_KINDS.map((kind) => ({ ...pending, kind, id: 'todo_' + kind }));
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <WorkbenchHomePage state={{ ...state, todos }} actions={actions} onNavigate={vi.fn()} />
+      </FasrunThemeProvider>,
+    );
+    try {
+      const count = () => container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent;
+      expect(count()).toBe('10');
+      expect(
+        Array.from(container.querySelectorAll('.hb-lane'), (lane) => lane.querySelectorAll('.hb-decision').length),
+      ).toEqual([1, 8, 1]);
+      for (const todo of todos)
+        expect(container.querySelectorAll('[data-testid="home-todo-item-' + todo.id + '"]')).toHaveLength(1);
+      act(() => container.querySelector<HTMLButtonElement>('.hb-running-toggle')!.click());
+      expect(container.querySelectorAll('.hb-lane')).toHaveLength(4);
+      expect(count()).toBe('10');
+      act(() =>
+        container.querySelector<HTMLButtonElement>('[data-testid="home-adopt-todo_release_approval"]')!.click(),
+      );
+      const confirmation = container.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(confirmation.textContent).toContain('输入「确认」以确认');
+      expect(confirmation.querySelector<HTMLButtonElement>('footer button:last-child')!.disabled).toBe(true);
+      act(() => confirmation.querySelector<HTMLButtonElement>('footer button:first-child')!.click());
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+      expect(actions.resolveTodo).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
   it('renders B2 WorkbenchHomePage edit mode and triggers one-click recommended adoption', () => {
     const state = buildMainOrgState();
     const actions = buildMockActions();
@@ -258,7 +294,9 @@ describe('SF-10 T001 Workbench home', () => {
         adoptedRecommendation: false,
       });
       act(() => {
-        container.querySelector<HTMLButtonElement>('.hb-filters button:last-child')!.click();
+        Array.from(container.querySelectorAll<HTMLButtonElement>('.hb-filters button'))
+          .find((button) => button.textContent?.startsWith('待验收'))!
+          .click();
       });
       expect(container.querySelector('[data-testid="home-todos-empty"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('3');
@@ -386,3 +424,81 @@ describe('SF-10 T001 todo inbox', () => {
     }
   });
 });
+
+it.each(['light', 'dark'] as const)(
+  'gates live B7 on verified readiness and keeps failed prompts editable (%s)',
+  async (theme) => {
+    const send = vi.fn().mockRejectedValue(new Error('offline'));
+    const onError = vi.fn();
+    const gateway = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'unconfigured' })
+      .mockResolvedValue({
+        status: 'ready',
+        models: [
+          { provider: 'one', modelId: 'alpha' },
+          { provider: 'two', modelId: 'beta' },
+        ],
+      });
+    const client = { gateway, send, history: vi.fn(), conversation: vi.fn(), decide: vi.fn() };
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme={theme}>
+        <ContextAssistantDrawer
+          open
+          currentPageTitle="工作台"
+          orgName="测试组织"
+          teamName="测试组"
+          memberDisplayName="测试成员"
+          onClose={vi.fn()}
+          onError={onError}
+          client={client}
+        />
+      </FasrunThemeProvider>,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const field = () => container.querySelector<HTMLTextAreaElement>('.composer-input')!;
+      expect(field().disabled).toBe(true);
+      expect(container.textContent).not.toMatch(/星河|SF-1051|模拟已完成/);
+      expect(container.querySelector<HTMLButtonElement>('.prompt-chip')!.disabled).toBe(true);
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('.gw-banner-btn')!.click();
+        await Promise.resolve();
+      });
+      expect(field().disabled).toBe(false);
+      act(() => {
+        Reflect.set(HTMLTextAreaElement.prototype, 'value', '核对待办', field());
+        field().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+      click('.model-trigger');
+      expect(container.querySelectorAll('[role=option]')).toHaveLength(2);
+      click('.model-option:last-child');
+      expect(container.querySelector('.model-trigger')?.textContent).toContain('beta');
+      expect(field().value).toBe('核对待办');
+      const enter = (options: KeyboardEventInit) =>
+        field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...options }));
+      act(() => {
+        enter({ shiftKey: true });
+        enter({ isComposing: true });
+      });
+      expect(send).not.toHaveBeenCalled();
+      await act(async () => {
+        enter({});
+        enter({});
+        await Promise.resolve();
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0]?.[4]).toEqual({ provider: 'two', modelId: 'beta' });
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(field().value).toBe('核对待办');
+      expect(
+        (await axe.run(container)).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
+      ).toEqual([]);
+    } finally {
+      unmount();
+    }
+  },
+);

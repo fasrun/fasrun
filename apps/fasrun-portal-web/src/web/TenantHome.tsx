@@ -1,10 +1,23 @@
+import { useFasrunLocale } from '@fasrun/ui';
+import { messages } from './messages.js';
+import { ROLE_LABELS_ZH } from '@fasrun/plugin-identity-web';
 import { WorkbenchHomePage, type WorkbenchHomePageProps } from '@fasrun/plugin-entry-web';
 import { WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
 import { livePaths, type TenantData } from './api/portal-api.js';
 
+// Startup can provision an account with its role as the initial display name.
+const accountLabels = new Set([
+  ...Object.keys(ROLE_LABELS_ZH),
+  ...Object.values(ROLE_LABELS_ZH),
+  '应急管理员',
+  '研发负责人',
+  '研发成员',
+  '只读成员',
+]);
+
 type HomeState = WorkbenchHomePageProps['state'];
-function statusOf(status: string): WorkStatusCode {
+export function statusOf(status: string): WorkStatusCode {
   return (
     WORK_STATUS_CODES.find((code) => code === status) ??
     (status === 'waiting_human_gate' ? 'waiting_input' : status === 'failed' ? 'needs_human' : 'received')
@@ -14,14 +27,29 @@ function statusOf(status: string): WorkStatusCode {
 interface TenantHomeProps {
   session: PortalAuthSession;
   data: TenantData;
+  notifications: HomeState['notifications'];
   navigate: (path: string) => void;
   openWork: (id: string) => void;
   onDirtyChange: (dirty: boolean) => void;
-  resolve: (todoId: string, optionId: string, value: string) => void;
+  resolve: (todoId: string, optionId: string | undefined, value: string, answer?: string) => void;
   busy: boolean;
 }
-export function TenantHome({ session, data, navigate, openWork, onDirtyChange, resolve, busy }: TenantHomeProps) {
-  const teamName = session.teamName ?? '全部团队';
+export function TenantHome({
+  session,
+  data,
+  notifications,
+  navigate,
+  openWork,
+  onDirtyChange,
+  resolve,
+  busy,
+}: TenantHomeProps) {
+  const locale = useFasrunLocale();
+  const msg = messages(locale);
+  const greetingName = [data.member, session.user.name]
+    .map((name) => name.trim())
+    .find((name) => name && !accountLabels.has(name));
+  const teamName = session.teamName ?? msg('全部团队');
   const works: HomeState['works'] = data.workList.map((work) => ({
     id: work.id,
     key: work.externalUrl ? '#' + work.externalUrl.split('/').at(-1) : work.id,
@@ -58,15 +86,16 @@ export function TenantHome({ session, data, navigate, openWork, onDirtyChange, r
     repos,
     nodes,
     todos: data.todos,
-    notifications: data.notifications,
+    notifications,
   };
   const costs = data.costs?.map((row) => ({ repo: row.key, usd: row.teamApiCostUsd })) ?? null;
-  const canAnswer = data.permissions.has('work.answer') && !busy;
+  const canAnswer = data.permissions.has('work.answer');
   return (
     <WorkbenchHomePage
       state={state}
+      busy={busy}
       memberId={session.user.memberId}
-      memberName={data.member}
+      memberName={greetingName ?? ''}
       onDirtyChange={onDirtyChange}
       onNavigate={navigate}
       canNavigate={(path) => livePaths.includes(path)}
@@ -79,8 +108,13 @@ export function TenantHome({ session, data, navigate, openWork, onDirtyChange, r
       actions={
         canAnswer
           ? {
-              resolveTodo: ({ todoId, selectedOptionId }) => {
+              resolveTodo: ({ todoId, selectedOptionId, freeTextAnswer }) => {
                 const item = data.todos.find((t) => t.id === todoId);
+                if (item?.status !== 'pending') return;
+                if (freeTextAnswer?.trim() && item.decisionCard.allowFreeTextAnswer) {
+                  resolve(todoId, undefined, 'answer', freeTextAnswer.trim());
+                  return;
+                }
                 const option = item?.decisionCard.options.find((o) => o.id === selectedOptionId);
                 if (option) resolve(todoId, option.id, option.value);
               },

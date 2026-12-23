@@ -136,6 +136,9 @@ export interface WorkLightweightFeedback {
 }
 
 export interface DetailedWorkModel {
+  readonly triggerMemberId?: string;
+  readonly authorizationRecordId?: string;
+  readonly externalUrl?: string | null;
   readonly id: string;
   readonly orgId: string;
   readonly teamId: string;
@@ -147,7 +150,7 @@ export interface DetailedWorkModel {
   readonly sourceChannel: string;
   readonly triggerMemberName: string;
   readonly status: WorkStatusCode;
-  readonly autonomyLevel: 'L1' | 'L2' | 'L3';
+  readonly autonomyLevel: 'L1' | 'L2' | 'L3' | null;
   readonly lastExecutionFailed: boolean;
   readonly activeDurationMs: number;
   readonly latestExecutionId: string;

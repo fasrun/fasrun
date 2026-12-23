@@ -7,7 +7,7 @@ import {
 } from '@fasrun/frontend-plugin-api';
 import { AdminAuditPage, type AdminAuditPageProps } from './AdminAuditPage.js';
 import { AdminBudgetsPage, type AdminBudgetsPageProps } from './AdminBudgetsPage.js';
-import { AdminPluginsPage, type AdminPluginsPageProps } from './AdminPluginsPage.js';
+import { AdminPluginsPage, pendingPluginReviews, type AdminPluginsPageProps } from './AdminPluginsPage.js';
 import { AdminSecurityPoliciesPage, type AdminSecurityPoliciesPageProps } from './AdminSecurityPoliciesPage.js';
 
 export interface CreateGovernanceWebPluginOptions {
@@ -28,16 +28,20 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         id: 'governance.nav.admin.plugins',
         surface: 'admin',
         group: 'main',
-        label: '插件管理',
+        label: '适配器',
         path: '/admin/plugins',
         order: 45,
         requiredPermissions: ['plugin.view'],
+        badgeCount: () => {
+          const requests = options.getPluginsProps?.().initialRequests;
+          return requests && pendingPluginReviews(requests);
+        },
       }),
       createPageExtension({
         id: 'governance.page.admin.plugins',
         surface: 'admin',
         path: '/admin/plugins',
-        title: '插件管理',
+        title: '适配器',
         requiredPermissions: ['plugin.view'],
         render: (ctx) => (
           <AdminPluginsPage
@@ -65,8 +69,8 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         requiredPermissions: ['cost.view'],
         render: (ctx) => (
           <AdminBudgetsPage
-            {...(options.getBudgetsProps?.() ?? {})}
             canManageBudgets={ctx.effectivePermissions.has('budget.manage')}
+            {...(options.getBudgetsProps?.() ?? {})}
           />
         ),
       }),
