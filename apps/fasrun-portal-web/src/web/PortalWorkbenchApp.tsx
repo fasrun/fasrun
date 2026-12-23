@@ -1862,32 +1862,17 @@ function Workspace({
   const visibleNodes = platformOnly ? [] : scopedState.nodes;
   const total = live ? (counts?.totalNodes ?? 0) : visibleNodes.length;
   const machineCount = live && !counts ? '—' : onlineNodeCount + '/' + total;
-  const health = runtimeSource.failed
+  const { cluster } = runtimeSource;
+  const health = offline
     ? 'offline'
-    : offline
-      ? 'offline'
+    : tenantAdmin
+      ? (cluster?.status ?? 'pending')
       : (healthStatus ??
-        (platformOnly || (tenantAdmin && !total)
-          ? 'healthy'
-          : !onlineNodeCount
-            ? 'offline'
-            : onlineNodeCount * 2 < total
-              ? 'degraded'
-              : 'healthy'));
-  const latency = tenantAdmin
-    ? runtimeSource.snapshot
-      ? runtimeSource.snapshot.latency + 'ms'
-      : '—'
-    : health === 'offline'
-      ? '—'
-      : admin
-        ? '24ms'
-        : '18ms';
-  const healthLabel =
-    tenantAdmin && !runtimeSource.snapshot
-      ? msg('集群') + ' —'
-      : (admin ? msg('集群') : msg('执行节点')) +
-        { healthy: msg('正常'), offline: msg('离线'), degraded: msg('降级') }[health];
+        (admin ? 'healthy' : !onlineNodeCount ? 'offline' : onlineNodeCount * 2 < total ? 'degraded' : 'healthy'));
+  const latencyMs = tenantAdmin ? cluster?.latency : admin ? 24 : 18;
+  const latency = health === 'offline' || latencyMs === undefined ? '—' : latencyMs + ' ms';
+  const healthText = { healthy: msg('正常'), offline: msg('离线'), degraded: msg('降级'), pending: ' —' };
+  const healthLabel = (admin ? msg('集群') : msg('执行节点')) + healthText[health];
   const canSeeBudget = !platformOnly && persona.permissions.has('cost.view');
   const [usage, setUsage] = useState<{
     session: PortalAuthSession;
@@ -2038,13 +2023,14 @@ function Workspace({
   const inspect = () => {
     setPopup('');
     if (tenantAdmin) {
-      void runtimeSource.refresh().then((ok) =>
+      void runtimeSource.checkCluster().then((status) => {
+        if (!status) return;
         toast({
           id: 'check',
-          tone: ok ? 'success' : 'error',
-          message: ok ? '已刷新当前范围的运行状态' : '无法获取运行状态',
-        }),
-      );
+          tone: status === 'healthy' ? 'success' : status === 'offline' ? 'error' : 'warning',
+          message: msg('自检完成 · ') + 'Fasrun ' + msg('集群') + healthText[status],
+        });
+      });
       return;
     }
     toast({ id: 'check', tone: 'loading', message: msg('正在自检') + (admin ? msg('集群') : msg('执行节点')) });
@@ -2317,21 +2303,23 @@ function Workspace({
                   {popup === 'health' && (
                     <div className="shell-pop">
                       <strong>
+                        {admin && 'Fasrun '}
                         {healthLabel} {!live && msg('· 本地巡检')}
                       </strong>
-                      {live && (
+                      {tenantAdmin && (
                         <span>
-                          {msg('机器在线')} · {machineCount}
+                          {msg('就绪探测响应时间')} · {latency}
                         </span>
                       )}
-                      {visibleNodes.map((n, index) => (
-                        <span key={n.id}>
-                          {n.hostname} ·{' '}
-                          {n.status === 'offline' || health === 'offline'
-                            ? msg('离线')
-                            : (n.status === 'busy' ? msg('忙碌') : msg('在线')) + ' · ' + (18 + index * 3) + 'ms'}
-                        </span>
-                      ))}
+                      {!admin &&
+                        visibleNodes.map((n, index) => (
+                          <span key={n.id}>
+                            {n.hostname} ·{' '}
+                            {n.status === 'offline' || health === 'offline'
+                              ? msg('离线')
+                              : (n.status === 'busy' ? msg('忙碌') : msg('在线')) + ' · ' + (18 + index * 3) + ' ms'}
+                          </span>
+                        ))}
                       <button type="button" data-testid="health-check" onClick={inspect}>
                         {msg('一键自检')}
                       </button>

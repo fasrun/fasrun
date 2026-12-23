@@ -51,6 +51,7 @@ it.each(['light', 'dark'] as const)(
     let failRead = true;
     let rejectConnection = true;
     let failList = false;
+    let readiness = 204;
     const notices = ['n1', 'n2', 'n3'].map((id, index) => ({
       id,
       orgId: org.orgId,
@@ -84,6 +85,11 @@ it.each(['light', 'dark'] as const)(
       'fetch',
       vi.fn((url: string, options: RequestInit) => {
         called.push(url);
+        if (url === '/portal-ready') {
+          expect(options).toMatchObject({ cache: 'no-store', credentials: 'omit', redirect: 'error' });
+          if (!readiness) return Promise.reject(new TypeError('Offline'));
+          return Promise.resolve(new Response(null, { status: readiness }));
+        }
         const body = JSON.parse(typeof options.body === 'string' ? options.body : '{}') as Record<string, string>;
         const path = url.split('?')[0]!;
         if (path.endsWith('/budgets'))
@@ -479,6 +485,23 @@ it.each(['light', 'dark'] as const)(
       expect(nav()).toEqual(expected);
       for (const id of ['page-admin-dispatch', 'global-status-bar', 'health-trigger', 'quota-trigger'])
         expect(get(id)).toBeTruthy();
+      const health = get('health-trigger')!;
+      expect(health.textContent).toMatch(/^集群正常\d+ ms$/);
+      const checkStart = called.length;
+      await press(health);
+      expect(el.querySelector('[data-popup="health"] .shell-pop')?.textContent).toContain('Fasrun 集群正常');
+      readiness = 503;
+      await press(get('health-check'));
+      expect(health.textContent).toMatch(/^集群降级\d+ ms$/);
+      readiness = 0;
+      await press(health);
+      await press(get('health-check'));
+      expect(health.textContent).toBe('集群离线—');
+      readiness = 204;
+      await press(health);
+      await press(get('health-check'));
+      expect(health.textContent).toMatch(/^集群正常\d+ ms$/);
+      expect(called.slice(checkStart)).toEqual(['/portal-ready', '/portal-ready', '/portal-ready']);
       expect(get('nav-item-connect.nav.admin.integrations')?.textContent).toContain('连接器');
       expect(get('status-bar-active-works')?.textContent).toContain('1');
       const navCounts = () =>
@@ -493,6 +516,7 @@ it.each(['light', 'dark'] as const)(
       traceFailure = true;
       await render('/admin/integrations');
       expect(get('nav-badge-insight.nav.admin.traces')).toBeNull();
+      expect(get('health-trigger')?.textContent).toContain('集群正常');
       expect(navCounts()).toEqual(['0', '0', '2', '3']);
       traceFailure = false;
       const requestStart = called.length;
