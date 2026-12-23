@@ -167,8 +167,7 @@ export const knowledgeStyles = `
       padding: 5px 10px; border-radius: var(--r-md); font-size: 12px; font-weight: 500;
       background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text-primary);
     }
-.knowledge-page .drawer-panel { width: var(--fasrun-drawer-md); max-width: 100vw; height: 100%; background: var(--bg-surface); box-shadow: var(--shadow-modal); display: flex; flex-direction: column; animation: knowledgeSlideIn 180ms var(--ease); }
-    @keyframes knowledgeSlideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+.knowledge-page .drawer-panel { width: var(--fasrun-drawer-md); max-width: 100vw; height: 100%; background: var(--bg-surface); box-shadow: var(--shadow-modal); display: flex; flex-direction: column; }
 .knowledge-page .drawer-head { height: 56px; padding: 0 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
 .knowledge-page .drawer-body { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
 .knowledge-page .drawer-foot { padding: 12px 20px; border-top: 1px solid var(--border); background: var(--bg-surface); display: flex; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
@@ -188,7 +187,6 @@ export const knowledgeStyles = `
 .knowledge-page .summary {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
 .knowledge-page .std-row svg {flex:none}
 .knowledge-page .drawer-panel {position:fixed;inset:0 0 0 auto;border:0;color:inherit;max-height:100dvh}
-.knowledge-page .drawer-panel::backdrop {background:rgba(15,23,42,.24)}
 .knowledge-page .drawer-head {min-height:56px;height:auto;padding-block:10px}
 .knowledge-page .drawer-body>* {flex:none}
 .knowledge-page .markdown,.knowledge-page pre {white-space:pre-wrap}

@@ -214,8 +214,16 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(15,23,42,.36);display:grid;place-items:center}
 .fr-backdrop[data-drawer=true]{z-index:900;justify-items:end}
 .fr-drawer,.fr-dialog{display:flex;flex-direction:column;font-size:14px;outline:none}
-.fr-drawer{width:var(--fasrun-drawer-md);max-width:100vw;height:100dvh;border-radius:0;animation:fr-slide .24s cubic-bezier(.2,0,0,1)}
-@keyframes fr-slide{from{transform:translateX(100%)}}
+.fr-drawer{width:var(--fasrun-drawer-md);max-width:100vw;height:100dvh;border-radius:0;}
+.fr-backdrop[data-drawer=true]{background:transparent}
+.fr-backdrop[data-drawer=true]::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none}
+.fr-backdrop[data-drawer=true]::before,dialog.fr-drawer-motion::backdrop{background:rgba(15,23,42,.30);backdrop-filter:blur(2px)}
+@media(prefers-reduced-motion:no-preference){
+ .fr-drawer,dialog.fr-drawer-motion[open]{animation:fr-slide 280ms cubic-bezier(.16,1,.3,1)}
+ .fr-backdrop[data-drawer=true]::before,dialog.fr-drawer-motion[open]::backdrop{animation:fr-drawer-fade 220ms ease}
+}
+@keyframes fr-slide{from{transform:translateX(100%)}to{transform:translateX(0)}}
+@keyframes fr-drawer-fade{from{opacity:0}to{opacity:1}}
 .fr-drawer[data-size=sm]{width:var(--fasrun-drawer-sm)}
 .fr-drawer[data-size=lg]{width:var(--fasrun-drawer-lg)}
 .fr-drawer[data-size=notifications]{width:min(420px,100vw)}

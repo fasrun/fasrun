@@ -1,3 +1,4 @@
+import { SpecPager, useSpecPagination } from './SpecPager.js';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
 import { ChevronDown, Search, Select } from '@fasrun/ui';
@@ -15,6 +16,7 @@ function toState(
     orgId,
     orgName,
     repo: catalog.repo,
+    branch: catalog.branch,
     lifecycle: catalog.lifecycle,
     traceVerified: catalog.traceVerified === true,
     requirements: catalog.capabilities.flatMap((c) =>
@@ -147,7 +149,8 @@ function Overview({
   const [team, setTeam] = useState('');
   const [term, setTerm] = useState('');
   const [sort, setSort] = useState('drifts');
-  const [page, setPage] = useState(0);
+  const pagination = useSpecPagination();
+  const { page, setPage, size } = pagination;
   const filtered = rows
     .filter((r) => (!team || team === (r.teamId ?? '-')) && r.repo.toLowerCase().includes(term.trim().toLowerCase()))
     .sort((a, b) => {
@@ -159,7 +162,7 @@ function Overview({
             : 0;
       return diff || a.repo.localeCompare(b.repo);
     });
-  const start = page * 25;
+  const start = page * size;
   return (
     <section className="repo-overview">
       <div className="spec-toolbar">
@@ -204,7 +207,13 @@ function Overview({
           <option value="name">名称</option>
         </Select>
       </div>
-      <div className="repo-table" tabIndex={0} role="region" aria-label="仓库摘要">
+      <div
+        className="repo-table"
+        key={JSON.stringify([page, size, sort, team, term])}
+        tabIndex={0}
+        role="region"
+        aria-label="仓库摘要"
+      >
         <table>
           <thead>
             <tr>
@@ -214,7 +223,7 @@ function Overview({
             </tr>
           </thead>
           <tbody>
-            {filtered.slice(start, start + 25).map((r) => (
+            {filtered.slice(start, start + size).map((r) => (
               <tr key={r.repo} onClick={() => pick(r.repo)}>
                 <td>
                   <button className="locate-link">{r.repo}</button>
@@ -243,34 +252,20 @@ function Overview({
         </table>
         {!filtered.length && <div className="empty">没有匹配的仓库</div>}
       </div>
-      <div className="spec-toolbar">
-        <span>
-          共 {filtered.length} 个仓库 · 第 {page + 1} 页
-        </span>
-        <div>
-          <button className="btn btn-outline" disabled={!page} onClick={() => setPage(page - 1)}>
-            上一页
-          </button>
-          <button
-            className="btn btn-outline"
-            disabled={start + 25 >= filtered.length}
-            onClick={() => setPage(page + 1)}
-          >
-            下一页
-          </button>
-        </div>
-      </div>
+      <SpecPager {...pagination} total={filtered.length} unit="个仓库" />
     </section>
   );
 }
 function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; pick: PickRepo }) {
-  const [offset, setOffset] = useState(0);
+  const pagination = useSpecPagination();
+  const { page, size } = pagination;
+  const offset = page * size;
   const [result, setResult] = useState<Awaited<ReturnType<CatalogSource['search']>>>();
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      void source.search(q, offset, controller.signal).then(
+      void source.search(q, offset, controller.signal, size).then(
         (data) => {
           if (!controller.signal.aborted) setResult(data);
         },
@@ -283,23 +278,13 @@ function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; 
       clearTimeout(timer);
       controller.abort();
     };
-  }, [source, q, offset]);
-  function move(n: number) {
-    setOffset(n);
-    setResult(undefined);
-  }
+  }, [source, q, offset, size]);
   if (error) return <div role="alert">{error}</div>;
   if (!result) return <div role="status">正在检索全部仓库…</div>;
   return (
     <section className="repo-overview">
       <div className="spec-toolbar">
         <h2>找到 {result.total} 条需求</h2>
-        <button className="btn btn-outline" disabled={!offset} onClick={() => move(offset - 20)}>
-          上一页
-        </button>
-        <button className="btn btn-outline" disabled={offset + 20 >= result.total} onClick={() => move(offset + 20)}>
-          下一页
-        </button>
       </div>
       <div className="spec-results">
         {result.items.map((hit) => (
@@ -318,6 +303,14 @@ function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; 
           </button>
         ))}
       </div>
+      <SpecPager
+        {...pagination}
+        total={result.total}
+        setPage={(n) => {
+          pagination.setPage(n);
+          setResult(undefined);
+        }}
+      />
     </section>
   );
 }
@@ -400,6 +393,27 @@ export function RepositoryExplorer({
   const switcher = rows.length > 1 ? <Switcher rows={rows} active={repo} pick={pick} /> : null;
   const searchRef = useRef<HTMLInputElement>(null);
   const resumeTyping = useRef(false);
+  useEffect(() => {
+    function focusSearch(e: KeyboardEvent) {
+      const input = searchRef.current;
+      if (
+        !input ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        e.shiftKey ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.key.toLowerCase() !== 'k' ||
+        document.querySelector('dialog[open],[role="dialog"],[aria-modal="true"]')
+      )
+        return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    }
+    document.addEventListener('keydown', focusSearch);
+    return () => document.removeEventListener('keydown', focusSearch);
+  }, []);
   useLayoutEffect(() => {
     if (resumeTyping.current) searchRef.current?.focus();
     resumeTyping.current = false;
@@ -412,6 +426,7 @@ export function RepositoryExplorer({
           className="input"
           type="search"
           aria-label="搜索规格"
+          aria-keyshortcuts="Meta+K Control+K"
           placeholder="搜索编号、标题、TC-* 或单测…"
           maxLength={256}
           value={term}
@@ -421,6 +436,11 @@ export function RepositoryExplorer({
             setTerm(e.target.value);
           }}
         />
+        {!term && (
+          <kbd aria-hidden="true" className="kbd">
+            ⌘K
+          </kbd>
+        )}
       </div>
       {rows.length > 1 && (
         <div className="seg-density">
@@ -476,6 +496,8 @@ export function RepositoryExplorer({
           state,
           controls,
           switcher,
+          repositories: rows,
+          pickRepo: pick,
           canCreateFixWork,
           target,
           localQuery: term,

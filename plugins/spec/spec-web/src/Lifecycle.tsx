@@ -27,7 +27,7 @@ export function Overlay({
     <dialog
       ref={ref}
       aria-label={label}
-      className={small ? 'spec-modal' : 'drawer open'}
+      className={small ? 'spec-modal' : 'drawer fr-drawer-motion'}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         e.preventDefault();

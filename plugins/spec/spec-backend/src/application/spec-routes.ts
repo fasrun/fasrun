@@ -23,6 +23,7 @@ export type ResolveRepoSpecSnapshotFn = (
   repo: string,
   scanActor?: string,
 ) => Promise<{
+  readonly branch?: string;
   readonly revision?: string;
   readonly specFiles: Readonly<Record<string, string>>;
   readonly testFileSources?: Readonly<Record<string, string>>;
@@ -143,7 +144,11 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
       ...(snapshot.testFileSources ? { testFileSources: snapshot.testFileSources } : {}),
       ...(snapshot.testTraces ? { testTraces: snapshot.testTraces } : {}),
     });
-    return { catalog, teamId: binding?.teamId ?? null, revision: snapshot.revision ?? '' };
+    return {
+      catalog: snapshot.branch ? { ...catalog, branch: snapshot.branch } : catalog,
+      teamId: binding?.teamId ?? null,
+      revision: snapshot.revision ?? '',
+    };
   }
   if (options.lifecycle) registerLifecycle(server, prefix, options.lifecycle, lookup, sendSpecError);
   for (const path of ['catalog', 'current'])

@@ -674,7 +674,7 @@ function TodoCard({
         </div>
       )}
       <dialog
-        className="todo-context"
+        className="todo-context fr-drawer-motion"
         aria-label="待办上下文"
         ref={dialog}
         onClose={() => {

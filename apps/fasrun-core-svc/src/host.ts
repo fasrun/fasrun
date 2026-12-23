@@ -1835,7 +1835,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             });
           }
         }
-        return { revision: cache?.commitSha ?? '', specFiles, ...(testTraces ? { testTraces } : {}) };
+        return {
+          ...(cache?.branch ? { branch: cache.branch } : {}),
+          revision: cache?.commitSha ?? '',
+          specFiles,
+          ...(testTraces ? { testTraces } : {}),
+        };
       }),
   });
 

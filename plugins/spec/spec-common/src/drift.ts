@@ -84,6 +84,7 @@ export interface SpecSearchHit {
 }
 
 export interface SpecCatalogResponse {
+  readonly branch?: string;
   readonly lifecycle?: SpecLifecycle;
   readonly traceVerified: boolean;
   readonly repo: string;

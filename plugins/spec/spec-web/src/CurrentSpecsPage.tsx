@@ -1,8 +1,21 @@
+import { traceGaps } from './trace-gaps.js';
+import { SpecPager, useSpecPagination } from './SpecPager.js';
 import { Changes, Editor, Overlay, Close } from './Lifecycle.js';
 // B8 Current Specifications, Traceability & 3-Source Drift Findings Page (SF-8 T010, D-9, R-spec-009, TC-UI-005).
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { DriftSourceKind, SpecSearchHit } from '@fasrun/plugin-spec-common';
-import { AlertTriangle, BookOpen, CheckCircle2, FileText, Search, Plus, Select } from '@fasrun/ui';
+import type { SpecChangeView, DriftSourceKind, SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
+import {
+  AlertTriangle,
+  ChevronDown,
+  CircleAlert,
+  GitBranch,
+  ShieldAlert,
+  BookOpen,
+  FileText,
+  Search,
+  Plus,
+  Select,
+} from '@fasrun/ui';
 import type { SpecDriftFindingView, SpecRequirementItem, SpecWebActions, SpecWebStateSnapshot } from './types.js';
 
 import { RepositoryExplorer } from './RepositoryExplorer.js';
@@ -13,6 +26,8 @@ import { SpecInspector, type InspectorTab } from './SpecInspector.js';
 export interface CurrentSpecsPageProps {
   readonly target?: SpecSearchHit | undefined;
   switcher?: React.ReactNode;
+  repositories?: readonly SpecRepoSummary[];
+  pickRepo?: (repo: string) => void;
   controls?: React.ReactNode;
   readonly localQuery?: string | undefined;
   readonly clearQuery?: (() => void) | undefined;
@@ -38,7 +53,8 @@ function highlight(id: string) {
     requestAnimationFrame(() => el.classList.add('pulse-hl'));
   });
 }
-function DriftPanel({
+function DriftDetails({
+  showEvidence,
   confirm,
   setConfirm,
   drifts,
@@ -50,6 +66,7 @@ function DriftPanel({
   setSource,
   checked,
 }: {
+  showEvidence: (d: SpecDriftFindingView) => void;
   confirm: string;
   setConfirm: (id: string) => void;
   drifts: SpecWebStateSnapshot['drifts'];
@@ -62,7 +79,6 @@ function DriftPanel({
   checked: boolean;
 }) {
   const submitted = useRef(new Set<string>());
-  const pending = drifts.filter((d) => d.status === 'open').length;
   const visible = drifts.filter((d) => !source || source === d.sourceKind);
   async function submit(d: SpecDriftFindingView) {
     if (!canCreateFixWork || d.status !== 'open' || confirm !== d.id || submitted.current.has(d.id)) return;
@@ -75,129 +91,103 @@ function DriftPanel({
     }
   }
   return (
-    <section className="drift-panel">
-      <div className={'dp-head' + (pending ? '' : ' all-clear')}>
-        <div className="dp-head-left">
-          <h2 className="dp-title">
-            {pending ? <AlertTriangle size={16} color="var(--warn-tx)" /> : <CheckCircle2 size={16} />}
-            漂移核对
-          </h2>
-          <span data-testid="specs-open-drift-count" className={pending ? 'pill pill-warn' : 'pill pill-ok'}>
-            {!pending && !checked ? '未核对（—）' : pending + ' 待处理'}
-          </span>
-          <span className="dp-hint">修正工作必须经成员显式确认后发起</span>
-        </div>
-        <div className="dp-head-right">
-          {Object.entries({ '': '全部', ...DRIFT_SOURCE_LABELS }).map(([kind, label]) => (
-            <button
-              key={kind}
-              className={'df-pill' + (source === kind ? ' active' : '')}
-              aria-pressed={source === kind}
-              onClick={() => {
-                setConfirm('');
-                setSource(kind);
-              }}
-            >
-              {label} <span className="tabular">{drifts.filter((d) => !kind || d.sourceKind === kind).length}</span>
-            </button>
-          ))}
-          {actions.scan && canCreateFixWork && (
-            <button className="btn btn-primary" disabled={actions.busy} onClick={actions.scan}>
-              执行漂移核对
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="dp-body">
-        {!visible.length && (
-          <div className="empty">
-            {checked ? '暂无漂移记录' : canCreateFixWork ? '尚未采集测试追溯，请执行漂移核对。' : '尚未采集测试追溯。'}
-          </div>
+    <div className="drift-strip-body">
+      <div className="dp-head-right">
+        {Object.entries({ '': '全部', ...DRIFT_SOURCE_LABELS }).map(([kind, label]) => (
+          <button
+            key={kind}
+            className={'df-pill' + (source === kind ? ' active' : '')}
+            aria-pressed={source === kind}
+            onClick={() => {
+              setConfirm('');
+              setSource(kind);
+            }}
+          >
+            {label} <span className="tabular">{drifts.filter((d) => !kind || d.sourceKind === kind).length}</span>
+          </button>
+        ))}
+        {actions.scan && canCreateFixWork && (
+          <button className="btn btn-primary" disabled={actions.busy} onClick={actions.scan}>
+            执行漂移核对
+          </button>
         )}
-        {visible.map((d) => {
-          const open = d.status === 'open';
-          const target = requirements.find(
-            (r) => r.repo === d.repo && r.capability === d.capability && r.id === d.requirementId,
-          );
-          return (
-            <div
-              key={d.id}
-              tabIndex={-1}
-              id={'drift-' + d.id}
-              className={'drift-row' + (open ? '' : ' confirmed')}
-              data-testid={'drift-card-' + d.sourceKind}
-            >
-              <div className="dr-main">
-                <div className="dr-left">
-                  <div className="dr-title-line">
-                    <span className={open ? 'pill pill-warn' : 'pill pill-muted'}>
-                      {open && <AlertTriangle size={12} />}
-                      {DRIFT_SOURCE_LABELS[d.sourceKind]}
-                    </span>
-                    <span className="dr-title">{d.title}</span>
-                  </div>
-                  <div className="dr-desc">{d.summary}</div>
-                  {d.evidence && (
-                    <details>
-                      <summary>查看证据与关联路径</summary>
-                      <pre className="code-view">{JSON.stringify(d.evidence, null, 2)}</pre>
-                    </details>
-                  )}
-                  <div className="dr-meta">
-                    <span className="meta-chip">{d.repo}</span>
-                    <span className="meta-chip">{d.affectedPath}</span>
-                    {target && (
-                      <button className="locate-link" onClick={() => locate(specKey(target))}>
-                        定位至 {target.id} ↓
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="dr-right">
-                  {open ? (
-                    canCreateFixWork && (
-                      <button
-                        className="btn btn-outline btn-sm"
-                        data-testid={'drift-start-fix-' + d.id}
-                        aria-expanded={confirm === d.id}
-                        onClick={() => setConfirm(d.id)}
-                      >
-                        发起工作修正
-                      </button>
-                    )
-                  ) : (
-                    <span data-testid={'drift-fixed-badge-' + d.id} className="pill pill-info">
-                      {driftLabels[d.status]} {d.fixWorkId}
-                    </span>
-                  )}
-                </div>
-              </div>
-              {open && canCreateFixWork && confirm === d.id && (
-                <Overlay small label="确认发起修正工作" close={() => setConfirm('')}>
-                  <div className="confirm-box" data-testid={'drift-confirm-box-' + d.id}>
-                    <div className="cb-text">确认以您的身份在 {d.repo} 创建规格漂移修正工作？</div>
-                    <div className="cb-bottom">
-                      <button
-                        className="btn btn-primary btn-sm"
-                        data-testid={'drift-confirm-submit-' + d.id}
-                        disabled={actions.busy}
-                        onClick={() => void submit(d)}
-                      >
-                        确认发起
-                      </button>
-                      <button className="btn btn-outline btn-sm" onClick={() => setConfirm('')}>
-                        取消
-                      </button>
-                    </div>
-                  </div>
-                </Overlay>
+      </div>
+      {!visible.length && (
+        <div className="drift-item-meta">
+          {checked ? '暂无漂移记录' : canCreateFixWork ? '尚未采集测试追溯，请执行漂移核对。' : '尚未采集测试追溯。'}
+        </div>
+      )}
+      {visible.map((d) => {
+        const open = d.status === 'open';
+        const target = requirements.find(
+          (r) => r.repo === d.repo && r.capability === d.capability && r.id === d.requirementId,
+        );
+        return (
+          <div
+            key={d.id}
+            tabIndex={-1}
+            id={'drift-' + d.id}
+            className="drift-item-row"
+            data-testid={'drift-card-' + d.sourceKind}
+          >
+            <div className="drift-item-left">
+              <span className="pill pill-muted">{DRIFT_SOURCE_LABELS[d.sourceKind]}</span>
+              <span className="drift-item-msg">{d.title}</span>
+              {target ? (
+                <button className="locate-link" onClick={() => locate(specKey(target))}>
+                  定位至 {target.id} ↓
+                </button>
+              ) : (
+                <span className="drift-item-meta">{d.repo}</span>
               )}
             </div>
-          );
-        })}
-      </div>
-    </section>
+            <div className="drift-item-actions">
+              <button className="btn btn-xs btn-outline" onClick={() => showEvidence(d)}>
+                查看证据
+              </button>
+              <div className="dr-right">
+                {open ? (
+                  canCreateFixWork && (
+                    <button
+                      className="btn btn-primary btn-xs"
+                      data-testid={'drift-start-fix-' + d.id}
+                      aria-expanded={confirm === d.id}
+                      onClick={() => setConfirm(d.id)}
+                    >
+                      <Plus size={14} /> 发起工作修正
+                    </button>
+                  )
+                ) : (
+                  <span data-testid={'drift-fixed-badge-' + d.id} className="pill pill-info">
+                    {driftLabels[d.status]} {d.fixWorkId}
+                  </span>
+                )}
+              </div>
+            </div>
+            {open && canCreateFixWork && confirm === d.id && (
+              <Overlay small label="确认发起修正工作" close={() => setConfirm('')}>
+                <div className="confirm-box" data-testid={'drift-confirm-box-' + d.id}>
+                  <div className="cb-text">确认以您的身份在 {d.repo} 创建规格漂移修正工作？</div>
+                  <div className="cb-bottom">
+                    <button
+                      className="btn btn-primary btn-sm"
+                      data-testid={'drift-confirm-submit-' + d.id}
+                      disabled={actions.busy}
+                      onClick={() => void submit(d)}
+                    >
+                      确认发起
+                    </button>
+                    <button className="btn btn-outline btn-sm" onClick={() => setConfirm('')}>
+                      取消
+                    </button>
+                  </div>
+                </div>
+              </Overlay>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -205,12 +195,14 @@ function specKey(spec: SpecRequirementItem) {
   return JSON.stringify([spec.repo, spec.specPath, spec.id]);
 }
 function summarize(spec: SpecRequirementItem, related: SpecWebStateSnapshot['drifts']) {
-  const pending = related.filter((d) => d.status === 'open').length;
+  const open = related.filter((d) => d.status === 'open');
+  const pending = open.length;
   const fixing = related.some((d) => d.status === 'work_created');
   const verified = !pending && !fixing && spec.status === 'verified';
-  const missing = spec.scenarios.filter((sc) =>
-    sc.traceStatus ? ['missing', 'failing'].includes(sc.traceStatus) : !sc.tracedTestIds.length,
-  ).length;
+  const { missing, gaps } = traceGaps(spec, open);
+  const issueScenario = open.find((d) => d.scenarioId)?.scenarioId ?? gaps[0]?.id;
+  const traceFailure = missing.some((sc) => sc.traceStatus === 'failing');
+  const warningOnly = !traceFailure && open.every((d) => d.sourceKind === 'missing_test_trace');
   const text = [
     spec.id,
     spec.title,
@@ -231,7 +223,18 @@ function summarize(spec: SpecRequirementItem, related: SpecWebStateSnapshot['dri
   ]
     .join(' ')
     .toLowerCase();
-  return { spec, related, pending, fixing, verified, missing, text, all: true };
+  return {
+    spec,
+    related,
+    issueCount: pending + gaps.length,
+    issueScenario,
+    warningOnly,
+    traceFailure,
+    fixing,
+    verified,
+    missing: missing.length,
+    text,
+  };
 }
 
 function Heading({ children }: { children?: React.ReactNode }) {
@@ -269,9 +272,10 @@ export function CurrentSpecsPage(props: CurrentSpecsPageProps | RepositorySpecsP
     </div>
   );
 }
-const labels = ['现行规格', '进行中的变更', '已归档', '漂移核对'];
+const labels = ['现行规格', '进行中的变更', '已归档'];
+const operations = { create: 'ADDED', edit: 'MODIFIED', delete: 'REMOVED', bind: 'BOUND', unbind: 'UNBOUND' };
 const filters = ['全部', '失败 / 异常', '变更中', '全部通过'];
-const size = 6;
+
 function SpecsContent({
   state,
   actions,
@@ -281,19 +285,23 @@ function SpecsContent({
   clearQuery,
   controls,
   switcher,
+  repositories,
+  pickRepo,
 }: CurrentSpecsPageProps) {
   const { requirements, drifts, lifecycle } = state;
   const checked = state.traceVerified !== false;
   const submit = canCreateFixWork ? actions.submit : undefined;
   const [confirm, setConfirm] = useState('');
   const [view, setView] = useState(0);
+  const [treeOpen, setTreeOpen] = useState(true);
   const [domain, setDomain] = useState('');
-  const [page, setPage] = useState(0);
+  const pagination = useSpecPagination();
+  const { page, setPage, size } = pagination;
   const [filter, setFilter] = useState(0);
   const [sort, setSort] = useState('issue');
   const [query, setQuery] = useState('');
   const [source, setSource] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!state.repo);
   const [evidence, setEvidence] = useState<SpecDriftFindingView>();
   const [inspector, setInspector] = useState<{ id: string; tab: InspectorTab }>();
   const [editor, setEditor] = useState<{ spec?: SpecRequirementItem }>();
@@ -314,25 +322,47 @@ function SpecsContent({
     }
     const results = new Map(
       lifecycle?.reports.flatMap((r) =>
-        r.results.map((sc) => [r.capability + '#' + sc.scenarioId, sc.passed] as const),
+        r.results.map((sc) => [JSON.stringify([r.repo, r.capability, sc.scenarioId]), sc.passed] as const),
       ),
     );
-    const requests = new Map(
-      lifecycle?.changes
-        .filter((c) => c.status !== 'archived' && c.status !== 'rejected')
-        .map((c) => [c.request?.capability + '#' + c.request?.requirementId, c]),
-    );
+    const requests = new Map<string, SpecChangeView>();
+    const history = new Map<string, SpecChangeView>();
+    for (const c of lifecycle?.changes ?? []) {
+      if (!c.request || c.status === 'rejected') continue;
+      const key = JSON.stringify([c.request.repo, c.request.capability, c.request.requirementId]);
+      const index = c.status === 'archived' ? history : requests;
+      if ((index.get(key)?.updatedAt ?? '') <= c.updatedAt) index.set(key, c);
+    }
     return requirements.map((spec) => {
-      const item = summarize(spec, byId.get(JSON.stringify([spec.repo, spec.capability, spec.id])) ?? []);
-      const runs = spec.scenarios.map((sc) => results.get(spec.capability + '#' + sc.id));
+      const key = JSON.stringify([spec.repo, spec.capability, spec.id]);
+      const item = summarize(spec, byId.get(key) ?? []);
+      const runs = spec.scenarios.map((sc) => results.get(JSON.stringify([spec.repo, spec.capability, sc.id])));
       const failed = runs.filter((v) => v === false).length;
       const passed = runs.length > 0 && runs.every((v) => v === true);
-      const change = requests.get(spec.capability + '#' + spec.id);
-      const issue = !!(item.pending || failed || item.missing);
+      const change = requests.get(key);
+      const source = history.get(key);
+      const origin = source ? source.workId + ' ' + source.title + '（已归档）' : spec.specPath;
+      const issueCount = failed + item.issueCount;
+      const issue = issueCount > 0;
+      const scenario = spec.scenarios[runs.indexOf(false)]?.id ?? item.issueScenario;
+      const status = failed || item.traceFailure ? 'fail' : item.missing ? 'warn' : passed ? 'ok' : 'unknown';
+      const icon = issue ? (failed || !item.warningOnly ? 'fail' : 'warn') : 'ok';
       const traced = spec.scenarios.filter((sc) =>
         sc.traceStatus ? sc.traceStatus === 'covered' : sc.tracedTestIds.length,
       ).length;
-      return { ...item, failed, passed, change, issue, traced, match: [true, issue, !!change, passed && !issue] };
+      return {
+        ...item,
+        origin,
+        archive: source,
+        status,
+        icon,
+        change,
+        issue,
+        issueCount,
+        scenario,
+        traced,
+        match: [true, issue, !!change, status === 'ok'],
+      };
     });
   }, [requirements, drifts, lifecycle]);
   const groups = new Map<string, typeof items>();
@@ -369,6 +399,8 @@ function SpecsContent({
     if (!match) return;
     const cap = match.spec.capability;
     reset(cap);
+    setTreeOpen(true);
+    setExpanded(false);
     const sorted = items.filter((i) => i.spec.capability === cap).sort((a, b) => a.spec.id.localeCompare(b.spec.id));
     setSort('id');
     setPage(Math.floor(sorted.indexOf(match) / size));
@@ -392,29 +424,46 @@ function SpecsContent({
     if (match) locate(specKey(match));
   }, [target, requirements]);
   function drift(d?: SpecDriftFindingView) {
-    setView(3);
+    setView(0);
+    setExpanded(true);
+    setConfirm('');
     setSource('');
     setEvidence(undefined);
     setInspector(undefined);
     if (d) highlight('drift-' + d.id);
   }
   const panel = (
-    <DriftPanel
+    <DriftDetails
+      showEvidence={setEvidence}
       {...{ confirm, setConfirm, drifts, requirements, canCreateFixWork, actions, locate, source, setSource, checked }}
     />
   );
   const scenes = items.reduce((n, i) => n + i.spec.scenarios.length, 0);
   const covered = items.reduce((n, i) => n + i.traced, 0);
-  const groupNames = new Set(requirements.map((r) => r.repo));
-  const counts = [items.length, active.length, archived.length, pending.length];
+  const repoCount = repositories?.length ?? new Set(requirements.map((r) => r.repo)).size;
+  const capabilityCount = repositories?.reduce((n, r) => n + r.capabilityCount, 0) ?? domains.size;
+  function toggleDrifts() {
+    if (view !== 0 || !expanded) drift();
+    else setExpanded(false);
+  }
+  const driftDomains = new Set(pending.map((d) => d.capability));
+  const counts = [items.length, active.length, archived.length];
   const quick = (f: number) => reset('', f);
   return (
     <>
       <Heading>
         {switcher}
-        <button className={'header-status-pill ' + (pending.length ? 'has-warn' : '')} onClick={() => drift()}>
-          <AlertTriangle size={15} />
-          {!checked && !pending.length ? '漂移未核对' : '漂移提示 ' + pending.length + ' 条'}
+        <button
+          type="button"
+          className={'header-status-pill ' + (pending.length || !checked ? 'has-warn' : '')}
+          aria-expanded={view === 0 && expanded}
+          title={view === 0 && expanded ? '收起漂移提示' : '展开漂移提示'}
+          onClick={toggleDrifts}
+        >
+          <span className="pill-ico">
+            <ShieldAlert size={15} aria-hidden="true" />
+          </span>
+          <span>漂移提示 {pending.length} 条</span>
         </button>
         {submit && (
           <button
@@ -424,8 +473,8 @@ function SpecsContent({
               setEditor({});
             }}
           >
-            <Plus size={14} />
-            新增规格
+            <Plus size={14} strokeWidth={2.3} aria-hidden="true" />
+            <span>新增规格</span>
           </button>
         )}
       </Heading>
@@ -443,7 +492,13 @@ function SpecsContent({
               onKeyDown={(e) => {
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
                 e.preventDefault();
-                const to = e.key === 'Home' ? 0 : e.key === 'End' ? 3 : (view + (e.key === 'ArrowLeft' ? 3 : 1)) % 4;
+                const last = labels.length - 1;
+                const to =
+                  e.key === 'Home'
+                    ? 0
+                    : e.key === 'End'
+                      ? last
+                      : (i + (e.key === 'ArrowLeft' ? last : 1)) % labels.length;
                 setView(to);
                 document.getElementById(tabs + to)?.focus();
               }}
@@ -455,80 +510,48 @@ function SpecsContent({
           ))}
         </div>
         <div className="page-tabs-meta kpi-grid">
-          <span>
-            {groupNames.size || 1} 个仓库、{domains.size} 个能力 ·{' '}
-            {checked && scenes
-              ? '追溯 ' + Math.round((100 * covered) / scenes) + '%'
-              : !checked
-                ? '未核对（—）'
-                : '暂无场景'}
+          <span className="tabular">
+            以能力划分 · 共 {repoCount} 个仓库、{capabilityCount} 个能力
           </span>
-          <button className="inline-stat-btn ok" onClick={() => quick(3)}>
+          <span className="meta-divider" aria-hidden="true" />
+          <button
+            className="inline-stat-btn ok tabular"
+            title="筛选当前仓库主干全部通过的规格"
+            onClick={() => quick(3)}
+          >
             <span className="st-dot ok" />
-            主干通过 {lifecycle?.reports.length ? items.filter((i) => i.match[3]).length : '—'}
+            主干通过 {lifecycle?.reports.length ? items.filter((i) => i.status === 'ok').length : '—'}
           </button>
-          <button className="inline-stat-btn err" onClick={() => quick(1)}>
+          <button className="inline-stat-btn err tabular" title="筛选当前仓库失败或异常的规格" onClick={() => quick(1)}>
             <span className="st-dot fail" />
             失败/异常 {items.filter((i) => i.issue).length}
           </button>
         </div>
       </div>
       <div role="tabpanel" id={tabs + 'panel'} aria-labelledby={tabs + view} className="spec-stack">
-        {view === 3 ? (
-          panel
-        ) : view !== 0 ? (
+        {view !== 0 ? (
           <Changes items={view === 1 ? active : archived} />
         ) : (
           <>
-            {pending.length > 0 && (
-              <section className="drift-strip">
-                <div className="drift-strip-head">
-                  <div className="drift-strip-title">
-                    <AlertTriangle size={14} />
-                    <button onClick={() => drift()}>漂移提示 {pending.length} 条</button>
-                    <span className="drift-strip-note">
-                      来源：追溯、绕过规格的修改、定期核对 · 经成员确认后才发起修正工作
-                    </span>
-                  </div>
-                  <button
-                    className="btn btn-sm btn-ghost"
-                    aria-expanded={expanded}
-                    onClick={() => setExpanded(!expanded)}
-                  >
-                    {expanded ? '收起 ⌃' : '展开 ⌄'}
+            <section className="drift-strip" aria-label="漂移提示">
+              <div className="drift-strip-head">
+                <div className="drift-strip-title">
+                  <AlertTriangle size={14} />
+                  <button data-testid="specs-open-drift-count" aria-expanded={expanded} onClick={toggleDrifts}>
+                    漂移提示 {pending.length} 条
                   </button>
+                  {!checked && <span className="pill pill-amber">未核对（—）</span>}
+                  <span className="drift-strip-note">
+                    来源：追溯、绕过规格的修改、定期核对 · 提示经人确认后才成为工作，agent 不自动修改规格或代码
+                  </span>
                 </div>
-                {expanded && (
-                  <div className="drift-strip-body">
-                    {pending.map((d) => (
-                      <div className="drift-item-row" key={d.id}>
-                        <span className="drift-item-left">
-                          <span className="pill pill-muted">{DRIFT_SOURCE_LABELS[d.sourceKind]}</span>
-                          <span className="drift-item-msg">{d.title}</span>
-                          <span className="drift-item-meta">{d.repo}</span>
-                        </span>
-                        <span className="drift-item-actions">
-                          <button className="btn btn-xs btn-outline" onClick={() => setEvidence(d)}>
-                            查看证据
-                          </button>
-                          {canCreateFixWork && (
-                            <button
-                              className="btn btn-xs btn-primary"
-                              onClick={() => {
-                                drift(d);
-                                setConfirm(d.id);
-                              }}
-                            >
-                              发起工作修正
-                            </button>
-                          )}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
+                <button className="btn btn-xs btn-ghost" aria-expanded={expanded} onClick={toggleDrifts}>
+                  <span>{expanded ? '收起' : '展开'}</span>
+                  <ChevronDown size={13} aria-hidden="true" />
+                </button>
+              </div>
+              {expanded && panel}
+            </section>
             {evidence && (
               <Overlay label="漂移详情" close={() => setEvidence(undefined)}>
                 <div className="drawer-header drawer-header-top">
@@ -543,54 +566,113 @@ function SpecsContent({
                   <pre className="code-view">{JSON.stringify(evidence.evidence, null, 2)}</pre>
                 </div>
                 <div className="drawer-footer">
-                  <button className="btn btn-outline" onClick={() => drift(evidence)}>
-                    前往漂移核对
+                  <button className="btn btn-outline" onClick={() => setEvidence(undefined)}>
+                    关闭
                   </button>
+                  {canCreateFixWork && evidence.status === 'open' && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => {
+                        drift(evidence);
+                        setConfirm(evidence.id);
+                      }}
+                    >
+                      发起工作修正
+                    </button>
+                  )}
                 </div>
               </Overlay>
             )}
             <div className="main-card">
               <aside className="tree-pane">
                 <div className="tree-pane-head">
-                  仓库能力树<span>{domains.size} 能力</span>
+                  仓库能力树
+                  <span className="tree-summary tabular">
+                    {repoCount} 仓 · {capabilityCount} 能力
+                  </span>
                 </div>
                 <div className="tree-pane-body">
                   <div className="repo-group">
-                    <button className="repo-header-row" onClick={() => reset()}>
-                      <span className="repo-header-left">{state.repo ?? '全部仓库'}</span>
-                      <span className="repo-total">{items.length}</span>
+                    <button className="repo-header-row" aria-expanded={treeOpen} onClick={() => setTreeOpen(!treeOpen)}>
+                      <span className="repo-header-left">
+                        <ChevronDown className="repo-toggle" size={13} aria-hidden="true" />
+                        <GitBranch size={14} aria-hidden="true" />
+                        <span className="tree-label" title={state.repo}>
+                          {state.repo ?? '全部仓库'}
+                        </span>
+                      </span>
+                      <span className="repo-total tabular">{items.length}</span>
                     </button>
-                    {[...domains].map(([id, name]) => {
-                      const list = groups.get(id) ?? [];
-                      return (
-                        <button
-                          data-testid={'cap-filter-' + id}
-                          key={id}
-                          aria-pressed={domain === id}
-                          className={'cap-nav-btn ' + (domain === id ? 'active' : '')}
-                          onClick={() => reset(id)}
-                        >
-                          <span className="cap-nav-left">
-                            <FileText size={14} />
-                            {name}
-                          </span>
-                          <span className="cap-nav-right">
-                            {list.some((i) => i.change) && <span className="tag-changing">变更中</span>}
-                            {list.some((i) => i.pending) && <span className="dot-warn" />}
-                            {list.length}
-                          </span>
-                        </button>
-                      );
-                    })}
+                    {treeOpen &&
+                      [...domains].map(([id, name]) => {
+                        const list = groups.get(id) ?? [];
+                        return (
+                          <button
+                            data-testid={'cap-filter-' + id}
+                            key={id}
+                            aria-pressed={domain === id}
+                            className={'cap-nav-btn ' + (domain === id ? 'active' : '')}
+                            onClick={() => reset(domain === id ? '' : id)}
+                          >
+                            <span className="cap-nav-left">
+                              <FileText size={14} />
+                              <span className="tree-label" title={name}>
+                                {name}
+                              </span>
+                            </span>
+                            <span className="cap-nav-right">
+                              {list.some((i) => i.change) && <span className="tag-changing">变更中</span>}
+                              {driftDomains.has(id) && (
+                                <span
+                                  className="dot-warn"
+                                  role="img"
+                                  aria-label="存在待处理漂移"
+                                  title="存在待处理漂移"
+                                />
+                              )}
+                              <span className="tabular">{list.length}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
                   </div>
+                  {pickRepo &&
+                    repositories
+                      ?.filter((r) => r.repo !== state.repo)
+                      .map((r) => (
+                        <button
+                          key={r.repo}
+                          className="repo-header-row repo-collapsed"
+                          aria-expanded={false}
+                          onClick={() => pickRepo(r.repo)}
+                        >
+                          <span className="repo-header-left">
+                            <ChevronDown className="repo-toggle" size={13} aria-hidden="true" />
+                            <GitBranch size={14} aria-hidden="true" />
+                            <span className="tree-label" title={r.repo}>
+                              {r.repo}
+                            </span>
+                          </span>
+                          <span className="repo-total tabular">{r.requirementCount}</span>
+                        </button>
+                      ))}
                 </div>
                 <div className="tree-pane-foot">
-                  点击需求查看来源预览、用例追溯与失败项。
-                  {!checked && (
+                  <div>
+                    「变更中」= 有进行中的工作在修改该能力的规格。点击表格行在右侧抽屉查看来源预览、用例追溯与失败项。
+                  </div>
+                  <div className="tree-trace">
+                    <span className="tabular">
+                      {!checked
+                        ? '追溯未核对（—）'
+                        : scenes
+                          ? '追溯覆盖率 ' + Math.round((100 * covered) / scenes) + '%'
+                          : '暂无场景'}
+                    </span>
                     <button className="locate-link" onClick={() => drift()}>
-                      前往漂移核对
+                      查看漂移提示
                     </button>
-                  )}
+                  </div>
                 </div>
               </aside>
               <section className="table-pane">
@@ -640,7 +722,7 @@ function SpecsContent({
                 </div>
                 <div
                   className="table-scroll"
-                  key={JSON.stringify([domain, index, filter, sort, search])}
+                  key={JSON.stringify([domain, index, size, filter, sort, search])}
                   tabIndex={0}
                   role="region"
                   aria-label="规格需求列表"
@@ -659,7 +741,7 @@ function SpecsContent({
                     </thead>
                     <tbody>
                       {ordered.slice(start, start + size).map((item) => {
-                        const { spec: r, issue, change, passed, failed, pending: count, traced } = item;
+                        const { spec: r, issue, change, status, traced } = item;
                         const key = specKey(r);
                         const open = (tab: InspectorTab = 'source') => setInspector({ id: key, tab });
                         const file = r.scenarios.flatMap((sc) => sc.testFiles ?? sc.tracedTestIds)[0];
@@ -677,8 +759,8 @@ function SpecsContent({
                           >
                             <td>
                               <div className="req-cell">
-                                <div className={'req-icon-circle ' + (issue ? 'fail' : 'ok')}>
-                                  {issue ? <AlertTriangle size={15} /> : <FileText size={15} />}
+                                <div className={'req-icon-circle ' + item.icon}>
+                                  {item.icon === 'fail' ? <CircleAlert size={15} /> : <FileText size={15} />}
                                 </div>
                                 <div className="req-main-text">
                                   <button className="sc-title-btn req-line-1">
@@ -687,7 +769,20 @@ function SpecsContent({
                                       {r.title}
                                     </span>
                                   </button>
-                                  <span className="req-line-2">{r.specPath}</span>
+                                  {change?.request && (
+                                    <button
+                                      className="tag-changing"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        open('changes');
+                                      }}
+                                    >
+                                      {change.workId} {operations[change.request.operation]}
+                                    </button>
+                                  )}
+                                  <span className="req-line-2" title={item.origin}>
+                                    {item.origin}
+                                  </span>
                                 </div>
                               </div>
                             </td>
@@ -713,49 +808,44 @@ function SpecsContent({
                               </button>
                             </td>
                             <td>
-                              <span className="status-inline">
-                                <span
-                                  className={'st-dot ' + (failed ? 'fail' : passed ? 'ok' : item.missing ? 'warn' : '')}
-                                />
-                                {failed ? '测试失败' : passed ? '全部通过' : item.missing ? '缺少用例' : '未采集'}
+                              <span className={'status-inline ' + status}>
+                                <span className={'st-dot ' + status} />
+                                {{ fail: '测试失败', warn: '缺少用例', ok: '全部通过', unknown: '未采集' }[status]}
                               </span>
                             </td>
                             <td>
                               <div className="delta-cell">
-                                {change && (
+                                {issue ? (
+                                  <>
+                                    <button
+                                      className="delta-fail-note"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        open('drifts');
+                                      }}
+                                    >
+                                      <AlertTriangle size={14} /> {item.issueCount} 项失败/异常
+                                    </button>
+                                    {item.scenario && (
+                                      <span className="delta-scenario" title={item.scenario}>
+                                        {item.scenario}
+                                      </span>
+                                    )}
+                                  </>
+                                ) : change ? (
                                   <button
-                                    className="tag-changing"
+                                    className="pill pill-blue mono"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       open('changes');
                                     }}
                                   >
-                                    变更中
+                                    {change.workId}
                                   </button>
+                                ) : (
+                                  !item.fixing && '—'
                                 )}
                                 {item.fixing && '修正工作进行中'}
-                                {issue ? (
-                                  <button
-                                    className="delta-fail-note"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      open('drifts');
-                                    }}
-                                  >
-                                    {failed +
-                                      count +
-                                      (item.related.some(
-                                        (d) => d.status === 'open' && d.sourceKind === 'missing_test_trace',
-                                      )
-                                        ? 0
-                                        : item.missing)}{' '}
-                                    项失败/异常
-                                  </button>
-                                ) : !change && !item.fixing ? (
-                                  '—'
-                                ) : (
-                                  ''
-                                )}
                               </div>
                             </td>
                             <td>
@@ -791,35 +881,7 @@ function SpecsContent({
                     <div className="empty">{items.length ? '未找到匹配的规格需求' : '暂无现行规格'}</div>
                   )}
                 </div>
-                <footer className="table-footer">
-                  显示 {ordered.length ? start + 1 : 0}–{Math.min(start + size, ordered.length)} / 共 {ordered.length}{' '}
-                  条需求
-                  <div className="pager-group">
-                    {lifecycle?.reports.length
-                      ? '最近运行 ' +
-                        new Date(Math.max(...lifecycle.reports.map((r) => Date.parse(r.runAt)))).toLocaleString('zh-CN')
-                      : '暂无主干测试报告'}
-                    <div className="pager-btns">
-                      <button
-                        aria-label="上一页"
-                        className="pager-btn"
-                        disabled={!index}
-                        onClick={() => setPage(index - 1)}
-                      >
-                        ‹
-                      </button>
-                      {index + 1} / {Math.ceil(ordered.length / size) || 1}
-                      <button
-                        aria-label="下一页"
-                        className="pager-btn"
-                        disabled={start + size >= ordered.length}
-                        onClick={() => setPage(index + 1)}
-                      >
-                        ›
-                      </button>
-                    </div>
-                  </div>
-                </footer>
+                <SpecPager {...pagination} page={index} total={ordered.length} />
               </section>
             </div>
             {editor && submit && (
@@ -841,6 +903,14 @@ function SpecsContent({
             {selected && inspector && !editor && (
               <SpecInspector
                 spec={selected.spec}
+                branch={state.branch}
+                archive={selected.archive}
+                modifying={
+                  selected.change?.request
+                    ? selected.change.workId + ' 正在修改 (' + operations[selected.change.request.operation] + ')'
+                    : undefined
+                }
+                passed={selected.status === 'ok'}
                 drifts={selected.related}
                 initial={inspector.tab}
                 close={() => setInspector(undefined)}
@@ -853,7 +923,6 @@ function SpecsContent({
           </>
         )}
       </div>
-      {!state.repo && view === 0 && panel}
     </>
   );
 }
