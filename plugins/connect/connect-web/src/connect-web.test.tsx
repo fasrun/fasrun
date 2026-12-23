@@ -98,6 +98,9 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
             credentials: [{ secretKind: 'private_key', keyFingerprint: first.keyFingerprint, lastRotatedAt: null }],
             recentEvents: [{ receivedAt: '2026-12-23T00:14:00Z', eventType: 'issues', status: 'processed' }],
             checks: [{ at: '2026-12-23T00:15:00Z', status: 'healthy' }],
+            lastSyncedAt: '2026-12-19T09:58:00Z',
+            lastIssueSyncAt: '2026-12-20T09:58:00Z',
+            lastRepositorySyncAt: '2026-12-22T09:58:00Z',
             eventCount24h: 142,
             eventMedianMs: 184,
           },
@@ -113,9 +116,13 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
     try {
       click('.connector-name');
-      expect(container.querySelector('.cx-heading .cx-provider')?.textContent).toBe('GitHub App');
-      expect(container.querySelector('.cx-heading h2')?.textContent).toBe(first.name);
-      expect(container.querySelector('.cx-overview')?.textContent).toContain('142 条 · 184 ms');
+      expect(container.querySelector('.fr-provider-heading .fr-provider-name')?.textContent).toBe('GitHub App');
+      expect(container.querySelector('.fr-provider-heading h2')?.textContent).toBe(first.name);
+      const overview = container.querySelector('.cx-overview')!;
+      expect(overview.textContent).toContain('最近同步 · 2026/12/22');
+      expect(overview.textContent).not.toContain('最近探测');
+      expect(overview.textContent).toContain('142 条 · 184 ms');
+      expect(overview.querySelector('.cx-trajectory')?.textContent).toContain('142 · 184ms');
       expect(container.querySelectorAll('.cx-trajectory i')).toHaveLength(10);
       expect(container.querySelector('.cx-vault .fingerprint-pill')?.textContent).toContain(first.keyFingerprint);
       expect(container.querySelector('.cx-tabs button:last-child')?.textContent).toContain('事件与验证日志 (2)');
@@ -147,6 +154,9 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         integrations={[
           {
             ...item,
+            lastSyncedAt: '—',
+            eventCount24h: 0,
+            eventMedianMs: null,
             healthStatus: 'degraded',
             checks: [{ at: '2026-12-23T00:00:00Z', status: 'degraded', source: 'scheduled', durationMs: 72 }],
           },
@@ -164,7 +174,13 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     try {
       await click('.connector-name');
       const detail = container.querySelector('.fr-drawer')!;
-      expect(detail.textContent).toContain('72 ms');
+      const overview = detail.querySelector('.cx-overview')!;
+      expect(overview.textContent).toContain('最近同步 · —');
+      expect(overview.textContent).toContain('0 条 · —');
+      expect(overview.textContent).not.toContain('72 ms');
+      await click('.cx-tabs button:last-child');
+      expect(detail.querySelector('.cx-logs')?.textContent).toContain('72 ms');
+      await click('.cx-tabs button:first-child');
       expect(detail.textContent).toContain('仓库验证失败');
       await click('.cx-repair button:nth-last-child(2)');
       expect(container.querySelectorAll('.fr-drawer')).toHaveLength(1);
@@ -187,6 +203,33 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       expect(container.querySelector('.drawer-footer .btn-secondary[type=button]')?.textContent).toBe('取消');
       await click('.drawer-footer .btn-secondary[type=button]');
       expect(container.querySelector('.cx-vault')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+  it('adds a platform suffix only for display and keeps failed edits in one alert', async () => {
+    const first = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
+    const name = 'Fasrun 团队主仓库';
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        orgId="test"
+        integrations={[{ ...first, name }]}
+        onSettings={() =>
+          Promise.reject(Object.assign(Error('private upstream response'), { status: 409, code: 'connect.conflict' }))
+        }
+      />,
+    );
+    try {
+      expect(container.querySelector('.connector-name')?.textContent).toBe(name + '（GitHub）');
+      act(() => container.querySelector<HTMLButtonElement>('.cx-actions [aria-label="编辑连接器"]')!.click());
+      expect(container.querySelector<HTMLInputElement>('input[name=name]')?.value).toBe(name);
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('.drawer-footer .btn-primary')!.click();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[role=alert]')?.textContent).toContain('连接器已更新');
+      expect(container.querySelector('.fr-toast')).toBeNull();
+      expect(container.textContent).not.toContain('private upstream response');
     } finally {
       unmount();
     }
@@ -350,7 +393,9 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         orgId="tenant"
         integrations={[]}
         canTestRegistration
-        onRegisterCredential={(_provider, _data, options) => {
+        onRegisterCredential={(_provider, data, options) => {
+          expect(data.repo).toBe('fasrun/*,other/repo');
+          expect(data.name).toBe('Team');
           calls.push(options);
           return Promise.resolve();
         }}
@@ -363,8 +408,11 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       });
     try {
       await click('.page-actions .btn-primary');
+      await click('[data-auth=pat]');
       container.querySelector<HTMLInputElement>('[name=token]')!.value = 'test-value';
-      container.querySelector<HTMLTextAreaElement>('[name=repo]')!.value = 'fasrun/*';
+      container.querySelector<HTMLInputElement>('[name=name]')!.value = 'Team';
+      container.querySelector<HTMLTextAreaElement>('[name=repo]')!.value =
+        'github.com/fasrun/*,https://github.com/other/repo';
       await click('.cx-section input[data-policy=readOnly]');
       await click('button[value=test]');
       expect(calls).toEqual([{ testOnly: true, policies: { readOnly: true, reconciliation: true } }]);
@@ -391,8 +439,36 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       }
       expect(form.querySelector('button[data-provider=routeguard], [data-provider=routeguard] input')).toBeNull();
       expect(form.querySelector('[data-provider=routeguard]')?.textContent).toContain('待接入');
+      const heading = container.querySelector('.fr-provider-heading')!;
+      expect(heading.querySelector('h2')?.textContent).toBe('接入新的外部代码或协作系统');
+      expect(heading.querySelector('.fr-provider-mode')?.textContent).toBe('新增连接器');
+      expect(heading.querySelector('.fr-provider-name')?.textContent).toBe('GitHub App');
+      expect(Array.from(form.querySelectorAll('.cx-tabs button'), (b) => b.textContent)).toEqual([
+        '1. 平台与接入凭据',
+        '2. 工单与状态映射',
+      ]);
+      expect(Array.from(form.querySelectorAll('.platform-option-title'), (el) => el.textContent).slice(0, 4)).toEqual([
+        'GitHub App',
+        'Jira Cloud',
+        '飞书开放平台',
+        'GitLab',
+      ]);
+      expect(form.querySelector('[data-testid=c9-register-submit]')?.textContent).toBe('创建并接入');
+      expect(form.querySelector('.cx-platforms')?.textContent).toContain('自动预填推荐字段与状态映射');
+      expect(form.querySelectorAll('.credential-platforms .platform-option-desc')).toHaveLength(6);
+      expect(Array.from(form.querySelectorAll('.cx-base h3'), (el) => el.textContent)).toEqual([
+        '基础信息与授权范围',
+        '凭据托管与安全策略',
+      ]);
+      expect(form.querySelector('.cx-base [name=name][required]')).toBeTruthy();
+      expect(form.querySelector('.cx-base [name=repo][rows="1"]')).toBeTruthy();
+      expect(form.querySelector('.cx-base [name=privateKey]')).toBeTruthy();
+      click('[data-auth=pat]');
+      expect(heading.querySelector('.fr-provider-name')?.textContent).toBe('GitHub PAT');
       form.querySelector<HTMLInputElement>('[name=token]')!.value = 'example';
       click('[data-provider=jira]');
+      expect(heading.querySelector('.fr-provider-name')?.textContent).toBe('Jira Cloud');
+      expect(heading.querySelector('[data-logo=jira]')).toBeTruthy();
       expect(container.querySelector('form')).toBe(form);
       expect(form.querySelector<HTMLInputElement>('[name=token]')?.value).toBe('');
       expect(form.querySelector('[name=repo]')).toBeNull();
@@ -401,7 +477,11 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       expect(form.querySelector('[name=token]')).toBeNull();
       expect(form.querySelectorAll('input[type=password]')).toHaveLength(3);
       expect(form.querySelector<HTMLInputElement>('[name=encryptKey]')?.required).toBe(false);
+      click('[data-provider=gitlab]');
+      expect(form.querySelector('[name=privateKey]')).toBeNull();
+      expect(form.querySelector('[name=token]')).toBeTruthy();
       click('[data-provider=github]');
+      click('[data-auth=pat]');
       expect(form.querySelector('[name=appSecret]')).toBeNull();
       expect(form.querySelector<HTMLInputElement>('[name=token]')?.value).toBe('');
     } finally {
@@ -427,9 +507,11 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       expect(register.querySelector('svg')).not.toBeNull();
       expect(container.querySelector('.empty-desc')?.textContent).toContain('所有凭据均以密文信封隔离存储');
       act(() => register.click());
+      act(() => container.querySelector<HTMLButtonElement>('[data-auth=pat]')!.click());
       const form = container.querySelector('form')!;
       const token = container.querySelector<HTMLInputElement>('[name=token]')!;
       token.value = 'unit-test-secret';
+      form.querySelector<HTMLInputElement>('[name=name]')!.value = 'Team';
       container.querySelector<HTMLInputElement>('[name=repo]')!.value = 'owner/repo';
       const submit = () =>
         act(async () => {
@@ -526,6 +608,9 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         expect(container.textContent).toContain('GitHub App');
         expect(container.textContent).toContain('Jira Cloud');
         expect(container.textContent).toContain('飞书开放平台');
+        expect(container.querySelector('.cx-row.degraded .connector-name')?.textContent).toBe(
+          'xinghe/portal-web（GitLab）',
+        );
         expect(container.textContent).toContain('GitLab');
         expect(container.textContent).toContain('AES-256-GCM 信封加密');
 

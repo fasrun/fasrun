@@ -151,6 +151,7 @@ function createMemoryKnowledgeRepo(): { repo: KnowledgeRepository } {
         .sort((a, b) => Date.parse(b.syncedAt) - Date.parse(a.syncedAt));
       return Promise.resolve(matches[0]);
     },
+    listRepositorySyncTimes: () => Promise.resolve(new Map()),
     listFasfileCaches: (orgId) => Promise.resolve(fasfiles.filter((f) => f.orgId === orgId)),
     upsertRepoSetting: (input) => {
       const key = `${input.orgId}:${input.repo}`;

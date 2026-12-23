@@ -1,6 +1,9 @@
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 import {
   AlertTriangle,
+  ArrowLeft,
+  Check,
+  ProviderDrawerHeading,
   Button,
   ConfirmDialog,
   Info,
@@ -21,6 +24,7 @@ import {
 } from '@fasrun/plugin-knowledge-common';
 import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, RepoSettingView, RepositoryManagement } from './types.js';
 
+type Destination = 'close' | 'policy' | 'specs' | 'detail' | 'connectors';
 const descriptions = {
   L1: ['辅助建议', '只生成计划，后续步骤需人工确认。'],
   L2: ['人工审批执行', '自动执行任务，合并前需人工确认。'],
@@ -79,7 +83,14 @@ export function RepositoryEditor({
   const [error, setError] = useState('');
   const [addressError, setAddressError] = useState('');
   const [dirty, setDirty] = useState(false);
-  const [discard, setDiscard] = useState<'close' | 'policy' | 'specs' | null>(null);
+  const [discard, setDiscard] = useState<Destination | null>(null);
+  const [returnTab, setReturnTab] = useState<'overview' | 'runs' | null>(initialTab === 'overview' ? 'overview' : null);
+  const editing = !!item && active === 'config';
+  const selectTab = (next: typeof tab) => {
+    if (busy) return;
+    if (next === 'config' && active !== 'config') setReturnTab(active);
+    setTab(next);
+  };
   const restricted = limit !== 'L3';
   const LimitIcon = restricted ? AlertTriangle : ShieldCheck;
   const busy = management?.busy;
@@ -99,13 +110,21 @@ export function RepositoryEditor({
   const matches = integrations.filter((i) => matchesIntegrationScope(i.scope, repo));
   const integrationId = credential || selectIntegration(integrations, repo)?.id || '';
   const noCredentials = credentials ? msg('暂无可用连接器，请先配置') : msg('由系统按仓库地址匹配');
-  const leave = (destination: 'close' | 'policy' | 'specs') => {
+  const leave = (destination: Destination) => {
     if (busy) return;
-    if (destination === 'policy') onPolicy?.();
+    if (destination === 'detail' && item) {
+      setTab(returnTab ?? 'overview');
+      setDirty(false);
+      setDraft({});
+      setLevel(item.autonomyLevel);
+      setError('');
+      setDiscard(null);
+    } else if (destination === 'connectors') credentials?.();
+    else if (destination === 'policy') onPolicy?.();
     else if (destination === 'specs') onSpecs?.();
     else close();
   };
-  const requestLeave = (destination: 'close' | 'policy' | 'specs') => {
+  const requestLeave = (destination: Destination) => {
     if (busy) return;
     if (dirty) setDiscard(destination);
     else leave(destination);
@@ -201,25 +220,44 @@ export function RepositoryEditor({
   const tabs = item
     ? ([
         { id: 'overview', label: msg('概览') },
-        ...(editable ? [{ id: 'config' as const, label: msg('配置') }] : []),
+        ...(editable ? [{ id: 'config' as const, label: msg('默认配置') }] : []),
         { id: 'runs', label: msg('运行与检查 (') + item.activeWorksCount + ')' },
       ] as const)
     : [];
   const branch = state.fasfiles.find((f) => f.repo === repo)?.branch;
+  const modeLabel = msg(!item ? '新增仓库' : editing ? '编辑配置' : '仓库详情');
   return (
     <>
       <SlideOverDrawer
-        title={item ? item.repo : msg('接入代码仓库')}
-        subtitle={
-          item
-            ? [platformName(provider, msg), branch, item.teamName, item.autonomyLevel].filter(Boolean).join(' · ')
-            : msg('自动同步默认分支的 Fasfile 与现行规格')
+        title={item ? modeLabel : msg('接入代码仓库')}
+        heading={
+          <ProviderDrawerHeading
+            mode={!item ? 'create' : editing ? 'edit' : 'detail'}
+            label={modeLabel}
+            icon={
+              <span className={'repo-icon repo-detail-icon ' + provider} aria-hidden="true">
+                <ProviderLogo platform={provider} />
+              </span>
+            }
+            provider={platformName(provider, msg)}
+            title={item?.repo ?? msg('接入代码仓库')}
+          >
+            {item && <span className={'repo-tag lvl-' + item.autonomyLevel}>{item.autonomyLevel}</span>}
+          </ProviderDrawerHeading>
         }
         actions={
-          item && (
-            <span className={'repo-icon repo-detail-icon ' + provider}>
-              <ProviderLogo platform={provider} />
-            </span>
+          editing && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="repo-back"
+              disabled={busy}
+              onClick={() => requestLeave('detail')}
+            >
+              <ArrowLeft size={14} />
+              {msg('返回详情')}
+            </Button>
           )
         }
         testId={'repo-editor-' + (item?.repo ?? 'new')}
@@ -237,7 +275,8 @@ export function RepositoryEditor({
                 aria-selected={active === id}
                 aria-controls={fieldId + '-panel'}
                 tabIndex={active === id ? 0 : -1}
-                onClick={() => setTab(id)}
+                disabled={busy}
+                onClick={() => selectTab(id)}
                 onKeyDown={(event) => {
                   const offset = { ArrowLeft: -1, ArrowRight: 1, Home: -index, End: tabs.length - 1 - index }[
                     event.key
@@ -269,7 +308,7 @@ export function RepositoryEditor({
               extra={extra}
               busy={!!busy}
               onSpecs={onSpecs ? () => requestLeave('specs') : undefined}
-              onClose={requestClose}
+              onEdit={editable ? () => selectTab('config') : undefined}
             />
           ) : (
             <form
@@ -288,260 +327,271 @@ export function RepositoryEditor({
             >
               <fieldset disabled={busy}>
                 {!item && (
-                  <>
-                    <div className="repo-notice">
-                      <Info size={16} />
-                      <span>
-                        {msg('请先在管理控制台「连接器」中配置该仓库的访问范围和凭据。同步仅从默认分支读取')}{' '}
-                        <code>Fasfile</code> {msg('和现行规格。')}
-                      </span>
-                    </div>
-                    <div className="field-group">
-                      <span className="field-label" id={fieldId + '-platform'}>
-                        {msg('代码托管平台')} <b aria-hidden="true">*</b>
-                      </span>
-                      <div
-                        className="repo-platforms"
-                        role="radiogroup"
-                        aria-labelledby={fieldId + '-platform'}
-                        aria-required="true"
-                      >
-                        {platforms.map((platform) => (
-                          <button
-                            key={platform}
-                            type="button"
-                            role="radio"
-                            aria-checked={platform === provider}
-                            tabIndex={platform === provider ? 0 : -1}
-                            onClick={() => choosePlatform(platform)}
-                            onKeyDown={(event) => {
-                              const delta = (
-                                { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>
-                              )[event.key];
-                              if (!delta) return;
-                              event.preventDefault();
-                              const index = (platforms.indexOf(platform) + delta + platforms.length) % platforms.length;
-                              choosePlatform(platforms[index]!);
-                              event.currentTarget.parentElement?.querySelectorAll('button')[index]?.focus();
-                            }}
-                          >
-                            <span className={'platform-icon ' + platform} aria-hidden="true">
-                              <ProviderLogo platform={platform} />
-                            </span>
-                            <span>
-                              {platformName(platform, msg)}
-                              <small>{hints[platform]}</small>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="field-group">
-                      <div className="repo-label-row">
-                        <label className="field-label" htmlFor={fieldId + '-credential'}>
-                          {msg('连接器')} <b aria-hidden="true">*</b>
-                        </label>
-                        <button type="button" onClick={credentials ?? explain}>
-                          {credentials ? msg('前往「连接器」管理') + ' ↗' : msg('查看凭据说明')}
+                  <section className="repo-form-card">
+                    <h3 id={fieldId + '-platform'}>{msg('代码托管平台')}</h3>
+                    <div
+                      className="repo-platforms"
+                      role="radiogroup"
+                      aria-labelledby={fieldId + '-platform'}
+                      aria-required="true"
+                    >
+                      {platforms.map((platform) => (
+                        <button
+                          key={platform}
+                          type="button"
+                          role="radio"
+                          aria-checked={platform === provider}
+                          tabIndex={platform === provider ? 0 : -1}
+                          onClick={() => choosePlatform(platform)}
+                          onKeyDown={(event) => {
+                            const delta = (
+                              { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>
+                            )[event.key];
+                            if (!delta) return;
+                            event.preventDefault();
+                            const index = (platforms.indexOf(platform) + delta + platforms.length) % platforms.length;
+                            choosePlatform(platforms[index]!);
+                            event.currentTarget.parentElement?.querySelectorAll('button')[index]?.focus();
+                          }}
+                        >
+                          <span className={'platform-icon ' + platform} aria-hidden="true">
+                            <ProviderLogo platform={platform} />
+                          </span>
+                          <span>
+                            {platformName(platform, msg)}
+                            <small>{hints[platform]}</small>
+                          </span>
                         </button>
-                      </div>
-                      <Select
-                        id={fieldId + '-credential'}
-                        aria-label={msg('连接器')}
-                        value={integrationId}
-                        name="integrationId"
-                        className="field-select"
-                        disabled={!integrations.length}
-                        required
-                        onValueChange={(value) => {
-                          setCredential(value);
-                          const scope = integrations.find((i) => i.id === value)?.scope;
-                          if (scope?.length === 1 && scope[0] && !scope[0].endsWith('/*')) {
-                            setName(scope[0]);
-                            setProtocol('');
-                          }
-                          markDirty();
-                        }}
-                      >
-                        <option value="">{integrations.length ? msg('请选择连接器') : noCredentials}</option>
-                        {integrations.map((i) => (
-                          <option key={i.id} value={i.id}>
-                            {i.name} · {i.id.slice(-6)}
-                          </option>
-                        ))}
-                      </Select>
+                      ))}
                     </div>
-                  </>
+                  </section>
                 )}
-                <div className="field-group">
-                  <div className="repo-label-row">
-                    <label className="field-label" htmlFor={fieldId + '-repo'}>
-                      {msg('仓库地址')} {!item && <b aria-hidden="true">*</b>}
-                    </label>
-                    {!item && (
-                      <small>
-                        {provider === 'github'
-                          ? msg('支持直接粘贴完整 HTTPS / SSH 地址自动识别')
-                          : msg('粘贴完整地址，使用 HTTPS 凭据读取')}
-                      </small>
+                <section className="repo-form-card">
+                  <h3>{item ? msg('仓库信息') : msg('仓库与连接器')}</h3>
+                  {!item && (
+                    <>
+                      <div className="repo-notice">
+                        <Info size={16} />
+                        <span>
+                          {msg('请先在管理控制台「连接器」中配置该仓库的访问范围和凭据。同步仅从默认分支读取')}{' '}
+                          <code>Fasfile</code> {msg('和现行规格。')}
+                        </span>
+                      </div>
+                      <div className="field-group">
+                        <div className="repo-label-row">
+                          <label className="field-label" htmlFor={fieldId + '-credential'}>
+                            {msg('连接器')} <b aria-hidden="true">*</b>
+                          </label>
+                          <button type="button" onClick={credentials ? () => requestLeave('connectors') : explain}>
+                            {credentials ? msg('前往「连接器」管理') + ' ↗' : msg('查看凭据说明')}
+                          </button>
+                        </div>
+                        <Select
+                          id={fieldId + '-credential'}
+                          aria-label={msg('连接器')}
+                          value={integrationId}
+                          name="integrationId"
+                          className="field-select"
+                          disabled={!integrations.length}
+                          required
+                          onValueChange={(value) => {
+                            setCredential(value);
+                            const scope = integrations.find((i) => i.id === value)?.scope;
+                            if (scope?.length === 1 && scope[0] && !scope[0].endsWith('/*')) {
+                              setName(scope[0]);
+                              setProtocol('');
+                            }
+                            markDirty();
+                          }}
+                        >
+                          <option value="">{integrations.length ? msg('请选择连接器') : noCredentials}</option>
+                          {integrations.map((i) => (
+                            <option key={i.id} value={i.id}>
+                              {i.name} · {i.id.slice(-6)}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    </>
+                  )}
+                  <div className="field-group">
+                    <div className="repo-label-row">
+                      <label className="field-label" htmlFor={fieldId + '-repo'}>
+                        {msg('仓库地址')} {!item && <b aria-hidden="true">*</b>}
+                      </label>
+                      {!item && (
+                        <small>
+                          {provider === 'github'
+                            ? msg('支持直接粘贴完整 HTTPS / SSH 地址自动识别')
+                            : msg('粘贴完整地址，使用 HTTPS 凭据读取')}
+                        </small>
+                      )}
+                    </div>
+                    <div className="repo-path">
+                      <span>{provider === 'github' ? 'github.com/' : 'https://'}</span>
+                      <input
+                        ref={address}
+                        aria-invalid={!!addressError}
+                        aria-describedby={addressError ? fieldId + '-error' : undefined}
+                        id={fieldId + '-repo'}
+                        name="repo"
+                        value={name}
+                        required
+                        readOnly={!!item}
+                        placeholder={
+                          provider === 'github'
+                            ? 'owner/repo'
+                            : provider === 'custom'
+                              ? 'git.example.com/team/repo'
+                              : provider + '.com/owner/repo'
+                        }
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(e) => {
+                          const value = e.target.value.trim();
+                          const parsed = repositoryAddress(value, provider);
+                          setProtocol(parsed.protocol);
+                          setName(
+                            parsed.valid && parsed.protocol
+                              ? parsed.repo
+                              : value.replace(/^https:\/\//i, provider === 'github' ? 'https://' : ''),
+                          );
+                        }}
+                      />
+                      {protocol && <small>{protocol}</small>}
+                    </div>
+                    {addressError && (
+                      <p className="repo-error" role="alert" id={fieldId + '-error'}>
+                        {addressError}
+                      </p>
                     )}
                   </div>
-                  <div className="repo-path">
-                    <span>{provider === 'github' ? 'github.com/' : 'https://'}</span>
-                    <input
-                      ref={address}
-                      aria-invalid={!!addressError}
-                      aria-describedby={addressError ? fieldId + '-error' : undefined}
-                      id={fieldId + '-repo'}
-                      name="repo"
-                      value={name}
-                      required
-                      readOnly={!!item}
-                      placeholder={
-                        provider === 'github'
-                          ? 'owner/repo'
-                          : provider === 'custom'
-                            ? 'git.example.com/team/repo'
-                            : provider + '.com/owner/repo'
-                      }
-                      autoComplete="off"
-                      spellCheck={false}
-                      onChange={(e) => {
-                        const value = e.target.value.trim();
-                        const parsed = repositoryAddress(value, provider);
-                        setProtocol(parsed.protocol);
-                        setName(
-                          parsed.valid && parsed.protocol
-                            ? parsed.repo
-                            : value.replace(/^https:\/\//i, provider === 'github' ? 'https://' : ''),
-                        );
-                      }}
-                    />
-                    {protocol && <small>{protocol}</small>}
-                  </div>
-                  {addressError && (
-                    <p className="repo-error" role="alert" id={fieldId + '-error'}>
-                      {addressError}
-                    </p>
-                  )}
-                </div>
-                <div className="repo-defaults">
-                  {management && (
+                </section>
+                <section className="repo-form-card">
+                  <h3>{msg('默认配置')}</h3>
+                  <div className="repo-defaults">
+                    {management && (
+                      <label className="field-group">
+                        <span className="field-label">{msg('默认团队')}</span>
+                        <Select
+                          onValueChange={remember('team')}
+                          name="teamId"
+                          className="field-select"
+                          required
+                          value={draft.team ?? item?.teamId ?? management.teams[0]?.teamId ?? ''}
+                        >
+                          {management.teams.map((t) => (
+                            <option key={t.teamId} value={t.teamId}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </label>
+                    )}
+                    {management && (
+                      <label className="field-group">
+                        <span className="field-label">{msg('默认分支')}</span>
+                        <input
+                          className="field-input"
+                          readOnly
+                          value={branch ?? ''}
+                          placeholder={msg('留空自动读取，如 main')}
+                        />
+                      </label>
+                    )}
                     <label className="field-group">
-                      <span className="field-label">{msg('默认团队')}</span>
+                      <span className="field-label">{msg('处理流程')}</span>
                       <Select
-                        onValueChange={remember('team')}
-                        name="teamId"
+                        onValueChange={remember('process')}
+                        name="defaultProcessTemplateId"
                         className="field-select"
-                        required
-                        value={draft.team ?? item?.teamId ?? management.teams[0]?.teamId ?? ''}
+                        value={draft.process ?? processId ?? ''}
                       >
-                        {management.teams.map((t) => (
-                          <option key={t.teamId} value={t.teamId}>
-                            {t.name}
+                        {!processId && (
+                          <option value="">{item?.defaultProcessTemplateKey ?? msg('仓库默认流程')}</option>
+                        )}
+                        {processId && !state.processTemplates.some((p) => p.id === processId) && (
+                          <option value={processId}>{item?.defaultProcessTemplateKey ?? processId}</option>
+                        )}
+                        {state.processTemplates.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
                           </option>
                         ))}
                       </Select>
                     </label>
-                  )}
-                  {management && (
                     <label className="field-group">
-                      <span className="field-label">{msg('默认分支')}</span>
-                      <input
-                        className="field-input"
-                        readOnly
-                        value={state.fasfiles.find((f) => f.repo === repo)?.branch ?? ''}
-                        placeholder={msg('留空自动读取，如 main')}
-                      />
-                    </label>
-                  )}
-                  <label className="field-group">
-                    <span className="field-label">{msg('处理流程')}</span>
-                    <Select
-                      onValueChange={remember('process')}
-                      name="defaultProcessTemplateId"
-                      className="field-select"
-                      value={draft.process ?? processId ?? ''}
-                    >
-                      {!processId && <option value="">{item?.defaultProcessTemplateKey ?? msg('仓库默认流程')}</option>}
-                      {processId && !state.processTemplates.some((p) => p.id === processId) && (
-                        <option value={processId}>{item?.defaultProcessTemplateKey ?? processId}</option>
-                      )}
-                      {state.processTemplates.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="field-group">
-                    <span className="field-label">{msg('执行环境')}</span>
-                    <Select
-                      onValueChange={remember('env')}
-                      name="defaultEnvTemplateId"
-                      className="field-select"
-                      value={draft.env ?? item?.defaultEnvTemplateId ?? environments[0]?.id ?? ''}
-                    >
-                      {!environments.length && <option value="">{msg('默认环境')}</option>}
-                      {item?.defaultEnvTemplateId && !environments.some((e) => e.id === item.defaultEnvTemplateId) && (
-                        <option value={item.defaultEnvTemplateId}>{item.defaultEnvTemplateName}</option>
-                      )}
-                      {environments.map((e) => (
-                        <option key={e.id} value={e.id}>
-                          {e.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                </div>
-                <div className="field-label">{msg('自主等级')}</div>
-                <div
-                  data-testid={'repo-autonomy-select-' + (item?.repo ?? 'new')}
-                  role="radiogroup"
-                  aria-label={msg('选择自主等级')}
-                >
-                  {KNOWLEDGE_AUTONOMY_LEVELS.map((l) => (
-                    <label key={l} className="repo-choice" data-level={l}>
-                      <input
-                        name="autonomyLevel"
-                        type="radio"
-                        checked={level === l}
-                        disabled={blocked(l)}
-                        onChange={() => setLevel(l)}
-                        value={l}
-                      />
-                      <span>
-                        <span className="repo-level-head">
-                          <strong>{l}</strong>
-                          <span>{msg(descriptions[l][0])}</span>
-                          {blocked(l) && (
-                            <em>
-                              {msg('超出组织上限 ')}
-                              {limit}
-                            </em>
+                      <span className="field-label">{msg('执行环境')}</span>
+                      <Select
+                        onValueChange={remember('env')}
+                        name="defaultEnvTemplateId"
+                        className="field-select"
+                        value={draft.env ?? item?.defaultEnvTemplateId ?? environments[0]?.id ?? ''}
+                      >
+                        {!environments.length && <option value="">{msg('默认环境')}</option>}
+                        {item?.defaultEnvTemplateId &&
+                          !environments.some((e) => e.id === item.defaultEnvTemplateId) && (
+                            <option value={item.defaultEnvTemplateId}>{item.defaultEnvTemplateName}</option>
                           )}
-                        </span>
-                        <small>{msg(descriptions[l][1])}</small>
-                      </span>
+                        {environments.map((e) => (
+                          <option key={e.id} value={e.id}>
+                            {e.name}
+                          </option>
+                        ))}
+                      </Select>
                     </label>
-                  ))}
-                </div>
-                <p className="repo-limit" data-restricted={restricted}>
-                  <LimitIcon size={16} aria-hidden="true" />
-                  <span>
-                    {msg('当前组织自主等级上限为 ')}
-                    <strong>{limit}</strong>
-                    {locale === 'en' ? '.' : '。'}
-                    {onPolicy
-                      ? msg('调整上限须由另一位安全管理员确认。')
-                      : restricted && msg('如需提升请联系组织管理员。')}
-                    {onPolicy && (
-                      <button type="button" className="repo-policy-link" onClick={() => requestLeave('policy')}>
-                        {msg('调整上限')}
-                      </button>
-                    )}
-                  </span>
-                </p>
+                  </div>
+                </section>
+                <section className="repo-form-card">
+                  <h3>{msg('自主等级')}</h3>
+                  <div
+                    data-testid={'repo-autonomy-select-' + (item?.repo ?? 'new')}
+                    role="radiogroup"
+                    aria-label={msg('选择自主等级')}
+                  >
+                    {KNOWLEDGE_AUTONOMY_LEVELS.map((l) => (
+                      <label key={l} className="repo-choice" data-level={l}>
+                        <input
+                          name="autonomyLevel"
+                          type="radio"
+                          checked={level === l}
+                          disabled={blocked(l)}
+                          onChange={() => setLevel(l)}
+                          value={l}
+                        />
+                        <span>
+                          <span className="repo-level-head">
+                            <strong>{l}</strong>
+                            <span>{msg(descriptions[l][0])}</span>
+                            {blocked(l) && (
+                              <em>
+                                {msg('超出组织上限 ')}
+                                {limit}
+                              </em>
+                            )}
+                          </span>
+                          <small>{msg(descriptions[l][1])}</small>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="repo-limit" data-restricted={restricted}>
+                    <LimitIcon size={16} aria-hidden="true" />
+                    <span>
+                      {msg('当前组织自主等级上限为 ')}
+                      <strong>{limit}</strong>
+                      {locale === 'en' ? '.' : '。'}
+                      {onPolicy
+                        ? msg('调整上限须由另一位安全管理员确认。')
+                        : restricted && msg('如需提升请联系组织管理员。')}
+                      {onPolicy && (
+                        <button type="button" className="repo-policy-link" onClick={() => requestLeave('policy')}>
+                          {msg('调整上限')}
+                        </button>
+                      )}
+                    </span>
+                  </p>
+                </section>
                 {error && (
                   <p
                     tabIndex={-1}
@@ -557,16 +607,22 @@ export function RepositoryEditor({
                 )}
               </fieldset>
               <footer>
-                <Button disabled={busy} onClick={requestClose}>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => requestLeave(editing && returnTab ? 'detail' : 'close')}
+                >
                   {msg('取消')}
                 </Button>
                 <Button
+                  size="sm"
                   type="submit"
                   variant="primary"
                   disabled={busy}
                   data-testid={'repo-save-btn-' + (item?.repo ?? 'new')}
                 >
-                  {busy ? msg('正在保存…') : item ? msg('保存配置') : msg('确认接入')}
+                  {!busy && <Check size={14} />}
+                  {busy ? msg('正在保存…') : item ? msg('保存更改') : msg('确认接入')}
                 </Button>
               </footer>
             </form>
@@ -579,11 +635,15 @@ export function RepositoryEditor({
           onClose={() => setDiscard(null)}
           onConfirm={() => leave(discard)}
           confirmLabel={
-            discard === 'specs'
-              ? msg('放弃并查看规格')
-              : discard === 'policy'
-                ? msg('放弃并前往调整')
-                : msg('放弃并关闭')
+            discard === 'detail'
+              ? msg('放弃并返回')
+              : discard === 'connectors'
+                ? msg('放弃并前往连接器')
+                : discard === 'specs'
+                  ? msg('放弃并查看规格')
+                  : discard === 'policy'
+                    ? msg('放弃并前往调整')
+                    : msg('放弃并关闭')
           }
         >
           {msg('关闭后将丢失未保存的修改，是否放弃？')}

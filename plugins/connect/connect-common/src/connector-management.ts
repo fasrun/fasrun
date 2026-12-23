@@ -100,6 +100,7 @@ export interface ConnectorDetails extends ConnectorMappings {
   checks?: z.infer<typeof checkHistory>;
   recentEvents?: Array<NonNullable<ConnectorDetails['lastEvent']>>;
   lastIssueSyncAt?: string;
+  lastRepositorySyncAt?: string;
   eventCount24h?: number;
   eventMedianMs?: number | null;
   lastRotatedAt: string | null;

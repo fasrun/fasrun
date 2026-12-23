@@ -1,4 +1,4 @@
-import { ConnectorHeading } from './connector-display.js';
+import { ConnectorHeading, connectorName, platforms } from './connector-display.js';
 import { ConnectorRow } from './ConnectorRow.js';
 import { ConnectorDetail } from './ConnectorDetail.js';
 import { workspaceStyles } from './connector-workspace-styles.js';
@@ -27,11 +27,11 @@ import {
   type ConnectorMappings,
   type RotationInput,
 } from '@fasrun/plugin-connect-common';
-import { useManagementPage, type PageProps } from './management-page.js';
+import { connectorError, useManagementPage, type PageProps } from './management-page.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_ORG_MAIN_ID } from './xinghe-connect-data.js';
 
-import { CredentialForm, platforms } from './ConnectorForms.js';
+import { CredentialDrawer } from './ConnectorForms.js';
 import { RotationForm } from './connector-settings.js';
 export interface AdminIntegrationsPageProps extends PageProps {
   readonly integrations?: readonly Integration[];
@@ -139,8 +139,8 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
         await task();
         notify(msg('验证通过'));
       }
-    } catch {
-      setError(msg('操作失败，请检查平台配置、权限和凭据后重试。'));
+    } catch (error) {
+      setError(msg(connectorError(error, '操作失败，请检查平台配置、权限和凭据后重试。')));
     } finally {
       setOperation('');
     }
@@ -292,6 +292,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       matches(
         [
           i.name,
+          connectorName(i, msg(platforms[i.provider])),
           i.providerLabel,
           i.keyFingerprint,
           i.lastSyncSummary,
@@ -704,67 +705,58 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
         </SlideOverDrawer>
       )}
       {overlay === 'credential' && (
-        <SlideOverDrawer
-          title={msg('新增连接器')}
-          subtitle={msg('凭据由接入网关加密保存，登记后仅显示指纹。')}
-          testId="integration-registration"
-          onClose={close}
-        >
-          <CredentialForm
-            probe={preview || !!props.canTestRegistration}
-            teams={props.teams ?? []}
-            clearError={() => setError('')}
-            preview={preview}
-            close={close}
-            busy={busy}
-            error={error}
-            submit={(provider, data, options) =>
-              options?.testOnly
-                ? void probe(() => props.onRegisterCredential?.(provider, data, options))
-                : void save(
-                    async () => {
-                      if (props.onRegisterCredential) {
-                        if (options) await props.onRegisterCredential(provider, data, options);
-                        else await props.onRegisterCredential(provider, data);
-                        clear();
-                        return;
-                      }
-                      if (!preview) throw Error(msg('当前不可登记'));
-                      if (provider !== 'jira' && provider !== 'feishu' && (!data.repo || !data.repo.includes('/')))
-                        throw Error(msg('请检查仓库地址。'));
+        <CredentialDrawer
+          probe={preview || !!props.canTestRegistration}
+          teams={props.teams ?? []}
+          clearError={() => setError('')}
+          preview={preview}
+          close={close}
+          busy={busy}
+          error={error}
+          submit={(provider, data, options) =>
+            options?.testOnly
+              ? void probe(() => props.onRegisterCredential?.(provider, data, options))
+              : void save(
+                  async () => {
+                    if (props.onRegisterCredential) {
+                      if (options) await props.onRegisterCredential(provider, data, options);
+                      else await props.onRegisterCredential(provider, data);
                       clear();
-                      setLocal((prev) => [
-                        {
-                          id: 'preview-' + Date.now(),
-                          orgId: XINGHE_ORG_MAIN_ID,
-                          provider,
-                          providerLabel: msg(platforms[provider]),
-                          name: data.name ?? data.repo ?? '',
-                          scope: (data.projectKey ?? data.scope ?? data.repo ?? '')
-                            .split(/[,\n]+/)
-                            .map((s) => s.trim()),
-                          ...options?.mappings,
-                          ...(options ? { policies: options.policies } : {}),
-                          healthStatus: 'unknown',
-                          keyFingerprint: '—',
-                          lastSyncedAt: '—',
-                          lastSyncSummary: msg('仅本地演示，未发送凭据。'),
-                          envelopeMode: '',
-                        },
-                        ...prev,
-                      ]);
-                    },
-                    msg(
-                      preview
-                        ? '仅本地演示，未发送凭据。'
-                        : provider === 'jira' || provider === 'feishu'
-                          ? '连接器已登记。'
-                          : '凭据已登记。请到「仓库」完成接入。',
-                    ),
-                  )
-            }
-          />
-        </SlideOverDrawer>
+                      return;
+                    }
+                    if (!preview) throw Error(msg('当前不可登记'));
+                    if (provider !== 'jira' && provider !== 'feishu' && (!data.repo || !data.repo.includes('/')))
+                      throw Error(msg('请检查仓库地址。'));
+                    clear();
+                    setLocal((prev) => [
+                      {
+                        id: 'preview-' + Date.now(),
+                        orgId: XINGHE_ORG_MAIN_ID,
+                        provider,
+                        providerLabel: msg(platforms[provider]),
+                        name: data.name ?? data.repo ?? '',
+                        scope: (data.projectKey ?? data.scope ?? data.repo ?? '').split(/[,\n]+/).map((s) => s.trim()),
+                        ...options?.mappings,
+                        ...(options ? { policies: options.policies } : {}),
+                        healthStatus: 'unknown',
+                        keyFingerprint: '—',
+                        lastSyncedAt: '—',
+                        lastSyncSummary: msg('仅本地演示，未发送凭据。'),
+                        envelopeMode: '',
+                      },
+                      ...prev,
+                    ]);
+                  },
+                  msg(
+                    preview
+                      ? '仅本地演示，未发送凭据。'
+                      : provider === 'jira' || provider === 'feishu'
+                        ? '连接器已登记。'
+                        : '凭据已登记。请到「仓库」完成接入。',
+                  ),
+                )
+          }
+        />
       )}
 
       {rotating && (

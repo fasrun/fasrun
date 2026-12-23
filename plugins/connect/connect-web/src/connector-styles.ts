@@ -218,7 +218,7 @@ export const connectorStyles = `
  .c9 .policy-banner{align-items:flex-start;flex-wrap:wrap}
 }
 @media(min-width:360px) and (max-width:640px){
- .c9 .platform-grid.credential-platforms{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .c9 .platform-grid.credential-platforms{gap:8px}
  .c9 .credential-platforms .platform-option{padding:8px;gap:8px}
  .c9 .platform-pending{padding:8px;gap:8px}
 }

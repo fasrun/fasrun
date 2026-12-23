@@ -231,6 +231,75 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       unmount();
     }
   });
+  it.each(['light', 'dark'] as const)(
+    'shares provider headings and grouped form cards in %s repository drawers',
+    async (theme) => {
+      const save = vi.fn();
+      const { container, unmount } = renderElement(
+        <FasrunThemeProvider theme={theme}>
+          <main>
+            <RepositoriesPage
+              state={state}
+              actions={{}}
+              management={{
+                busy: false,
+                teams: [{ teamId: 'team-a', name: 'Team A' }],
+                environments: [],
+                integrations: [],
+                save,
+                sync: vi.fn(),
+              }}
+            />
+          </main>
+        </FasrunThemeProvider>,
+      );
+      const click = (s: string) => act(() => container.querySelector<HTMLButtonElement>(s)!.click());
+      const mode = () => container.querySelector('.fr-provider-mode')?.textContent;
+      const checkA11y = async () => {
+        const result = await axe.run(container);
+        expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+      };
+      try {
+        expect(container.querySelector('.repo-title svg')).not.toBeNull();
+        expect(container.querySelector('.repo-title')?.textContent).not.toContain(state.orgName);
+        click('.repo-heading .repo-actions button');
+        expect(mode()).toBe('新增仓库');
+        expect(container.querySelectorAll('.repo-form-card')).toHaveLength(4);
+        await checkA11y();
+        click('.repo-platforms button:nth-child(2)');
+        expect(container.querySelector('.fr-provider-name')?.textContent).toBe('GitLab');
+        click('.fr-drawer-close');
+        click('.fr-dialog footer button:last-child');
+        click('.repo-name');
+        const drawer = container.querySelector('.fr-drawer');
+        expect(mode()).toBe('仓库详情');
+        await checkA11y();
+        click('[data-tab=runs]');
+        click('.ins-foot button:last-child');
+        expect(mode()).toBe('编辑配置');
+        expect(container.querySelectorAll('.repo-form-card')).toHaveLength(3);
+        await checkA11y();
+        click('.repo-choice input[value=L1]');
+        click('.repo-back');
+        expect(container.querySelector('.fr-dialog')?.textContent).toContain('放弃并返回');
+        click('.fr-dialog footer button:last-child');
+        expect(container.querySelector('.fr-drawer')).toBe(drawer);
+        expect(container.querySelector('[data-tab=runs]')?.getAttribute('aria-selected')).toBe('true');
+        click('[data-tab=config]');
+        expect(container.querySelector('[data-tab=config] i')).toBeNull();
+        click('.repo-form footer button:first-child');
+        expect(mode()).toBe('仓库详情');
+        click('.fr-drawer-close');
+        click('[data-testid^=repo-edit-btn-]');
+        click('.repo-form footer button:first-child');
+        expect(container.querySelector('.fr-drawer')).toBeNull();
+        expect(save).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+      }
+    },
+  );
+
   it('pages filtered repositories from the footer and resets to page one when filters change', () => {
     const repoSettings = Array.from({ length: 21 }, (_, i) => ({
       ...state.repoSettings[0]!,

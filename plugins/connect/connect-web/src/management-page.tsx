@@ -17,6 +17,31 @@ export const statusLabels = {
 };
 type Filter = keyof typeof statusLabels;
 
+const connectorErrors = new Map([
+  ['connect.name_taken', '该连接器名称已使用，请换一个名称。'],
+  ['connect.conflict', '连接器已更新，请重新打开后再编辑。'],
+  ['connect.invalid_scope', '授权范围格式不正确。'],
+  ['connect.invalid_mapping', '请检查工单字段和团队状态映射。'],
+  ['connect.invalid_settings', '请检查名称、授权范围和策略。'],
+  ['connect.host_changed', '新增主机请单独登记连接器。'],
+  ['connect.verification_failed', '验证未通过，请检查凭据和授权范围。'],
+  ['connect.not_found', '连接器已停用或不存在，请刷新列表。'],
+]);
+
+export function connectorError(error: unknown, fallback: string) {
+  if (!(error instanceof Error)) return fallback;
+  if ('code' in error && typeof error.code === 'string') {
+    const reason = connectorErrors.get(error.code);
+    if (reason) return reason;
+  }
+  if ('status' in error) {
+    if (error.status === 404) return '连接器接口不可用，请确认 Core 已更新并重启。';
+    if (error.status === 403) return '当前账号无权管理此连接器。';
+    if (typeof error.status === 'number' && error.status >= 500) return '连接器服务暂时不可用，请稍后重试。';
+  }
+  return fallback;
+}
+
 export function useManagementPage<Overlay>(
   props: PageProps,
   placeholderKey: string,
@@ -115,16 +140,14 @@ export function useManagementPage<Overlay>(
       notify(message);
       props.refresh?.();
     } catch (e) {
-      const reason =
-        overlay === 'credential'
-          ? msg('登记失败，请检查平台配置、权限和凭据后重试。')
-          : failure
-            ? msg(failure)
-            : e instanceof Error
-              ? e.message
-              : msg('操作失败，请重试。');
-      setError(reason);
-      notify(reason, 'error');
+      const fallback = overlay === 'credential' ? '登记失败，请检查平台配置、权限和凭据后重试。' : failure;
+      const reason = fallback
+        ? msg(connectorError(e, fallback))
+        : e instanceof Error
+          ? e.message
+          : msg('操作失败，请重试。');
+      if (overlay) setError(reason);
+      else notify(reason, 'error');
     } finally {
       setOperation('');
     }

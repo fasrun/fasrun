@@ -2,7 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Copy, EllipsisVertical, Settings, useFasrunLocale } from '@fasrun/ui';
 import { defaultMappings } from '@fasrun/plugin-connect-common';
 import { PlatformIcon } from './PlatformIcon.js';
-import { ConnectionStatus, credentialLabel, HealthBars, latestSync } from './connector-display.js';
+import {
+  connectorName,
+  platforms,
+  ConnectionStatus,
+  credentialLabel,
+  HealthBars,
+  latestSync,
+} from './connector-display.js';
 import { repositoryMessages } from './repository-messages.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
@@ -69,6 +76,7 @@ export function ConnectorRow({
       : sync && sync !== '—'
         ? msg('同步') + ' ' + stamp(sync)
         : msg('暂无同步记录');
+  const name = connectorName(i, msg(platforms[i.provider]));
   const providerLabel = credentialLabel(i);
   const sha = i.keyFingerprint;
   const canCopy = !!sha && sha !== '—';
@@ -95,8 +103,8 @@ export function ConnectorRow({
       <div className="cx-identity">
         <PlatformIcon provider={i.provider} />
         <div className="cx-stack">
-          <button type="button" className="connector-name" title={i.name} onClick={() => inspect()}>
-            {i.name}
+          <button type="button" className="connector-name" title={name} onClick={() => inspect()}>
+            {name}
           </button>
           <div className="cx-sha">
             <strong>{providerLabel}</strong> ·

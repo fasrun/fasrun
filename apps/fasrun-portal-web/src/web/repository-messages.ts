@@ -42,7 +42,7 @@ export const repositoryMessages = createMessages({
     'Check the author’s GitHub account link and work permissions.',
     '請檢查提交者的 GitHub 賬號關聯及工作權限。',
   ],
-  验证并登记: ['Verify and register', '驗證並登記'],
+  创建并接入: ['Create and connect', '建立並接入'],
   '本机部署可留空 Webhook 密钥，添加仓库后手动同步未关闭的 Issue。需要自动推送时，请在此填写与 GitHub Webhook 相同的密钥。':
     [
       'Local installations can leave this blank and sync open issues manually. For automatic delivery, use the same secret as the GitHub webhook.',

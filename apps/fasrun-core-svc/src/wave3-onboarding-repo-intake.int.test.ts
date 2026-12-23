@@ -104,6 +104,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         return;
       }
     }
+    if (path === '/installation/repositories' && bearer === 'Bearer ' + appToken) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ repositories: [{ full_name: 'fasrun/app-a' }] }));
+      return;
+    }
     if (path === '/repos/' + appRepo && bearer === 'Bearer ' + appToken) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ full_name: appRepo, default_branch: 'main' }));
@@ -414,7 +419,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const pull = () => request<{ accepted: number }>(integrations + id + '/sync-issues', { repo, labels: ['bug'] });
     const syncState = async () =>
       (await request<IntegrationHealthOverview>('connect/v1/integrations')).items.find((i) => i.id === id)!;
-    expect((await syncState()).lastIssueSyncAt).toBeUndefined();
+    const beforePull = await syncState();
+    expect(beforePull.lastIssueSyncAt).toBeUndefined();
+    const cache = await knowledge.getLatestFasfileCache(orgId, repo);
+    expect(cache?.parsedSummary.integrationId).toBe(id);
+    expect(beforePull.lastRepositorySyncAt).toBe(cache!.syncedAt);
+    expect((await knowledge.listRepositorySyncTimes(other)).has(id)).toBe(false);
     expect(await pull()).toMatchObject({ accepted: 1, pending: 1 });
     const afterPull = await syncState();
     expect(Date.parse(afterPull.lastIssueSyncAt!)).toBeGreaterThan(0);
@@ -655,6 +665,32 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const mappings = defaultMappings('github');
     mappings.fieldMapping.title = { field: 'summary', direction: 'both' };
     mappings.teamStatusMapping.push({ teamId, workStatus: 'done', ticketStatus: 'Closed' });
+    // Editing only a GitHub App display name must not reissue tokens or rewrite its PEM.
+    const appWildcard = await request<{ id: string }>(
+      integrations + 'github',
+      {
+        name: 'GitHub · fasrun/* (App)',
+        scope: ['fasrun/*'],
+        appId: '34',
+        installationId: '12',
+        privateKey: keys.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+      },
+      memberId,
+      201,
+    );
+    const original = (await overview()).items.find((i) => i.id === appWildcard.id)!;
+    const originalSecrets = await store.listEnvelopes(orgId, appWildcard.id);
+    const beforeRename = exchanges;
+    const rename = {
+      name: 'Fasrun 团队主仓库',
+      scope: original.scope,
+      policies: original.policies,
+      version: original.version,
+    };
+    await request(integrations + appWildcard.id + '/settings', rename);
+    expect((await overview()).items.find((i) => i.id === appWildcard.id)?.name).toBe(rename.name);
+    expect(await store.listEnvelopes(orgId, appWildcard.id)).toEqual(originalSecrets);
+    expect(exchanges).toBe(beforeRename);
     const basePath = integrations + exact + '/';
     const rotation = { secretKind: 'access_token', secret: replacement };
     for (const [action, data] of [

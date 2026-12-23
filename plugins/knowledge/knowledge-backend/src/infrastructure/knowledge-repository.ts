@@ -154,6 +154,7 @@ export interface KnowledgeRepository {
     readonly createdBy: string;
   }): Promise<FasfileCacheRecord>;
   getLatestFasfileCache(orgId: string, repo: string): Promise<FasfileCacheRecord | undefined>;
+  listRepositorySyncTimes(orgId: string): Promise<ReadonlyMap<string, string>>;
   listFasfileCaches(orgId: string): Promise<readonly FasfileCacheRecord[]>;
 
   upsertRepoSetting(input: {
@@ -371,6 +372,22 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
           .orderBy(desc(fasfileCache.syncedAt))
           .limit(1);
         return row ? toFasfileCache(row) : undefined;
+      });
+    },
+
+    async listRepositorySyncTimes(orgId) {
+      return database.withOrg(orgId, async (tx) => {
+        const integrationId = sql<string>`${fasfileCache.parsedSummary}->>'integrationId'`;
+        const rows = await tx
+          .select({ integrationId, syncedAt: max(fasfileCache.syncedAt) })
+          .from(fasfileCache)
+          .where(and(eq(fasfileCache.orgId, orgId), sql`${integrationId} is not null`))
+          .groupBy(integrationId);
+        const times = new Map<string, string>();
+        for (const row of rows) {
+          if (row.syncedAt) times.set(row.integrationId, row.syncedAt.toISOString());
+        }
+        return times;
       });
     },
 

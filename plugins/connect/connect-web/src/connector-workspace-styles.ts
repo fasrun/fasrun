@@ -84,7 +84,7 @@ export const workspaceStyles = `
 .cx-identity{gap:12px}
 .cx-stack{display:flex;min-width:0;flex-direction:column;gap:3px}
 .cx-stack>*,.c9 .cx-row .connector-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
-.c9 .cx-row .connector-name{font-size:13.5px}
+.c9 .cx-row .connector-name{font-size:13.5px;line-height:1.5;font-weight:600;letter-spacing:normal}
 .cx-sha button,.cx-health,.cx-tabs button,.cx-menu div button{padding:0;color:inherit;border:0;background:none;font:inherit;text-align:left}
 .cx-sha button:hover,.cx-row .connector-name:hover,.cx-health:hover{color:var(--fasrun-brand-700)}
 .cx-scope span{font-size:11.5px;color:var(--cx-faint)}
@@ -101,10 +101,10 @@ export const workspaceStyles = `
 .cx-tags>*{border:1px solid var(--cx-outline);background:var(--cx-pale);color:var(--fasrun-color-text-primary);font-weight:500;font-size:11.5px;line-height:17.5px;border-radius:6px;padding:2px 8px}
 .cx-tags button{color:var(--fasrun-brand-700);background:var(--cx-soft);border-color:var(--cx-accent-line)}
 .cx-tags button:hover{border-color:var(--cx-accent)}
-.c9-connectors :is(.cx-row,.cx-heading,.cx-vault) .status-badge{font-size:11.5px;font-weight:500;line-height:1.45;padding:2px 8px;gap:5px}
-[data-theme='light'] :is(.cx-row,.cx-heading,.cx-vault) .status-badge.healthy{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
-[data-theme='light'] :is(.cx-row,.cx-heading,.cx-vault) .status-badge.healthy .pulse-dot{background:#10b981}
-:is(.cx-row,.cx-heading,.cx-vault) .status-badge.disabled{background:var(--cx-fill);color:var(--cx-caption);border-color:var(--cx-outline)}
+.c9-connectors :is(.cx-row,.fr-provider-heading,.cx-vault) .status-badge{font-size:11.5px;font-weight:500;line-height:1.45;padding:2px 8px;gap:5px}
+[data-theme='light'] :is(.cx-row,.fr-provider-heading,.cx-vault) .status-badge.healthy{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
+[data-theme='light'] :is(.cx-row,.fr-provider-heading,.cx-vault) .status-badge.healthy .pulse-dot{background:#10b981}
+:is(.cx-row,.fr-provider-heading,.cx-vault) .status-badge.disabled{background:var(--cx-fill);color:var(--cx-caption);border-color:var(--cx-outline)}
 .cx-stack.cx-health{align-items:center;justify-content:space-between;flex-direction:row;gap:10px;color:var(--cx-caption)}
 .cx-health .cx-bars{display:flex;flex:1;gap:3px;max-width:147px}
 .cx-health>span:last-child{max-width:65%}
@@ -135,7 +135,6 @@ export const workspaceStyles = `
 .cx-cards .cx-actions{border-top:var(--cx-line);padding-top:12px}
 .cx-cards.batch .cx-row{padding-left:42px}
 .cx-cards.batch .cx-row>input{position:absolute;top:27px;left:14px}
-.c9.c9-connectors .fr-drawer{width:min(680px,100vw)}
 .c9-connectors .mapping-settings{gap:16px}
 .c9-connectors .mapping-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .c9-connectors .mapping-grid.cx-status-grid{gap:14px}
@@ -143,6 +142,18 @@ export const workspaceStyles = `
 .c9-connectors .mapping-grid .status-line{display:flex;align-items:stretch;flex-direction:column;background:none;color:inherit;border:none;padding:0}
 .c9-connectors .c9-body .mapping-grid input.field-input,.c9-connectors .mapping-grid button.fr-select[role=combobox]{width:100%;min-width:0;height:32px;font-size:12.5px;padding:0 9px;font-weight:400;color:var(--fasrun-color-text-primary);border-color:var(--cx-outline);border-radius:8px}
 .c9-connectors .c9-body .mapping-grid input.field-input,.c9-connectors .c9-body textarea.mono{font-family:var(--fasrun-font-mono,monospace)}
+.c9-connectors .form-section{gap:16px}
+.cx-app-ids{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.cx-platforms .platform-option{border:1.5px solid var(--cx-outline);border-radius:8px;min-height:61px;gap:11px;line-height:1.3;cursor:pointer}
+.c9 .cx-platforms .platform-option.selected{background:var(--cx-soft);box-shadow:0 0 0 3px rgb(37 99 235/.1)}
+.c9 .cx-platforms .platform-avatar{width:36px;height:36px;border-radius:10px;margin:0}
+.c9 .cx-platforms .platform-option-desc{color:var(--cx-caption);line-height:1.45}
+[data-theme=light] .cx-platforms .platform-avatar.github{background:#f8fafc;border-color:#e2e8f0}
+[data-theme=light] .cx-platforms .platform-avatar.jira{background:#eff6ff;border-color:#dbeafe}
+[data-theme=light] .cx-platforms .platform-avatar.feishu{background:#ecfeff;border-color:#cffafe}
+[data-theme=light] .cx-platforms .platform-avatar.gitlab{background:#fff7ed;border-color:#fed7aa}
+.c9-connectors .guide-title{cursor:pointer}
+.c9-connectors .guide-steps{margin-top:10px}
 .c9-connectors .cx-base{gap:14px}
 .c9-connectors .cx-base .form-group{display:grid;gap:6px;min-width:0;margin:0;font-size:12.5px}
 .c9-connectors .cx-base .form-group strong{font-weight:600}
@@ -158,21 +169,12 @@ export const workspaceStyles = `
 .cx-policies input{width:13px;height:13px;margin:0;accent-color:var(--cx-accent)}
 .c9-connectors .btn.cx-back{background:transparent;color:var(--cx-ink);border:0;box-shadow:none;font-size:12.5px;flex:none;gap:6px;padding:0 8px;height:32px}
 .c9-connectors .btn.cx-back:hover{background:var(--cx-fill)}
-[data-theme=light] .c9-connectors .cx-mode.edit{background:#fef3c7}
 @media(max-width:650px){.c9-connectors .mapping-grid{grid-template-columns:minmax(0,1fr)}.c9-connectors .mapping-grid .map-line{grid-template-columns:50px minmax(0,1fr) 75px}}
-@media(max-width:470px){.c9-connectors .btn.cx-back{padding:0;font-size:11px}.c9-connectors .fr-drawer>header:has(.cx-heading){gap:6px}}
+@media(max-width:470px){.c9-connectors .btn.cx-back{padding:0;font-size:11px}}
 
 .c9-connectors .mapping-heading{border-top:var(--cx-line);padding-top:12px}
-.c9-connectors .fr-drawer>header:has(.cx-heading){align-items:flex-start;gap:12px;min-height:0;padding:18px 22px 12px;border:0}
-.cx-heading{display:flex;gap:12px;align-items:flex-start;line-height:1.5}
-.cx-heading>div,.c9-connectors .fr-drawer-heading{min-width:0}
-.c9-connectors .cx-heading .platform-avatar{width:40px;height:40px;border:1px solid var(--cx-outline)}
-.c9-connectors .cx-heading .platform-avatar.github{background:var(--cx-pale)}
-.cx-heading-badges{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:3px}
-.cx-mode,.cx-provider{font-size:11px;font-weight:600;border-radius:5px;padding:1px 7px;background:var(--cx-fill);color:var(--cx-label)}
-.cx-mode.edit{background:var(--cx-warm);color:var(--cx-warn)}
-.cx-provider{font-size:11.5px;border:1px solid var(--cx-accent-line);background:var(--cx-soft);color:var(--fasrun-brand-700)}
-.cx-heading h2{font-size:16.5px;line-height:1.3;margin:0;font-weight:700;overflow-wrap:anywhere;max-height:3.9em;overflow:auto}
+.c9-connectors .fr-provider-heading .platform-avatar{width:40px;height:40px;border:1px solid var(--cx-outline)}
+.c9-connectors .fr-provider-heading .platform-avatar.github{background:var(--cx-pale)}
 .cx-tabs{padding:0 22px;border-bottom:1px solid var(--cx-outline);gap:4px;flex:none;overflow:auto;scrollbar-width:none}
 .cx-tabs button{position:relative;font-size:13px;line-height:1.5;font-weight:500;padding:8px 12px 11px;white-space:nowrap;color:var(--cx-caption)}
 .cx-tabs button:hover{color:var(--fasrun-color-text-primary)}
@@ -235,9 +237,14 @@ export const workspaceStyles = `
 .cx-logs time{margin-left:auto;flex:none;font-size:11.5px;color:var(--cx-caption);font-family:var(--fasrun-font-mono)}
 .cx-logs p{margin-top:2px;color:var(--cx-label)}
 .c9-connectors .drawer-footer{padding:13px 22px;gap:12px;border-color:var(--cx-outline);background:var(--fasrun-bg-surface)}
+@media(max-width:640px){
+  .c9-connectors .cx-platforms .credential-platforms{grid-template-columns:minmax(0,1fr)}
+  .cx-platforms .cx-between{gap:3px}
+}
 @media(max-width:540px){
+  .cx-app-ids{grid-template-columns:minmax(0,1fr)}
   .cx-overview dl,.cx-state-map{grid-template-columns:minmax(0,1fr)}
-  .c9-connectors .drawer-footer,.c9-connectors .fr-drawer>header:has(.cx-heading){padding-inline:14px}
+  .c9-connectors .drawer-footer{padding-inline:14px}
   .c9-connectors .drawer-footer,.c9-connectors .drawer-footer .connector-actions{gap:5px}
   .c9-connectors .drawer-footer .btn.btn-sm{padding-inline:6px;font-size:12px}
   .cx-section{padding:12px}

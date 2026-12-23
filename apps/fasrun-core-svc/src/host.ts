@@ -646,6 +646,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const mcpClientRegistryService = createMcpClientRegistryService({
     mcpClientRepository: mcpClientRepo,
     storeRepository: connectRepo,
+    listRepositorySyncTimes: (orgId) => knowledgeRepo.listRepositorySyncTimes(orgId),
     listReconciliationCursors: (orgId) => writebackRepo.listReconciliationCursors(orgId),
     audit,
   });

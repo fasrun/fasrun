@@ -430,9 +430,7 @@ function RuntimeOverview({ item, stamp }: { item: Integration; stamp: (value: st
           {msg('运行与授权概览')}
         </h3>
         <span>
-          {sync && sync !== '—'
-            ? msg(sync === item.lastIssueSyncAt ? '最近同步 Issue' : '最近同步') + ' · ' + stamp(sync)
-            : msg('暂无同步记录')}
+          {msg('最近同步')} · {stamp(sync)}
         </span>
       </div>
       <dl>
@@ -450,16 +448,7 @@ function RuntimeOverview({ item, stamp }: { item: Integration; stamp: (value: st
           <dt>{msg('24h 事件 / 中位延迟')}</dt>
           <dd>
             {item.eventCount24h == null ? '—' : item.eventCount24h + ' ' + msg('条')} ·{' '}
-            {item.eventMedianMs == null ? msg('暂无延迟样本') : Math.round(item.eventMedianMs) + ' ms'}
-          </dd>
-        </div>
-        <div className="cx-full">
-          <dt>{msg('最近探测')}</dt>
-          <dd>
-            {item.checks?.[0]
-              ? stamp(item.checks[0].at) +
-                (item.checks[0].durationMs == null ? '' : ' · ' + item.checks[0].durationMs + ' ms')
-              : msg('暂无探测记录')}
+            {item.eventMedianMs == null ? '—' : Math.round(item.eventMedianMs) + ' ms'}
           </dd>
         </div>
         <div className="cx-full">

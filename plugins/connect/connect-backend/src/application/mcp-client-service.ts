@@ -21,6 +21,7 @@ export interface CreateMcpClientRegistryServiceOptions {
   readonly mcpClientRepository: McpClientRepository;
   readonly storeRepository: Pick<ConnectStoreRepository, 'listIntegrations'> &
     Partial<Pick<ConnectStoreRepository, 'metrics'>>;
+  readonly listRepositorySyncTimes?: (orgId: string) => Promise<ReadonlyMap<string, string>>;
   readonly listReconciliationCursors?: (orgId: string) => Promise<readonly ReconciliationCursor[]>;
   readonly audit: AuditService;
   readonly clock?: () => Date;
@@ -33,10 +34,11 @@ export function createMcpClientRegistryService(
 
   return {
     async getIntegrationsHealth(orgId): Promise<IntegrationHealthOverview> {
-      const [integrations, metrics, cursors] = await Promise.all([
+      const [integrations, metrics, cursors, repositorySyncTimes] = await Promise.all([
         options.storeRepository.listIntegrations(orgId),
         options.storeRepository.metrics?.(orgId),
         options.listReconciliationCursors ? options.listReconciliationCursors(orgId) : Promise.resolve([]),
+        options.listRepositorySyncTimes?.(orgId),
       ]);
 
       const latestCursorByIntegration = new Map<string, ReconciliationCursor>();
@@ -53,6 +55,7 @@ export function createMcpClientRegistryService(
 
       const items: IntegrationHealthSummary[] = integrations.map((integration) => {
         const cursor = latestCursorByIntegration.get(integration.id);
+        const lastRepositorySyncAt = repositorySyncTimes?.get(integration.id);
         const checks = checkHistory.safeParse(integration.config.checks).data ?? [];
         const age = clock().getTime() - Date.parse(checks[0]?.at ?? '');
         const fresh = age >= 0 && age <= 12 * 60_000;
@@ -104,6 +107,7 @@ export function createMcpClientRegistryService(
           Number.isFinite(Date.parse(integration.config.lastIssueSyncAt))
             ? { lastIssueSyncAt: new Date(integration.config.lastIssueSyncAt).toISOString() }
             : {}),
+          ...(lastRepositorySyncAt ? { lastRepositorySyncAt } : {}),
           lastSyncedAt: cursor?.lastSyncedAt ?? null,
           lastSyncStatus: cursor?.lastRunStatus ?? 'none',
           lastSyncEventsEmitted: cursor?.lastRunEventsEmitted ?? 0,
