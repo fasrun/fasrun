@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
 import { ChevronDown, Search, Select } from '@fasrun/ui';
 import type { CatalogSource, RepositorySpecsProps, SpecWebStateSnapshot } from './types.js';
@@ -14,6 +14,8 @@ function toState(
   return {
     orgId,
     orgName,
+    repo: catalog.repo,
+    lifecycle: catalog.lifecycle,
     traceVerified: catalog.traceVerified === true,
     requirements: catalog.capabilities.flatMap((c) =>
       c.requirements.map((r) => ({
@@ -37,7 +39,8 @@ function toState(
           when: '',
           then: '',
           traceStatus: catalog.traceVerified ? sc.traceStatus : 'unchecked',
-          tracedTestIds: sc.testCaseIds?.length ? sc.testCaseIds : (sc.testFiles ?? []),
+          testFiles: sc.testFiles,
+          tracedTestIds: sc.testCaseIds ?? [],
         })),
       })),
     ),
@@ -298,21 +301,23 @@ function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; 
           下一页
         </button>
       </div>
-      {result.items.map((hit) => (
-        <button
-          className="spec-hit"
-          key={JSON.stringify([hit.repo, hit.specPath, hit.requirementId])}
-          onClick={() => pick(hit.repo, hit)}
-        >
-          <span className="pill pill-info">{hit.repo}</span>{' '}
-          <strong>
-            {hit.requirementId} · {hit.title}
-          </strong>
-          <div>
-            {hit.capability} · {hit.snippet}
-          </div>
-        </button>
-      ))}
+      <div className="spec-results">
+        {result.items.map((hit) => (
+          <button
+            className="spec-hit"
+            key={JSON.stringify([hit.repo, hit.specPath, hit.requirementId])}
+            onClick={() => pick(hit.repo, hit)}
+          >
+            <span className="pill pill-info">{hit.repo}</span>{' '}
+            <strong>
+              {hit.requirementId} · {hit.title}
+            </strong>
+            <div>
+              {hit.capability} · {hit.snippet}
+            </div>
+          </button>
+        ))}
+      </div>
     </section>
   );
 }
@@ -324,8 +329,9 @@ export function RepositoryExplorer({
   summaries,
   teamNames,
   canCreateFixWork,
+  heading,
   renderDetail,
-}: RepositorySpecsProps & { renderDetail: (props: CurrentSpecsPageProps) => ReactNode }) {
+}: RepositorySpecsProps & { heading: ReactNode; renderDetail: (props: CurrentSpecsPageProps) => ReactNode }) {
   const [rows, setRows] = useState(summaries);
   const [repo, setRepo] = useState(summaries.length === 1 ? summaries[0]!.repo : '');
   const [target, setTarget] = useState<SpecSearchHit>();
@@ -333,6 +339,7 @@ export function RepositoryExplorer({
   const [term, setTerm] = useState('');
   const [detail, setDetail] = useState<Detail>();
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   const row = rows.find((r) => r.repo === repo);
@@ -359,6 +366,7 @@ export function RepositoryExplorer({
   function pick(next: string, hit?: SpecSearchHit) {
     if (pending.current) return;
     if (next !== repo) setDetail(undefined);
+    setNotice('');
     setRepo(next);
     setTarget(hit);
     setTerm('');
@@ -369,6 +377,7 @@ export function RepositoryExplorer({
     const signal = controller.current?.signal;
     if (!signal || signal.aborted || pending.current || !canCreateFixWork) return;
     pending.current = true;
+    setNotice('');
     setBusy(true);
     setError('');
     let saved = false;
@@ -382,31 +391,38 @@ export function RepositoryExplorer({
       }
     } catch (e) {
       if (!signal.aborted) setError(saved ? '操作已完成，请重新加载最新核对结果。' : message(e));
-      throw e;
+      if (!saved) throw e;
     } finally {
       pending.current = false;
       if (!signal.aborted) setBusy(false);
     }
   }
-  return (
-    <>
-      <div className="spec-toolbar">
-        {rows.length > 1 ? (
-          <Switcher rows={rows} active={repo} pick={pick} />
-        ) : (
-          <strong className="mono">{repo}</strong>
-        )}
-        <div className="spec-search">
-          <Search size={15} />
-          <input
-            type="search"
-            aria-label="搜索规格"
-            placeholder="搜索需求编号、场景、能力域或关键词"
-            maxLength={256}
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-          />
-        </div>
+  const switcher = rows.length > 1 ? <Switcher rows={rows} active={repo} pick={pick} /> : null;
+  const searchRef = useRef<HTMLInputElement>(null);
+  const resumeTyping = useRef(false);
+  useLayoutEffect(() => {
+    if (resumeTyping.current) searchRef.current?.focus();
+    resumeTyping.current = false;
+  }, [term]);
+  const controls = (
+    <div className="spec-toolbar repo-controls">
+      <div className="search-wrap">
+        <Search size={15} />
+        <input
+          className="input"
+          type="search"
+          aria-label="搜索规格"
+          placeholder="搜索编号、标题、TC-* 或单测…"
+          maxLength={256}
+          value={term}
+          ref={searchRef}
+          onChange={(e) => {
+            resumeTyping.current = true;
+            setTerm(e.target.value);
+          }}
+        />
+      </div>
+      {rows.length > 1 && (
         <div className="seg-density">
           {['当前仓库', '全部仓库'].map((label, index) => (
             <button
@@ -420,7 +436,21 @@ export function RepositoryExplorer({
             </button>
           ))}
         </div>
-      </div>
+      )}
+    </div>
+  );
+  const browsing = state && !(all && term.trim());
+  return (
+    <>
+      {!browsing && (
+        <>
+          {heading}
+          <div className="spec-toolbar">
+            {switcher}
+            {controls}
+          </div>
+        </>
+      )}
       {error && (
         <div role="alert">
           {error}{' '}
@@ -435,7 +465,8 @@ export function RepositoryExplorer({
           </button>
         </div>
       )}
-      {busy && <div role="status">正在更新漂移核对结果…</div>}
+      {notice && <div role="status">{notice}</div>}
+      {busy && <div role="status">正在更新规格…</div>}
       {all && term.trim() ? (
         <SearchResults key={term} source={source} q={term.trim()} pick={pick} />
       ) : !repo ? (
@@ -443,11 +474,21 @@ export function RepositoryExplorer({
       ) : state ? (
         renderDetail({
           state,
+          controls,
+          switcher,
           canCreateFixWork,
           target,
           localQuery: term,
           clearQuery: () => setTerm(''),
           actions: {
+            submit:
+              source.submit && canCreateFixWork && row?.teamId && state.lifecycle?.revision
+                ? (input) =>
+                    update(async () => {
+                      const saved = await source.submit!(input);
+                      setNotice('规格变更已提交，工作 ' + saved.workId + '。审批合并并同步后生效。');
+                    })
+                : undefined,
             busy,
             scan: () => {
               void update(() => source.scan(repo)).catch(() => undefined);

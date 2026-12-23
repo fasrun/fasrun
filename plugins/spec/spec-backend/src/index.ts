@@ -57,3 +57,4 @@ export { createDriftFindingRepository, type DriftFindingRepository } from './inf
 export { syncCurrentSpecs, createSpecRepository, type SpecRepository } from './infrastructure/spec-repository.js';
 export { specOrchestrationStepsModule, specPlugin as default, specPlugin } from './starter/plugin.js';
 export { createCatalogReader } from './infrastructure/catalog-reader.js';
+export { lifecycleStore } from './infrastructure/lifecycle.js';

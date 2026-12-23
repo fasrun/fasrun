@@ -50,6 +50,13 @@
       "when": 1798070400000,
       "tag": "0006_catalog_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798070401000,
+      "tag": "0007_spec_lifecycle",
+      "breakpoints": true
     }
   ]
 }

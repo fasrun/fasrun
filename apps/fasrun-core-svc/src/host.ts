@@ -189,6 +189,7 @@ import {
   createDriftFindingRepository,
   createSpecDriftDetectionService,
   createSpecRepository,
+  lifecycleStore,
   createCatalogReader,
   syncCurrentSpecs,
   registerSpecRoutes,
@@ -197,6 +198,7 @@ import {
 } from '@fasrun/plugin-spec-backend';
 import type { ArchivedDesignIndexService, SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
 import {
+  repositoryWorkQuery,
   createOrchestrationRepository,
   createProactiveWorkRepository,
   createProactiveWorkService,
@@ -1703,6 +1705,88 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     driftService: specDriftDetectionService,
     archivedDesignIndexService,
     teamScope: (request) => request.fasrunScope?.teamId,
+    lifecycle: {
+      read: (orgId, repo, teamId, revision) =>
+        lifecycleStore(specDb, orgId).read(repo, revision, repositoryWorkQuery(orgId, repo, teamId)),
+      async submit({ orgId, teamId, actorId, requestId }, input) {
+        const { repo, revision, capability } = input;
+        return withOrganizationLock(specDb, orgId, 'repo:' + repo, async (db) => {
+          const knowledge = createKnowledgeRepository(db('knowledge'));
+          const binding = await knowledge.getRepoSetting(orgId, repo);
+          const latest = await knowledge.getLatestFasfileCache(orgId, repo);
+          if (binding?.teamId !== teamId || latest?.commitSha !== revision)
+            throw new FasrunError(ErrorCodes.CONFLICT, '仓库或所属团队已变更');
+          const store = lifecycleStore(db('spec'), orgId);
+          if (!('operation' in input)) {
+            if (!(await store.report(input))) throw new FasrunError(ErrorCodes.CONFLICT, '报告版本已过期');
+            await audit.record({ orgId, actorId, requestId }, 'spec.test_report_recorded', {
+              repo,
+              revision,
+              capability,
+              runAt: input.runAt,
+            });
+            return { accepted: true as const };
+          }
+          const { operation, requirementId } = input;
+          const prior = await store.read(repo, revision, repositoryWorkQuery(orgId, repo, teamId));
+          if (
+            prior.changes.some(
+              (c) =>
+                c.request?.requirementId === requirementId &&
+                (operation === 'create' || c.request.capability === capability) &&
+                c.status !== 'archived' &&
+                c.status !== 'rejected',
+            )
+          )
+            throw new FasrunError(ErrorCodes.CONFLICT, '该需求已有进行中的变更');
+          const label = {
+            create: '新增规格',
+            edit: '编辑规格',
+            delete: '删除规格',
+            bind: '绑定用例',
+            unbind: '解绑用例',
+          }[operation];
+          const title = '[' + label + '] ' + requirementId + ('title' in input ? ' ' + input.title : '');
+          const goal = JSON.stringify(input);
+          const created = await workIntake(db).createWorkFromWorkbench({
+            orgId,
+            triggerMemberId: actorId,
+            requestId,
+            payload: {
+              teamId,
+              projectId: repo,
+              repo,
+              workType: 'maintenance',
+              title,
+              goal: goal.slice(0, 4000),
+              callMode: 'team_api',
+              maxReplans: 2,
+              processTemplateId: binding.defaultProcessTemplateId,
+            },
+          });
+          const workId = created.work.id;
+          const proposal = await createSpecRepository(db('spec')).upsertChangeProposal({
+            orgId,
+            workId,
+            changeDir: 'fasrun/changes/' + workId + '/',
+            deltaDataRef: 'ref://spec/requests/' + workId,
+            status: 'draft',
+            createdBy: actorId,
+          });
+          await store.saveDelta(proposal.id, input);
+          await notifyIntake(db('entry'), created.work, teamId, requestId, goal.slice(0, 4000));
+          await audit.record({ orgId, actorId, requestId }, 'spec.change_requested', {
+            repo,
+            revision,
+            capability,
+            operation,
+            requirementId,
+            workId,
+          });
+          return { workId };
+        });
+      },
+    },
     reader: createCatalogReader(specDb, repoSnapshotQuery),
     resolveTeams: async (orgId, memberId, selected) => {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, memberId);
@@ -1751,7 +1835,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             });
           }
         }
-        return { specFiles, ...(testTraces ? { testTraces } : {}) };
+        return { revision: cache?.commitSha ?? '', specFiles, ...(testTraces ? { testTraces } : {}) };
       }),
   });
 

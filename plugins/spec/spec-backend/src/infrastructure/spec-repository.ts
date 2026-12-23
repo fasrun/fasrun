@@ -10,7 +10,8 @@ import type {
   SpecLayerRecord,
   SpecLayerStatus,
 } from '@fasrun/plugin-spec-common';
-import { parseSpecFile } from '@fasrun/plugin-spec-common';
+import { matchesApprovedChange } from './lifecycle.js';
+import { SpecChangeSchema, parseSpecFile } from '@fasrun/plugin-spec-common';
 import { createHash } from 'node:crypto';
 import { and, count, inArray, notInArray, asc, desc, eq, sql } from 'drizzle-orm';
 import { changeProposal, currentSpecIndex, specLayer } from './schema/index.js';
@@ -354,9 +355,11 @@ export async function syncCurrentSpecs(
   traces?: readonly TestTraceEntry[],
 ) {
   const covered = traces && new Set(traces.filter((t) => t.passed).flatMap((t) => t.scenarioIds));
+  const byCapability = new Map<string, ReturnType<typeof parseSpecFile>>();
   const specs = Object.entries(files).map(([path, text]) => {
     const capability = path.slice('fasrun/specs/'.length, -'/spec.md'.length);
     const parsed = parseSpecFile(path, capability, text);
+    byCapability.set(parsed.capability, parsed);
     const scenarios = parsed.requirements.flatMap((r) => r.scenarios);
     return {
       orgId,
@@ -393,6 +396,36 @@ export async function syncCurrentSpecs(
           : undefined,
       ),
     );
+    const approved = await tx
+      .select({ id: changeProposal.id, delta: changeProposal.requestedDelta })
+      .from(changeProposal)
+      .where(
+        and(
+          eq(changeProposal.orgId, orgId),
+          eq(changeProposal.status, 'approved'),
+          sql`${changeProposal.requestedDelta}->>'repo'=${repo}`,
+        ),
+      );
+    const landed = approved.filter((row) => {
+      const parsed = SpecChangeSchema.safeParse(row.delta);
+      if (!parsed.success || parsed.data.revision === sha) return false;
+      const requirements = byCapability.get(parsed.data.capability)?.requirements;
+      return !!requirements && matchesApprovedChange(parsed.data, requirements, traces);
+    });
+    if (landed.length)
+      await tx
+        .update(changeProposal)
+        .set({ status: 'archived', updatedAt: new Date(), version: sql`${changeProposal.version}+1` })
+        .where(
+          and(
+            eq(changeProposal.orgId, orgId),
+            eq(changeProposal.status, 'approved'),
+            inArray(
+              changeProposal.id,
+              landed.map((row) => row.id),
+            ),
+          ),
+        );
     return specs.length;
   });
 }

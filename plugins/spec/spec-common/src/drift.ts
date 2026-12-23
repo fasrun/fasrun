@@ -1,4 +1,5 @@
 // Current-spec catalog traceability & three-source drift detection contracts (SF-8 T006, D-6, R-spec-009, TC-SPC-001).
+import type { SpecLifecycle } from './lifecycle.js';
 import { z } from 'zod';
 
 export const DRIFT_SOURCE_KINDS = ['missing_test_trace', 'untracked_spec_change', 'periodic_agent_audit'] as const;
@@ -83,6 +84,7 @@ export interface SpecSearchHit {
 }
 
 export interface SpecCatalogResponse {
+  readonly lifecycle?: SpecLifecycle;
   readonly traceVerified: boolean;
   readonly repo: string;
   readonly capabilities: readonly SpecCatalogCapability[];
