@@ -85,6 +85,60 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     }
   });
 
+  it('TC-UI-006 renders the credential kind, real checks and inherited status values before editing', async () => {
+    let probes = 0;
+    const first = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        orgId="test"
+        integrations={[
+          {
+            ...first,
+            providerLabel: 'GitHub',
+            credentials: [{ secretKind: 'private_key', keyFingerprint: first.keyFingerprint, lastRotatedAt: null }],
+            recentEvents: [{ receivedAt: '2026-12-23T00:14:00Z', eventType: 'issues', status: 'processed' }],
+            checks: [{ at: '2026-12-23T00:15:00Z', status: 'healthy' }],
+            eventCount24h: 142,
+            eventMedianMs: 184,
+          },
+        ]}
+        teams={[{ teamId: 'team-a', name: 'A' }]}
+        onVerify={() => {
+          probes++;
+          return Promise.resolve();
+        }}
+        onSettings={() => Promise.resolve()}
+      />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    try {
+      click('.connector-name');
+      expect(container.querySelector('.cx-heading .cx-provider')?.textContent).toBe('GitHub App');
+      expect(container.querySelector('.cx-heading h2')?.textContent).toBe(first.name);
+      expect(container.querySelector('.cx-overview')?.textContent).toContain('142 条 · 184 ms');
+      expect(container.querySelectorAll('.cx-trajectory i')).toHaveLength(10);
+      expect(container.querySelector('.cx-vault .fingerprint-pill')?.textContent).toContain(first.keyFingerprint);
+      expect(container.querySelector('.cx-tabs button:last-child')?.textContent).toContain('事件与验证日志 (2)');
+      click('.cx-tabs button:last-child');
+      expect(container.querySelectorAll('.cx-logs li')).toHaveLength(2);
+      expect(container.querySelector('.cx-logs li:last-child')?.textContent).toContain('入站事件已处理');
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('.cx-logs button')!.click();
+        await Promise.resolve();
+      });
+      expect(probes).toBe(1);
+      click('.cx-tabs button:nth-child(2)');
+      expect(container.querySelectorAll('.cx-fields tbody tr')).toHaveLength(8);
+      expect(container.querySelectorAll('.cx-state-map code')).toHaveLength(4);
+      click('.cx-mappings .fr-select');
+      click('[role=option]:last-child');
+      expect(container.querySelector('.cx-state-map div:last-child code')?.textContent).toBe('closed');
+      click('.cx-mappings .btn');
+      expect(container.querySelector('.map-line input')?.hasAttribute('disabled')).toBe(false);
+    } finally {
+      unmount();
+    }
+  });
   it('saves field direction and team overrides together in the shared edit drawer', async () => {
     const first = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
     const calls: { id: string; teamStatusMapping: unknown }[] = [];

@@ -1,3 +1,4 @@
+import { ConnectorHeading } from './connector-display.js';
 import { ConnectorRow } from './ConnectorRow.js';
 import { ConnectorDetail } from './ConnectorDetail.js';
 import { workspaceStyles } from './connector-workspace-styles.js';
@@ -629,7 +630,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
         <SlideOverDrawer
           key={String(detail.editing)}
           title={msg(detail.editing ? '编辑连接器' : '连接器详情')}
-          subtitle={item.providerLabel + ' · ' + item.name}
+          heading={<ConnectorHeading item={item} editing={detail.editing} />}
           onClose={close}
         >
           <ConnectorDetail
@@ -653,33 +654,30 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                 ? (settings) => void probe(() => props.onTestSettings?.(item.id, settings))
                 : undefined
             }
+            verify={verify(item, false)}
+            checkNow={canVerify(item) && (preview || props.onVerify) ? () => void check([item], item.id) : undefined}
             footer={
-              <div className="cx-flex">
-                <button
-                  type="button"
-                  className={canVerify(item) ? 'btn btn-danger-outline btn-sm' : 'btn btn-secondary btn-sm'}
-                  disabled={busy || (!preview && !(canVerify(item) ? props.onDisable : props.onEnable))}
-                  onClick={() => open({ change: [item], enable: !canVerify(item) })}
-                >
-                  {msg(canVerify(item) ? '停用' : '启用')}
-                </button>
-                {verify(item, false)}
-              </div>
+              <button
+                type="button"
+                className={canVerify(item) ? 'btn btn-danger-outline btn-sm' : 'btn btn-secondary btn-sm'}
+                disabled={busy || (!preview && !(canVerify(item) ? props.onDisable : props.onEnable))}
+                onClick={() => open({ change: [item], enable: !canVerify(item) })}
+              >
+                {msg(canVerify(item) ? '停用连接器' : '启用连接器')}
+              </button>
             }
-            actions={
-              <div className="cx-flex">
-                {canVerify(item) && (
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    disabled={busy || (!preview && (!props.onRotate || !item.credentials?.length))}
-                    type="button"
-                    onClick={() => open({ rotate: item.id })}
-                  >
-                    {msg('轮换凭据')}
-                  </button>
-                )}
-                {props.actions?.(item)}
-              </div>
+            actions={props.actions?.(item)}
+            rotate={
+              canVerify(item) && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy || (!preview && (!props.onRotate || !item.credentials?.length))}
+                  type="button"
+                  onClick={() => open({ rotate: item.id })}
+                >
+                  {msg('轮换凭据')}
+                </button>
+              )
             }
             edit={
               canVerify(item) && (preview || props.onSettings)

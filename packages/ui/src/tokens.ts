@@ -224,6 +224,8 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 }
 .fr-dialog{width:var(--fasrun-dialog-width);max-height:92dvh;animation:fr-in .18s}
 .fr-drawer>header:has(.fr-drawer-heading){height:auto;min-height:74px;padding:15px 23px;flex-shrink:0}
+.fr-drawer-close{flex:none;transition:background-color .15s,color .15s}
+.fr-drawer-close:is(:hover,:focus-visible){--fr-close-bg:var(--fasrun-bg-subtle);--fr-close-fg:var(--fasrun-color-text-primary)}
 .fr-drawer-heading{flex:1;font-size:15px;line-height:22px}
 .fr-drawer-heading p{font:400 12px/18px var(--font-sans,sans-serif);color:var(--fasrun-color-text-muted);margin:2px 0 0}
 .fr-overlay-content{overflow:auto;padding:16px 18px;flex:1;min-height:0}
