@@ -214,7 +214,7 @@ describe('Dual-host connect gateway & core store integration (R-connect-001, D-7
     const created = createRes.json<ExternalIntegration>();
     expect(isId('int', created.id)).toBe(true);
     expect(created.provider).toBe('github');
-    expect(created.healthStatus).toBe('healthy');
+    expect(created.healthStatus).toBe('unknown');
     expect(created.secretConfigured).toBe(true);
     expect(created.keyFingerprint).toMatch(/^sha256:[a-f0-9]{16}$/);
 

@@ -412,7 +412,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(result.statusCode, result.body).toBe(200);
     expect((await webhook(signature)).statusCode).toBe(200);
     const pull = () => request<{ accepted: number }>(integrations + id + '/sync-issues', { repo, labels: ['bug'] });
+    const syncState = async () =>
+      (await request<IntegrationHealthOverview>('connect/v1/integrations')).items.find((i) => i.id === id)!;
+    expect((await syncState()).lastIssueSyncAt).toBeUndefined();
     expect(await pull()).toMatchObject({ accepted: 1, pending: 1 });
+    const afterPull = await syncState();
+    expect(Date.parse(afterPull.lastIssueSyncAt!)).toBeGreaterThan(0);
+    expect(afterPull.lastSyncedAt).toBeNull();
+    expect(afterPull.lastSyncStatus).toBe('none');
     expect((await pull()).accepted).toBe(0);
     const list = await request<{ items: unknown[] }>(works);
     expect(await request('entry/v1/workbench-summary')).toMatchObject({
@@ -621,7 +628,22 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await request(integrations + 'custom', { ...credentials, scope: 'untrusted.example.test/group/*' }, memberId, 422);
     const overview = () => request<IntegrationHealthOverview>('connect/v1/integrations');
     await request('connect/v1/integrations', undefined, platform, 403);
+    const unverified = await request<{ id: string; healthStatus: string }>(
+      integrations + 'gitlab',
+      { ...credentials, scope: 'gitlab.com/fasrun/*' },
+      memberId,
+      201,
+    );
+    expect(unverified.healthStatus).toBe('unknown');
+    const eligible = async () => (await store.probeTargets(orgId)).some((target) => target.id === unverified.id);
+    expect(await eligible()).toBe(false);
+    const probeRepo = 'gitlab.com/fasrun/test';
+    await request('knowledge/v1/repos/connect', { repo: probeRepo, provider: 'gitlab', teamId });
+    expect(await eligible()).toBe(true);
+    expect((await store.findIntegrationById(orgId, unverified.id))?.config.sampleRepo).toBe(probeRepo);
+    await request(integrations + unverified.id + '/verify', {});
     const initial = await overview();
+    expect(initial.items.find((i) => i.id === unverified.id)?.healthStatus).toBe('healthy');
     expect(initial.totalCount).toBe(initial.items.length);
     expect(initial.healthyCount).toBe(initial.items.filter((i) => i.healthStatus === 'healthy').length);
     expect(initial.inboundEvents24h).toBeGreaterThan(0);
@@ -681,8 +703,25 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       scope: settings.scope,
       policies: settings.policies,
       ...mappings,
-      checks: [{ status: 'healthy' }, { status: 'healthy' }],
+      checks: [{ status: 'healthy' }, { status: 'healthy' }, { status: 'healthy', source: 'registration' }],
     });
+    const edit = {
+      ...settings,
+      version: (await store.findIntegrationById(orgId, exact))!.version,
+      replacement: { secretKind: 'access_token', secret: token },
+    };
+    await request(
+      basePath + 'settings',
+      { ...edit, replacement: { ...edit.replacement, secret: random() } },
+      memberId,
+      422,
+    );
+    await request(basePath + 'test', edit);
+    expect((await store.listEnvelopes(orgId, exact))[0]?.version).toBe(newSecret!.version);
+    await request(basePath + 'settings', edit);
+    const [editedSecret] = await store.listEnvelopes(orgId, exact);
+    expect(editedSecret!.version).toBe(newSecret!.version + 1);
+    expect(JSON.stringify(await store.findIntegrationById(orgId, exact))).not.toContain(token);
     const logged = (await overview()).items.find((i) => i.id === id)!;
     expect(logged.recentEvents?.[0]?.eventType).toBeTruthy();
     expect(logged.eventCount24h).toBeGreaterThan(0);
@@ -692,7 +731,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await request(basePath + 'enable', {});
     expect((await overview()).items.find((i) => i.id === exact)).toMatchObject({
       healthStatus: 'healthy',
-      keyFingerprint: newSecret!.keyFingerprint,
+      keyFingerprint: editedSecret!.keyFingerprint,
       policies: settings.policies,
     });
     await request(basePath + 'enable', {}, memberId, 409);

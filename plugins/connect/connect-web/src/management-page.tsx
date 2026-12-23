@@ -104,13 +104,13 @@ export function useManagementPage<Overlay>(
       </button>
     );
   }
-  async function save(task: () => void | Promise<void>, message: string) {
+  async function save(task: () => void | Promise<void>, message: string, returnTo?: Overlay) {
     if (busy) return;
     setOperation('save');
     setError('');
     try {
       await task();
-      setOverlay(undefined);
+      setOverlay(returnTo);
       if (overlay === 'credential' || overlay === 'client') reset();
       notify(message);
       props.refresh?.();

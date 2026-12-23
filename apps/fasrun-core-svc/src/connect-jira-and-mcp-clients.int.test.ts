@@ -480,7 +480,8 @@ describe('Jira Cloud Adapter, JiraSimulator, C9 Health & MCP Pre-Registered Clie
     expect(healthRes.statusCode).toBe(200);
     const health = healthRes.json<IntegrationHealthOverview>();
     expect(health.totalCount).toBe(1);
-    expect(health.healthyCount).toBe(1);
+    expect(health.healthyCount).toBe(0);
+    expect(health.items[0]?.healthStatus).toBe('unknown');
     expect(health.items[0]?.provider).toBe('jira');
     expect(health.items[0]?.lastSyncStatus).toBe('ok');
     expect(health.items[0]?.lastSyncedAt).toBeTruthy();

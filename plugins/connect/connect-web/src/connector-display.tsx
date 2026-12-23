@@ -28,7 +28,7 @@ export function ConnectorHeading({ item, editing }: { item: Integration; editing
       <PlatformIcon provider={item.provider} />
       <div>
         <div className="cx-heading-badges">
-          <span className={editing ? 'cx-mode edit' : 'cx-mode'}>{msg(editing ? '编辑连接器' : '连接器详情')}</span>
+          <span className={editing ? 'cx-mode edit' : 'cx-mode'}>{msg(editing ? '编辑配置' : '连接器详情')}</span>
           <span className="cx-provider">{credentialLabel(item)}</span>
           <ConnectionStatus item={item} />
         </div>
@@ -38,16 +38,24 @@ export function ConnectorHeading({ item, editing }: { item: Integration; editing
   );
 }
 
+export function latestSync(item: Integration) {
+  const manual = item.lastIssueSyncAt;
+  return manual &&
+    (!Number.isFinite(Date.parse(item.lastSyncedAt)) || Date.parse(manual) > Date.parse(item.lastSyncedAt))
+    ? manual
+    : item.lastSyncedAt;
+}
+
 export function timeline(item: Integration) {
   const events = item.recentEvents ?? (item.lastEvent ? [item.lastEvent] : []);
   return [
     ...events.map((e) => ({ at: e.receivedAt, label: e.eventType, status: e.status })),
-    ...(item.checks ?? []).map((c) => ({ ...c, label: '验证连接' })),
+    ...(item.checks ?? []).map((c) => ({ ...c, label: c.source === 'scheduled' ? '自动探测' : '验证连接' })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }
 
 export function HealthBars({ item: i, stamp }: { item: Integration; stamp: (value: string) => string }) {
-  const recent = timeline(i).slice(0, 10);
+  const recent = i.checks ?? [];
   return (
     <>
       <span className="cx-bars">

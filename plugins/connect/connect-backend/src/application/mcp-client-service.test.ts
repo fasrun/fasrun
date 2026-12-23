@@ -184,11 +184,31 @@ describe('McpClientRegistryService & C9 admin routes (TC-MCP-001)', () => {
 
     const health = await svc.getIntegrationsHealth(orgId);
     expect(health.totalCount).toBe(3);
-    expect(health.healthyCount).toBe(1);
+    expect(health.healthyCount).toBe(0);
+    expect(health.items.find((i) => i.id === 'int_jira_1')?.healthStatus).toBe('unknown');
     expect(health.degradedCount).toBe(1);
     expect(health.disabledCount).toBe(1);
     expect(health.items.find((i) => i.id === 'int_jira_1')?.lastSyncStatus).toBe('ok');
     expect(health.items.find((i) => i.id === 'int_gh_1')?.healthStatus).toBe('degraded');
+
+    const at = '2026-12-23T00:00:00.000Z';
+    let now = Date.parse(at);
+    const monitored = createMcpClientRegistryService({
+      mcpClientRepository: repo,
+      storeRepository: {
+        listIntegrations: () =>
+          Promise.resolve([
+            { ...integrations[0]!, config: { checks: [{ at, status: 'healthy', source: 'scheduled' }] } },
+          ]),
+      },
+      clock: () => new Date(now),
+      audit,
+    });
+    expect((await monitored.getIntegrationsHealth(orgId)).healthyCount).toBe(1);
+    now += 13 * 60000;
+    const expired = await monitored.getIntegrationsHealth(orgId);
+    expect(expired.healthyCount).toBe(0);
+    expect(expired.items[0]?.healthStatus).toBe('unknown');
 
     // Unregistered client rejected
     const unreg = await svc.verifyActiveClient(orgId, 'unknown-mcp');

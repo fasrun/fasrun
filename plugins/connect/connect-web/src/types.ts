@@ -14,6 +14,7 @@ export interface ExternalIntegrationView extends Partial<ConnectorDetails> {
   readonly keyFingerprint: string;
   readonly envelopeMode: string;
   readonly lastSyncedAt: string;
+  readonly lastSyncStatus?: 'none' | 'idle' | 'ok' | 'failed';
   readonly lastSyncSummary: string;
 }
 

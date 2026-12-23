@@ -136,9 +136,32 @@ export const workspaceStyles = `
 .cx-cards.batch .cx-row{padding-left:42px}
 .cx-cards.batch .cx-row>input{position:absolute;top:27px;left:14px}
 .c9.c9-connectors .fr-drawer{width:min(680px,100vw)}
-.c9-connectors .mapping-settings{background:var(--fasrun-bg-surface);border:var(--cx-border);border-radius:12px;padding:16px}
-.c9-connectors .mapping-settings legend{float:left;grid-column:1/-1;margin:0}
-.c9-connectors .mapping-grid{grid-template-columns:minmax(0,1fr)}
+.c9-connectors .mapping-settings{gap:16px}
+.c9-connectors .mapping-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.c9-connectors .mapping-grid.cx-status-grid{gap:14px}
+.c9-connectors .mapping-grid .map-line{grid-template-columns:56px minmax(0,1fr) 76px;gap:6px;border:var(--cx-line);border-radius:8px;background:var(--cx-pale);color:var(--cx-label);padding:7px 9px;font-size:12px;font-weight:600}
+.c9-connectors .mapping-grid .status-line{display:flex;align-items:stretch;flex-direction:column;background:none;color:inherit;border:none;padding:0}
+.c9-connectors .c9-body .mapping-grid input.field-input,.c9-connectors .mapping-grid button.fr-select[role=combobox]{width:100%;min-width:0;height:32px;font-size:12.5px;padding:0 9px;font-weight:400;color:var(--fasrun-color-text-primary);border-color:var(--cx-outline);border-radius:8px}
+.c9-connectors .c9-body .mapping-grid input.field-input,.c9-connectors .c9-body textarea.mono{font-family:var(--fasrun-font-mono,monospace)}
+.c9-connectors .cx-base{gap:14px}
+.c9-connectors .cx-base .form-group{display:grid;gap:6px;min-width:0;margin:0;font-size:12.5px}
+.c9-connectors .cx-base .form-group strong{font-weight:600}
+.cx-base .form-group strong span{color:var(--fasrun-color-danger)}
+.c9-connectors .cx-base .form-hint{font-size:11.5px;color:var(--cx-caption);line-height:1.5}
+.c9-connectors .cx-base .field-input{height:36px;font-weight:400;font-size:13px;border-color:var(--cx-outline)}
+.c9-connectors .cx-base textarea.field-input{height:auto;min-height:36px;line-height:18px;resize:vertical}
+.cx-encryption{color:var(--cx-success);font-size:11.5px;font-weight:500}
+.cx-key{color:var(--cx-label);background:var(--cx-pale);padding:9px 12px;border:1px solid var(--cx-outline);border-radius:8px}
+.cx-key span{color:var(--cx-caption);font-size:11.5px}
+.cx-policies{display:flex;gap:8px;flex-wrap:wrap}
+.cx-policies label{display:inline-flex;align-items:center;gap:6px;color:var(--cx-label);background:var(--cx-pale);border:1px solid var(--cx-outline);border-radius:8px;padding:5px 10px;font-size:12px;line-height:18px}
+.cx-policies input{width:13px;height:13px;margin:0;accent-color:var(--cx-accent)}
+.c9-connectors .btn.cx-back{background:transparent;color:var(--cx-ink);border:0;box-shadow:none;font-size:12.5px;flex:none;gap:6px;padding:0 8px;height:32px}
+.c9-connectors .btn.cx-back:hover{background:var(--cx-fill)}
+[data-theme=light] .c9-connectors .cx-mode.edit{background:#fef3c7}
+@media(max-width:650px){.c9-connectors .mapping-grid{grid-template-columns:minmax(0,1fr)}.c9-connectors .mapping-grid .map-line{grid-template-columns:50px minmax(0,1fr) 75px}}
+@media(max-width:470px){.c9-connectors .btn.cx-back{padding:0;font-size:11px}.c9-connectors .fr-drawer>header:has(.cx-heading){gap:6px}}
+
 .c9-connectors .mapping-heading{border-top:var(--cx-line);padding-top:12px}
 .c9-connectors .fr-drawer>header:has(.cx-heading){align-items:flex-start;gap:12px;min-height:0;padding:18px 22px 12px;border:0}
 .cx-heading{display:flex;gap:12px;align-items:flex-start;line-height:1.5}
@@ -160,7 +183,16 @@ export const workspaceStyles = `
 .cx-section h3{display:flex;align-items:center;gap:7px;color:var(--fasrun-color-text-primary);font-weight:600;font-size:13.5px;margin:0}
 .cx-section h3 svg{flex:none}
 .cx-section p,.cx-overview>.cx-between>span,.cx-vault-box{margin:0;color:var(--cx-caption);font-size:12px}
-.cx-degraded{background:var(--cx-warm);color:var(--cx-warn);border-color:var(--cx-warn-border)}
+.cx-degraded{grid-template-columns:14px minmax(0,1fr);gap:10px;padding:14px 16px 13px;background:var(--fasrun-color-warning-bg);color:var(--cx-warn);border-color:var(--cx-warn-border)}
+[data-theme='light'] .cx-degraded{background:#fffbeb}
+.cx-degraded>svg{margin-top:3px}
+.cx-degraded h3,.cx-degraded p{color:inherit}
+.cx-degraded h3{font-size:13px}
+.cx-degraded p{margin:4px 0 10px;line-height:18px}
+.cx-repair{display:flex;gap:8px;flex-wrap:wrap}
+.c9-connectors .cx-repair .btn.btn-sm{height:27px;padding:0 9px;font-size:12px;border-radius:6px}
+.c9-connectors .cx-recheck{background:color-mix(in srgb,var(--cx-amber) 14%,transparent);color:var(--cx-warn);border:1px solid var(--cx-warn-border)}
+.c9-connectors .cx-recheck:hover{background:color-mix(in srgb,var(--cx-amber) 24%,transparent)}
 .cx-overview dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:0}
 .cx-overview .cx-full{grid-column:1/-1}
 .cx-overview dt{font-size:11.5px;font-weight:500;color:var(--cx-caption)}

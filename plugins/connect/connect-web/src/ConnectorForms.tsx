@@ -1,7 +1,7 @@
 import { ConnectorTabs, PolicyFields, defaultPolicies, MappingEditor } from './connector-settings.js';
 import type { ConnectorMappings, ConnectorPolicies } from '@fasrun/plugin-connect-common';
 import { useState } from 'react';
-import { KeyRound, ShieldCheck, Info, useFasrunLocale } from '@fasrun/ui';
+import { KeyRound, RefreshCw, Check, ShieldCheck, Info, useFasrunLocale } from '@fasrun/ui';
 import {
   collaborationRegistration,
   type IntegrationProvider,
@@ -46,25 +46,33 @@ function Footer({
   const msg = repositoryMessages(useFasrunLocale());
   return (
     <footer className="drawer-footer">
-      <span className="security-seal">
-        <ShieldCheck size={14} />
-        {msg(seal)}
-      </span>
+      {probe ? (
+        <button type="submit" value="test" className="btn btn-secondary btn-sm" disabled={busy}>
+          <RefreshCw size={14} />
+          {msg('测试连接')}
+        </button>
+      ) : (
+        <span className="security-seal">
+          <ShieldCheck size={14} />
+          {msg(seal)}
+        </span>
+      )}
       <div className="connector-actions">
-        {probe && (
-          <button type="submit" value="test" className="btn btn-secondary" disabled={busy}>
-            {msg('测试连接')}
-          </button>
-        )}
-        <button type="button" className="btn btn-secondary" onClick={close} disabled={busy}>
+        <button
+          type="button"
+          className={probe ? 'btn btn-secondary btn-sm' : 'btn btn-secondary'}
+          onClick={close}
+          disabled={busy}
+        >
           {msg('取消')}
         </button>
         <button
           type="submit"
           data-testid={label === '加入白名单' ? 'c9-mcp-register-btn' : 'c9-register-submit'}
           disabled={busy}
-          className="btn btn-primary"
+          className={probe ? 'btn btn-primary btn-sm' : 'btn btn-primary'}
         >
+          {probe && <Check size={14} />}
           {busy ? msg('处理中…') : msg(label)}
         </button>
       </div>
@@ -318,7 +326,9 @@ export function CredentialForm({
                   <label className="form-group">
                     {msg('校验仓库（选填）')}
                     <input className="field-input" name="sampleRepo" />
-                    <span className="form-hint">{msg('通配范围未填校验仓库时，仅校验主机和凭据格式。')}</span>
+                    <span className="form-hint">
+                      {msg('仅填通配范围时，可指定校验仓库。留空则从首个成功接入的仓库开始定时探测。')}
+                    </span>
                   </label>
                 )}
                 {github ? (

@@ -81,16 +81,25 @@ export const connectorSettings = z.strictObject({
   policies: connectorPolicies,
   mappings: mappingSchema.optional(),
   version: z.number().int().positive().optional(),
+  replacement: rotationSchema.optional(),
 });
 export type ConnectorSettings = z.infer<typeof connectorSettings>;
 export const checkHistory = z
-  .array(z.object({ at: z.iso.datetime(), status: z.enum(['healthy', 'degraded']) }))
+  .array(
+    z.object({
+      at: z.iso.datetime(),
+      status: z.enum(['healthy', 'degraded']),
+      source: z.enum(['scheduled', 'manual', 'registration']).optional(),
+      durationMs: z.number().nonnegative().optional(),
+    }),
+  )
   .max(10);
 export interface ConnectorDetails extends ConnectorMappings {
   version?: number;
   policies?: ConnectorPolicies;
   checks?: z.infer<typeof checkHistory>;
   recentEvents?: Array<NonNullable<ConnectorDetails['lastEvent']>>;
+  lastIssueSyncAt?: string;
   eventCount24h?: number;
   eventMedianMs?: number | null;
   lastRotatedAt: string | null;

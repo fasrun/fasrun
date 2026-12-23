@@ -139,6 +139,58 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       unmount();
     }
   });
+  it('retains the original detail and clears the secret on failure, retry and dismissal', async () => {
+    const item = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
+    let attempts = 0;
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        integrations={[
+          {
+            ...item,
+            healthStatus: 'degraded',
+            checks: [{ at: '2026-12-23T00:00:00Z', status: 'degraded', source: 'scheduled', durationMs: 72 }],
+          },
+        ]}
+        onSettings={async () => {}}
+        onTestSettings={() => Promise.resolve()}
+        onRotate={() => (++attempts === 1 ? Promise.reject(Error('upstream failed')) : Promise.resolve())}
+      />,
+    );
+    const click = async (s: string) =>
+      act(async () => {
+        container.querySelector<HTMLButtonElement>(s)!.click();
+        await Promise.resolve();
+      });
+    try {
+      await click('.connector-name');
+      const detail = container.querySelector('.fr-drawer')!;
+      expect(detail.textContent).toContain('72 ms');
+      expect(detail.textContent).toContain('仓库验证失败');
+      await click('.cx-repair button:nth-last-child(2)');
+      expect(container.querySelectorAll('.fr-drawer')).toHaveLength(1);
+      await click('.fr-dialog footer button');
+      expect(container.querySelector('.fr-dialog')).toBeNull();
+      await click('.cx-vault .btn');
+      const input = container.querySelector<HTMLTextAreaElement>('.fr-dialog [name=secret]')!;
+      input.value = 'test-only';
+      await click('.fr-dialog footer .btn-primary');
+      expect(input.value).toBe('');
+      expect(container.querySelector('.fr-dialog [role=alert]')).toBeTruthy();
+      input.value = 'another-test';
+      await click('.fr-dialog footer .btn-primary');
+      expect(attempts).toBe(2);
+      expect(container.querySelector('.fr-dialog')).toBeNull();
+      expect(container.querySelector('.fr-drawer')).toBe(detail);
+      await click('.cx-repair button:last-child');
+      expect(container.querySelector('.cx-tabs')?.textContent).toContain('基础与凭据');
+      expect(container.querySelector('.drawer-footer > button[value=test] svg')).toBeTruthy();
+      expect(container.querySelector('.drawer-footer .btn-secondary[type=button]')?.textContent).toBe('取消');
+      await click('.drawer-footer .btn-secondary[type=button]');
+      expect(container.querySelector('.cx-vault')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
   it('saves field direction and team overrides together in the shared edit drawer', async () => {
     const first = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
     const calls: { id: string; teamStatusMapping: unknown }[] = [];
@@ -313,7 +365,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       await click('.page-actions .btn-primary');
       container.querySelector<HTMLInputElement>('[name=token]')!.value = 'test-value';
       container.querySelector<HTMLTextAreaElement>('[name=repo]')!.value = 'fasrun/*';
-      await click('.cx-section input[type=checkbox]');
+      await click('.cx-section input[data-policy=readOnly]');
       await click('button[value=test]');
       expect(calls).toEqual([{ testOnly: true, policies: { readOnly: true, reconciliation: true } }]);
       expect(container.querySelector('[name=repo]')).toBeTruthy();

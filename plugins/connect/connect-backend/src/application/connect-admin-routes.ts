@@ -154,16 +154,25 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
             }
             const { id } = request.params as { id: string };
             if (action === 'verify') {
-              const provider = await options.findProvider?.(principal.orgId, id);
+              const current = await options.management?.repository.findIntegrationById(principal.orgId, id);
+              const provider = current?.provider ?? (await options.findProvider?.(principal.orgId, id));
+              const start = Date.now();
+              const record = (status: 'healthy' | 'degraded') =>
+                current && options.management
+                  ? options.management.repository.recordIntegrationHealth(principal.orgId, id, status, {
+                      version: current.version,
+                      durationMs: Date.now() - start,
+                    })
+                  : options.recordIntegrationHealth?.(principal.orgId, id, status);
               const execute =
                 collaboration && (provider === 'jira' || provider === 'feishu')
                   ? collaboration(principal.orgId, actor, { action, id })
                   : github(principal.orgId, actor, { action, id });
               const result = await execute.catch(async (error: unknown) => {
-                await options.recordIntegrationHealth?.(principal.orgId, id, 'degraded');
+                await record('degraded');
                 throw error;
               });
-              await options.recordIntegrationHealth?.(principal.orgId, id, 'healthy');
+              await record('healthy');
               return reply.send(result);
             }
             const { repo, labels } = z
@@ -171,7 +180,9 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
               .parse(request.body);
             if (!options.authorizePull) throw new FasrunError(ErrorCodes.FORBIDDEN, '缺少同步权限');
             await options.authorizePull(request, repo, id);
-            return reply.send(await github(principal.orgId, actor, { action, id, repo, labels }));
+            const result = await github(principal.orgId, actor, { action, id, repo, labels });
+            await options.management?.repository.recordIssueSync(principal.orgId, id);
+            return reply.send(result);
           } catch (error) {
             return sendConnectAdminError(reply, error);
           }

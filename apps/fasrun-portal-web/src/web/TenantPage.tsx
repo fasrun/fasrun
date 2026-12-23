@@ -52,7 +52,6 @@ const titles: Record<string, string> = {
   '/insights/costs': '个人成本',
   '/insights/activity': '近期活动',
 };
-const enc = encodeURIComponent;
 type Run = (task: () => Promise<string | void>) => void;
 const pull = (
   locale: ReturnType<typeof useFasrunLocale>,
@@ -81,50 +80,6 @@ const pull = (
   </button>
 );
 
-function IntegrationActions({
-  data,
-  id,
-  session,
-  navigate,
-  run,
-}: Pick<Props, 'session' | 'navigate'> & { data: TenantData; id: string; run: Run }) {
-  const locale = useFasrunLocale();
-  const msg = repositoryMessages(locale);
-  const item = data.connections.find((row) => row.id === id);
-  if (!item) return null;
-  const edit = data.permissions.has('repo.settings');
-  return (
-    <div className="tenant-page" style={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>
-      {platforms.some((p) => p === item.provider) && !item.disabledAt && (
-        <>
-          <div className="tenant-actions">
-            {item.provider === 'github' &&
-              item.scope
-                .filter((repo) => !repo.endsWith('/*'))
-                .map((repo) => <span key={repo}>{pull(locale, msg, item.id, repo, run)}</span>)}
-            {edit && (
-              <button type="button" onClick={() => navigate('/repos')}>
-                {msg('前往添加仓库')}
-              </button>
-            )}
-          </div>
-          {item.provider === 'github' && (
-            <>
-              <p>
-                {msg(
-                  '如已登记 Webhook 密钥，将接入网关的公网 HTTPS 地址与下方路径拼接为 GitHub Webhook 的 Payload URL，选择 application/json 并订阅 Issues 事件。',
-                )}
-              </p>
-              <code>
-                /webhooks/github?orgId={enc(session.orgId)}&amp;integrationId={enc(item.id)}
-              </code>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
 // One recipient-scoped list drives the bell, drawer, home metrics and B17.
 export function useTenantNotifications(
   session: PortalAuthSession | undefined,
@@ -228,6 +183,19 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
   const savingRepository = useRef(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
+    if (!session || path !== '/admin/integrations' || !data || busy || !data.permissions.has('integration.manage'))
+      return;
+    const update = () => {
+      if (!document.hidden) setRevision((n) => n + 1);
+    };
+    const timer = setInterval(update, 60000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [session, path, data, busy]);
+  useEffect(() => {
     if (!session) {
       setResult(undefined);
       return;
@@ -328,7 +296,8 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
   autonomy: React.ReactNode;
 } {
   const { session, navigate } = input;
-  const msg = repositoryMessages(useFasrunLocale());
+  const locale = useFasrunLocale();
+  const msg = repositoryMessages(locale);
   const { data, loadFailed, run, refresh, busy } = useTenantData(input);
   const access: OpenAccessProps | undefined =
     data && session && data.permissions.has('integration.manage')
@@ -387,9 +356,20 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
               provider,
             );
           },
-          actions: (item) => (
-            <IntegrationActions session={session} navigate={navigate} data={data} id={item.id} run={run} />
-          ),
+          actions: (item) => {
+            if (item.provider !== 'github' || item.healthStatus === 'disabled') return null;
+            const repos = item.scope.filter((repo) => !repo.endsWith('/*'));
+            return repos.length ? (
+              <div className="tenant-page">
+                {repos.map((repo) => (
+                  <div className="tenant-actions" key={repo}>
+                    <code>{repo}</code>
+                    {pull(locale, msg, item.id, repo, run)}
+                  </div>
+                ))}
+              </div>
+            ) : null;
+          },
           integrations: data.connections.map((c) => {
             const git = platforms.find((provider) => provider === c.provider);
             return {
@@ -400,7 +380,7 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
               keyFingerprint: c.keyFingerprint ?? '—',
               envelopeMode: c.keyFingerprint ? 'AES-256-GCM' : '',
               lastSyncedAt: c.lastSyncedAt ?? '—',
-              lastSyncSummary: c.lastSyncSummary ?? c.scope.join(' · '),
+              lastSyncSummary: c.lastSyncSummary ?? '',
             };
           }),
         }

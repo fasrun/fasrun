@@ -1,4 +1,4 @@
-import { registrationConfig } from '@fasrun/plugin-connect-common';
+import { registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   collaborationRegistration,
@@ -17,6 +17,7 @@ const command = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('register'), payload: collaborationRegistration }),
   z.strictObject({
     action: z.literal('verify'),
+    replacement: rotationSchema.optional(),
     id: z.string().min(1),
     candidate: z.array(z.string()).length(1).optional(),
   }),
@@ -27,18 +28,21 @@ const result = z
   .or(z.strictObject({ verified: z.literal(true) }));
 
 export function collaborationClient(url?: string, internalToken?: string) {
-  return async (orgId: string, actorId: string, operation: z.infer<typeof command>) => {
+  return async (orgId: string, actorId: string, operation: z.infer<typeof command>, signal?: AbortSignal) => {
     if (!url || !internalToken) throw new FasrunError(ErrorCodes.CONFIG_INVALID, '请先配置接入网关。');
     const response = await fetch(new URL(endpoint, url), {
       method: 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(35000),
+      signal: signal ?? AbortSignal.timeout(35000),
       headers: { [CONNECT_INTERNAL_TOKEN_HEADER]: internalToken, 'content-type': 'application/json' },
       body: JSON.stringify({ orgId, actorId, operation }),
     }).catch(() => undefined);
     if (!response?.ok)
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查连接器配置、访问权限及接入网关状态。');
-    return result.parse(await response.json());
+    const parsed = result.parse(await response.json());
+    if (operation.action === 'verify' && (!('id' in parsed) || parsed.id !== operation.id))
+      throw Error('Invalid verification response');
+    return parsed;
   };
 }
 
@@ -102,14 +106,25 @@ export function registerCollaborationOnboarding(
         if (operation.action === 'register') {
           await check(operation.payload);
           if (operation.payload.testOnly) return { verified: true };
-          const item = await gateway.registerIntegration({ orgId, actorId, payload: toIntegration(operation.payload) });
+          const item = await gateway.registerIntegration({
+            orgId,
+            actorId,
+            verified: true,
+            payload: toIntegration(operation.payload),
+          });
           return reply.status(201).send({ id: item.id, healthStatus: item.healthStatus });
         }
         const item = await gateway.getIntegration(orgId, operation.id);
         if (!item || (item.disabledAt && !operation.candidate) || item.orgId !== orgId)
           return reply.status(404).send({ code: 'connect.not_found' });
+        if (
+          operation.replacement &&
+          operation.replacement.secretKind !== (item.provider === 'jira' ? 'access_token' : 'app_secret')
+        )
+          throw Error('Invalid credential kind');
         if (item.provider === 'jira') {
-          const token = await gateway.resolveDecryptedSecret(orgId, item.id, 'access_token');
+          const token =
+            operation.replacement?.secret ?? (await gateway.resolveDecryptedSecret(orgId, item.id, 'access_token'));
           const projectKey = jiraProjectKey.parse(operation.candidate?.[0] ?? item.config.projectKey);
           if (!token || (!operation.candidate && !item.scope.includes(projectKey)))
             throw Error('Invalid project scope');
@@ -121,7 +136,8 @@ export function registerCollaborationOnboarding(
             token,
           });
         } else if (item.provider === 'feishu') {
-          const appSecret = await gateway.resolveDecryptedSecret(orgId, item.id, 'app_secret');
+          const appSecret =
+            operation.replacement?.secret ?? (await gateway.resolveDecryptedSecret(orgId, item.id, 'app_secret'));
           if (!appSecret || (item.config.apiBaseUrl && item.config.apiBaseUrl !== 'https://open.feishu.cn'))
             throw Error('Invalid app');
           await check({ provider: 'feishu', appId: z.string().min(1).parse(item.config.appId), appSecret });

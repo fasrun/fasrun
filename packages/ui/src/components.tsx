@@ -473,6 +473,9 @@ type DrawerSize = 'sm' | 'md' | 'lg' | 'notifications';
 export function SlideOverDrawer(props: OverlayProps & { actions?: ReactNode; size?: DrawerSize; heading?: ReactNode }) {
   return <Overlay {...props} drawer />;
 }
+export function Dialog(props: OverlayProps) {
+  return <Overlay {...props} />;
+}
 export function ConfirmDialog({
   onConfirm,
   word,

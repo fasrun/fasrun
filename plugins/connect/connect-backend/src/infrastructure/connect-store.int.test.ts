@@ -1,3 +1,4 @@
+import { connectorProbes } from '../application/connector-probes.js';
 // PostgreSQL integration tests for connect store migrations, RLS isolation, and internal token auth (SF-5 T007, D-7).
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +65,39 @@ describe('Connect store PostgreSQL repository & internal API (D-7, R-connect-001
     expect(await repo.findIntegrationById(orgB, created.id)).toBeUndefined();
     expect(await repo.listIntegrations(orgB)).toEqual([]);
     expect(await repo.listEnvelopes(orgB, created.id)).toEqual([]);
+
+    expect(await repo.probeTargets(orgB)).toEqual([]);
+    let calls = 0;
+    const worker = () =>
+      connectorProbes({
+        repository: repo,
+        organizations: () => Promise.resolve([orgA, orgB]),
+        verify: () => {
+          calls++;
+          return Promise.reject(Error('Unavailable'));
+        },
+        report: () => {
+          throw Error('Probe scheduling failed');
+        },
+      });
+    const a = worker(),
+      b = worker();
+    await Promise.all([a.tick(), a.tick(), b.tick()]);
+    await a.tick();
+    expect(calls).toBe(1);
+    expect(await repo.findIntegrationById(orgA, created.id)).toMatchObject({
+      healthStatus: 'degraded',
+      config: { checks: [{ status: 'degraded', source: 'scheduled' }] },
+    });
+    await repo.recordIntegrationHealth(orgA, created.id, 'healthy');
+    await repo.recordIntegrationHealth(orgA, created.id, 'degraded', {
+      version: created.version,
+      lease: 'expired',
+      durationMs: 10,
+    });
+    expect((await repo.findIntegrationById(orgA, created.id))?.healthStatus).toBe('healthy');
+    await a.stop();
+    await b.stop();
 
     // Internal token verification rejects missing/wrong tokens and accepts exact token.
     const internalToken = randomBytes(24).toString('hex');
