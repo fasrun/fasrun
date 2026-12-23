@@ -405,10 +405,18 @@
 }
 .fr-shell .health-latency {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--text-muted);
   padding-left: 5px;
   border-left: 1px solid var(--border-default);
+}
+.fr-shell .health-pill.healthy .health-latency {
+  color: var(--success);
+}
+.fr-shell .health-dot.pending {
+  background: var(--text-muted);
 }
 .fr-shell .health-pill.degraded .health-latency {
   color: #b45309;
@@ -1173,9 +1181,6 @@
   background: #1b56c6;
   color: white;
 }
-.fr-shell[data-theme='dark'] .health-pill.healthy .health-latency {
-  color: var(--success);
-}
 .fr-shell .fr-mobile-mask {
   position: fixed;
   inset: 56px 0 0;
@@ -1312,9 +1317,6 @@
 }
 .fr-shell .brand-lockup svg {
   filter: drop-shadow(0 1px 2px rgba(27, 86, 198, 0.24));
-}
-.fr-shell .health-pill.healthy .health-latency {
-  color: var(--text-tertiary);
 }
 .fr-shell[data-theme='dark'] .nav-badge-gray {
   background: var(--bg-subtle);

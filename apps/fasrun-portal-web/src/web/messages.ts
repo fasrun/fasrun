@@ -28,6 +28,7 @@ export const messages = createMessages({
   刚刚: ['Just now', '剛剛'],
   个人工作台: ['Workspace', '個人工作台'],
   集群: ['Cluster', '集群'],
+  就绪探测响应时间: ['Readiness probe response time', '就緒探測回應時間'],
   执行节点: ['Execution nodes', '執行節點'],
   正常: [' healthy', '正常'],
   离线: ['Offline', '離線'],
