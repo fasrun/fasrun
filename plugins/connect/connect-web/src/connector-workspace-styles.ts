@@ -50,6 +50,8 @@ export const workspaceStyles = `
 .cx-toolbar .filter-pill .tab-count{background:transparent;color:inherit;padding:0;min-width:0;height:auto;font:inherit;font-size:11px;font-variant-numeric:tabular-nums;opacity:.78}
 .cx-head .segmented-tabs{border:var(--cx-border);background:var(--fasrun-bg-surface);padding:2px;width:auto}
 .cx-head .tab-btn.active{background:var(--fasrun-brand-50);color:var(--fasrun-brand-700);box-shadow:none}
+.c9-connectors .fr-select-list[role=listbox]{scrollbar-width:none}
+.c9-connectors .fr-select-list[role=listbox]::-webkit-scrollbar{display:none}
 .cx-toolbar button.fr-select[role=combobox]{flex:none;width:142px;min-width:142px;height:32px;font-size:12.5px}
 .cx-pages button.fr-select[role=combobox]{height:30px;width:105px;font-size:12px;padding-inline:7px}
 .c9-connectors .mapping-heading button.fr-select{width:min(180px,100%)}
