@@ -4,8 +4,10 @@ import { platforms, platformName } from './repository-address.js';
 import { RepositoryIllustration } from './RepositoryIllustration.js';
 import { Select } from '@fasrun/ui';
 // B10 Repositories & Project Parameters Page with org autonomy ceiling enforcement (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Search,
   X,
   Plus,
@@ -36,6 +38,7 @@ export interface RepositoriesPageProps {
   readonly actions: KnowledgeWebActions;
   readonly canEditRepoSettings?: boolean;
 }
+const pageSize = 10;
 const filters = { all: '全部', l3: '自主 L3', active: '进行中' };
 function lastSync(timestamp: string, locale: string, msg: (key: string) => string) {
   const when = Date.parse(timestamp);
@@ -77,6 +80,12 @@ function RepositoryContent({
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState('');
   const [sort, setSort] = useState('active');
+  const [page, setPage] = useState(1);
+  const scroller = useRef<HTMLDivElement>(null);
+  function goToPage(next: number) {
+    setPage(next);
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }
   const [initialTab, setInitialTab] = useState<'overview' | 'config'>('overview');
   const [editing, setEditing] = useState('');
   const [saved, setSaved] = useState('');
@@ -103,7 +112,7 @@ function RepositoryContent({
   const editingItem = repos.find((r) => r.repo === editing);
   const flows = new Map(state.processTemplates.map((t) => [t.templateKey, t.name]));
   const term = query.trim().toLowerCase();
-  const visible = repos
+  const filtered = repos
     .filter(
       (r) =>
         matchesScope(r, scope) &&
@@ -128,12 +137,17 @@ function RepositoryContent({
           ? b.activeWorksCount - a.activeWorksCount
           : a.repo.localeCompare(b.repo),
     );
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const offset = (currentPage - 1) * pageSize;
+  const visible = filtered.slice(offset, offset + pageSize);
   const counts = {
     all: repos.length,
     l3: repos.filter((r) => matchesScope(r, 'l3')).length,
     active: repos.filter((r) => matchesScope(r, 'active')).length,
   };
   function reset(next: Scope = 'all') {
+    goToPage(1);
     setPlatform('');
     setScope(next);
     setLevel('');
@@ -237,7 +251,15 @@ function RepositoryContent({
         <div className="repo-toolbar" data-fasrun-form="">
           <div className="repo-tabs">
             {(Object.keys(filters) as Scope[]).map((k) => (
-              <button key={k} type="button" aria-pressed={scope === k} onClick={() => setScope(k)}>
+              <button
+                key={k}
+                type="button"
+                aria-pressed={scope === k}
+                onClick={() => {
+                  goToPage(1);
+                  setScope(k);
+                }}
+              >
                 {msg(filters[k])}
                 <span>{counts[k]}</span>
               </button>
@@ -255,13 +277,17 @@ function RepositoryContent({
                 aria-label={msg('搜索仓库')}
                 placeholder={msg('搜索仓库、平台、团队、流程或环境...')}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  goToPage(1);
+                  setQuery(e.target.value);
+                }}
               />
               {query && (
                 <button
                   type="button"
                   aria-label={msg('清除搜索')}
                   onClick={(e) => {
+                    goToPage(1);
                     setQuery('');
                     e.currentTarget.parentElement?.querySelector('input')?.focus();
                   }}
@@ -270,7 +296,15 @@ function RepositoryContent({
                 </button>
               )}
             </div>
-            <Select aria-label={msg('代码平台')} className="field-select" value={platform} onValueChange={setPlatform}>
+            <Select
+              aria-label={msg('代码平台')}
+              className="field-select"
+              value={platform}
+              onValueChange={(value) => {
+                goToPage(1);
+                setPlatform(value);
+              }}
+            >
               <option value="">{msg('全部平台')}</option>
               {platforms.map((p) => (
                 <option key={p} value={p}>
@@ -282,7 +316,10 @@ function RepositoryContent({
               className="field-select"
               aria-label={msg('按自主等级筛选')}
               value={level}
-              onValueChange={(selectedValue) => setLevel(selectedValue)}
+              onValueChange={(value) => {
+                goToPage(1);
+                setLevel(value);
+              }}
             >
               <option value="">{msg('全部等级')}</option>
               <option value="L1">{msg('L1 辅助')}</option>
@@ -293,7 +330,10 @@ function RepositoryContent({
               className="field-select"
               aria-label={msg('仓库排序')}
               value={sort}
-              onValueChange={(selectedValue) => setSort(selectedValue)}
+              onValueChange={(value) => {
+                goToPage(1);
+                setSort(value);
+              }}
             >
               <option value="active">{msg('按进行中优先')}</option>
               <option value="name">{msg('按名称排序')}</option>
@@ -332,7 +372,7 @@ function RepositoryContent({
           </div>
         ) : (
           <>
-            <div className="repo-scroll" role="region" aria-label={msg('仓库参数')} tabIndex={0}>
+            <div ref={scroller} className="repo-scroll" role="region" aria-label={msg('仓库参数')} tabIndex={0}>
               <table className="repo-table" aria-label={msg('仓库列表')}>
                 <thead>
                   <tr>
@@ -489,10 +529,34 @@ function RepositoryContent({
               </table>
             </div>
             <footer className="repo-foot">
-              <span>
-                {msg('显示')} {visible.length} {msg('/ 共')} {repos.length} {msg('个仓库')}
+              <span aria-live="polite">
+                {msg('显示')} {pageCount > 1 ? offset + 1 + '–' + (offset + visible.length) : visible.length}{' '}
+                {msg('/ 共')} {filtered.length} {msg('个仓库')}
               </span>
-              <span>{msg('仅从默认分支读取 Fasfile 与现行规格')}</span>
+              <span className="repo-sync-note">{msg('同步仅从默认分支读取 Fasfile 和现行规格')}</span>
+              <nav className="repo-pagination" aria-label={msg('仓库分页')}>
+                <button
+                  type="button"
+                  aria-label={msg('上一页')}
+                  title={msg('上一页')}
+                  disabled={currentPage === 1}
+                  onClick={() => goToPage(currentPage - 1)}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <span>
+                  {currentPage} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  aria-label={msg('下一页')}
+                  title={msg('下一页')}
+                  disabled={currentPage === pageCount}
+                  onClick={() => goToPage(currentPage + 1)}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </nav>
             </footer>
           </>
         )}

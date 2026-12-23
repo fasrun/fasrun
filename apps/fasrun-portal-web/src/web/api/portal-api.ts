@@ -161,6 +161,25 @@ async function request<T>(
   }
   return (text ? JSON.parse(text) : undefined) as T;
 }
+function validateSummary(session: PortalAuthSession, summary: WorkbenchSummary | undefined) {
+  if (
+    summary &&
+    (summary.orgId !== session.orgId || summary.memberId !== session.user.memberId || summary.teamId !== session.teamId)
+  )
+    throw Error('组织范围已更改，请刷新页面。');
+}
+
+function repositoryFields(settings: Options | undefined, caches: Cache[]) {
+  return {
+    repos: settings?.items ?? [],
+    orgMaxAutonomyLevel: settings?.orgMaxAutonomyLevel,
+    envs: settings?.environments ?? [],
+    bindings: settings?.integrations ?? {},
+    providers: settings?.providers ?? {},
+    caches,
+  };
+}
+
 function weeklyQuery() {
   const today = new Date();
   const monday = new Date(today);
@@ -313,14 +332,9 @@ export const portalApi = {
       list<Policy>(policyUrl, governance),
       list<Proposal>(policyUrl + '/proposals', governance),
     ]);
-    if (
-      summary &&
-      (summary.orgId !== session.orgId ||
-        summary.memberId !== session.user.memberId ||
-        summary.teamId !== session.teamId)
-    )
-      throw Error('组织范围已更改，请刷新页面。');
-    const repos = settings?.items ?? [];
+    validateSummary(session, summary);
+    const repositories = repositoryFields(settings, caches);
+    const { repos } = repositories;
     const specs =
       path === '/specs'
         ? await Promise.all(
@@ -361,22 +375,17 @@ export const portalApi = {
       analytics,
       activity,
       costReport: costs,
-      orgMaxAutonomyLevel: settings?.orgMaxAutonomyLevel,
+      ...repositories,
       nodes: about?.memberNodes,
       costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
       member: profile.member.name,
-      repos,
-      envs: settings?.environments ?? [],
-      bindings: settings?.integrations ?? {},
-      providers: settings?.providers ?? {},
       workList,
       work,
       todos,
       processes,
       templates,
       guidelines,
-      caches,
       connections: overview?.items ?? [],
       overview,
       mcpClients,
@@ -395,6 +404,15 @@ export const portalApi = {
   saveMappings: (id: string, input: ConnectorMappings) =>
     request(integrations + '/' + encodeURIComponent(id) + '/mappings', undefined, input, undefined, 'PUT'),
   verify: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/verify', undefined, {}),
+  async loadRepositories(session: PortalAuthSession, signal: AbortSignal) {
+    const [settings, caches, summary] = await Promise.all([
+      request<Options>(knowledge + 'repo-settings', signal),
+      request<{ items: Cache[] }>(knowledge + 'fasfile', signal),
+      request<WorkbenchSummary>(entry + 'workbench-summary', signal),
+    ]);
+    validateSummary(session, summary);
+    return { ...repositoryFields(settings, caches.items), summary };
+  },
   connect: (input: object) => request<{ specCount: number }>(knowledge + 'repos/connect', undefined, input),
   configure: (input: object) => request(knowledge + 'repo-settings', undefined, input, undefined, 'PUT'),
   sync: (repo: string) => request<{ specCount: number }>(knowledge + 'repos/sync', undefined, { repo }),

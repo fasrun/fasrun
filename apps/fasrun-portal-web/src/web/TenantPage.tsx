@@ -224,6 +224,8 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
   const data = result && result.session === session && result.path === path ? result.data : undefined;
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const pageSignal = useRef<AbortSignal | null>(null);
+  const savingRepository = useRef(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!session) {
@@ -232,6 +234,8 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
     }
     setLoadFailed(false);
     const controller = new AbortController();
+    pageSignal.current = controller.signal;
+    savingRepository.current = false;
     void portalApi
       .load(session, path, workId, controller.signal)
       .then((next) => {
@@ -279,7 +283,38 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
     setRevision((n) => n + 1);
   };
 
-  return { data, loadFailed, run, refresh, busy };
+  // Repository changes leave the mounted workspace, filters and inbox intact.
+  const runRepository: Run = (task) => {
+    const signal = pageSignal.current;
+    if (!session || !signal || signal.aborted || busy || savingRepository.current) return;
+    savingRepository.current = true;
+    let saved = false;
+    setBusy(true);
+    void task()
+      .then(async (message) => {
+        if (signal.aborted) return;
+        notify(message ?? msg('已更新'));
+        saved = true;
+        const patch = await portalApi.loadRepositories(session, signal);
+        if (signal.aborted) return;
+        setResult((prev) =>
+          prev?.session === session && prev.path === path ? { ...prev, data: { ...prev.data, ...patch } } : prev,
+        );
+        onSummary(patch.summary);
+      })
+      .catch((err: Error) => {
+        if (signal.aborted || err instanceof LoginRedirect) return;
+        notify(saved ? msg('操作已完成，列表更新失败。请重新打开仓库页。') : err.message, 'error');
+      })
+      .finally(() => {
+        if (!signal.aborted) {
+          savingRepository.current = false;
+          setBusy(false);
+        }
+      });
+  };
+
+  return { data, loadFailed, run, runRepository, refresh, busy };
 }
 
 // The registry owns rendering. Supply only the data and commands for the selected account.
@@ -375,7 +410,7 @@ export function TenantPage(props: Props) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
   const { session, path, navigate, openWork, inbox } = props;
-  const { data, loadFailed, busy, run, refresh } = useTenantData(props);
+  const { data, loadFailed, busy, run, runRepository, refresh } = useTenantData(props);
   if (!data && !loadFailed) return <PageSkeleton path={path} />;
   if (path === '/notifications' && data && inbox.loading && !inbox.notifications.length)
     return <PageSkeleton path={path} />;
@@ -556,6 +591,15 @@ export function TenantPage(props: Props) {
           {empty}
         </>
       );
+    const syncRepository = (repo: string, done?: () => void) =>
+      runRepository(async () => {
+        try {
+          const result = await portalApi.sync(repo);
+          return msg('已同步 Fasfile 与 ') + result.specCount + msg(' 份规格。');
+        } finally {
+          done?.();
+        }
+      });
     return (
       <>
         <RepositoriesPage
@@ -576,8 +620,9 @@ export function TenantPage(props: Props) {
                     (i) => platforms.some((p) => p === i.provider) && !i.disabledAt,
                   ),
                   environments: data.envs,
+                  onValidationError: (message) => props.notify(message, 'error'),
                   save: (input, editing, done) =>
-                    run(async () => {
+                    runRepository(async () => {
                       if (editing) {
                         await portalApi.configure(input);
                         done();
@@ -587,15 +632,7 @@ export function TenantPage(props: Props) {
                       done();
                       return msg('仓库已接入，已同步 ') + result.specCount + msg(' 份规格。');
                     }),
-                  sync: (repo, done) =>
-                    run(async () => {
-                      try {
-                        const result = await portalApi.sync(repo);
-                        return msg('已同步 Fasfile 与 ') + result.specCount + msg(' 份规格。');
-                      } finally {
-                        done();
-                      }
-                    }),
+                  sync: syncRepository,
                 },
               }
             : {})}
@@ -606,15 +643,7 @@ export function TenantPage(props: Props) {
                 <fieldset disabled={busy} aria-label={msg('仓库操作')}>
                   <div className="tenant-actions">
                     {data.permissions.has('repo.settings') && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          run(async () => {
-                            const result = await portalApi.sync(repo);
-                            return msg('已同步 Fasfile 与 ') + result.specCount + msg(' 份规格。');
-                          })
-                        }
-                      >
+                      <button type="button" onClick={() => syncRepository(repo)}>
                         {msg('同步 Fasfile 与规格')}
                       </button>
                     )}

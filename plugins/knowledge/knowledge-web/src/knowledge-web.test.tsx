@@ -231,6 +231,42 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       unmount();
     }
   });
+  it('pages filtered repositories from the footer and resets to page one when filters change', () => {
+    const repoSettings = Array.from({ length: 21 }, (_, i) => ({
+      ...state.repoSettings[0]!,
+      repo: 'org/project-' + (i + 1),
+      activeWorksCount: i % 2,
+    }));
+    const { container, unmount } = renderElement(<RepositoriesPage state={{ ...state, repoSettings }} actions={{}} />);
+    try {
+      const footer = container.querySelector('.repo-foot')!;
+      const prev = footer.querySelector<HTMLButtonElement>('[aria-label="上一页"]')!;
+      const next = footer.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!;
+      const rows = () => container.querySelectorAll('.repo-table tbody tr');
+      expect(footer.textContent).toContain('同步仅从默认分支读取 Fasfile 和现行规格');
+      expect(prev.disabled).toBe(true);
+      expect(rows()).toHaveLength(10);
+      expect(footer.textContent).toContain('显示 1–10 / 共 21 个仓库');
+      const scroller = container.querySelector<HTMLElement>('.repo-scroll')!;
+      scroller.scrollTop = 200;
+      act(() => next.click());
+      expect(scroller.scrollTop).toBe(0);
+      expect(footer.textContent).toContain('显示 11–20 / 共 21 个仓库');
+      act(() => next.click());
+      expect(rows()).toHaveLength(1);
+      expect(next.disabled).toBe(true);
+      expect(rows()[0]?.textContent).toContain('org/project-21');
+      act(() => prev.click());
+      expect(rows()).toHaveLength(10);
+      act(() => container.querySelectorAll<HTMLButtonElement>('.repo-tabs button')[2]!.click());
+      expect(footer.textContent).toContain('显示 10 / 共 10 个仓库');
+      expect(prev.disabled).toBe(true);
+      expect(next.disabled).toBe(true);
+      expect(rows()).toHaveLength(10);
+    } finally {
+      unmount();
+    }
+  });
   it('shows zero repositories without an editor for an empty snapshot', () => {
     const { container, unmount } = renderElement(
       <RepositoriesPage

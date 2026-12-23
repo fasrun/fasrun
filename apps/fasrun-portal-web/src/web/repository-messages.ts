@@ -18,6 +18,10 @@ export const repositoryMessages = createMessages({
   '已同步 Fasfile 与 ': ['Synced Fasfile and ', '已同步 Fasfile 與 '],
   仓库操作: ['Repository actions', '儲存庫操作'],
   '仓库已接入，已同步 ': ['Repository connected. Synced ', '儲存庫已接入，已同步 '],
+  '操作已完成，列表更新失败。请重新打开仓库页。': [
+    'The operation succeeded, but the list could not be updated. Reopen Repositories.',
+    '操作已完成，清單更新失敗。請重新開啟儲存庫頁面。',
+  ],
   '已更新仓库配置。': ['Repository settings updated.', '已更新儲存庫配置。'],
   前往仓库: ['Go to repositories', '前往儲存庫'],
   还没有接入仓库: ['No repositories connected', '還沒有接入儲存庫'],
