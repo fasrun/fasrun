@@ -49,6 +49,8 @@ it.each(['light', 'dark'] as const)(
     let pending = true;
     let traceFailure = false;
     let failRead = true;
+    let rejectConnection = true;
+    let failList = false;
     const notices = ['n1', 'n2', 'n3'].map((id, index) => ({
       id,
       orgId: org.orgId,
@@ -289,6 +291,7 @@ it.each(['light', 'dark'] as const)(
             ],
           });
         if (path.endsWith('/integrations')) return respond({ items: connections });
+        if (path.endsWith('/repo-settings') && failList) return Promise.resolve(new Response(null, { status: 500 }));
         if (path.endsWith('/repo-settings'))
           return respond({
             items: repos,
@@ -299,6 +302,13 @@ it.each(['light', 'dark'] as const)(
           expect(body.repo).toBe(repo);
           expect(body.integrationId).toBe('int_1');
           expect(body.autonomyLevel).toBe('L2');
+          if (rejectConnection)
+            return Promise.resolve(
+              new Response(JSON.stringify({ detail: '仓库读取失败' }), {
+                status: 422,
+                headers: { 'content-type': 'application/json' },
+              }),
+            );
           repos.push({ id: 'repo', repo, teamId: 'team-a', autonomyLevel: 'L2', updatedAt: new Date().toISOString() });
           return respond({ specCount: 1 });
         }
@@ -359,7 +369,8 @@ it.each(['light', 'dark'] as const)(
       });
       await act(async () => {
         await Promise.resolve();
-        input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        if (name === 'repo') input.form!.querySelector<HTMLButtonElement>('[data-testid=repo-save-btn-new]')!.click();
+        else input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       });
     };
     const click = async (text: string) => {
@@ -589,15 +600,44 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector<HTMLInputElement>('.repo-choice input:checked')?.value).toBe('L2');
       expect(el.querySelector<HTMLInputElement>('.repo-choice input[value=L3]')?.disabled).toBe(true);
       await accessible();
+      const page = get('page-repositories');
+      const repoDrawer = get('repo-editor-new');
+      const beforeConnect = called.length;
+      await press(get('repo-save-btn-new'));
+      expect(get('toast-stack')?.textContent).toContain('请输入有效的 GitHub 仓库路径');
+      expect(get('repo-editor-new')).toBe(repoDrawer);
       await submit('repo', 'invalid');
       expect(el.textContent).toContain('请输入有效的 GitHub 仓库路径');
       await submit('repo', 'git@github.com:owner/other.git');
       expect(el.querySelector('.repo-path small')?.textContent).toBe('SSH');
       expect(el.textContent).toContain('所选连接器未覆盖此仓库');
+      expect(called.slice(beforeConnect)).toEqual([]);
       await submit('repo', 'https://github.com/' + repo + '.git');
-      expect(el.textContent).toContain(repo);
+      expect(get('toast-stack')?.textContent).toContain('仓库读取失败');
+      expect(get('repo-editor-new')).toBe(repoDrawer);
+      expect(el.querySelector<HTMLInputElement>('input[name=repo]')?.value).toBe(repo);
+      expect(called.slice(beforeConnect)).toEqual(['/api/knowledge/v1/repos/connect']);
+      rejectConnection = false;
+      const beforeRetry = called.length;
+      await press(get('repo-save-btn-new'));
+      expect(called.slice(beforeRetry)).toEqual([
+        '/api/knowledge/v1/repos/connect',
+        '/api/knowledge/v1/repo-settings',
+        '/api/knowledge/v1/fasfile',
+        '/api/entry/v1/workbench-summary',
+      ]);
+      expect(get('toast-stack')?.textContent).toContain('仓库已接入，已同步 1 份规格。');
+      expect(get('page-repositories')).toBe(page);
+      expect(get('repo-editor-new')).toBeNull();
+      expect(get('nav-badge-knowledge.nav.repos')?.textContent).toBe('1');
+      expect(el.querySelector('.repo-name')?.textContent).toContain(repo);
       await press(el.querySelector<HTMLButtonElement>('.repo-name'));
+      failList = true;
       await click('同步 Fasfile 与规格');
+      expect(get('toast-stack')?.textContent).toContain('操作已完成，列表更新失败');
+      expect(get('page-repositories')).toBe(page);
+      expect(el.querySelector('.repo-name')?.textContent).toContain(repo);
+      failList = false;
       await click('同步仓库 Issue');
       expect(el.textContent).toContain('新增 1 项工作');
       await accessible();

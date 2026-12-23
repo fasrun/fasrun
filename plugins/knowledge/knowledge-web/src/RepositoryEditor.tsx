@@ -134,22 +134,31 @@ export function RepositoryEditor({
     setError('');
     setAddressError('');
   };
+  function invalid(message: string, addressField = false) {
+    management?.onValidationError?.(message);
+    if (addressField) {
+      setAddressError(message);
+      address.current?.focus();
+    } else setError(message);
+  }
   function submit(form: HTMLFormElement) {
     if (busy) return;
     if (!item && !addressInfo.valid)
-      return setAddressError(
+      return invalid(
         provider === 'github'
           ? msg('请输入有效的 GitHub 仓库路径，格式为 owner/repo。')
           : msg('请输入所选平台的 HTTPS 仓库地址。'),
+        true,
       );
     if (!item && state.repoSettings.some((r) => r.repo === repo))
-      return setAddressError(msg('该仓库已接入，请勿重复添加。'));
+      return invalid(msg('该仓库已接入，请勿重复添加。'), true);
     if (!item && credentials && !matches.some((i) => i.id === integrationId))
-      return setAddressError(
+      return invalid(
         integrations.length ? msg('所选连接器未覆盖此仓库，请检查地址或切换连接器。') : noCredentials,
+        true,
       );
     if (blocked(level))
-      return setError(
+      return invalid(
         msg('仓库自主等级 ') + level + msg(' 不可超过组织安全上限 ') + limit + (locale === 'en' ? '.' : '。'),
       );
     const fields = new FormData(form);
@@ -162,7 +171,7 @@ export function RepositoryEditor({
     const env = field('defaultEnvTemplateId');
     const id = field('integrationId');
     if (management) {
-      if (!teamId) return setError(msg('请先选择默认团队。'));
+      if (!teamId) return invalid(msg('请先选择默认团队。'));
       // Keep Escape and Tab inside the drawer when the submitting control is disabled.
       form.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
       management.save(
@@ -411,14 +420,7 @@ export function RepositoryEditor({
                     {protocol && <small>{protocol}</small>}
                   </div>
                   {addressError && (
-                    <p
-                      className="repo-error"
-                      role="alert"
-                      id={fieldId + '-error'}
-                      ref={(el) => {
-                        if (el) address.current?.focus();
-                      }}
-                    >
+                    <p className="repo-error" role="alert" id={fieldId + '-error'}>
                       {addressError}
                     </p>
                   )}

@@ -107,9 +107,12 @@ export const repositoryMessages = createMessages({
   前往连接器: ['Go to connectors', '前往連接器'],
   '「连接器」凭据说明': ['Connector credentials', '「連接器」憑據說明'],
   '仓库详情 ·': ['Repository details ·', '儲存庫詳情 ·'],
-  '仅从默认分支读取 Fasfile 与现行规格': [
-    'Only the Fasfile and current specs on the default branch are read',
-    '僅從預設分支讀取 Fasfile 與現行規格',
+  仓库分页: ['Repository pagination', '儲存庫分頁'],
+  上一页: ['Previous page', '上一頁'],
+  下一页: ['Next page', '下一頁'],
+  '同步仅从默认分支读取 Fasfile 和现行规格': [
+    'Sync reads only the Fasfile and current specs from the default branch',
+    '同步僅從預設分支讀取 Fasfile 和現行規格',
   ],
   个仓库: ['repositories', '個儲存庫'],
   '/ 共': ['of', '/ 共'],
