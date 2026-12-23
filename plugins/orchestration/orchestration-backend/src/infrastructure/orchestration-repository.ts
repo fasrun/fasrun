@@ -843,3 +843,9 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
     },
   };
 }
+
+// Projection composed by Core with the specification proposal and layer queries.
+export function repositoryWorkQuery(orgId: string, repo: string, teamId: string | null) {
+  return sql`select id,title,status from ${work} where org_id=${orgId} and repo=${repo}
+ and team_id is not distinct from ${teamId}`;
+}

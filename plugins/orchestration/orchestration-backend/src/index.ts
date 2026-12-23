@@ -158,6 +158,7 @@ export {
 } from './application/search-provider.js';
 export {
   createOrchestrationRepository,
+  repositoryWorkQuery,
   type OrchestrationRepository,
 } from './infrastructure/orchestration-repository.js';
 export {

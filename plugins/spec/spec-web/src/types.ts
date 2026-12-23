@@ -1,5 +1,7 @@
 // View models for B8 Current Specifications, Traceability & 3-Source Drift Findings (SF-8 T010, D-9, R-spec-009, TC-UI-005).
 import type {
+  SpecChange,
+  SpecLifecycle,
   DriftSourceKind,
   DriftStatus,
   SpecRepoSummary,
@@ -17,6 +19,7 @@ export interface SpecScenarioItem {
   readonly when: string;
   readonly then: string;
   readonly traceStatus?: ScenarioTraceStatus | 'unchecked';
+  readonly testFiles?: readonly string[];
   readonly tracedTestIds: readonly string[];
 }
 
@@ -53,12 +56,15 @@ export interface SpecDriftFindingView {
 export interface SpecWebStateSnapshot {
   readonly orgId: string;
   readonly orgName: string;
+  readonly repo?: string;
+  readonly lifecycle?: SpecLifecycle | undefined;
   readonly traceVerified?: boolean;
   readonly requirements: readonly SpecRequirementItem[];
   readonly drifts: readonly SpecDriftFindingView[];
 }
 
 export interface SpecWebActions {
+  readonly submit?: ((input: SpecChange) => Promise<void>) | undefined;
   readonly scan?: () => void;
   readonly busy?: boolean;
   readonly createDriftFixWork: (drift: SpecDriftFindingView) => void | Promise<void>;
@@ -66,6 +72,7 @@ export interface SpecWebActions {
 }
 
 export interface CatalogSource {
+  submit?(input: SpecChange): Promise<{ workId: string }>;
   summary(signal: AbortSignal): Promise<{ items: SpecRepoSummary[]; totalRepos: number }>;
   load(repo: string, signal: AbortSignal): Promise<{ catalog: SpecCatalogResponse; drifts: SpecDriftFinding[] }>;
   search(q: string, offset: number, signal: AbortSignal): Promise<{ items: SpecSearchHit[]; total: number }>;

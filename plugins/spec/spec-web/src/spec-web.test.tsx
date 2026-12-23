@@ -199,6 +199,19 @@ describe('多仓库现行规格', () => {
           return Promise.resolve({
             catalog: {
               repo,
+              lifecycle: {
+                revision: 'abc',
+                changes: [],
+                reports: [
+                  {
+                    repo,
+                    revision: 'abc',
+                    capability: 'auth',
+                    runAt: '2026-10-10T00:00:00Z',
+                    results: [{ scenarioId: 'R-auth-001.S1', passed: false, diagnostic: '登录断言失败' }],
+                  },
+                ],
+              },
               traceVerified: checked,
               totalRequirements: 1,
               totalScenarios: 1,
@@ -253,7 +266,9 @@ describe('多仓库现行规格', () => {
               : [],
           });
         });
+        const submit = vi.fn(() => Promise.resolve({ workId: 'work-change' }));
         const source = {
+          submit,
           load,
           search,
           summary: () => Promise.resolve({ items: rows, totalRepos: rows.length }),
@@ -315,6 +330,8 @@ describe('多仓库现行规格', () => {
           await click('.repo-options button:last-child');
           expect(get('.sc-title-btn').textContent).toContain('org/app-088');
           await click('.seg-density button:last-child');
+          type('搜索规格', 'R');
+          expect(document.activeElement).toBe(get('input[aria-label="搜索规格"]'));
           type('搜索规格', 'R-auth-001');
           await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 320));
@@ -336,6 +353,29 @@ describe('多仓库现行规格', () => {
           await click('.confirm-box .btn-primary');
           expect(fix).toHaveBeenCalledWith(XINGHE_SPEC_DRIFT_FINDINGS[0]!.id);
           expect(container.textContent).toContain('wrk_demo');
+          await click('.spec-tabs button:first-child');
+          expect(get('.tree-pane-head').textContent).toContain('仓库能力树');
+          await click('.delta-fail-note');
+          expect(get('dialog').textContent).toContain('登录断言失败');
+          await accessible();
+          await click('.drawer-footer .btn-primary');
+          await accessible();
+          await click('.drawer-footer .btn-danger-soft');
+          expect(submit).not.toHaveBeenCalled();
+          await click('.spec-modal .btn-outline');
+          expect(get('#spec-editor')).toBeTruthy();
+          await click('.drawer-footer .btn-danger-soft');
+          await click('.spec-modal .btn-primary');
+          expect(submit).toHaveBeenCalledWith(
+            expect.objectContaining({
+              repo: hit.repo,
+              revision: 'abc',
+              operation: 'delete',
+              confirmed: true,
+              requirementId: hit.requirementId,
+            }),
+          );
+          expect(get('.spec-tabs [aria-selected="true"]').textContent).toContain('进行中的变更');
         } finally {
           unmount();
         }

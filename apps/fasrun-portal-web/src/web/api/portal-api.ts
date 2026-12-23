@@ -225,6 +225,7 @@ interface BudgetUsage {
 }
 const specRoot = '/api/spec/v1/';
 export const specSource: CatalogSource = {
+  submit: (input) => request(specRoot + 'changes', undefined, input),
   summary: (signal) => request(specRoot + 'repos/summary', signal),
   async load(repo, signal) {
     const query = '?repo=' + encodeURIComponent(repo);

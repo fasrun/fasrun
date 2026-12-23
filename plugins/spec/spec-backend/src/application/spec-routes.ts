@@ -1,3 +1,4 @@
+import { registerLifecycle, type LifecyclePort } from './lifecycle.js';
 // Permission-annotated HTTP routes for B8 current-spec catalog and three-source drift detection (SF-8 T006, D-6, R-spec-009).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
@@ -22,12 +23,14 @@ export type ResolveRepoSpecSnapshotFn = (
   repo: string,
   scanActor?: string,
 ) => Promise<{
+  readonly revision?: string;
   readonly specFiles: Readonly<Record<string, string>>;
   readonly testFileSources?: Readonly<Record<string, string>>;
   readonly testTraces?: readonly TestTraceEntry[];
 }>;
 
 export interface RegisterSpecRoutesOptions {
+  readonly lifecycle?: LifecyclePort;
   readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly reader?: ReturnType<typeof createCatalogReader>;
   readonly resolveTeams?: (orgId: string, memberId: string, team?: string | null) => Promise<string[] | undefined>;
@@ -126,6 +129,23 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
     );
   }
 
+  async function lookup(request: FastifyRequest, repo: string) {
+    const access = await scope(request);
+    const binding = await options.binding?.(access, repo);
+    if (options.binding && !binding) return undefined;
+    const snapshot = options.resolveRepoSpecSnapshot
+      ? await options.resolveRepoSpecSnapshot(access.orgId, repo)
+      : { specFiles: {} };
+    const catalog = await options.driftService.getSpecCatalog({
+      orgId: access.orgId,
+      repo,
+      specFiles: snapshot.specFiles,
+      ...(snapshot.testFileSources ? { testFileSources: snapshot.testFileSources } : {}),
+      ...(snapshot.testTraces ? { testTraces: snapshot.testTraces } : {}),
+    });
+    return { catalog, teamId: binding?.teamId ?? null, revision: snapshot.revision ?? '' };
+  }
+  if (options.lifecycle) registerLifecycle(server, prefix, options.lifecycle, lookup, sendSpecError);
   for (const path of ['catalog', 'current'])
     server.get(
       prefix + '/' + path,
@@ -143,18 +163,16 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         const query = request.query as { repo?: string };
         const repo = query.repo?.trim() || 'default';
-        if (options.binding && !(await options.binding(await scope(request), repo))) return missing(reply);
-        const snapshot = options.resolveRepoSpecSnapshot
-          ? await options.resolveRepoSpecSnapshot(principal.orgId, repo)
-          : { specFiles: {} };
-        const catalog = await options.driftService.getSpecCatalog({
-          orgId: principal.orgId,
-          repo,
-          specFiles: snapshot.specFiles,
-          ...(snapshot.testFileSources ? { testFileSources: snapshot.testFileSources } : {}),
-          ...(snapshot.testTraces ? { testTraces: snapshot.testTraces } : {}),
-        });
-        return reply.status(200).send(catalog);
+        const current = await lookup(request, repo);
+        if (!current) return missing(reply);
+        const { catalog, teamId, revision } = current;
+        return reply
+          .status(200)
+          .send(
+            options.lifecycle && revision
+              ? { ...catalog, lifecycle: await options.lifecycle.read(principal.orgId, repo, teamId, revision) }
+              : catalog,
+          );
       },
     );
 
@@ -222,7 +240,14 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
           });
         }
         const payload = RunDriftScanInputSchema.parse({
-          ...(snapshot ? { repo: body.repo, ...snapshot } : body),
+          ...(snapshot
+            ? {
+                repo: body.repo,
+                specFiles: snapshot.specFiles,
+                testTraces: snapshot.testTraces,
+                testFileSources: snapshot.testFileSources,
+              }
+            : body),
           runPeriodicAudit: includePeriodicAudit ?? body.runPeriodicAudit,
         });
         const result = await options.driftService.scanDrifts({

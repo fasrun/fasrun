@@ -1,0 +1,439 @@
+import { useState, useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { SpecChange, SpecChangeView } from '@fasrun/plugin-spec-common';
+import { X, Plus } from '@fasrun/ui';
+import type { SpecRequirementItem, SpecWebActions } from './types.js';
+export function fieldText(data: FormData, k: string) {
+  const value = data.get(k);
+  return typeof value === 'string' ? value.trim() : '';
+}
+export function Overlay({
+  children,
+  close,
+  label,
+  small = false,
+}: {
+  children: ReactNode;
+  close: () => void;
+  label: string;
+  small?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={label}
+      className={small ? 'spec-modal' : 'drawer open'}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) close();
+      }}
+      onCancel={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          const r = e.currentTarget.getBoundingClientRect();
+          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+        }
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}
+export function Close({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="icon-btn fr-drawer-close" aria-label="关闭" onClick={onClick}>
+      <X size={16} />
+    </button>
+  );
+}
+const status = {
+  draft: '草案',
+  in_review: '评审中',
+  approved: '已批准',
+  archived: '已归档',
+  rejected: '已拒绝',
+  changes_requested: '需修改',
+};
+const layer = { requirements: '需求', design: '设计', tasks: '任务' };
+export function Changes({ items }: { items: SpecChangeView[] }) {
+  const [selected, setSelected] = useState('');
+  const item = items.find((c) => c.id === selected);
+  if (!items.length) return <div className="empty">当前仓库暂无相关变更</div>;
+  return (
+    <section className="change-list">
+      {items.map((c) => (
+        <button className="change-card" key={c.id} onClick={() => setSelected(c.id)}>
+          <span className="drawer-sub-row">
+            <span className="pill pill-blue">{status[c.status]}</span>
+            <strong>{c.title}</strong>
+          </span>
+          <span className="mono">{c.changeDir}</span>
+          <span>
+            {c.layers.length} 份分层记录 · {new Date(c.updatedAt).toLocaleString('zh-CN')}
+          </span>
+        </button>
+      ))}
+      {item && (
+        <Overlay close={() => setSelected('')} label="变更详情">
+          <header className="drawer-header drawer-header-top">
+            <h2 className="drawer-title">{item.title}</h2>
+            <Close onClick={() => setSelected('')} />
+          </header>
+          <div className="drawer-body">
+            <section className="d-card">
+              <h3 className="d-card-title">变更目录与增量说明</h3>
+              <code>{item.changeDir}</code>
+              <p>关联工作 · {item.workId}</p>
+              {item.request && (
+                <>
+                  <p>
+                    {
+                      {
+                        create: '新增规格',
+                        edit: '修改规格',
+                        delete: '删除规格',
+                        bind: '绑定用例',
+                        unbind: '解绑用例',
+                      }[item.request.operation]
+                    }{' '}
+                    · {item.request.requirementId}
+                  </p>
+                  {'scenarios' in item.request ? (
+                    <>
+                      <p>{item.request.body}</p>
+                      {item.request.scenarios.map((sc) => (
+                        <article className="sc-edit-card" key={sc.id}>
+                          <strong>
+                            {sc.id} {sc.title}
+                          </strong>
+                          <p>{sc.body}</p>
+                          {sc.testFile} {sc.testFn}
+                        </article>
+                      ))}
+                    </>
+                  ) : 'scenarioId' in item.request ? (
+                    <p>
+                      {item.request.scenarioId} · {item.request.testCaseId}{' '}
+                      {item.request.operation === 'bind' && item.request.testFile + ' ' + item.request.testFn}
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </section>
+            <section className="d-card">
+              <h3 className="d-card-title">各层 PR 审查列表</h3>
+              {!item.layers.length && '尚无分层评审记录'}
+              {item.layers.map((l) => (
+                <p key={l.layer + l.layerVersion}>
+                  {layer[l.layer]} v{l.layerVersion} · {status[l.status]}{' '}
+                  {l.prUrl?.startsWith('https://') ? (
+                    <a href={l.prUrl} target="_blank" rel="noopener noreferrer">
+                      查看 PR #{l.prNumber}
+                    </a>
+                  ) : l.prNumber ? (
+                    'PR #' + l.prNumber
+                  ) : (
+                    ''
+                  )}
+                </p>
+              ))}
+            </section>
+          </div>
+          <footer className="drawer-footer">
+            交付合并并同步后才更新现行规格
+            <button className="btn btn-outline" onClick={() => setSelected('')}>
+              关闭
+            </button>
+          </footer>
+        </Overlay>
+      )}
+    </section>
+  );
+}
+export type Submit = NonNullable<SpecWebActions['submit']>;
+export function ConfirmChange({
+  delta,
+  submit,
+  cancel,
+  done,
+}: {
+  delta: SpecChange;
+  submit: Submit;
+  cancel: () => void;
+  done: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  return (
+    <Overlay
+      small
+      label="确认规格变更"
+      close={() => {
+        if (!pending) cancel();
+      }}
+    >
+      <h2>确认提交{delta.operation === 'delete' ? '删除申请' : '规格变更'}？</h2>
+      <p>
+        {delta.repo} · {delta.requirementId}
+      </p>
+      <p>将创建变更工作。审批合并并同步后，现行规格才会更新。</p>
+      {error && <p role="alert">提交未完成，请检查仓库版本、进行中的变更和权限。</p>}
+      <div className="row-actions-cell">
+        <button className="btn btn-outline" disabled={pending} onClick={cancel}>
+          取消
+        </button>
+        <button
+          className="btn btn-primary"
+          disabled={pending}
+          onClick={() => {
+            setPending(true);
+            void submit(delta).then(done, () => {
+              setPending(false);
+              setError(true);
+            });
+          }}
+        >
+          确认提交
+        </button>
+      </div>
+    </Overlay>
+  );
+}
+export function Editor({
+  spec,
+  repo,
+  capability,
+  revision,
+  submit,
+  close,
+  done,
+  back,
+}: {
+  spec: SpecRequirementItem | undefined;
+  repo: string;
+  capability: string;
+  revision: string;
+  submit: Submit;
+  close: () => void;
+  done: () => void;
+  back?: boolean;
+}) {
+  const [fields, setFields] = useState(
+    () =>
+      spec?.scenarios.map((sc) => ({ key: sc.id, title: sc.title, body: sc.body ?? '' })) ?? [
+        { key: 'new.S1', title: '', body: '' },
+      ],
+  );
+  const [delta, setDelta] = useState<SpecChange>();
+  const [error, setError] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const exit = () => {
+    if (!dirty || window.confirm('放弃未提交的修改？')) close();
+  };
+  const label = spec ? '编辑现行规格' : '新增现行规格';
+  const next = useRef(Math.max(0, ...fields.map((f) => Number(f.key.split('.S')[1]) || 0)) + 1);
+  return (
+    <Overlay close={exit} label={label}>
+      <header className="drawer-header drawer-header-top">
+        <div>
+          <span className="pill pill-blue">{label}</span>
+          <h2 className="drawer-title">{spec?.title ?? '创建新的能力规格与 BDD 场景'}</h2>
+        </div>
+        <div className="row-actions-cell">
+          {back && (
+            <button className="btn btn-ghost" onClick={exit}>
+              ← 返回详情
+            </button>
+          )}
+          <Close onClick={exit} />
+        </div>
+      </header>
+      <form
+        id="spec-editor"
+        className="drawer-body"
+        onChange={() => setDirty(true)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          const get = (k: string) => fieldText(data, k);
+          const requirementId = get('id'),
+            cap = get('cap');
+          const scenarios = fields.map((f, i) => ({
+            id: requirementId + '.S' + (f.key.split('.S')[1] ?? String(i + 1)),
+            title: get('title' + i),
+            body: get('body' + i),
+            ...(get('file' + i) ? { testFile: get('file' + i) } : {}),
+            ...(get('fn' + i) ? { testFn: get('fn' + i) } : {}),
+          }));
+          if (
+            !cap ||
+            !requirementId ||
+            scenarios.some((sc) => !!sc.testFile !== !!sc.testFn || !sc.title || !sc.body) ||
+            !get('title') ||
+            !get('body')
+          ) {
+            setError('请核对能力与编号，填写标题和正文。测试文件和函数需同时填写。');
+            return;
+          }
+          setError('');
+          setDelta({
+            operation: spec ? 'edit' : 'create',
+            repo,
+            revision,
+            confirmed: true,
+            capability: cap,
+            requirementId,
+            title: get('title'),
+            body: get('body'),
+            scenarios,
+          });
+        }}
+      >
+        <section className="d-card">
+          <h3 className="d-card-title">基础信息</h3>
+          <p>{repo}</p>
+          <div className="form-grid">
+            <label className="form-field">
+              所属能力 *
+              <input
+                name="cap"
+                className="input"
+                required
+                readOnly={!!spec}
+                pattern="[a-z][a-z0-9\-]*"
+                defaultValue={spec?.capability ?? capability}
+                placeholder="orders"
+              />
+            </label>
+            <label className="form-field">
+              规格编号 *
+              <input
+                name="id"
+                className="input"
+                readOnly={!!spec}
+                required
+                pattern="R-[a-z][a-z0-9\-]*-[0-9]{3}"
+                defaultValue={spec?.id}
+                placeholder="R-orders-001"
+              />
+            </label>
+            <label className="form-field full">
+              需求标题 *<input name="title" className="input" required maxLength={300} defaultValue={spec?.title} />
+            </label>
+            <label className="form-field full">
+              规格说明 *
+              <textarea name="body" className="textarea" required maxLength={32000} defaultValue={spec?.body} />
+            </label>
+          </div>
+        </section>
+        <section className="d-card">
+          <div className="drawer-header-top">
+            <h3 className="d-card-title">场景与单测绑定 ({fields.length})</h3>
+            <button
+              type="button"
+              className="btn btn-outline btn-xs"
+              disabled={fields.length >= 100}
+              onClick={() => {
+                setDirty(true);
+                setFields([...fields, { key: 'new.S' + next.current++, title: '', body: '' }]);
+              }}
+            >
+              <Plus size={13} />
+              添加场景
+            </button>
+          </div>
+          {fields.map((f, i) => (
+            <article key={f.key} className="sc-edit-card">
+              <div className="drawer-header-top">
+                <strong>场景 S{f.key.split('.S')[1] ?? 1}</strong>
+                <button
+                  className="btn btn-ghost btn-xs"
+                  type="button"
+                  disabled={fields.length === 1}
+                  onClick={() => {
+                    setDirty(true);
+                    setFields(fields.filter((x) => x !== f));
+                  }}
+                >
+                  移除场景
+                </button>
+              </div>
+              <input
+                name={'title' + i}
+                className="input"
+                aria-label={'场景标题 ' + (i + 1)}
+                required
+                defaultValue={f.title}
+                placeholder="场景标题"
+              />
+              <textarea
+                name={'body' + i}
+                className="textarea"
+                aria-label={'场景正文 ' + (i + 1)}
+                required
+                defaultValue={f.body}
+                placeholder="GIVEN 前置条件 / WHEN 操作 / THEN 结果"
+              />
+              <div className="form-grid">
+                <input
+                  className="input"
+                  aria-label={'测试文件 ' + (i + 1)}
+                  name={'file' + i}
+                  placeholder="测试文件（选填）"
+                />
+                <input
+                  name={'fn' + i}
+                  className="input"
+                  aria-label={'测试函数 ' + (i + 1)}
+                  placeholder="测试函数（选填）"
+                />
+              </div>
+            </article>
+          ))}
+        </section>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      <footer className="drawer-footer">
+        <div>
+          {spec && (
+            <button
+              className="btn btn-danger-soft"
+              onClick={() =>
+                setDelta({
+                  operation: 'delete',
+                  repo,
+                  revision,
+                  confirmed: true,
+                  capability: spec.capability,
+                  requirementId: spec.id,
+                })
+              }
+            >
+              删除规格
+            </button>
+          )}
+        </div>
+        <div className="row-actions-cell">
+          <button className="btn btn-outline" onClick={exit}>
+            取消
+          </button>
+          <button form="spec-editor" className="btn btn-primary">
+            {spec ? '提交更改' : '创建规格'}
+          </button>
+        </div>
+      </footer>
+      {delta && <ConfirmChange delta={delta} submit={submit} done={done} cancel={() => setDelta(undefined)} />}
+    </Overlay>
+  );
+}

@@ -118,3 +118,4 @@ export {
   type SpecLayerStatus,
 } from './models.js';
 export { validateSpecs } from './validate.js';
+export * from './lifecycle.js';

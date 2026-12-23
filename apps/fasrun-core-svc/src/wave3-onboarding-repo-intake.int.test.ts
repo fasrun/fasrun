@@ -1,3 +1,4 @@
+import { createSpecRepository, syncCurrentSpecs } from '@fasrun/plugin-spec-backend';
 import { defaultMappings, type IntegrationHealthOverview } from '@fasrun/plugin-connect-common';
 // TC-ONB-001 · R-orchestration-013. Stub upstream GitHub, Jira and Feishu HTTP responses.
 import { execFileSync } from 'node:child_process';
@@ -697,6 +698,86 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       openDriftCount: 0,
       workCreatedDriftCount: 1,
     });
+    // TC-SPC-012 — proposed edits, report provenance and isolation.
+    const baseSpec = { repo: target, revision: sha, capability: 'orders' };
+    const delta = {
+      ...baseSpec,
+      operation: 'edit',
+      requirementId: 'R-orders-001',
+      confirmed: true,
+      title: '订单校验修订',
+      body: '订单金额必须正确',
+      scenarios: [{ id: 'R-orders-001.S1', title: '确认金额', body: '- WHEN 输入合法\n- THEN 创建订单' }],
+    };
+    await request(specs + 'changes', { ...delta, confirmed: false }, memberId, 422);
+    await request(specs + 'changes', { ...delta, revision: 'stale' }, memberId, 409);
+    const specDraft = await request<{ workId: string }>(specs + 'changes', delta, memberId, 201);
+    await request(specs + 'changes', delta, memberId, 409);
+    const report = {
+      ...baseSpec,
+      runAt: new Date().toISOString(),
+      results: [{ scenarioId: 'R-orders-001.S1', passed: false, diagnostic: '订单断言失败' }],
+    };
+    await request(specs + 'test-reports', report, memberId, 201);
+    await request(specs + 'test-reports', report, memberId, 409);
+    expect(await request(specs + 'catalog?repo=' + target)).toMatchObject({
+      lifecycle: { reports: [report], changes: [{ workId: specDraft.workId, status: 'draft', request: delta }] },
+      capabilities: [{ requirements: [{ title: '订单校验' }] }],
+    });
+    expect(await request(specs + 'catalog?repo=fasrun/app-a')).toMatchObject({
+      lifecycle: { reports: [], changes: [] },
+    });
+    const linkTarget = { ...baseSpec, repo: 'fasrun/app-a', confirmed: true, requirementId: 'R-orders-001' };
+    const link = { ...linkTarget, scenarioId: 'R-orders-001.S1', testCaseId: 'TC-ORD-001' };
+    await request(
+      specs + 'changes',
+      { ...link, operation: 'bind', testFile: 'test.ts', testFn: 'orders' },
+      memberId,
+      409,
+    );
+    await request(specs + 'changes', { ...link, operation: 'unbind' }, memberId, 201);
+    await request(
+      specs + 'changes',
+      {
+        ...delta,
+        operation: 'create',
+        requirementId: 'R-orders-002',
+        scenarios: [{ ...delta.scenarios[0], id: 'R-orders-002.S1' }],
+      },
+      memberId,
+      201,
+    );
+    await request(specs + 'changes', { ...delta, capability: 'other', operation: 'create' }, memberId, 409);
+    const specDb = createDatabaseService(pool, 'spec');
+    const workId = specDraft.workId;
+    await createSpecRepository(specDb).upsertChangeProposal({
+      orgId,
+      workId,
+      changeDir: 'fasrun/changes/' + workId + '/',
+      deltaDataRef: 'ref://spec/requests/' + workId,
+      status: 'approved',
+      createdBy: memberId,
+    });
+    const merged =
+      '## Requirements\n### Requirement: R-orders-001 订单校验修订\n订单金额必须正确\n#### Scenario: R-orders-001.S1 确认金额\n- WHEN 输入合法\n- THEN 创建订单\n';
+    const resync = (body: string) =>
+      syncCurrentSpecs(specDb, orgId, target, { 'fasrun/specs/orders/spec.md': body }, 'b'.repeat(40), memberId);
+    const statuses = async () =>
+      (
+        await request<{ lifecycle: { changes: { workId: string; status: string }[] } }>(
+          specs + 'catalog?repo=' + target,
+        )
+      ).lifecycle.changes.find((row) => row.workId === workId)?.status;
+    await resync(merged.replace('确认金额', '其他场景'));
+    expect(await statuses()).toBe('approved');
+    await resync(merged);
+    expect(await statuses()).toBe('archived');
+    await request(
+      specs + 'changes',
+      { ...baseSpec, confirmed: true, requirementId: 'R-orders-001', operation: 'delete' },
+      memberId,
+      201,
+    );
     const multi = await registerScope(['fasrun/app-b', 'fasrun/special-repo']);
     await request(integrations + multi + '/verify', {});
     await request(integrations + 'github', { scope: 'fasrun/app-a,fasrun/unavailable', token }, memberId, 422);
