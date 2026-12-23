@@ -1,3 +1,4 @@
+import { snapshotTraces } from './snapshot-traces.js';
 import { registrationOptions } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
 // Shared read-only Git smart HTTPS transport. No checkout, hooks, credential helpers or user Git config.
@@ -128,20 +129,22 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot) => {
     await git(['init', '--bare', '--quiet', '--template=', '.']);
     await git(['fetch', '--quiet', '--no-tags', '--depth=1', '--no-recurse-submodules', '--', remote, 'HEAD'], true);
     if ((await git(['rev-parse', 'FETCH_HEAD'])).trim() !== sha) throw new Error('Default branch changed during sync');
-    const entries = await git(['ls-tree', '-rlz', sha, '--', 'Fasfile', 'fasrun/specs']);
+    const entries = await git(['ls-tree', '-rlz', sha]);
+    const files: { path: string; sha: string; size: number }[] = [];
     let total = 0;
     for (const line of entries.split('\0')) {
-      const match = /^100(?:644|755) blob ([a-f0-9]{40}) +(\d+)\t(Fasfile|fasrun\/specs\/(?:[\w.-]+\/)+spec\.md)$/.exec(
-        line,
-      );
+      const match = /^100(?:644|755) blob ([a-f0-9]{40}) +(\d+)\t(.+)$/.exec(line);
       if (!match) continue;
       const path = match[3]!;
       const size = Number(match[2]);
+      files.push({ path, sha: match[1]!, size });
+      if (path !== 'Fasfile' && !/^fasrun\/specs\/(?:[\w.-]+\/)+spec\.md$/.test(path)) continue;
       if (size > 1000000 || (total += size) > 9000000) throw new Error('Repository content too large');
       const content = await git(['cat-file', 'blob', match[1]!]);
       if (path === 'Fasfile') result.fasfile = content;
       else result.specFiles[path] = content;
     }
+    result.testTraces = await snapshotTraces(files, (hash) => git(['cat-file', 'blob', hash]));
     if (!result.fasfile) throw new Error('Missing Fasfile');
     return result;
   } catch {

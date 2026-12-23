@@ -16,6 +16,10 @@ export {
 } from './archived-design-index.js';
 export {
   CreateDriftFixWorkInputSchema,
+  ScanRepoRequestSchema,
+  CreateFixRequestSchema,
+  type SpecRepoSummary,
+  type SpecSearchHit,
   DRIFT_SEVERITIES,
   DRIFT_SOURCE_KINDS,
   DRIFT_STATUSES,

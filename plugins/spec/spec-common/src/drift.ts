@@ -60,7 +60,30 @@ export interface SpecCatalogCapability {
   readonly openDriftCount: number;
 }
 
+export interface SpecRepoSummary {
+  repo: string;
+  teamId: string | null;
+  capabilityCount: number;
+  requirementCount: number;
+  scenarioCount: number;
+  coveredScenarioCount: number;
+  traceVerified: boolean;
+  openDriftCount: number;
+  workCreatedDriftCount: number;
+  lastSyncedAt: string | null;
+}
+
+export interface SpecSearchHit {
+  repo: string;
+  capability: string;
+  requirementId: string;
+  title: string;
+  specPath: string;
+  snippet: string;
+}
+
 export interface SpecCatalogResponse {
+  readonly traceVerified: boolean;
   readonly repo: string;
   readonly capabilities: readonly SpecCatalogCapability[];
   readonly totalRequirements: number;
@@ -123,6 +146,11 @@ export const RunDriftScanInputSchema = z
   })
   .strict();
 
+// HTTP may reference a synchronized snapshot. The engine always receives resolved inputs.
+export const ScanRepoRequestSchema = RunDriftScanInputSchema.extend({
+  specFiles: RunDriftScanInputSchema.shape.specFiles.optional(),
+  includePeriodicAudit: z.boolean().optional(),
+});
 export type RunDriftScanInput = z.infer<typeof RunDriftScanInputSchema>;
 
 export const CreateDriftFixWorkInputSchema = z
@@ -136,6 +164,7 @@ export const CreateDriftFixWorkInputSchema = z
   })
   .strict();
 
+export const CreateFixRequestSchema = CreateDriftFixWorkInputSchema.partial({ teamId: true, projectId: true });
 export type CreateDriftFixWorkInput = z.infer<typeof CreateDriftFixWorkInputSchema>;
 
 const SCENARIO_TOKEN_RE = /\bR-[a-z][a-z0-9-]*-\d{3}\.S[1-9]\d*\b/g;

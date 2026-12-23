@@ -1,3 +1,4 @@
+import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
 import { adminData, adminLists, type Runtime } from './admin.js';
 import type {
@@ -96,11 +97,6 @@ interface Options {
   environments: Template[];
   integrations: Record<string, string>;
   providers?: Record<string, RepositoryProvider>;
-}
-interface Capability {
-  capability: string;
-  specPath: string;
-  requirements: { id: string; title: string; body: string; scenarios: { id: string; title: string; body: string }[] }[];
 }
 interface Cache {
   repo: string;
@@ -227,6 +223,25 @@ interface BudgetUsage {
   personalSubscriptionCallCount: number;
   personalSubscriptionTokens: number;
 }
+const specRoot = '/api/spec/v1/';
+export const specSource: CatalogSource = {
+  summary: (signal) => request(specRoot + 'repos/summary', signal),
+  async load(repo, signal) {
+    const query = '?repo=' + encodeURIComponent(repo);
+    type Detail = Awaited<ReturnType<typeof specSource.load>>;
+    const [catalog, result] = await Promise.all([
+      request<Detail['catalog']>(specRoot + 'catalog' + query, signal),
+      request<{ items: Detail['drifts'] }>(specRoot + 'drifts' + query, signal),
+    ]);
+    if (catalog.repo !== repo || result.items.some((row) => row.repo !== repo)) throw Error('仓库范围已改变');
+    return { catalog, drifts: result.items };
+  },
+  search: (q, offset, signal) =>
+    request(specRoot + 'search?' + new URLSearchParams({ q, offset: String(offset), limit: '20' }).toString(), signal),
+  scan: (repo) => request(specRoot + 'drifts/scan', undefined, { repo }),
+  createDriftFixWork: (id) =>
+    request(specRoot + 'drifts/' + encodeURIComponent(id) + '/create-work', undefined, { confirmed: true }),
+};
 export const portalApi = {
   adminLists: (session: PortalAuthSession, signal: AbortSignal) =>
     adminLists(session, <T>(url: string) => request<T>(url, signal)),
@@ -278,7 +293,7 @@ export const portalApi = {
     const permissions = new Set(access.effective.permissions.filter((p) => p.allowed).map((p) => p.permission));
     const governance = path === '/admin/security-policies' && permissions.has('policy.propose');
     const view = permissions.has('work.view');
-    const repoPage = ['/repos', '/knowledge', '/specs'].includes(path);
+    const repoPage = ['/repos', '/knowledge'].includes(path);
     const catalog = path === '/agent' || path === '/knowledge' || path === '/repos' || path === '/works/new';
     const home = path === '/';
     const insights = permissions.has('insight.usage_view');
@@ -349,16 +364,7 @@ export const portalApi = {
     validateSummary(session, summary);
     const repositories = repositoryFields(settings, caches);
     const { repos } = repositories;
-    const specs =
-      path === '/specs'
-        ? await Promise.all(
-            repos.map((r) =>
-              get<{ repo: string; capabilities: Capability[] }>(
-                '/api/spec/v1/current?repo=' + encodeURIComponent(r.repo),
-              ),
-            ),
-          )
-        : [];
+    const specs = view && path === '/specs' ? (await specSource.summary(signal)).items : [];
     return {
       permissions,
       admin: await adminData(session, path, permissions, get),

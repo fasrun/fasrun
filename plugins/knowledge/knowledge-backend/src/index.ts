@@ -39,3 +39,4 @@ export { createKnowledgeRepository, type KnowledgeRepository } from './infrastru
 export { createM5KnowledgeRepository, type M5KnowledgeRepository } from './infrastructure/m5-knowledge-repository.js';
 export { knowledgePlugin as default, knowledgePlugin } from './starter/plugin.js';
 export { withOrganizationLock, bootstrapOrganizationDefaults } from './application/org-defaults-bootstrap.js';
+export { cacheSnapshotTraces, repoSnapshotQuery } from './infrastructure/knowledge-repository.js';

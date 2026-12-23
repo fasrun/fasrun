@@ -23,7 +23,11 @@ import {
   type UpsertOrgGuidelineInput,
   type UpsertRepoSettingInput,
 } from '@fasrun/plugin-knowledge-common';
-import { buildFasfileConstraintsSummary, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
+import {
+  type TestTraceEntry,
+  buildFasfileConstraintsSummary,
+  parseAndValidateFasfile,
+} from '@fasrun/plugin-spec-common';
 import type { KnowledgeRepository } from '../infrastructure/knowledge-repository.js';
 
 export interface KnowledgeGovernanceService {
@@ -57,7 +61,11 @@ export interface KnowledgeGovernanceService {
   syncFasfileCache(input: {
     readonly orgId: string;
     readonly payload: SyncFasfileCacheInput;
-    readonly snapshot?: { integrationId: string; specFiles: Record<string, string> };
+    readonly snapshot?: {
+      integrationId: string;
+      specFiles: Record<string, string>;
+      testTraces?: readonly TestTraceEntry[];
+    };
     readonly actorId: string;
     readonly requestId: string;
   }): Promise<FasfileCacheRecord>;

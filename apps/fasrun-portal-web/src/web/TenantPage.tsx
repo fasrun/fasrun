@@ -1,7 +1,7 @@
 import { useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { AutonomyControls } from './AutonomyControls.js';
-import { CurrentSpecsPage, type SpecRequirementItem } from '@fasrun/plugin-spec-web';
+import { CurrentSpecsPage } from '@fasrun/plugin-spec-web';
 import {
   KnowledgeAndProcessesPage,
   platformName,
@@ -18,7 +18,7 @@ import type { WorkDetailTabKey, OrchestrationActions } from '@fasrun/plugin-orch
 import { NotificationsPage } from '@fasrun/plugin-entry-web';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import type { PortalAuthSession } from '../auth.js';
-import { portalApi, type TenantData, type WorkbenchSummary } from './api/portal-api.js';
+import { specSource, portalApi, type TenantData, type WorkbenchSummary } from './api/portal-api.js';
 
 import { LoginRedirect } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
@@ -501,43 +501,20 @@ export function TenantPage(props: Props) {
         </article>
       </div>
     );
-    if (path === '/specs') {
-      const requirements = data.specs.flatMap((s) =>
-        s.capabilities.flatMap((c) =>
-          c.requirements.map((r): SpecRequirementItem => ({
-            id: r.id,
-            title: r.title,
-            body: r.body,
-            repo: s.repo,
-            specPath: c.specPath,
-            capability: c.capability,
-            capabilityLabel: c.capability,
-            status: 'synced',
-            updatedAt: data.caches.find((f) => f.repo === s.repo)?.syncedAt ?? '',
-            scenarios: r.scenarios.map((sc) => ({
-              id: sc.id,
-              title: sc.title,
-              body: sc.body,
-              given: '',
-              when: '',
-              then: '',
-              tracedTestIds: [],
-            })),
-          })),
-        ),
+    if (path === '/specs')
+      return data.specs.length ? (
+        <CurrentSpecsPage
+          key={JSON.stringify([session.orgId, session.teamId])}
+          orgId={session.orgId}
+          orgName={session.orgName}
+          teamNames={new Map(data.teams.map((t) => [t.teamId, t.name]))}
+          summaries={data.specs}
+          source={specSource}
+          canCreateFixWork={data.permissions.has('work.create')}
+        />
+      ) : (
+        empty
       );
-      return (
-        <>
-          <CurrentSpecsPage
-            state={{ orgId: session.orgId, orgName: session.orgName, requirements, drifts: [] }}
-            canCreateFixWork={false}
-            actions={{ createDriftFixWork: () => navigate('/works/new') }}
-          />
-          {empty}
-          {cacheDetails(data, msg)}
-        </>
-      );
-    }
     const state: KnowledgeWebStateSnapshot = {
       orgId: session.orgId,
       orgName: session.orgName,
@@ -652,21 +629,5 @@ export function TenantPage(props: Props) {
         {msg('重新加载')}
       </button>
     </section>
-  );
-}
-function cacheDetails(data: TenantData, msg: (s: string) => string) {
-  return (
-    <div className="tenant-page">
-      {data.caches
-        .filter((f) => data.repos.some((r) => r.repo === f.repo))
-        .map((f) => (
-          <details key={f.repo + f.commitSha}>
-            <summary>
-              {f.repo} {msg('· Fasfile（只读） ·')} {f.branch} @ {f.commitSha.slice(0, 8)}
-            </summary>
-            <pre>{f.rawContent}</pre>
-          </details>
-        ))}
-    </div>
   );
 }

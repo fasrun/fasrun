@@ -167,6 +167,8 @@ import {
 import {
   createCodeMapService,
   createExternalContextSourceService,
+  cacheSnapshotTraces,
+  repoSnapshotQuery,
   withOrganizationLock,
   bootstrapOrganizationDefaults,
   createKnowledgeGovernanceService,
@@ -187,6 +189,7 @@ import {
   createDriftFindingRepository,
   createSpecDriftDetectionService,
   createSpecRepository,
+  createCatalogReader,
   syncCurrentSpecs,
   registerSpecRoutes,
   type PeriodicDriftAuditRunner,
@@ -1599,6 +1602,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       actorId,
     });
   }
+  function workIntake(db: (schema: string) => OrgScopedDatabaseService) {
+    return createTeamOrchestrationService({
+      ...intakeServices(db),
+      authzService: identityAuthzService,
+      isMemberActive: async (org, id) => (await identityDirectoryRepo.getMemberById(org, id))?.deactivatedAt === null,
+      isServiceAccountActive: async (org, id) =>
+        (await serviceAccountService.getServiceAccount(org, id))?.deactivatedAt === null,
+    });
+  }
   registerOrchestrationRoutes(assembled.server, {
     teamScope: (request) => request.fasrunScope?.teamId,
     async createManagedWork(input) {
@@ -1613,14 +1625,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         orgId,
         'workbench:' + (input.idempotencyKey ?? input.requestId),
         async (db) => {
-          const service = createTeamOrchestrationService({
-            ...intakeServices(db),
-            authzService: identityAuthzService,
-            isMemberActive: async (org, id) =>
-              (await identityDirectoryRepo.getMemberById(org, id))?.deactivatedAt === null,
-            isServiceAccountActive: async (org, id) =>
-              (await serviceAccountService.getServiceAccount(org, id))?.deactivatedAt === null,
-          });
+          const service = workIntake(db);
           const result = await service.createWorkFromWorkbench({
             ...input,
             payload: {
@@ -1642,32 +1647,52 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     riskGradedMergeService,
   });
 
+  const knowledgeRepo = createKnowledgeRepository(knowledgeDb);
   const specDb = createDatabaseService(pool, 'spec');
   const driftRepo = createDriftFindingRepository(specDb);
-  const specDriftDetectionService = createSpecDriftDetectionService({
-    repository: driftRepo,
-    audit,
-    ...(options.specPeriodicAuditRunner ? { periodicAuditRunner: options.specPeriodicAuditRunner } : {}),
-    onCreateFixWork: async (fixInput) => {
-      const created = await teamOrchestrationService.createWorkFromWorkbench({
-        orgId: fixInput.orgId,
-        triggerMemberId: fixInput.actorId,
-        requestId: fixInput.requestId,
-        payload: {
-          teamId: fixInput.teamId,
-          projectId: fixInput.projectId,
-          repo: fixInput.finding.repo,
-          workType: 'maintenance',
-          title: `[规格漂移修正] ${fixInput.finding.title}`,
-          goal: fixInput.notes ?? fixInput.finding.summary,
-          callMode: fixInput.callMode,
-          ...(fixInput.processTemplateId ? { processTemplateId: fixInput.processTemplateId } : {}),
-          maxReplans: 2,
-        },
+  function driftService(database: OrgScopedDatabaseService, work: TeamOrchestrationService) {
+    return createSpecDriftDetectionService({
+      repository: createDriftFindingRepository(database),
+      audit,
+      ...(options.specPeriodicAuditRunner ? { periodicAuditRunner: options.specPeriodicAuditRunner } : {}),
+      onCreateFixWork: async (fixInput) => {
+        const created = await work.createWorkFromWorkbench({
+          orgId: fixInput.orgId,
+          triggerMemberId: fixInput.actorId,
+          requestId: fixInput.requestId,
+          payload: {
+            teamId: fixInput.teamId,
+            projectId: fixInput.projectId,
+            repo: fixInput.finding.repo,
+            workType: 'maintenance',
+            title: `[规格漂移修正] ${fixInput.finding.title}`,
+            goal: fixInput.notes ?? fixInput.finding.summary,
+            callMode: fixInput.callMode,
+            ...(fixInput.processTemplateId ? { processTemplateId: fixInput.processTemplateId } : {}),
+            maxReplans: 2,
+          },
+        });
+        return { workId: created.work.id };
+      },
+    });
+  }
+  const specDriftDetectionService: SpecDriftDetectionService = {
+    ...driftService(specDb, teamOrchestrationService),
+    async createFixWorkFromDrift(input) {
+      const finding = await driftRepo.getFindingById(input.orgId, input.driftId);
+      if (!finding) throw new FasrunError(ErrorCodes.NOT_FOUND, '漂移记录不存在');
+      // Serialize with repository sync and rescans. Linking the finding and creating the work commit together.
+      return withOrganizationLock(specDb, input.orgId, 'repo:' + finding.repo, async (db) => {
+        const binding = await createKnowledgeRepository(db('knowledge')).getRepoSetting(input.orgId, finding.repo);
+        if (
+          (!binding && !options.resolveRepoSpecSnapshot) ||
+          (binding?.teamId && binding.teamId !== input.payload.teamId)
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库所属团队已变更');
+        return driftService(db('spec'), workIntake(db)).createFixWorkFromDrift(input);
       });
-      return { workId: created.work.id };
     },
-  });
+  };
   const archivedDesignIndexRepo = createArchivedDesignIndexRepository(specDb);
   const archivedDesignIndexService = createArchivedDesignIndexService({
     repository: archivedDesignIndexRepo,
@@ -1677,15 +1702,59 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     prefix: '/api/spec/v1',
     driftService: specDriftDetectionService,
     archivedDesignIndexService,
+    teamScope: (request) => request.fasrunScope?.teamId,
+    reader: createCatalogReader(specDb, repoSnapshotQuery),
+    resolveTeams: async (orgId, memberId, selected) => {
+      const assignments = await rbacRepo.listActiveRoleAssignments(orgId, memberId);
+      if (assignments.some((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin'))
+        return selected ? [selected] : undefined;
+      const teams = await resolveMemberTeams(orgId, memberId);
+      return selected ? teams.filter((t) => t === selected) : teams;
+    },
+    visibleRepos: async ({ orgId, teams }) =>
+      new Set(
+        (await knowledgeRepo.listRepoSettings(orgId))
+          .filter((r) => !teams || (r.teamId && teams.includes(r.teamId)))
+          .map((r) => r.repo),
+      ),
+    binding: async ({ orgId, teams }, repo) => {
+      const binding = await knowledgeRepo.getRepoSetting(orgId, repo);
+      // An injected snapshot provider can serve repositories outside the knowledge cache.
+      if (!binding) return options.resolveRepoSpecSnapshot ? { teamId: null } : undefined;
+      if (teams && (!binding.teamId || !teams.includes(binding.teamId))) return undefined;
+      return binding;
+    },
     resolveRepoSpecSnapshot:
       options.resolveRepoSpecSnapshot ??
-      (async (orgId, repo) => {
-        const files = (await knowledgeRepo.getLatestFasfileCache(orgId, repo))?.parsedSummary.specFiles;
-        return { specFiles: (files ?? {}) as Record<string, string> };
+      (async (orgId, repo, actor) => {
+        const cache = await knowledgeRepo.getLatestFasfileCache(orgId, repo);
+        const summary = cache?.parsedSummary;
+        const specFiles = (summary?.specFiles ?? {}) as Record<string, string>;
+        let testTraces = summary?.testTraces as GithubSnapshot['testTraces'];
+        if (actor && cache && !testTraces && typeof summary?.integrationId === 'string') {
+          const fresh = await github<GithubSnapshot>(orgId, actor, {
+            action: 'snapshot',
+            id: summary.integrationId,
+            repo,
+          });
+          testTraces = fresh.testTraces;
+          if (testTraces) {
+            const traces = testTraces;
+            await withOrganizationLock(knowledgeDb, orgId, 'repo:' + repo, async (db) => {
+              const latest = await createKnowledgeRepository(db('knowledge')).getLatestFasfileCache(orgId, repo);
+              if (latest?.id !== cache.id || fresh.sha !== cache.commitSha)
+                throw new FasrunError(ErrorCodes.CONFLICT, '仓库已更新，请先同步仓库', {
+                  problemCode: 'spec.trace_unavailable',
+                });
+              await cacheSnapshotTraces(db('knowledge'), orgId, cache.id, traces);
+              await syncCurrentSpecs(db('spec'), orgId, repo, specFiles, fresh.sha, actor, traces);
+            });
+          }
+        }
+        return { specFiles, ...(testTraces ? { testTraces } : {}) };
       }),
   });
 
-  const knowledgeRepo = createKnowledgeRepository(knowledgeDb);
   const resolveOrgMaxAutonomyLevel: (orgId: string) => Promise<KnowledgeAutonomyLevel> =
     options.resolveOrgMaxAutonomyLevel ??
     (async (orgId) => {
@@ -1836,9 +1905,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                   sha +
                   '/Fasfile',
           },
-          snapshot: { integrationId: integration.id, specFiles },
+          snapshot: {
+            integrationId: integration.id,
+            specFiles,
+            ...(snapshot.testTraces ? { testTraces: snapshot.testTraces } : {}),
+          },
         });
-        const specCount = await syncCurrentSpecs(db('spec'), orgId, repo, specFiles, sha, actorId);
+        const specCount = await syncCurrentSpecs(db('spec'), orgId, repo, specFiles, sha, actorId, snapshot.testTraces);
         await createConnectStoreRepository(db('connect')).rememberProbeRepository(integration, repo);
         return { setting, specCount, branch, commitSha: cached.commitSha };
       });

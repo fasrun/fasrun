@@ -162,6 +162,7 @@ export function createSpecDriftDetectionService(
 
       return {
         repo: input.repo,
+        traceVerified: input.testFileSources !== undefined || input.testTraces !== undefined,
         capabilities,
         totalRequirements,
         totalScenarios,
@@ -176,7 +177,7 @@ export function createSpecDriftDetectionService(
       const traceMap = buildScenarioTraceMap(parsed.testFileSources, parsed.testTraces);
       const now = clock();
 
-      const findings: SpecDriftFinding[] = [];
+      const drafts: Parameters<DriftFindingRepository['insertFinding']>[0][] = [];
       const bySource: Record<DriftSourceKind, number> = {
         missing_test_trace: 0,
         untracked_spec_change: 0,
@@ -190,7 +191,7 @@ export function createSpecDriftDetectionService(
             const trace = traceMap.get(sc.id);
             if (!trace || !trace.passed) {
               const reason = !trace ? 'no_test_trace' : 'test_failing';
-              const created = await options.repository.insertFinding({
+              drafts.push({
                 orgId: input.orgId,
                 repo: parsed.repo,
                 capability: spec.capability,
@@ -213,7 +214,6 @@ export function createSpecDriftDetectionService(
                 detectedAt: now,
                 createdBy: input.actorId,
               });
-              findings.push(created);
               bySource.missing_test_trace += 1;
             }
           }
@@ -231,7 +231,7 @@ export function createSpecDriftDetectionService(
           const touched = codeFiles.filter((f) => matchesCoveredPath(f, spec.coveredPaths));
           if (touched.length === 0) continue;
 
-          const created = await options.repository.insertFinding({
+          drafts.push({
             orgId: input.orgId,
             repo: parsed.repo,
             capability: spec.capability,
@@ -251,7 +251,6 @@ export function createSpecDriftDetectionService(
             detectedAt: now,
             createdBy: input.actorId,
           });
-          findings.push(created);
           bySource.untracked_spec_change += 1;
         }
       }
@@ -267,7 +266,7 @@ export function createSpecDriftDetectionService(
           : [];
         const allMismatches = [...(parsed.periodicAuditMismatches ?? []), ...runnerMismatches];
         for (const mismatch of allMismatches) {
-          const created = await options.repository.insertFinding({
+          drafts.push({
             orgId: input.orgId,
             repo: parsed.repo,
             capability: mismatch.capability,
@@ -285,11 +284,18 @@ export function createSpecDriftDetectionService(
             detectedAt: now,
             createdBy: input.actorId,
           });
-          findings.push(created);
           bySource.periodic_agent_audit += 1;
         }
       }
 
+      const findings = options.repository.persistScan
+        ? await options.repository.persistScan(
+            input.orgId,
+            parsed.repo,
+            drafts,
+            !!(parsed.testTraces || parsed.testFileSources),
+          )
+        : await Promise.all(drafts.map((draft) => options.repository.insertFinding(draft)));
       await options.audit.record(
         { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
         'spec.drift_scan_completed',
@@ -335,6 +341,7 @@ export function createSpecDriftDetectionService(
           { driftId: finding.id, linkedWorkId: finding.linkedWorkId, problemCode: 'spec.drift_work_already_created' },
         );
       }
+      if (finding.status !== 'open') throw new FasrunError(ErrorCodes.CONFLICT, '漂移已处理');
       if (!options.onCreateFixWork) {
         throw new FasrunError(ErrorCodes.SERVICE_NOT_IMPLEMENTED, 'Fix-work creation hook is not configured', {
           problemCode: 'spec.drift_work_hook_missing',

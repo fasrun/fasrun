@@ -330,7 +330,8 @@ it.each(['light', 'dark'] as const)(
           works.push(issue);
           return respond({ accepted: 1, pending: 0, duplicates: 0 });
         }
-        if (path.endsWith('/current'))
+        if (path.endsWith('/repos/summary')) return respond({ items: [{ repo, traceVerified: false }], totalRepos: 1 });
+        if (path.endsWith('/catalog'))
           return respond({
             repo,
             capabilities: [
@@ -669,7 +670,13 @@ it.each(['light', 'dark'] as const)(
       await click('同步仓库 Issue');
       expect(el.textContent).toContain('新增 1 项工作');
       await accessible();
+      const beforeSpecs = called.length;
       await render('/specs');
+      expect(called.slice(beforeSpecs).filter((path) => path.startsWith('/api/spec/'))).toEqual([
+        '/api/spec/v1/repos/summary',
+        '/api/spec/v1/catalog?repo=' + encodeURIComponent(repo),
+        '/api/spec/v1/drifts?repo=' + encodeURIComponent(repo),
+      ]);
       expect(get('page-current-specs')?.textContent).toContain('R-orders-001');
       await render('/knowledge');
       expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');

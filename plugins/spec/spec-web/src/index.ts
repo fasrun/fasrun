@@ -13,3 +13,4 @@ export {
   XINGHE_ORG_MAIN_SPEC_ID,
   XINGHE_SPEC_DRIFT_FINDINGS,
 } from './xinghe-spec-data.js';
+export type { CatalogSource, RepositorySpecsProps } from './types.js';

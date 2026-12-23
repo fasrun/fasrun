@@ -1,6 +1,8 @@
 import { registrationOptions, registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
+import { snapshotTraces } from './snapshot-traces.js';
+import type { TestTraceEntry } from '@fasrun/plugin-spec-common';
 // The public contract cannot select a base URL, submit arbitrary config, or read decrypted secrets.
 import { gitEndpoint, gitRegistration, gitRepo, readGitRemote, type GitReader } from './git-remote.js';
 import { sign } from 'node:crypto';
@@ -61,6 +63,7 @@ export interface GithubSnapshot {
   sha: string;
   fasfile: string;
   specFiles: Record<string, string>;
+  testTraces?: TestTraceEntry[] | undefined;
 }
 const endpoint = '/internal/connect/v1/github';
 function invalid(message: string): never {
@@ -293,7 +296,7 @@ export function registerGithubOnboarding(
           .parse(commit.sha);
         const tree = await api<{
           truncated: boolean;
-          tree: { type: string; path: string; sha: string; size: number }[];
+          tree: { mode?: string; type: string; path: string; sha: string; size: number }[];
         }>(base + '/git/trees/' + sha + '?recursive=1', token);
         if (tree.truncated) invalid('目录树不完整');
         const snapshot: GithubSnapshot = { repo, branch, sha, fasfile: '', specFiles: {} };
@@ -312,6 +315,15 @@ export function registerGithubOnboarding(
           else snapshot.specFiles[file.path] = content;
         }
         if (!snapshot.fasfile) invalid('缺少 Fasfile');
+        snapshot.testTraces = await snapshotTraces(
+          tree.tree.filter((f) => f.type === 'blob' && f.mode !== '120000'),
+          async (hash) => {
+            if (!/^[a-f0-9]{40}$/i.test(hash)) invalid('测试文件无效');
+            const blob = await api<{ content: string; encoding: string }>(base + '/git/blobs/' + hash, token);
+            if (blob.encoding !== 'base64' || blob.content.length > 1500000) invalid('测试文件无效');
+            return Buffer.from(blob.content, 'base64').toString('utf8');
+          },
+        );
         return snapshot;
       }
       const stats = { accepted: 0, duplicates: 0, pending: 0 };

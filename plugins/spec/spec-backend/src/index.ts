@@ -56,3 +56,4 @@ export { createSpecSearchProvider, type SearchableSpecMetadata } from './applica
 export { createDriftFindingRepository, type DriftFindingRepository } from './infrastructure/drift-repository.js';
 export { syncCurrentSpecs, createSpecRepository, type SpecRepository } from './infrastructure/spec-repository.js';
 export { specOrchestrationStepsModule, specPlugin as default, specPlugin } from './starter/plugin.js';
+export { createCatalogReader } from './infrastructure/catalog-reader.js';

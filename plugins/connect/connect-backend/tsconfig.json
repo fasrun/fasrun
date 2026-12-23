@@ -16,6 +16,7 @@
     { "path": "../connect-common" },
     { "path": "../connect-node" },
     { "path": "../../entry/entry-common" },
-    { "path": "../../entry/entry-node" }
+    { "path": "../../entry/entry-node" },
+    { "path": "../../spec/spec-common" }
   ]
 }
