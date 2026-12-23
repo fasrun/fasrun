@@ -1814,6 +1814,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const cache = await knowledgeRepo.getLatestFasfileCache(orgId, repo);
         const summary = cache?.parsedSummary;
         const specFiles = (summary?.specFiles ?? {}) as Record<string, string>;
+        let mainline = summary?.mainline as GithubSnapshot['mainline'];
         let testTraces = summary?.testTraces as GithubSnapshot['testTraces'];
         if (actor && cache && !testTraces && typeof summary?.integrationId === 'string') {
           const fresh = await github<GithubSnapshot>(orgId, actor, {
@@ -1822,6 +1823,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             repo,
           });
           testTraces = fresh.testTraces;
+          mainline = fresh.mainline ?? mainline;
           if (testTraces) {
             const traces = testTraces;
             await withOrganizationLock(knowledgeDb, orgId, 'repo:' + repo, async (db) => {
@@ -1830,7 +1832,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 throw new FasrunError(ErrorCodes.CONFLICT, '仓库已更新，请先同步仓库', {
                   problemCode: 'spec.trace_unavailable',
                 });
-              await cacheSnapshotTraces(db('knowledge'), orgId, cache.id, traces);
+              await cacheSnapshotTraces(db('knowledge'), orgId, cache.id, traces, mainline);
               await syncCurrentSpecs(db('spec'), orgId, repo, specFiles, fresh.sha, actor, traces);
             });
           }
@@ -1840,6 +1842,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           revision: cache?.commitSha ?? '',
           specFiles,
           ...(testTraces ? { testTraces } : {}),
+          ...(mainline ? { mainline } : {}),
         };
       }),
   });
@@ -1972,6 +1975,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             })
           : previous;
         const { branch, sha, fasfile, specFiles } = snapshot;
+        // A transient read failure must not erase a complete trace set for this same snapshot.
+        const last = await createKnowledgeRepository(db('knowledge')).getLatestFasfileCache(orgId, repo);
+        const prior =
+          last?.commitSha === sha && last.branch === branch && last.parsedSummary.integrationId === integration.id
+            ? last.parsedSummary
+            : undefined;
+        const testTraces = snapshot.testTraces ?? (prior?.testTraces as GithubSnapshot['testTraces']);
         const cached = await service.syncFasfileCache({
           orgId,
           actorId,
@@ -1997,12 +2007,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           snapshot: {
             integrationId: integration.id,
             specFiles,
-            ...(snapshot.testTraces ? { testTraces: snapshot.testTraces } : {}),
+            ...(testTraces ? { testTraces } : {}),
+            ...(snapshot.mainline ? { mainline: snapshot.mainline } : {}),
           },
         });
-        const specCount = await syncCurrentSpecs(db('spec'), orgId, repo, specFiles, sha, actorId, snapshot.testTraces);
+        const specCount = await syncCurrentSpecs(db('spec'), orgId, repo, specFiles, sha, actorId, testTraces);
+        // A complete snapshot can reconcile trace gaps; no periodic agent or work creation on sync.
+        if (testTraces) {
+          await driftService(db('spec'), teamOrchestrationService).scanDrifts({
+            orgId,
+            actorId,
+            requestId,
+            payload: { repo, specFiles, testTraces, runPeriodicAudit: false },
+          });
+        }
         await createConnectStoreRepository(db('connect')).rememberProbeRepository(integration, repo);
-        return { setting, specCount, branch, commitSha: cached.commitSha };
+        return { setting, specCount, branch, traceVerified: !!testTraces, commitSha: cached.commitSha };
       });
     },
   });

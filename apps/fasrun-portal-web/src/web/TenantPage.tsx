@@ -557,7 +557,12 @@ export function TenantPage(props: Props) {
       runRepository(async () => {
         try {
           const result = await portalApi.sync(repo);
-          return msg('已同步 Fasfile 与 ') + result.specCount + msg(' 份规格。');
+          return (
+            msg('已同步 Fasfile 与 ') +
+            result.specCount +
+            msg(' 份规格。') +
+            (result.traceVerified === false ? msg('测试追溯未采集完整，请稍后重新同步。') : '')
+          );
         } finally {
           done?.();
         }
@@ -592,7 +597,12 @@ export function TenantPage(props: Props) {
                       }
                       const result = await portalApi.connect(input);
                       done();
-                      return msg('仓库已接入，已同步 ') + result.specCount + msg(' 份规格。');
+                      return (
+                        msg('仓库已接入，已同步 ') +
+                        result.specCount +
+                        msg(' 份规格。') +
+                        (result.traceVerified === false ? msg('测试追溯未采集完整，请稍后重新同步。') : '')
+                      );
                     }),
                   sync: syncRepository,
                 },

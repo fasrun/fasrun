@@ -11,6 +11,7 @@ import {
   RunDriftScanInputSchema,
   type DriftSourceKind,
   type DriftStatus,
+  type MainlineCheck,
   type TestTraceEntry,
 } from '@fasrun/plugin-spec-common';
 import type { ArchivedDesignIndexService, SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
@@ -28,6 +29,7 @@ export type ResolveRepoSpecSnapshotFn = (
   readonly specFiles: Readonly<Record<string, string>>;
   readonly testFileSources?: Readonly<Record<string, string>>;
   readonly testTraces?: readonly TestTraceEntry[];
+  mainline?: MainlineCheck;
 }>;
 
 export interface RegisterSpecRoutesOptions {
@@ -145,7 +147,13 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
       ...(snapshot.testTraces ? { testTraces: snapshot.testTraces } : {}),
     });
     return {
-      catalog: snapshot.branch ? { ...catalog, branch: snapshot.branch } : catalog,
+      catalog: {
+        ...catalog,
+        ...(snapshot.branch ? { branch: snapshot.branch } : {}),
+        ...(snapshot.mainline && snapshot.mainline.revision === snapshot.revision
+          ? { mainline: snapshot.mainline }
+          : {}),
+      },
       teamId: binding?.teamId ?? null,
       revision: snapshot.revision ?? '',
     };

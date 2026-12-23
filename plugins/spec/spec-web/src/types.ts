@@ -59,6 +59,7 @@ export interface SpecWebStateSnapshot {
   readonly orgName: string;
   readonly repo?: string;
   readonly branch?: string | undefined;
+  readonly mainline?: SpecCatalogResponse['mainline'];
   readonly lifecycle?: SpecLifecycle | undefined;
   readonly traceVerified?: boolean;
   readonly requirements: readonly SpecRequirementItem[];

@@ -24,6 +24,7 @@ import {
   type UpsertRepoSettingInput,
 } from '@fasrun/plugin-knowledge-common';
 import {
+  type MainlineCheck,
   type TestTraceEntry,
   buildFasfileConstraintsSummary,
   parseAndValidateFasfile,
@@ -65,6 +66,7 @@ export interface KnowledgeGovernanceService {
       integrationId: string;
       specFiles: Record<string, string>;
       testTraces?: readonly TestTraceEntry[];
+      mainline?: MainlineCheck;
     };
     readonly actorId: string;
     readonly requestId: string;

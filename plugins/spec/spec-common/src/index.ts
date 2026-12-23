@@ -40,6 +40,7 @@ export {
   type SpecCatalogCapability,
   type SpecCatalogRequirement,
   type SpecCatalogResponse,
+  type MainlineCheck,
   type SpecCatalogScenario,
   type SpecDriftFinding,
   type TestTraceEntry,

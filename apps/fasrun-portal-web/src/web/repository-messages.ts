@@ -14,6 +14,10 @@ export const repositoryMessages = createMessages({
   重新加载: ['Reload', '重新載入'],
   查看现行规格: ['View current specs', '查看現行規格'],
   '同步 Fasfile 与规格': ['Sync Fasfile and specs', '同步 Fasfile 與規格'],
+  '测试追溯未采集完整，请稍后重新同步。': [
+    'Test trace collection is incomplete. Sync again later.',
+    '測試追溯未採集完整，請稍後重新同步。',
+  ],
   ' 份规格。': [' specs.', ' 份規格。'],
   '已同步 Fasfile 与 ': ['Synced Fasfile and ', '已同步 Fasfile 與 '],
   仓库操作: ['Repository actions', '儲存庫操作'],

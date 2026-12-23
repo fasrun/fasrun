@@ -7,13 +7,17 @@ interface BlobRef {
 }
 
 // Only annotations leave the gateway. An incomplete scan must never be mistaken for zero coverage.
-export async function snapshotTraces(files: BlobRef[], read: (sha: string) => Promise<string>) {
-  const tests = files.filter(
+export function testBlobs(files: BlobRef[]) {
+  return files.filter(
     ({ path }) =>
       !/(?:^|\/)(?:node_modules|vendor|dist|coverage|\.git|fasrun)(?:\/|$)/.test(path) &&
       /(?:^|\/)(?:tests?|__tests__|spec)\/|(?:^|\/)test_|(?:[._](?:test|spec)|Test[s]?)\./i.test(path) &&
       /\.(?:[cm]?[jt]sx?|py|go|java|kt|rb|rs|cs|cpp|c|php|swift|scala|feature|sh|vue|exs)$/i.test(path),
   );
+}
+
+export async function snapshotTraces(files: BlobRef[], read: (sha: string) => Promise<string>) {
+  const tests = testBlobs(files);
   let bytes = 0;
   if (tests.length > 1000 || tests.some((f) => f.size > 1000000 || (bytes += f.size) > 16000000)) return undefined;
   const traces: TestTraceEntry[] = [];

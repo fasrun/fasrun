@@ -1,3 +1,4 @@
+import { FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
 import { Changes, Editor, Overlay, Close } from './Lifecycle.js';
@@ -106,8 +107,8 @@ function DriftDetails({
             {label} <span className="tabular">{drifts.filter((d) => !kind || d.sourceKind === kind).length}</span>
           </button>
         ))}
-        {actions.scan && canCreateFixWork && (
-          <button className="btn btn-primary" disabled={actions.busy} onClick={actions.scan}>
+        {actions.scan && canCreateFixWork && drifts.some((d) => d.status === 'open') && (
+          <button className="btn btn-primary btn-xs" disabled={actions.busy} onClick={actions.scan}>
             执行漂移核对
           </button>
         )}
@@ -229,6 +230,7 @@ function summarize(spec: SpecRequirementItem, related: SpecWebStateSnapshot['dri
     issueCount: pending + gaps.length,
     issueScenario,
     warningOnly,
+    implementationDrift: open.some((d) => d.sourceKind === 'periodic_agent_audit'),
     traceFailure,
     fixing,
     verified,
@@ -290,6 +292,18 @@ function SpecsContent({
 }: CurrentSpecsPageProps) {
   const { requirements, drifts, lifecycle } = state;
   const checked = state.traceVerified !== false;
+  const check = state.mainline;
+  const ci = check && { success: 'CI 通过', failure: 'CI 失败', running: 'CI 运行中' }[check.status];
+  const ciTone = check?.status === 'success' ? 'ok' : check?.status === 'failure' ? 'fail' : 'unknown';
+  const ciTitle =
+    check &&
+    '仓库级工作流 #' +
+      check.runId +
+      ' · ' +
+      check.revision.slice(0, 8) +
+      ' · ' +
+      new Date(check.runAt).toLocaleString('zh-CN') +
+      '，未上报逐场景结果';
   const submit = canCreateFixWork ? actions.submit : undefined;
   const [confirm, setConfirm] = useState('');
   const [view, setView] = useState(0);
@@ -302,12 +316,14 @@ function SpecsContent({
   const [query, setQuery] = useState('');
   const [source, setSource] = useState('');
   const [expanded, setExpanded] = useState(!state.repo);
+  const [showHistory, setShowHistory] = useState(false);
   const [evidence, setEvidence] = useState<SpecDriftFindingView>();
   const [inspector, setInspector] = useState<{ id: string; tab: InspectorTab }>();
   const [editor, setEditor] = useState<{ spec?: SpecRequirementItem }>();
   const tabs = useId();
   const search = (localQuery ?? query).trim().toLowerCase();
   const pending = drifts.filter((d) => d.status === 'open');
+  const hasPending = pending.length > 0;
   const changes = lifecycle?.changes ?? [];
   const active = changes.filter((c) => !['archived', 'rejected'].includes(c.status));
   const archived = changes.filter((c) => c.status === 'archived');
@@ -345,7 +361,14 @@ function SpecsContent({
       const issueCount = failed + item.issueCount;
       const issue = issueCount > 0;
       const scenario = spec.scenarios[runs.indexOf(false)]?.id ?? item.issueScenario;
-      const status = failed || item.traceFailure ? 'fail' : item.missing ? 'warn' : passed ? 'ok' : 'unknown';
+      const status =
+        item.implementationDrift || failed || item.traceFailure
+          ? 'fail'
+          : item.missing
+            ? 'warn'
+            : passed
+              ? 'ok'
+              : 'unknown';
       const icon = issue ? (failed || !item.warningOnly ? 'fail' : 'warn') : 'ok';
       const traced = spec.scenarios.filter((sc) =>
         sc.traceStatus ? sc.traceStatus === 'covered' : sc.tracedTestIds.length,
@@ -400,6 +423,7 @@ function SpecsContent({
     const cap = match.spec.capability;
     reset(cap);
     setTreeOpen(true);
+    setShowHistory(false);
     setExpanded(false);
     const sorted = items.filter((i) => i.spec.capability === cap).sort((a, b) => a.spec.id.localeCompare(b.spec.id));
     setSort('id');
@@ -453,18 +477,20 @@ function SpecsContent({
     <>
       <Heading>
         {switcher}
-        <button
-          type="button"
-          className={'header-status-pill ' + (pending.length || !checked ? 'has-warn' : '')}
-          aria-expanded={view === 0 && expanded}
-          title={view === 0 && expanded ? '收起漂移提示' : '展开漂移提示'}
-          onClick={toggleDrifts}
-        >
-          <span className="pill-ico">
-            <ShieldAlert size={15} aria-hidden="true" />
-          </span>
-          <span>漂移提示 {pending.length} 条</span>
-        </button>
+        {hasPending && (
+          <button
+            type="button"
+            className="header-status-pill has-warn"
+            aria-expanded={view === 0 && expanded}
+            title={view === 0 && expanded ? '收起漂移提示' : '展开漂移提示'}
+            onClick={toggleDrifts}
+          >
+            <span className="pill-ico">
+              <ShieldAlert size={15} aria-hidden="true" />
+            </span>
+            <span>漂移提示 {pending.length} 条</span>
+          </button>
+        )}
         {submit && (
           <button
             className="btn btn-primary"
@@ -514,14 +540,21 @@ function SpecsContent({
             以能力划分 · 共 {repoCount} 个仓库、{capabilityCount} 个能力
           </span>
           <span className="meta-divider" aria-hidden="true" />
-          <button
-            className="inline-stat-btn ok tabular"
-            title="筛选当前仓库主干全部通过的规格"
-            onClick={() => quick(3)}
-          >
-            <span className="st-dot ok" />
-            主干通过 {lifecycle?.reports.length ? items.filter((i) => i.status === 'ok').length : '—'}
-          </button>
+          {ci && !lifecycle?.reports.length ? (
+            <span className={'status-inline ' + ciTone} title={ciTitle}>
+              <span className={'st-dot ' + ciTone} />
+              主干 {ci}
+            </span>
+          ) : (
+            <button
+              className="inline-stat-btn ok tabular"
+              title="筛选当前仓库主干全部通过的规格"
+              onClick={() => quick(3)}
+            >
+              <span className="st-dot ok" />
+              主干通过 {lifecycle?.reports.length ? items.filter((i) => i.status === 'ok').length : '—'}
+            </button>
+          )}
           <button className="inline-stat-btn err tabular" title="筛选当前仓库失败或异常的规格" onClick={() => quick(1)}>
             <span className="st-dot fail" />
             失败/异常 {items.filter((i) => i.issue).length}
@@ -533,25 +566,36 @@ function SpecsContent({
           <Changes items={view === 1 ? active : archived} />
         ) : (
           <>
-            <section className="drift-strip" aria-label="漂移提示">
-              <div className="drift-strip-head">
-                <div className="drift-strip-title">
-                  <AlertTriangle size={14} />
-                  <button data-testid="specs-open-drift-count" aria-expanded={expanded} onClick={toggleDrifts}>
-                    漂移提示 {pending.length} 条
+            {hasPending && (
+              <section className="drift-strip" aria-label="漂移提示">
+                <div className="drift-strip-head">
+                  <div className="drift-strip-title">
+                    <AlertTriangle size={14} />
+                    <button data-testid="specs-open-drift-count" aria-expanded={expanded} onClick={toggleDrifts}>
+                      漂移提示 {pending.length} 条
+                    </button>
+                    {!checked && <span className="pill pill-amber">未核对（—）</span>}
+                    <span className="drift-strip-note">
+                      来源：追溯、绕过规格的修改、定期核对 · 提示经人确认后才成为工作，agent 不自动修改规格或代码
+                    </span>
+                  </div>
+                  <button className="btn btn-xs btn-ghost" aria-expanded={expanded} onClick={toggleDrifts}>
+                    <span>{expanded ? '收起' : '展开'}</span>
+                    <ChevronDown size={13} aria-hidden="true" />
                   </button>
-                  {!checked && <span className="pill pill-amber">未核对（—）</span>}
-                  <span className="drift-strip-note">
-                    来源：追溯、绕过规格的修改、定期核对 · 提示经人确认后才成为工作，agent 不自动修改规格或代码
-                  </span>
                 </div>
-                <button className="btn btn-xs btn-ghost" aria-expanded={expanded} onClick={toggleDrifts}>
-                  <span>{expanded ? '收起' : '展开'}</span>
-                  <ChevronDown size={13} aria-hidden="true" />
-                </button>
-              </div>
-              {expanded && panel}
-            </section>
+                {expanded && panel}
+              </section>
+            )}
+            {showHistory && !evidence && !hasPending && (
+              <Overlay label="漂移记录" close={() => setShowHistory(false)}>
+                <div className="drawer-header drawer-header-top">
+                  <h2 className="drawer-title">漂移记录</h2>
+                  <Close onClick={() => setShowHistory(false)} />
+                </div>
+                <div className="drawer-body">{panel}</div>
+              </Overlay>
+            )}
             {evidence && (
               <Overlay label="漂移详情" close={() => setEvidence(undefined)}>
                 <div className="drawer-header drawer-header-top">
@@ -559,11 +603,7 @@ function SpecsContent({
                   <Close onClick={() => setEvidence(undefined)} />
                 </div>
                 <div className="drawer-body">
-                  <div className="d-card">
-                    <p>{evidence.summary}</p>
-                    <code>{evidence.affectedPath}</code>
-                  </div>
-                  <pre className="code-view">{JSON.stringify(evidence.evidence, null, 2)}</pre>
+                  <FindingCard finding={evidence} branch={state.branch ?? '默认分支'} />
                 </div>
                 <div className="drawer-footer">
                   <button className="btn btn-outline" onClick={() => setEvidence(undefined)}>
@@ -669,9 +709,38 @@ function SpecsContent({
                           ? '追溯覆盖率 ' + Math.round((100 * covered) / scenes) + '%'
                           : '暂无场景'}
                     </span>
-                    <button className="locate-link" onClick={() => drift()}>
-                      查看漂移提示
-                    </button>
+                    {hasPending ? (
+                      <button className="locate-link" onClick={() => drift()}>
+                        查看漂移提示
+                      </button>
+                    ) : (
+                      <>
+                        {drifts.length > 0 && (
+                          <button
+                            className="locate-link"
+                            onClick={() => {
+                              setSource('');
+                              setShowHistory(true);
+                            }}
+                          >
+                            查看记录
+                          </button>
+                        )}
+                        {actions.scan && canCreateFixWork && (
+                          <button
+                            className="locate-link"
+                            disabled={actions.busy}
+                            onClick={() => {
+                              setSource('');
+                              setExpanded(true);
+                              actions.scan?.();
+                            }}
+                          >
+                            执行漂移核对
+                          </button>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
               </aside>
@@ -745,6 +814,8 @@ function SpecsContent({
                         const key = specKey(r);
                         const open = (tab: InspectorTab = 'source') => setInspector({ id: key, tab });
                         const file = r.scenarios.flatMap((sc) => sc.testFiles ?? sc.tracedTestIds)[0];
+                        const workflow = status === 'unknown' && ci;
+                        const tone = workflow ? ciTone : status;
                         return (
                           <tr
                             tabIndex={-1}
@@ -800,17 +871,20 @@ function SpecsContent({
                                 <span className="scene-main">
                                   {checked ? '追溯 ' + traced + '/' + r.scenarios.length + ' 场景' : '未核对（—）'}
                                 </span>
-                                {file && (
+                                {(file || (checked && item.missing > 0)) && (
                                   <span className="scene-sub-pill mono" title={file}>
-                                    {file.split('/').pop()}
+                                    {file?.split('/').pop() ?? '未绑定单测'}
                                   </span>
                                 )}
                               </button>
                             </td>
                             <td>
-                              <span className={'status-inline ' + status}>
-                                <span className={'st-dot ' + status} />
-                                {{ fail: '测试失败', warn: '缺少用例', ok: '全部通过', unknown: '未采集' }[status]}
+                              <span className={'status-inline ' + tone} title={workflow ? ciTitle : undefined}>
+                                <span className={'st-dot ' + tone} />
+                                {item.implementationDrift
+                                  ? '实现漂移'
+                                  : workflow ||
+                                    { fail: '测试失败', warn: '缺少用例', ok: '全部通过', unknown: '未采集' }[status]}
                               </span>
                             </td>
                             <td>
@@ -910,6 +984,7 @@ function SpecsContent({
                     ? selected.change.workId + ' 正在修改 (' + operations[selected.change.request.operation] + ')'
                     : undefined
                 }
+                workflow={ci}
                 passed={selected.status === 'ok'}
                 drifts={selected.related}
                 initial={inspector.tab}
@@ -918,6 +993,14 @@ function SpecsContent({
                 submit={submit}
                 edit={() => setEditor({ spec: selected.spec })}
                 fix={drift}
+                confirmFix={
+                  canCreateFixWork
+                    ? (d) => {
+                        drift(d);
+                        setConfirm(d.id);
+                      }
+                    : undefined
+                }
               />
             )}
           </>

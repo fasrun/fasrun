@@ -442,9 +442,11 @@ export const portalApi = {
     validateSummary(session, summary);
     return { ...repositoryFields(settings, caches.items), summary };
   },
-  connect: (input: object) => request<{ specCount: number }>(knowledge + 'repos/connect', undefined, input),
+  connect: (input: object) =>
+    request<{ specCount: number; traceVerified: boolean }>(knowledge + 'repos/connect', undefined, input),
   configure: (input: object) => request(knowledge + 'repo-settings', undefined, input, undefined, 'PUT'),
-  sync: (repo: string) => request<{ specCount: number }>(knowledge + 'repos/sync', undefined, { repo }),
+  sync: (repo: string) =>
+    request<{ specCount: number; traceVerified: boolean }>(knowledge + 'repos/sync', undefined, { repo }),
   pull: (id: string, repo: string) =>
     request<{ accepted: number; pending: number; duplicates: number }>(
       integrations + '/' + encodeURIComponent(id) + '/sync-issues',
