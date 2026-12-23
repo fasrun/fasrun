@@ -2,7 +2,7 @@
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import type { DriftSeverity, DriftSourceKind, DriftStatus, SpecDriftFinding } from '@fasrun/plugin-spec-common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql, inArray } from 'drizzle-orm';
 import { driftFinding } from './schema/index.js';
 
 function toDriftFinding(row: typeof driftFinding.$inferSelect): SpecDriftFinding {
@@ -29,7 +29,19 @@ function toDriftFinding(row: typeof driftFinding.$inferSelect): SpecDriftFinding
   };
 }
 
+type DraftFinding = Parameters<DriftFindingRepository['insertFinding']>[0];
+function identity(f: DraftFinding | SpecDriftFinding) {
+  return JSON.stringify([
+    f.capability,
+    f.sourceKind,
+    f.requirementId,
+    f.scenarioId,
+    f.evidence.commitSha,
+    f.sourceKind === 'periodic_agent_audit' ? f.title : null,
+  ]);
+}
 export interface DriftFindingRepository {
+  persistScan?(orgId: string, repo: string, drafts: DraftFinding[], verified: boolean): Promise<SpecDriftFinding[]>;
   insertFinding(input: {
     readonly orgId: string;
     readonly repo: string;
@@ -64,6 +76,62 @@ export interface DriftFindingRepository {
 
 export function createDriftFindingRepository(database: OrgScopedDatabaseService): DriftFindingRepository {
   return {
+    async persistScan(orgId, repo, drafts, verified) {
+      return database.withOrg(orgId, async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${orgId + ':repo:' + repo},0))`);
+        const rows = await tx
+          .select()
+          .from(driftFinding)
+          .where(
+            and(
+              eq(driftFinding.orgId, orgId),
+              eq(driftFinding.repo, repo),
+              inArray(driftFinding.status, ['open', 'work_created']),
+            ),
+          )
+          .for('update');
+        const existing = new Map(rows.map((row) => [identity(toDriftFinding(row)), row]));
+        const fresh = new Map(drafts.map((d) => [identity(d), d]));
+        const result: SpecDriftFinding[] = [];
+        const pending: DraftFinding[] = [];
+        for (const [key, draft] of fresh) {
+          const row = existing.get(key);
+          if (!row) pending.push(draft);
+          else result.push(toDriftFinding(row));
+        }
+        // Only a complete trace snapshot can resolve obsolete trace findings. Other sources may be partial.
+        const obsolete = rows.filter(
+          (r) =>
+            verified &&
+            r.sourceKind === 'missing_test_trace' &&
+            r.status === 'open' &&
+            !fresh.has(identity(toDriftFinding(r))),
+        );
+        if (obsolete.length)
+          await tx
+            .update(driftFinding)
+            .set({
+              status: 'resolved',
+              resolvedAt: new Date(),
+              updatedAt: new Date(),
+              version: sql`${driftFinding.version}+1`,
+            })
+            .where(
+              inArray(
+                driftFinding.id,
+                obsolete.map((row) => row.id),
+              ),
+            );
+        for (let j = 0; j < pending.length; j += 250) {
+          const created = await tx
+            .insert(driftFinding)
+            .values(pending.slice(j, j + 250).map((d) => ({ ...d, id: newId('drf'), status: 'open' })))
+            .returning();
+          result.push(...created.map(toDriftFinding));
+        }
+        return result;
+      });
+    },
     async insertFinding(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const [inserted] = await tx

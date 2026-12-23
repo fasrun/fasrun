@@ -922,6 +922,9 @@ importers:
       '@fasrun/plugin-entry-node':
         specifier: workspace:*
         version: link:../../entry/entry-node
+      '@fasrun/plugin-spec-common':
+        specifier: workspace:*
+        version: link:../../spec/spec-common
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)

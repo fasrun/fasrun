@@ -2,6 +2,8 @@
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
   CreateDriftFixWorkInputSchema,
+  CreateFixRequestSchema,
+  ScanRepoRequestSchema,
   DRIFT_SOURCE_KINDS,
   DRIFT_STATUSES,
   IndexArchivedDesignInputSchema,
@@ -11,12 +13,14 @@ import {
   type TestTraceEntry,
 } from '@fasrun/plugin-spec-common';
 import type { ArchivedDesignIndexService, SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import { ZodError } from 'zod';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { createCatalogReader, CatalogScope } from '../infrastructure/catalog-reader.js';
+import { z, ZodError } from 'zod';
 
 export type ResolveRepoSpecSnapshotFn = (
   orgId: string,
   repo: string,
+  scanActor?: string,
 ) => Promise<{
   readonly specFiles: Readonly<Record<string, string>>;
   readonly testFileSources?: Readonly<Record<string, string>>;
@@ -24,6 +28,11 @@ export type ResolveRepoSpecSnapshotFn = (
 }>;
 
 export interface RegisterSpecRoutesOptions {
+  readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
+  readonly reader?: ReturnType<typeof createCatalogReader>;
+  readonly resolveTeams?: (orgId: string, memberId: string, team?: string | null) => Promise<string[] | undefined>;
+  readonly binding?: (scope: CatalogScope, repo: string) => Promise<{ teamId: string | null } | undefined>;
+  readonly visibleRepos?: (scope: CatalogScope) => Promise<Set<string>>;
   readonly prefix?: string;
   readonly driftService: SpecDriftDetectionService;
   readonly archivedDesignIndexService?: ArchivedDesignIndexService | undefined;
@@ -74,6 +83,49 @@ function sendSpecError(reply: FastifyReply, error: unknown): FastifyReply {
 export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpecRoutesOptions): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
+  async function scope(request: FastifyRequest) {
+    const p = request.fasrunPrincipal!;
+    return {
+      orgId: p.orgId,
+      teams: await options.resolveTeams?.(p.orgId, p.memberId ?? p.principalId, options.teamScope?.(request)),
+    };
+  }
+  const missing = (reply: FastifyReply) => reply.status(404).send({ code: 'spec.repo_not_found', status: 404 });
+  for (const path of ['repos/summary', 'search']) {
+    server.get(
+      prefix + '/' + path,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary:
+              path === 'search' ? 'Search visible current requirements' : 'Summarize visible repository catalogs',
+          },
+        },
+      },
+      async (request, reply) => {
+        if (!request.fasrunPrincipal) return reply.status(401).send({ status: 401 });
+        if (!options.reader) return reply.status(501).send({ status: 501 });
+        try {
+          const access = await scope(request);
+          if (path === 'repos/summary') return await options.reader.summary(access);
+          const query = z
+            .object({
+              q: z.string().trim().min(1).max(256),
+              repo: z.string().trim().min(1).max(256).optional(),
+              limit: z.coerce.number().int().min(1).max(100).default(20),
+              offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+            })
+            .parse(request.query);
+          return await options.reader.search({ ...access, ...query });
+        } catch (error) {
+          return sendSpecError(reply, error);
+        }
+      },
+    );
+  }
+
   for (const path of ['catalog', 'current'])
     server.get(
       prefix + '/' + path,
@@ -91,6 +143,7 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         const query = request.query as { repo?: string };
         const repo = query.repo?.trim() || 'default';
+        if (options.binding && !(await options.binding(await scope(request), repo))) return missing(reply);
         const snapshot = options.resolveRepoSpecSnapshot
           ? await options.resolveRepoSpecSnapshot(principal.orgId, repo)
           : { specFiles: {} };
@@ -124,12 +177,16 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
         ? (query.sourceKind as DriftSourceKind)
         : undefined;
       const status = DRIFT_STATUSES.includes(query.status as DriftStatus) ? (query.status as DriftStatus) : undefined;
-      const items = await options.driftService.listDrifts(principal.orgId, {
+      const access = await scope(request);
+      if (query.repo && options.binding && !(await options.binding(access, query.repo))) return missing(reply);
+      const visible = !query.repo && access.teams ? await options.visibleRepos?.(access) : undefined;
+      const rows = await options.driftService.listDrifts(principal.orgId, {
         ...(query.repo ? { repo: query.repo } : {}),
         ...(query.capability ? { capability: query.capability } : {}),
         ...(sourceKind ? { sourceKind } : {}),
         ...(status ? { status } : {}),
       });
+      const items = visible ? rows.filter((r) => visible.has(r.repo)) : rows;
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -149,14 +206,36 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
-        const payload = RunDriftScanInputSchema.parse(request.body);
+        const { includePeriodicAudit, ...body } = ScanRepoRequestSchema.parse(request.body);
+        if (options.binding && !(await options.binding(await scope(request), body.repo))) return missing(reply);
+        const snapshot =
+          body.specFiles === undefined
+            ? await options.resolveRepoSpecSnapshot?.(
+                principal.orgId,
+                body.repo,
+                principal.memberId ?? principal.principalId,
+              )
+            : undefined;
+        if (!body.specFiles && (!snapshot || (!snapshot.testFileSources && !snapshot.testTraces))) {
+          throw new FasrunError(ErrorCodes.CONFLICT, '尚未采集完整测试追溯，请重新同步仓库后再核对', {
+            problemCode: 'spec.trace_unavailable',
+          });
+        }
+        const payload = RunDriftScanInputSchema.parse({
+          ...(snapshot ? { repo: body.repo, ...snapshot } : body),
+          runPeriodicAudit: includePeriodicAudit ?? body.runPeriodicAudit,
+        });
         const result = await options.driftService.scanDrifts({
           orgId: principal.orgId,
           payload,
           actorId: principal.memberId ?? principal.principalId,
           requestId: String(request.headers['x-request-id'] ?? newId('req')),
         });
-        return reply.status(200).send(result);
+        return reply.status(200).send({
+          ...result,
+          findingCount: result.findings.length,
+          traceVerified: !!(payload.testFileSources || payload.testTraces),
+        });
       } catch (error) {
         return sendSpecError(reply, error);
       }
@@ -179,7 +258,23 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const params = request.params as { id: string };
-        const payload = CreateDriftFixWorkInputSchema.parse(request.body ?? {});
+        const body = CreateFixRequestSchema.parse(request.body ?? {});
+        const finding = await options.driftService.getDrift(principal.orgId, params.id);
+        if (!finding) return missing(reply);
+        const access = await scope(request);
+        const binding = await options.binding?.(access, finding.repo);
+        if (options.binding && !binding) return missing(reply);
+        const teamId = body.teamId ?? binding?.teamId;
+        if (
+          teamId &&
+          ((binding?.teamId && teamId !== binding.teamId) || (access.teams && !access.teams.includes(teamId)))
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
+        const payload = CreateDriftFixWorkInputSchema.parse({
+          ...body,
+          teamId,
+          projectId: body.projectId ?? finding.repo,
+        });
         const result = await options.driftService.createFixWorkFromDrift({
           orgId: principal.orgId,
           driftId: params.id,

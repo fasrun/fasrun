@@ -5,6 +5,7 @@ import type {
   ChangeProposalRecord,
   ChangeProposalStatus,
   CurrentSpecIndexRecord,
+  TestTraceEntry,
   SpecLayerKind,
   SpecLayerRecord,
   SpecLayerStatus,
@@ -111,6 +112,10 @@ export interface SpecRepository {
     readonly specPath: string;
     readonly specVersion: string;
     readonly contentHash: string;
+    readonly catalog?: Pick<
+      typeof currentSpecIndex.$inferInsert,
+      'requirementCount' | 'scenarioCount' | 'coveredScenarioCount' | 'searchEntries'
+    >;
     readonly createdBy: string;
   }): Promise<CurrentSpecIndexRecord>;
 
@@ -278,6 +283,12 @@ export function createSpecRepository(database: OrgScopedDatabaseService): SpecRe
               specPath: input.specPath,
               specVersion: input.specVersion,
               contentHash: input.contentHash,
+              ...(input.catalog ?? {
+                requirementCount: null,
+                scenarioCount: null,
+                coveredScenarioCount: null,
+                searchEntries: null,
+              }),
               updatedAt: new Date(),
               version: existing.version + 1,
             })
@@ -296,6 +307,12 @@ export function createSpecRepository(database: OrgScopedDatabaseService): SpecRe
             specPath: input.specPath,
             specVersion: input.specVersion,
             contentHash: input.contentHash,
+            ...(input.catalog ?? {
+              requirementCount: null,
+              scenarioCount: null,
+              coveredScenarioCount: null,
+              searchEntries: null,
+            }),
             createdBy: input.createdBy,
           })
           .returning();
@@ -334,16 +351,29 @@ export async function syncCurrentSpecs(
   files: Record<string, string>,
   sha: string,
   createdBy: string,
+  traces?: readonly TestTraceEntry[],
 ) {
+  const covered = traces && new Set(traces.filter((t) => t.passed).flatMap((t) => t.scenarioIds));
   const specs = Object.entries(files).map(([path, text]) => {
     const capability = path.slice('fasrun/specs/'.length, -'/spec.md'.length);
     const parsed = parseSpecFile(path, capability, text);
+    const scenarios = parsed.requirements.flatMap((r) => r.scenarios);
     return {
       orgId,
       repo,
       capability: parsed.capability,
       specPath: path,
       specVersion: sha,
+      catalog: {
+        requirementCount: parsed.requirements.length,
+        scenarioCount: scenarios.length,
+        coveredScenarioCount: covered ? scenarios.filter((sc) => covered.has(sc.id)).length : null,
+        searchEntries: parsed.requirements.map((r) => ({
+          id: r.id,
+          title: r.title,
+          content: [r.body, ...r.scenarios.flatMap((sc) => [sc.id, sc.title, sc.body])].join('\n'),
+        })),
+      },
       createdBy,
       contentHash: createHash('sha256').update(text).digest('hex'),
     };

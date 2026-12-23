@@ -258,7 +258,7 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       // Spec sources are provided by the current catalog, not the Fasfile view.
       const publicCache = (cache: Awaited<ReturnType<KnowledgeGovernanceService['listFasfileCaches']>>[number]) => ({
         ...cache,
-        parsedSummary: { ...cache.parsedSummary, specFiles: undefined },
+        parsedSummary: { ...cache.parsedSummary, specFiles: undefined, testTraces: undefined },
       });
       if (query.repo) {
         const latest = await options.knowledgeService.getLatestFasfileCache(principal.orgId, query.repo);

@@ -11,6 +11,7 @@ import type {
   SpecTemplateLayer,
   SpecTemplateRecord,
 } from '@fasrun/plugin-knowledge-common';
+import type { TestTraceEntry } from '@fasrun/plugin-spec-common';
 import { and, desc, eq, max, sql } from 'drizzle-orm';
 import { fasfileCache, orgGuideline, processTemplate, repoSetting, specTemplate } from './schema/index.js';
 
@@ -463,4 +464,32 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
       });
     },
   };
+}
+
+// Project only the latest bound snapshot. The host composes this with the spec index in one RLS transaction.
+export function repoSnapshotQuery(orgId: string, teams?: readonly string[], repo?: string) {
+  return sql`select r.repo,r.team_id,c.synced_at,c.commit_sha,c.parsed_summary
+    from ${repoSetting} r left join lateral (
+      select synced_at,commit_sha,parsed_summary from ${fasfileCache}
+      where org_id=r.org_id and repo=r.repo order by synced_at desc limit 1
+    ) c on true
+    where r.org_id=${orgId}
+    ${teams ? sql`and r.team_id in (select jsonb_array_elements_text(${JSON.stringify(teams)}::jsonb))` : sql``}
+    ${repo ? sql`and r.repo=${repo}` : sql``}`;
+}
+
+export function cacheSnapshotTraces(
+  database: OrgScopedDatabaseService,
+  orgId: string,
+  cacheId: string,
+  traces: readonly TestTraceEntry[],
+) {
+  return database.withOrg(orgId, async (tx) => {
+    await tx
+      .update(fasfileCache)
+      .set({
+        parsedSummary: sql`jsonb_set(${fasfileCache.parsedSummary},'{testTraces}',${JSON.stringify(traces)}::jsonb)`,
+      })
+      .where(and(eq(fasfileCache.orgId, orgId), eq(fasfileCache.id, cacheId)));
+  });
 }

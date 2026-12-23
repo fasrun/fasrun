@@ -1,5 +1,13 @@
 // View models for B8 Current Specifications, Traceability & 3-Source Drift Findings (SF-8 T010, D-9, R-spec-009, TC-UI-005).
-import type { DriftSourceKind, DriftStatus } from '@fasrun/plugin-spec-common';
+import type {
+  DriftSourceKind,
+  DriftStatus,
+  SpecRepoSummary,
+  SpecSearchHit,
+  SpecCatalogResponse,
+  SpecDriftFinding,
+  ScenarioTraceStatus,
+} from '@fasrun/plugin-spec-common';
 
 export interface SpecScenarioItem {
   readonly body?: string;
@@ -8,6 +16,7 @@ export interface SpecScenarioItem {
   readonly given: string;
   readonly when: string;
   readonly then: string;
+  readonly traceStatus?: ScenarioTraceStatus | 'unchecked';
   readonly tracedTestIds: readonly string[];
 }
 
@@ -33,8 +42,9 @@ export interface SpecDriftFindingView {
   readonly severity: 'high' | 'medium' | 'low';
   readonly title: string;
   readonly summary: string;
+  readonly evidence?: Readonly<Record<string, unknown>>;
   readonly affectedPath: string;
-  readonly requirementId?: string;
+  readonly requirementId?: string | undefined;
   readonly status: DriftStatus;
   readonly fixWorkId?: string | null;
   readonly detectedAt: string;
@@ -43,11 +53,30 @@ export interface SpecDriftFindingView {
 export interface SpecWebStateSnapshot {
   readonly orgId: string;
   readonly orgName: string;
+  readonly traceVerified?: boolean;
   readonly requirements: readonly SpecRequirementItem[];
   readonly drifts: readonly SpecDriftFindingView[];
 }
 
 export interface SpecWebActions {
-  readonly createDriftFixWork: (drift: SpecDriftFindingView) => void;
+  readonly scan?: () => void;
+  readonly busy?: boolean;
+  readonly createDriftFixWork: (drift: SpecDriftFindingView) => void | Promise<void>;
   readonly dismissDrift?: (driftId: string) => void;
+}
+
+export interface CatalogSource {
+  summary(signal: AbortSignal): Promise<{ items: SpecRepoSummary[]; totalRepos: number }>;
+  load(repo: string, signal: AbortSignal): Promise<{ catalog: SpecCatalogResponse; drifts: SpecDriftFinding[] }>;
+  search(q: string, offset: number, signal: AbortSignal): Promise<{ items: SpecSearchHit[]; total: number }>;
+  scan(repo: string): Promise<unknown>;
+  createDriftFixWork(id: string): Promise<unknown>;
+}
+export interface RepositorySpecsProps {
+  orgId: string;
+  orgName: string;
+  teamNames: ReadonlyMap<string, string>;
+  summaries: readonly SpecRepoSummary[];
+  source: CatalogSource;
+  canCreateFixWork: boolean;
 }

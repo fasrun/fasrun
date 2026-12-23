@@ -60,19 +60,24 @@ export function SpecInspector({
     return () => el?.close();
   }, []);
   const markdown =
-    spec.body ||
-    [
-      '# ' + spec.id + ' ' + spec.title,
-      ...spec.scenarios.map((sc) =>
-        [
-          '## ' + sc.id + ' ' + sc.title,
-          '- GIVEN ' + sc.given,
-          '- WHEN ' + sc.when,
-          '- THEN ' + sc.then,
-          '- 用例 ' + (sc.tracedTestIds.join(', ') || '未关联'),
-        ].join('\n'),
-      ),
-    ].join('\n\n');
+    spec.body !== undefined
+      ? [
+          '### Requirement: ' + spec.id + ' ' + spec.title,
+          spec.body,
+          ...spec.scenarios.map((sc) => '#### Scenario: ' + sc.id + ' ' + sc.title + '\n' + (sc.body ?? '')),
+        ].join('\n\n')
+      : [
+          '# ' + spec.id + ' ' + spec.title,
+          ...spec.scenarios.map((sc) =>
+            [
+              '## ' + sc.id + ' ' + sc.title,
+              '- GIVEN ' + sc.given,
+              '- WHEN ' + sc.when,
+              '- THEN ' + sc.then,
+              '- 用例 ' + (sc.tracedTestIds.join(', ') || '未关联'),
+            ].join('\n'),
+          ),
+        ].join('\n\n');
   const tabs = {
     source: '规格预览 (Markdown)',
     tests: '测试用例追溯',
@@ -125,13 +130,15 @@ export function SpecInspector({
                   <strong>
                     {sc.id} · {sc.title}
                   </strong>
-                  {sc.tracedTestIds.length
-                    ? sc.tracedTestIds.map((id) => (
-                        <span className="mono" key={id}>
-                          {id}
-                        </span>
-                      ))
-                    : '尚未关联任何 TC-* 自动化测试用例标识。'}
+                  {sc.traceStatus === 'unchecked'
+                    ? '未核对（—）'
+                    : sc.tracedTestIds.length
+                      ? sc.tracedTestIds.map((id) => (
+                          <span className="mono" key={id}>
+                            {id}
+                          </span>
+                        ))
+                      : '尚未关联任何 TC-* 自动化测试用例标识。'}
                 </section>
               ))
             : '暂无场景')}

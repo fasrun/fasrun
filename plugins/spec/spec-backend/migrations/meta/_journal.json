@@ -43,6 +43,13 @@
       "when": 1796850001000,
       "tag": "0005_archived_design_index_rls_and_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798070400000,
+      "tag": "0006_catalog_summary",
+      "breakpoints": true
     }
   ]
 }

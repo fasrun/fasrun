@@ -160,3 +160,186 @@ describe('现行规格筛选与修正确认', () => {
     }
   });
 });
+
+describe('多仓库现行规格', () => {
+  for (const theme of ['light', 'dark'] as const)
+    it(
+      '概览、同名能力域、跨仓定位与确认修正 · ' + theme,
+      async () => {
+        const rows = Array.from({ length: 125 }, (_, n) => ({
+          repo: 'org/app-' + String(n).padStart(3, '0'),
+          teamId: n % 2 ? 'B' : 'A',
+          capabilityCount: 1,
+          requirementCount: 1,
+          scenarioCount: 1,
+          coveredScenarioCount: 0,
+          traceVerified: false,
+          openDriftCount: n === 124 ? 1 : 0,
+          workCreatedDriftCount: 0,
+          lastSyncedAt: null,
+        }));
+        const scan = vi.fn(async () => {
+          await Promise.resolve();
+        });
+        const fix = vi.fn(async () => {
+          await Promise.resolve();
+        });
+        const hit = {
+          repo: 'org/app-124',
+          requirementId: 'R-auth-001',
+          title: '登录',
+          capability: 'auth',
+          specPath: 'fasrun/specs/auth/spec.md',
+          snippet: '登录',
+        };
+        const search = vi.fn(() => Promise.resolve({ items: [hit], total: 1 }));
+        const load = vi.fn((repo: string) => {
+          const checked = scan.mock.calls.length > 0;
+          const fixed = fix.mock.calls.length > 0;
+          return Promise.resolve({
+            catalog: {
+              repo,
+              traceVerified: checked,
+              totalRequirements: 1,
+              totalScenarios: 1,
+              coveredScenarios: 0,
+              openDriftCount: 0,
+              capabilities: [
+                {
+                  capability: 'auth',
+                  specPath: hit.specPath,
+                  coveredPaths: [],
+                  totalScenarioCount: 1,
+                  coveredScenarioCount: 0,
+                  openDriftCount: 0,
+                  requirements: [
+                    {
+                      id: hit.requirementId,
+                      title: repo + ' 登录',
+                      body: '登录',
+                      scenarios: [
+                        {
+                          id: 'R-auth-001.S1',
+                          title: '登录',
+                          body: 'GIVEN 登录',
+                          testFiles: [],
+                          testCaseIds: [],
+                          traceStatus: 'missing' as const,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            drifts: checked
+              ? [
+                  {
+                    ...XINGHE_SPEC_DRIFT_FINDINGS[0]!,
+                    repo,
+                    capability: 'auth',
+                    requirementId: hit.requirementId,
+                    scenarioId: 'R-auth-001.S1',
+                    linkedWorkId: fixed ? 'wrk_demo' : null,
+                    status: fixed ? ('work_created' as const) : ('open' as const),
+                    evidence: { specPath: hit.specPath },
+                    resolvedAt: null,
+                    createdAt: '',
+                    updatedAt: '',
+                    createdBy: 'me',
+                    version: 1,
+                  },
+                ]
+              : [],
+          });
+        });
+        const source = {
+          load,
+          search,
+          summary: () => Promise.resolve({ items: rows, totalRepos: rows.length }),
+          scan,
+          createDriftFixWork: fix,
+        };
+        const { container, unmount } = renderElement(
+          <FasrunThemeProvider theme={theme}>
+            <main>
+              <CurrentSpecsPage
+                orgId="org"
+                orgName="组织"
+                teamNames={
+                  new Map([
+                    ['A', '甲'],
+                    ['B', '乙'],
+                  ])
+                }
+                summaries={rows}
+                source={source}
+                canCreateFixWork
+              />
+            </main>
+          </FasrunThemeProvider>,
+        );
+        const get = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+        async function click(selector: string) {
+          await act(async () => {
+            get(selector).click();
+            await Promise.resolve();
+          });
+        }
+        function type(label: string, value: string) {
+          const el = get('input[aria-label="' + label + '"]');
+          act(() => {
+            Reflect.set(HTMLInputElement.prototype, 'value', value, el);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+        }
+        async function accessible() {
+          const { violations } = await axe.run(container);
+          expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+        }
+        try {
+          expect(load).not.toHaveBeenCalled();
+          expect(get('tbody button').textContent).toBe(hit.repo);
+          expect(container.querySelectorAll('tbody tr')).toHaveLength(25);
+          await accessible();
+          await click('[aria-label="仓库排序"]');
+          await click('[role=option]:last-child');
+          expect(get('tbody button').textContent).toBe('org/app-000');
+          await click('tbody tr');
+          expect(load).toHaveBeenCalledTimes(1);
+          expect(get('.sc-title-btn').textContent).toContain('org/app-000');
+          expect(container.textContent).toContain('未核对（—）');
+          expect(get('.kpi-grid').textContent).not.toContain('0%');
+          await click('.repo-switch button');
+          type('搜索并切换仓库', '088');
+          await click('.repo-options button:last-child');
+          expect(get('.sc-title-btn').textContent).toContain('org/app-088');
+          await click('.seg-density button:last-child');
+          type('搜索规格', 'R-auth-001');
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 320));
+          });
+          expect(search).toHaveBeenCalledTimes(1);
+          await click('.spec-hit');
+          expect(get('.sc-title-btn').textContent).toContain(hit.repo);
+          expect(container.querySelectorAll('[data-testid=cap-filter-auth]')).toHaveLength(1);
+          expect(container.querySelector('.drift-panel')).toBeNull();
+          await accessible();
+          await click('.spec-tabs button:last-child');
+          expect(container.querySelector('.spec-card')).toBeNull();
+          await click('.dp-head-right .btn-primary');
+          expect(scan).toHaveBeenCalledWith(hit.repo);
+          expect(container.textContent).toContain('缺失用例追溯');
+          await click('.dr-right button');
+          expect(fix).not.toHaveBeenCalled();
+          await accessible();
+          await click('.confirm-box .btn-primary');
+          expect(fix).toHaveBeenCalledWith(XINGHE_SPEC_DRIFT_FINDINGS[0]!.id);
+          expect(container.textContent).toContain('wrk_demo');
+        } finally {
+          unmount();
+        }
+      },
+      30000,
+    );
+});
