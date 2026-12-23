@@ -8,7 +8,7 @@ import {
   type IntegrationProvider,
   type RotationInput,
 } from '@fasrun/plugin-connect-common';
-import { Select, useFasrunLocale } from '@fasrun/ui';
+import { ArrowRight, Layers, PenLine, SlidersHorizontal, Select, useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
@@ -33,11 +33,15 @@ const labels = {
 };
 const statuses = { todo: '待处理', in_progress: '进行中', in_review: '评审中', done: '已完成' };
 export function MappingEditor({
+  readOnly = false,
+  edit,
   item,
   teams,
   disabled,
   change,
 }: {
+  readOnly?: boolean;
+  edit?: (() => void) | undefined;
   item: Pick<Integration, 'provider' | 'fieldMapping' | 'teamStatusMapping'>;
   teams: readonly { teamId: string; name: string }[];
   disabled: boolean;
@@ -58,6 +62,94 @@ export function MappingEditor({
   const [team, setTeam] = useState('default');
   const choices = new Map([['default', msg('默认团队映射')], ...teams.map((t) => [t.teamId, t.name] as const)]);
   for (const r of rows) if (!choices.has(r.teamId)) choices.set(r.teamId, r.teamId);
+  const teamSelect = (
+    <Select aria-label={msg('团队')} className="field-select" value={team} onValueChange={setTeam}>
+      {[...choices].map(([key, label]) => (
+        <option key={key} value={key}>
+          {label}
+        </option>
+      ))}
+    </Select>
+  );
+  function statusFor(workStatus: (typeof workStatuses)[number]) {
+    const fallback =
+      rows.find((r) => r.teamId === 'default' && r.workStatus === workStatus) ??
+      initial.teamStatusMapping.find((r) => r.workStatus === workStatus)!;
+    return { fallback, override: rows.find((r) => r.teamId === team && r.workStatus === workStatus) };
+  }
+  if (readOnly)
+    return (
+      <div className="cx-mappings" data-fasrun-form="">
+        <section className="cx-section">
+          <div className="cx-between">
+            <div>
+              <h3>
+                <Layers size={14} />
+                {msg('统一工单模型 · 字段映射')}
+              </h3>
+              <p>{msg('定义 Fasrun 统一工单模型与外部平台字段的同步方向')}</p>
+            </div>
+            {edit && (
+              <button className="btn btn-secondary btn-sm" type="button" disabled={disabled} onClick={edit}>
+                <PenLine size={12} />
+                {msg('编辑映射')}
+              </button>
+            )}
+          </div>
+          <div className="cx-fields">
+            <table aria-label={msg('统一工单模型 · 字段映射')}>
+              <thead>
+                <tr>
+                  <th scope="col">{msg('Fasrun 字段')}</th>
+                  <th scope="col">{msg('外部平台字段名')}</th>
+                  <th scope="col">{msg('同步策略')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ticketFields.map((key) => {
+                  const { field, direction } = fields[key];
+                  return (
+                    <tr key={key}>
+                      <th scope="row">{msg(labels[key])}</th>
+                      <td className="mono">{field}</td>
+                      <td>
+                        <span className={'cx-direction ' + direction}>
+                          {msg(direction === 'read' ? '只读' : direction === 'both' ? '双向' : '回写')}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section className="cx-section">
+          <div className="cx-between">
+            <div>
+              <h3>
+                <SlidersHorizontal size={14} />
+                {msg('工作状态 → 工单状态（按团队）')}
+              </h3>
+              <p>{msg('团队留空的状态自动沿用默认映射')}</p>
+            </div>
+            {teamSelect}
+          </div>
+          <div className="cx-state-map">
+            {workStatuses.map((key) => {
+              const { fallback, override } = statusFor(key);
+              return (
+                <div key={key}>
+                  <strong>{msg(statuses[key])}</strong>
+                  <ArrowRight size={13} />
+                  <code className="mono">{override?.ticketStatus || fallback.ticketStatus}</code>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+    );
   return (
     <div data-fasrun-form="">
       <fieldset className="mapping-settings">
@@ -96,20 +188,12 @@ export function MappingEditor({
         </div>
         <div className="mapping-heading">
           <strong>{msg('工作状态 → 工单状态（按团队）')}</strong>
-          <Select aria-label={msg('团队')} className="field-select" value={team} onValueChange={setTeam}>
-            {[...choices].map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </Select>
+          {teamSelect}
         </div>
         <div className="mapping-grid">
           {workStatuses.map((workStatus) => {
             const isRow = (row: (typeof rows)[number]) => row.teamId === team && row.workStatus === workStatus;
-            const fallback =
-              rows.find((row) => row.teamId === 'default' && row.workStatus === workStatus) ??
-              initial.teamStatusMapping.find((row) => row.workStatus === workStatus)!;
+            const { fallback, override } = statusFor(workStatus);
             return (
               <label key={workStatus} className="map-line status-line">
                 {msg(statuses[workStatus])}
@@ -119,7 +203,7 @@ export function MappingEditor({
                   maxLength={100}
                   required={team === 'default'}
                   placeholder={fallback.ticketStatus}
-                  value={rows.find(isRow)?.ticketStatus ?? ''}
+                  value={override?.ticketStatus ?? ''}
                   onChange={(e) => {
                     const ticketStatus = e.target.value;
                     const rest = rows.filter((r) => !isRow(r));
@@ -263,10 +347,12 @@ export function PolicyFields({
   );
 }
 export function ConnectorTabs({
+  logCount = 0,
   tabs,
   value,
   change,
 }: {
+  logCount?: number;
   tabs: string[];
   value: string;
   change: (tab: string) => void;
@@ -276,7 +362,8 @@ export function ConnectorTabs({
     <div className="cx-tabs">
       {tabs.map((tab) => (
         <button key={tab} type="button" aria-pressed={tab === value} onClick={() => change(tab)}>
-          {msg(tab)}
+          {msg(tab === '工单映射' ? '工单与状态映射' : tab)}
+          {tab === '事件与验证日志' && ' (' + logCount + ')'}
         </button>
       ))}
     </div>

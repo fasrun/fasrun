@@ -57,6 +57,7 @@ export {
   Inbox,
   KeyRound,
   Layers,
+  PenLine,
   Loader2,
   Menu,
   MessageCircleQuestion,

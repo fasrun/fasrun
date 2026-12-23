@@ -2,9 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Copy, EllipsisVertical, Settings, useFasrunLocale } from '@fasrun/ui';
 import { defaultMappings } from '@fasrun/plugin-connect-common';
 import { PlatformIcon } from './PlatformIcon.js';
-import { timeline } from './ConnectorDetail.js';
+import { ConnectionStatus, credentialLabel, HealthBars } from './connector-display.js';
 import { repositoryMessages } from './repository-messages.js';
-import { statusLabels } from './management-page.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
 function policyLabel(i: Integration) {
@@ -59,14 +58,8 @@ export function ConnectorRow({
   const mapping = i.provider !== 'feishu';
   const fields = Object.values(i.fieldMapping ?? defaultMappings(i.provider).fieldMapping);
   const writes = fields.filter((f) => f.direction !== 'read').length;
-  const recent = timeline(i).slice(0, 10);
   const sub = i.healthStatus === 'degraded' ? i.lastSyncSummary : msg('同步') + ' ' + stamp(i.lastSyncedAt);
-  const providerLabel =
-    i.provider === 'github' && i.credentials?.some((c) => c.secretKind === 'private_key')
-      ? 'GitHub App'
-      : i.provider === 'github' && i.credentials?.some((c) => c.secretKind === 'access_token')
-        ? 'GitHub PAT'
-        : i.providerLabel;
+  const providerLabel = credentialLabel(i);
   const sha = i.keyFingerprint;
   const canCopy = !!sha && sha !== '—';
   return (
@@ -125,27 +118,14 @@ export function ConnectorRow({
         <span>{msg(policyLabel(i))}</span>
       </div>
       <div>
-        <span data-testid={'c9-health-' + i.id} className={'status-badge ' + i.healthStatus}>
-          <span className="pulse-dot" />
-          {msg(statusLabels[i.healthStatus])}
-        </span>
+        <ConnectionStatus item={i} />
       </div>
       <button
         className="cx-stack cx-health"
         aria-label={msg('事件与验证日志') + ' ' + i.name}
         onClick={() => inspect('事件与验证日志')}
       >
-        <span className="cx-bars">
-          {Array.from({ length: 10 }, (_, j) => {
-            const log = recent[9 - j];
-            return <i key={j} title={log ? stamp(log.at) + ' · ' + log.status : undefined} className={log?.status} />;
-          })}
-        </span>
-        <span>
-          {i.eventCount24h == null
-            ? '—'
-            : i.eventCount24h + ' · ' + (i.eventMedianMs == null ? '—' : Math.round(i.eventMedianMs) + ' ms')}
-        </span>
+        <HealthBars item={i} stamp={stamp} />
       </button>
       <div className="cx-actions">
         {verify}

@@ -373,6 +373,7 @@ export function ToastStack({ items, onDismiss }: { items: readonly ShellToast[];
 
 type OverlayProps = { title: string; subtitle?: string; children: ReactNode; onClose: () => void; testId?: string };
 function Overlay({
+  heading,
   subtitle,
   title,
   children,
@@ -381,7 +382,7 @@ function Overlay({
   drawer = false,
   size,
   actions,
-}: { drawer?: boolean; size?: DrawerSize; actions?: ReactNode } & OverlayProps) {
+}: { drawer?: boolean; size?: DrawerSize; actions?: ReactNode; heading?: ReactNode } & OverlayProps) {
   const locale = useFasrunLocale();
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -431,7 +432,11 @@ function Overlay({
         }}
       >
         <header>
-          {subtitle ? (
+          {heading ? (
+            <div id={id} className="fr-drawer-heading">
+              {heading}
+            </div>
+          ) : subtitle ? (
             <div className="fr-drawer-heading">
               <strong id={id}>{title}</strong>
               <p>{subtitle}</p>
@@ -441,7 +446,16 @@ function Overlay({
           )}
           {actions}
           <Button
-            size={subtitle ? 'sm' : 'xs'}
+            size={drawer || subtitle ? 'sm' : 'xs'}
+            className={drawer ? 'fr-drawer-close' : undefined}
+            style={
+              drawer
+                ? {
+                    backgroundColor: 'var(--fr-close-bg,transparent)',
+                    color: 'var(--fr-close-fg,var(--fasrun-color-text-secondary))',
+                  }
+                : undefined
+            }
             iconOnly
             variant="ghost"
             aria-label={(locale === 'en' ? 'Close ' : locale === 'zh-TW' ? '關閉' : '关闭') + title}
@@ -456,7 +470,7 @@ function Overlay({
   );
 }
 type DrawerSize = 'sm' | 'md' | 'lg' | 'notifications';
-export function SlideOverDrawer(props: OverlayProps & { actions?: ReactNode; size?: DrawerSize }) {
+export function SlideOverDrawer(props: OverlayProps & { actions?: ReactNode; size?: DrawerSize; heading?: ReactNode }) {
   return <Overlay {...props} drawer />;
 }
 export function ConfirmDialog({
