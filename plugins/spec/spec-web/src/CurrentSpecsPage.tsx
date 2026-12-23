@@ -143,8 +143,8 @@ function DriftDetails({
               )}
             </div>
             <div className="drift-item-actions">
-              <button className="btn btn-xs btn-outline" onClick={() => showEvidence(d)}>
-                查看证据
+              <button className="btn btn-xs btn-secondary" onClick={() => showEvidence(d)}>
+                {d.sourceKind === 'untracked_spec_change' && d.evidence?.commitSha ? '查看提交' : '查看差异'}
               </button>
               <div className="dr-right">
                 {open ? (

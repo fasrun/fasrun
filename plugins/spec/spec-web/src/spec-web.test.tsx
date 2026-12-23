@@ -244,6 +244,52 @@ describe('多仓库现行规格', () => {
       unmount();
     }
   });
+  it('规格编辑器只在有修改时确认放弃，取消和 Esc 保留场景与表单', () => {
+    const spec = XINGHE_CURRENT_REQUIREMENTS[0]!;
+    const submit = vi.fn();
+    const { container, unmount } = renderElement(
+      <CurrentSpecsPage
+        canCreateFixWork
+        actions={{ submit, createDriftFixWork: vi.fn() }}
+        state={{
+          orgId: XINGHE_ORG_MAIN_SPEC_ID,
+          orgName: '星河科技',
+          repo: spec.repo,
+          requirements: [spec],
+          drifts: [],
+          lifecycle: { revision: 'abc', changes: [], reports: [] },
+        }}
+      />,
+    );
+    const get = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+    const click = (selector: string) => act(() => get(selector).click());
+    const escape = (selector: string) =>
+      act(() => {
+        get(selector).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+    try {
+      click('.page-header .btn-primary');
+      click('.fr-drawer-close');
+      expect(get('dialog')).toBeNull();
+      click('.page-header .btn-primary');
+      click('#spec-editor .btn-outline');
+      click('.drawer-footer .btn-outline');
+      expect(get('.spec-modal').textContent).toContain('放弃未提交的修改');
+      click('.spec-modal .btn-secondary');
+      expect(get('.spec-modal')).toBeNull();
+      expect(container.querySelectorAll('.sc-edit-card')).toHaveLength(2);
+      escape('.drawer');
+      escape('.spec-modal');
+      expect(get('.spec-modal')).toBeNull();
+      expect(container.querySelectorAll('.sc-edit-card')).toHaveLength(2);
+      click('.fr-drawer-close');
+      click('.spec-modal .btn-danger-soft');
+      expect(get('dialog')).toBeNull();
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
   it('按能力建议编号、展示来源路径，并在确认后提交分步场景', async () => {
     const repo = 'org/refunds';
     const submit = vi.fn(async () => {
@@ -651,7 +697,8 @@ describe('多仓库现行规格', () => {
           await click('.fr-drawer-close');
           await click('.header-status-pill');
           expect(get('.drift-strip-body').textContent).toContain('发起工作修正');
-          await click('.drift-item-actions .btn-outline');
+          expect(get('.drift-item-actions .btn-secondary').textContent).toBe('查看差异');
+          await click('.drift-item-actions .btn-secondary');
           expect(get('dialog').textContent).toContain(hit.specPath);
           await click('.drawer-footer .btn-outline');
           await click('.dr-right button');
