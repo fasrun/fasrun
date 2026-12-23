@@ -1031,9 +1031,9 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
-/* Keep the repository header and filters in the slot while long lists scroll. */
-.fr-shell .fr-content:has(> .repo-page) {height:100%;grid-template-rows:minmax(0,1fr)}
-.fr-shell .fr-content > .repo-page {min-height:0}
+/* Keep list workspaces in the content slot. Each list owns its scrolling and pagination. */
+.fr-shell .fr-content:has(> :is(.repo-page,.c9-connectors)) {height:100%;grid-template-rows:minmax(0,1fr)}
+.fr-shell .fr-content > :is(.repo-page,.c9-connectors) {min-height:0}
 .fr-shell .fr-tip {
   position: fixed;
   z-index: 700;
@@ -1759,6 +1759,13 @@
 }
 .fr-shell[data-surface='admin']:not([data-mobile='true']) .fr-body > main {
   padding: var(--fasrun-workspace-gap) var(--fasrun-workspace-gap) 72px;
+}
+.fr-shell[data-surface='admin']:not([data-mobile='true']) .fr-body > main:has(> .fr-content > .c9-connectors) {
+  padding-bottom: var(--fasrun-workspace-gap);
+  overflow: hidden;
+}
+[data-theme='light'] .fr-body > main:has(> .fr-content > .c9-connectors) {
+  background: #f5f7fb;
 }
 .fr-shell .fr-content h1:not(.hb-title, .repo-title h1, .agent-greeting h1) {
   font-size: 17px !important;

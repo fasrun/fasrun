@@ -184,11 +184,8 @@ export const connectorStyles = `
 .c9 .btn>.c9-busy {animation:fr-spin .9s linear infinite}
 
 .c9 .kpi-number{font-variant-numeric:tabular-nums}
-.c9 .accordion{display:block}
-.c9 .connector-head,.c9 .mapping-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.c9 .mapping-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .c9 .connector-name{display:inline-flex;gap:6px;align-items:center;border:0;padding:0;background:transparent;text-align:left}
-.c9 .connector-name[aria-expanded=true] svg{transform:rotate(90deg)}
-.c9 .connector-panel{border-top:1px solid var(--fasrun-border-subtle);margin-top:16px;padding-top:16px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .c9 .mapping-settings{min-width:0;border:0;padding:0;margin:0;display:grid;gap:16px}
 .c9 .mapping-settings legend{font-weight:600;margin-bottom:14px}
 .c9 .mapping-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:12px 24px}

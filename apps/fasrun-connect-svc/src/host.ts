@@ -134,6 +134,8 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
           problemCode: 'connect.feishu_integration_not_found',
         });
       }
+      if ((integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Read-only Feishu connector cannot send or update cards');
       const secretEnvelope = envelopes.find((e) => e.secretKind === 'app_secret');
       if (!secretEnvelope) {
         throw new FasrunError(ErrorCodes.CONFIG_INVALID, `Feishu integration "${integrationId}" lacks app_secret`, {
@@ -145,7 +147,16 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       const appId = typeof integration.config.appId === 'string' ? integration.config.appId : '';
       const apiBaseUrl =
         typeof integration.config.apiBaseUrl === 'string' ? integration.config.apiBaseUrl : 'https://open.feishu.cn';
-      return createFeishuConnectAdapter({ apiBaseUrl, appId, appSecret });
+      const adapter = createFeishuConnectAdapter({ apiBaseUrl, appId, appSecret });
+      if (!integration.scope.some((key) => key.startsWith('oc_'))) return adapter;
+      return {
+        ...adapter,
+        sendCard(input: Parameters<typeof adapter.sendCard>[0]) {
+          if (input.receiveIdType !== 'chat_id' || !integration.scope.includes(input.receiveId))
+            throw new FasrunError(ErrorCodes.FORBIDDEN, 'Chat outside Feishu connector scope');
+          return adapter.sendCard(input);
+        },
+      };
     };
 
     const feishuQaHandler = createFeishuQaHandler({

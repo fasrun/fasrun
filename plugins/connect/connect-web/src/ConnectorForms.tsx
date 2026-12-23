@@ -1,3 +1,5 @@
+import { ConnectorTabs, PolicyFields, defaultPolicies, MappingEditor } from './connector-settings.js';
+import type { ConnectorMappings, ConnectorPolicies } from '@fasrun/plugin-connect-common';
 import { useState } from 'react';
 import { KeyRound, ShieldCheck, Info, useFasrunLocale } from '@fasrun/ui';
 import {
@@ -34,7 +36,13 @@ function textFields(form: HTMLFormElement): Record<string, string> {
   return values;
 }
 type FormProps = { busy: boolean; close: () => void; error: string };
-function Footer({ busy, close, seal, label }: Omit<FormProps, 'error'> & { seal: string; label: string }) {
+function Footer({
+  busy,
+  close,
+  seal,
+  label,
+  probe,
+}: Omit<FormProps, 'error'> & { seal: string; label: string; probe?: boolean }) {
   const msg = repositoryMessages(useFasrunLocale());
   return (
     <footer className="drawer-footer">
@@ -43,6 +51,11 @@ function Footer({ busy, close, seal, label }: Omit<FormProps, 'error'> & { seal:
         {msg(seal)}
       </span>
       <div className="connector-actions">
+        {probe && (
+          <button type="submit" value="test" className="btn btn-secondary" disabled={busy}>
+            {msg('测试连接')}
+          </button>
+        )}
         <button type="button" className="btn btn-secondary" onClick={close} disabled={busy}>
           {msg('取消')}
         </button>
@@ -143,6 +156,8 @@ function CollaborationFields({ provider }: { provider: 'jira' | 'feishu' }) {
   );
 }
 export function CredentialForm({
+  probe,
+  teams = [],
   clearError,
   busy,
   error,
@@ -150,12 +165,21 @@ export function CredentialForm({
   submit,
   preview,
 }: FormProps & {
+  probe?: boolean;
+  teams?: readonly { teamId: string; name: string }[];
   clearError: () => void;
   preview: boolean;
-  submit: (provider: IntegrationProvider, data: Record<string, string>) => void;
+  submit: (
+    provider: IntegrationProvider,
+    data: Record<string, string>,
+    options?: { testOnly?: boolean; policies: ConnectorPolicies; mappings?: ConnectorMappings },
+  ) => void;
 }) {
   const msg = repositoryMessages(useFasrunLocale());
   const [provider, setProvider] = useState<IntegrationProvider>('github');
+  const [tab, setTab] = useState('基础配置');
+  const [policies, setPolicies] = useState(defaultPolicies);
+  const [mappings, setMappings] = useState<ConnectorMappings>();
   const [app, setApp] = useState(false);
   const github = provider === 'github';
   const [issue, setIssue] = useState('');
@@ -191,155 +215,191 @@ export function CredentialForm({
           setIssue(msg(provider === 'jira' ? '请检查站点地址、项目键和账号凭据。' : '请检查应用凭据及租户或群聊 ID。'));
           return;
         }
-        submit(provider, values);
+        if ((e.nativeEvent.submitter as HTMLButtonElement | null)?.value === 'test')
+          submit(provider, values, { policies, testOnly: true, ...(mappings ? { mappings } : {}) });
+        else if (mappings || policies !== defaultPolicies)
+          submit(provider, values, { policies, ...(mappings ? { mappings } : {}) });
+        else submit(provider, values);
       }}
     >
-      <fieldset className="c9-body" disabled={busy}>
-        {preview && <div className="policy-banner">{msg('演示模式，请勿输入真实凭据。')}</div>}
-        <div className="form-group">
-          <strong className="form-label">{msg('选择接入平台')}</strong>
-          <div className="platform-grid credential-platforms">
-            {(Object.keys(platforms) as IntegrationProvider[]).map((p) => (
-              <button
-                type="button"
-                key={p}
-                data-provider={p}
-                className={'platform-option' + (provider === p ? ' selected' : '')}
-                aria-pressed={provider === p}
-                onClick={() => {
-                  if (provider !== p) {
-                    setIssue('');
-                    clearError();
-                    setProvider(p);
-                    setApp(false);
-                  }
-                }}
-              >
-                <PlatformIcon provider={p} />
-                <span className="platform-option-title">{msg(platforms[p])}</span>
-              </button>
-            ))}
-          </div>
-          <div className="platform-pending" data-provider="routeguard">
-            <PlatformIcon provider="routeguard" />
-            <span>
-              <strong className="platform-option-title">RouteGuard · {msg('组织级凭据')}</strong>
-              <span className="platform-option-desc">{msg('等待 RouteGuard 提供组织级凭据规范，暂不接收密钥。')}</span>
-            </span>
-            <span className="platform-tag">{msg('待接入')}</span>
-          </div>
-        </div>
-        <section className="guide-card">
-          <strong className="guide-title">
-            <Info size={15} />
-            {msg(platforms[provider])} · {msg('权限配置指引')}
-          </strong>
-          <ol className="guide-steps">
-            {hints.map((hint, i) => (
-              <li key={hint}>
-                <span className="step-num">{i + 1}</span>
-                {hint}
-              </li>
-            ))}
-          </ol>
-        </section>
-        <div key={provider} className="form-section">
-          {collaboration ? (
-            <CollaborationFields provider={provider} />
-          ) : (
-            <>
-              <label className="form-group">
-                <span className="form-label">{msg('授权范围')}</span>
-                <textarea
-                  required
-                  name="repo"
-                  className="field-input"
-                  rows={3}
-                  placeholder={github ? 'fasrun/*' : 'gitlab.com/group/*'}
-                />
-                <span className="form-hint">
-                  {msg('可填单仓、多个仓库或命名空间通配。多个路径用换行或逗号分隔，单仓特例优先。')}
+      <ConnectorTabs
+        tabs={provider === 'feishu' ? ['基础配置'] : ['基础配置', '工单映射']}
+        value={tab}
+        change={setTab}
+      />
+      <fieldset
+        className="c9-body"
+        disabled={busy}
+        onInvalidCapture={(e) =>
+          setTab((e.target as HTMLElement).closest('.mapping-settings') ? '工单映射' : '基础配置')
+        }
+      >
+        <div className="form-section" hidden={tab !== '基础配置'}>
+          {preview && <div className="policy-banner">{msg('演示模式，请勿输入真实凭据。')}</div>}
+          <div className="form-group">
+            <strong className="form-label">{msg('选择接入平台')}</strong>
+            <div className="platform-grid credential-platforms">
+              {(Object.keys(platforms) as IntegrationProvider[]).map((p) => (
+                <button
+                  type="button"
+                  key={p}
+                  data-provider={p}
+                  className={'platform-option' + (provider === p ? ' selected' : '')}
+                  aria-pressed={provider === p}
+                  onClick={() => {
+                    if (provider !== p) {
+                      setIssue('');
+                      clearError();
+                      setProvider(p);
+                      setMappings(undefined);
+                      setPolicies(defaultPolicies);
+                      setApp(false);
+                    }
+                  }}
+                >
+                  <PlatformIcon provider={p} />
+                  <span className="platform-option-title">{msg(platforms[p])}</span>
+                </button>
+              ))}
+            </div>
+            <div className="platform-pending" data-provider="routeguard">
+              <PlatformIcon provider="routeguard" />
+              <span>
+                <strong className="platform-option-title">RouteGuard · {msg('组织级凭据')}</strong>
+                <span className="platform-option-desc">
+                  {msg('等待 RouteGuard 提供组织级凭据规范，暂不接收密钥。')}
                 </span>
-              </label>
-              {!github && (
+              </span>
+              <span className="platform-tag">{msg('待接入')}</span>
+            </div>
+          </div>
+          <section className="guide-card">
+            <strong className="guide-title">
+              <Info size={15} />
+              {msg(platforms[provider])} · {msg('权限配置指引')}
+            </strong>
+            <ol className="guide-steps">
+              {hints.map((hint, i) => (
+                <li key={hint}>
+                  <span className="step-num">{i + 1}</span>
+                  {hint}
+                </li>
+              ))}
+            </ol>
+          </section>
+          <div key={provider} className="form-section">
+            {collaboration ? (
+              <CollaborationFields provider={provider} />
+            ) : (
+              <>
                 <label className="form-group">
-                  {msg('校验仓库（选填）')}
-                  <input className="field-input" name="sampleRepo" />
-                  <span className="form-hint">{msg('通配范围未填校验仓库时，仅校验主机和凭据格式。')}</span>
+                  {msg('连接器名称')}
+                  <input
+                    className="field-input"
+                    name="name"
+                    maxLength={120}
+                    placeholder={msg('留空按平台与范围命名')}
+                  />
                 </label>
-              )}
-              {github ? (
-                <div className="form-group">
-                  <strong className="form-label">{msg('授权方式')}</strong>
-                  <div className="auth-segmented">
-                    {[false, true].map((isApp) => (
-                      <button
-                        key={String(isApp)}
-                        type="button"
-                        className={'auth-choice' + (isApp === app ? ' selected' : '')}
-                        aria-pressed={app === isApp}
-                        onClick={() => setApp(isApp)}
-                      >
-                        <span className="auth-choice-top">
-                          <KeyRound size={14} />
-                          {isApp ? 'GitHub App' : 'Fine-grained PAT'}
-                        </span>
-                        <span className="auth-choice-sub">
-                          {msg(isApp ? '组织级短时安装令牌' : '限定授权范围，只读访问')}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
                 <label className="form-group">
-                  {msg('用户名')}
-                  <input className="field-input" name="username" required autoComplete="off" />
-                </label>
-              )}
-              {app ? (
-                <>
-                  <label className="form-group">
-                    App ID
-                    <input className="field-input" required name="appId" inputMode="numeric" />
-                  </label>
-                  <label className="form-group">
-                    Installation ID
-                    <input className="field-input" required name="installationId" inputMode="numeric" />
-                  </label>
-                  <label className="form-group">
-                    {msg('应用私钥（PEM）')}
-                    <textarea
-                      required
-                      name="privateKey"
-                      className="field-input private-key"
-                      autoComplete="off"
-                      rows={4}
-                      spellCheck={false}
-                    />
-                  </label>
-                </>
-              ) : (
-                <Secret name="token" label="访问令牌" required />
-              )}
-              {github && (
-                <div className="optional-card">
-                  <Secret name="webhookSecret" label="Webhook 密钥（选填）" required={false} />
+                  <span className="form-label">{msg('授权范围')}</span>
+                  <textarea
+                    required
+                    name="repo"
+                    className="field-input"
+                    rows={3}
+                    placeholder={github ? 'fasrun/*' : 'gitlab.com/group/*'}
+                  />
                   <span className="form-hint">
-                    {msg('自动推送时填写 GitHub Webhook 使用的同一密钥。本机部署可留空，接入仓库后手动同步 Issue。')}
+                    {msg('可填单仓、多个仓库或命名空间通配。多个路径用换行或逗号分隔，单仓特例优先。')}
                   </span>
-                </div>
-              )}
-            </>
-          )}
+                </label>
+                {!github && (
+                  <label className="form-group">
+                    {msg('校验仓库（选填）')}
+                    <input className="field-input" name="sampleRepo" />
+                    <span className="form-hint">{msg('通配范围未填校验仓库时，仅校验主机和凭据格式。')}</span>
+                  </label>
+                )}
+                {github ? (
+                  <div className="form-group">
+                    <strong className="form-label">{msg('授权方式')}</strong>
+                    <div className="auth-segmented">
+                      {[false, true].map((isApp) => (
+                        <button
+                          key={String(isApp)}
+                          type="button"
+                          className={'auth-choice' + (isApp === app ? ' selected' : '')}
+                          aria-pressed={app === isApp}
+                          onClick={() => setApp(isApp)}
+                        >
+                          <span className="auth-choice-top">
+                            <KeyRound size={14} />
+                            {isApp ? 'GitHub App' : 'Fine-grained PAT'}
+                          </span>
+                          <span className="auth-choice-sub">
+                            {msg(isApp ? '组织级短时安装令牌' : '限定授权范围，只读访问')}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <label className="form-group">
+                    {msg('用户名')}
+                    <input className="field-input" name="username" required autoComplete="off" />
+                  </label>
+                )}
+                {app ? (
+                  <>
+                    <label className="form-group">
+                      App ID
+                      <input className="field-input" required name="appId" inputMode="numeric" />
+                    </label>
+                    <label className="form-group">
+                      Installation ID
+                      <input className="field-input" required name="installationId" inputMode="numeric" />
+                    </label>
+                    <label className="form-group">
+                      {msg('应用私钥（PEM）')}
+                      <textarea
+                        required
+                        name="privateKey"
+                        className="field-input private-key"
+                        autoComplete="off"
+                        rows={4}
+                        spellCheck={false}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <Secret name="token" label="访问令牌" required />
+                )}
+                {github && (
+                  <div className="optional-card">
+                    <Secret name="webhookSecret" label="Webhook 密钥（选填）" required={false} />
+                    <span className="form-hint">
+                      {msg('自动推送时填写 GitHub Webhook 使用的同一密钥。本机部署可留空，接入仓库后手动同步 Issue。')}
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          <PolicyFields provider={provider} value={policies} change={setPolicies} />
         </div>
+        {provider !== 'feishu' && (
+          <div hidden={tab !== '工单映射'}>
+            <MappingEditor key={provider} item={{ provider }} teams={teams} disabled={busy} change={setMappings} />
+          </div>
+        )}
         {(issue || error) && (
           <span role="alert" className="form-error">
             {issue || error}
           </span>
         )}
       </fieldset>
-      <Footer busy={busy} close={close} seal="零明文落库" label="验证并登记" />
+      <Footer probe={!!probe} busy={busy} close={close} seal="零明文落库" label="验证并登记" />
     </form>
   );
 }

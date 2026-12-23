@@ -3,6 +3,8 @@ import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   defaultMappings,
+  connectorPolicies,
+  checkHistory,
   mappingSchema,
   CreateMcpClientInputSchema,
   UpdateMcpClientInputSchema,
@@ -74,7 +76,15 @@ export function createMcpClientRegistryService(
               .flatMap((c) => (c.lastRotatedAt ? [c.lastRotatedAt] : []))
               .sort()
               .at(-1) ?? null,
-          lastEvent: metrics?.events.get(integration.id) ?? null,
+          version: integration.version,
+          policies: connectorPolicies.safeParse(integration.config.policies).data ?? {
+            readOnly: false,
+            reconciliation: true,
+          },
+          checks: checkHistory.safeParse(integration.config.checks).data ?? [],
+          recentEvents: metrics?.recent.get(integration.id) ?? [],
+          lastEvent: metrics?.recent.get(integration.id)?.[0] ?? null,
+          ...(metrics?.stats.get(integration.id) ?? { eventCount24h: 0, eventMedianMs: null }),
           id: integration.id,
           orgId: integration.orgId,
           provider: integration.provider,

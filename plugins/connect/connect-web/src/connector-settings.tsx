@@ -4,9 +4,11 @@ import {
   ticketFields,
   workStatuses,
   type ConnectorMappings,
+  type ConnectorPolicies,
+  type IntegrationProvider,
   type RotationInput,
 } from '@fasrun/plugin-connect-common';
-import { useFasrunLocale } from '@fasrun/ui';
+import { Select, useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
@@ -34,29 +36,31 @@ export function MappingEditor({
   item,
   teams,
   disabled,
-  submit,
+  change,
 }: {
-  item: Integration;
+  item: Pick<Integration, 'provider' | 'fieldMapping' | 'teamStatusMapping'>;
   teams: readonly { teamId: string; name: string }[];
   disabled: boolean;
-  submit: (m: ConnectorMappings) => void;
+  change?: (m: ConnectorMappings) => void;
 }) {
   const msg = repositoryMessages(useFasrunLocale());
   const initial = defaultMappings(item.provider);
-  const [fields, setFields] = useState(item.fieldMapping ?? initial.fieldMapping);
-  const [rows, setRows] = useState(item.teamStatusMapping ?? initial.teamStatusMapping);
+  const [fields, updateFields] = useState(item.fieldMapping ?? initial.fieldMapping);
+  const [rows, updateRows] = useState(item.teamStatusMapping ?? initial.teamStatusMapping);
+  function setFields(next: typeof fields) {
+    updateFields(next);
+    change?.({ fieldMapping: next, teamStatusMapping: rows });
+  }
+  function setRows(next: typeof rows) {
+    updateRows(next);
+    change?.({ fieldMapping: fields, teamStatusMapping: next });
+  }
   const [team, setTeam] = useState('default');
   const choices = new Map([['default', msg('默认团队映射')], ...teams.map((t) => [t.teamId, t.name] as const)]);
   for (const r of rows) if (!choices.has(r.teamId)) choices.set(r.teamId, r.teamId);
   return (
-    <form
-      data-fasrun-form=""
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit({ fieldMapping: fields, teamStatusMapping: rows });
-      }}
-    >
-      <fieldset disabled={disabled} className="mapping-settings">
+    <div data-fasrun-form="">
+      <fieldset className="mapping-settings">
         <legend>{msg('统一工单模型 · 字段映射')}</legend>
         <div className="mapping-grid">
           {ticketFields.map((key) => {
@@ -65,6 +69,7 @@ export function MappingEditor({
               <div className="map-line" key={key}>
                 <span>{msg(labels[key])}</span>
                 <input
+                  disabled={disabled}
                   className="field-input"
                   aria-label={msg(labels[key])}
                   value={value.field}
@@ -72,36 +77,32 @@ export function MappingEditor({
                   maxLength={100}
                   onChange={(e) => setFields({ ...fields, [key]: { ...value, field: e.target.value } })}
                 />
-                <select
+                <Select
+                  disabled={disabled}
                   aria-label={msg(labels[key]) + ' · ' + msg('方向')}
-                  className="field-input"
+                  className="field-select"
                   value={value.direction}
-                  onChange={(e) =>
-                    setFields({ ...fields, [key]: { ...value, direction: e.target.value as typeof value.direction } })
+                  onValueChange={(next) =>
+                    setFields({ ...fields, [key]: { ...value, direction: next as typeof value.direction } })
                   }
                 >
                   <option value="read">{msg('只读')}</option>
                   <option value="both">{msg('双向')}</option>
                   <option value="write">{msg('回写')}</option>
-                </select>
+                </Select>
               </div>
             );
           })}
         </div>
         <div className="mapping-heading">
           <strong>{msg('工作状态 → 工单状态（按团队）')}</strong>
-          <select
-            aria-label={msg('团队')}
-            className="field-input"
-            value={team}
-            onChange={(e) => setTeam(e.target.value)}
-          >
+          <Select aria-label={msg('团队')} className="field-select" value={team} onValueChange={setTeam}>
             {[...choices].map(([key, label]) => (
               <option key={key} value={key}>
                 {label}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="mapping-grid">
           {workStatuses.map((workStatus) => {
@@ -113,6 +114,7 @@ export function MappingEditor({
               <label key={workStatus} className="map-line status-line">
                 {msg(statuses[workStatus])}
                 <input
+                  disabled={disabled}
                   className="field-input"
                   maxLength={100}
                   required={team === 'default'}
@@ -130,10 +132,9 @@ export function MappingEditor({
         </div>
         <div className="mapping-heading">
           <span className="form-hint">{msg('团队留空的状态沿用默认映射。')}</span>
-          <button className="btn btn-primary btn-sm">{msg('保存映射')}</button>
         </div>
       </fieldset>
-    </form>
+    </div>
   );
 }
 export function RotationForm({
@@ -173,17 +174,18 @@ export function RotationForm({
         {preview && <div className="policy-banner">{msg('演示模式，请勿输入真实凭据。')}</div>}
         <label className="form-group">
           {msg('凭据类型')}
-          <select
-            className="field-input"
+          <Select
+            className="field-select"
+            aria-label={msg('凭据类型')}
             value={secretKind}
-            onChange={(e) => setKind(e.target.value as RotationInput['secretKind'])}
+            onValueChange={(next) => setKind(next as RotationInput['secretKind'])}
           >
             {kinds.map((k) => (
               <option key={k} value={k}>
                 {msg(secretLabels[k])}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="form-group">
           {msg('新凭据')}
@@ -218,5 +220,65 @@ export function RotationForm({
         </button>
       </footer>
     </form>
+  );
+}
+
+export const defaultPolicies = { readOnly: false, reconciliation: true };
+export function PolicyFields({
+  value,
+  change,
+  provider,
+}: {
+  value: ConnectorPolicies;
+  change: (next: ConnectorPolicies) => void;
+  provider: IntegrationProvider;
+}) {
+  const msg = repositoryMessages(useFasrunLocale());
+  return (
+    <div className="cx-section">
+      <strong>{msg('凭据托管与安全策略')}</strong>
+      {(provider === 'github' || provider === 'jira') && (
+        <span className="form-hint">{msg('启用 Webhook 后强制校验签名。')}</span>
+      )}
+      {provider === 'feishu' && <span className="form-hint">{msg('群聊问答强制按成员权限交集过滤。')}</span>}
+      <label className="cx-between">
+        {msg('只读模式（禁止回写）')}
+        <input
+          type="checkbox"
+          checked={value.readOnly}
+          onChange={(e) => change({ ...value, readOnly: e.target.checked })}
+        />
+      </label>
+      {(provider === 'github' || provider === 'jira') && (
+        <label className="cx-between">
+          {msg('允许对账同步')}
+          <input
+            type="checkbox"
+            checked={value.reconciliation}
+            onChange={(e) => change({ ...value, reconciliation: e.target.checked })}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+export function ConnectorTabs({
+  tabs,
+  value,
+  change,
+}: {
+  tabs: string[];
+  value: string;
+  change: (tab: string) => void;
+}) {
+  const msg = repositoryMessages(useFasrunLocale());
+  return (
+    <div className="cx-tabs">
+      {tabs.map((tab) => (
+        <button key={tab} type="button" aria-pressed={tab === value} onClick={() => change(tab)}>
+          {msg(tab)}
+        </button>
+      ))}
+    </div>
   );
 }

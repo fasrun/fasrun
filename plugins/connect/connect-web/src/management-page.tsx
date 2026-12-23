@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy, KeyRound, ToastStack, X, Search, useFasrunLocale, type ShellToast } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { connectorStyles } from './connector-styles.js';
@@ -22,6 +22,8 @@ export function useManagementPage<Overlay>(
   placeholderKey: string,
   options: Filter[],
   failure?: string,
+  counts?: Partial<Record<Filter, number>>,
+  shortcut = false,
 ) {
   const locale = useFasrunLocale(),
     msg = repositoryMessages(locale);
@@ -33,6 +35,28 @@ export function useManagementPage<Overlay>(
   const [operation, setOperation] = useState('');
   const [toast, setToast] = useState<ShellToast>();
   const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!shortcut || overlay) return;
+    function focusSearch(e: KeyboardEvent) {
+      const input = search.current;
+      if (
+        !input ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        e.shiftKey ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.key.toLowerCase() !== 'k' ||
+        document.querySelector('[role="dialog"],[aria-modal="true"]')
+      )
+        return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    }
+    document.addEventListener('keydown', focusSearch);
+    return () => document.removeEventListener('keydown', focusSearch);
+  }, [shortcut, overlay]);
   const sequence = useRef(0);
   const busy = !!operation || !!props.busy;
   function notify(message: string, tone: ShellToast['tone'] = 'success') {
@@ -127,6 +151,11 @@ export function useManagementPage<Overlay>(
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          {shortcut && !query && (
+            <kbd className="kbd-hint" aria-hidden="true">
+              ⌘K
+            </kbd>
+          )}
           {query && (
             <button
               type="button"
@@ -151,6 +180,7 @@ export function useManagementPage<Overlay>(
               onClick={() => setStatus(key)}
             >
               {msg(statusLabels[key])}
+              {counts && <span className="tab-count">{counts[key] ?? 0}</span>}
             </button>
           ))}
         </div>
@@ -172,6 +202,9 @@ export function useManagementPage<Overlay>(
     setOperation,
     busy,
     status,
+    query,
+    setStatus,
+    copyText,
     notify,
     matches,
     reset,

@@ -1,3 +1,4 @@
+import type { ConnectorMappings } from '@fasrun/plugin-connect-common';
 import { registerConnectorManagement, type ManagementOptions } from './connector-management.js';
 // Control-plane C9 HTTP routes for external integration health overview and MCP pre-registered client management (SF-8 T005, D-5, R-connect-008, TC-MCP-001).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
@@ -68,6 +69,12 @@ function sendConnectAdminError(reply: FastifyReply, error: unknown): FastifyRepl
 export function registerConnectAdminRoutes(server: FastifyInstance, options: RegisterConnectAdminRoutesOptions): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
+  async function validateTeams(orgId: string, data: { provider?: string; mappings?: ConnectorMappings | undefined }) {
+    if (!data.mappings) return;
+    const teams = new Set(['default', ...((await options.management?.teamIds(orgId)) ?? [])]);
+    if (data.provider === 'feishu' || data.mappings.teamStatusMapping.some((row) => !teams.has(row.teamId)))
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查团队映射。');
+  }
   if (options.management) registerConnectorManagement(server, prefix, options.management);
   const collaboration = options.collaboration;
   if (collaboration)
@@ -89,7 +96,8 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
           try {
             const parsed = collaborationRegistration.safeParse({ ...(request.body as object), provider });
             if (!parsed.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查连接器配置和凭据。');
-            return reply.status(201).send(
+            await validateTeams(principal.orgId, parsed.data);
+            return reply.status(parsed.data.testOnly ? 200 : 201).send(
               await collaboration(principal.orgId, principal.memberId ?? principal.principalId, {
                 action: 'register',
                 payload: parsed.data,
@@ -131,13 +139,17 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
             if (action === 'register') {
               const parsed = githubRegistration.safeParse(request.body);
               if (!parsed.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查仓库和 GitHub 凭据。');
-              return reply.status(201).send(await github(principal.orgId, actor, { action, payload: parsed.data }));
+              await validateTeams(principal.orgId, parsed.data);
+              return reply
+                .status(parsed.data.testOnly ? 200 : 201)
+                .send(await github(principal.orgId, actor, { action, payload: parsed.data }));
             }
             if (action !== 'verify' && action !== 'issues') {
               const parsed = gitRegistration.safeParse({ ...(request.body as object), provider: action });
               if (!parsed.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查仓库地址和 HTTPS 凭据。');
+              await validateTeams(principal.orgId, parsed.data);
               return reply
-                .status(201)
+                .status(parsed.data.testOnly ? 200 : 201)
                 .send(await github(principal.orgId, actor, { action: 'registerGit', payload: parsed.data }));
             }
             const { id } = request.params as { id: string };

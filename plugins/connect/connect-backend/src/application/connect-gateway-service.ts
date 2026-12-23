@@ -489,7 +489,11 @@ export function createConnectGatewayService(options: {
         );
       }
 
-      const normalized = adapter.normalizeWebhook(eventType, parsedPayload, integration?.config);
+      if (!integration || integration.disabledAt || integration.provider !== 'jira')
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Inactive Jira connector');
+      const normalized = adapter.normalizeWebhook(eventType, parsedPayload, integration.config);
+      if (integration.config.projectKey && normalized.workItem && !integration.scope.includes(normalized.workItem.repo))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Project outside connector scope');
       return options.storeClient.submitInbox({
         orgId,
         integrationId: input.integrationId,
@@ -526,6 +530,13 @@ export function createConnectGatewayService(options: {
         });
       }
       const adapter = options.providers.get(integration.provider);
+      if (
+        integration.disabledAt ||
+        (integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly ||
+        (integration.config.projectKey && !integration.scope.includes(request.payload.repo)) ||
+        (integration.config.credentialType && !matchesIntegrationScope(integration.scope, request.payload.repo))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Connector writeback is restricted');
       if (!adapter?.executeWriteback) {
         throw new FasrunError(
           ErrorCodes.SERVICE_NOT_IMPLEMENTED,
@@ -605,6 +616,13 @@ export function createConnectGatewayService(options: {
         });
       }
       const adapter = options.providers.get(integration.provider);
+      if (
+        integration.disabledAt ||
+        (integration.config.policies as { reconciliation?: boolean } | undefined)?.reconciliation === false ||
+        (integration.config.projectKey && !integration.scope.includes(request.repo)) ||
+        (integration.config.credentialType && !matchesIntegrationScope(integration.scope, request.repo))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Connector reconciliation is restricted');
       if (!adapter?.fetchReconciliationItems) {
         throw new FasrunError(
           ErrorCodes.SERVICE_NOT_IMPLEMENTED,

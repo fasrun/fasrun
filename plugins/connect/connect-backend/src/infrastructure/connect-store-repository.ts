@@ -1,4 +1,5 @@
-import type { ConnectorMappings, ConnectorDetails } from '@fasrun/plugin-connect-common';
+import { checkHistory } from '@fasrun/plugin-connect-common';
+import type { ConnectorSettings, ConnectorMappings, ConnectorDetails } from '@fasrun/plugin-connect-common';
 // PostgreSQL repository for connect.external_integration and connect.integration_secret (SF-5 T007, D-7).
 // Runs ONLY on fasrun-core-svc (connectStorePlugin); stores opaque AES-256-GCM envelopes and never sees plaintext or master keys.
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -84,8 +85,10 @@ export interface ConnectStoreRepository {
     inboundEvents24h: number;
     medianLatencyMs: number | null;
     failedRetries24h: number;
-    events: Map<string, ConnectorDetails['lastEvent']>;
+    recent: Map<string, NonNullable<ConnectorDetails['recentEvents']>>;
+    stats: Map<string, { eventCount24h: number; eventMedianMs: number | null }>;
   }>;
+  configure(item: ExternalIntegration, settings: ConnectorSettings, enable: boolean): Promise<boolean>;
   saveMappings(orgId: string, id: string, mappings: ConnectorMappings): Promise<boolean>;
   rotateSecret(orgId: string, id: string, env: EncryptedSecretEnvelopePayload, version: number): Promise<boolean>;
   recordIntegrationHealth(orgId: string, integrationId: string, status: 'healthy' | 'degraded'): Promise<void>;
@@ -193,27 +196,80 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
               sql`${webhookDelivery.updatedAt}>=now()-interval '24 hours'`,
             ),
           );
-        const latest = await tx
-          .selectDistinctOn([webhookInbox.integrationId], {
-            id: webhookInbox.integrationId,
+        const ranked = tx
+          .select({
+            integrationId: webhookInbox.integrationId,
             receivedAt: webhookInbox.receivedAt,
             eventType: webhookInbox.eventType,
             status: webhookInbox.status,
+            position:
+              sql<number>`row_number() over (partition by ${webhookInbox.integrationId} order by ${webhookInbox.receivedAt} desc, ${webhookInbox.id} desc)`.as(
+                'position',
+              ),
           })
           .from(webhookInbox)
           .where(eq(webhookInbox.orgId, orgId))
-          .orderBy(webhookInbox.integrationId, sql`${webhookInbox.receivedAt} desc`);
+          .as('ranked');
+        const recent = new Map<string, NonNullable<ConnectorDetails['recentEvents']>>();
+        for (const e of await tx
+          .select()
+          .from(ranked)
+          .where(sql`${ranked.position} <= 10`)
+          .orderBy(ranked.position)) {
+          const records = recent.get(e.integrationId) ?? [];
+          records.push({ receivedAt: e.receivedAt.toISOString(), eventType: e.eventType, status: e.status });
+          recent.set(e.integrationId, records);
+        }
+        const stats = await tx
+          .select({
+            id: webhookInbox.integrationId,
+            eventCount24h: sql<number>`count(*)::int`,
+            eventMedianMs: sql<
+              number | null
+            >`percentile_cont(0.5) within group(order by extract(epoch from (${webhookInbox.processedAt}-${webhookInbox.receivedAt}))*1000)`,
+          })
+          .from(webhookInbox)
+          .where(and(eq(webhookInbox.orgId, orgId), sql`${webhookInbox.receivedAt}>=now()-interval '24 hours'`))
+          .groupBy(webhookInbox.integrationId);
         return {
           inboundEvents24h: inbox!.count,
           medianLatencyMs: inbox!.median,
           failedRetries24h: retries!.count,
-          events: new Map(
-            latest.map((e) => [
-              e.id,
-              { receivedAt: e.receivedAt.toISOString(), eventType: e.eventType, status: e.status },
-            ]),
-          ),
+          recent,
+          stats: new Map(stats.map(({ id, ...values }) => [id, values])),
         };
+      });
+    },
+    async configure(item, settings, enable) {
+      return database.withOrg(item.orgId, async (tx) => {
+        const config: Record<string, unknown> = { ...item.config, policies: settings.policies, ...settings.mappings };
+        if (item.provider === 'jira') config.projectKey = settings.scope[0];
+        const scopeChanged = JSON.stringify(item.scope) !== JSON.stringify(settings.scope);
+        if (scopeChanged) delete config.sampleRepo;
+        if (enable || scopeChanged)
+          config.checks = [
+            { at: new Date().toISOString(), status: 'healthy' },
+            ...(checkHistory.safeParse(config.checks).data ?? []),
+          ].slice(0, 10);
+        const updated = await tx
+          .update(externalIntegration)
+          .set({
+            name: settings.name,
+            scope: settings.scope,
+            config,
+            ...(enable || scopeChanged ? { disabledAt: null, healthStatus: 'healthy' } : {}),
+            updatedAt: new Date(),
+            version: item.version + 1,
+          })
+          .where(
+            and(
+              eq(externalIntegration.orgId, item.orgId),
+              eq(externalIntegration.id, item.id),
+              eq(externalIntegration.version, item.version),
+            ),
+          )
+          .returning({ id: externalIntegration.id });
+        return updated.length === 1;
       });
     },
     async saveMappings(orgId, id, mappings) {
@@ -274,7 +330,12 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
       await database.withOrg(orgId, async (tx) => {
         await tx
           .update(externalIntegration)
-          .set({ healthStatus: status, updatedAt: new Date(), version: sql`${externalIntegration.version} + 1` })
+          .set({
+            healthStatus: status,
+            updatedAt: new Date(),
+            version: sql`${externalIntegration.version} + 1`,
+            config: sql`jsonb_set(${externalIntegration.config}, '{checks}', jsonb_build_array(${JSON.stringify({ at: new Date().toISOString(), status })}::jsonb) || (coalesce(${externalIntegration.config}->'checks','[]'::jsonb) - 9))`,
+          })
           .where(
             and(
               eq(externalIntegration.orgId, orgId),

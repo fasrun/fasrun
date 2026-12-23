@@ -8,6 +8,7 @@ export { OpenAccessPage, type OpenAccessProps } from './open-access-page.js';
 export type {
   ConnectorMetrics,
   ConnectorDetails,
+  ConnectorSettings,
   ConnectorMappings,
   RotationInput,
 } from '@fasrun/plugin-connect-common';

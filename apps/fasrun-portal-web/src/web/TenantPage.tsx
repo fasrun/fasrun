@@ -355,11 +355,15 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
           ...(data.overview ? { metrics: data.overview } : {}),
           onRotate: portalApi.rotate,
           onDisable: portalApi.disableConnector,
+          onEnable: portalApi.enableConnector,
+          onSettings: portalApi.configureConnector,
+          onTestSettings: portalApi.testConnector,
+          canTestRegistration: true,
           onMappings: portalApi.saveMappings,
           onVerify: portalApi.verify,
-          onRegisterCredential: async (provider, payload) => {
+          onRegisterCredential: async (provider, payload, options) => {
             if (provider === 'jira' || provider === 'feishu') {
-              await portalApi.register(payload, provider);
+              await portalApi.register({ ...payload, ...options }, provider);
               return;
             }
             const normalize = (raw: string) => {
@@ -376,6 +380,7 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
             await portalApi.register(
               {
                 ...fields,
+                ...options,
                 ...(scope.length === 1 ? { repo: scope[0] } : { scope }),
                 ...(sampleRepo ? { sampleRepo: normalize(sampleRepo) } : {}),
               },
