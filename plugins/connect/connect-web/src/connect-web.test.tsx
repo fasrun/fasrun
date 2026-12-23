@@ -123,6 +123,10 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
       click('.page-actions .btn-primary');
       const form = container.querySelector('form')!;
+      const providers = ['github', 'gitlab', 'gitee', 'custom', 'jira', 'feishu', 'routeguard'];
+      for (const provider of providers) {
+        expect(form.querySelector(`[data-provider="${provider}"] [data-logo="${provider}"]`)).not.toBeNull();
+      }
       expect(form.querySelector('button[data-provider=routeguard], [data-provider=routeguard] input')).toBeNull();
       expect(form.querySelector('[data-provider=routeguard]')?.textContent).toContain('待接入');
       form.querySelector<HTMLInputElement>('[name=token]')!.value = 'example';
