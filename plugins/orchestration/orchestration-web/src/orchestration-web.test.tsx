@@ -7,9 +7,11 @@ import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AdminDispatchPage,
+  CreateWorkPage,
   createOrchestrationWebPlugin,
   ExecutionDetailPage,
   WorkDetailPage,
+  WorkInspector,
   WorkListPage,
   XINGHE_DETAILED_WORKS,
   XINGHE_DISPATCH_QUEUE,
@@ -70,7 +72,7 @@ function buildActions(): OrchestrationActions {
 }
 
 describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
-  it('renders B3 split-pane work list with failed-execution hint distinct from work status', () => {
+  it('renders B3 work list and preview drawer with failed-execution hint distinct from work status', () => {
     const state = buildState();
     const actions = buildActions();
     const plugin = createOrchestrationWebPlugin({ getState: () => state, actions });
@@ -85,7 +87,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       </FasrunThemeProvider>,
     );
     try {
-      expect(container.querySelector('[data-testid="work-list-split-pane"]')).not.toBeNull();
+      expect(container.querySelector('.wl-heading')?.textContent).toBe('我的工作');
+      expect(container.querySelector('.wl-view')?.textContent).toBe('分组平铺');
       expect(container.querySelector('[data-testid="work-failed-hint-SF-1051"]')?.textContent).toBe('最近一次执行失败');
       act(() => {
         (container.querySelector('[data-testid="work-row-SF-1050"]') as HTMLButtonElement).click();
@@ -111,9 +114,9 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(container.querySelector('table')?.textContent).not.toContain('12.80');
       expect(container.querySelector('table')?.textContent).toContain('4.25');
       click('tbody input');
-      expect(container.querySelector<HTMLInputElement>('thead input')?.indeterminate).toBe(true);
+      expect(container.querySelector<HTMLInputElement>('.wl-batch input')?.indeterminate).toBe(true);
       expect(container.querySelectorAll('.wl-batch button:disabled')).toHaveLength(4);
-      click('thead input');
+      click('.wl-batch input');
       expect(container.querySelectorAll('tbody input:checked')).toHaveLength(2);
       click('.wl-scope button:last-child');
       expect(container.querySelectorAll('tbody tr')).toHaveLength(state.works.length);
@@ -132,6 +135,155 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     }
   });
 
+  it('keeps the list badge text-only and answers a waiting gate from the same preview', async () => {
+    const base = buildState();
+    const work = {
+      ...base.works[0]!,
+      phase: 'execution',
+      status: 'waiting_input' as const,
+      latestRun: { attemptNumber: 3, status: 'waiting_input' },
+      lastExecutionFailed: false,
+      launch: { specLevel: 'standard' },
+    };
+    const submit = vi.fn();
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        state={{ ...base, works: [work], executions: [] }}
+        actions={buildActions()}
+        loadContext={(id) =>
+          Promise.resolve({
+            id,
+            intakeMs: 2000,
+            intakeConfirmationMs: 252000,
+            steps: [],
+            layers: [
+              {
+                id: 'req',
+                layer: 'requirements',
+                status: 'approved',
+                version: 1,
+                prUrl: null,
+                createdAt: '2026-10-01T00:00:00Z',
+                approvedAt: '2026-10-01T00:18:30Z',
+              },
+            ],
+            runs: [],
+          })
+        }
+        getDecision={() => ({
+          id: 'gate',
+          kind: 'waiting_input',
+          createdAt: new Date(Date.now() - 180000).toISOString(),
+          prompt: '按哪个维度计数？',
+          options: [
+            { id: 'merchant', label: '按商户' },
+            { id: 'channel', label: '按渠道', requireNote: true },
+            { id: 'force', label: '强制切换', danger: true },
+          ],
+          recommended: 'merchant',
+          custom: true,
+          submit,
+        })}
+      />,
+    );
+    const click = (selector: string) =>
+      act(async () => {
+        container.querySelector<HTMLElement>(selector)!.click();
+        await Promise.resolve();
+      });
+    try {
+      expect(container.querySelector('.wl-grid .wl-badge svg')).toBeNull();
+      expect(container.querySelector('.wl-spec')?.textContent).toBe('需求 + 设计 + 任务');
+      await click('.wl-title');
+      expect(container.querySelector('.wi-heading .wl-badge svg')).toBeTruthy();
+      expect(container.querySelector('.wi-question')?.textContent).toContain('执行 #3 在等你回答');
+      expect(
+        Array.from(container.querySelectorAll('.wi-progress [data-state=completed] small'), (el) => el.textContent),
+      ).toEqual(['2 秒', '4 分 12 秒', '18 分 30 秒']);
+      expect(container.querySelector('.wi-progress [data-state=waiting]')?.textContent).toContain('已等待 3 分');
+      await click('.wi-question .wi-brand');
+      expect(container.querySelector('.wi-question input')).toBeTruthy();
+      await click('.wi-question button:nth-child(2)');
+      expect(container.querySelector('.wi-question form button:disabled')).toBeTruthy();
+      expect(submit).not.toHaveBeenCalled();
+      await click('.wi-question button:first-child');
+      expect(submit).toHaveBeenCalledWith({ selectedOptionId: 'merchant' });
+      await click('.wi-question button:nth-child(3)');
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain('确认提交方案');
+    } finally {
+      unmount();
+    }
+  });
+
+  it('keeps the selected run usage and the answer draft scoped to the active question', async () => {
+    const submit = vi.fn();
+    const { container, unmount } = renderElement(
+      <WorkInspector
+        work={{ ...buildState().works[0]!, phase: 'execution', status: 'waiting_input' }}
+        initialTab="executions"
+        close={() => {}}
+        todos={undefined}
+        canViewCost
+        decision={{
+          id: 'gate',
+          kind: 'waiting_input',
+          prompt: '按哪个维度计数？',
+          options: [{ id: 'channel', label: '按渠道', requireNote: true }],
+          recommended: undefined,
+          custom: true,
+          submit,
+        }}
+        loadContext={(id) =>
+          Promise.resolve({
+            id,
+            steps: [],
+            layers: [],
+            runs: [3, 2].map((attemptNumber) => ({
+              id: 'run-' + attemptNumber,
+              attemptNumber,
+              branchName: 'branch-' + attemptNumber,
+              updatedAt: '2026-10-01T00:00:00Z',
+              status: attemptNumber === 3 ? 'waiting_input' : 'completed',
+              tokens: attemptNumber === 3 ? 128000 : 45000,
+              costCents: attemptNumber === 3 ? 482 : 137,
+              callMode: 'team_api' as const,
+            })),
+          })
+        }
+      />,
+    );
+    const click = (selector: string) =>
+      act(() => {
+        container.querySelector<HTMLElement>(selector)!.click();
+      });
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥4.82 · 128k tokens');
+      click('.wr-toolbar button:first-child');
+      const input = container.querySelector<HTMLInputElement>('.wr-compose input')!;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', ' 按渠道计数 ', input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      click('.wr-toolbar button:nth-child(2)');
+      click('.wr-compose .wi-brand');
+      expect(submit).toHaveBeenCalledWith({ freeTextAnswer: '按渠道计数' });
+      click('.wr-heading .wi-actions .wr-link');
+      click('.wi-main .wi-card:nth-of-type(2) button');
+      expect(container.querySelector('.wr-heading .wi-top b')?.textContent).toBe('执行 #2');
+      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45k tokens');
+      expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45k tokens');
+      expect(container.querySelector<HTMLInputElement>('.wr-compose input')?.value).toBe('');
+      expect(container.querySelector<HTMLInputElement>('.wr-compose input')?.disabled).toBe(true);
+      expect(submit).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+    }
+  });
+
   it('paginates visible work without leaking selections or unauthorized API costs', () => {
     const state = buildState();
     const work = state.works.find((w) => w.key === 'SF-1050')!;
@@ -140,7 +292,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     try {
       expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
       expect(container.querySelector('table')?.textContent).not.toContain('4.25');
-      act(() => container.querySelector<HTMLInputElement>('thead input')!.click());
+      act(() => container.querySelector<HTMLInputElement>('tbody input')!.click());
+      act(() => container.querySelector<HTMLInputElement>('.wl-batch input')!.click());
       expect(container.querySelectorAll('tbody input:checked')).toHaveLength(10);
       act(() => container.querySelector<HTMLButtonElement>('footer button:last-child')!.click());
       expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
@@ -326,4 +479,281 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       unmount();
     }
   }, 30_000);
+});
+
+it('keeps the shared search frame and resets the empty list without a split view', () => {
+  const state = buildState();
+  const { container, unmount } = renderElement(<WorkListPage state={state} actions={buildActions()} />);
+  try {
+    expect(container.querySelector('.field-frame.field-search input[type=search]')).toBeTruthy();
+    expect(container.textContent).not.toContain('分屏');
+    const input = container.querySelector<HTMLInputElement>('.wl-search input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'no-match-987');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.querySelector('.wl-empty')?.textContent).toContain('没有匹配的工作项');
+    expect(container.querySelector('.wl-empty p')?.textContent).toContain('no-match-987');
+    expect(container.querySelector('.wl-export-trigger:disabled')).toBeTruthy();
+    expect(container.querySelector('.wl-grid footer nav')).toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('.wl-empty button')!.click());
+    expect(input.value).toBe('');
+    expect(container.querySelector('.wl-title')).toBeTruthy();
+  } finally {
+    unmount();
+  }
+});
+
+it.each([true, false])('differentiates zero work from an empty personal scope (%s)', (empty) => {
+  const state = buildState(),
+    onCreateWork = vi.fn();
+  const { container, unmount } = renderElement(
+    <WorkListPage
+      state={{ ...state, works: empty ? [] : state.works }}
+      actions={buildActions()}
+      memberId="missing"
+      onCreateWork={onCreateWork}
+    />,
+  );
+  const click = (s: string) => act(() => container.querySelector<HTMLButtonElement>(s)!.click());
+  try {
+    expect(container.querySelector('.wl-empty h2')?.textContent).toBe(
+      empty ? '还没有任何工作项' : '分配给你的工作已全部清零',
+    );
+    expect(container.querySelector('.wl-grid footer')?.textContent).toContain('显示 0 项 · 口径「我的」');
+    expect(container.querySelector('.wl-export-trigger:disabled')).toBeTruthy();
+    expect(container.querySelector('.wl-create')?.textContent).toBe('新建工作');
+    click('.wl-empty .wl-new');
+    expect(onCreateWork).toHaveBeenCalledWith('');
+    if (!empty) {
+      click('.wl-empty button');
+      expect(container.querySelector('.wl-title')).toBeTruthy();
+      click('.wl-export-trigger');
+      expect(container.querySelectorAll('.wl-export input[type=radio]')).toHaveLength(3);
+      expect(container.querySelector('.wl-export-body strong')?.textContent).toBe(String(state.works.length));
+      expect(container.querySelector('.wl-export button.wl-new:disabled')).toBeTruthy();
+    }
+  } finally {
+    unmount();
+  }
+});
+
+it('rejects a repeated form submission while a work creation request is pending', () => {
+  const submit = vi.fn();
+  const { container, unmount } = renderElement(
+    <CreateWorkPage
+      orgName="组织"
+      teams={[{ teamId: 'team', teamName: '团队' }]}
+      repos={[{ teamId: 'team', repo: 'org/orders', defaultProcessKey: '', defaultAutonomyLevel: 'L1' }]}
+      initialTitle="修复结算"
+      processOptions={[{ key: '', label: '仓库默认流程' }]}
+      busy
+      onSubmit={submit}
+      onCancel={vi.fn()}
+    />,
+  );
+  try {
+    const form = container.querySelector<HTMLFormElement>('[data-testid=create-work-form]')!;
+    expect(container.querySelector<HTMLButtonElement>('[data-testid=create-work-submit]')!.disabled).toBe(true);
+    act(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(submit).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});
+
+it('creates a scoped launch only after a ticket is selected and retains the legacy work defaults', async () => {
+  const submit = vi.fn();
+  const load = vi.fn((teamId: string, repo: string, signal: AbortSignal) => {
+    expect(teamId).toBe('a');
+    expect(signal.aborted).toBe(false);
+    return Promise.resolve({
+      branch: repo === 'org/orders' ? 'release' : 'stable',
+      references: [
+        { kind: 'ticket' as const, id: 'issue', repo: 'org/ledger', label: 'org/ledger#7', title: '补齐对账记录' },
+      ],
+      nodes: [],
+      knowledge: [{ id: 'g1', title: '对账规范' }],
+    });
+  });
+  const { container, unmount } = renderElement(
+    <CreateWorkPage
+      inDrawer
+      orgName="组织"
+      teams={[{ teamId: 'a', teamName: '团队' }]}
+      repos={['org/orders', 'org/ledger'].map((repo) => ({
+        teamId: 'a',
+        repo,
+        defaultProcessKey: repo + '-flow',
+        defaultAutonomyLevel: 'L2',
+      }))}
+      loadOptions={load}
+      onSubmit={submit}
+      onCancel={vi.fn()}
+    />,
+  );
+  const click = (selector: string) =>
+    act(() => {
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+    });
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const executors = container.querySelectorAll<HTMLButtonElement>('[aria-label="执行器"] button');
+    expect(Array.from(executors, (button) => button.textContent?.trim())).toEqual([
+      'Claude Code',
+      'Codex',
+      'Google Antigravity CLI',
+      '按团队策略自动选择',
+    ]);
+    expect(
+      Array.from(executors)
+        .slice(0, 3)
+        .map((button) => button.querySelector('img')?.getAttribute('src')),
+    ).toEqual(['/brands/claude-code.svg', '/brands/codex.svg', '/brands/google-antigravity.svg']);
+    expect(executors[2]?.disabled).toBe(true);
+    expect(executors[3]?.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector<HTMLInputElement>('#wc-title')?.value).toBe('');
+    expect(container.querySelector<HTMLButtonElement>('[data-testid=create-work-callmode-personal]')?.disabled).toBe(
+      true,
+    );
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.mini-chip')!.click();
+      await Promise.resolve();
+    });
+    expect(load.mock.calls[0]![2].aborted).toBe(true);
+    expect(load.mock.calls.at(-1)?.slice(0, 2)).toEqual(['a', 'org/ledger']);
+    click('.knowledge-ref-btn');
+    click('.knowledge-ref-btn');
+    click('.step-card:last-child .choice-card:last-child');
+    act(() => {
+      for (let i = 0; i < 2; i++)
+        container.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      teamId: 'a',
+      repo: 'org/ledger',
+      title: '补齐对账记录',
+      goal: '关联工单 org/ledger#7 · 补齐对账记录\n参考规范：「对账规范」',
+      callMode: 'team_api',
+      maxReplans: 2,
+      processTemplateKey: 'org/ledger-flow',
+      launch: { placement: 'auto', reference: { kind: 'ticket', id: 'issue' }, branch: 'stable', endMode: 'spec_only' },
+    });
+  } finally {
+    unmount();
+  }
+  expect(load.mock.calls.at(-1)?.[2].aborted).toBe(true);
+});
+
+it('selects a machine from a long list, supports switching back to auto and submits its id', async () => {
+  const submit = vi.fn();
+  const { container, unmount } = renderElement(
+    <CreateWorkPage
+      inDrawer
+      orgName="组织"
+      initialTitle="指定机器"
+      teams={[{ teamId: 'a', teamName: '团队' }]}
+      repos={[{ repo: 'org/orders', teamId: 'a', defaultProcessKey: 'flow', defaultAutonomyLevel: 'L2' }]}
+      loadOptions={() =>
+        Promise.resolve({
+          branch: 'main',
+          references: [],
+          knowledge: [],
+          nodes: Array.from({ length: 8 }, (_, i) => ({
+            id: 'node-' + i,
+            name: 'dev-' + i,
+            owned: true,
+            personal: false,
+            teamApi: true,
+            online: i !== 0,
+            active: 0,
+            capacity: 1,
+          })),
+        })
+      }
+      onSubmit={submit}
+      onCancel={vi.fn()}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const cards = container.querySelectorAll<HTMLButtonElement>('.wc-machines button');
+    expect(cards).toHaveLength(9);
+    expect(cards[1]!.disabled).toBe(true);
+    act(() => cards[8]!.click());
+    expect(container.querySelector('.footer-summary')?.textContent).toContain('dev-7');
+    act(() => cards[0]!.click());
+    expect(cards[0]!.getAttribute('aria-pressed')).toBe('true');
+    act(() => cards[8]!.click());
+    act(() => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    });
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({ launch: { placement: { nodeId: 'node-7' } } });
+  } finally {
+    unmount();
+  }
+});
+
+it('uses the latest process level and does not submit a PR for clarification', async () => {
+  const submit = vi.fn();
+  const { container, unmount } = renderElement(
+    <CreateWorkPage
+      inDrawer
+      orgName="组织"
+      initialTitle="澄清任务"
+      teams={[{ teamId: 'a', teamName: '团队' }]}
+      repos={[{ teamId: 'a', repo: 'org/orders', defaultProcessKey: 'old', defaultAutonomyLevel: 'L2' }]}
+      loadOptions={() =>
+        Promise.resolve({
+          branch: 'main',
+          knowledge: [],
+          nodes: [],
+          references: [
+            { kind: 'schedule' as const, id: 'rule', repo: 'org/orders', label: '0 6 * * 1-5', title: '工作日报表' },
+          ],
+          processes: {
+            defaultId: 'current',
+            items: [
+              {
+                id: 'current',
+                name: '开发',
+                version: 2,
+                allowed: ['small' as const, 'clarify' as const],
+                defaultLevel: 'small' as const,
+              },
+            ],
+          },
+        })
+      }
+      onSubmit={submit}
+      onCancel={vi.fn()}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid=create-work-level-small]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector<HTMLButtonElement>('[data-testid=create-work-level-standard]')?.disabled).toBe(true);
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid=create-work-level-clarify]')!.click());
+    act(() => container.querySelector<HTMLButtonElement>('.seg-tab:nth-child(3)')!.click());
+    expect(container.querySelector<HTMLInputElement>('#wc-source')!.value).toContain('0 6');
+    expect(container.querySelector('[data-testid=create-work-clarify-end]')).toBeTruthy();
+    act(() => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    });
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      processTemplateKey: 'current',
+      launch: { specLevel: 'clarify', endMode: 'clarify_only', reference: { kind: 'schedule', id: 'rule' } },
+    });
+  } finally {
+    unmount();
+  }
 });

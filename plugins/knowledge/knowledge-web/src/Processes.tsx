@@ -1,9 +1,21 @@
 import { useState, Fragment } from 'react';
 import { Select, Workflow, Plus, X, ChevronRight } from '@fasrun/ui';
-import { KNOWLEDGE_WORK_TYPES, type KnowledgeWorkType } from '@fasrun/plugin-knowledge-common';
+import {
+  KNOWLEDGE_WORK_TYPES,
+  PROCESS_SPEC_LEVELS,
+  processSpecLevels,
+  type ProcessSpecLevel,
+  type KnowledgeWorkType,
+} from '@fasrun/plugin-knowledge-common';
 import { useTablePage, Sheet, Find, Source } from './KnowledgeControls.js';
 import type { ProcessTemplateView as Flow, KnowledgeWebActions } from './types.js';
 const labels = { feature: '新功能', bug: '缺陷修复', maintenance: '维护', exploration: '技术调研' };
+const levelNames = { small: '小改动', standard: '标准', clarify: '先澄清' };
+const levelHelp = {
+  small: '仅需求层，保留需求评审',
+  standard: '需求、设计和任务三层',
+  clarify: '只澄清与分级，不生成规格或执行代码',
+};
 const steps: Record<string, string> = {
   'spec.draft_requirements': '起草需求',
   'human.approve_requirements': '确认需求',
@@ -230,6 +242,7 @@ export function FlowDetail({
   const [tab, set] = useState(0),
     [index, select] = useState(0);
   const f = versions[index]!;
+  const levels = processSpecLevels(f.frontPhaseDefinition);
   const yaml = Object.entries({
     templateKey: f.templateKey,
     templateVersion: f.templateVersion,
@@ -303,6 +316,10 @@ export function FlowDetail({
             <h3 className="d-card-title">适用条件</h3>
             {f.description}
             <div>工单类型 · {work(f)}</div>
+            <div>
+              规格层级 ·{' '}
+              {levels.allowed.map((l) => levelNames[l] + (l === levels.defaultLevel ? '（默认）' : '')).join('、')}
+            </div>
           </section>
           <section className="d-card">
             <h3 className="d-card-title">前段可信控制流</h3>
@@ -348,6 +365,17 @@ export function FlowEditor({
   const [hours, timeout] = useState(String(flow?.gateTimeoutHours ?? 24)),
     [max, replans] = useState(String(flow?.maxReplans ?? 2)),
     [dirty, mark] = useState(false);
+  const [levels, setLevels] = useState<ReturnType<typeof processSpecLevels>>(() =>
+    flow
+      ? processSpecLevels(flow.frontPhaseDefinition)
+      : { allowed: [...PROCESS_SPEC_LEVELS], defaultLevel: 'standard' },
+  );
+  function toggleLevel(level: ProcessSpecLevel, checked: boolean) {
+    const allowed = PROCESS_SPEC_LEVELS.filter((l) => (l === level ? checked : levels.allowed.includes(l)));
+    if (!allowed.length) return;
+    mark(true);
+    setLevels({ allowed, defaultLevel: allowed.includes(levels.defaultLevel) ? levels.defaultLevel : allowed[0]! });
+  }
   const raw = flow?.frontPhaseDefinition?.['steps'];
   const locked = raw !== undefined && (!Array.isArray(raw) || !raw.every((v) => typeof v === 'string'));
   return (
@@ -367,7 +395,11 @@ export function FlowEditor({
           name: name.trim(),
           description,
           applicableWorkTypes: [...types],
-          frontPhaseDefinition: { ...flow?.frontPhaseDefinition, ...(locked ? {} : { steps: list }) },
+          frontPhaseDefinition: {
+            ...flow?.frontPhaseDefinition,
+            specLevels: levels,
+            ...(locked ? {} : { steps: list }),
+          },
           gateTimeoutHours: Number(hours),
           maxReplans: Number(max),
         });
@@ -424,6 +456,53 @@ export function FlowEditor({
             </label>
           ))}
         </div>
+      </section>
+      <section className="d-card" data-testid="process-spec-levels">
+        <h3 className="d-card-title">规格层级</h3>
+        <div className="wf-sub">勾选新建工作时可用的层级，至少保留一项。保存后，新工作使用此流程的最新版本。</div>
+        <table className="param-table level-options">
+          <thead>
+            <tr>
+              <th>可选层级</th>
+              <th>产出范围</th>
+              <th>默认层级</th>
+            </tr>
+          </thead>
+          <tbody>
+            {PROCESS_SPEC_LEVELS.map((l) => {
+              const enabled = levels.allowed.includes(l);
+              return (
+                <tr key={l}>
+                  <td>
+                    <label className="k-row">
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        disabled={enabled && levels.allowed.length === 1}
+                        onChange={(e) => toggleLevel(l, e.target.checked)}
+                      />
+                      {levelNames[l]}
+                    </label>
+                  </td>
+                  <td>{levelHelp[l]}</td>
+                  <td>
+                    <input
+                      aria-label={'默认层级 · ' + levelNames[l]}
+                      type="radio"
+                      name="process-default-level"
+                      disabled={!enabled}
+                      checked={l === levels.defaultLevel}
+                      onChange={() => {
+                        mark(true);
+                        setLevels({ ...levels, defaultLevel: l });
+                      }}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </section>
       <section className="d-card">
         <div className="k-between">

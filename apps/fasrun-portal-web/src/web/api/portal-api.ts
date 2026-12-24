@@ -1,3 +1,5 @@
+import { currentUserName, personName } from '../member-display.js';
+import type { CreateWorkPageProps, InspectorContext } from '@fasrun/plugin-orchestration-web';
 import type { MachineList, MachineRun } from '@fasrun/plugin-environment-web';
 import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
@@ -64,7 +66,26 @@ export interface WorkbenchSummary {
   onlineNodes: number;
   totalNodes: number;
 }
+export class TodoConflict extends Error {}
+export type WorkContext = InspectorContext;
 export interface Work {
+  latestRun?: { status: string; attemptNumber: number };
+  launch?: { specLevel?: string; reference?: { id: string; kind: string }; branch?: string };
+  callMode?: 'team_api' | 'personal_subscription';
+  costCents?: number;
+  triggerMemberName?: string;
+  dispatchPriority?: number;
+  progress?: {
+    specLevel?: string | null;
+    endMode?: string | null;
+    activeKey?: string | null;
+    total: number;
+    completed: number;
+    failed: number;
+    checks: number;
+    passedChecks: number;
+    failedChecks: number;
+  };
   teamId?: string | null;
   triggerMemberId: string;
   updatedAt: string;
@@ -164,6 +185,8 @@ async function request<T>(
         code: typeof code === 'string' ? code : undefined,
       });
     }
+    if (response.status === 409 && url.endsWith('/resolve'))
+      throw new TodoConflict('该待办已由其他渠道处理，正在刷新。');
     if (response.status === 403) throw Error('当前账号无此操作权限。');
     const detail = response.headers.get('content-type')?.includes('json')
       ? (JSON.parse(text) as { detail?: string }).detail
@@ -223,7 +246,8 @@ interface Proposal extends Omit<Policy, 'status'> {
   createdAt: string;
 }
 interface BudgetUsage {
-  policy: { orgId: string; scopeType: string; scopeRefId: string; monthlyLimit: number };
+  policy: { orgId: string; scopeType: string; scopeRefId: string; monthlyLimit: number; currency?: string };
+  teamApiSpendUsd?: number;
   usagePct: number;
   teamApiCallCount: number;
   personalSubscriptionCallCount: number;
@@ -304,7 +328,12 @@ export const portalApi = {
     const governance = path === '/admin/security-policies' && permissions.has('policy.propose');
     const view = permissions.has('work.view');
     const repoPage = ['/repos', '/knowledge'].includes(path);
-    const catalog = path === '/agent' || path === '/knowledge' || path === '/repos' || path === '/works/new';
+    const catalog =
+      path === '/agent' ||
+      path === '/knowledge' ||
+      path === '/repos' ||
+      path === '/works/new' ||
+      (path === '/works' && permissions.has('work.create'));
     const home = path === '/';
     const insights = permissions.has('insight.usage_view');
     const insightUrl = (page: string) => '/api/insight/v1/me/' + page + weeklyQuery();
@@ -338,8 +367,15 @@ export const portalApi = {
         path === '/works/detail')
         ? get<Options>(knowledge + 'repo-settings')
         : undefined,
-      list<Work>(works, view && ['/', '/works', '/todos', '/repos', '/agent'].includes(path)),
-      view && path === '/works/detail' && id ? get<Work>(works + '/' + encodeURIComponent(id)) : undefined,
+      path === '/works/detail'
+        ? list<Work>(works + '?summary=1', view && !!id).catch(() => [])
+        : list<Work>(
+            ['/', '/works', '/todos'].includes(path) ? works + '?summary=1' : works,
+            view && ['/', '/works', '/todos', '/repos', '/agent'].includes(path),
+          ),
+      view && path === '/works/detail' && id
+        ? get<Work>(works + '/' + encodeURIComponent(id) + '?summary=1')
+        : undefined,
       list<TodoItem>(entry + 'todos' + team, view && ['/', '/works', '/works/detail', '/todos'].includes(path)),
       list<KnowledgeWebStateSnapshot['processTemplates'][number]>(
         knowledge + 'processes' + (path === '/knowledge' ? '?usage=30d' : ''),
@@ -380,6 +416,15 @@ export const portalApi = {
       list<Proposal>(policyUrl + '/proposals', governance),
     ]);
     validateSummary(session, summary);
+    const member = currentUserName(session.user, profile.member.name);
+    const withName = (w: Work) =>
+      !w.triggerMemberId && !w.triggerMemberName
+        ? w
+        : {
+            ...w,
+            triggerMemberName:
+              w.triggerMemberId === session.user.memberId ? member : (personName(w.triggerMemberName) ?? '—'),
+          };
     const repositories = repositoryFields(settings, caches, session.teamId);
     const { repos } = repositories;
     const specs =
@@ -424,10 +469,16 @@ export const portalApi = {
           : machines,
       costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
-      member: profile.member.name,
-      workList: path === '/repos' && session.teamId ? workList.filter((w) => w.teamId === session.teamId) : workList,
-      work,
-      todos,
+      member,
+      workList: (path === '/repos' && session.teamId
+        ? workList.filter((w) => w.teamId === session.teamId)
+        : workList
+      ).map(withName),
+      work: work ? withName(work) : undefined,
+      todos: todos.map((t) => ({
+        ...t,
+        resolvedByName: t.resolvedBy === session.user.memberId ? member : (personName(t.resolvedByName) ?? null),
+      })),
       processes,
       knowledgeProposals,
       templates,
@@ -469,6 +520,10 @@ export const portalApi = {
   machineRuns: async (id: string, signal: AbortSignal) =>
     (await request<{ items: MachineRun[] }>('/api/environment/v1/machines/' + encodeURIComponent(id) + '/runs', signal))
       .items,
+  pollMachines: async (signal: AbortSignal) =>
+    (await request<MachineList>('/api/environment/v1/machines', signal)).items,
+  machineJoinToken: (teamId: string | null) =>
+    request<{ token: string; expiresAt: string }>('/api/environment/v1/machines/join-token', undefined, { teamId }),
   machineSave: (id: string, input: object) =>
     request('/api/environment/v1/machines/' + encodeURIComponent(id) + '/settings', undefined, input),
   machineRemove: (id: string, revision: number) =>
@@ -494,14 +549,32 @@ export const portalApi = {
       undefined,
       { repo },
     ),
+  workCreateOptions: (teamId: string, repo: string, signal: AbortSignal) =>
+    request<Awaited<ReturnType<NonNullable<CreateWorkPageProps['loadOptions']>>>>(
+      '/api/orchestration/v1/work-create-options?' + new URLSearchParams({ teamId, repo }).toString(),
+      signal,
+    ),
   create: (input: object, key: string) => request<{ work: Work }>(works, undefined, input, key),
-  resolve: (id: string, selectedOptionId: string | undefined, decision: string, answerText?: string) =>
-    request(entry + 'todos/' + encodeURIComponent(id) + '/resolve', undefined, {
-      selectedOptionId,
-      answerText,
-      decision: ['approve', 'reject', 'adopt_recommendation'].includes(decision) ? decision : 'answer',
-      channel: 'workbench',
-    }),
+  workContext: (id: string, signal: AbortSignal) =>
+    request<WorkContext>(works + '/' + encodeURIComponent(id) + '?context=1', signal),
+  resolve: (
+    id: string,
+    selectedOptionId: string | undefined,
+    decision: string,
+    answerText?: string,
+    confirmedRisk = false,
+  ) =>
+    request<{ syncResults?: { channel: string; synced: boolean }[] }>(
+      entry + 'todos/' + encodeURIComponent(id) + '/resolve',
+      undefined,
+      {
+        ...(confirmedRisk ? { confirmedRisk } : {}),
+        selectedOptionId,
+        answerText,
+        decision: ['approve', 'reject', 'adopt_recommendation'].includes(decision) ? decision : 'answer',
+        channel: 'workbench',
+      },
+    ),
   notifications: async (session: PortalAuthSession, signal: AbortSignal) => {
     const { items } = await request<{ items: NotificationItem[] }>(entry + 'notifications', signal);
     return items.filter((item) => item.orgId === session.orgId && item.recipientMemberId === session.user.memberId);

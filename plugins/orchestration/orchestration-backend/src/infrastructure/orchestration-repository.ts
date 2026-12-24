@@ -337,8 +337,60 @@ export interface OrchestrationRepository {
   }): Promise<ScheduleRuleRecord | undefined>;
 }
 
-export function createOrchestrationRepository(database: OrgScopedDatabaseService): OrchestrationRepository {
+export function createOrchestrationRepository(database: OrgScopedDatabaseService): OrchestrationRepository & {
+  listLaunchTickets(
+    orgId: string,
+    teamId: string,
+  ): Promise<
+    readonly (Pick<WorkRecord, 'id' | 'projectId' | 'repo' | 'sourceEventKey' | 'title'> & { webhook: boolean })[]
+  >;
+  listProgress(
+    orgId: string,
+    teamId?: string,
+    ids?: string[],
+  ): Promise<
+    ReadonlyMap<
+      string,
+      {
+        specLevel: string | null;
+        endMode: string | null;
+        activeKey: string | null;
+        total: number;
+        completed: number;
+        failed: number;
+        checks: number;
+        passedChecks: number;
+        failedChecks: number;
+      }
+    >
+  >;
+} {
   return {
+    async listLaunchTickets(orgId, teamId) {
+      return database.withOrg(orgId, async (tx) =>
+        tx
+          .select({
+            id: work.id,
+            projectId: work.projectId,
+            repo: work.repo,
+            sourceEventKey: work.sourceEventKey,
+            title: work.title,
+            webhook: sql<boolean>`coalesce(${controlFlowVersion.planDocument}->'metadata'->>'intakeChannel' = 'github_webhook',false)`,
+          })
+          .from(work)
+          .leftJoin(
+            controlFlowVersion,
+            and(
+              eq(controlFlowVersion.orgId, orgId),
+              eq(controlFlowVersion.workId, work.id),
+              eq(controlFlowVersion.phase, 'front'),
+              eq(controlFlowVersion.versionNumber, 1),
+            ),
+          )
+          .where(and(eq(work.orgId, orgId), eq(work.teamId, teamId), eq(work.source, 'external_ticket')))
+          .orderBy(desc(work.updatedAt)),
+      );
+    },
     async findWorkBySourceEventKey(orgId, sourceEventKey) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
@@ -359,6 +411,50 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       });
     },
 
+    // Restrict progress to the current plan so replanning never doubles counts.
+    async listProgress(orgId, teamId, ids) {
+      return database.withOrg(orgId, async (tx) => {
+        const check = sql`${stepRun.catalogKey} in ('spec.check_execution_scope','review.ai_review')`;
+        const rows = await tx
+          .select({
+            workId: work.id,
+            specLevel: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'specLevel')`,
+            endMode: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'endMode')`,
+            activeKey: sql<
+              string | null
+            >`(array_agg(${stepRun.catalogKey} order by ${stepRun.updatedAt} desc,${stepRun.id} desc) filter(where ${stepRun.status} in ('failed','waiting_gate','running','blocked')))[1]`,
+            total: sql<number>`count(${stepRun.id})::int`,
+            completed: sql<number>`(count(*) filter(where ${stepRun.status} in ('completed','skipped')))::int`,
+            failed: sql<number>`(count(*) filter(where ${stepRun.status}='failed'))::int`,
+            checks: sql<number>`(count(*) filter(where ${check} and ${stepRun.status}<>'skipped'))::int`,
+            passedChecks: sql<number>`(count(*) filter(where ${check} and ${stepRun.status}='completed'))::int`,
+            failedChecks: sql<number>`(count(*) filter(where ${check} and ${stepRun.status}='failed'))::int`,
+          })
+          .from(work)
+          .leftJoin(
+            stepRun,
+            and(eq(stepRun.workId, work.id), eq(stepRun.cfvId, work.currentCfvId), eq(stepRun.orgId, orgId)),
+          )
+          .leftJoin(
+            controlFlowVersion,
+            and(
+              eq(controlFlowVersion.orgId, orgId),
+              eq(controlFlowVersion.workId, work.id),
+              eq(controlFlowVersion.phase, 'front'),
+              eq(controlFlowVersion.versionNumber, 1),
+            ),
+          )
+          .where(
+            and(
+              eq(work.orgId, orgId),
+              teamId ? eq(work.teamId, teamId) : undefined,
+              ids ? inArray(work.id, ids) : undefined,
+            ),
+          )
+          .groupBy(work.id);
+        return new Map(rows.map(({ workId, ...value }) => [workId, value]));
+      });
+    },
     async listWorks(orgId, options) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx

@@ -90,6 +90,28 @@ export interface ProcessTemplateRecord {
   readonly version: number;
 }
 
+export const PROCESS_SPEC_LEVELS = ['small', 'standard', 'clarify'] as const;
+export type ProcessSpecLevel = (typeof PROCESS_SPEC_LEVELS)[number];
+const levelSchema = z.enum(PROCESS_SPEC_LEVELS);
+export const ProcessSpecLevelsSchema = z
+  .object({
+    allowed: z.array(levelSchema).min(1).max(3),
+    defaultLevel: levelSchema,
+  })
+  .strict()
+  .refine(
+    (p) => new Set(p.allowed).size === p.allowed.length && p.allowed.includes(p.defaultLevel),
+    '可选规格层级不能重复，且必须包含默认层级',
+  );
+
+// Existing versions have no level policy. Never enable a shorter flow implicitly.
+export function processSpecLevels(
+  definition?: Readonly<Record<string, unknown>>,
+): z.infer<typeof ProcessSpecLevelsSchema> {
+  const parsed = ProcessSpecLevelsSchema.safeParse(definition?.['specLevels']);
+  return parsed.success ? parsed.data : { allowed: ['standard'], defaultLevel: 'standard' };
+}
+
 export const CreateProcessTemplateInputSchema = z
   .object({
     expectedVersion: z.number().int().nonnegative().optional(),
@@ -102,7 +124,13 @@ export const CreateProcessTemplateInputSchema = z
     name: z.string().trim().min(1).max(120),
     description: z.string().trim().max(500).optional(),
     applicableWorkTypes: z.array(z.enum(KNOWLEDGE_WORK_TYPES)).min(1),
-    frontPhaseDefinition: z.record(z.string(), z.unknown()).default({}),
+    frontPhaseDefinition: z
+      .record(z.string(), z.unknown())
+      .refine(
+        (d) => d['specLevels'] === undefined || ProcessSpecLevelsSchema.safeParse(d['specLevels']).success,
+        '规格层级至少选择一项，且必须包含默认层级',
+      )
+      .default({}),
     gateTimeoutHours: z.number().int().min(1).max(720).default(24),
     maxReplans: z.number().int().min(0).max(10).default(2),
   })

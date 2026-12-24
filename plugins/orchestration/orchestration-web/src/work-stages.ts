@@ -1,0 +1,91 @@
+import type { DetailedWorkModel } from './types.js';
+export const stageNames = ['接收', '澄清分级', '规格', '执行', '检查', '评审验收', '合并', '归档'];
+export function repoLabel(path: string) {
+  return path.split('/').at(-1) || '—';
+}
+export function relativeTime(value?: string) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '—';
+  const minutes = Math.floor((Date.now() - Date.parse(value)) / 60000);
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return minutes + ' 分钟前';
+  if (minutes < 1440) return Math.floor(minutes / 60) + ' 小时前';
+  if (minutes < 2880) return '昨天';
+  return new Date(value).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+}
+export function specLabel(w: DetailedWorkModel) {
+  switch (w.progress?.specLevel ?? w.launch?.specLevel) {
+    case 'small':
+      return '仅需求（小改动）';
+    case 'clarify':
+      return '先澄清';
+    case 'standard':
+      return '需求 + 设计 + 任务';
+    default:
+      return w.phase === 'front' && !w.progress?.total ? '待分级' : '—';
+  }
+}
+export function stepStage(key: string) {
+  if (/check_execution_scope|ai_review|^ci\./.test(key)) return 4;
+  if (/triage|clarif/.test(key)) return 1;
+  if (/archive/.test(key)) return 7;
+  if (/merge/.test(key)) return 6;
+  if (/spec|draft/.test(key)) return 2;
+  if (/accept|review/.test(key)) return 5;
+  if (/execut|implement/.test(key)) return 3;
+  return -1;
+}
+export function workStages(w: DetailedWorkModel) {
+  const progress = w.progress;
+  const names = stageNames.slice(
+    0,
+    progress?.endMode === 'clarify_only' ? 2 : progress?.endMode === 'spec_only' ? 3 : 8,
+  );
+  const active = stepStage(progress?.activeKey ?? '');
+  const byStatus: Partial<Record<DetailedWorkModel['status'], number>> = {
+    received: 0,
+    clarifying: 1,
+    specifying: 2,
+    spec_review: 2,
+    executing: 3,
+    checking: 4,
+    pending_review: 5,
+    pending_acceptance: 5,
+    pending_merge: 6,
+  };
+  const complete = w.status === 'completed';
+  const index = complete
+    ? names.length - 1
+    : progress?.failedChecks
+      ? 4
+      : active >= 0
+        ? active
+        : (byStatus[w.status] ?? (w.phase === 'execution' ? 3 : 1));
+  const current = Math.min(index, names.length - 1);
+  const bad = !!progress?.failedChecks || !!progress?.failed || w.lastExecutionFailed;
+  const waiting = [
+    'needs_human',
+    'waiting_input',
+    'spec_review',
+    'pending_review',
+    'pending_acceptance',
+    'pending_merge',
+    'paused',
+  ].includes(w.status);
+  const stages = names.map((name, i) => ({
+    name,
+    status:
+      complete || i < current
+        ? 'completed'
+        : i > current
+          ? 'pending'
+          : bad
+            ? 'failed'
+            : w.status === 'cancelled'
+              ? 'cancelled'
+              : waiting
+                ? 'waiting'
+                : 'running',
+  }));
+  const label = complete ? '已完成' : w.status === 'cancelled' ? '已取消' : names[current];
+  return { stages, label, number: current + 1 + '/' + names.length };
+}

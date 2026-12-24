@@ -4,6 +4,7 @@ import { ErrorCodes, FasrunError, isDataRef, newId, parseDataRef } from '@fasrun
 import type { AuthorizationService, AuthzService } from '@fasrun/plugin-identity-node';
 import {
   computeStructureSignature,
+  WorkLaunchSchema,
   WORK_COST_ESTIMATED_TOPIC,
   type ControlFlowVersion,
   type HistoricalDesignReference,
@@ -157,6 +158,31 @@ export function createTwoPhaseController(options: {
 }): TwoPhaseController {
   const clock = options.clock ?? (() => new Date());
 
+  async function assertExecutionAllowed(work: WorkRecord, refs: readonly { readonly layer: string }[]) {
+    // A spec-only work may not cross into execution, even after review.
+    // Never pass private references or ticket text to the trusted planner.
+    if (work.source === 'workbench') {
+      const initial = (await options.repository.listControlFlowVersions(work.orgId, work.id)).find(
+        (v) => v.phase === 'front' && v.versionNumber === 1,
+      );
+      const launch = initial?.planDocument.metadata?.['launch'];
+      if (!launch) return;
+      const config = WorkLaunchSchema.parse(launch);
+      if (config.specLevel === 'clarify')
+        throw new FasrunError(ErrorCodes.CONFLICT, '仅澄清工作不能进入执行阶段', {
+          problemCode: 'orchestration.clarify_only',
+        });
+      if (config.specLevel === 'small' && refs.some((r) => r.layer !== 'requirements'))
+        throw new FasrunError(ErrorCodes.CONFLICT, '小改动只允许使用已确认的需求层', {
+          problemCode: 'orchestration.requirements_only',
+        });
+      if (config.endMode === 'spec_only')
+        throw new FasrunError(ErrorCodes.CONFLICT, '此工作只产出规格，不能进入执行阶段', {
+          problemCode: 'orchestration.spec_only',
+        });
+    }
+  }
+
   async function buildTrustedPlannerContext(input: {
     readonly orgId: string;
     readonly work: WorkRecord;
@@ -283,6 +309,7 @@ export function createTwoPhaseController(options: {
         });
       }
 
+      await assertExecutionAllowed(work, input.confirmedSpecRefs);
       const trustedContext = await buildTrustedPlannerContext({
         orgId: input.orgId,
         work,
@@ -420,6 +447,7 @@ export function createTwoPhaseController(options: {
         };
       }
 
+      await assertExecutionAllowed(work, input.confirmedSpecRefs);
       // Enforce max_replans limit -> transition work to needs_human when exceeded (TC-CF-009).
       if (work.replanCount >= work.maxReplans) {
         const humanItem: PendingHumanItem = {

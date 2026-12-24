@@ -248,13 +248,45 @@ describe('TC-PLATFORM-067 SETUP.md, JOIN.md, fasrun setup, fasrun node join & fa
         outputDir: outDir,
         confirm: true,
       },
-      { fetch: mockFetch },
+      {
+        fetch: mockFetch,
+        enroll: () =>
+          Promise.resolve({
+            orgId: 'org-test',
+            nodeId: 'node-test',
+            target: '127.0.0.1:7015',
+            declaration: {
+              name: 'node',
+              nodeVersion: '0.1.0',
+              ownerMemberId: 'member-test',
+              teamIds: ['product-eng'],
+              labels: {},
+              enabledCallModes: ['personal_subscription'],
+              certFingerprint: 'a'.repeat(64),
+              maxConcurrency: 1,
+              cachedRepos: [],
+              executors: [{ executor: 'codex' as const, version: '1.0', personalSubscriptionLoggedIn: false }],
+            },
+          }),
+      },
     );
     expect(joined.mode).toBe('applied');
     expect(joined.connectivityCheck.status).toBe('passed');
     expect(joined.personalCredentialsPersisted).toBe(false);
     expect(statSync(joined.configFile).mode & 0o777).toBe(0o600);
 
+    await expect(
+      runNodeJoinWizard({
+        controlPlaneUrl: 'http://127.0.0.1:17012',
+        nodeName: 'new-machine',
+        outputDir: outDir,
+        confirm: true,
+        joinToken: oneTimeToken,
+      }),
+    ).rejects.toThrow('--resume');
+    const reconnected = await runNodeJoinWizard({ resume: joined.stateFile, confirm: true });
+    expect(reconnected.resumedFromState).toBe(true);
+    expect(reconnected.writesPerformed).toEqual([]);
     const configRaw = readFileSync(joined.configFile, 'utf8');
     const stateRaw = readFileSync(joined.stateFile, 'utf8');
     expect(configRaw).not.toContain(oneTimeToken);

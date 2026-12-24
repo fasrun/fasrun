@@ -1,3 +1,4 @@
+import { currentUserName } from './member-display.js';
 import { useAdminRuntime } from './api/use-admin-runtime.js';
 import { AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
 import { useFasrunLocale } from '@fasrun/ui';
@@ -388,7 +389,7 @@ function Workspace({
   const persona = authSession
     ? {
         memberId: authSession.user.memberId,
-        displayName: authSession.user.name,
+        displayName: currentUserName(authSession.user),
         email: authSession.user.email,
         roleSummary: formatRoleListZh(authSession.roles),
         permissions: new Set(authSession.permissions),
@@ -760,7 +761,10 @@ function Workspace({
       orgName,
       teamId,
       teamName,
-      versionPolicy: authSession ? { minSupportedVersion: '—', maxSupportedVersion: '—' } : XINGHE_NODE_VERSION_POLICY,
+      ...(authSession?.controlPlane ? { controlPlane: authSession.controlPlane } : {}),
+      versionPolicy: authSession
+        ? (runtime?.versionPolicy ?? { minSupportedVersion: '—', maxSupportedVersion: '—' })
+        : XINGHE_NODE_VERSION_POLICY,
       nodes: authSession
         ? (runtime?.nodes ?? [])
         : XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (teamId === null || n.teamIds.includes(teamId))),
@@ -791,6 +795,10 @@ function Workspace({
     [syncBrowserUrl, guard, progress, dismiss],
   );
 
+  const openSettings = (tab: string) => {
+    setSettingsTab(tab);
+    navigate('/settings');
+  };
   const switching = useRef(false);
   const [scopePending, setScopePending] = useState(false);
   const switchSession = useCallback(
@@ -2681,8 +2689,10 @@ function Workspace({
                       session={authSession}
                       path={currentPath}
                       workId={selectedWorkId}
+                      syncBrowserUrl={syncBrowserUrl}
                       workTab={selectedWorkTab}
                       navigate={navigate}
+                      openConnections={() => openSettings('connections')}
                       inbox={inbox}
                       notify={notify}
                       onSummary={setSummary}
@@ -2787,10 +2797,7 @@ function Workspace({
             theme={theme}
             toggle={toggleTheme}
             close={dismiss}
-            settings={(tab) => {
-              setSettingsTab(tab);
-              navigate('/settings');
-            }}
+            settings={openSettings}
             logout={exit}
           />
         )}
@@ -2925,7 +2932,7 @@ function Workspace({
           currentPath={currentPath}
           orgName={scopedState.orgName}
           teamName={scopedState.teamName}
-          memberDisplayName={authSession?.user.name || persona.displayName}
+          memberDisplayName={persona.displayName}
           effectivePermissions={persona.permissions}
           onClose={() => setPanel(null)}
           onNavigate={navigate}

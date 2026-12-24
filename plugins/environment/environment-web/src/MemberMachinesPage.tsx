@@ -1,3 +1,5 @@
+import { belowRecommended, type CliManifest } from '@fasrun/plugin-environment-common';
+import { UpgradeGuide } from './UpgradeGuide.js';
 import { useEffect, useState, useRef } from 'react';
 import {
   Select,
@@ -7,15 +9,21 @@ import {
   ChevronDown,
   Search,
   Users,
+  User,
   Layers,
   TablePagination,
   usePagedRows,
 } from '@fasrun/ui';
+import { MachineIcon, systemName, machineStatus, heartbeat } from './MachinePresentation.js';
 import { machineStyles } from './machine-styles.js';
 import { MachineDrawer, Join, type Selection } from './MachineDrawer.js';
 export interface MachineRun {
   id: string;
   workId: string;
+  attemptNumber?: number;
+  startedAt?: string | null;
+  title?: string;
+  failureSummary?: string;
   status: string;
   executor: string;
   callMode: string;
@@ -23,14 +31,19 @@ export interface MachineRun {
   finishedAt: string | null;
 }
 export interface MachineList {
+  canEnroll?: boolean;
+  npm?: CliManifest['channels']['npm'];
   items: MemberMachineItem[];
   teams: { teamId: string; name: string }[];
-  versionPolicy: { minSupportedVersion: string; maxSupportedVersion?: string };
+  versionPolicy: { minSupportedVersion: string; maxSupportedVersion?: string; recommendedVersion?: string };
 }
 import type { ManagedNodeItem } from './types.js';
 
 export interface MemberMachineItem {
   readonly nodeId: string;
+  readonly deviceType?: string;
+  readonly paused?: boolean;
+  readonly tasks?: string[];
   readonly hostname: string;
   readonly ownerName: string;
   readonly upgradeHint?: string;
@@ -55,14 +68,28 @@ export interface MemberMachinesPageProps {
   readonly statusSummary?: string;
   readonly teamOptions?: MachineList['teams'];
   readonly policy?: MachineList['versionPolicy'];
+  readonly onIssueToken?: ((teamId: string | null) => Promise<{ token: string; expiresAt: string }>) | undefined;
+  readonly npm?: MachineList['npm'];
+  readonly pollMachines?: (signal: AbortSignal) => Promise<readonly MemberMachineItem[]>;
   readonly onRefresh?: () => void;
+  readonly onBudget?: ((signal: AbortSignal) => Promise<{ teamId: string; usage: string } | undefined>) | undefined;
   readonly onRuns?: (id: string, signal: AbortSignal) => Promise<MachineRun[]>;
   readonly onSave?: (
     id: string,
-    patch: { teamIds: string[]; enabledCallModes: string[]; revision: number },
+    patch: {
+      teamIds: string[];
+      enabledCallModes: string[];
+      revision: number;
+      name?: string;
+      maxConcurrency?: number;
+      paused?: boolean;
+    },
   ) => Promise<void>;
   readonly onRemove?: (id: string, revision: number) => Promise<void>;
   readonly orgName: string;
+  readonly orgSlug?: string | undefined;
+  readonly currentTeamId?: string | null | undefined;
+  readonly controlPlane?: string | undefined;
   readonly memberDisplayName: string;
   readonly availableTeams: readonly string[];
   readonly machines: readonly MemberMachineItem[];
@@ -112,24 +139,13 @@ export const XINGHE_MEMBER_OWNED_MACHINES: readonly MemberMachineItem[] = [
 ];
 
 const online = (m: MemberMachineItem) => m.status === 'online' || m.status === 'busy';
-const warning = (m: MemberMachineItem) => m.status === 'incompatible' || !!m.upgradeHint;
+
 const running = (m: MemberMachineItem) => !!m.activeRuns || m.status === 'busy';
-function heartbeat(value?: string) {
-  if (!value) return '未采集心跳';
-  const age = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 1000));
-  return (
-    '心跳 ' +
-    (age < 60
-      ? '刚刚'
-      : age < 3600
-        ? Math.floor(age / 60) + ' 分钟前'
-        : age < 86400
-          ? Math.floor(age / 3600) + ' 小时前'
-          : Math.floor(age / 86400) + ' 天前')
-  );
-}
 export function MemberMachinesPage(props: MemberMachinesPageProps) {
+  const warning = (m: MemberMachineItem) =>
+    m.status === 'incompatible' || !!m.upgradeHint || belowRecommended(m.version, props.policy?.recommendedVersion);
   const [group, setGroup] = useState(0),
+    [team, setTeam] = useState<string>(),
     [filter, setFilter] = useState(0),
     [q, query] = useState(''),
     [sort, order] = useState('load'),
@@ -148,22 +164,29 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
     return () => window.removeEventListener('keydown', focus, true);
   }, []);
   // Legacy consumers pass an unscoped directory. Only show peers explicitly marked as visible by the server.
-  const nodes = props.machines.filter(
-    (m) => m.status !== 'revoked' && (m.owned !== undefined || m.ownerName === props.memberDisplayName),
-  );
+  const nodes = props.machines
+    .map((m) => (m.owned ? { ...m, ownerName: props.memberDisplayName } : m))
+    .filter((m) => m.status !== 'revoked' && (m.owned !== undefined || m.ownerName === props.memberDisplayName));
   const groups = [nodes, nodes.filter((m) => m.owned !== false), nodes.filter((m) => m.owned === false)];
   const names = ['全部节点', '我的机器', '团队共享节点'];
   const alertsList = nodes.filter(warning);
-  function select(i: number) {
+  const teamList = props.teamOptions ?? props.availableTeams.map((name) => ({ teamId: name, name }));
+  function inTeam(n: MemberMachineItem, id: string) {
+    return n.teamIds?.includes(id) ?? n.servedTeams.includes(id);
+  }
+  function select(i: number, id?: string) {
+    setTeam(id);
     setGroup(i);
     reset();
     setFilter(0);
   }
-  const matches = groups[group]!.filter((n) =>
-    [n.hostname, n.ownerName, n.osArch, n.version, ...n.servedTeams]
-      .join(' ')
-      .toLowerCase()
-      .includes(q.trim().toLowerCase()),
+  const matches = groups[group]!.filter(
+    (n) =>
+      (!team || inTeam(n, team)) &&
+      [n.hostname, n.ownerName, n.osArch, systemName(n.osArch), n.version, ...n.servedTeams, ...(n.tasks ?? [])]
+        .join(' ')
+        .toLowerCase()
+        .includes(q.trim().toLowerCase()),
   );
   const filters = [
     matches,
@@ -205,7 +228,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
             )}
             <button className="btn btn-primary" onClick={() => open('join')}>
               <Plus size={14} />
-              接入一台新机器
+              接入节点
             </button>
           </div>
         </header>
@@ -258,9 +281,10 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                       {n.hostname} · {n.status === 'incompatible' ? '版本不兼容' : '请检查版本'}
                     </b>
                     <span className="alert-item-meta">
-                      {n.osArch} · {heartbeat(n.lastSeenAt)}
+                      {systemName(n.osArch)} · {n.lastSeenAt ? '心跳 ' + heartbeat(n.lastSeenAt) : '未采集心跳'}
                     </span>
                   </div>
+                  <UpgradeGuide address={props.controlPlane} />
                   <button className="btn btn-xs btn-secondary" onClick={() => open({ node: n, tab: 2 })}>
                     查看升级指引
                   </button>
@@ -273,10 +297,8 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
       <section className="main-card">
         <aside className="tree-pane">
           <div className="tree-pane-head">
-            机器在线
-            <span className="tree-total">
-              {nodes.filter(online).length} / {nodes.length}
-            </span>
+            归属 → 服务团队
+            <span className="tree-total">{nodes.length} 台机器</span>
           </div>
           <div className="tree-pane-body">
             <button
@@ -286,7 +308,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
             >
               <span className="tree-nav-left">
                 <Layers size={13} />
-                全部执行节点
+                全部执行机器
               </span>
               {nodes.length}
             </button>
@@ -296,26 +318,36 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                 <div className="tree-group" key={i}>
                   <button className="tree-group-head" onClick={() => select(i)}>
                     <span className="tree-group-left">
-                      <Users size={13} />
+                      {i === 1 ? <User size={13} /> : <Users size={13} />}
                       {names[i]}
                       {i === 1 ? '（' + props.memberDisplayName + '）' : <span className="tag-readonly">只读</span>}
                     </span>
-                    {groupRows.length}
+                    <span className="tree-count">{groupRows.length}</span>
                   </button>
-                  {groupRows.map((n) => (
+                  {i === 1 && (
                     <button
-                      className="tree-nav-btn"
-                      key={n.nodeId}
-                      title={n.hostname}
-                      onClick={() => open({ node: n })}
+                      className={'tree-nav-btn' + (group === i && !team ? ' active' : '')}
+                      aria-pressed={group === i && !team}
+                      onClick={() => select(i)}
                     >
-                      <span className="tree-nav-left truncate">{n.hostname}</span>
-                      <span className="tree-nav-right">
-                        <i className={'st-dot ' + (online(n) ? 'online' : warning(n) ? 'paused' : 'offline')} />
-                        {online(n) ? '在线' : n.status === 'incompatible' ? '不兼容' : '离线'}
-                      </span>
+                      全部<span>{groupRows.length}</span>
                     </button>
-                  ))}
+                  )}
+                  {teamList.map((t) => {
+                    const count = groupRows.filter((n) => inTeam(n, t.teamId)).length;
+                    const active = group === i && team === t.teamId;
+                    return count > 0 ? (
+                      <button
+                        className={'tree-nav-btn' + (active ? ' active' : '')}
+                        key={t.teamId}
+                        aria-pressed={active}
+                        onClick={() => select(i, t.teamId)}
+                      >
+                        <span className="tree-nav-left truncate">{t.name}</span>
+                        <span>{count}</span>
+                      </button>
+                    ) : null;
+                  })}
                 </div>
               );
             })}
@@ -348,7 +380,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                   type="search"
                   className="input field-input"
                   aria-label="搜索节点"
-                  placeholder="搜索节点名、系统、团队"
+                  placeholder="搜索节点名、系统、团队或任务"
                   value={q}
                   onChange={(e) => {
                     query(e.target.value);
@@ -391,12 +423,14 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                         <span
                           className={'node-icon-circle ' + (warning(n) ? 'warn' : online(n) ? 'online' : 'offline')}
                         >
-                          <Server size={15} />
+                          <MachineIcon node={n} />
                         </span>
                         <div className="node-main-text">
                           <div className="node-line-1">
-                            <strong className="node-name mono">{n.hostname}</strong>
-                            <span className="node-arch">{n.osArch}</span>
+                            <strong className="node-name mono" title={n.hostname}>
+                              {n.hostname}
+                            </strong>
+                            <span className="node-arch mono">{systemName(n.osArch)}</span>
                           </div>
                           <div className="node-line-2">
                             {n.owned === false ? (
@@ -427,14 +461,16 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                           节点 {n.version || '—'}
                         </strong>
                         <span className="ver-sub" title={n.lastSeenAt}>
-                          {heartbeat(n.lastSeenAt)}
+                          {n.lastSeenAt ? '心跳 ' + heartbeat(n.lastSeenAt) : '未采集心跳'}
                         </span>
                       </div>
                     </td>
                     <td>
                       <span className="status-inline">
-                        <i className={'st-dot ' + (online(n) ? 'online' : warning(n) ? 'paused' : 'offline')} />
-                        {online(n) ? '在线' : n.status === 'incompatible' ? '不兼容' : '离线'}
+                        <i
+                          className={'st-dot ' + (n.paused || warning(n) ? 'paused' : online(n) ? 'online' : 'offline')}
+                        />
+                        {machineStatus(n).label}
                       </span>
                     </td>
                     <td>
@@ -446,9 +482,19 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                               ? '空闲'
                               : '—'}
                         </span>
-                        <span className="pill pill-neutral">
-                          {n.enabledCallModes.map((m) => (m === 'team_api' ? '团队 API' : '个人订阅')).join(' + ') ||
-                            '—'}
+                        <span
+                          className={
+                            'pill ' +
+                            (n.enabledCallModes.includes('personal_subscription') ? 'pill-purple' : 'pill-neutral')
+                          }
+                        >
+                          {n.enabledCallModes.length === 2
+                            ? '个人订阅 + 团队 API'
+                            : n.enabledCallModes.includes('personal_subscription')
+                              ? '仅个人订阅'
+                              : n.enabledCallModes.length
+                                ? '仅团队 API'
+                                : '—'}
                         </span>
                       </div>
                     </td>
@@ -496,7 +542,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
         </div>
       </section>
       {drawer === 'join' ? (
-        <Join options={props} close={() => open(undefined)} />
+        <Join showNode={(node) => open({ node })} options={props} close={() => open(undefined)} />
       ) : (
         drawer && (
           <MachineDrawer

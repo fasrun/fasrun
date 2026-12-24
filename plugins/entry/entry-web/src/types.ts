@@ -68,6 +68,7 @@ export interface WorkbenchActions {
     readonly selectedOptionId?: string;
     readonly freeTextAnswer?: string;
     readonly adoptedRecommendation: boolean;
+    readonly confirmedRisk?: boolean;
   }) => void;
   readonly markNotificationRead: (notificationId: string) => void;
   readonly markAllNotificationsRead: () => void;

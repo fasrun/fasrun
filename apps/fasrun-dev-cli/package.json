@@ -35,6 +35,7 @@
     "@fasrun/create-plugin": "workspace:*",
     "@fasrun/plugin-entry-common": "workspace:*",
     "@fasrun/plugin-environment-backend": "workspace:*",
+    "@fasrun/plugin-environment-common": "workspace:*",
     "@fasrun/plugin-governance-backend": "workspace:*",
     "@fasrun/plugin-identity-backend": "workspace:*",
     "@fasrun/plugin-knowledge-backend": "workspace:*",

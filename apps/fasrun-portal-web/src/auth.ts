@@ -22,6 +22,7 @@ export interface PortalOidcOptions {
 export interface PortalAuthSession {
   authMode: 'oidc';
   apiBacked?: boolean;
+  controlPlane?: string;
   provider: 'feishu' | 'slack' | 'local_admin';
   user: { sub: string; memberId: string; name: string; email: string };
   orgId: string;
@@ -173,6 +174,28 @@ async function snapshot(payload: JWTPayload, token: string, core: string | null)
   };
 }
 
+interface LoginTransaction {
+  state: string;
+  nonce: string;
+  verifier: string;
+  returnTo: string;
+  expires: number;
+}
+
+function loginRecovery(returnTo: string) {
+  const login = '/auth/login?returnTo=' + encodeURIComponent(safeReturn(returnTo));
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>重新登录 · Fasrun</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f8fafc;color:#0f172a;font:15px/1.6 system-ui,sans-serif}
+main{max-width:24rem;margin:20px;padding:32px;border:1px solid #e2e8f0;border-radius:14px;background:white}
+strong{color:#2563eb}h1{font-size:22px;margin:12px 0 8px}p{margin:0 0 24px;color:#475569}
+a{display:inline-block;border-radius:8px;background:#1d4ed8;color:white;text-decoration:none;padding:8px 16px}
+</style></head><body><main><strong>Fasrun</strong><h1>本次登录未完成</h1>
+<p>登录链接可能已过期或已使用。请重新登录，或返回已登录的标签页继续操作。</p>
+<a href="${login}">重新登录</a></main></body></html>`;
+}
+
 interface Session {
   token: string;
   idToken: string;
@@ -221,11 +244,12 @@ export function registerOidc(
   const redirect = portal + '/auth/callback';
   // Tokens stay server-side. Revocation removes the handle even for a copied cookie.
   const sessions = new Map<string, Session>();
-  const transactions = new Map<string, number>();
+  // Each tab gets an independent, opaque browser handle. Keep PKCE and the return path on the server.
+  const transactions = new Map<string, LoginTransaction>();
   function prune() {
     const now = Date.now();
     for (const [id, s] of sessions) if (s.expires <= now) sessions.delete(id);
-    for (const [state, expires] of transactions) if (expires <= now) transactions.delete(state);
+    for (const [handle, ticket] of transactions) if (ticket.expires <= now) transactions.delete(handle);
   }
   const timer = setInterval(prune, 60000);
   timer.unref();
@@ -235,11 +259,13 @@ export function registerOidc(
     transactions.clear();
     done();
   });
-  const cookie = (name: string, value: string, age: number) =>
+  const cookie = (name: string, value: string, age: number, path = '/') =>
     name +
     '=' +
     value +
-    '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' +
+    '; HttpOnly; SameSite=Lax; Path=' +
+    path +
+    '; Max-Age=' +
     String(age) +
     (portal.startsWith('https:') ? '; Secure' : '');
   const seal = (type: string, payload: JWTPayload, age: number) =>
@@ -269,7 +295,17 @@ export function registerOidc(
     }
   }
   const sid = 'fasrun_session';
-  const txn = 'fasrun_transaction';
+  const txnPrefix = 'fasrun_transaction_';
+  const maxPendingLogins = 12;
+  const loginLifetimeSeconds = 300;
+  function loginCookies(req: FastifyRequest) {
+    return (req.headers.cookie ?? '').split(/;\s*/).flatMap((part) => {
+      const [name, handle] = part.split('=');
+      return name?.startsWith(txnPrefix) && handle && /^[A-Za-z0-9_-]{43}$/.test(name.slice(txnPrefix.length))
+        ? [{ name, handle }]
+        : [];
+    });
+  }
   async function current(req: FastifyRequest) {
     const id = (await read(req, sid))?.jti;
     const session = id ? sessions.get(id) : undefined;
@@ -312,25 +348,49 @@ export function registerOidc(
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     });
     if (query.idp_hint === 'feishu' || query.idp_hint === 'slack') params.set('kc_idp_hint', query.idp_hint);
-    transactions.set(state, Date.now() + 300000);
-    const ticket = await seal(txn, { state, nonce, verifier, returnTo: safeReturn(query.returnTo) }, 300);
-    return reply.header('set-cookie', cookie(txn, ticket, 300)).redirect(base + 'auth?' + params.toString());
+    // Limit outstanding cookies even when a user repeatedly abandons the login screen.
+    for (const { name, handle } of loginCookies(req).slice(0, 1 - maxPendingLogins)) {
+      transactions.delete(handle);
+      reply.header('set-cookie', cookie(name, '', 0, '/auth'));
+    }
+    const handle = random();
+    transactions.set(handle, {
+      state,
+      nonce,
+      verifier,
+      returnTo: safeReturn(query.returnTo),
+      expires: Date.now() + loginLifetimeSeconds * 1000,
+    });
+    return reply
+      .header('set-cookie', cookie(txnPrefix + state, handle, loginLifetimeSeconds, '/auth'))
+      .redirect(base + 'auth?' + params.toString());
   });
   server.get('/auth/callback', async (req, reply) => {
-    const query = req.query as Record<string, unknown>;
-    const ticket = await read(req, txn);
-    const { state, code } = query;
-    if (!ticket || typeof state !== 'string' || ticket.state !== state || !transactions.delete(state))
-      return reply.code(400).send();
-    reply.header('set-cookie', cookie(txn, '', 0));
-    if (typeof code !== 'string' || !code) return reply.code(400).send();
+    const { state, code } = req.query as Record<string, unknown>;
+    const failure = (status: 400 | 401, returnTo = '/') => {
+      if (req.headers.accept?.includes('text/html'))
+        return reply
+          .code(status)
+          .header('content-security-policy', csp)
+          .type('text/html; charset=utf-8')
+          .send(loginRecovery(returnTo));
+      return reply.code(status).send({ error: '登录验证失败，请重新登录。' });
+    };
+    if (typeof state !== 'string') return failure(400);
+    const binding = loginCookies(req).find(({ name }) => name === txnPrefix + state);
+    if (!binding) return failure(400);
+    const ticket = transactions.get(binding.handle);
+    if (!ticket || ticket.state !== state) return failure(400);
+    transactions.delete(binding.handle);
+    reply.header('set-cookie', cookie(binding.name, '', 0, '/auth'));
+    if (ticket.expires <= Date.now() || typeof code !== 'string' || !code) return failure(400, ticket.returnTo);
     try {
       const body = new URLSearchParams({
         grant_type: 'authorization_code',
         client_id: clientId,
         redirect_uri: redirect,
         code,
-        code_verifier: claim(ticket.verifier),
+        code_verifier: ticket.verifier,
       });
       if (clientSecret) body.set('client_secret', clientSecret);
       const response = await fetch(base + 'token', {
@@ -368,13 +428,22 @@ export function registerOidc(
     } catch {
       if (!(await ready(true)))
         return reply.redirect('/auth/login?returnTo=' + encodeURIComponent(safeReturn(ticket.returnTo)));
-      return reply.code(401).send({ error: '登录验证失败，请重新登录。' });
+      return failure(401, ticket.returnTo);
     }
   });
+  // Publish the actual upstream base only to authenticated clients. Exclude credentials, query and fragment.
+  const upstream = core && URL.canParse(core) ? new URL(core) : null;
+  const controlPlane =
+    upstream && ['http:', 'https:'].includes(upstream.protocol)
+      ? upstream.origin + upstream.pathname.replace(/\/+$/, '')
+      : undefined;
   server.get('/auth/session', async (req, reply) => {
     const session = await current(req);
     return session
-      ? reply.header('x-fasrun-session-ttl-ms', Math.max(1, session.expires - Date.now())).send(session.view)
+      ? reply
+          .header('x-fasrun-session-ttl-ms', Math.max(1, session.expires - Date.now()))
+          .header('cache-control', 'no-store')
+          .send({ ...session.view, controlPlane })
       : reply.code(401).send();
   });
   server.post('/auth/scope', async (req, reply) => {
@@ -417,12 +486,14 @@ export function registerOidc(
     }
   });
   server.post('/auth/logout', async (req, reply) => {
-    const ticket = await read(req, txn);
-    if (typeof ticket?.state === 'string') transactions.delete(ticket.state);
+    for (const { name, handle } of loginCookies(req)) {
+      transactions.delete(handle);
+      reply.header('set-cookie', cookie(name, '', 0, '/auth'));
+    }
     const id = (await read(req, sid))?.jti;
     const session = id ? sessions.get(id) : undefined;
     if (id) sessions.delete(id);
-    reply.header('set-cookie', cookie(sid, '', 0)).header('set-cookie', cookie(txn, '', 0));
+    reply.header('set-cookie', cookie(sid, '', 0));
     if (core && session) {
       await fetch(core + identity + '/me/logout', {
         method: 'POST',

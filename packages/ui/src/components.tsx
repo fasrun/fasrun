@@ -1,7 +1,8 @@
 import { useFasrunLocale } from './locale.js';
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
 import { buttonMetrics, type FormSize } from './forms.js';
-import { useState, useEffect, useRef, useId } from 'react';
+import { animateDrawerExit } from './drawer-motion.js';
+import { useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
 import { X, XCircle, Loader2, CheckCircle2, AlertTriangle, Activity } from './icons.js';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { formatCostDisplay } from './formatters.js';
@@ -386,6 +387,10 @@ function Overlay({
   const locale = useFasrunLocale();
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (drawer && node) return () => animateDrawerExit(node);
+  }, [drawer]);
   useEffect(() => {
     const before = document.activeElement;
     panel.current?.focus();

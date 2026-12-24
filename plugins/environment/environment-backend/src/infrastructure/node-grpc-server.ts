@@ -87,6 +87,7 @@ export interface NodeGrpcServer {
   stop(): Promise<void>;
   getBoundPort(): number | undefined;
   isNodeConnected(nodeId: string): boolean;
+  disconnectRevoked(nodeId: string): void;
   getConnectedNodeIds(): readonly string[];
   sendToNode(nodeId: string, frame: Omit<OutboundFrameInput, 'nodeId'>): NodeStreamFrame;
   revokeNode(input: {
@@ -190,6 +191,8 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
     }
 
     const certFingerprint = normalizeCertFingerprint256(authContext.sslPeerCertificate);
+    const certExpiresAt = new Date(authContext.sslPeerCertificate.valid_to);
+    const enrolled = String(authContext.sslPeerCertificate.subject.CN).startsWith('frn-join-');
     const orgHeaderValues = call.metadata.get(GRPC_ORG_ID_METADATA_KEY);
     const metadataOrgId = typeof orgHeaderValues[0] === 'string' ? orgHeaderValues[0] : undefined;
 
@@ -282,9 +285,26 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
           return;
         }
 
+        // The issuer records the authorized tenant, owner, teams and modes before returning the certificate.
+        if (enrolled) {
+          const bound = await options.repository.findNodeByCertFingerprint(orgId, certFingerprint);
+          if (
+            !bound ||
+            bound.ownerMemberId !== parsedDecl.data.ownerMemberId ||
+            bound.certRevokedAt ||
+            metadataOrgId !== orgId
+          ) {
+            detachStream('invalid_enrollment');
+            terminateCall(call, grpc.status.PERMISSION_DENIED, 'Certificate enrollment does not match this node');
+            return;
+          }
+          parsedDecl.data.teamIds = [...bound.teamIds];
+          parsedDecl.data.enabledCallModes = [...bound.enabledCallModes];
+        }
         const reg = await options.registry.registerOrUpdateNode({
           orgId,
           declaration: parsedDecl.data,
+          certExpiresAt,
           actorId: parsedDecl.data.ownerMemberId,
           requestId: `grpc-hello-${Date.now()}`,
         });
@@ -531,6 +551,14 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
       return boundPort;
     },
 
+    disconnectRevoked(nodeId) {
+      const session = sessions.get(nodeId);
+      if (!session) return;
+      session.online = false;
+      sessions.delete(nodeId);
+      if (session.activeCall)
+        terminateCall(session.activeCall, grpc.status.PERMISSION_DENIED, 'Node certificate revoked');
+    },
     isNodeConnected(nodeId) {
       const session = sessions.get(nodeId);
       return Boolean(session && session.online && session.activeCall && !session.activeCall.destroyed);

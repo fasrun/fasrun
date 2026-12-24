@@ -1,4 +1,6 @@
 // C3 Machine & Execution Nodes Management Page (SF-7 T009, D-8, 1.6 Figma 机器与执行节点, TC-UI-004).
+import { belowRecommended } from '@fasrun/plugin-environment-common';
+import { UpgradeGuide } from './UpgradeGuide.js';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Card, CheckCircle2, Server, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
 import type { EnvironmentNodesStateSnapshot, ManagedNodeStatus } from './types.js';
@@ -27,8 +29,14 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
     [state.nodes],
   );
   const attentionNodes = useMemo(
-    () => state.nodes.filter((n) => n.status === 'offline' || n.status === 'incompatible'),
-    [state.nodes],
+    () =>
+      state.nodes.filter(
+        (n) =>
+          n.status === 'offline' ||
+          n.status === 'incompatible' ||
+          (n.status !== 'revoked' && belowRecommended(n.version, state.versionPolicy.recommendedVersion)),
+      ),
+    [state.nodes, state.versionPolicy.recommendedVersion],
   );
   const revokedNodes = useMemo(() => state.nodes.filter((n) => n.status === 'revoked'), [state.nodes]);
 
@@ -240,7 +248,10 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
                     </div>
                   </div>
 
-                  {node.upgradeHint ? (
+                  {node.status !== 'revoked' &&
+                  (node.upgradeHint ||
+                    node.status === 'incompatible' ||
+                    belowRecommended(node.version, state.versionPolicy.recommendedVersion)) ? (
                     <div
                       role="alert"
                       data-testid={`node-upgrade-hint-${node.hostname}`}
@@ -253,7 +264,8 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
                         fontWeight: 600,
                       }}
                     >
-                      {node.upgradeHint}
+                      {node.upgradeHint || '请升级节点到推荐版本'}
+                      <UpgradeGuide address={state.controlPlane} />
                     </div>
                   ) : null}
                 </div>

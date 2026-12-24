@@ -9,7 +9,9 @@ import {
   TRIAGE_CONFIDENCE_LEVELS,
   UpdateScheduleRuleInputSchema,
   WORK_SORT_MODES,
+  type WorkCreateOptions,
   type WorkSortMode,
+  type WorkRecord,
 } from '@fasrun/plugin-orchestration-common';
 import type {
   ProactiveWorkService,
@@ -28,7 +30,12 @@ import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
 import { registerRiskMergeRoutes } from './risk-merge-routes.js';
 
 export interface RegisterOrchestrationRoutesOptions {
-  createManagedWork?: TeamOrchestrationService['createWorkFromWorkbench'];
+  workSummaries?: (request: FastifyRequest, items: readonly WorkRecord[]) => Promise<ReadonlyMap<string, object>>;
+  workCreateOptions?: (request: FastifyRequest, teamId: string, repo: string) => Promise<WorkCreateOptions>;
+  createManagedWork?: (
+    input: Parameters<TeamOrchestrationService['createWorkFromWorkbench']>[0],
+    request: FastifyRequest,
+  ) => ReturnType<TeamOrchestrationService['createWorkFromWorkbench']>;
   teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly prefix?: string;
   readonly teamOrchestrationService: TeamOrchestrationService;
@@ -88,6 +95,33 @@ export function registerOrchestrationRoutes(
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
+  const loadOptions = options.workCreateOptions;
+  if (loadOptions)
+    server.get(
+      prefix + '/work-create-options',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.create',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'Lists authorized work creation choices for a team and repository',
+          },
+        },
+      },
+      async (request, reply) => {
+        if (!request.fasrunPrincipal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const { teamId, repo } = z
+            .object({ teamId: z.string().trim().min(1).max(128), repo: z.string().trim().min(1).max(256) })
+            .parse(request.query);
+          if (options.teamScope?.(request) && options.teamScope(request) !== teamId)
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
+          return reply.header('Cache-Control', 'private, no-store').send(await loadOptions(request, teamId, repo));
+        } catch (e) {
+          return sendOrchestrationError(reply, e);
+        }
+      },
+    );
   // --- Works & B6 Workbench Work Start ---
   server.get(
     `${prefix}/works`,
@@ -109,7 +143,14 @@ export function registerOrchestrationRoutes(
       const items = works
         .filter((w) => !options.teamScope?.(request) || w.teamId === options.teamScope?.(request))
         .map((work) => ({ ...work, externalUrl: githubIssueUrl(work.sourceEventKey) }));
-      return reply.status(200).send({ items, count: items.length });
+      const summaries =
+        items.length && (query as { summary?: string }).summary === '1'
+          ? await options.workSummaries?.(request, items)
+          : undefined;
+      return reply.status(200).send({
+        items: summaries ? items.map((item) => ({ ...item, ...summaries.get(item.id) })) : items,
+        count: items.length,
+      });
     },
   );
 
@@ -171,15 +212,18 @@ export function registerOrchestrationRoutes(
               : undefined;
         if (options.teamScope?.(request) && options.teamScope?.(request) !== payload.teamId)
           throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
-        const created = await (options.createManagedWork ?? options.teamOrchestrationService.createWorkFromWorkbench)({
-          orgId: principal.orgId,
-          payload,
-          triggerMemberId: principal.memberId ?? principal.principalId,
-          principalKind: principal.kind === 'service' ? 'service' : 'member',
-          ...(principal.scopes ? { grantedScopes: principal.scopes } : {}),
-          ...(idempotencyKey ? { idempotencyKey } : {}),
-          requestId: String(request.headers['x-request-id'] ?? newId('req')),
-        });
+        const created = await (options.createManagedWork ?? options.teamOrchestrationService.createWorkFromWorkbench)(
+          {
+            orgId: principal.orgId,
+            payload,
+            triggerMemberId: principal.memberId ?? principal.principalId,
+            principalKind: principal.kind === 'service' ? 'service' : 'member',
+            ...(principal.scopes ? { grantedScopes: principal.scopes } : {}),
+            ...(idempotencyKey ? { idempotencyKey } : {}),
+            requestId: String(request.headers['x-request-id'] ?? newId('req')),
+          },
+          request,
+        );
         if (idempotencyKey) {
           void reply.header('Idempotency-Key', idempotencyKey);
         }

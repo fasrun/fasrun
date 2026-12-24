@@ -1,6 +1,7 @@
 // Semantic version policy evaluator for FASRUN-NODE-SVC compatibility checks (SF-6 T001, D-1, R-environment-001.S2, TC-ENVIRONMENT-002).
 
 export interface NodeVersionPolicy {
+  readonly recommendedVersion?: string;
   readonly minSupportedVersion: string;
   readonly maxSupportedVersion?: string;
 }
@@ -88,4 +89,25 @@ export function evaluateNodeVersionPolicy(
   }
 
   return { compatible: true, nodeVersion };
+}
+
+export const DEFAULT_NODE_VERSION = '0.1.0';
+export const CLI_MANIFEST_PATH = '/api/environment/v1/cli/manifest';
+export const DEFAULT_CLI_PACKAGE = '@fasrun/cli';
+export interface CliManifest {
+  controlPlaneVersion: string;
+  nodeVersionPolicy: NodeVersionPolicy & { recommendedVersion: string };
+  installScriptUrl: string;
+  joinGuideUrl: string;
+  channels: {
+    script: { url: string };
+    npm: { package: string; registry: string };
+    tarball?: { url: string; sha256: string; filename: string; version: string };
+  };
+}
+
+export function belowRecommended(version: string, recommended?: string) {
+  const local = parseSemver(version);
+  const target = recommended && parseSemver(recommended);
+  return !!(local && target && compareSemver(local, target) < 0);
 }

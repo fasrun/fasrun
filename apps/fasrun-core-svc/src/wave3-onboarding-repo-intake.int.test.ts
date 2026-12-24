@@ -17,11 +17,12 @@ import {
   runMigrations,
   type Backend,
 } from '@fasrun/backend-defaults';
+import { newId } from '@fasrun/contracts-core';
 import { createIdentityDirectoryRepository, runStartupBootstrap } from '@fasrun/plugin-identity-backend';
 import { bootstrapOrganizationDefaults, createKnowledgeRepository } from '@fasrun/plugin-knowledge-backend';
 import { createGovernanceRepository } from '@fasrun/plugin-governance-backend';
-import { createEnvironmentRepository } from '@fasrun/plugin-environment-backend';
-import { createConnectStoreRepository } from '@fasrun/plugin-connect-backend';
+import { createEnvironmentRepository, createNodeRegistryService } from '@fasrun/plugin-environment-backend';
+import { createConnectStoreRepository, createModelCallRepository } from '@fasrun/plugin-connect-backend';
 import { createTestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import { pino } from 'pino';
@@ -300,6 +301,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await new Promise<void>((resolve) => socket.listen(0, '127.0.0.1', resolve));
     const port = (socket.address() as AddressInfo).port;
     await new Promise<void>((resolve) => socket.close(() => resolve()));
+    let hideUsage = false;
     core = createCoreHost({
       logger,
       env: {
@@ -313,9 +315,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         authorize: ({ principal, permission }) =>
           Promise.resolve({
             allowed:
-              permission === 'policy.confirm'
-                ? principal.memberId === security
-                : permission !== 'integration.manage' || principal.memberId === memberId,
+              permission === 'cost.view'
+                ? !hideUsage
+                : permission === 'policy.confirm'
+                  ? principal.memberId === security
+                  : permission !== 'integration.manage' || principal.memberId === memberId,
           }),
       },
     });
@@ -570,13 +574,18 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         authorizationRecordId: expect.stringMatching(/^auth_/) as unknown,
       }),
     );
-    const todos = (await request<{ items: { id: string }[] }>('entry/v1/todos')).items;
+    const todos = (await request<{ items: { id: string; workId: string }[] }>('entry/v1/todos')).items;
     expect(todos).toHaveLength(3);
     await request('entry/v1/todos/' + todos[0]!.id + '/resolve', {
       selectedOptionId: 'confirm',
       decision: 'answer',
       channel: 'workbench',
     });
+    const timing = await request<{ intakeMs: number; intakeConfirmationMs: number }>(
+      works + '/' + todos[0]!.workId + '?context=1',
+    );
+    expect(timing.intakeMs).toBeGreaterThanOrEqual(0);
+    expect(timing.intakeConfirmationMs).toBeGreaterThanOrEqual(0);
     expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).toHaveLength(2);
     expect(await request('entry/v1/workbench-summary')).toMatchObject({ pendingTodos: 2 });
     const notices = (await request<{ items: { id: string }[] }>('entry/v1/notifications')).items;
@@ -596,6 +605,279 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect((await request<{ items: unknown[] }>(works)).items).toHaveLength(4);
     expect(await knowledge.listRepoSettings(other)).toHaveLength(0);
     expect(await core.orchestrationRepository.listWorks(other)).toHaveLength(0);
+    // The drawer may only reference authorized existing sources. The signed
+    // workbench trigger and the original issue remain independent.
+    {
+      const catalogPath = 'orchestration/v1/work-create-options?' + new URLSearchParams({ teamId, repo }).toString();
+      const catalog = await request<{ branch: string; references: { kind: string; id: string; repo: string }[] }>(
+        catalogPath,
+      );
+      expect(catalog.branch).toBeTruthy();
+      const ticket = catalog.references.find((r) => r.kind === 'ticket' && r.repo === repo)!;
+      expect(ticket).toBeDefined();
+      expect(catalog.references.filter((r) => r.kind === 'webhook')).toHaveLength(1);
+      expect(catalog.references.filter((r) => r.kind === 'ticket').length).toBeGreaterThan(1);
+      await request(
+        'orchestration/v1/work-create-options?' + new URLSearchParams({ teamId: secondTeam.id, repo }).toString(),
+        undefined,
+        memberId,
+        403,
+      );
+      const launch = {
+        placement: 'auto',
+        executor: 'auto',
+        permission: 'policy',
+        specLevel: 'standard',
+        endMode: 'spec_only',
+        branch: catalog.branch,
+        reference: { kind: 'ticket', id: ticket.id },
+      };
+      const projectId = (await knowledge.getRepoSetting(orgId, repo))!.id;
+      const submission = { ...payload, projectId, launch };
+      await request(works, { ...submission, projectId: 'wrong' }, memberId, 403);
+      await request(works, { ...submission, launch: { ...launch, branch: 'stale' } }, memberId, 409);
+      await request(
+        works,
+        { ...submission, launch: { ...launch, reference: { kind: 'chat', id: ticket.id } } },
+        memberId,
+        403,
+      );
+      await request(works, { ...submission, launch: { ...launch, permission: 'auto_all' } }, memberId, 422);
+      await request(works, { ...submission, launch: { ...launch, endMode: 'auto_merge' } }, memberId, 422);
+      await request(works, { ...submission, callMode: 'personal_subscription' }, memberId, 409);
+      await request(works, { ...submission, launch: { ...launch, placement: { nodeId: 'missing' } } }, memberId, 409);
+      expect((await request<{ items: unknown[] }>(works)).items).toHaveLength(4);
+      const submit = () =>
+        api.inject({
+          method: 'POST',
+          url: '/api/' + works,
+          headers: { authorization: 'Bearer ' + memberId, 'idempotency-key': 'launch-spec-only' },
+          payload: submission,
+        });
+      const result = await submit();
+      expect(result.statusCode, result.body.slice(0, 300)).toBe(201);
+      const work = result.json<{ work: { id: string } }>().work;
+      expect((await submit()).json<{ work: { id: string } }>().work.id).toBe(work.id);
+      expect(await request(works + '/' + work.id)).toMatchObject({
+        source: 'workbench',
+        teamId,
+        projectId,
+        phase: 'front',
+        launch,
+      });
+
+      const registry = createNodeRegistryService({
+        repository: core.environmentRepository,
+        audit: createPostgresAuditService(pool),
+      });
+      async function register(name: string, digit: string, team: string) {
+        const result = await registry.registerOrUpdateNode({
+          orgId,
+          actorId: memberId,
+          requestId: 'register-' + name,
+          declaration: {
+            name,
+            ownerMemberId: memberId,
+            teamIds: [team],
+            nodeVersion: '0.5.0',
+            executors: [{ executor: 'agy', version: '1.5.26', personalSubscriptionLoggedIn: true }],
+            enabledCallModes: ['team_api', 'personal_subscription'],
+            labels: {},
+            cachedRepos: [],
+            maxConcurrency: 1,
+            certFingerprint: 'sha256:' + digit.repeat(64),
+          },
+        });
+        expect(result.accepted).toBe(true);
+        return result.node.id;
+      }
+      const readSummary = async () =>
+        (await request<{ items: { id: string; latestRun?: { status: string } }[] }>(works + '?summary=1')).items.find(
+          (item) => item.id === work.id,
+        );
+      expect(await readSummary()).toMatchObject({ progress: { specLevel: launch.specLevel, endMode: launch.endMode } });
+      const recordAttempt = async (attemptNumber: number, status: 'completed' | 'failed', scope = teamId) =>
+        core!.environmentRepository.createRun({
+          orgId,
+          workId: work.id,
+          teamId: scope,
+          stepRunId: newId('stp'),
+          attemptNumber,
+          executorKey: 'agy',
+          callMode: 'team_api',
+          branchName: 'attempt-' + attemptNumber,
+          status,
+          createdBy: memberId,
+        });
+      const firstAttempt = await recordAttempt(1, 'failed');
+      expect((await readSummary())?.latestRun?.status).toBe('failed');
+      const secondAttempt = await recordAttempt(2, 'completed');
+      const calls = createModelCallRepository(createDatabaseService(pool, 'connect'));
+      const addCall = async (
+        executionRunId: string,
+        promptTokens: number,
+        completionTokens: number,
+        estimatedCostCents: number,
+      ) => {
+        const record = await calls.createRecord({
+          orgId,
+          workId: work.id,
+          executionRunId,
+          provider: 'test',
+          model: 'test',
+          scopedKeyId: null,
+          status: 'active',
+          createdBy: memberId,
+        });
+        await calls.finalizeRecord({
+          orgId,
+          recordId: record.id,
+          status: 'completed',
+          revokedAt: new Date(),
+          promptTokens,
+          completionTokens,
+          estimatedCostCents,
+        });
+      };
+      await addCall(firstAttempt.id, 1200, 300, 35);
+      await addCall(secondAttempt.id, 90000, 10000, 382);
+      await addCall(secondAttempt.id, 20000, 8000, 100);
+      await recordAttempt(3, 'failed', secondTeam.id);
+      expect((await readSummary())?.latestRun).toEqual({ status: 'completed', attemptNumber: 2 });
+      expect(await request(works + '/' + work.id + '?summary=1')).toMatchObject({
+        latestRun: { status: 'completed', attemptNumber: 2 },
+      });
+      const detail = await request<{ runs: unknown[] }>(works + '/' + work.id + '?context=1');
+      expect(detail.runs).toHaveLength(2);
+      expect(detail.runs[0]).toMatchObject({
+        attemptNumber: 2,
+        executorKey: 'agy',
+        branchName: 'attempt-2',
+        status: 'completed',
+        tokens: 128000,
+        promptTokens: 110000,
+        completionTokens: 18000,
+        costCents: 482,
+      });
+      expect(detail.runs[1]).toMatchObject({ attemptNumber: 1, tokens: 1500, costCents: 35 });
+      hideUsage = true;
+      const restricted = await request<{ runs: unknown[] }>(works + '/' + work.id + '?context=1');
+      hideUsage = false;
+      expect(restricted.runs).toHaveLength(2);
+      for (const run of restricted.runs) {
+        for (const field of ['tokens', 'costCents', 'promptTokens', 'completionTokens'])
+          expect(run).not.toHaveProperty(field);
+      }
+      const otherNode = await register('other-team', 'a', secondTeam.id);
+      const spare = await register('spare', 'b', teamId);
+      const chosen = await register('chosen', 'c', teamId);
+      const options = await request<{ nodes: { id: string }[] }>(catalogPath);
+      expect(options.nodes.map((n) => n.id).sort()).toEqual([chosen, spare].sort());
+      const pinned = (nodeId: string) => ({
+        ...submission,
+        callMode: 'team_api',
+        launch: { ...launch, endMode: 'open_pr', placement: { nodeId } },
+      });
+      await request(works, pinned(otherNode), memberId, 409);
+      const placed = await request<{ work: { id: string } }>(works, pinned(chosen), memberId, 201);
+      expect(await request(works + '/' + placed.work.id + '?context=1')).toMatchObject({
+        planned: { machine: 'chosen', auto: false, executor: 'auto', ownMachine: true },
+        runs: [],
+      });
+      const dispatch = (attemptNumber: number) =>
+        core!.executionScheduler.dispatchExecutionRun({
+          orgId,
+          workId: placed.work.id,
+          stepRunId: newId('stp'),
+          teamId,
+          triggerMemberId: memberId,
+          executorKey: 'agy',
+          attemptNumber,
+          branchName: 'fasrun/placement/attempt-' + attemptNumber,
+          actorId: memberId,
+          requestId: 'pin-' + attemptNumber,
+          template: {
+            name: 'placement',
+            templateVersion: '1.0.0',
+            executorChain: [{ executor: 'agy', maxAttempts: 2 }],
+            callModePreference: 'personal_first',
+            allowApiFallback: true,
+            requiredLabels: {},
+            allowedDomains: [],
+            allowedTools: [],
+            allowedModels: [],
+            preHooks: [],
+            postHooks: [],
+            timeoutSeconds: 3600,
+          },
+        });
+      expect(await dispatch(1)).toMatchObject({ dispatched: true, node: { id: chosen }, callMode: 'team_api' });
+      // A spare node is idle. A pinned attempt must nevertheless wait for its selected node.
+      expect(await dispatch(2)).toMatchObject({ dispatched: false, run: { nodeId: null } });
+
+      // Save a new process version through Knowledge, then launch against the very same repository.
+      const oldId = (await knowledge.getRepoSetting(orgId, repo))!.defaultProcessTemplateId!;
+      const prior = (await knowledge.getProcessTemplateById(orgId, oldId))!;
+      const route = 'knowledge/v1/processes';
+      const edit = (allowed: string[], defaultLevel: string) => ({
+        expectedVersion: prior.templateVersion,
+        templateKey: prior.templateKey,
+        name: prior.name,
+        applicableWorkTypes: prior.applicableWorkTypes,
+        frontPhaseDefinition: { ...prior.frontPhaseDefinition, specLevels: { allowed, defaultLevel } },
+      });
+      const small = { ...launch, specLevel: 'small', endMode: 'open_pr' };
+      const clarify = { ...launch, specLevel: 'clarify', endMode: 'clarify_only' };
+      await request(works, { ...submission, launch: small }, memberId, 422);
+      await request(route, edit([], 'standard'), memberId, 422);
+      await request(route, edit(['small'], 'standard'), memberId, 422);
+      await request(route, edit(['small', 'small'], 'small'), memberId, 422);
+      const { template } = await request<{ template: { id: string } }>(
+        route,
+        edit(['small', 'clarify'], 'small'),
+        memberId,
+        201,
+      );
+      const refreshed = await request<{ processes: { defaultId: string; items: { id: string }[] } }>(catalogPath);
+      expect(refreshed.processes.defaultId).toBe(template.id);
+      expect(refreshed.processes.items.find((p) => p.id === template.id)).toMatchObject({
+        defaultLevel: 'small',
+        allowed: ['small', 'clarify'],
+      });
+      expect(refreshed.processes.items.some((p) => p.id === oldId)).toBe(false);
+      expect((await core.orchestrationRepository.findWorkById(orgId, work.id))?.processTemplateId).toBe(oldId);
+      await request(works, { ...submission, processTemplateId: oldId }, memberId, 409);
+      await request(works, submission, memberId, 422);
+      await request(works, { ...submission, launch: { ...clarify, endMode: 'open_pr' } }, memberId, 422);
+      expect(await request(works, { ...submission, launch: small }, memberId, 201)).toMatchObject({
+        work: { processTemplateId: template.id },
+        frontControlFlow: {
+          planDocument: {
+            metadata: { specLayers: ['requirements'] },
+            steps: [
+              { taskRef: 'requirements' },
+              { catalogKey: 'spec.validate' },
+              { gate: { requiredRoles: ['requirement_reviewer'] } },
+            ],
+          },
+        },
+      });
+      const triage = await request<{ work: { id: string } }>(
+        works,
+        { ...submission, processTemplateId: template.id, launch: clarify },
+        memberId,
+        201,
+      );
+      expect(triage).toMatchObject({
+        frontControlFlow: { planDocument: { metadata: { specLayers: [] }, steps: [{ id: 'front_triage' }] } },
+      });
+      expect(
+        await request(works + '/' + triage.work.id + '/triage-confidence', {
+          confidence: 'high',
+          reason: '已澄清目标',
+        }),
+      ).toMatchObject({ work: { status: 'completed' } });
+    }
     const policies = 'governance/v1/security-policies';
     const proposals = policies + '/proposals';
     const { items } = await request<{

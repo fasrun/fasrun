@@ -213,11 +213,22 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       await click('.filter-pill-btn:nth-child(2)');
       await click('.text-action-btn');
       await click('dialog .chapter-chip:nth-child(2) input');
+      const block = '[data-testid="process-spec-levels"]';
+      expect(container.querySelector<HTMLInputElement>(block + ' tbody tr:nth-child(2) input')!.checked).toBe(true);
+      await click(block + ' tbody tr:first-child input');
+      await click(block + ' input[aria-label="默认层级 · 小改动"]');
+      await click(block + ' tbody tr:last-child input');
       await click('.drawer-footer .btn-primary');
       expect(container.querySelector('[role=alert]')?.textContent).toContain('保存失败');
       await click('.drawer-footer .btn-primary');
       expect(saveProcess).toHaveBeenLastCalledWith(
-        expect.objectContaining({ expectedVersion: 2, frontPhaseDefinition: f.frontPhaseDefinition }),
+        expect.objectContaining({
+          expectedVersion: 2,
+          frontPhaseDefinition: {
+            ...f.frontPhaseDefinition,
+            specLevels: { allowed: ['small', 'standard', 'clarify'], defaultLevel: 'small' },
+          },
+        }),
       );
       expect(container.querySelector('dialog')).toBeNull();
       expect(

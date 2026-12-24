@@ -226,9 +226,15 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-backdrop[data-drawer=true]::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none}
 .fr-backdrop[data-drawer=true]::before,dialog.fr-drawer-motion::backdrop{background:rgba(15,23,42,.30);backdrop-filter:blur(2px)}
 @media(prefers-reduced-motion:no-preference){
- .fr-drawer,dialog.fr-drawer-motion[open]{animation:fr-slide 280ms cubic-bezier(.16,1,.3,1)}
- .fr-backdrop[data-drawer=true]::before,dialog.fr-drawer-motion[open]::backdrop{animation:fr-drawer-fade 220ms ease}
+ .fr-backdrop[data-drawer=true],dialog.fr-drawer-motion{--fr-slide-timing:280ms cubic-bezier(.16,1,.3,1);--fr-fade-timing:220ms ease}
+ .fr-drawer,dialog.fr-drawer-motion[open]{animation:fr-slide var(--fr-slide-timing)}
+ .fr-backdrop[data-drawer=true]::before,dialog.fr-drawer-motion[open]::backdrop{animation:fr-drawer-fade var(--fr-fade-timing)}
+ .fr-backdrop[data-drawer=true][data-exiting]::before{animation:fr-drawer-fade-out var(--fr-fade-timing) both}
+ .fr-backdrop[data-exiting]>.fr-drawer,.fr-backdrop[data-exiting]>dialog.fr-drawer-motion{animation:fr-slide-out var(--fr-slide-timing) both}
 }
+.fr-backdrop[data-exiting]{pointer-events:none;overflow:hidden}
+@keyframes fr-slide-out{from{transform:var(--fr-exit-from,translateX(0))}to{transform:translateX(100%)}}
+@keyframes fr-drawer-fade-out{from{opacity:var(--fr-exit-opacity,1)}to{opacity:0}}
 @keyframes fr-slide{from{transform:translateX(100%)}to{transform:translateX(0)}}
 @keyframes fr-drawer-fade{from{opacity:0}to{opacity:1}}
 .fr-drawer[data-size=sm]{width:var(--fasrun-drawer-sm)}

@@ -36,9 +36,9 @@ const sizes = (Object.keys(FORM_SIZES) as FormSize[]).map((size) => {
 
 const focusTargets = `
 [data-fasrun-focus] :focus-visible:not(.field-frame input),
-:is(.field-input, .field-select, button.fr-select[role=combobox]):focus,
+:is(.field-input, .field-select, button.fr-select[role=combobox]):focus:not(.field-frame input),
 button.fr-select[aria-expanded=true],
-.field-frame:focus-within:not(:has([aria-invalid=true]))`;
+.field-frame:focus-within`;
 
 export const FASRUN_FORM_CSS = `
 ${sizes.join('\n')}
@@ -88,6 +88,12 @@ ${sizes.join('\n')}
 [data-fasrun-form] .field-select { font-size: 13px; font-weight: 500; }
 /* Focus is independent of the optional form sizing scope. Page-specific border
    shorthands (including drawer grids) must not reset the active control. */
+/* A compound control owns its focus indicator on the frame. Keep the
+   inner text input free of browser and page rings, even in forced colors. */
+.field-frame input:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
 .field-input::placeholder,
 .field-search > input::placeholder,
 .field-search > svg {
@@ -95,11 +101,16 @@ ${sizes.join('\n')}
   opacity: 1;
 }
 .field-search > svg { pointer-events: none; }
-.field-search > .kbd { color: var(--text-faint, var(--fasrun-color-text-muted, #475569)); }
+.field-search > :is(.kbd, kbd) { color: var(--fasrun-color-text-muted, #475569); }
+.field-search.field-frame:focus-within { background: var(--fasrun-bg-surface, var(--paper, #fff)); }
 ${focusTargets} {
   outline: none !important;
   border-color: var(--fasrun-brand-500, #2563eb) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--fasrun-brand-500, #2563eb) 12%, transparent) !important;
+}
+/* Preserve validation color without losing the frame's focus halo. */
+.field-frame:focus-within:has([aria-invalid=true]) {
+  border-color: var(--fasrun-color-danger, #dc2626) !important;
 }
 @media (forced-colors: none) {
   /* Keep a visible edge on borderless keyboard targets without changing layout. */
@@ -113,4 +124,34 @@ ${focusTargets} {
 }
 [data-fasrun-form] .field-input.has-suffix { padding-right: 48px; }
 [data-fasrun-form] textarea.field-input { height: auto; min-height: var(--fasrun-control-height); padding-block: 10px; }
+
+/* Opt-in drawer forms share typography, card spacing and a pinned action row. */
+.fr-drawer:has(>header .fr-form-heading){width:min(680px,100vw)}
+.fr-drawer>header:has(.fr-form-heading){align-items:flex-start;padding:18px 24px 14px;gap:14px;border-color:var(--fasrun-border-default)}
+.fr-form-heading{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.fr-form-heading>span{padding:1px 7px;border:1px solid color-mix(in srgb,var(--fasrun-brand-500) 16%,var(--fasrun-brand-100));border-radius:6px;font-size:11.5px;font-weight:500;line-height:1.5;background:var(--fasrun-brand-50);color:var(--fasrun-brand-700)}
+.fr-form-heading>h2{margin:0;font-size:19px;font-weight:700;line-height:1.3;letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
+.fr-drawer>header:has(.fr-form-heading) .fr-drawer-close{width:28px;height:28px;padding:0;border-radius:7px}
+.fr-drawer>.fr-overlay-content:has(>.fr-drawer-form){padding:0;overflow:hidden}
+.fr-drawer-form[data-fasrun-form]{display:flex;flex-direction:column;height:100%;color:var(--fasrun-color-text-primary);font:400 13.5px/1.5 var(--fasrun-font-sans);--fasrun-field-gap:5px;--fasrun-form-gap:12px}
+.fr-drawer-form .fr-form-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--fasrun-bg-canvas);padding:20px 24px}
+.fr-drawer-form .fr-form-card{background:var(--fasrun-bg-surface);border:1px solid var(--fasrun-border-default);border-radius:12px;box-shadow:var(--fasrun-shadow-xs);padding:16px 17px 14px}
+.fr-drawer-form .fr-form-card+.fr-form-card{margin-top:16px}
+.fr-drawer-form .fr-form-card>header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:13px}
+.fr-drawer-form .fr-form-card h3{margin:0;font-size:13.5px;line-height:1.5;font-weight:700}
+.fr-drawer-form .fr-form-toggle{display:inline-flex;align-items:center;gap:4px;padding:0;background:transparent;border:0;color:var(--fasrun-color-text-secondary);font:500 12px/1.5 var(--fasrun-font-sans);cursor:pointer}
+.fr-drawer-form .fr-form-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.fr-drawer-form .fr-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--fasrun-form-gap)}
+.fr-drawer-form .fr-form-grid>.field-group{margin:0}
+.fr-drawer-form .fr-form-full{grid-column:1/-1}
+.fr-drawer-form[data-fasrun-form] .field-label{font-size:12px;line-height:1.5;font-weight:600}
+.fr-drawer-form .field-required{margin-left:3px;color:var(--fasrun-color-danger)}
+.fr-drawer-form[data-fasrun-form] :is(.field-input,button.fr-select[role=combobox]){border:1px solid var(--fasrun-border-default);color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font:400 var(--fasrun-control-font)/1.5 var(--fasrun-font-sans);padding-inline:10px}
+.fr-drawer-form[data-fasrun-form] textarea.field-input{min-height:76px;padding-block:8px;resize:vertical}
+.fr-drawer-form>.fr-form-footer{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px;padding:12px 24px;border-top:1px solid var(--fasrun-border-default);background:var(--fasrun-bg-surface)}
+.fr-drawer-form>.fr-form-footer button{box-shadow:var(--fasrun-shadow-xs)}
+@media(max-width:540px){
+ .fr-drawer>header:has(.fr-form-heading),.fr-drawer-form .fr-form-body,.fr-drawer-form>.fr-form-footer{padding-inline:14px}
+ .fr-drawer-form .fr-form-grid{grid-template-columns:minmax(0,1fr)}
+}
 `;

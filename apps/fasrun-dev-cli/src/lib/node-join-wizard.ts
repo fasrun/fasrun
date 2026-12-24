@@ -3,6 +3,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { dirname, join, resolve } from 'node:path';
 import { CliError, CliErrorCodes } from '../errors.js';
 
+import { hostname, homedir } from 'node:os';
+import { CLI_MANIFEST_PATH } from '@fasrun/plugin-environment-common';
+import { installedVersion } from './node-version.js';
+import { enrollNode } from './node-connection.js';
 export type NodeCallMode = 'personal_subscription' | 'team_api';
 
 export type NodeJoinStepId =
@@ -26,11 +30,12 @@ export const NODE_JOIN_QUESTIONS: readonly NodeJoinQuestion[] = [
   {
     order: 2,
     field: 'joinToken',
-    prompt: '请通过 FASRUN_JOIN_TOKEN 或 --join-token 提供一次性接入令牌（绝不落盘）',
+    prompt: '在执行节点页生成令牌，在本机终端用 --token-stdin 隐藏输入。',
   },
   {
     order: 3,
     field: 'nodeName',
+    defaultValue: hostname(),
     prompt: '请提供本机节点名称与可选标签（例如 lu-workstation.local）',
   },
   {
@@ -85,6 +90,7 @@ export interface NodeJoinOptions {
 
 export interface NodeJoinDeps {
   readonly fetch?: typeof fetch;
+  readonly enroll?: typeof enrollNode;
   readonly now?: () => string;
   readonly onBeforeStep?: (stepId: NodeJoinStepId) => void;
 }
@@ -183,13 +189,13 @@ function defaultSteps(): NodeJoinStepRecord[] {
   return [
     { id: 'validate_and_guard_credentials', title: '校验接入参数并阻断个人订阅凭据落盘', status: 'pending' },
     { id: 'check_version_compatibility', title: '核对本机节点版本与控制平面兼容策略', status: 'pending' },
-    { id: 'write_node_config', title: '生成非敏感节点配置与 mTLS 占位路径（mode 0600）', status: 'pending' },
+    { id: 'write_node_config', title: '交换一次性授权并写入节点证书与配置（0600）', status: 'pending' },
     { id: 'connectivity_self_check', title: '执行控制平面连通性与健康自检', status: 'pending' },
   ];
 }
 
 function writeJsonSecure(filePath: string, payload: unknown): void {
-  mkdirSync(dirname(filePath), { recursive: true });
+  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
   writeFileSync(filePath, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   chmodSync(filePath, 0o600);
 }
@@ -223,9 +229,11 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
   if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
     throw new CliError(CliErrorCodes.USAGE, '--control-plane must use http: or https: protocol');
   }
+  if (parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash)
+    throw new CliError(CliErrorCodes.USAGE, '请提供不含凭据和查询参数的控制平面地址。');
   const controlPlaneUrl = rawControlPlane.replace(/\/+$/, '');
 
-  const nodeName = (options.nodeName ?? loadedState?.inputs.nodeName ?? '').trim();
+  const nodeName = (options.nodeName ?? loadedState?.inputs.nodeName ?? hostname()).trim();
   if (!nodeName) {
     throw new CliError(CliErrorCodes.USAGE, 'Missing required flag --name (or provide --resume <stateFile>)');
   }
@@ -236,20 +244,15 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
   }
 
   const labels = options.labels ?? loadedState?.inputs.labels ?? {};
-  const nodeVersion = (options.nodeVersion ?? loadedState?.inputs.nodeVersion ?? '0.1.0').trim();
+  const nodeVersion = (options.nodeVersion ?? loadedState?.inputs.nodeVersion ?? installedVersion()).trim();
   let minSupportedVersion = (options.minSupportedVersion ?? loadedState?.inputs.minSupportedVersion ?? '0.1.0').trim();
-  let maxSupportedVersion = (options.maxSupportedVersion ?? loadedState?.inputs.maxSupportedVersion ?? '0.9.99').trim();
-  const outputDir = resolve(options.outputDir ?? loadedState?.inputs.outputDir ?? '.fasrun-node');
+  let maxSupportedVersion = (options.maxSupportedVersion ?? loadedState?.inputs.maxSupportedVersion ?? '2.0.0').trim();
+  const outputDir = resolve(options.outputDir ?? loadedState?.inputs.outputDir ?? join(homedir(), '.fasrun/node'));
   const configFile = join(outputDir, 'node-config.json');
   const stateFile = resolve(options.stateFile ?? resumePath ?? join(outputDir, 'join-state.json'));
 
   // Always check credentials guard upfront even in plan mode
   assertNoPersonalCredentials(JSON.stringify({ nodeName, labels, callMode }));
-
-  if (!loadedState && !options.planOnly && options.confirm && existsSync(stateFile)) {
-    loadedState = JSON.parse(readFileSync(stateFile, 'utf8')) as NodeJoinStateFile;
-    resumedFromState = true;
-  }
 
   const steps: NodeJoinStepRecord[] = loadedState ? loadedState.steps.map((s) => ({ ...s })) : defaultSteps();
 
@@ -283,6 +286,23 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
     };
   }
 
+  const registered = steps.some((step) => step.id === 'write_node_config' && step.status === 'completed');
+  if (!registered && existsSync(configFile))
+    throw new CliError(
+      CliErrorCodes.CONFIG_INVALID,
+      `配置已存在。重连请使用 fasrun node join --resume "${stateFile}" --confirm，接入新节点请指定新的 --output-dir。`,
+    );
+  if (registered && !existsSync(configFile))
+    throw new CliError(CliErrorCodes.CONFIG_INVALID, '找不到已登记的节点配置，请检查恢复路径或使用新目录重新接入。');
+  if (!options.joinToken && !registered) {
+    if (!isNodeVersionCompatible(nodeVersion, minSupportedVersion, maxSupportedVersion))
+      throw new CliError(CliErrorCodes.CHECK_FAILED, 'Node version incompatible with control plane policy.');
+    throw new CliError(CliErrorCodes.USAGE, '接入需要一次性令牌，请使用 --token-stdin 或 FASRUN_JOIN_TOKEN。');
+  }
+  assertNoPersonalCredentials(
+    JSON.stringify({ controlPlaneUrl, nodeName, labels, callMode, nodeVersion, outputDir }),
+    options.joinToken,
+  );
   const statePayload: NodeJoinStateFile = {
     version: 1,
     inputs: {
@@ -323,7 +343,11 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
       } else if (step.id === 'check_version_compatibility') {
         if (!options.skipConnectivityCheck) {
           try {
-            const aboutRes = await fetchFn(`${controlPlaneUrl}/api/identity/v1/about`, { method: 'GET' });
+            const aboutRes = await fetchFn(`${controlPlaneUrl}${CLI_MANIFEST_PATH}`, {
+              method: 'GET',
+              redirect: 'error',
+              signal: AbortSignal.timeout(5000),
+            });
             if (aboutRes.ok) {
               const aboutJson = (await aboutRes.json()) as {
                 nodeVersionPolicy?: { minSupportedVersion?: string; maxSupportedVersion?: string };
@@ -347,7 +371,9 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
         }
         step.detail = `nodeVersion=${nodeVersion} within ${minSupportedVersion} ~ ${maxSupportedVersion}`;
       } else if (step.id === 'write_node_config') {
+        const connection = await (deps.enroll ?? enrollNode)(statePayload.inputs, options.joinToken ?? '', fetchFn);
         const nodeConfig = {
+          connection,
           version: 1,
           controlPlaneUrl,
           nodeName,
@@ -382,7 +408,7 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
           for (const suffix of ['/healthz', '/readyz']) {
             const target = `${controlPlaneUrl}${suffix}`;
             endpointsChecked.push(target);
-            const res = await fetchFn(target, { method: 'GET' });
+            const res = await fetchFn(target, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(5000) });
             if (!res.ok) {
               throw new CliError(
                 CliErrorCodes.CHECK_FAILED,
@@ -407,7 +433,7 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
       }
     } catch (error) {
       step.status = 'failed';
-      step.error = error instanceof Error ? error.message : String(error);
+      step.error = error instanceof CliError ? error.message : '接入步骤失败，请检查控制平面连接和本地配置。';
       statePayload.updatedAt = now();
       writeJsonSecure(stateFile, statePayload);
       if (error instanceof CliError) throw error;

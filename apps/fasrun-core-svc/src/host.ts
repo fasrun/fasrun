@@ -104,6 +104,7 @@ import {
 import {
   configureMemberNode,
   memberNodeRuns,
+  latestWorkRuns,
   createEnvironmentRepository,
   createExecutionScheduler,
   createNodeGrpcServer,
@@ -190,8 +191,18 @@ import {
   type KnowledgeGovernanceService,
   type OnboardingAndRetrospectiveService,
 } from '@fasrun/plugin-knowledge-backend';
+import {
+  WorkLaunchSchema,
+  type WorkRecord,
+  type WorkCreateOptions,
+  type CreateWorkbenchWorkPayload,
+} from '@fasrun/plugin-orchestration-common';
 import type { FastifyRequest } from 'fastify';
-import type { KnowledgeChangeProposalRecord, KnowledgeAutonomyLevel } from '@fasrun/plugin-knowledge-common';
+import {
+  processSpecLevels,
+  type KnowledgeChangeProposalRecord,
+  type KnowledgeAutonomyLevel,
+} from '@fasrun/plugin-knowledge-common';
 import {
   createArchivedDesignIndexRepository,
   createArchivedDesignIndexService,
@@ -254,6 +265,8 @@ import {
 } from '@fasrun/plugin-insight-node';
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
+import { registerCliDistribution } from './cli-distribution.js';
+import { createNodeEnrollment } from './node-enrollment.js';
 import { registerHostRoutes, withTimeout } from './http.js';
 import { plugins as defaultPlugins } from './plugins.js';
 
@@ -782,6 +795,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           const result = await createWorkIntakeService({ ...intakeServices(db), authz: identityAuthzService }).intake({
             orgId,
             source: 'github',
+            // Reconciliation uses the issue key as its synthetic delivery ID.
+            intakeChannel:
+              body.deliveryId === sourceEventKey || body.deliveryId.startsWith('reconcile:')
+                ? 'github_sync'
+                : 'github_webhook',
             sourceEventKey,
             title: workItem.title,
             projectId: setting.id,
@@ -848,6 +866,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       (async () => ((await hostPlatformAdminRef.current?.listOrganizations()) ?? []).map((o) => o.orgId)),
   });
   const productVersion = config.get('PRODUCT_VERSION');
+  const distribution = registerCliDistribution(
+    assembled.server,
+    env,
+    versionPolicy,
+    productVersion,
+    config.get('PUBLIC_API_URL'),
+  );
   const sourceRef = config.get('SOURCE_REF');
   const aboutService = createAboutService({
     ...(productVersion ? { productVersion } : {}),
@@ -895,6 +920,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(options.entryClock ? { clock: options.entryClock } : {}),
   });
   registerEntryTodoNotificationRoutes(assembled.server, {
+    teamScope: (request) => request.fasrunScope?.teamId,
     prefix: '/api/entry/v1',
     todoNotificationService,
     eventHub: entryEventStreamHub,
@@ -1103,18 +1129,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   // Member machines use the selected scope for visibility. A resource-specific
   // machine.own decision is required in addition to work.view for every write.
   const machinePath = '/api/environment/v1/machines';
-  async function machineScope(request: FastifyRequest) {
-    const principal = request.fasrunPrincipal!;
-    const { orgId } = principal,
-      memberId = principal.memberId ?? principal.principalId,
-      teamId = request.fasrunScope?.teamId;
+  async function machineTeams(orgId: string, memberId: string) {
     const [ids, roles, all] = await Promise.all([
       resolveMemberTeams(orgId, memberId),
       rbacRepo.listActiveRoleAssignments(orgId, memberId),
       identityDirectoryRepo.listTeams(orgId),
     ]);
     const admin = roles.some((r) => r.scopeType === 'organization' && r.roleCode === 'org_admin');
-    const teams = all.filter((t) => admin || ids.includes(t.id));
+    return { admin, teams: all.filter((t) => admin || ids.includes(t.id)) };
+  }
+  async function machineScope(request: FastifyRequest) {
+    const principal = request.fasrunPrincipal!;
+    const { orgId } = principal,
+      memberId = principal.memberId ?? principal.principalId,
+      teamId = request.fasrunScope?.teamId;
+    const { admin, teams } = await machineTeams(orgId, memberId);
     const visibleIds = teams.map((t) => t.id).filter((id) => !teamId || id === teamId);
     const visible = (n: ExecutionNodeRecord) =>
       !n.certRevokedAt &&
@@ -1144,14 +1173,35 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       identityDirectoryRepo.listMembers(orgId),
     ]);
     const names = new Map(members.map((m) => [m.id, m.name]));
-    const items = nodes.filter(visible).map((n) => {
+    const visibleNodes = nodes.filter(visible);
+    const tasks = new Map<string, string[]>();
+    await Promise.all(
+      visibleNodes
+        .filter((n) => n.activeRuns > 0)
+        .map(async (n) => {
+          const active = (await environmentRepository.listActiveRunsForNode(orgId, n.id)).filter(
+            (run) => run.teamId && visibleIds.includes(run.teamId),
+          );
+          const words = await Promise.all(
+            active.map(async (run) => {
+              const work = await orchestrationRepository.findWorkById(orgId, run.workId);
+              return work?.teamId === run.teamId ? [run.workId, work.title] : [];
+            }),
+          );
+          tasks.set(n.id, words.flat());
+        }),
+    );
+    const items = visibleNodes.map((n) => {
       const owned = n.ownerMemberId === memberId;
       const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
       const teamIds = n.teamIds.filter((id) => (owned ? teams.some((t) => t.id === id) : visibleIds.includes(id)));
       return {
         nodeId: n.id,
         hostname: n.name,
+        deviceType: n.labels['deviceType'],
         ownerName: names.get(n.ownerMemberId) ?? '—',
+        ...(tasks.has(n.id) ? { tasks: tasks.get(n.id) } : {}),
+        paused: n.labels['fasrun.paused'] === 'true',
         owned,
         version: n.nodeVersion,
         status: !policy.compatible ? 'incompatible' : n.status === 'online' && n.activeRuns > 0 ? 'busy' : n.status,
@@ -1171,12 +1221,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           ? {
               revision: n.settingsRevision ?? 0,
               executors: n.executors.map((x) => x.executor + ' ' + x.version),
+              mtlsCertExpiresAt: n.labels['fasrun.certExpiresAt'],
               canConfigure: teamIds.length === n.teamIds.length,
             }
           : {}),
       };
     });
-    return { items, teams: teams.map((t) => ({ teamId: t.id, name: t.name })), versionPolicy };
+    return {
+      items,
+      teams: teams.map((t) => ({ teamId: t.id, name: t.name })),
+      versionPolicy: (await distribution.release()).nodeVersionPolicy,
+      npm: distribution.npm,
+      canEnroll: !!enrollment,
+    };
   });
   assembled.server.get(
     machinePath + '/:id/runs',
@@ -1186,7 +1243,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const { orgId, visible, visibleIds } = await machineScope(request);
       const n = await environmentRepository.findNodeById(orgId, (request.params as { id: string }).id);
       if (!n || !visible(n)) return reply.status(404).send();
-      return { items: await memberNodeRuns(envDb, orgId, n.id, visibleIds) };
+      const runs = await memberNodeRuns(envDb, orgId, n.id, visibleIds);
+      const titles = new Map(
+        await Promise.all(
+          [...new Set(runs.map((r) => r.workId))].map(async (id) => {
+            const work = await orchestrationRepository.findWorkById(orgId, id);
+            return [id, work?.teamId && visibleIds.includes(work.teamId) ? work.title : undefined] as const;
+          }),
+        ),
+      );
+      return { items: runs.map((run) => ({ ...run, title: titles.get(run.workId) })) };
     },
   );
   for (const remove of [false, true]) {
@@ -1232,6 +1298,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               ownerRevision: parsed.data.revision,
               clearTeamIds: true,
             });
+            nodeGrpcServer?.disconnectRevoked(n.id);
             await audit.record(ctx, 'environment.node.certificate_revoked', {
               nodeId: n.id,
               revocationId: revocation.id,
@@ -1343,6 +1410,50 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
   let nodeGrpcServer: NodeGrpcServer | undefined;
+  const caPath = config.get('GRPC_CA_CERT_PATH'),
+    keyPath = config.get('GRPC_CA_KEY_PATH');
+  const name = config.get('GRPC_SERVER_NAME');
+  const enrollment =
+    nodeGrpcCfg && caPath && keyPath
+      ? createNodeEnrollment(assembled.server, {
+          caPath,
+          keyPath,
+          caPem: nodeGrpcCfg.tls.caCertPem.toString(),
+          repository: environmentRepository,
+          versionPolicy,
+          audit,
+          port: () => nodeGrpcServer?.getBoundPort(),
+          ...(name ? { serverName: name } : {}),
+          allowedTeams: async (orgId, memberId) => (await machineTeams(orgId, memberId)).teams.map((t) => t.id),
+        })
+      : undefined;
+  assembled.server.post(
+    machinePath + '/join-token',
+    machineAccess('Issue a one-time member node grant', true),
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      if (!request.fasrunPrincipal) return reply.code(401).send();
+      if (!enrollment || !nodeGrpcServer?.getBoundPort())
+        return reply.code(503).send({ detail: '未开启节点证书签发。' });
+      const { orgId, memberId, teamId, teams } = await machineScope(request);
+      const selected = (request.body as { teamId?: unknown } | null)?.teamId;
+      const teamIds = teams.filter((t) => selected === null || selected === t.id).map((t) => t.id);
+      if (!teamIds.length) return reply.code(403).send({ detail: '无权选择此服务团队。' });
+      const requestId = newId('req');
+      const decision = await identityAuthzService.check({
+        orgId,
+        principalId: memberId,
+        principalKind: 'member',
+        permission: 'machine.own',
+        scope: { orgId, ...(teamId ? { teamId } : {}) },
+        resource: { machineOwnerId: memberId },
+        requestId,
+      });
+      if (!decision.allowed) return reply.code(403).send();
+      await audit.record({ orgId, actorId: memberId, requestId }, 'environment.node.grant_issued', { teamIds });
+      return enrollment.issue(orgId, memberId, teamIds);
+    },
+  );
   if (nodeGrpcCfg) {
     const registry = createNodeRegistryService({
       repository: environmentRepository,
@@ -1779,18 +1890,196 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       actorId,
     });
   }
-  function workIntake(db: (schema: string) => OrgScopedDatabaseService) {
+  // The same catalog is rebuilt before authorization is issued. Nothing from a
+  // private conversation, gateway secret or node environment enters the planner.
+  async function workCreateOptions(request: FastifyRequest, teamId: string, repo: string): Promise<WorkCreateOptions> {
+    const principal = request.fasrunPrincipal!;
+    if (principal.kind === 'service') throw new FasrunError(ErrorCodes.FORBIDDEN, '仅成员可读取发起选项');
+    const { orgId, memberId, visibleIds } = await machineScope(request);
+    if (!visibleIds.includes(teamId)) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权访问该团队');
+    const can = async (permission: 'automation.manage' | 'work.view' | 'work.create') =>
+      (await wrappedHostAuth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: teamId }))?.allowed;
+    const [read, create, schedule, settings] = await Promise.all([
+      can('work.view'),
+      can('work.create'),
+      can('automation.manage'),
+      knowledgeRepo.listRepoSettings(orgId),
+    ]);
+    if (!read || !create) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权在本团队查看或创建工作');
+    const bindings = new Map(settings.filter((s) => s.teamId === teamId).map((s) => [s.repo, s.id]));
+    if (!bindings.has(repo)) throw new FasrunError(ErrorCodes.FORBIDDEN, '目标仓库不属于当前团队');
+    const [snapshot, works, chats, rules, guidelines, nodes, processes] = await Promise.all([
+      knowledgeRepo.getLatestFasfileCache(orgId, repo),
+      orchestrationRepository.listLaunchTickets(orgId, teamId),
+      assistantRepo.listConversationsForOwner(orgId, memberId, new Date()),
+      schedule ? scheduleRuleService.listRules(orgId, { teamId }) : [],
+      knowledgeRepo.listGuidelines(orgId),
+      environmentRepository.listNodes(orgId),
+      knowledgeRepo.listProcessTemplates(orgId),
+    ]);
+    // Repository defaults point to immutable versions. Follow the same template key for new launches only.
+    const latest = new Map<string, (typeof processes)[number]>();
+    for (const p of processes) {
+      if ((latest.get(p.templateKey)?.templateVersion ?? -1) < p.templateVersion) latest.set(p.templateKey, p);
+    }
+    const binding = settings.find((r) => r.id === bindings.get(repo))!;
+    const bound = processes.find((p) => p.id === binding.defaultProcessTemplateId);
+    const references: WorkCreateOptions['references'] = [];
+    for (const w of works) {
+      if (!w.repo || bindings.get(w.repo) !== w.projectId || !githubIssueUrl(w.sourceEventKey)) continue;
+      const label = w.sourceEventKey.slice('github:issue:'.length);
+      references.push({ kind: 'ticket', id: w.id, label, title: w.title, repo: w.repo });
+      // Only already accepted GitHub issue deliveries have a verified inbound source.
+      if (w.webhook && w.repo === repo)
+        references.push({ kind: 'webhook', id: w.id, label: 'github.issues · ' + label, title: w.title, repo });
+    }
+    for (const chat of chats) {
+      if (chat.contextRef.teamId === teamId && (!chat.contextRef.repo || chat.contextRef.repo === repo))
+        references.push({ kind: 'chat', id: chat.id, label: chat.title, title: chat.title, repo });
+    }
+    for (const rule of rules) {
+      if (rule.enabled && rule.teamId === teamId && rule.repo === repo && rule.projectId === bindings.get(repo))
+        references.push({
+          kind: 'schedule',
+          id: rule.id,
+          label: rule.cronExpr + '（' + rule.timezone + ' · ' + rule.name + '）',
+          title: rule.name,
+          repo,
+        });
+    }
+    return {
+      branch: snapshot?.branch || null,
+      processes: {
+        defaultId: bound ? latest.get(bound.templateKey)!.id : null,
+        items: Array.from(latest.values(), (p) => ({
+          id: p.id,
+          name: p.name,
+          version: p.templateVersion,
+          ...processSpecLevels(p.frontPhaseDefinition),
+        })),
+      },
+      references,
+      knowledge: guidelines.filter((g) => !g.teamId || g.teamId === teamId).map(({ id, title }) => ({ id, title })),
+      nodes: nodes
+        .filter(
+          (n) =>
+            !n.certRevokedAt &&
+            n.status !== 'revoked' &&
+            (n.teamIds.includes(teamId) ||
+              (!n.teamIds.length &&
+                n.enabledCallModes.includes('team_api') &&
+                !n.enabledCallModes.includes('personal_subscription'))) &&
+            (n.ownerMemberId === memberId || n.enabledCallModes.includes('team_api')),
+        )
+        .map((n) => {
+          const owned = n.ownerMemberId === memberId;
+          const online =
+            n.status === 'online' &&
+            n.labels['fasrun.paused'] !== 'true' &&
+            evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy).compatible;
+          return {
+            id: n.id,
+            name: n.name,
+            owned,
+            online,
+            teamApi: n.enabledCallModes.includes('team_api'),
+            personal:
+              owned &&
+              online &&
+              n.enabledCallModes.includes('personal_subscription') &&
+              n.executors.some((e) => e.personalSubscriptionLoggedIn) &&
+              (!n.personalQuotaCooldownUntil || Date.parse(n.personalQuotaCooldownUntil) <= Date.now()),
+            active: n.activeRuns,
+            capacity: n.maxConcurrency,
+          };
+        }),
+    };
+  }
+
+  function workIntake(db: (schema: string) => OrgScopedDatabaseService, request?: FastifyRequest) {
     return createTeamOrchestrationService({
       ...intakeServices(db),
+      async validateLaunch(payload: CreateWorkbenchWorkPayload) {
+        if (!request) throw new FasrunError(ErrorCodes.FORBIDDEN, '不支持的发起入口');
+        const { launch, teamId, repo, projectId, callMode, processTemplateId } = payload;
+        const setting = await knowledgeRepo.getRepoSetting(request.fasrunPrincipal!.orgId, repo);
+        if (!launch || setting?.id !== projectId || setting.teamId !== teamId)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库与项目不匹配');
+        if (setting.autonomyLevel > (await resolveOrgMaxAutonomyLevel(setting.orgId)))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
+        const choices = await workCreateOptions(request, teamId, repo);
+        if ((launch.branch ?? null) !== choices.branch)
+          throw new FasrunError(ErrorCodes.CONFLICT, '仓库分支已更新，请重新加载');
+        if (
+          launch.reference &&
+          !choices.references.some(
+            (r) => r.repo === repo && r.kind === launch.reference?.kind && r.id === launch.reference.id,
+          )
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '来源不可用或不属于当前仓库');
+        const placement = launch.placement;
+        if (placement !== 'auto') {
+          const selected = choices.nodes.find((n) => n.id === placement.nodeId);
+          if (!selected?.online || !(callMode === 'team_api' ? selected.teamApi : selected.personal))
+            throw new FasrunError(ErrorCodes.CONFLICT, '执行节点或调用方式已不可用，请重新选择节点或使用自动调度');
+        }
+        if (callMode === 'personal_subscription' && !choices.nodes.some((n) => n.personal))
+          throw new FasrunError(ErrorCodes.CONFLICT, '没有可用的个人订阅节点');
+        const id = processTemplateId ?? choices.processes?.defaultId;
+        const process = choices.processes?.items.find((p) => p.id === id);
+        if ((id || setting.defaultProcessTemplateId) && !process)
+          throw new FasrunError(ErrorCodes.CONFLICT, '处理流程已更新，请重新加载后选择');
+        if (!(process?.allowed ?? ['standard']).includes(launch.specLevel))
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '所选规格层级未在处理流程中启用');
+        return process?.id;
+      },
       authzService: identityAuthzService,
       isMemberActive: async (org, id) => (await identityDirectoryRepo.getMemberById(org, id))?.deactivatedAt === null,
       isServiceAccountActive: async (org, id) =>
         (await serviceAccountService.getServiceAccount(org, id))?.deactivatedAt === null,
     });
   }
+  async function workSummaries(request: FastifyRequest, items: readonly WorkRecord[]) {
+    const principal = request.fasrunPrincipal!;
+    const { orgId } = principal;
+    const teamId = request.fasrunScope?.teamId;
+    const canViewCost = await wrappedHostAuth?.authorize?.({
+      principal,
+      permission: 'cost.view',
+      scopeType: teamId ? 'team' : 'organization',
+      scopeId: teamId ?? orgId,
+    });
+    const [progress, members, calls, latest] = await Promise.all([
+      orchestrationRepository.listProgress(
+        orgId,
+        teamId ?? undefined,
+        items.map((w) => w.id),
+      ),
+      identityDirectoryRepo.listMembers(orgId),
+      canViewCost?.allowed ? modelCallRepo.listRecords(orgId) : [],
+      latestWorkRuns(envDb, orgId, items),
+    ]);
+    const names = new Map(members.map((m) => [m.id, m.name]));
+    const costs = new Map<string, number>();
+    for (const call of calls)
+      if (call.callMode === 'team_api') costs.set(call.workId, (costs.get(call.workId) ?? 0) + call.estimatedCostCents);
+    return new Map(
+      items.map((w) => [
+        w.id,
+        {
+          latestRun: latest.get(w.id),
+          progress: progress.get(w.id),
+          triggerMemberName: names.get(w.triggerMemberId),
+          costCents: costs.get(w.id),
+        },
+      ]),
+    );
+  }
   registerOrchestrationRoutes(assembled.server, {
+    workSummaries,
     teamScope: (request) => request.fasrunScope?.teamId,
-    async createManagedWork(input) {
+    workCreateOptions,
+    async createManagedWork(input, request) {
       const { orgId, payload } = input;
       const repo = githubRepo.safeParse(payload.repo).data ?? payload.repo;
       const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
@@ -1802,17 +2091,29 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         orgId,
         'workbench:' + (input.idempotencyKey ?? input.requestId),
         async (db) => {
-          const service = workIntake(db);
+          const service = workIntake(db, request);
           const result = await service.createWorkFromWorkbench({
             ...input,
             payload: {
               ...payload,
               repo,
-              processTemplateId: payload.processTemplateId ?? setting.defaultProcessTemplateId,
+              processTemplateId: payload.launch
+                ? (payload.processTemplateId ?? null)
+                : (payload.processTemplateId ?? setting.defaultProcessTemplateId),
             },
           });
-          if (!result.deduplicated)
-            await notifyIntake(db('entry'), result.work, payload.teamId, input.requestId, payload.goal);
+          if (!result.deduplicated) {
+            const goal = payload.launch
+              ? [
+                  payload.goal,
+                  repo + (payload.launch.branch ? '@' + payload.launch.branch : ''),
+                  payload.launch.endMode === 'spec_only' ? '只产出规格，不进入执行' : '按仓库策略提交评审',
+                ]
+                  .filter(Boolean)
+                  .join('\n')
+              : payload.goal;
+            await notifyIntake(db('entry'), result.work, payload.teamId, input.requestId, goal);
+          }
           return result;
         },
       );
@@ -3076,6 +3377,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               proactivePaused: count >= l.maxPendingDecisions,
             };
           }),
+        versionPolicy: (await distribution.release()).nodeVersionPolicy,
         nodes: nodes
           .filter((n) => n.status !== 'revoked' && (!teamId || n.teamIds.includes(teamId)))
           .map((n) => ({
@@ -3093,7 +3395,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             activeSlots: n.activeRuns,
             maxSlots: n.maxConcurrency,
             lastHeartbeatAt: n.lastSeenAt,
-            mtlsCertExpiresAt: '—',
+            mtlsCertExpiresAt: n.labels['fasrun.certExpiresAt'] ?? '—',
             offlineSpoolPendingCount: null,
           })),
       };
@@ -3182,10 +3484,232 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             detail: `Work "${params.id}" not found`,
           });
       }
+      // Whitelist display fields. Never serialize raw step metadata, logs or credentials.
+      if ((request.query as { context?: string }).context === '1') {
+        const [steps, runs, layers, logAccess, people, versions, costAccess, nodeAccess, todos] = await Promise.all([
+          orchestrationRepository.listStepRunsByWork(principal.orgId, work.id),
+          environmentRepository.listRunsByWork(principal.orgId, work.id),
+          specRepo.listSpecLayersByWork(principal.orgId, work.id),
+          wrappedHostAuth?.authorize?.({
+            principal,
+            permission: 'observe.view',
+            scopeType: work.teamId ? 'team' : 'organization',
+            scopeId: work.teamId ?? principal.orgId,
+          }),
+          identityDirectoryRepo.listMembers(principal.orgId),
+          orchestrationRepository.listControlFlowVersions(principal.orgId, work.id),
+          wrappedHostAuth?.authorize?.({
+            principal,
+            permission: 'cost.view',
+            scopeType: work.teamId ? 'team' : 'organization',
+            scopeId: work.teamId ?? principal.orgId,
+          }),
+          wrappedHostAuth?.authorize?.({
+            principal,
+            permission: 'node.view',
+            scopeType: work.teamId ? 'team' : 'organization',
+            scopeId: work.teamId ?? principal.orgId,
+          }),
+          todoNotificationService.listTodos({
+            orgId: principal.orgId,
+            workId: work.id,
+            ...(work.teamId ? { teamId: work.teamId } : {}),
+          }),
+        ]);
+        const firstFront = versions.find((v) => v.phase === 'front' && v.versionNumber === 1);
+        const intake = todos.find((t) => t.gateId === 'intake:' + work.id && t.kind === 'waiting_input');
+        const receivedAt = firstFront?.createdAt ?? intake?.createdAt;
+        const lastFront = versions
+          .filter((v) => v.phase === 'front')
+          .sort((a, b) => b.versionNumber - a.versionNumber)[0];
+        const visibleRuns = runs.filter((r) => r.teamId === (work.teamId ?? null));
+        const ownLaunch =
+          work.source === 'workbench' && work.triggerMemberId === (principal.memberId ?? principal.principalId)
+            ? WorkLaunchSchema.safeParse(firstFront?.planDocument.metadata?.['launch']).data
+            : undefined;
+        const pinned = ownLaunch && ownLaunch.placement !== 'auto' ? ownLaunch.placement.nodeId : undefined;
+        const nodes =
+          nodeAccess?.allowed && (pinned || visibleRuns.some((r) => r.nodeId))
+            ? await environmentRepository.listNodes(principal.orgId)
+            : [];
+        const machines = new Map(
+          nodes
+            .filter((n) => !n.teamIds.length || (work.teamId && n.teamIds.includes(work.teamId)))
+            .map((n) => [n.id, n]),
+        );
+        const names = new Map(people.map((m) => [m.id, m.name]));
+        const machineInfo = (nodeId: string | null) => {
+          const node = nodeId && machines.get(nodeId);
+          if (!node) return {};
+          return {
+            machine: node.name,
+            machineOwner: names.get(node.ownerMemberId),
+            ownMachine: node.ownerMemberId === (principal.memberId ?? principal.principalId),
+          };
+        };
+        const runIds = new Set(visibleRuns.map((r) => r.id));
+        const usageByRun = new Map<
+          string,
+          { tokens: number; costCents: number; promptTokens: number; completionTokens: number }
+        >();
+        if (costAccess?.allowed && visibleRuns.some((run) => run.callMode === 'team_api')) {
+          for (const call of await modelCallRepo.listRecords(principal.orgId, work.id)) {
+            if (
+              call.callMode !== 'team_api' ||
+              !runIds.has(call.executionRunId) ||
+              (call.status !== 'completed' && call.status !== 'revoked')
+            )
+              continue;
+            const usage = usageByRun.get(call.executionRunId) ?? {
+              tokens: 0,
+              costCents: 0,
+              promptTokens: 0,
+              completionTokens: 0,
+            };
+            usage.promptTokens += call.promptTokens;
+            usage.completionTokens += call.completionTokens;
+            usage.tokens = usage.promptTokens + usage.completionTokens;
+            usage.costCents += call.estimatedCostCents;
+            usageByRun.set(call.executionRunId, usage);
+          }
+        }
+        const auditEvents =
+          logAccess?.allowed && audit.list
+            ? (await audit.list(principal.orgId, 500).catch(() => []))
+                .filter(
+                  ({ details }) =>
+                    details['workId'] === work.id ||
+                    (typeof details['runId'] === 'string' && runIds.has(details['runId'])) ||
+                    (typeof details['executionId'] === 'string' && runIds.has(details['executionId'])),
+                )
+                .map(({ id, action, createdAt, details }) => ({
+                  id,
+                  action,
+                  createdAt,
+                  runId: [details['runId'], details['executionId']].find((v) => typeof v === 'string' && runIds.has(v)),
+                }))
+            : undefined;
+        return reply.send({
+          id: work.id,
+          auditEvents,
+          planned: ownLaunch
+            ? {
+                branch: ownLaunch.branch,
+                auto: ownLaunch.placement === 'auto',
+                executor: ownLaunch.executor,
+                ...machineInfo(pinned ?? null),
+              }
+            : undefined,
+          intakeMs: receivedAt ? Math.max(0, Date.parse(receivedAt) - Date.parse(work.createdAt)) : undefined,
+          intakeConfirmationMs:
+            intake?.status === 'completed' && intake.resolvedAt
+              ? Math.max(0, Date.parse(intake.resolvedAt) - Date.parse(intake.createdAt))
+              : undefined,
+          frontSteps:
+            work.phase === 'execution' && lastFront
+              ? steps
+                  .filter((s) => s.cfvId === lastFront.id && s.status === 'completed')
+                  .map(({ catalogKey, createdAt, updatedAt }) => ({ catalogKey, createdAt, updatedAt }))
+              : [],
+          steps: steps
+            .filter((s) => s.cfvId === work.currentCfvId)
+            .map(({ stepId, catalogKey, status, createdAt, updatedAt }) => ({
+              stepId,
+              catalogKey,
+              status,
+              createdAt,
+              updatedAt,
+            })),
+          runs: visibleRuns
+            .sort(
+              (a, b) =>
+                b.createdAt.localeCompare(a.createdAt) || b.attemptNumber - a.attemptNumber || b.id.localeCompare(a.id),
+            )
+            .map(
+              ({
+                id,
+                status,
+                branchName,
+                attemptNumber,
+                updatedAt,
+                startedAt,
+                finishedAt,
+                activeElapsedMs,
+                executorKey,
+                callMode,
+                nodeId,
+                usageSummary,
+              }) => ({
+                id,
+                startedAt,
+                finishedAt,
+                activeElapsedMs,
+                executorKey,
+                callMode,
+                ...machineInfo(nodeId),
+                ...(costAccess?.allowed && callMode === 'team_api'
+                  ? (usageByRun.get(id) ??
+                    (usageSummary
+                      ? { tokens: usageSummary.totalTokens, costCents: usageSummary.estimatedCostCents }
+                      : {}))
+                  : {}),
+                status,
+                branchName,
+                attemptNumber,
+                updatedAt,
+              }),
+            ),
+          layers: layers.map(
+            ({
+              id,
+              layer,
+              status,
+              prUrl,
+              layerVersion: version,
+              requiredApprovers,
+              approvedBy,
+              prNumber,
+              approvedAt,
+              createdAt,
+            }) => ({
+              prNumber,
+              approvedAt,
+              createdAt,
+              reviewers: [...new Set([...requiredApprovers, ...approvedBy])].flatMap((id) =>
+                names.has(id)
+                  ? [
+                      {
+                        name: names.get(id),
+                        self: id === (principal.memberId ?? principal.principalId),
+                        approved: approvedBy.includes(id),
+                      },
+                    ]
+                  : [],
+              ),
+              id,
+              layer,
+              status,
+              version,
+              prUrl: prUrl?.startsWith('https://') ? prUrl : null,
+            }),
+          ),
+        });
+      }
+      const initial =
+        work.source === 'workbench' && work.triggerMemberId === (principal.memberId ?? principal.principalId)
+          ? (await orchestrationRepository.listControlFlowVersions(principal.orgId, work.id)).find(
+              (v) => v.phase === 'front' && v.versionNumber === 1,
+            )
+          : undefined;
+      const launch = WorkLaunchSchema.safeParse(initial?.planDocument.metadata?.['launch']);
       const summary = toMcpWorkSummary(work)!;
       const taskStatus = mapWorkStatusToMcpTaskStatus(summary.status);
       return reply.status(200).send({
         ...work,
+        ...(launch.success ? { launch: launch.data } : {}),
+        ...((request.query as { summary?: string }).summary === '1'
+          ? (await workSummaries(request, [work])).get(work.id)
+          : {}),
         externalUrl: githubIssueUrl(work.sourceEventKey),
         authorization: await identityAuthorizationRepo.findAuthorizationRecordById(
           principal.orgId,
@@ -3485,6 +4009,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const orgMaxConcurrency = Number(config.get('ORG_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.orgMaxConcurrency);
   const executionScheduler = createExecutionScheduler({
     repository: createSchedulerRepository(envDb),
+    async resolvePlacement(input) {
+      const work = await orchestrationRepository.findWorkById(input.orgId, input.workId);
+      if (work?.source !== 'workbench') return;
+      const first = (await orchestrationRepository.listControlFlowVersions(input.orgId, work.id)).find(
+        (v) => v.phase === 'front' && v.versionNumber === 1,
+      );
+      const config = first?.planDocument.metadata?.['launch'];
+      if (config === undefined) return;
+      const launch = WorkLaunchSchema.parse(config);
+      if (launch.specLevel === 'clarify') throw new FasrunError(ErrorCodes.CONFLICT, '仅澄清工作不能调度执行');
+      if (launch.endMode === 'spec_only') throw new FasrunError(ErrorCodes.CONFLICT, '只产出规格的工作不能调度执行');
+      if (launch.placement === 'auto') return;
+      if (work.teamId !== input.teamId || work.triggerMemberId !== input.triggerMemberId || !work.callMode)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '调度请求与工作归属不匹配');
+      return { nodeId: launch.placement.nodeId, callMode: work.callMode };
+    },
     audit,
     limits: { teamMaxConcurrency, orgMaxConcurrency },
     versionPolicy,

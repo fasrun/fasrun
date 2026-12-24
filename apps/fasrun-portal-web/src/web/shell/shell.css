@@ -1756,7 +1756,7 @@
 [data-theme='light'] .fr-body > main:has(> .fr-content > .c9-connectors) {
   background: #f5f7fb;
 }
-.fr-shell .fr-content h1:not(.hb-title, .repo-title h1, .agent-greeting h1) {
+.fr-shell .fr-content h1:not(.hb-title, .repo-title h1, .agent-greeting h1, .ib-blank h1) {
   font-size: 17px !important;
   letter-spacing: -0.015em;
   font-weight: 700;

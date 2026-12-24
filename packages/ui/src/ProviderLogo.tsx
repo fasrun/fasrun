@@ -1,5 +1,8 @@
-// Decorative marks for labelled repository and connector controls. The portal serves the assets locally.
+// Decorative marks for labelled repository, executor and connector controls. The portal serves the assets locally.
 const files = {
+  'claude-code': 'claude-code.svg',
+  codex: 'codex.svg',
+  'google-antigravity': 'google-antigravity.svg',
   gitlab: 'gitlab.svg',
   gitee: 'gitee.svg',
   custom: 'git.svg',

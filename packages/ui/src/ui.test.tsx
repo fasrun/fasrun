@@ -4,10 +4,11 @@ import { readFileSync } from 'node:fs';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
+  animateDrawerExit,
   Button,
   Select,
   EXECUTION_STATUS_CODES,
@@ -199,5 +200,56 @@ it('uses a keyboard-accessible shared popup, skips disabled options and submits 
     expect(value()).toBe('a');
   } finally {
     unmount();
+  }
+});
+
+it('keeps only an inert, scrubbed drawer during exit and cleans it up when the motion ends', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const backdrop = document.createElement('div');
+  backdrop.className = 'fr-backdrop';
+  backdrop.dataset.drawer = 'true';
+  const panel = document.createElement('div');
+  panel.className = 'fr-drawer';
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  panel.innerHTML =
+    '<input type="password" name="secret" value="sample"><textarea autocomplete="off" id="key">sample</textarea>';
+  backdrop.append(panel);
+  host.append(backdrop);
+  Object.defineProperty(panel, 'offsetWidth', { value: 680 });
+  const media = vi.spyOn(window, 'matchMedia');
+  const previous = Object.getOwnPropertyDescriptor(Element.prototype, 'getAnimations');
+  const { promise, resolve } = Promise.withResolvers<void>();
+  try {
+    Object.defineProperty(Element.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => [{ animationName: 'fr-slide-out', finished: promise }],
+    });
+    media.mockReturnValue({ matches: false } as MediaQueryList);
+    animateDrawerExit(panel);
+    backdrop.remove();
+    await Promise.resolve();
+    expect(host.childElementCount).toBe(0);
+    host.append(backdrop);
+    media.mockReturnValue({ matches: true } as MediaQueryList);
+    animateDrawerExit(panel);
+    backdrop.remove();
+    await Promise.resolve();
+    const layer = host.querySelector<HTMLElement>('[data-exiting]')!;
+    expect(layer.inert).toBe(true);
+    expect(layer.getAttribute('aria-hidden')).toBe('true');
+    expect(layer.querySelector('[role=dialog],[name],[id]')).toBeNull();
+    expect(layer.querySelector('input')!.value).toBe('');
+    expect(layer.querySelector('textarea')!.value).toBe('');
+    expect(panel.querySelector('input')!.value).toBe('sample');
+    resolve();
+    await promise;
+    expect(host.childElementCount).toBe(0);
+  } finally {
+    media.mockRestore();
+    if (previous) Object.defineProperty(Element.prototype, 'getAnimations', previous);
+    else Reflect.deleteProperty(Element.prototype, 'getAnimations');
+    host.remove();
   }
 });

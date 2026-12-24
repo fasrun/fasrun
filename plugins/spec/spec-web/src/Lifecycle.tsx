@@ -1,6 +1,6 @@
 import { useState, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { SpecChange, SpecChangeView } from '@fasrun/plugin-spec-common';
-import { X, Plus, Select } from '@fasrun/ui';
+import { animateDrawerExit, X, Plus, Select } from '@fasrun/ui';
 import type { SpecRequirementItem, SpecWebActions } from './types.js';
 export function fieldText(data: FormData, k: string) {
   const value = data.get(k);
@@ -22,7 +22,10 @@ export function Overlay({
     const el = ref.current!;
     el.showModal();
     el.querySelector<HTMLElement>('[data-initial-focus]')?.focus({ preventScroll: true });
-    return () => el.close();
+    return () => {
+      if (el.classList.contains('fr-drawer-motion')) animateDrawerExit(el);
+      el.close();
+    };
   }, []);
   return (
     <dialog

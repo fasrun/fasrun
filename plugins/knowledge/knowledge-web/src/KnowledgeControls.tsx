@@ -1,5 +1,5 @@
 import { useId, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
-import { TablePagination, usePagedRows, Copy, Search, X } from '@fasrun/ui';
+import { animateDrawerExit, TablePagination, usePagedRows, Copy, Search, X } from '@fasrun/ui';
 
 export function CopyText({ value, label = '复制' }: { value: string; label?: string }) {
   const [feedback, set] = useState('');
@@ -66,7 +66,10 @@ function Layer({
   useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
-    return () => el.close();
+    return () => {
+      if (el.classList.contains('fr-drawer-motion')) animateDrawerExit(el);
+      el.close();
+    };
   }, []);
   return (
     <dialog

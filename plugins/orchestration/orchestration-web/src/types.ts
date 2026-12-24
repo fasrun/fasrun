@@ -136,6 +136,26 @@ export interface WorkLightweightFeedback {
 }
 
 export interface DetailedWorkModel {
+  readonly phase?: string;
+  readonly latestRun?: { status: string; attemptNumber: number } | undefined;
+  readonly launch?: { specLevel?: string; reference?: { id: string; kind: string }; branch?: string } | undefined;
+  readonly updatedAt?: string | undefined;
+  readonly priority?: number | undefined;
+  readonly costCents?: number | undefined;
+  readonly callMode?: ModelCallMode | undefined;
+  readonly progress?:
+    | {
+        specLevel?: string | null;
+        endMode?: string | null;
+        activeKey?: string | null;
+        total: number;
+        completed: number;
+        failed: number;
+        checks: number;
+        passedChecks: number;
+        failedChecks: number;
+      }
+    | undefined;
   readonly triggerMemberId?: string;
   readonly authorizationRecordId?: string;
   readonly externalUrl?: string | null;

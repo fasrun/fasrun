@@ -1,6 +1,8 @@
 // Unit tests covering M3 entry-backend application branches: EventStreamHub, UnifiedSearchService, and M3 MCP tools (SF-7 T011, D-4, D-5, R-entry-004, R-entry-005).
 import type { SearchResultItem, UserSearchHistoryItem } from '@fasrun/plugin-entry-common';
 import type { TodoNotificationService } from '@fasrun/plugin-entry-node';
+import Fastify from 'fastify';
+import { registerEntryTodoNotificationRoutes } from './entry-routes.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { EntrySearchRepository } from '../infrastructure/search-repository.js';
 import { createEntryEventStreamHub } from './event-stream-hub.js';
@@ -281,4 +283,61 @@ describe('M3 entry-backend application unit coverage (EventStreamHub, SearchServ
     )) as { totalCount: number };
     expect(searchOut.totalCount).toBe(2);
   });
+});
+
+it('checks team, assignee, choice and required confirmation before resolving an inbox decision', async () => {
+  const app = Fastify();
+  const resolveTodo = vi.fn(() =>
+    Promise.resolve({
+      resolvedTodos: [],
+      syncResults: [{ channel: 'github', synced: false, error: 'private' }],
+    }),
+  );
+  const todo = {
+    teamId: 'T1',
+    assigneeMemberIds: ['M1'],
+    decisionCard: {
+      allowFreeTextAnswer: true,
+      options: [{ id: 'x', value: 'reject', requireNote: true, danger: true }],
+    },
+  };
+  app.addHook('onRequest', (req, _reply, done) => {
+    Object.assign(req, { fasrunPrincipal: { orgId: 'O', memberId: 'M1' } });
+    done();
+  });
+  registerEntryTodoNotificationRoutes(app, {
+    teamScope: () => 'T1',
+    eventHub: createEntryEventStreamHub(),
+    todoNotificationService: {
+      getTodo: () => Promise.resolve(todo),
+      resolveTodo,
+    } as unknown as TodoNotificationService,
+  });
+  const submit = (payload: Record<string, unknown>) =>
+    app.inject({ url: '/todos/t1/resolve', method: 'POST', payload });
+  const valid = { decision: 'reject', selectedOptionId: 'x', answerText: 'reason', confirmedRisk: true };
+  try {
+    todo.teamId = 'T2';
+    expect((await submit(valid)).statusCode).toBe(404);
+    todo.teamId = 'T1';
+    todo.assigneeMemberIds = [];
+    expect((await submit(valid)).statusCode).toBe(403);
+    todo.assigneeMemberIds = ['M1'];
+    for (const invalid of [
+      { selectedOptionId: 'other' },
+      { answerText: ' ' },
+      { confirmedRisk: false },
+      { decision: 'approve' },
+      { decision: 'adopt_recommendation' },
+      { selectedOptionId: undefined },
+    ])
+      expect((await submit({ ...valid, ...invalid })).statusCode).toBe(400);
+    expect(resolveTodo).not.toHaveBeenCalled();
+    const res = await submit(valid);
+    expect(res.statusCode).toBe(200);
+    expect(res.json<{ syncResults: unknown[] }>().syncResults).toEqual([{ channel: 'github', synced: false }]);
+    expect(resolveTodo).toHaveBeenCalledTimes(1);
+  } finally {
+    await app.close();
+  }
 });

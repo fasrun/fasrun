@@ -106,6 +106,7 @@ export function createNodeRegistryService(deps: NodeRegistryServiceDeps): NodeRe
       const node = await deps.repository.upsertNodeByCertFingerprint({
         orgId: input.orgId,
         declaration: parsed.data,
+        ...(input.certExpiresAt && { certExpiresAt: input.certExpiresAt }),
         status,
         createdBy: input.actorId,
         now: now(),

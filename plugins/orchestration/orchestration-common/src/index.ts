@@ -93,6 +93,9 @@ export {
 } from './risk-merge.js';
 export {
   CreateScheduleRuleInputSchema,
+  WorkLaunchSchema,
+  type WorkLaunch,
+  type WorkCreateOptions,
   CreateWorkbenchWorkInputSchema,
   DispatchBudgetReleaseInputSchema,
   DispatchReorderInputSchema,

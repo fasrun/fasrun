@@ -160,3 +160,318 @@ it('B11 filters visible machines, paginates, loads bounded history and only edit
     unmount();
   }
 }, 30000);
+
+it('builds the node plan from the configured backend and current team and only acknowledges successful copies', async () => {
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      orgName="星河"
+      orgSlug="xinghe"
+      memberDisplayName="成员"
+      availableTeams={[]}
+      machines={[]}
+      teamOptions={[
+        { teamId: 't1', name: '研发组' },
+        { teamId: 't2', name: '支付平台组' },
+      ]}
+      currentTeamId="t2"
+      controlPlane="http://127.0.0.1:17012"
+    />,
+  );
+  const click = async (selector: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+      await Promise.resolve();
+    });
+  try {
+    await click('.page-header-right .btn-primary');
+    expect(container.querySelector('.join-header')?.textContent).toContain('组织 xinghe');
+    expect(container.querySelector('.join-team')?.textContent).toContain('支付平台组');
+    await click('.cmd-copy-btn');
+    expect(write).toHaveBeenLastCalledWith(container.querySelector('code')?.textContent);
+    expect(container.querySelector('.join-notices')?.textContent).toContain('已复制接入指令');
+    await click('.join-team');
+    expect(Array.from(container.querySelectorAll('.join-body [role=option]'), (o) => o.textContent)).toEqual([
+      '全部团队',
+      '研发组',
+      '支付平台组',
+    ]);
+    await click('.join-body [role=option]');
+    expect(container.querySelector('.join-team')?.textContent).toContain('全部团队');
+    expect(container.querySelector('code')?.textContent).toContain('全部团队');
+    expect(container.querySelector('.join-connect code')?.textContent).not.toContain('--labels');
+    await click('.join-team');
+    await click('.join-body [role=option]:nth-child(2)');
+    const cmd = container.querySelector('.join-connect code')!.textContent;
+    expect(cmd).toContain('--control-plane http://127.0.0.1:17012');
+    expect(cmd).toBe('fasrun node join --control-plane http://127.0.0.1:17012 --plan-only');
+    expect(cmd).not.toContain('token');
+    await click('.join-connect .cmd-copy-btn');
+    expect(write).toHaveBeenLastCalledWith(cmd);
+    expect(container.querySelector('.join-notices')?.textContent).toContain('已复制终端命令');
+    write.mockRejectedValueOnce(new Error('denied'));
+    await click('.cmd-copy-btn');
+    expect(container.querySelector('.cmd-copy-btn')?.textContent).toBe('复制');
+    expect(container.querySelector('.join-notices')?.textContent).toContain('复制失败');
+  } finally {
+    unmount();
+    write.mockRestore();
+  }
+});
+
+it('issues grants for exactly the selected scope and never embeds a token in the displayed commands', async () => {
+  const issue = vi.fn(() =>
+    Promise.resolve({ token: 'test-secret', expiresAt: new Date(Date.now() + 600000).toISOString() }),
+  );
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      orgName="org"
+      memberDisplayName="成员"
+      availableTeams={[]}
+      machines={[]}
+      currentTeamId="a"
+      controlPlane="http://127.0.0.1:17012"
+      teamOptions={[{ teamId: 'a', name: '研发' }]}
+      onIssueToken={issue}
+    />,
+  );
+  const click = async (s: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(s)!.click();
+      await Promise.resolve();
+    });
+  try {
+    await click('.page-header-right .btn-primary');
+    const button = '.join-method + button';
+    expect(container.querySelector('.join-connect code')?.textContent).toContain('--token-stdin --confirm');
+    await click(button);
+    expect(issue).toHaveBeenCalledWith('a');
+    expect(container.textContent).toContain('复制令牌');
+    expect(container.textContent).not.toContain('test-secret');
+    await click('.join-team');
+    await click('.join-body [role=option]');
+    expect(container.textContent).not.toContain('复制令牌');
+    await click(button);
+    expect(issue).toHaveBeenLastCalledWith(null);
+    expect(container.querySelector('.join-connect code')?.textContent).not.toContain('--labels');
+  } finally {
+    unmount();
+  }
+});
+
+it('filters by owner and team, displays hardware, splits active and recent attempts and submits owner settings', async () => {
+  const onSave = vi.fn(() => Promise.resolve());
+  const base = {
+    ...XINGHE_MEMBER_OWNED_MACHINES[0]!,
+    ownerName: '组织管理员',
+    owned: true,
+    teamIds: ['a'],
+    servedTeams: ['研发'],
+    nodeId: 'n1',
+    revision: 7,
+    activeRuns: 1,
+    maxConcurrency: 2,
+    deviceType: 'laptop',
+    hostname: 'local',
+    tasks: ['对账'],
+    executors: ['codex 0.177.4', 'claude-code 2.1.353', 'agy 1.6.3'],
+    mtlsCertExpiresAt: '2027-03-23T15:01:17.000Z',
+  };
+  const run = {
+    workId: 'PY-1051',
+    title: '对账',
+    executor: 'codex',
+    callMode: 'team_api',
+    createdAt: new Date().toISOString(),
+    finishedAt: null,
+  };
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      memberDisplayName="远洋"
+      orgName="org"
+      availableTeams={[]}
+      teamOptions={[
+        { teamId: 'a', name: '研发' },
+        { teamId: 'b', name: '平台' },
+      ]}
+      onSave={onSave}
+      onRuns={() =>
+        Promise.resolve([
+          { ...run, id: 'r2', attemptNumber: 2, status: 'running' },
+          { ...run, id: 'r1', attemptNumber: 1, status: 'failed' },
+        ])
+      }
+      machines={[
+        base,
+        {
+          ...base,
+          nodeId: 'n2',
+          activeRuns: 0,
+          hostname: 'server',
+          osArch: 'Linux/x64',
+          deviceType: 'server',
+          servedTeams: ['平台'],
+          teamIds: ['b'],
+        },
+      ]}
+    />,
+  );
+  const click = async (selector: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+      await Promise.resolve();
+    });
+  try {
+    expect(container.querySelector('.page-header-right .btn-primary')?.textContent).toBe('接入节点');
+    expect(container.querySelector('.tree-total')?.textContent).toBe('2 台机器');
+    expect(container.querySelector('.tree-nav-btn:not(.top-level)')?.textContent).toBe('全部2');
+    expect(container.textContent).not.toContain('组织管理员');
+    expect(container.querySelector('tbody')?.textContent).toContain('机器主人 远洋');
+    expect(container.querySelector('tbody')?.textContent).toContain('macOS · arm64');
+    expect(container.querySelector('tbody')?.textContent).toContain('Linux · x64');
+    expect(container.querySelectorAll('.node-icon-circle svg')[0]?.innerHTML).not.toBe(
+      container.querySelectorAll('.node-icon-circle svg')[1]?.innerHTML,
+    );
+    await click('.tree-group .tree-nav-btn:nth-child(3)');
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+    await click('.row-actions-cell .btn');
+    expect(container.querySelector('.drawer-body')?.textContent).toContain('执行 #2');
+    expect(container.querySelector('.drawer-body')?.textContent).not.toContain('执行 #1');
+    await click('.drawer-tab:nth-child(2)');
+    expect(container.querySelector('.drawer-body')?.textContent).toContain('执行 #1');
+    await click('.drawer-tab:nth-child(3)');
+    const info = container.querySelector('.kv-grid')?.textContent;
+    expect(info).toContain('最大并发任务数');
+    const products = Array.from(container.querySelectorAll('.machine-executors [role=listitem]'));
+    expect(products.map((el) => el.querySelector('.executor-product')?.textContent)).toEqual([
+      'Codex',
+      'Claude Code',
+      'Google Antigravity',
+    ]);
+    expect(products.map((el) => el.querySelector('img')?.getAttribute('src'))).toEqual([
+      '/brands/codex.svg',
+      '/brands/claude-code.svg',
+      '/brands/google-antigravity.svg',
+    ]);
+    expect(products.map((el) => el.querySelector('.pill')?.textContent)).toEqual(['0.177.4', '2.1.353', '1.6.3']);
+    expect(info).toContain('证书到期' + new Date(base.mtlsCertExpiresAt).toLocaleString('zh-CN', { hour12: false }));
+    await click('.drawer-footer .btn-secondary');
+    expect(onSave).toHaveBeenCalledWith('n1', expect.objectContaining({ paused: true, revision: 7 }));
+    await click('.text-action-btn');
+    expect(container.querySelector('.node-fields input')?.getAttribute('maxlength')).toBe('120');
+    expect(container.querySelector('.node-fields [role=combobox]')?.textContent).toContain('2 个并发任务');
+    await click('.node-fields [role=combobox]');
+    await click('.node-fields [role=option]:nth-child(3)');
+    await click('.drawer-footer .btn-primary');
+    expect(onSave).toHaveBeenCalledWith('n1', expect.objectContaining({ maxConcurrency: 3, revision: 7 }));
+  } finally {
+    unmount();
+  }
+});
+
+it('TC-UI-004 installs from the selected channel and stops polling after the new machine is online', async () => {
+  const node = {
+    ...XINGHE_MEMBER_OWNED_MACHINES[0]!,
+    owned: true,
+    status: 'online' as const,
+    teamIds: ['a'],
+    hostname: 'new-machine',
+  };
+  const pollMachines = vi.fn(() => Promise.resolve([node]));
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      orgName="org"
+      memberDisplayName="成员"
+      availableTeams={[]}
+      machines={[]}
+      currentTeamId="a"
+      teamOptions={[{ teamId: 'a', name: '研发' }]}
+      controlPlane="https://control.example.org"
+      pollMachines={pollMachines}
+      onIssueToken={() =>
+        Promise.resolve({ token: 'test-only', expiresAt: new Date(Date.now() + 600000).toISOString() })
+      }
+    />,
+  );
+  const click = async (selector: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+      await Promise.resolve();
+    });
+  try {
+    await click('.page-header-right .btn-primary');
+    expect(container.querySelector('code')?.textContent).toContain('https://control.example.org/join/JOIN.md');
+    expect(container.querySelector('a[target=_blank]')?.getAttribute('href')).toBe(
+      'https://control.example.org/join/JOIN.md',
+    );
+    expect(container.textContent).toContain('curl -fsSL https://control.example.org/install.sh | sh');
+    await click('.join-environments button:nth-child(2)');
+    expect(container.textContent).toContain('npm install -g @fasrun/cli');
+    await click('.join-environments button:nth-child(3)');
+    expect(container.textContent).not.toContain('步骤 1');
+    expect(container.querySelector('.join-connect code')?.textContent).toBe(
+      'fasrun node join --control-plane https://control.example.org --token-stdin --confirm',
+    );
+    vi.useFakeTimers();
+    await click('.join-method + button');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(container.textContent).toContain('节点 new-machine 已上线');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6100);
+    });
+    expect(pollMachines).toHaveBeenCalledTimes(1);
+    await click('.d-card-head[role=status] button');
+    expect(container.querySelector('.machine-header')?.textContent).toContain('new-machine');
+  } finally {
+    vi.useRealTimers();
+    unmount();
+  }
+});
+
+it.each(['light', 'dark'] as const)(
+  'TC-UI-004 copies verified upgrade guidance and checks %s accessibility',
+  async (theme) => {
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme={theme}>
+        <main>
+          <MemberMachinesPage
+            orgName="org"
+            memberDisplayName="成员"
+            availableTeams={[]}
+            machines={[{ ...XINGHE_MEMBER_OWNED_MACHINES[0]!, owned: true, status: 'incompatible' }]}
+            controlPlane="https://control.example.org"
+          />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('.page-header-right .btn-primary')!.click());
+      expect(container.querySelector('.join-header')).toBeTruthy();
+      expect(
+        (await axe.run(container)).violations
+          .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+          .map((v) => v.id),
+      ).toEqual([]);
+      act(() => container.querySelector<HTMLButtonElement>('.join-footer button')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('.row-actions-cell .btn')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('.drawer-tab:nth-child(3)')!.click());
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('.drawer-body [aria-label="复制升级命令"]')!.click();
+        await Promise.resolve();
+      });
+      expect(write).toHaveBeenCalledWith('fasrun node upgrade --confirm');
+      expect(container.textContent).toContain('install.sh | sh -s -- --upgrade');
+      expect(
+        (await axe.run(container)).violations
+          .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+          .map((v) => v.id),
+      ).toEqual([]);
+    } finally {
+      unmount();
+      write.mockRestore();
+    }
+  },
+);
