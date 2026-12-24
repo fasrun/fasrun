@@ -1,3 +1,4 @@
+import { joinStyles } from './join-styles.js';
 export const machineStyles = `
 .machines-page {
 
@@ -314,31 +315,6 @@ export const machineStyles = `
 @container(max-width:1080px){.machines-page .main-card{grid-template-columns:186px minmax(0,1fr)}.machines-page .tree-pane-foot{display:none}}
 @container(max-width:660px){.machines-page .main-card{grid-template-columns:minmax(0,1fr);grid-template-rows:145px minmax(0,1fr);flex-basis:546px}.machines-page .tree-pane{border-right:none;border-bottom:1px solid var(--border-subtle)}}
 @container(max-width:660px){.machines-page .kv-grid,.machines-page .team-select-grid{grid-template-columns:minmax(0,1fr)}.machines-page .alert-strip-head{align-items:flex-start}.machines-page .alert-strip-note{flex-basis:100%}}
-.machines-page .k-drawer:has(.join-header){width:min(720px,100vw);border-left:1px solid var(--border-default)}
-.machines-page .join-header{font-size:13.5px}
-.machines-page .join-header .drawer-title{margin-top:4px}
-.machines-page .join-header .fr-drawer-close{width:30px;min-width:30px;height:30px}
-.machines-page .join-header .pill-neutral{max-width:100%;overflow-wrap:anywhere;white-space:normal}
-.machines-page .join-header .drawer-header-top>div{min-width:0}
-.machines-page :is(.join-method,.join-actions,.join-body .d-card-head){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.machines-page .join-body .d-card-head{justify-content:space-between;gap:10px}
-.machines-page .join-body .pill-blue{font-weight:700}
-.machines-page .join-body .join-address{display:grid;gap:6px;font-size:12.5px}
-.machines-page .join-body .join-address .input{height:32px}
-.machines-page .join-body p{margin:0;font-size:12.5px;color:var(--text-secondary)}
-.machines-page .join-hint{font-size:12px;color:var(--text-muted)}
-.machines-page .join-body button.fr-select.join-team[role=combobox]{width:170px;height:30px;font-size:12.5px;font-weight:400}
-.machines-page .join-footer{flex-wrap:wrap}
-.machines-page .join-actions{margin-left:auto}
-.machines-page .join-body .cmd-block code{font:inherit;min-width:0;word-break:normal;overflow-wrap:anywhere}
-.machines-page .join-body .cmd-copy-btn{white-space:nowrap}
-.machines-page .join-notices{position:fixed;top:20px;right:24px;z-index:100;display:flex;flex-direction:column;gap:8px;pointer-events:none}
-.machines-page .join-notice{display:flex;align-items:center;gap:8px;min-width:min(260px,100vw - 48px);max-width:min(390px,100vw - 48px);background:#0f172a;color:#fff;padding:10px 14px;font-size:12.5px;line-height:1.5;border-radius:10px;box-shadow:var(--shadow-md);animation:joinNoticeIn .22s cubic-bezier(.16,1,.3,1),joinNoticeOut .2s 2.7s forwards}
-.machines-page .join-notice svg{color:#34d399}
-@keyframes joinNoticeIn{from{opacity:0;transform:translateY(-6px)}}
-@keyframes joinNoticeOut{to{opacity:0;transform:translateY(-6px)}}
-@media(prefers-reduced-motion:reduce){.machines-page .join-notice{animation:joinNoticeOut .001s 2.7s forwards;transform:none!important}}
-
 .machines-page .tree-count,.machines-page .tree-total{font-weight:500;color:var(--text-faint);font-size:11.5px}
 .machines-page .tree-nav-btn,.machines-page .tree-group-head{cursor:pointer}
 .machines-page .tree-nav-btn span:last-child{font-size:12px}
@@ -379,10 +355,6 @@ export const machineStyles = `
 .machines-page .node-fields{grid-template-columns:minmax(0,1fr)}
 .machines-page .drawer-footer{padding-inline:12px}
 }
-.machines-page .join-environments{display:flex;gap:6px;flex-wrap:wrap}
-.machines-page .join-environments [aria-pressed=true]{color:var(--brand-700);background:var(--brand-50);border-color:var(--brand-500)}
-.machines-page .join-body h4{margin:0;font-size:13px}
-.machines-page .join-body a{justify-self:start;text-decoration:none;align-self:flex-start}
-.machines-page .join-body [role=status] .pill{white-space:normal;overflow-wrap:anywhere}
 .machines-page .alert-item-row{flex-wrap:wrap}
+${joinStyles}
 `;
