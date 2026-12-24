@@ -75,14 +75,14 @@ export function WorkRuns({
           <thead>
             <tr>
               {['执行', '状态', '执行器 · 机器', '止于阶段', '耗时', '成本', '开始于', '操作'].map((h) => (
-                <th key={h} scope="col">
-                  {h}
+                <th key={h} scope="col" aria-label={h === '操作' ? h : undefined}>
+                  {h === '操作' ? null : h}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ run: r, agent, machine, mode, title, usage, elapsed }, index) => {
+            {rows.map(({ run: r, agent, machine, machineTitle, mode, title, usage, elapsed }, index) => {
               const started = Date.parse(r.startedAt ?? '');
               return (
                 <tr key={r.id}>
@@ -94,15 +94,12 @@ export function WorkRuns({
                   <td>
                     <RunStatusBadge state={r.status} />
                   </td>
-                  <td>
-                    {agent}
-                    {machine && (
-                      <>
-                        {' '}
-                        · <code title={r.nodeCode ?? undefined}>{machine}</code>
-                      </>
-                    )}{' '}
-                    · {mode}
+                  <td className="wi-run-machine">
+                    <div>
+                      <span>{agent} ·</span>
+                      <code title={machineTitle || machine}>{machine}</code>
+                      <span>· {mode}</span>
+                    </div>
                   </td>
                   <td>{index === 0 && work.phase === 'execution' ? stage : '—'}</td>
                   <td>{elapsed == null ? '—' : formatDurationChinese(elapsed)}</td>

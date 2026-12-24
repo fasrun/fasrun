@@ -350,7 +350,11 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
         loadContext={(id) =>
           Promise.resolve({
             id,
-            steps: [],
+            steps: [
+              { stepId: 'draft', catalogKey: 'spec.draft', status: 'completed', updatedAt: '2026-12-24T12:39:00Z' },
+              { stepId: 'run', catalogKey: 'execution.run', status: 'failed', updatedAt: '2026-12-24T12:40:07Z' },
+            ],
+            auditEvents: [{ id: 'aud_1', action: 'entry.todo_resolved', createdAt: '2026-12-24T12:39:01Z' }],
             layers: [
               {
                 id: 'req',
@@ -389,12 +393,25 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(container.querySelector('.wi-goal')?.textContent).toContain('真实受理目标');
       expect(container.querySelectorAll('.wi-person')).toHaveLength(1);
       expect(container.querySelector('.wi-person')?.textContent).toContain('成员 · 触发人 · 需求评审人');
-      for (const tab of [2, 5]) {
-        click('[role=tab]:nth-child(' + tab + ')');
-        expect(container.querySelector('.wi-side')).toBeNull();
-      }
+      click('[role=tab]:nth-child(2)');
+      expect(container.querySelector('.wi-side')).toBeNull();
+      expect(container.querySelector('.wi-plan h3')?.textContent).toBe('实施计划与拆解');
+      expect(container.querySelector('.wi-plan p')?.textContent).toBe('真实受理目标');
+      expect(Array.from(container.querySelectorAll('.wi-plan li'), (item) => item.textContent)).toEqual([
+        '1. 起草规格已完成',
+        '2. 执行工作任务失败',
+      ]);
+      expect(container.querySelector('.wi-plan [data-state=failed]')?.textContent).toBe('失败');
+      click('[role=tab]:nth-child(5)');
+      expect(container.querySelector('.wi-side')).toBeNull();
+      const activity = container.querySelector('[data-testid=work-tab-activity]')!;
+      expect(activity.querySelectorAll('.wi-card')).toHaveLength(5);
+      expect(activity.textContent).toContain('entry.todo_resolved');
+      expect(activity.querySelector('.wi-layer')).not.toBeNull();
       click('[role=tab]:nth-child(4)');
       expect(container.querySelector('.wi-no-pr')?.textContent).toContain('暂无同步的 PR 记录');
+      expect(container.querySelector('.wi-review-head a svg')?.getAttribute('width')).toBe('12');
+      expect(container.querySelector('.wi-review-head a')?.textContent).toBe('在托管平台查看全部');
       expect(container.querySelector('.wi-review-head a')?.getAttribute('href')).toBe(
         'https://github.com/org/repo/pulls',
       );
@@ -1115,6 +1132,10 @@ it.each(['light', 'dark'] as const)(
       await click('返回执行列表');
       expect(panel.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(1);
       expect(panel.querySelector('.wi-run-table [aria-expanded], .wi-run-table .wr-log')).toBeNull();
+      const machine = panel.querySelector('.wi-run-machine code');
+      expect(machine?.textContent).toBe('lin-mbp（林夏）');
+      expect(machine?.getAttribute('title')).toBe('lin-mbp（林夏） · NOD-001');
+      expect(panel.querySelector('.wi-run-machine')?.textContent).toContain('个人订阅');
       expect(panel.querySelector('.wi-run-table')?.textContent).not.toMatch(/原始执行 ID|Trace ID|执行日志|测试分片/);
       await click('查看终端');
       expect(panel.querySelector('.wr-log')?.textContent).toContain('测试分片');

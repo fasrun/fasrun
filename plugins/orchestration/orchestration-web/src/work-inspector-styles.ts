@@ -54,11 +54,15 @@ export const inspectorStyles = `
 .wi .wi-run-stats>div{padding:13px 15px}
 .wi .wi-run-stats dd{font-size:16px;margin-top:4px;font-variant-numeric:tabular-nums}
 .wi-run-table{overflow:auto}
-.wi-run-table table{width:100%;border-collapse:collapse;text-align:left;font-size:12.5px;line-height:1.5;white-space:nowrap}
-.wi-run-table th,.wi-run-table td{padding:13px 12px;border-bottom:1px solid var(--fasrun-border-subtle)}
-.wi-run-table th{background:var(--fasrun-bg-canvas);color:var(--muted);font-size:12px;font-weight:500;padding-block:10px}
+.wi .wi-run-table table{width:100%;min-width:0;table-layout:auto;border-collapse:collapse;text-align:left;font-size:12.5px;line-height:1.5;white-space:nowrap}
+.wi .wi-run-table :is(th,td){padding:13px 14px;white-space:nowrap;border-bottom:1px solid var(--fasrun-border-subtle)}
+.wi .wi-run-table th{background:var(--fasrun-bg-canvas);color:light-dark(#64748b,#afbed4);font-size:12px;font-weight:500;padding-block:10px}
 .wi-run-table th:last-child,.wi-run-table td:last-child{text-align:right}
-.wi-run-table td:nth-child(3){white-space:normal;min-width:146px}
+.wi-run-table th:not(:nth-child(3)){width:1%}
+.wi-run-table .wi-run-machine{min-width:284px;max-width:0}
+.wi-run-machine>div{display:flex;align-items:baseline;gap:5px}
+.wi-run-machine span{flex:none}
+.wi .wi-run-machine code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px/1.5 var(--fasrun-font-mono,monospace);color:var(--muted)}
 .wi-run-table tr:last-child td{border:0}
 .wi .wi-run-table button:not(.fr-btn){font-size:11.5px;min-height:25px;padding:0 8px;line-height:1.2}
 .wi .wi-run-table button.wi-run-link{padding:0;border:0;box-shadow:none;color:var(--fasrun-brand-600);font-size:12.5px;font-weight:600}
@@ -93,8 +97,18 @@ export const inspectorStyles = `
 .wi .wi-avatar[data-tone=requirements]{background:light-dark(#e0f2fe,#153349);color:light-dark(#0369a1,#7dd3fc);border-color:light-dark(#bae6fd,#075985)}
 .wi .wi-avatar[data-tone=design]{background:light-dark(#ede9fe,#342550);color:light-dark(#6d28d9,#c4b5fd);border-color:light-dark(#ddd6fe,#6d28d9)}
 .wi .wi-avatar[data-tone=merge],.wi .wi-avatar[data-tone=tasks]{background:light-dark(#d1fae5,#102d27);color:light-dark(#047857,#6ee7b7);border-color:light-dark(#a7f3d0,#06694d)}
-.wi .wi-review-head .wi-right{display:inline-flex;gap:6px;align-items:center;min-height:25px;padding:0 8px;font-size:11.5px;border-radius:6px;border:1px solid var(--line);box-shadow:var(--fasrun-shadow-xs);color:var(--ink);text-decoration:none;background:var(--paper)}
-.wi .wi-review-head a:hover{color:var(--brand)}
+.wi .wi-plan{display:grid;gap:12px}
+.wi .wi-plan h3{font-size:13.5px}
+.wi .wi-card.wi-plan>p{margin:0;color:light-dark(#475569,#c5c5cd);font-size:13.5px;line-height:1.65}
+.wi .wi-plan ol{display:grid;gap:8px;margin:4px 0 0;padding:0;list-style:none}
+.wi .wi-plan li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;background:var(--fasrun-bg-canvas);border:1px solid var(--fasrun-border-subtle);border-radius:8px}
+.wi .wi-plan .wi-run-status{flex:none;line-height:1.45}
+.wi .wi-plan [data-state=completed]{background:light-dark(#ecfdf5,#102d27);border-color:light-dark(#a7f3d0,#06694d)}
+.wi .wi-plan [data-state=running]{background:light-dark(#f5f3ff,#2e2050);border-color:light-dark(#ddd6fe,#6d28d9)}
+.wi .wi-plan [data-state=pending]{background:var(--fasrun-bg-subtle);border-color:var(--line)}
+.wi .wi-plan [data-state=waiting],.wi .wi-plan [data-state=waiting_gate],.wi .wi-plan [data-state=blocked]{--run-color:light-dark(#b45309,#fcd34d)}
+.wi .wi-review-head :is(a,button).wi-right{display:inline-flex;gap:6px;align-items:center;justify-content:center;white-space:nowrap;line-height:1;font-weight:500;height:25px;min-height:25px;padding:0 8px;font-size:11.5px;border-radius:6px;border:1px solid var(--line);box-shadow:var(--fasrun-shadow-xs);color:var(--ink);text-decoration:none;background:var(--paper)}
+.wi .wi-review-head a.wi-right:hover{background:var(--fasrun-bg-canvas);border-color:var(--fasrun-border-strong)}
 .wi .wi-conditions .wi-right{font-size:12px;font-weight:600;color:light-dark(#b45309,#fdba74)}
 .wi .wi-conditions [data-met=true]{color:light-dark(#047857,#6ee7b7)}
 .wi .wi-conditions [data-state]{font-size:12.5px;line-height:1.45}

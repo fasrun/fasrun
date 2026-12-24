@@ -17,6 +17,24 @@ export interface WorkDecision {
   ) => void;
 }
 
+export function ExternalLinkIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" />
+    </svg>
+  );
+}
+
 export function DownloadIcon() {
   return (
     <svg
@@ -354,17 +372,7 @@ export function Preview({
           data-testid="open-full-work-detail-btn"
           onClick={() => actions.onOpenWorkDetail(work.id, 'spec')}
         >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            aria-hidden="true"
-          >
-            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" />
-          </svg>
+          <ExternalLinkIcon size={13} />
           打开完整工作详情
         </button>
       </div>
