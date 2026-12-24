@@ -10,32 +10,49 @@ import { executors, runtimeLabels } from './node-capabilities.js';
 it('detects version labels and checks only local login state with silent CLI probes', async () => {
   const root = mkdtempSync(join(tmpdir(), 'fasrun-probe-'));
   try {
-    vi.stubEnv('PATH', root);
+    const bin = join(root, '.local/bin');
+    mkdirSync(bin, { recursive: true });
     vi.stubEnv('HOME', root);
     for (const [file, out] of Object.entries({
       go: 'go version go1.24.3',
-      postgres: 'postgres (PostgreSQL) 17.6',
+      psql: 'psql (PostgreSQL) 17.6',
       chromium: '',
       codex: '0.5.0',
       claude: '1.1.1',
-      agy: '1.6.4',
     })) {
       writeFileSync(
-        join(root, file),
+        join(bin, file),
         '#!/bin/sh\nif [ "$1" = auth ] || [ "$1" = login ]; then exit 1; fi\necho "' + out + '"\n',
         { mode: 0o700 },
       );
     }
+    mkdirSync(join(root, '.gemini'));
+    writeFileSync(join(root, '.gemini/google_accounts.json'), '');
+    writeFileSync(
+      join(bin, 'agy'),
+      '#!/bin/sh\nif [ "$1" = usage ]; then touch "$HOME/usage-called"; exit 1; fi\necho 1.6.4\n',
+      { mode: 0o700 },
+    );
     mkdirSync(join(root, '.codex'));
     mkdirSync(join(root, '.codex', 'auth.json'));
+    // Prefer the version fixtures over any go or psql already in /usr/bin.
+    vi.stubEnv('PATH', bin);
     expect(await runtimeLabels()).toEqual({
       go: '1.24',
       node: process.versions.node.split('.')[0],
       postgres: '17',
       chrome: 'true',
     });
+    vi.stubEnv('PATH', '/usr/bin:/bin');
     expect((await executors()).map((e) => e.personalSubscriptionLoggedIn)).toEqual([true, false, true]);
-    expect((await executors({ 'claude-code': true }))[1]?.personalSubscriptionLoggedIn).toBe(true);
+    expect(existsSync(join(root, 'usage-called'))).toBe(false);
+    rmSync(join(root, '.gemini/google_accounts.json'));
+    expect((await executors({ 'claude-code': true })).map((e) => e.personalSubscriptionLoggedIn)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(existsSync(join(root, 'usage-called'))).toBe(true);
   } finally {
     vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
@@ -154,8 +171,9 @@ it.runIf(process.platform === 'darwin')(
       git(['init', '-q', '-b', 'main']);
       git(['-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'initial']);
       writeFileSync(join(root, 'private-test'), 'fixture');
+      mkdirSync(join(home, '.local/bin'), { recursive: true });
       writeFileSync(
-        join(home, 'codex'),
+        join(home, '.local/bin/codex'),
         [
           '#!/bin/sh',
           'set -eu',
@@ -183,7 +201,7 @@ it.runIf(process.platform === 'darwin')(
         { mode: 0o700 },
       );
       vi.stubEnv('HOME', home);
-      vi.stubEnv('PATH', home + ':' + process.env.PATH);
+      vi.stubEnv('PATH', '/usr/bin:/bin');
       const frames: NodeStreamFrame[] = [];
       const dispatch: NodeStreamFrame = {
         seq: 1,
