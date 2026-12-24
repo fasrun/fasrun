@@ -19,7 +19,9 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../apps/fasrun-dev-cli/', import.meta.url));
 const args = process.argv.slice(2);
 const output = resolve(args[0] === '--out-dir' ? args[1] : (args[0] ?? 'dist/cli'));
-const version = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.1.0';
+const version = args.includes('--version')
+  ? args[args.indexOf('--version') + 1]
+  : JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Expected --version x.y.z');
 mkdirSync(output, { recursive: true });
 const tmp = mkdtempSync(join(output, '.pack-'));

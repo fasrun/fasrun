@@ -84,6 +84,29 @@ function makeRequest(overrides: Partial<ExecutionDispatchRequest> = {}): Executi
 }
 
 describe('Scheduler policy: personal subscription isolation, quota fallback, and 3-tier concurrency (R-environment-003)', () => {
+  it('honors pinned login mode and never falls back to a different node or credential', () => {
+    const dispatch = (node: ExecutionNodeRecord, callMode: 'personal_subscription' | 'team_api') =>
+      selectNodeForExecution({
+        request: makeRequest(),
+        nodes: [node],
+        placement: { nodeId: makeNode().id, callMode },
+        concurrency: { orgActiveRuns: 0, activeRunsByTeam: {} },
+        now: NOW,
+      });
+    const loggedOut = makeNode({
+      executors: [{ executor: 'claude-code', version: '2.1.327', personalSubscriptionLoggedIn: false }],
+    });
+    expect(dispatch(makeNode(), 'personal_subscription')).toMatchObject({
+      dispatched: true,
+      callMode: 'personal_subscription',
+    });
+    expect(dispatch(loggedOut, 'personal_subscription').dispatched).toBe(false);
+    expect(dispatch(loggedOut, 'team_api')).toMatchObject({ dispatched: true, callMode: 'team_api' });
+    expect(dispatch(makeNode({ id: 'other' }), 'team_api').dispatched).toBe(false);
+    expect(dispatch(makeNode({ teamIds: [] }), 'personal_subscription').dispatched).toBe(false);
+    expect(dispatch(makeNode({ teamIds: [], enabledCallModes: ['team_api'] }), 'team_api').dispatched).toBe(true);
+  });
+
   it('keeps a paused online node out of new dispatches', () => {
     const input = {
       request: makeRequest(),

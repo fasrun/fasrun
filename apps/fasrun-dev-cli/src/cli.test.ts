@@ -238,7 +238,7 @@ describe('agent interface rules (R-platform-015)', () => {
     const unconfigured = await cli(['login', '--json']);
     expect([version.code, invalid.code, unconfigured.code]).toEqual([0, 2, 3]);
     for (const run of [version, invalid, unconfigured]) expect(() => JSON.parse(run.stdout) as unknown).not.toThrow();
-    expect(JSON.parse(version.stdout)).toMatchObject({ ok: true, command: 'version', result: { version: '0.0.0' } });
+    expect(JSON.parse(version.stdout)).toMatchObject({ ok: true, command: 'version', result: { version: '0.1.5' } });
     expect(JSON.parse(invalid.stdout)).toMatchObject({ ok: false, command: 'init', error: { code: 'FASRUN_USAGE' } });
     expect(JSON.parse(unconfigured.stdout)).toMatchObject({
       ok: false,

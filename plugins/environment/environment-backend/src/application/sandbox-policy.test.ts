@@ -1,11 +1,24 @@
 // Unit and real OS/runtime sandbox isolation tests for SandboxPolicyEnforcer (SF-6 T005, D-5, R-environment-005.S2, TC-SEC-007).
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { createInMemoryAuditService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import type { ExecutorAdapter, ExecutorInvocationContext } from '@fasrun/plugin-environment-node';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createNodeExecutionRunner } from './execution-runner.js';
 import {
   buildEphemeralMcpConfig,
   buildSandboxedEnv,
@@ -18,6 +31,7 @@ import {
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -50,6 +64,70 @@ function makeContext(overrides: Partial<ExecutorInvocationContext> = {}): Execut
 }
 
 describe('SandboxPolicyEnforcer: minimal env whitelist, MCP config, and OS sandbox isolation (TC-SEC-007)', () => {
+  it('isolates executor state for a real git worktree and cleans the entire attempt tmp directory', async () => {
+    const ctx = makeContext({ executorKey: 'codex', callMode: 'personal_subscription' });
+    const host = realpathSync(dirname(ctx.tmpDir));
+    vi.stubEnv('HOME', host);
+    expect(homedir()).toBe(host);
+    const repoDir = join(host, 'repo');
+    mkdirSync(repoDir);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repoDir });
+    git('init', '--quiet', '-b', 'main');
+    git('-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'initial');
+    const runRootDir = join(host, '.fasrun', 'worktrees', ctx.workId);
+    const handle = createNodeExecutionRunner().start({
+      runId: ctx.runId,
+      workId: ctx.workId,
+      orgId: ctx.orgId,
+      executorKey: ctx.executorKey,
+      prompt: ctx.prompt,
+      repoDir,
+      runRootDir,
+      attemptNumber: 1,
+      useAttemptDirectory: true,
+      requireCommits: false,
+      baseBranch: 'main',
+      execute: async (runtime) => {
+        const result = await executeSandboxedAdapter({
+          ctx: { ...ctx, ...runtime },
+          requireIsolation: true,
+          onChildProcess: runtime.registerChildProcess,
+          adapter: {
+            executorKey: 'codex',
+            displayName: 'Test executor',
+            buildCommand: () => ({
+              command: process.execPath,
+              args: [
+                '-e',
+                `
+            const fs=require('node:fs');
+            fs.writeFileSync(process.env.TMPDIR+'/helper','ok');
+            fs.writeFileSync(process.env.CODEX_HOME+'/state','ok');
+            fs.writeFileSync('result.txt','done');
+            process.stderr.write('partial line');
+            console.log('done');
+          `,
+              ],
+              env: {},
+            }),
+            parseStreamLine: () => [
+              { type: 'log', stream: 'stdout', text: 'done' },
+              { type: 'usage', usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 } },
+            ],
+          },
+        });
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.tempFilesCleaned).toBe(true);
+        expect(readdirSync(runtime.tmpDir).some((n) => n.startsWith('sandbox-home-'))).toBe(false);
+        expect(readFileSync(join(runtime.worktreeDir, 'result.txt'), 'utf8')).toBe('done');
+        return { exitCode: result.exitCode };
+      },
+    });
+    const finished = await handle.result;
+    expect(finished, finished.failureDetail).toMatchObject({ status: 'completed', tmpCleaned: true });
+    expect(existsSync(join(runRootDir, 'attempt-1', 'tmp'))).toBe(false);
+  });
+
   it('constructs strict allowlisted env per executor/callMode and never leaks host secrets', () => {
     const baseCtx = makeContext();
     const claudeEnv = buildSandboxedEnv(baseCtx, {
@@ -100,6 +178,164 @@ describe('SandboxPolicyEnforcer: minimal env whitelist, MCP config, and OS sandb
     expect(sb).toContain('(deny file-write*)');
     expect(sb).toContain('(deny file-read*');
   });
+
+  it('allows only literal metadata on shared and distinct ancestors of nested job roots', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'seatbelt-profile-')));
+    tempDirs.push(root);
+    const denied = join(root, '.fasrun');
+    const trees = join(denied, 'worktrees');
+    const work = join(trees, 'wrk_"quoted"');
+    const run = join(work, 'attempt-1');
+    const temp = join(run, 'tmp');
+    const tree = join(run, 'tree');
+    const profile = buildSeatbeltProfile({
+      worktreeDir: tree,
+      tmpDir: join(temp, 'run'),
+      deniedReadPaths: [denied, trees],
+    });
+    const metadata = profile.split('\n').filter((line) => line.startsWith('(allow file-read-metadata'));
+    const expected = [denied, trees, work, run, temp].map(
+      (dir) => '(allow file-read-metadata (literal ' + JSON.stringify(dir) + '))',
+    );
+    expect(metadata.sort()).toEqual(expected.sort());
+    expect(profile).not.toContain('(allow file-read-data');
+    expect(
+      buildSeatbeltProfile({ worktreeDir: tree, tmpDir: temp, deniedReadPaths: [join(root, '.fas')] }),
+    ).not.toContain('file-read-metadata');
+  });
+
+  it.each([
+    ['codex', '.codex/auth.json'],
+    ['claude-code', '.claude/.credentials.json'],
+    ['agy', '.gemini/oauth_creds.json'],
+  ] as const)('gives %s only a private copy of a regular personal credential', (executorKey, auth) => {
+    const ctx = makeContext({ executorKey, callMode: 'personal_subscription' });
+    const host = join(dirname(ctx.tmpDir), 'host');
+    vi.stubEnv('HOME', host);
+    expect(homedir()).toBe(host);
+    const target = join(host, auth);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, 'original', { mode: 0o644 });
+    const wrap = () =>
+      wrapCommandWithSandbox({ command: '/bin/echo', args: [], env: { HOME: host, TMPDIR: ctx.tmpDir } }, ctx, {
+        worktreeDir: ctx.worktreeDir,
+        tmpDir: ctx.tmpDir,
+        platform: 'darwin',
+        seatbeltBinary: '/usr/bin/true',
+      });
+    const { sandboxHomeDir, env } = wrap();
+    expect(env['HOME']).toBe(sandboxHomeDir);
+    const scratch = join(ctx.tmpDir, 'scratch');
+    expect(env['TMPDIR']).toBe(scratch);
+    expect(lstatSync(scratch).mode & 0o777).toBe(0o700);
+    expect(dirname(sandboxHomeDir)).toBe(dirname(scratch));
+    expect(env['CODEX_HOME']).toBe(join(sandboxHomeDir, '.codex'));
+    expect(sandboxHomeDir).not.toBe(scratch);
+    const copy = join(sandboxHomeDir, auth);
+    expect(lstatSync(copy).isFile()).toBe(true);
+    expect(lstatSync(copy).mode & 0o777).toBe(0o600);
+    expect(readFileSync(copy, 'utf8')).toBe('original');
+    writeFileSync(copy, 'refreshed');
+    expect(readFileSync(target, 'utf8')).toBe('original');
+    rmSync(target);
+    expect(existsSync(join(wrap().sandboxHomeDir, auth))).toBe(false);
+    symlinkSync(copy, target);
+    expect(existsSync(join(wrap().sandboxHomeDir, auth))).toBe(false);
+  });
+
+  it('does not stage personal credentials for a fallback or leave them behind on setup failure', async () => {
+    const ctx = makeContext({ executorKey: 'codex', callMode: 'personal_subscription' });
+    const host = join(dirname(ctx.tmpDir), 'host');
+    vi.stubEnv('HOME', host);
+    expect(homedir()).toBe(host);
+    mkdirSync(join(host, '.codex'), { recursive: true });
+    writeFileSync(join(host, '.codex/auth.json'), 'fixture');
+    const cmd = { command: '/bin/echo', args: [], env: {} };
+    const options = { worktreeDir: ctx.worktreeDir, tmpDir: ctx.tmpDir };
+    for (const command of [cmd.command, process.execPath]) {
+      const wrapped = wrapCommandWithSandbox({ ...cmd, command }, ctx, { ...options, platform: 'linux' });
+      expect(existsSync(join(wrapped.sandboxHomeDir, '.codex/auth.json'))).toBe(false);
+      rmSync(wrapped.sandboxHomeDir, { recursive: true });
+    }
+    const profile = join(ctx.tmpDir, 'sandbox-' + ctx.runId + '.sb');
+    mkdirSync(profile);
+    expect(() =>
+      wrapCommandWithSandbox(cmd, ctx, { ...options, platform: 'darwin', seatbeltBinary: '/usr/bin/true' }),
+    ).toThrow();
+    expect(readdirSync(ctx.tmpDir).some((name) => name.startsWith('sandbox-home-'))).toBe(false);
+    const scratch = join(ctx.tmpDir, 'scratch');
+    rmSync(scratch, { recursive: true });
+    symlinkSync(host, scratch);
+    const config = join(ctx.tmpDir, 'test-mcp.json');
+    await expect(
+      executeSandboxedAdapter({
+        adapter: {
+          executorKey: 'codex',
+          displayName: 'bad scratch',
+          parseStreamLine: () => [],
+          buildCommand: () => ({ ...cmd, tempFiles: [{ path: config, content: 'fixture' }] }),
+        },
+        ctx,
+      }),
+    ).rejects.toThrow('Invalid sandbox scratch directory');
+    expect(existsSync(config)).toBe(false);
+  });
+
+  it.runIf(process.platform === 'darwin')(
+    'canonicalizes nested CODEX_HOME in real Seatbelt without opening private ancestors or host credentials',
+    async () => {
+      const host = realpathSync(mkdtempSync(join(tmpdir(), 'seatbelt-home-')));
+      tempDirs.push(host);
+      vi.stubEnv('HOME', host);
+      expect(homedir()).toBe(host);
+      const denied = join(host, '.fasrun');
+      const runDir = join(denied, 'worktrees', 'wrk_test', 'attempt-1');
+      const worktreeDir = join(runDir, 'tree');
+      const tmpDir = join(runDir, 'tmp');
+      const source = join(host, '.codex', 'auth.json');
+      const secret = join(denied, 'node', 'node-config.json');
+      for (const dir of [dirname(source), dirname(secret), worktreeDir, join(denied, 'certs')])
+        mkdirSync(dir, { recursive: true });
+      writeFileSync(source, 'original');
+      writeFileSync(secret, 'private');
+      const ctx = makeContext({ worktreeDir, tmpDir, executorKey: 'codex', callMode: 'personal_subscription' });
+      const probe = `
+      const fs=require('node:fs'), assert=require('node:assert/strict'), {spawnSync}=require('node:child_process');
+      const [root,source,secret]=process.argv.slice(1);
+      const {HOME,CODEX_HOME,TMPDIR}=process.env;
+      assert.equal(fs.realpathSync(CODEX_HOME),HOME+'/.codex');
+      assert.equal(fs.realpathSync.native(CODEX_HOME),CODEX_HOME);
+      assert.equal(fs.realpathSync(TMPDIR),require('node:path').dirname(HOME)+'/scratch');
+      assert.equal(fs.realpathSync(process.cwd()),process.cwd());
+      const auth=CODEX_HOME+'/auth.json';
+      assert.equal(fs.readFileSync(auth,'utf8'),'original');
+      fs.writeFileSync(auth,'refreshed');
+      assert.equal(fs.readFileSync(auth,'utf8'),'refreshed');
+      for (const [tool,path] of [['/bin/cat',secret],['/bin/cat',source],['/bin/ls',root],['/bin/ls',root+'/certs']]) {
+        const output=spawnSync(tool,[path],{encoding:'utf8'});
+        assert.notEqual(output.status,0);
+        assert.match(output.stderr,/Operation not permitted/);
+      }
+      console.log(HOME);
+    `;
+      const result = await executeSandboxedAdapter({
+        ctx,
+        requireIsolation: true,
+        adapter: {
+          executorKey: 'codex',
+          displayName: 'nested probe',
+          parseStreamLine: () => [],
+          buildCommand: () => ({ command: process.execPath, args: ['-e', probe, denied, source, secret], env: {} }),
+        },
+      });
+      expect(result.sandboxMode).toBe('macos_seatbelt');
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toMatch(/sandbox-home-/);
+      expect(existsSync(result.stdout.trim())).toBe(false);
+      expect(result.tempFilesCleaned).toBe(true);
+      expect(readFileSync(source, 'utf8')).toBe('original');
+    },
+  );
 
   it('TC-SEC-007 blocks writes outside worktree and reads of sensitive host credentials at OS/runtime sandbox boundary and records security audit events', async () => {
     const root = mkdtempSync(join(tmpdir(), 'fasrun-sec007-'));
@@ -275,6 +511,12 @@ if (mode === 'write') {
       expect(env['GEMINI_API_BASE']).toBeUndefined();
     }
 
+    const homes = () =>
+      readdirSync(tmpDir)
+        .filter((name) => name.startsWith('sandbox-home-'))
+        .sort();
+    const existingHomes = homes();
+
     // Streaming usage (with cost), quota_exhausted, tempFiles cleanup, and trailing buffer without newline
     const scriptPath = join(worktreeDir, 'stream-mock.mjs');
     writeFileSync(
@@ -388,5 +630,6 @@ if (mode === 'write') {
     });
     expect(spawnErrRes.exitCode).toBe(1);
     expect(spawnErrRes.stderr.length).toBeGreaterThan(0);
+    expect(homes()).toEqual(existingHomes);
   });
 });

@@ -34,6 +34,8 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
         ...(ctx.outerSeatbelt ? ['danger-full-access', '--ephemeral'] : ['workspace-write']),
         '-C',
         ctx.worktreeDir,
+        '-c',
+        'approval_policy="never"',
         ...(ctx.mcpEndpointUrl && ctx.agentToken
           ? [
               '-c',
