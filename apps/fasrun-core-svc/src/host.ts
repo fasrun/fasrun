@@ -3472,10 +3472,74 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ? node.teamIds.includes(teamId)
             : organizationAdmin || node.ownerMemberId === memberId || node.teamIds.some((id) => teams.includes(id))),
       );
+      // The shell only needs counts. Load the extra read models on the overview route.
+      const query = request.query as { overview?: string; weekStart?: string };
+      async function loadOverview() {
+        const now = Date.now();
+        const start = Number(query.weekStart);
+        const validWeek = Number.isSafeInteger(start) && start <= now && start >= now - 8 * 86400000;
+        const visible = works.filter((w) =>
+          teamId
+            ? w.teamId === teamId
+            : organizationAdmin || (w.teamId ? teams.includes(w.teamId) : w.triggerMemberId === memberId),
+        );
+        const byWork = new Map(visible.map((w) => [w.id, w.teamId ?? null]));
+        const allowed = async (permission: 'insight.usage_view' | 'cost.view') =>
+          (
+            await wrappedHostAuth?.authorize?.({
+              principal: request.fasrunPrincipal!,
+              permission,
+              scopeType: teamId ? 'team' : 'organization',
+              scopeId: teamId ?? orgId,
+            })
+          )?.allowed;
+        const usage = validWeek && (await allowed('insight.usage_view')) && (await allowed('cost.view'));
+        const [attempts, capacity, guidelines, calls] = await Promise.all([
+          visible.length ? environmentRepository.listRunsByWork(orgId, [...byWork.keys()]) : [],
+          teamId ? todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, 'human') : undefined,
+          knowledgeService.listGuidelines(orgId),
+          usage ? modelCallRepo.listRecords(orgId) : [],
+        ]);
+        const runs = attempts.filter((r) => byWork.get(r.workId) === r.teamId);
+        const visibleByMember = new Set(visible.filter((w) => w.triggerMemberId === memberId).map((w) => w.id));
+        const ownRuns = new Map(runs.filter((r) => visibleByMember.has(r.workId)).map((r) => [r.id, r.workId]));
+        return {
+          failed24h: runs.filter((r) => {
+            const end = Date.parse(r.finishedAt ?? r.updatedAt);
+            return r.status === 'failed' && end >= now - 86400000 && end <= now;
+          }).length,
+          runs: runs
+            .filter((r) => r.status === 'running')
+            .map((r) => ({ workId: r.workId, id: r.id, durationMs: r.activeElapsedMs, startedAt: r.startedAt })),
+          completedThisWeek: validWeek
+            ? visible.filter(
+                (w) => w.status === 'completed' && Date.parse(w.updatedAt) >= start && Date.parse(w.updatedAt) <= now,
+              ).length
+            : undefined,
+          tokens: usage
+            ? calls
+                .filter(
+                  (c) =>
+                    c.callMode === 'team_api' &&
+                    ownRuns.get(c.executionRunId) === c.workId &&
+                    Date.parse(c.createdAt) >= start &&
+                    Date.parse(c.createdAt) <= now,
+                )
+                .reduce((sum, c) => sum + c.promptTokens + c.completionTokens, 0)
+            : undefined,
+          backlog: capacity ? { pending: capacity.pendingCount, limit: capacity.maxPendingDecisions } : undefined,
+          knowledge: guidelines
+            .filter((g) => !g.teamId || (teamId ? g.teamId === teamId : organizationAdmin || teams.includes(g.teamId)))
+            .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+            .slice(0, 4)
+            .map(({ id, title, updatedAt }) => ({ id, title, updatedAt })),
+        };
+      }
       return {
         orgId,
         memberId,
         teamId: teamId ?? null,
+        ...(query.overview === '1' ? { overview: await loadOverview() } : {}),
         activeWorks: works.filter(
           (w) => (!teamId || w.teamId === teamId) && w.status !== 'completed' && w.status !== 'cancelled',
         ).length,

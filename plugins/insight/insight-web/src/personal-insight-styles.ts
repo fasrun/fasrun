@@ -13,7 +13,6 @@ export const insightStyles = `
 .ins-page[data-testid] .ip-head>.ip-line h1{font-size:20px!important;line-height:1.25;margin:0 0 3px;font-weight:700;letter-spacing:-.02em;color:var(--ink)}
 .ins-page.ins-costs .ip-head{min-height:44px}
 .ins-page.ins-costs[data-testid] .ip-head>.ip-line h1{font-size:19px!important}
-.ins-page.ins-costs .ip-badge{width:38px;height:38px;background:var(--surface);color:var(--ink)}
 .ins-page .ip-sub,.ins-page small,.ins-page .ip-empty{font-size:12px;font-weight:400;line-height:1.5;color:var(--muted)}
 .ins-page h2,.ins-page h3{font-size:15px;font-weight:700;color:var(--ink);line-height:1.5;margin:0}
 .ins-page.ins-costs h3{font-size:14px}

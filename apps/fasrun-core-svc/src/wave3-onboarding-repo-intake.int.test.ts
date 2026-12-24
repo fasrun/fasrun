@@ -751,6 +751,24 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       await addCall(secondAttempt.id, 90000, 10000, 382);
       await addCall(secondAttempt.id, 20000, 8000, 100);
       await recordAttempt(3, 'failed', secondTeam.id);
+      const overviewPath = 'entry/v1/workbench-summary?overview=1&weekStart=' + (Date.now() - 86400000);
+      const summaryWithCapacity = (await scoped(overviewPath, teamId)).json<{
+        overview: { backlog: { pending: number; limit: number } };
+      }>();
+      expect(summaryWithCapacity.overview.backlog.pending).toBeGreaterThanOrEqual(0);
+      expect(summaryWithCapacity.overview.backlog.limit).toBeGreaterThan(0);
+      expect(summaryWithCapacity).toMatchObject({
+        overview: {
+          failed24h: 1,
+          runs: [],
+          completedThisWeek: 0,
+        },
+      });
+      expect((await scoped(overviewPath, secondTeam.id)).json()).toMatchObject({
+        overview: { failed24h: 0, runs: [] },
+      });
+      expect((await scoped(overviewPath, undefined, other)).statusCode).toBe(403);
+      expect((await scoped('entry/v1/workbench-summary', teamId)).json()).not.toHaveProperty('overview');
       expect((await readSummary())?.latestRun).toEqual({ status: 'completed', attemptNumber: 2 });
       expect(await request(works + '/' + work.id + '?summary=1')).toMatchObject({
         latestRun: { status: 'completed', attemptNumber: 2 },

@@ -195,7 +195,7 @@ export function PersonalCostsPage({
   return (
     <Surface
       page="costs"
-      icon={<Wallet size={17} />}
+      icon={<Wallet size={19} />}
       title={
         <>
           成本 <span className="ip-tag">{scopeLabel}</span>

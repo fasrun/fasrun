@@ -296,14 +296,15 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       act(() => {
         container.querySelector<HTMLButtonElement>('.fr-drawer header button')!.click();
       });
-      const cards = container.querySelectorAll<HTMLButtonElement>('.kpi-card');
+      expect(container.querySelector('.kpi-grid')).toBeNull();
+      const tabs = container.querySelectorAll<HTMLButtonElement>('.repo-tabs button');
       act(() => {
-        cards[1]!.click();
+        tabs[1]!.click();
       });
       expect(container.querySelector('.inspector-card')).toBeNull();
       expect(container.querySelector('.empty')?.textContent).toContain('没有符合当前筛选条件的仓库');
       act(() => {
-        cards[0]!.click();
+        tabs[0]!.click();
       });
       expect(container.querySelector('.fr-drawer')).toBeNull();
       open();
@@ -419,11 +420,16 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     const repoSettings = Array.from({ length: 21 }, (_, i) => ({
       ...state.repoSettings[0]!,
       repo: 'org/project-' + (i + 1),
-      activeWorksCount: i % 2,
+      activeWorksCount: (i % 2) * 2,
     }));
     const { container, unmount } = renderElement(<RepositoriesPage state={{ ...state, repoSettings }} actions={{}} />);
     try {
       const footer = container.querySelector('.repo-foot')!;
+      expect(container.querySelector('.repo-header-stats')?.textContent).toContain(
+        '20 项进行中工作（分布在 10 个仓库）',
+      );
+      expect(container.querySelector('.repo-tabs button:disabled')?.textContent).toContain('CI 运行异常—');
+      expect(container.querySelector('.repo-tabs [data-scope=active] span')?.textContent).toBe('20');
       const prev = footer.querySelector<HTMLButtonElement>('[aria-label="上一页"]')!;
       const next = footer.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!;
       const rows = () => container.querySelectorAll('.repo-table tbody tr');
@@ -452,7 +458,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(rows()[0]?.textContent).toContain('org/project-21');
       act(() => prev.click());
       expect(rows()).toHaveLength(10);
-      act(() => container.querySelectorAll<HTMLButtonElement>('.repo-tabs button')[2]!.click());
+      act(() => container.querySelector<HTMLButtonElement>('.repo-tabs [data-scope="active"]')!.click());
       expect(footer.textContent).toContain('显示 10 / 共 10 个仓库');
       expect(prev.disabled).toBe(true);
       expect(next.disabled).toBe(true);
@@ -470,7 +476,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       />,
     );
     try {
-      expect(container.querySelector('.kpi-val')?.textContent).toBe('0');
+      expect(container.querySelector('.repo-tabs [data-scope=all] span')?.textContent).toBe('0');
       expect(container.querySelector('[data-testid^="repo-edit-btn-"]')).toBeNull();
       expect(container.querySelector('.empty')?.textContent).toContain('暂无已接入的代码仓库');
     } finally {

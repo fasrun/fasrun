@@ -4,7 +4,7 @@ import { platforms, platformName } from './repository-address.js';
 import { RepositoryIllustration } from './RepositoryIllustration.js';
 import { Select } from '@fasrun/ui';
 // B10 Repositories & Project Parameters Page with org autonomy ceiling enforcement (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   TablePagination,
   usePagedRows,
@@ -12,15 +12,10 @@ import {
   X,
   Plus,
   GitBranch,
-  FolderGit2,
-  Activity,
   ShieldAlert,
   RefreshCw,
   Button,
   ConfirmDialog,
-  Zap,
-  Book,
-  CircleAlert,
   ArrowRight,
 } from '@fasrun/ui';
 import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, RepositoryManagement, RepoSettingView } from './types.js';
@@ -40,7 +35,8 @@ export interface RepositoriesPageProps {
   readonly canEditRepoSettings?: boolean;
 }
 
-const filters = { all: '全部', l3: '自主 L3', active: '进行中' };
+const rowActionStyle = { height: 28, padding: '0 10px', borderRadius: 6, fontSize: 12, gap: 6 };
+const filters = { all: '全部仓库', l3: '自主等级 L3', active: '进行中工作' };
 function lastSync(timestamp: string, locale: string, msg: (key: string) => string) {
   const when = Date.parse(timestamp);
   if (!Number.isFinite(when)) return msg('已同步');
@@ -78,6 +74,23 @@ function RepositoryContent({
   const msg = repositoryMessages(locale);
   const [platform, setPlatform] = useState('');
   const [scope, setScope] = useState<Scope>('all');
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function focus(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === 'k' &&
+        !document.querySelector('dialog[open]') &&
+        search.current
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        search.current.focus();
+      }
+    }
+    window.addEventListener('keydown', focus, true);
+    return () => window.removeEventListener('keydown', focus, true);
+  }, []);
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState('');
   const [sort, setSort] = useState('active');
@@ -98,7 +111,12 @@ function RepositoryContent({
   const connect = (label: string) =>
     management &&
     canEdit && (
-      <Button variant="primary" disabled={management.busy} onClick={() => setEditing('new')}>
+      <Button
+        variant="primary"
+        style={{ height: 38, padding: '0 16px', fontSize: 13.5, gap: 7 }}
+        disabled={management.busy}
+        onClick={() => setEditing('new')}
+      >
         <Plus size={16} />
         {label}
       </Button>
@@ -145,31 +163,15 @@ function RepositoryContent({
     l3: repos.filter((r) => matchesScope(r, 'l3')).length,
     active: repos.filter((r) => matchesScope(r, 'active')).length,
   };
-  function reset(next: Scope = 'all') {
+  function reset() {
     resetPage();
     setPlatform('');
-    setScope(next);
+    setScope('all');
     setLevel('');
     setQuery('');
     setSort('active');
   }
-  const metrics = [
-    {
-      id: 'all',
-      title: msg('已接入仓库'),
-      value: counts.all,
-      desc: repos.length ? msg('当前范围内的仓库') : msg('暂无已接入仓库'),
-    },
-    { id: 'l3', title: msg('自主等级 L3'), value: counts.l3, desc: msg('自主等级设为 L3 的仓库') },
-    { id: null, title: msg('CI 运行异常'), value: '—', desc: msg('暂无数据') },
-    {
-      id: 'active',
-      title: msg('进行中工作'),
-      value: repos.reduce((sum, r) => sum + r.activeWorksCount, 0),
-      desc: msg('分布在 ') + counts.active + msg(' 个仓库'),
-    },
-  ] as const;
-  const icons = [Book, Zap, CircleAlert, Activity] as const;
+  const activeTotal = repos.reduce((sum, r) => sum + r.activeWorksCount, 0);
   const sync = (repo: string) => {
     if (!management || management.busy || syncing) return;
     setSyncing(repo);
@@ -181,7 +183,21 @@ function RepositoryContent({
       <header className="repo-heading">
         <div className="repo-title">
           <span className="repo-page-icon" aria-hidden="true">
-            <FolderGit2 size={20} />
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+              <circle cx="14.5" cy="14.5" r="1.5" />
+              <circle cx="10.5" cy="11.5" r="1.5" />
+              <path d="M10.5 13v2a1 1 0 0 0 1 1h1.5" />
+            </svg>
           </span>
           <div>
             <h1>{msg('仓库')}</h1>
@@ -190,7 +206,7 @@ function RepositoryContent({
         </div>
         <div className="repo-actions">
           <span tabIndex={0} className="cap" aria-describedby="repo-limit-info">
-            <ShieldAlert size={14} />
+            <ShieldAlert size={15} />
             <span>
               {msg('组织自主等级上限')} <strong>{state.orgMaxAutonomyLevel}</strong>
             </span>
@@ -203,58 +219,19 @@ function RepositoryContent({
           {connect(msg('添加仓库'))}
         </div>
       </header>
-      {tools}
-      {saved && (
-        <p role="status" data-testid="repo-setting-saved">
-          {msg('已更新仓库')} {saved} {msg('的默认项目参数。')}
-        </p>
-      )}
-      <section className="kpi-grid" aria-label={msg('仓库核心指标')}>
-        {metrics.map(({ id, title, value, desc }, i) => {
-          const Icon = icons[i] ?? Book;
-          const content = (
-            <>
-              <span className="kpi-top">
-                {title}
-                <span className="repo-icon">
-                  <Icon size={16} />
-                </span>
-              </span>
-              <strong className="kpi-val">
-                {value}
-                {id === 'l3' && counts.l3 > 0 && state.orgMaxAutonomyLevel !== 'L3' && (
-                  <small>
-                    {msg('受')} {state.orgMaxAutonomyLevel} {msg('上限约束')}
-                  </small>
-                )}
-              </strong>
-              <span>{desc}</span>
-            </>
-          );
-          return id ? (
-            <button
-              key={id}
-              className="kpi-card"
-              aria-pressed={!!repos.length && scope === id}
-              type="button"
-              onClick={() => reset(id)}
-            >
-              {content}
-            </button>
-          ) : (
-            <div key={title} className="kpi-card">
-              {content}
-            </div>
-          );
-        })}
-      </section>
-      <section className="repo-panel" aria-label={msg('仓库列表')}>
-        <div className="repo-toolbar" data-fasrun-form="">
-          <div className="repo-tabs">
-            {(Object.keys(filters) as Scope[]).map((k) => (
+      <div className="repo-subnav">
+        <div role="group" aria-label={msg('仓库筛选')} className="repo-tabs">
+          {(['all', 'l3', 'ci', 'active'] as const).map((k) =>
+            k === 'ci' ? (
+              <button key={k} type="button" disabled title={msg('暂未接入 CI 状态')}>
+                {msg('CI 运行异常')}
+                <span>—</span>
+              </button>
+            ) : (
               <button
                 key={k}
                 type="button"
+                data-scope={k}
                 aria-pressed={scope === k}
                 onClick={() => {
                   resetPage();
@@ -262,19 +239,63 @@ function RepositoryContent({
                 }}
               >
                 {msg(filters[k])}
-                <span>{counts[k]}</span>
+                <span className={k === 'l3' && counts.l3 ? 'has-l3' : undefined}>
+                  {k === 'active' ? activeTotal : counts[k]}
+                </span>
+              </button>
+            ),
+          )}
+        </div>
+        <div className="repo-header-stats">
+          <span>
+            {activeTotal ? (
+              <>
+                <strong>{activeTotal}</strong>
+                {msg(' 项进行中工作（分布在 ')}
+                {counts.active}
+                {msg(' 个仓库）')}
+              </>
+            ) : (
+              msg('当前无进行中工作')
+            )}
+          </span>
+          <span>
+            {msg('CI 状态')}
+            {locale === 'en' ? ': ' : '：'}
+            <strong>{msg('暂无数据')}</strong>
+          </span>
+        </div>
+      </div>
+      {tools}
+      {saved && (
+        <p role="status" data-testid="repo-setting-saved">
+          {msg('已更新仓库')} {saved} {msg('的默认项目参数。')}
+        </p>
+      )}
+      <section className="repo-panel" aria-label={msg('仓库列表')}>
+        <div className="repo-toolbar" data-fasrun-form="">
+          <div className="repo-platform-filter" role="group" aria-label={msg('代码平台')}>
+            {(['', ...platforms] as const).map((value) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={platform === value}
+                onClick={() => {
+                  resetPage();
+                  setPlatform(value);
+                }}
+              >
+                {value ? platformName(value, msg) : msg('全部平台')}
+                <span>{value ? repos.filter((r) => (r.provider ?? 'github') === value).length : repos.length}</span>
               </button>
             ))}
-            <button type="button" disabled title={msg('暂未接入 CI 状态')}>
-              {msg('CI 异常')}
-              <span>{repos.length ? '—' : 0}</span>
-            </button>
           </div>
           <div className="repo-search">
             <div className="repo-query field-search">
               <Search size={15} />
               <input
                 className="field-input"
+                ref={search}
                 aria-label={msg('搜索仓库')}
                 placeholder={msg('搜索仓库、平台、团队、流程或环境...')}
                 value={query}
@@ -283,6 +304,7 @@ function RepositoryContent({
                   setQuery(e.target.value);
                 }}
               />
+              {!query && <kbd aria-hidden="true">⌘K</kbd>}
               {query && (
                 <button
                   type="button"
@@ -298,22 +320,6 @@ function RepositoryContent({
               )}
             </div>
             <Select
-              aria-label={msg('代码平台')}
-              className="field-select"
-              value={platform}
-              onValueChange={(value) => {
-                resetPage();
-                setPlatform(value);
-              }}
-            >
-              <option value="">{msg('全部平台')}</option>
-              {platforms.map((p) => (
-                <option key={p} value={p}>
-                  {platformName(p, msg)}
-                </option>
-              ))}
-            </Select>
-            <Select
               className="field-select"
               aria-label={msg('按自主等级筛选')}
               value={level}
@@ -328,7 +334,7 @@ function RepositoryContent({
               <option value="L3">{msg('L3 全自主')}</option>
             </Select>
             <Select
-              className="field-select"
+              className="field-select repo-sort"
               aria-label={msg('仓库排序')}
               value={sort}
               onValueChange={(value) => {
@@ -493,16 +499,18 @@ function RepositoryContent({
                               <>
                                 <Button
                                   size="sm"
+                                  style={rowActionStyle}
                                   variant="ghost"
                                   aria-label={msg('同步 Fasfile 与规格 ') + r.repo}
                                   disabled={!management || management.busy || !!syncing}
                                   onClick={() => sync(r.repo)}
                                 >
-                                  <RefreshCw size={13} className={syncing === r.repo ? 'syncing' : ''} />
+                                  <RefreshCw size={12} className={syncing === r.repo ? 'syncing' : ''} />
                                   {syncing === r.repo ? msg('同步中') : msg('同步')}
                                 </Button>
                                 <Button
                                   size="sm"
+                                  style={rowActionStyle}
                                   aria-haspopup="dialog"
                                   data-testid={'repo-edit-btn-' + r.repo}
                                   disabled={management?.busy}
@@ -511,14 +519,25 @@ function RepositoryContent({
                                   {msg('配置')}
                                 </Button>
                                 <span title={msg('当前不支持移除仓库')}>
-                                  <Button size="sm" variant="ghost" disabled aria-label={msg('当前不支持移除仓库')}>
+                                  <Button
+                                    size="sm"
+                                    style={rowActionStyle}
+                                    variant="ghost"
+                                    disabled
+                                    aria-label={msg('当前不支持移除仓库')}
+                                  >
                                     {msg('移除')}
                                   </Button>
                                 </span>
                               </>
                             ) : (
-                              <Button size="sm" aria-haspopup="dialog" onClick={() => inspect(r.repo)}>
-                                {msg('详情')} <ArrowRight size={13} />
+                              <Button
+                                size="sm"
+                                style={rowActionStyle}
+                                aria-haspopup="dialog"
+                                onClick={() => inspect(r.repo)}
+                              >
+                                {msg('详情')} <ArrowRight size={12} />
                               </Button>
                             )}
                           </div>

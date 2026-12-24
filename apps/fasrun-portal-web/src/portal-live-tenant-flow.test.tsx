@@ -642,7 +642,7 @@ it.each(['light', 'dark'] as const)(
       }
       expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 1 / 6');
       await click('关闭新手入门');
-      expect(el.textContent).toContain('暂无已接入仓库');
+      expect(el.querySelector('.repo-panel .empty')?.textContent).toContain('暂无已接入的代码仓库');
       await press(el.querySelector('.repo-guide'));
       expect(el.querySelector('.fr-dialog')).toBeNull();
       expect(get('c9-tab-integrations')).toBeTruthy();
@@ -823,7 +823,7 @@ it.each(['light', 'dark'] as const)(
       expect(get('toast-stack')?.textContent).toContain('请求失败');
       expect(get('home-decision-drawer')?.querySelector('[role=alert]')).toBeNull();
       await click('关闭待办详情');
-      await click('采用推荐');
+      await click('采用推荐 A');
       expect(get('kpi-pending-todos-value')?.textContent).toBe('0');
       await render('/');
       expect(get('home-todo-item-td1')).toBeNull();
