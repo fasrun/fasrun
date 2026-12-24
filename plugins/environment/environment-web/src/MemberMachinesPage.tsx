@@ -1,11 +1,12 @@
-import { belowRecommended, type CliManifest } from '@fasrun/plugin-environment-common';
-import { UpgradeGuide } from './UpgradeGuide.js';
+import type { CliManifest } from '@fasrun/plugin-environment-common';
+import { VerifyUpgrade, versionWarning } from './UpgradeGuide.js';
 import { useEffect, useState, useRef } from 'react';
 import {
   Select,
   Server,
   Plus,
   ShieldAlert,
+  AlertTriangle,
   ChevronDown,
   Search,
   Users,
@@ -32,6 +33,7 @@ export interface MachineRun {
 }
 export interface MachineList {
   canEnroll?: boolean;
+  lanAddress?: string;
   npm?: CliManifest['channels']['npm'];
   items: MemberMachineItem[];
   teams: { teamId: string; name: string }[];
@@ -70,6 +72,7 @@ export interface MemberMachinesPageProps {
   readonly policy?: MachineList['versionPolicy'];
   readonly onIssueToken?: ((teamId: string | null) => Promise<{ token: string; expiresAt: string }>) | undefined;
   readonly npm?: MachineList['npm'];
+  readonly lanAddress?: MachineList['lanAddress'];
   readonly pollMachines?: (signal: AbortSignal) => Promise<readonly MemberMachineItem[]>;
   readonly onRefresh?: () => void;
   readonly onBudget?: ((signal: AbortSignal) => Promise<{ teamId: string; usage: string } | undefined>) | undefined;
@@ -142,8 +145,8 @@ const online = (m: MemberMachineItem) => m.status === 'online' || m.status === '
 
 const running = (m: MemberMachineItem) => !!m.activeRuns || m.status === 'busy';
 export function MemberMachinesPage(props: MemberMachinesPageProps) {
-  const warning = (m: MemberMachineItem) =>
-    m.status === 'incompatible' || !!m.upgradeHint || belowRecommended(m.version, props.policy?.recommendedVersion);
+  const target = props.policy?.recommendedVersion;
+  const warning = (m: MemberMachineItem) => !!versionWarning(m, target);
   const [group, setGroup] = useState(0),
     [team, setTeam] = useState<string>(),
     [filter, setFilter] = useState(0),
@@ -223,7 +226,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
             {alertsList.length > 0 && (
               <button className="btn btn-secondary" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
                 <ShieldAlert size={14} />
-                版本提醒 {alertsList.length} 条
+                版本到期提醒 {alertsList.length} 条
               </button>
             )}
             <button className="btn btn-primary" onClick={() => open('join')}>
@@ -262,13 +265,13 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
         <section className="alert-strip">
           <div className="alert-strip-head">
             <strong className="alert-strip-title">
-              <ShieldAlert size={14} />
-              节点版本提醒 {alertsList.length} 条
+              <AlertTriangle size={14} />
+              节点版本到期提醒 {alertsList.length} 条
             </strong>
-            <span className="alert-strip-note">请在本机检查节点版本，版本不兼容时无法接收新任务。</span>
+            <span className="alert-strip-note">旧版本节点到期后将不再接收新的执行任务，请及时在本机升级节点版本</span>
             <button className="btn btn-ghost btn-xs" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
               {alerts ? '收起' : '展开'}
-              <ChevronDown size={12} />
+              <ChevronDown size={12} style={{ transform: alerts ? 'rotate(180deg)' : undefined }} />
             </button>
           </div>
           {alerts && (
@@ -278,16 +281,19 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                   <div className="alert-item-left">
                     <span className="pill pill-amber mono">节点 {n.version}</span>
                     <b className="alert-item-msg">
-                      {n.hostname} · {n.status === 'incompatible' ? '版本不兼容' : '请检查版本'}
+                      {n.hostname} · {versionWarning(n, target)}
                     </b>
                     <span className="alert-item-meta">
-                      {systemName(n.osArch)} · {n.lastSeenAt ? '心跳 ' + heartbeat(n.lastSeenAt) : '未采集心跳'}
+                      {systemName(n.osArch)} · {target && '最新版本 ' + target + ' · '}
+                      {n.lastSeenAt ? '心跳 ' + heartbeat(n.lastSeenAt) : '未采集心跳'}
                     </span>
                   </div>
-                  <UpgradeGuide address={props.controlPlane} />
-                  <button className="btn btn-xs btn-secondary" onClick={() => open({ node: n, tab: 2 })}>
-                    查看升级指引
-                  </button>
+                  <div className="upgrade-actions">
+                    <button className="btn btn-xs btn-secondary" onClick={() => open({ node: n, tab: 2 })}>
+                      查看升级指引
+                    </button>
+                    <VerifyUpgrade node={n} options={props} />
+                  </div>
                 </div>
               ))}
             </div>
@@ -436,7 +442,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                             {n.owned === false ? (
                               <span className="tag-readonly">团队共享 · 只读</span>
                             ) : (
-                              '机器主人 ' + n.ownerName
+                              '机器签发：' + n.ownerName
                             )}
                           </div>
                         </div>
@@ -460,8 +466,17 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                         <strong className={'ver-main mono' + (warning(n) ? ' warn' : '')}>
                           节点 {n.version || '—'}
                         </strong>
-                        <span className="ver-sub" title={n.lastSeenAt}>
-                          {n.lastSeenAt ? '心跳 ' + heartbeat(n.lastSeenAt) : '未采集心跳'}
+                        <span className={'ver-sub' + (warning(n) ? ' warn' : '')} title={n.lastSeenAt}>
+                          {warning(n) ? (
+                            <>
+                              <AlertTriangle size={10} />
+                              {versionWarning(n, target)}
+                            </>
+                          ) : n.lastSeenAt ? (
+                            '心跳 ' + heartbeat(n.lastSeenAt)
+                          ) : (
+                            '未采集心跳'
+                          )}
                         </span>
                       </div>
                     </td>
@@ -546,7 +561,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
       ) : (
         drawer && (
           <MachineDrawer
-            selection={drawer}
+            selection={{ ...drawer, node: nodes.find((n) => n.nodeId === drawer.node.nodeId) ?? drawer.node }}
             options={props}
             editAllowed={canEdit(drawer.node)}
             close={() => open(undefined)}

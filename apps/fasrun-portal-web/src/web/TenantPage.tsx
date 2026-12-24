@@ -474,6 +474,7 @@ export function TenantPage(props: Props) {
         availableTeams={machines.teams.map((t) => t.name)}
         policy={machines.versionPolicy}
         npm={machines.npm}
+        lanAddress={machines.lanAddress}
         pollMachines={portalApi.pollMachines}
         onRefresh={refresh}
         onIssueToken={machines.canEnroll ? portalApi.machineJoinToken : undefined}

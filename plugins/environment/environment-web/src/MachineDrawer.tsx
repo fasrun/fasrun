@@ -1,10 +1,10 @@
 import { JoinContent } from './JoinDrawer.js';
-import { belowRecommended } from '@fasrun/plugin-environment-common';
-import { UpgradeGuide } from './UpgradeGuide.js';
+import { UpgradeGuide, VerifyUpgrade, versionWarning } from './UpgradeGuide.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MachineIcon, systemName, machineStatus, heartbeat } from './MachinePresentation.js';
 import {
   ArrowRight,
+  AlertTriangle,
   PenLine,
   Pause,
   Play,
@@ -258,8 +258,7 @@ function Version({ node: n, policy, address }: { node: Node; policy: Options['po
     const t = setTimeout(() => setNotice(undefined), 1600);
     return () => clearTimeout(t);
   }, [notice]);
-  const needsUpgrade =
-    n.status === 'incompatible' || !!n.upgradeHint || belowRecommended(n.version, policy?.recommendedVersion);
+  const needsUpgrade = versionWarning(n, policy?.recommendedVersion);
   const command = 'fasrun node service restart';
   const expiry = n.mtlsCertExpiresAt;
   const expiryText =
@@ -295,14 +294,14 @@ function Version({ node: n, policy, address }: { node: Node; policy: Options['po
           <h3 className="d-card-title">节点升级与重启</h3>
           {policy && (
             <span className={'pill ' + (needsUpgrade ? 'pill-orange' : 'pill-green')}>
-              {needsUpgrade ? '建议升级' : '版本兼容'}
+              {needsUpgrade || '版本兼容'}
             </span>
           )}
         </div>
         {n.upgradeHint && <div className="warn-callout">{n.upgradeHint}</div>}
         <span className="join-hint">
           {policy && '支持版本 ' + policy.minSupportedVersion + ' 至 ' + (policy.maxSupportedVersion ?? '不限') + '。'}
-          请先完成当前任务，再由机器主人安装兼容版本。
+          请先完成当前任务，再由签发人安装兼容版本。
           {!needsUpgrade && (mac ? '使用默认配置目录的 macOS 节点可执行下方命令重启服务。' : '安装后重新连接节点。')}
         </span>
         {needsUpgrade ? (
@@ -352,6 +351,8 @@ export function MachineDrawer({
   editAllowed: boolean;
 }) {
   const n = selection.node;
+  const target = options.policy?.recommendedVersion;
+  const warning = versionWarning(n, target);
   const [tab, select] = useState(selection.tab ?? 0),
     [editing, edit] = useState(!!selection.edit),
     [modal, confirm] = useState<'discard' | 'remove'>(),
@@ -445,12 +446,14 @@ export function MachineDrawer({
                 <>
                   <span className={'pill pill-' + status.tone}>● {status.label}</span>
                   <span className="pill pill-neutral">
-                    {n.owned === false ? '团队共享 · 只读' : '机器主人 ' + n.ownerName}
+                    {n.owned === false ? '团队共享 · 只读' : '机器签发：' + n.ownerName}
                   </span>
                 </>
               )}
               <span className="pill pill-neutral mono">{systemName(n.osArch)}</span>
-              {!editing && <span className="pill pill-blue mono">节点 {n.version}</span>}
+              {!editing && (
+                <span className={'pill mono ' + (warning ? 'pill-amber' : 'pill-blue')}>节点 {n.version}</span>
+              )}
             </div>
             <div className="drawer-title-row">
               {!editing && <MachineIcon node={n} />}
@@ -484,6 +487,7 @@ export function MachineDrawer({
                 onClick={() => select(i)}
               >
                 {v}
+                {i === 2 && warning && <span className="dot-warn" aria-label={warning} />}
                 {i === 1 && (
                   <span className={'pill tabular ' + (n.activeRuns ? 'pill-purple' : 'pill-neutral')}>
                     {n.activeRuns ?? 0}
@@ -497,6 +501,24 @@ export function MachineDrawer({
       <div className="drawer-body">
         {editing || tab === 0 ? (
           <>
+            {!editing && warning && (
+              <section className="warn-callout version-callout">
+                <strong>
+                  <AlertTriangle size={14} />
+                  节点版本 {n.version} · {warning}
+                </strong>
+                <span>
+                  {n.status === 'incompatible' && '当前版本无法接收新的执行任务。'}请在本机终端升级至
+                  {target ? '推荐版本 ' + target : '兼容版本'}。
+                </span>
+                <div className="upgrade-actions">
+                  <button className="btn btn-xs btn-secondary" onClick={() => select(2)}>
+                    查看升级命令
+                  </button>
+                  <VerifyUpgrade node={n} options={options} />
+                </div>
+              </section>
+            )}
             {editing && (
               <section className="d-card">
                 <h3 className="d-card-title">基础标识与并发</h3>
@@ -542,7 +564,7 @@ export function MachineDrawer({
                       <button className="node-link" onClick={startEditing}>
                         修改
                       </button>
-                      <span className="join-hint">机器主人可改</span>
+                      <span className="join-hint">签发人可改</span>
                     </div>
                   )}
                 </div>
@@ -562,7 +584,7 @@ export function MachineDrawer({
               <section className="d-card">
                 <div className="d-card-head">
                   <h3 className="d-card-title">服务的团队</h3>
-                  <span className="join-hint">机器主人可修改，可同时服务多个团队</span>
+                  <span className="join-hint">签发人可修改，可同时服务多个团队</span>
                 </div>
                 {n.canConfigure === false ? (
                   '当前范围不能修改全部关联团队。'

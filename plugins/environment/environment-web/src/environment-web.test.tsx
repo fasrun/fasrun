@@ -334,7 +334,7 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     expect(container.querySelector('.tree-total')?.textContent).toBe('2 台机器');
     expect(container.querySelector('.tree-nav-btn:not(.top-level)')?.textContent).toBe('全部2');
     expect(container.textContent).not.toContain('组织管理员');
-    expect(container.querySelector('tbody')?.textContent).toContain('机器主人 远洋');
+    expect(container.querySelector('tbody')?.textContent).toContain('机器签发：远洋');
     expect(container.querySelector('tbody')?.textContent).toContain('macOS · arm64');
     expect(container.querySelector('tbody')?.textContent).toContain('Linux · x64');
     expect(container.querySelectorAll('.node-icon-circle svg')[0]?.innerHTML).not.toBe(
@@ -343,6 +343,7 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     await click('.tree-group .tree-nav-btn:nth-child(3)');
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
     await click('.row-actions-cell .btn');
+    expect(container.querySelector('.machine-header')?.textContent).toContain('机器签发：远洋');
     expect(container.querySelector('.drawer-body')?.textContent).toContain('执行 #2');
     expect(container.querySelector('.drawer-body')?.textContent).not.toContain('执行 #1');
     await click('.drawer-tab:nth-child(2)');
@@ -553,5 +554,80 @@ it('TC-UI-004 keeps refresh in the drawer and clears expired credentials even af
     vi.useRealTimers();
     unmount();
     write.mockRestore();
+  }
+});
+
+it('TC-UI-004 uses the advertised LAN endpoint and npm on the remote machine without placing the token in the command', async () => {
+  const address = [10, 1, 2, 3].join('.') + ':7010';
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      orgName="org"
+      memberDisplayName="成员"
+      availableTeams={[]}
+      machines={[]}
+      teamOptions={[{ teamId: 'a', name: '研发' }]}
+      controlPlane="http://127.0.0.1:7010"
+      lanAddress={'https://' + address}
+      onIssueToken={() =>
+        Promise.resolve({ token: 'test-only', expiresAt: new Date(Date.now() + 600000).toISOString() })
+      }
+    />,
+  );
+  try {
+    for (const selector of ['.page-header-right .btn-primary', '.method-tab:nth-child(2)', '.token-top button']) {
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>(selector)!.click();
+        await Promise.resolve();
+      });
+    }
+    expect(container.textContent).toContain('npm install -g @fasrun/cli');
+    expect(container.querySelector('.join-connect code')?.textContent).toBe(
+      'fasrun node join --control-plane ' + address + ' --token-stdin --confirm',
+    );
+  } finally {
+    unmount();
+  }
+});
+
+it('TC-UI-004 keeps upgrade reminders until a new version is reported and opens the guide from the overview', async () => {
+  const n = { ...XINGHE_MEMBER_OWNED_MACHINES[0]!, version: '0.1.0', owned: true, status: 'online' as const };
+  const refreshed = vi.fn();
+  const poll = vi
+    .fn()
+    .mockResolvedValueOnce([n])
+    .mockResolvedValueOnce([{ ...n, version: '0.1.1' }]);
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      orgName="org"
+      memberDisplayName="成员"
+      availableTeams={[]}
+      machines={[n]}
+      policy={{ minSupportedVersion: '0.1.0', recommendedVersion: '0.1.1' }}
+      onRefresh={refreshed}
+      pollMachines={poll}
+    />,
+  );
+  const click = async (selector: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+      await Promise.resolve();
+    });
+  try {
+    expect(container.querySelector('.page-header-right')?.textContent).toContain('版本到期提醒 1 条');
+    expect(container.querySelector('.ver-sub.warn')?.textContent).toContain('建议升级');
+    expect(container.querySelector('.alert-item-row')?.textContent).toContain('最新版本 0.1.1');
+    expect(container.querySelector('.alert-item-row code')).toBeNull();
+    await click('.alert-item-row .btn-primary');
+    expect(refreshed).not.toHaveBeenCalled();
+    expect(container.querySelector('[role=status]')?.textContent).toContain('当前上报 0.1.0');
+    await click('.alert-item-row .btn-primary');
+    expect(refreshed).toHaveBeenCalledOnce();
+    await click('.row-actions-cell .btn');
+    expect(container.querySelector('.machine-header .pill-amber')?.textContent).toContain('0.1.0');
+    expect(container.querySelector('.drawer-tab:nth-child(3) .dot-warn')).toBeTruthy();
+    await click('.version-callout .btn-secondary');
+    expect(container.querySelector('.drawer-body')?.textContent).toContain('fasrun node upgrade --confirm');
+  } finally {
+    unmount();
   }
 });

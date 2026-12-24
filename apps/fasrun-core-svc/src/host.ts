@@ -266,6 +266,8 @@ import {
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
 import { registerCliDistribution } from './cli-distribution.js';
+import { isPrivateIPv4 } from '@fasrun/plugin-environment-common';
+import { nodeLanListener } from './node-lan.js';
 import { createNodeEnrollment } from './node-enrollment.js';
 import { registerHostRoutes, withTimeout } from './http.js';
 import { plugins as defaultPlugins } from './plugins.js';
@@ -1232,6 +1234,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       teams: teams.map((t) => ({ teamId: t.id, name: t.name })),
       versionPolicy: (await distribution.release()).nodeVersionPolicy,
       npm: distribution.npm,
+      ...(lanAddress ? { lanAddress } : {}),
       canEnroll: !!enrollment,
     };
   });
@@ -1413,6 +1416,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const caPath = config.get('GRPC_CA_CERT_PATH'),
     keyPath = config.get('GRPC_CA_KEY_PATH');
   const name = config.get('GRPC_SERVER_NAME');
+  const lanHost = config.get('NODE_LAN_HOST');
+  if (
+    lanHost &&
+    (!isPrivateIPv4(lanHost) ||
+      !nodeGrpcCfg ||
+      !caPath ||
+      !keyPath ||
+      (config.get('HOST') ?? DEFAULT_HOST) !== DEFAULT_HOST)
+  )
+    throw new Error('NODE_LAN_HOST 需要指定内网 IPv4、仅本机的主服务以及已启用的节点证书签发。');
+  const lan =
+    lanHost && nodeGrpcCfg
+      ? nodeLanListener(assembled.server, { key: nodeGrpcCfg.tls.serverKeyPem, cert: nodeGrpcCfg.tls.serverCertPem })
+      : undefined;
+  let lanAddress: string | undefined;
   const enrollment =
     nodeGrpcCfg && caPath && keyPath
       ? createNodeEnrollment(assembled.server, {
@@ -1422,6 +1440,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           repository: environmentRepository,
           versionPolicy,
           audit,
+          lanAddress: () => lanAddress,
           port: () => nodeGrpcServer?.getBoundPort(),
           ...(name ? { serverName: name } : {}),
           allowedTeams: async (orgId, memberId) => (await machineTeams(orgId, memberId)).teams.map((t) => t.id),
@@ -1462,6 +1481,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ...(nodeGrpcCfg.clock ? { clock: nodeGrpcCfg.clock } : {}),
     });
     nodeGrpcServer = createNodeGrpcServer({
+      ...(lanHost ? { additionalHost: lanHost } : {}),
       host: nodeGrpcCfg.host ?? DEFAULT_HOST,
       port: nodeGrpcCfg.port ?? DEFAULT_GRPC_PORT,
       tls: nodeGrpcCfg.tls,
@@ -3308,13 +3328,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       )
         return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
       const now = Date.now();
-      const [runs, nodes, teams, limits, pending] = await Promise.all([
+      const [runs, nodes, teams, limits, pending, members] = await Promise.all([
         environmentRepository.listOperationalRuns(orgId, teamId ?? undefined, new Date(now - 86400000)),
         environmentRepository.listNodes(orgId),
         identityDirectoryRepo.listTeams(orgId),
         todoNotificationService.listTeamPendingLimits(orgId),
         todoNotificationService.listTodos({ orgId, status: 'pending', ...(teamId ? { teamId } : {}) }),
+        identityDirectoryRepo.listMembers(orgId),
       ]);
+      const memberNames = new Map(members.map((m) => [m.id, m.name]));
       const teamNames = new Map(teams.map((t) => [t.id, t.name]));
       const queue = runs.filter((r) => r.status === 'queued');
       const works = new Map(
@@ -3386,7 +3408,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             teamIds: teamId ? [teamId] : n.teamIds,
             teamNames: (teamId ? [teamId] : n.teamIds).map((id) => teamNames.get(id) ?? id),
             hostname: n.name,
-            ownerName: n.ownerMemberId,
+            ownerName: memberNames.get(n.ownerMemberId) ?? '—',
             osArch: [n.labels.os, n.labels.arch].filter(Boolean).join('/') || '—',
             status: n.status === 'online' && n.activeRuns ? 'busy' : n.status,
             version: n.nodeVersion,
@@ -4055,10 +4077,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       await assembled.start();
       if (nodeGrpcServer) {
         const bound = await nodeGrpcServer.start();
+        if (lan && lanHost) {
+          try {
+            lanAddress = await lan.start(lanHost, Number(config.get('PORT') ?? DEFAULT_PORT));
+          } catch (error) {
+            await nodeGrpcServer.stop();
+            throw error;
+          }
+        }
         logger.info({ grpcHost: bound.host, grpcPort: bound.port }, 'fasrun-core-svc mTLS gRPC server listening');
       }
     },
     stop: async () => {
+      await lan?.stop();
       if (nodeGrpcServer) {
         await nodeGrpcServer.stop();
       }

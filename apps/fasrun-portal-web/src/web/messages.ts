@@ -286,6 +286,8 @@ export const messages = createMessages({
   设计评审人: ['Design reviewer', '設計評審人'],
   合并审批人: ['Merge approver', '合併審批人'],
   机器主人: ['Node owner', '機器主人'],
+  机器签发: ['Node issued by', '機器簽發'],
+  签发人: ['Issuer', '簽發人'],
   概览: ['Overview', '概覽'],
   收件箱: ['Inbox', '收件匣'],
   库: ['Library', '庫'],

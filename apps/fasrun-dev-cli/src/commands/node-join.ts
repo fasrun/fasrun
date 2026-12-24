@@ -16,7 +16,7 @@ export default class NodeJoin extends BaseCommand {
     ...upgradeFlags,
     upgrade: Flags.boolean({ description: '检查或升级已安装的节点' }),
     foreground: Flags.boolean({ description: '在当前终端运行，跳过 macOS / Linux 后台服务安装' }),
-    'control-plane': Flags.string({ description: 'Control plane base URL (e.g. https://fasrun.example.com)' }),
+    'control-plane': Flags.string({ description: '控制平面 HTTPS 地址或局域网 IPv4:端口（自动使用 TLS）' }),
     'token-stdin': Flags.boolean({
       description: 'Read the one-time join token from hidden stdin',
       exclusive: ['join-token'],

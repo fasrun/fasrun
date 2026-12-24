@@ -274,7 +274,7 @@ export const machineStyles = `
 .machines-page .input,.machines-page .select{padding-inline:11px;border-radius:9px;border:1px solid var(--border-default);background:var(--bg-surface);font-size:12.5px;color:var(--text-primary)}
 .machines-page .search-wrap .input{padding-inline:31px 40px}
 .machines-page .node-table thead th:last-child{text-align:right}
-.machines-page .page-header-right .btn-secondary{background:var(--strip-bg);border-color:var(--strip-border)}
+.machines-page .page-header-right .btn-secondary{background:var(--drift-button-bg);border-color:var(--warn-bd)}
 .machines-page .status-inline:has(.online){color:var(--ok-tx)}
 .machines-page .status-inline:has(.paused){color:var(--warn-tx)}
 .machines-page .status-inline:has(.run){color:var(--purple-700)}
@@ -355,6 +355,13 @@ export const machineStyles = `
 .machines-page .node-fields{grid-template-columns:minmax(0,1fr)}
 .machines-page .drawer-footer{padding-inline:12px}
 }
-.machines-page .alert-item-row{flex-wrap:wrap}
+.machines-page .page-header-right .btn-secondary svg{color:var(--warn-bar)}
+.machines-page .upgrade-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.machines-page .version-feedback{flex-basis:100%;color:var(--text-secondary);font-size:12px}
+.machines-page .ver-sub.warn,.machines-page .version-callout strong{display:flex;align-items:center;gap:4px}
+.machines-page .version-callout strong{gap:7px;color:var(--warn-tx);font-size:13px}
+.machines-page .alert-item-left{min-width:min(260px,100%);overflow-wrap:anywhere}
+.machines-page .alert-item-row{border-color:var(--warn-bd)}
+.machines-page .dot-warn{border-radius:50%}
 ${joinStyles}
 `;

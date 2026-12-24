@@ -21,6 +21,18 @@ fasrun --version
 npm install -g @fasrun/cli
 ```
 
+### 局域网接入
+
+管理员可在控制平面启用节点证书签发后，将 `FASRUN_CORE_NODE_LAN_HOST` 设为本机指定的私网 IPv4 地址，保持主服务监听回环地址。重启后，所选网卡使用控制平面端口提供节点注册、健康检查和版本分发，使用 gRPC 端口提供 mTLS 心跳。只允许可信网络访问这两个端口。默认不启用。
+
+在另一台机器通过 npm 安装新版 CLI。在「接入节点 → 手动终端接入」生成新令牌，复制命令到目标机器执行。下面的占位符请替换为实际值。
+
+```sh
+fasrun node join --control-plane <局域网IP>:<端口> --token-stdin --confirm
+```
+
+也可输入带 `http://` 的私网 IPv4 地址。CLI 在发送任何请求前自动切换到 TLS，使用从可信门户复制的令牌中的 CA 校验服务身份。无需安装系统证书或维护 SSH 隧道。后台重连和升级复用节点目录中的证书。地址、端口或证书不匹配时请检查管理员配置并重新生成令牌，勿关闭 TLS 验证。
+
 ## 1. 严守凭据红线
 
 - **个人订阅凭据永不离开本机**：当选择 `personal_subscription`（个人订阅）调用方式时，**严禁读取、复制、落盘或上传本机个人订阅凭据**（包括但不限于 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`CLAUDE_CODE_OAUTH_TOKEN` 及 `~/.claude` / `~/.codex` 等本机认证文件）。

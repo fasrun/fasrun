@@ -60,3 +60,4 @@ export {
   type NodeVersionCheckResult,
   type NodeVersionPolicy,
 } from './version.js';
+export { isPrivateIPv4, NODE_ENROLL_PATH } from './node-lan.js';

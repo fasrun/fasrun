@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_CLI_PACKAGE } from '@fasrun/plugin-environment-common';
+import { DEFAULT_CLI_PACKAGE, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
 import {
   ArrowRight,
   Check,
@@ -103,7 +103,9 @@ export function JoinContent({
   const base = options.controlPlane || manualAddress.trim().replace(/\/+$/, '');
   // Only include a plain base URL in the shell command.
   const address = validAddress(base);
-  const [install, setInstall] = useState(0);
+  const lan = validAddress(options.lanAddress);
+  const lanHost = lan?.startsWith('https://') && isPrivateIPv4(new URL(lan).hostname) ? new URL(lan).host : undefined;
+  const [install, setInstall] = useState(lanHost ? 1 : 0);
   const guide = address && address + '/join/JOIN.md';
   const npm = options.npm;
   const installCommand =
@@ -255,7 +257,9 @@ export function JoinContent({
     }
   }
   const command = address
-    ? 'fasrun node join --control-plane ' + address + (enabled ? ' --token-stdin --confirm' : ' --plan-only')
+    ? 'fasrun node join --control-plane ' +
+      (lanHost ?? address) +
+      (enabled ? ' --token-stdin --confirm' : ' --plan-only')
     : '';
   const promptStart = '请阅读 ';
   const promptMid = '，将这台机器接入 Fasrun' + (scope ? '，服务团队 ' : '');
@@ -503,7 +507,10 @@ export function JoinContent({
               <Info size={14} />
               <span>
                 令牌不会写入提示词。请在 Agent 调起本机终端并请求凭据时，手动粘贴一次性令牌。
-                {local && '当前控制面地址仅限后端所在机器使用。'}
+                {local &&
+                  (lanHost
+                    ? '其他机器请选择手动终端接入，CLI 会自动验证局域网连接。'
+                    : '当前控制面地址仅限后端所在机器使用。')}
               </span>
             </div>
           </section>
@@ -563,13 +570,23 @@ export function JoinContent({
                 </div>
               </div>
             </div>
-            {local && (
+            {lanHost ? (
               <div className="callout-info">
                 <Info size={14} />
                 <span>
-                  当前控制面地址 <code>{address}</code> 仅限后端所在机器使用。
+                  局域网接入由 CLI 自动验证证书并建立加密连接。
+                  {install === 0 && local && '安装脚本仅限本机，其他机器请使用 npm 安装。'}
                 </span>
               </div>
+            ) : (
+              local && (
+                <div className="callout-info">
+                  <Info size={14} />
+                  <span>
+                    当前控制面地址 <code>{address}</code> 仅限后端所在机器使用。
+                  </span>
+                </div>
+              )
             )}
           </section>
         )}

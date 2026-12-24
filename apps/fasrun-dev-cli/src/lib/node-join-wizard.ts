@@ -4,7 +4,8 @@ import { dirname, join, resolve } from 'node:path';
 import { CliError, CliErrorCodes } from '../errors.js';
 
 import { hostname, homedir } from 'node:os';
-import { CLI_MANIFEST_PATH } from '@fasrun/plugin-environment-common';
+import { grantTrust, nodeEndpoint, nodeFetch, savedTrust } from './node-lan.js';
+import { CLI_MANIFEST_PATH, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
 import { installedVersion } from './node-version.js';
 import { enrollNode } from './node-connection.js';
 export type NodeCallMode = 'personal_subscription' | 'team_api';
@@ -202,7 +203,6 @@ function writeJsonSecure(filePath: string, payload: unknown): void {
 
 export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoinDeps = {}): Promise<NodeJoinResult> {
   const now = deps.now ?? (() => new Date().toISOString());
-  const fetchFn = deps.fetch ?? fetch;
 
   let loadedState: NodeJoinStateFile | null = null;
   let resumedFromState = false;
@@ -222,7 +222,7 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
   }
   let parsedUrl: URL;
   try {
-    parsedUrl = new URL(rawControlPlane);
+    parsedUrl = nodeEndpoint(rawControlPlane);
   } catch {
     throw new CliError(CliErrorCodes.USAGE, `Invalid --control-plane URL: "${rawControlPlane}"`);
   }
@@ -231,7 +231,9 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
   }
   if (parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash)
     throw new CliError(CliErrorCodes.USAGE, '请提供不含凭据和查询参数的控制平面地址。');
-  const controlPlaneUrl = rawControlPlane.replace(/\/+$/, '');
+  if (parsedUrl.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(parsedUrl.hostname))
+    throw new CliError(CliErrorCodes.CONFIG_INVALID, '远程接入必须使用 HTTPS。');
+  const controlPlaneUrl = parsedUrl.href.replace(/\/+$/, '');
 
   const nodeName = (options.nodeName ?? loadedState?.inputs.nodeName ?? hostname()).trim();
   if (!nodeName) {
@@ -303,6 +305,13 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
     JSON.stringify({ controlPlaneUrl, nodeName, labels, callMode, nodeVersion, outputDir }),
     options.joinToken,
   );
+  const trust =
+    parsedUrl.protocol === 'https:' && (isPrivateIPv4(parsedUrl.hostname) || parsedUrl.hostname === '127.0.0.1')
+      ? registered
+        ? savedTrust(outputDir, parsedUrl.origin)
+        : grantTrust(options.joinToken ?? '')
+      : undefined;
+  const fetchFn = deps.fetch ?? (trust ? nodeFetch(parsedUrl.origin, trust) : fetch);
   const statePayload: NodeJoinStateFile = {
     version: 1,
     inputs: {
@@ -374,6 +383,7 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
         const connection = await (deps.enroll ?? enrollNode)(statePayload.inputs, options.joinToken ?? '', fetchFn);
         const nodeConfig = {
           connection,
+          ...(trust ? { lanServerName: trust.name } : {}),
           version: 1,
           controlPlaneUrl,
           nodeName,

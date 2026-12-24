@@ -23,6 +23,7 @@ import {
   type CliManifest,
 } from '@fasrun/plugin-environment-common';
 import { nodeService, defaultNodeDir, type Report } from './node-service.js';
+import { nodeEndpoint, nodeFetch, savedTrust } from './node-lan.js';
 import { installedVersion } from './node-version.js';
 
 interface UpgradeOptions {
@@ -69,9 +70,11 @@ export async function upgradeNode(options: UpgradeOptions) {
   const saved = original ? (JSON.parse(original) as Config) : undefined;
   const addr = options.controlPlane ?? saved?.controlPlaneUrl;
   if (!addr) throw Error('请指定 --control-plane 或已接入节点的 --output-dir。');
-  const base = secure(addr);
+  const base = secure(nodeEndpoint(addr).href);
+  const trust = saved && savedTrust(dir, base.origin);
+  const fetcher = options.fetcher ?? (trust ? nodeFetch(base.origin, trust) : fetch);
   const get = async (url: string) => {
-    const res = await (options.fetcher ?? fetch)(url, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+    const res = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(120000) });
     if (!res.ok) throw Error('下载失败 HTTP ' + res.status);
     return res;
   };
