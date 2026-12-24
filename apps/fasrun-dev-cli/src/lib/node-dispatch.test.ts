@@ -186,10 +186,13 @@ it.runIf(process.platform === 'darwin')(
           'test "$1" = exec',
           'test "$2" = --json',
           'test "$3" = --sandbox && test "$4" = danger-full-access && test "$5" = --ephemeral || exit 14',
-          'if test -L "$CODEX_HOME/auth.json"; then',
+          'test "$8" = -c && test "$9" = \'approval_policy="never"\' || exit 15',
+          'test "$TMPDIR" = "$(dirname "$HOME")/scratch"',
+          'test ! -L "$CODEX_HOME/auth.json"',
+          'if test -f "$CODEX_HOME/auth.json"; then',
           '  test -z "${OPENAI_API_KEY:-}"',
-          '  test -r "$CODEX_HOME/auth.json"',
-          '  if (echo bad > "$CODEX_HOME/auth.json") 2>/dev/null; then exit 13; fi',
+          '  test "$(cat "$CODEX_HOME/auth.json")" = fixture',
+          '  echo refreshed > "$CODEX_HOME/auth.json"',
           '  echo state > "$CODEX_HOME/state"',
           '  git commit -qm personal --allow-empty',
           `  echo '{"type":"turn.completed","usage":{"input_tokens":90000,"output_tokens":4000}}'`,
@@ -252,6 +255,7 @@ it.runIf(process.platform === 'darwin')(
         runId: 'run_personal',
         payload: { ...dispatch.payload, attemptNumber: 2, callMode: 'personal_subscription' },
       });
+      expect(readFileSync(join(home, '.codex', 'auth.json'), 'utf8')).toBe('fixture');
       const tokens = { promptTokens: 90000, completionTokens: 4000, totalTokens: 94000 };
       expect(
         frames.find((frame) => frame.runId === 'run_personal' && frame.kind === 'telemetry')?.payload,

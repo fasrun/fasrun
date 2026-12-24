@@ -1,8 +1,18 @@
 // Shared SandboxPolicyEnforcer and streaming adapter executor for Claude Code, Codex, and Agy (SF-6 T005, D-5, R-environment-005, TC-DSP-006, TC-SEC-007).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import type { ExecutionUsageSummary, ExecutorKey } from '@fasrun/plugin-environment-common';
 import type { ExecutorAdapter, ExecutorInvocationContext, ExecutorStreamEvent } from '@fasrun/plugin-environment-node';
@@ -11,8 +21,6 @@ export const DEFAULT_SENSITIVE_READ_SUBPATHS = ['.ssh', '.aws', '.config/gh', '.
 
 export const ALLOWED_ENV_KEYS = new Set<string>([
   'PATH',
-  'TMPDIR',
-  'HOME',
   'LANG',
   'LC_ALL',
   'TERM',
@@ -74,7 +82,7 @@ export function buildSandboxedEnv(
 ): Readonly<Record<string, string>> {
   const env: Record<string, string> = {
     PATH: options.basePath ?? '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
-    TMPDIR: ctx.tmpDir,
+    TMPDIR: join(dirname(options.sandboxHomeDir), 'scratch'),
     HOME: options.sandboxHomeDir,
     XDG_RUNTIME_DIR: options.sandboxHomeDir,
     XDG_STATE_HOME: join(options.sandboxHomeDir, 'state'),
@@ -154,18 +162,29 @@ export function buildSeatbeltProfile(options: {
   readonly tmpDir: string;
   readonly deniedReadPaths: readonly string[];
 }): string {
-  const worktreeReal = escapeSeatbeltString(safeRealpath(options.worktreeDir));
-  const tmpReal = escapeSeatbeltString(safeRealpath(options.tmpDir));
-  const denyRules = options.deniedReadPaths
-    .map((p) => `(deny file-read* (subpath "${escapeSeatbeltString(safeRealpath(p))}"))`)
-    .join('\n');
+  const roots = [safeRealpath(options.worktreeDir), safeRealpath(options.tmpDir)];
+  const [worktreeReal, tmpReal] = roots.map(escapeSeatbeltString);
+  const denied = options.deniedReadPaths.map(safeRealpath);
+  const ancestors = new Set<string>();
+  // realpath walks from the filesystem root. Grant stat on each denied
+  // component, never enumeration or file contents outside the job roots.
+  for (const root of roots) {
+    for (const path of denied) {
+      if (!root.startsWith(path.endsWith(sep) ? path : path + sep)) continue;
+      for (let parent = dirname(root); ; parent = dirname(parent)) {
+        ancestors.add(parent);
+        if (parent === path) break;
+      }
+    }
+  }
 
   return [
     '(version 1)',
     '(allow default)',
     '(deny file-write*)',
     `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null"))`,
-    denyRules,
+    ...denied.map((path) => `(deny file-read* (subpath "${escapeSeatbeltString(path)}"))`),
+    ...Array.from(ancestors, (path) => `(allow file-read-metadata (literal "${escapeSeatbeltString(path)}"))`),
     // CLI attempts are nested under the otherwise private ~/.fasrun directory.
     `(allow file-read* (subpath "${worktreeReal}") (subpath "${tmpReal}"))`,
   ]
@@ -201,18 +220,30 @@ function canExecuteSeatbelt(seatbeltBin: string): boolean {
  *   filesystem sandbox restricting writes to `worktreeDir`/`tmpDir` and reads to allowed paths only.
  */
 export function wrapCommandWithSandbox(
-  adapterCmd: {
-    readonly command: string;
-    readonly args: readonly string[];
-    readonly env: Readonly<Record<string, string>>;
-  },
+  adapterCmd: ReturnType<ExecutorAdapter['buildCommand']>,
   ctx: ExecutorInvocationContext,
   options: SandboxPolicyOptions,
 ): SandboxedCommandSpec {
+  const scratchDir = join(options.tmpDir, 'scratch');
+  mkdirSync(scratchDir, { recursive: true, mode: 0o700 });
+  if (!lstatSync(scratchDir).isDirectory()) throw new Error('Invalid sandbox scratch directory');
+  const sandboxHomeDir = mkdtempSync(join(options.tmpDir, 'sandbox-home-'));
+  try {
+    return prepareCommand(adapterCmd, ctx, options, sandboxHomeDir);
+  } catch (error) {
+    rmSync(sandboxHomeDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function prepareCommand(
+  adapterCmd: ReturnType<ExecutorAdapter['buildCommand']>,
+  ctx: ExecutorInvocationContext,
+  options: SandboxPolicyOptions,
+  sandboxHomeDir: string,
+): SandboxedCommandSpec {
   const platform = options.platform ?? process.platform;
   const seatbeltBin = options.seatbeltBinary ?? '/usr/bin/sandbox-exec';
-  mkdirSync(options.tmpDir, { recursive: true, mode: 0o700 });
-  const sandboxHomeDir = mkdtempSync(join(options.tmpDir, 'sandbox-home-'));
   const seatbelt = platform === 'darwin' && canExecuteSeatbelt(seatbeltBin);
   const authFiles = {
     codex: '.codex/auth.json',
@@ -220,16 +251,18 @@ export function wrapCommandWithSandbox(
     agy: '.gemini/oauth_creds.json',
   };
   const auth = authFiles[ctx.executorKey];
-  const link = join(sandboxHomeDir, auth);
-  mkdirSync(dirname(link), { recursive: true, mode: 0o700 });
-  // Keep CLI state in a fresh HOME. The OS sandbox protects the original
-  // login marker from writes, even through this link.
+  const copy = join(sandboxHomeDir, auth);
+  mkdirSync(dirname(copy), { recursive: true, mode: 0o700 });
+  // OAuth refreshes may rewrite the file. Never link it back to the host.
   if (
     ctx.callMode === 'personal_subscription' &&
     (seatbelt || (platform === 'linux' && options.requireIsolation && !isNodeExecutable(adapterCmd.command)))
   ) {
     const target = join(homedir(), auth);
-    if (existsSync(target)) symlinkSync(target, link);
+    if (lstatSync(target, { throwIfNoEntry: false })?.isFile()) {
+      copyFileSync(target, copy);
+      chmodSync(copy, 0o600);
+    }
   }
 
   const env = buildSandboxedEnv(ctx, {
@@ -240,6 +273,9 @@ export function wrapCommandWithSandbox(
 
   const deniedReadPaths = resolveDeniedReadPaths([
     ...(options.deniedReadPaths ?? []),
+    // Codex can be installed inside ~/.codex/packages. Mask just its
+    // original login file for the active adapter, not its binaries.
+    ...(seatbelt && ctx.callMode === 'personal_subscription' ? [join(homedir(), auth)] : []),
     ...Object.values(authFiles)
       .filter((path) => ctx.callMode !== 'personal_subscription' || path !== auth)
       .map((path) => join(homedir(), dirname(path))),
@@ -422,26 +458,8 @@ export async function executeSandboxedAdapter(input: {
   const built = adapter.buildCommand({ ...ctx, outerSeatbelt });
   const createdTempPaths: string[] = [];
 
-  if (built.tempFiles) {
-    for (const file of built.tempFiles) {
-      mkdirSync(dirname(file.path), { recursive: true });
-      writeFileSync(file.path, file.content, 'utf8');
-      createdTempPaths.push(file.path);
-    }
-  }
-
-  const wrapped = wrapCommandWithSandbox(built, ctx, {
-    worktreeDir: ctx.worktreeDir,
-    tmpDir: ctx.tmpDir,
-    allowedDomains: ctx.allowedDomains,
-    requireIsolation: input.requireIsolation ?? false,
-    ...(input.deniedReadPaths ? { deniedReadPaths: input.deniedReadPaths } : {}),
-    ...(input.platform ? { platform: input.platform } : {}),
-  });
-  if (wrapped.profilePath) {
-    createdTempPaths.push(wrapped.profilePath);
-  }
-
+  let wrapped: SandboxedCommandSpec;
+  let sandboxHomeDir: string | undefined;
   const events: ExecutorStreamEvent[] = [];
   let promptTokens = 0;
   let completionTokens = 0;
@@ -484,6 +502,27 @@ export async function executeSandboxedAdapter(input: {
   };
 
   try {
+    if (built.tempFiles) {
+      for (const file of built.tempFiles) {
+        mkdirSync(dirname(file.path), { recursive: true });
+        writeFileSync(file.path, file.content, 'utf8');
+        createdTempPaths.push(file.path);
+      }
+    }
+
+    wrapped = wrapCommandWithSandbox(built, ctx, {
+      worktreeDir: ctx.worktreeDir,
+      tmpDir: ctx.tmpDir,
+      allowedDomains: ctx.allowedDomains,
+      requireIsolation: input.requireIsolation ?? false,
+      ...(input.deniedReadPaths ? { deniedReadPaths: input.deniedReadPaths } : {}),
+      ...(input.platform ? { platform: input.platform } : {}),
+    });
+    sandboxHomeDir = wrapped.sandboxHomeDir;
+    if (wrapped.profilePath) {
+      createdTempPaths.push(wrapped.profilePath);
+    }
+
     exitCode = await new Promise<number>((resolveCode) => {
       const child = spawn(wrapped.command, [...wrapped.args], {
         cwd: ctx.worktreeDir,
@@ -564,6 +603,7 @@ export async function executeSandboxedAdapter(input: {
       });
     });
   } finally {
+    if (sandboxHomeDir) rmSync(sandboxHomeDir, { recursive: true, force: true });
     for (const tempPath of createdTempPaths) {
       if (existsSync(tempPath)) {
         rmSync(tempPath, { force: true });
@@ -571,7 +611,7 @@ export async function executeSandboxedAdapter(input: {
     }
   }
 
-  const tempFilesCleaned = createdTempPaths.every((p) => !existsSync(p));
+  const tempFilesCleaned = !existsSync(wrapped.sandboxHomeDir) && createdTempPaths.every((p) => !existsSync(p));
   const violation = exitCode !== 0 && !cancelled ? detectSandboxViolation(stderr, stdout) : { violated: false };
 
   if (violation.violated && input.audit) {

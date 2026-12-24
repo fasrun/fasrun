@@ -22,6 +22,14 @@ const CTX: ExecutorInvocationContext = {
 };
 
 describe('Codex adapter (TC-DSP-006)', () => {
+  it.each([true, false])('uses non-interactive approval with outerSeatbelt=%s', (outerSeatbelt) => {
+    const { args } = createCodexAdapter().buildCommand({ ...CTX, outerSeatbelt });
+    const policy = args.indexOf('approval_policy="never"');
+    expect(policy).toBeGreaterThan(0);
+    expect(args[policy - 1]).toBe('-c');
+    expect(policy).toBeLessThan(args.indexOf('--'));
+    expect(args[args.indexOf('--sandbox') + 1]).toBe(outerSeatbelt ? 'danger-full-access' : 'workspace-write');
+  });
   it('builds codex exec --json --sandbox workspace-write args without leaking token in argv and parses JSONL events', () => {
     const adapter = createCodexAdapter();
     const cmd = adapter.buildCommand(CTX);
