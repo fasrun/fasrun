@@ -1,3 +1,4 @@
+import { isLiveRun } from './RunStatus.js';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog, Pause, Play, RefreshCw, X } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
@@ -127,7 +128,7 @@ export function useRunLogs(run: Run | undefined, load: InspectorContext['loadLog
   const [failed, fail] = useState(false);
   const id = run?.id;
   const status = run?.status;
-  const active = ['running', 'preparing', 'waiting_input'].includes(status ?? '');
+  const active = isLiveRun(status);
   useEffect(() => {
     if (!id || !load || status === 'queued') return;
     const ctrl = new AbortController();

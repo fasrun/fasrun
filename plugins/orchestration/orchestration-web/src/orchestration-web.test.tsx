@@ -217,6 +217,64 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     }
   });
 
+  it.each([
+    ['queued', '排队'],
+    ['preparing', '准备中'],
+    ['running', '执行中'],
+    ['waiting_input', '等待输入'],
+    ['completed', '已完成'],
+    ['failed', '失败'],
+    ['cancelled', '已取消'],
+    ['taken_over', '已接管'],
+  ] as const)('uses the selected attempt for %s across the timeline, badges and history', async (status, label) => {
+    const { container, unmount } = renderElement(
+      <WorkInspector
+        work={{ ...buildState().works[0]!, phase: 'execution', status: 'needs_human', lastExecutionFailed: true }}
+        initialRunId="old"
+        close={() => {}}
+        todos={undefined}
+        decision={undefined}
+        loadContext={(id) =>
+          Promise.resolve({
+            id,
+            steps: [],
+            layers: [],
+            runs: [
+              { id: 'latest', attemptNumber: 2, status: 'failed' },
+              { id: 'old', attemptNumber: 1, status },
+            ].map((run) => ({
+              ...run,
+              updatedAt: '2026-12-24T12:40:07Z',
+              branchName: 'test',
+            })),
+          })
+        }
+      />,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const stage = container.querySelector('.wr-body .wi-progress li:nth-child(4)');
+      expect(stage?.getAttribute('data-state')).toBe(status);
+      if (status === 'cancelled' || status === 'failed')
+        expect(stage?.querySelector('small')?.textContent).toBe('第 1 次执行' + label);
+      expect(container.querySelectorAll('.wr-body .wi-progress li[data-state=pending]')).toHaveLength(4);
+      const assertBadge = (selector: string) => {
+        const badge = container.querySelector(selector);
+        expect(badge?.getAttribute('data-state')).toBe(status);
+        expect(badge?.textContent).toBe(label);
+        expect(badge?.querySelector('svg')).toBeTruthy();
+      };
+      assertBadge('.wr-heading .wi-status');
+      assertBadge('.wr-topbar .wi-run-status');
+      act(() => container.querySelector<HTMLElement>('.wr-heading .wi-actions .wr-link')!.click());
+      assertBadge('.wi-run-table tbody tr:nth-child(2) .wi-run-status');
+    } finally {
+      unmount();
+    }
+  });
+
   it('keeps the selected run usage and the answer draft scoped to the active question', async () => {
     const submit = vi.fn();
     const { container, unmount } = renderElement(

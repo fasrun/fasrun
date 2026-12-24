@@ -1,10 +1,9 @@
+import { RunStatusBadge, runStatus } from './RunStatus.js';
 import { TicketBadge } from '@fasrun/ui';
 import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Clock,
-  XCircle,
-  Play,
   RefreshCw,
   GitBranch,
   MessageSquare,
@@ -33,16 +32,6 @@ type Props = {
   failed: boolean;
 };
 const executors = { 'claude-code': 'Claude Code', codex: 'Codex', agy: 'Google Antigravity' };
-const statuses: Record<string, string> = {
-  queued: '排队中',
-  preparing: '准备中',
-  running: '执行中',
-  waiting_input: '等待输入',
-  completed: '已完成',
-  failed: '失败',
-  cancelled: '已取消',
-  taken_over: '已接管',
-};
 export function displayRunBranch(branch: string, id: string, key?: string) {
   const prefix = 'fasrun/' + id + '/';
   if (!branch.startsWith(prefix + 'attempt-')) return branch;
@@ -87,7 +76,7 @@ export function runSummary({ work, run, canViewCost, planned, loading, failed }:
     mode: mode === 'team_api' ? '团队 API' : mode === 'personal_subscription' ? '个人订阅' : '—',
     usage,
     state,
-    status: state ? (statuses[state] ?? state) : loading ? '加载中' : failed ? '加载失败' : '尚未执行',
+    status: state ? (runStatus(state)?.label ?? state) : loading ? '加载中' : failed ? '加载失败' : '尚未执行',
     title: run?.executionCode ?? '执行 #' + (run?.attemptNumber ?? '—'),
   };
 }
@@ -120,7 +109,12 @@ export function RunClock({ run, stage }: { run: Run | undefined; stage?: boolean
     elapsed == null
       ? '—'
       : formatDurationChinese(elapsed) + (elapsed >= 3600000 && seconds ? ' ' + seconds + ' 秒' : '');
-  if (stage) return <>{duration} · 进行中</>;
+  if (stage)
+    return (
+      <>
+        {duration} · {runStatus('running')?.label}
+      </>
+    );
   return (
     <span className="wr-clock" title={wallTime ? '按开始和结束时间计算，可能包含等待时间' : undefined}>
       <Clock size={13} />
@@ -167,12 +161,7 @@ export function RunHeading(
       </div>
       <div className="wi-line wi-title">
         <h2>{run ? code : '执行详情'}</h2>
-        <span className="wi-status" data-state={state}>
-          {state === 'failed' && <XCircle size={13} aria-hidden="true" />}
-          {state === 'running' && <Play size={11} />}
-          {state === 'waiting_input' && <MessageSquare size={12} />}
-          {status}
-        </span>
+        <RunStatusBadge state={state} className="wi-status" fallback={status} />
         <div className="wi-actions wi-line">
           {usage && (
             <code
@@ -321,7 +310,9 @@ export function RunBody(
               </button>
             </div>
             {state === 'running' && (
-              <span className="wr-live">Agent 终端运行中{lineCount != null && ' · ' + lineCount + ' 行'}</span>
+              <span className="wr-live" data-state={state}>
+                Agent 终端运行中{lineCount != null && ' · ' + lineCount + ' 行'}
+              </span>
             )}
             <div className="wi-line wi-right wr-tools">
               <div className="wi-line wr-search field-frame field-search">
@@ -358,9 +349,7 @@ export function RunBody(
                 <i />
                 <i />
                 <code title={branchName ?? terminalName}>{terminalName || '终端'}</code>
-                <span className="wi-right" data-state={state}>
-                  {state === 'running' ? '实时日志' : status}
-                </span>
+                <RunStatusBadge className="wi-right" state={state} fallback={status} />
               </div>
             )}
             <div className="wr-lines">
