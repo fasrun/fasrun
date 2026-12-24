@@ -58,6 +58,8 @@ connect:
   reconcileIntervalMs: 300000
   # Optional M2 TokenHub / model gateway base URL (SF-6 T012, D-7). Empty by default.
   modelGatewayUrl: ''
+  # Restrict the TokenHub admin credential to one organization.
+  modelGatewayOrgId: ''
   # Optional Kubernetes Secret name containing keys `master-key` and/or `internal-token`.
   secretsName: ''
   resources:

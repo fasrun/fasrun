@@ -43,6 +43,15 @@ spec:
             {{- if .Values.connect.modelGatewayUrl }}
             - name: FASRUN_CONNECT_MODEL_GATEWAY_URL
               value: {{ .Values.connect.modelGatewayUrl | quote }}
+            {{- if .Values.connect.modelGatewayOrgId }}
+            - name: FASRUN_CONNECT_MODEL_GATEWAY_ORG_ID
+              value: {{ .Values.connect.modelGatewayOrgId | quote }}
+            - name: FASRUN_CONNECT_MODEL_GATEWAY_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.tokenhub.secretName | quote }}
+                  key: admin-token
+            {{- end }}
             {{- end }}
             {{- if .Values.connect.secretsName }}
             - name: FASRUN_CONNECT_MASTER_KEY

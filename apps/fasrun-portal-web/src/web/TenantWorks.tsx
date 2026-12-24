@@ -299,13 +299,8 @@ export function TenantWorks({
     );
   const openTodos = () => navigate('/todos');
   const getDecision = (id: string) => {
-    const todo = pending.find((t) => t.workId === id);
-    if (
-      !todo ||
-      !data.permissions.has('work.answer') ||
-      !(todo.kind === 'waiting_input' || todo.kind === 'needs_human')
-    )
-      return undefined;
+    const todo = pending.find((t) => t.workId === id && isDrawerDecision(t.kind));
+    if (!todo || !data.permissions.has('work.answer') || !isDrawerDecision(todo.kind)) return undefined;
     const card = todo.decisionCard;
     return {
       id: todo.id,
@@ -507,4 +502,16 @@ function Activity({ id, tab = '活动' }: { id: string; tab?: string }) {
       ))}
     </div>
   );
+}
+
+const drawerDecisions = [
+  'waiting_input',
+  'needs_human',
+  'spec_review',
+  'acceptance',
+  'merge_approval',
+  'code_review',
+] as const;
+function isDrawerDecision(kind: string): kind is (typeof drawerDecisions)[number] {
+  return drawerDecisions.some((value) => value === kind);
 }

@@ -114,6 +114,28 @@ export function createTokenHubAdapter(deps: TokenHubAdapterDeps): TokenHubModelG
 
   const decryptAdminToken = (): string => decryptSecretEnvelope(deps.keyring, deps.adminTokenEnvelope);
 
+  async function revokeAtGateway(scopedKeyId: string) {
+    const adminToken = decryptAdminToken();
+    const response = await fetchImpl(`${gatewayBaseUrl}/admin/v1/keys/${encodeURIComponent(scopedKeyId)}/revoke`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({}),
+    });
+
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new FasrunError(
+        ErrorCodes.VALIDATION_FAILED,
+        `TokenHub failed to revoke scoped key "${scopedKeyId}" (HTTP ${String(response.status)})`,
+        { problemCode: 'connect.model_gateway_revoke_failed', status: response.status },
+      );
+    }
+
+    return response;
+  }
   const issueScopedKey = async (input: IssueScopedModelKeyInput): Promise<IssuedScopedModelKey> => {
     const auditCtx = { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId };
 
@@ -231,10 +253,10 @@ export function createTokenHubAdapter(deps: TokenHubAdapterDeps): TokenHubModelG
     });
 
     if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
+      await response.body?.cancel();
       throw new FasrunError(
         ErrorCodes.VALIDATION_FAILED,
-        `TokenHub failed to issue scoped key (HTTP ${String(response.status)}): ${errBody}`,
+        `TokenHub failed to issue scoped key (HTTP ${String(response.status)})`,
         { problemCode: 'connect.model_gateway_issue_failed', status: response.status },
       );
     }
@@ -247,17 +269,31 @@ export function createTokenHubAdapter(deps: TokenHubAdapterDeps): TokenHubModelG
     };
 
     // Persist ONLY scopedKeyId (NEVER raw apiKey secret!).
-    const record = await deps.storeClient.createRecord({
-      orgId: input.orgId,
-      workId: input.workId,
-      executionRunId: input.executionRunId,
-      provider: input.provider,
-      model: input.model,
-      scopedKeyId: issuedJson.keyId,
-      status: 'active',
-      actorId: input.actorId,
-    });
-
+    let record: ModelCallRecord;
+    try {
+      if (
+        !issuedJson.keyId ||
+        !issuedJson.apiKey ||
+        issuedJson.apiKey === adminToken ||
+        !issuedJson.allowedModels.includes(input.model) ||
+        issuedJson.allowedModels.some((model) => !effectiveModels.includes(model))
+      )
+        throw new Error('Invalid TokenHub scoped key');
+      record = await deps.storeClient.createRecord({
+        orgId: input.orgId,
+        workId: input.workId,
+        executionRunId: input.executionRunId,
+        provider: input.provider,
+        model: input.model,
+        scopedKeyId: issuedJson.keyId,
+        status: 'active',
+        actorId: input.actorId,
+      });
+    } catch (error) {
+      // The run cannot look this key up if persistence failed.
+      if (issuedJson.keyId) await revokeAtGateway(issuedJson.keyId);
+      throw error;
+    }
     if (deps.audit) {
       await deps.audit.record(auditCtx, 'connect.model_gateway.key_issued', {
         recordId: record.id,
@@ -282,28 +318,7 @@ export function createTokenHubAdapter(deps: TokenHubAdapterDeps): TokenHubModelG
   };
 
   const revokeScopedKey = async (input: RevokeScopedModelKeyInput): Promise<RevokedScopedModelKeyResult> => {
-    const adminToken = decryptAdminToken();
-    const response = await fetchImpl(
-      `${gatewayBaseUrl}/admin/v1/keys/${encodeURIComponent(input.scopedKeyId)}/revoke`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({}),
-      },
-    );
-
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      throw new FasrunError(
-        ErrorCodes.VALIDATION_FAILED,
-        `TokenHub failed to revoke scoped key "${input.scopedKeyId}" (HTTP ${String(response.status)}): ${errBody}`,
-        { problemCode: 'connect.model_gateway_revoke_failed', status: response.status },
-      );
-    }
-
+    const response = await revokeAtGateway(input.scopedKeyId);
     const revokedJson = (await response.json()) as {
       revokedAt: string;
       usage: {

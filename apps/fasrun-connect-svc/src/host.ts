@@ -4,6 +4,10 @@ import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-d
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   createConnectGatewayService,
+  createHttpModelCallStoreClient,
+  createTokenHubAdapter,
+  encryptSecretEnvelope,
+  registerExecutionKeyRoutes,
   registerGithubOnboarding,
   gitPlatforms,
   registerRotationGateway,
@@ -107,6 +111,33 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       coreUrl,
       internalToken,
     });
+    const gatewayBaseUrl = config.get('MODEL_GATEWAY_URL');
+    if (gatewayBaseUrl) {
+      const url = new URL(gatewayBaseUrl);
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+        throw new FasrunError(
+          ErrorCodes.CONFIG_INVALID,
+          'Model gateway URL must be a credential-free HTTP(S) base URL',
+        );
+    }
+    const orgId = config.get('MODEL_GATEWAY_ORG_ID');
+    const admin = config.get('MODEL_GATEWAY_ADMIN_TOKEN');
+    registerExecutionKeyRoutes(
+      backend.server,
+      internalToken,
+      gatewayBaseUrl && orgId && admin
+        ? {
+            orgId,
+            gateway: createTokenHubAdapter({
+              gatewayBaseUrl,
+              keyring,
+              adminTokenEnvelope: encryptSecretEnvelope(keyring, 'access_token', admin),
+              storeClient: createHttpModelCallStoreClient({ coreUrl, internalToken }),
+              fetchFn: (url, init) => fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(5000) }),
+            }),
+          }
+        : undefined,
+    );
     externalCheckService = createExternalCheckService({
       adapters: options.externalCheckAdapters,
       resolveCredential: async (orgId, integrationId) => {
