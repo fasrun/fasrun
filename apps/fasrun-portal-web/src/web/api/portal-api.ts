@@ -106,6 +106,7 @@ export interface Work extends TicketReference {
   triggerMemberName?: string;
   dispatchPriority?: number;
   progress?: {
+    workKey?: string;
     specLevel?: string | null;
     endMode?: string | null;
     activeKey?: string | null;
@@ -597,14 +598,30 @@ export const portalApi = {
     ]);
     validateSummary(session, summary);
     const member = currentUserName(session.user, profile.member.name);
-    const withName = (w: Work) =>
-      !w.triggerMemberId && !w.triggerMemberName
-        ? w
-        : {
-            ...w,
-            triggerMemberName:
-              w.triggerMemberId === session.user.memberId ? member : (personName(w.triggerMemberName) ?? '—'),
-          };
+    // Only reuse persisted keys from this tenant response. List position is not the organization sequence.
+    const workKeys = new Map<string, string>();
+    function rememberKey(id: string, key?: string) {
+      if (key && /^WRK-\d+$/.test(key)) workKeys.set(id, key);
+    }
+    for (const run of summary?.overview?.runs ?? []) rememberKey(run.workId, run.workKey);
+    for (const todo of todos) rememberKey(todo.workId, todo.workKey);
+    for (const item of work ? [...workList, work] : workList) {
+      rememberKey(item.id, item.progress?.workKey);
+      rememberKey(item.id, item.workKey);
+    }
+    const withName = (w: Work): Work => {
+      const workKey = workKeys.get(w.id);
+      return {
+        ...w,
+        ...(workKey ? { workKey } : {}),
+        ...(w.triggerMemberId || w.triggerMemberName
+          ? {
+              triggerMemberName:
+                w.triggerMemberId === session.user.memberId ? member : (personName(w.triggerMemberName) ?? '—'),
+            }
+          : {}),
+      };
+    };
     const repositories = repositoryFields(settings, caches, session.teamId);
     const { repos } = repositories;
     const specs =

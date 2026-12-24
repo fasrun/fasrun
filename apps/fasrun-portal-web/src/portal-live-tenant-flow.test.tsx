@@ -272,6 +272,7 @@ it.each(['light', 'dark'] as const)(
                       externalCardRefs: [],
                       createdAt: new Date().toISOString(),
                       workId: 'wrk_2',
+                      ...(theme === 'dark' ? { workKey: 'WRK-1066' } : {}),
                       status: 'pending',
                       kind: todoKind,
                       title: '确认订单受理',
@@ -360,7 +361,7 @@ it.each(['light', 'dark'] as const)(
         if (path.endsWith('/sync-issues')) {
           const issue = {
             id: 'wrk_2',
-            workKey: 'WRK-1066',
+            ...(theme === 'light' ? { workKey: 'WRK-1066' } : {}),
             title: '修复订单校验',
             repo,
             status: 'executing',
@@ -395,6 +396,15 @@ it.each(['light', 'dark'] as const)(
           if (workKeys.length === 1) return Promise.resolve(Response.json({ detail: '请重试' }, { status: 422 }));
           const work = {
             id: 'wrk_1',
+            progress: {
+              workKey: 'WRK-1002',
+              total: 0,
+              completed: 0,
+              failed: 0,
+              checks: 0,
+              passedChecks: 0,
+              failedChecks: 0,
+            },
             triggerMemberId: active.user.memberId,
             title: body.title!,
             repo,
@@ -825,6 +835,9 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.wi-side')?.textContent).not.toContain('组织管理员');
       await render('/works');
       expect(el.textContent).toContain('确认订单状态');
+      expect(get('work-row-WRK-1002')?.querySelector('.wl-key')?.textContent).toBe('WRK-1002');
+      expect(get('work-row-WRK-1066')?.querySelector('.wl-key')?.textContent).toBe('WRK-1066');
+      expect(el.textContent).not.toContain('WRK-—');
       expect(called).toContain('/api/connect/v1/integrations/int_1/sync-issues');
       const welcomeKey = 'fasrun.welcome.' + JSON.stringify([active.orgId, active.user.memberId]);
       localStorage.removeItem(welcomeKey);

@@ -42,7 +42,13 @@ const statuses: Record<string, string> = {
   cancelled: '已取消',
   taken_over: '已接管',
 };
-function summary({ work, run, canViewCost, planned, loading, failed }: Props) {
+export function displayRunBranch(branch: string, id: string, key?: string) {
+  const prefix = 'fasrun/' + id + '/';
+  if (!branch.startsWith(prefix + 'attempt-')) return branch;
+  const attempt = branch.slice(prefix.length);
+  return key && /^WRK-\d+$/.test(key) ? 'fasrun/' + key + '/' + attempt : attempt;
+}
+export function runSummary({ work, run, canViewCost, planned, loading, failed }: Props) {
   const mode = run?.callMode ?? work.callMode;
   const state = run?.status ?? (!loading && !failed && work.status === 'waiting_input' ? 'waiting_input' : undefined);
   const cost =
@@ -60,9 +66,7 @@ function summary({ work, run, canViewCost, planned, loading, failed }: Props) {
   const usage = mode === 'personal_subscription' ? cost : canViewCost ? cost + ' · ' + tokens + ' tokens' : '';
   const branchName = run ? run.branchName : (planned?.branch ?? work.launch?.branch);
   // Only abbreviate the system-generated branch. Keep the real Git ref in the tooltip.
-  const branch = branchName?.startsWith('fasrun/' + work.id + '/attempt-')
-    ? branchName.replace('/' + work.id + '/', '/' + work.key + '/')
-    : branchName;
+  const branch = branchName && displayRunBranch(branchName, work.id, work.key);
   return {
     agent: run?.executorKey
       ? executors[run.executorKey]
@@ -79,6 +83,19 @@ function summary({ work, run, canViewCost, planned, loading, failed }: Props) {
     title: run?.executionCode ?? '执行 #' + (run?.attemptNumber ?? '—'),
   };
 }
+export function runElapsed(run: Run | undefined, now: number) {
+  const running = run?.status === 'running' && !run.finishedAt;
+  const started = Date.parse(run?.startedAt ?? '');
+  const updated = Date.parse(run?.updatedAt ?? '');
+  const finished = Date.parse(run?.finishedAt ?? '');
+  const base = run?.activeElapsedMs ?? 0;
+  const snapshot = base > 0 && Number.isFinite(updated) ? updated : started;
+  return running && Number.isFinite(snapshot)
+    ? base + Math.max(0, now - snapshot)
+    : !base && Number.isFinite(started) && Number.isFinite(finished) && run?.activeElapsedMs == null
+      ? Math.max(0, finished - started)
+      : base;
+}
 export function RunClock({ run, stage }: { run: Run | undefined; stage?: boolean }) {
   const [now, setNow] = useState(Date.now);
   const running = run?.status === 'running' && !run.finishedAt;
@@ -88,17 +105,7 @@ export function RunClock({ run, stage }: { run: Run | undefined; stage?: boolean
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running, run?.id]);
-  const started = Date.parse(run?.startedAt ?? '');
-  const updated = Date.parse(run?.updatedAt ?? '');
-  const finished = Date.parse(run?.finishedAt ?? '');
-  const base = run?.activeElapsedMs ?? 0;
-  const snapshot = base > 0 && Number.isFinite(updated) ? updated : started;
-  const elapsed =
-    running && Number.isFinite(snapshot)
-      ? base + Math.max(0, now - snapshot)
-      : !base && Number.isFinite(started) && Number.isFinite(finished) && run?.activeElapsedMs == null
-        ? Math.max(0, finished - started)
-        : base;
+  const elapsed = runElapsed(run, now);
   if (stage) return <>{formatDurationChinese(elapsed)} · 进行中</>;
   return (
     <span className="wr-clock">
@@ -113,7 +120,7 @@ export function RunHeading(
   const { work, run } = props;
   const [showIds, setShowIds] = useState(false);
   const [copied, setCopied] = useState('');
-  const { title, status, state, agent, mode, usage, machine, branch, branchName } = summary(props);
+  const { title, status, state, agent, mode, usage, machine, branch, branchName } = runSummary(props);
   return (
     <div className="wi wi-heading wr-heading" data-full="true">
       <div className="wi-line wi-top">
@@ -244,7 +251,7 @@ export function RunBody(
   },
 ) {
   const { work, run, context, decision, waited } = props;
-  const { agent, mode, usage, status, state, machine, branch, branchName, title } = summary(props);
+  const { agent, mode, usage, status, state, machine, branch, branchName, title } = runSummary(props);
   const [chat, setChat] = useState(false);
   const [query, setQuery] = useState('');
   const { logs, lines, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);

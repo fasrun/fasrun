@@ -1,6 +1,7 @@
+import { WorkRuns } from './WorkRuns.js';
 import { TicketBadge } from '@fasrun/ui';
-import { RunIds, useInterventions, RunLogs, type Intervention } from './RunDetails.js';
-import { RunClock, RunHeading, RunBody } from './RunInspector.js';
+import { useInterventions, type Intervention } from './RunDetails.js';
+import { RunClock, RunHeading, RunBody, displayRunBranch } from './RunInspector.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   PenLine,
@@ -297,40 +298,7 @@ function Layers({ layers }: { layers: InspectorContext['layers'] }) {
     </>
   );
 }
-function Records({
-  context,
-  tab,
-  openRun,
-}: {
-  context: InspectorContext;
-  tab: WorkDetailTabKey;
-  openRun: (id: string) => void;
-}) {
-  const displayBranch = (name: string) =>
-    context.workKey && name.startsWith('fasrun/' + context.id + '/attempt-')
-      ? name.replace('/' + context.id + '/', '/' + context.workKey + '/')
-      : name;
-  if (tab === 'executions' && context.runs.length)
-    return (
-      <>
-        {context.runs.map((r) => (
-          <section key={r.id} className="wi-card">
-            <div className="wi-line">
-              <b>{r.executionCode ?? '执行 #' + r.attemptNumber}</b>
-              <code title={r.branchName}>{displayBranch(r.branchName)}</code>
-              <small>{labels[r.status] ?? r.status}</small>
-              <button className="wi-right" onClick={() => openRun(r.id)}>
-                <Terminal size={13} />
-                执行详情
-              </button>
-            </div>
-            <RunIds run={r} context={context} />
-            <RunLogs run={r} context={context} />
-          </section>
-        ))}
-      </>
-    );
-
+function Records({ context, tab }: { context: InspectorContext; tab: WorkDetailTabKey }) {
   const events = [
     ...context.steps.map((s) => ({
       key: s.stepId,
@@ -341,7 +309,10 @@ function Records({
     })),
     ...context.runs.map((r) => ({
       key: r.id,
-      title: (r.executionCode ?? '执行 #' + r.attemptNumber) + ' · ' + displayBranch(r.branchName),
+      title:
+        (r.executionCode ?? '执行 #' + r.attemptNumber) +
+        ' · ' +
+        displayRunBranch(r.branchName, context.id, context.workKey),
       status: r.status,
       at: r.updatedAt,
       tab: 'executions',
@@ -374,7 +345,7 @@ function Records({
 }
 
 export function WorkInspector({
-  work,
+  work: inputWork,
   loadContext,
   initialTab = 'spec',
   initialRunId,
@@ -396,6 +367,9 @@ export function WorkInspector({
   todos: (() => void) | undefined;
   canViewCost?: boolean;
 }) {
+  const [loaded, setContext] = useState<InspectorContext>();
+  const context = loaded?.id === inputWork.id ? loaded : undefined;
+  const work = context?.workKey ? { ...inputWork, key: context.workKey } : inputWork;
   const [full, setFull] = useState(startFull || !!initialRunId);
   const [editingId, setEditingId] = useState<string>();
   const editing = editingId === work.id;
@@ -412,8 +386,7 @@ export function WorkInspector({
     if (full) return onInspectDetail?.(work.id);
   }, [full, work.id, onInspectDetail]);
   const [tab, setTab] = useState(initialTab);
-  const [loaded, setContext] = useState<InspectorContext>();
-  const context = loaded?.id === work.id ? loaded : undefined;
+
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
@@ -449,7 +422,9 @@ export function WorkInspector({
     }, 5000);
     return () => clearInterval(timer);
   }, [work.status]);
+
   const row = rowData(work, undefined, canViewCost);
+  const runList = full && tab === 'executions';
   const repo = repoLabel(work.repository);
   const layers = ['requirements', 'design', 'tasks'].flatMap((kind) =>
     (context?.layers ?? [])
@@ -514,6 +489,7 @@ export function WorkInspector({
     ['累计成本', row.cost],
   ];
   const toggle = () => {
+    setEditingId(undefined);
     if (!full) returnTo('spec');
     setFull(!full);
   };
@@ -525,7 +501,7 @@ export function WorkInspector({
           <TicketBadge ticket={work} />
         </>
       )}
-      <h2 title={full ? undefined : work.title}>{work.title}</h2>
+      <h2 title={work.title}>{work.title}</h2>
       <Badge work={work} showIcon />
     </div>
   );
@@ -597,7 +573,18 @@ export function WorkInspector({
                         回答提问
                       </button>
                     )}
-                    {edit}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="wi-brand"
+                        aria-expanded={editing}
+                        aria-controls={prefix + 'actions'}
+                        onClick={() => setEditingId(editing ? undefined : work.id)}
+                      >
+                        <PenLine size={13} />
+                        编辑工作
+                      </button>
+                    )}
                     <button className="wi-shrink" onClick={toggle} aria-label="快捷预览">
                       <ExpandIcon small />
                     </button>
@@ -610,6 +597,17 @@ export function WorkInspector({
                 )}
               </div>
             </div>
+            {full && canEdit && (
+              <div
+                id={prefix + 'actions'}
+                className="wi-interventions"
+                role="group"
+                aria-label="工作操作"
+                hidden={!editing}
+              >
+                {editing && edit}
+              </div>
+            )}
             {!full && title}
             <dl>
               {meta.map(([name, value]) => (
@@ -683,7 +681,8 @@ export function WorkInspector({
       )}
       <div
         hidden={inRun}
-        className={full ? 'wi wi-content' : 'wi wi-content fr-drawer-panel'}
+        className="wi wi-content fr-drawer-panel"
+        data-runs={runList}
         data-full={full}
         data-testid={full ? 'page-work-detail' : undefined}
       >
@@ -702,7 +701,7 @@ export function WorkInspector({
             ) : (
               !context && <small role="status">正在读取工作记录…</small>
             )}
-            {full && (
+            {full && !runList && (
               <div className="wi-line">
                 <h3>{tabs[tab]}</h3>
                 {tab === 'spec' && layers.length > 0 && (
@@ -745,7 +744,18 @@ export function WorkInspector({
                     </span>
                   </div>
                 )}
-                <Records context={tab === 'spec' ? { ...context, layers } : context} tab={tab} openRun={openRun} />
+                {runList ? (
+                  <WorkRuns
+                    context={context}
+                    work={work}
+                    cost={row.cost}
+                    stage={row.shortStage}
+                    canViewCost={canViewCost}
+                    openRun={openRun}
+                  />
+                ) : (
+                  <Records context={tab === 'spec' ? { ...context, layers } : context} tab={tab} />
+                )}
               </>
             )}
             {(action || failure) && (
@@ -755,78 +765,82 @@ export function WorkInspector({
                     <b>
                       <AlertTriangle size={14} /> {failure}
                     </b>
-                    {latest?.branchName && <p>{latest.branchName}</p>}
+                    {latest?.branchName && (
+                      <p title={latest.branchName}>{displayRunBranch(latest.branchName, work.id, work.key)}</p>
+                    )}
                   </section>
                 )}
                 {action}
               </div>
             )}
           </div>
-          <div className="wi-side">
-            {timeline}
-            {full && (
-              <>
-                <section className="wi-card">
-                  <h3>关联</h3>
-                  <p className="wi-related">
-                    <span>{ref?.kind === 'ticket' || work.externalUrl ? '工单' : '来源'}</span>
-                    {work.externalUrl?.startsWith('https://') ? (
-                      <a href={work.externalUrl} target="_blank" rel="noreferrer">
-                        {ref?.kind === 'ticket' ? ref.id : source}
-                      </a>
-                    ) : ref?.kind === 'ticket' ? (
-                      ref.id
-                    ) : (
-                      source
-                    )}
-                  </p>
-                  <p className="wi-related">
-                    <span>分支</span>{' '}
-                    <code title={latest?.branchName}>
-                      {latest?.branchName
-                        ? latest.branchName.replace('/' + work.id + '/attempt-', '/' + work.key + '/attempt-')
-                        : context?.planned?.branch || work.launch?.branch || '—'}
-                    </code>
-                  </p>
-                  <p className="wi-related">
-                    <span>PR</span>{' '}
-                    {prs.length ? (
-                      <button className="wi-prs" onClick={() => setTab('review')}>
-                        {prs
-                          .map(
-                            (l) =>
-                              (l.prNumber ? '#' + l.prNumber : layerNames[l.layer]) +
-                              ' ' +
-                              (labels[l.status] ?? l.status),
-                          )
-                          .join(' · ')}
-                      </button>
-                    ) : (
-                      '—'
-                    )}
-                  </p>
-                  {work.authorizationRecordId && (
-                    <details className="wi-auth">
-                      <summary>授权记录</summary>
-                      <code>{work.authorizationRecordId}</code>
-                    </details>
-                  )}
-                </section>
-                <section className="wi-card">
-                  <h3>参与人</h3>
-                  <p>
-                    <span className="wi-avatar">{work.triggerMemberName[0]}</span> <b>{work.triggerMemberName}</b>{' '}
-                    触发人
-                  </p>
-                  {reviewers.map((r, i) => (
-                    <p key={i}>
-                      <span className="wi-avatar">{r.name[0]}</span> <b>{r.name}</b> {layerNames[r.layer]}评审人
+          {!runList && (
+            <div className="wi-side">
+              {timeline}
+              {full && (
+                <>
+                  <section className="wi-card">
+                    <h3>关联</h3>
+                    <p className="wi-related">
+                      <span>{ref?.kind === 'ticket' || work.externalUrl ? '工单' : '来源'}</span>
+                      {work.externalUrl?.startsWith('https://') ? (
+                        <a href={work.externalUrl} target="_blank" rel="noreferrer">
+                          {ref?.kind === 'ticket' ? ref.id : source}
+                        </a>
+                      ) : ref?.kind === 'ticket' ? (
+                        ref.id
+                      ) : (
+                        source
+                      )}
                     </p>
-                  ))}
-                </section>
-              </>
-            )}
-          </div>
+                    <p className="wi-related">
+                      <span>分支</span>{' '}
+                      <code title={latest?.branchName}>
+                        {latest?.branchName
+                          ? displayRunBranch(latest.branchName, work.id, work.key)
+                          : context?.planned?.branch || work.launch?.branch || '—'}
+                      </code>
+                    </p>
+                    <p className="wi-related">
+                      <span>PR</span>{' '}
+                      {prs.length ? (
+                        <button className="wi-prs" onClick={() => setTab('review')}>
+                          {prs
+                            .map(
+                              (l) =>
+                                (l.prNumber ? '#' + l.prNumber : layerNames[l.layer]) +
+                                ' ' +
+                                (labels[l.status] ?? l.status),
+                            )
+                            .join(' · ')}
+                        </button>
+                      ) : (
+                        '—'
+                      )}
+                    </p>
+                    {work.authorizationRecordId && (
+                      <details className="wi-auth">
+                        <summary>授权记录</summary>
+                        <code>{work.authorizationRecordId}</code>
+                      </details>
+                    )}
+                  </section>
+                  <section className="wi-card">
+                    <h3>参与人</h3>
+                    <p>
+                      <span className="wi-avatar">{work.triggerMemberName[0]}</span> <b>{work.triggerMemberName}</b>{' '}
+                      触发人
+                    </p>
+                    {reviewers.map((r, i) => (
+                      <p key={i}>
+                        <span className="wi-avatar">{r.name[0]}</span> <b>{r.name}</b> {layerNames[r.layer]}评审人
+                      </p>
+                    ))}
+                  </section>
+                </>
+              )}
+            </div>
+          )}
         </div>
         <div className="wi-foot wi-line">
           {full ? (

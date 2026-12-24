@@ -57,7 +57,7 @@ export function TenantHome({
     const status = work.status === 'waiting_human_gate' && gate ? gateStatus[gate] : undefined;
     return {
       id: work.id,
-      key: work.workKey ?? 'WRK-—',
+      key: work.workKey ?? '编号待同步',
       title: work.title,
       teamName: data.teams.find((team) => team.teamId === work.teamId)?.name ?? teamName,
       repository: work.repo ?? '',
