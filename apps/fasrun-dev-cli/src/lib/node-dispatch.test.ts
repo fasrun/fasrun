@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { it, expect, vi } from 'vitest';
 import type { NodeStreamFrame } from '@fasrun/plugin-environment-common';
 import { createDispatchHandler } from './node-dispatch.js';
@@ -44,7 +44,13 @@ it('detects version labels and checks only local login state with silent CLI pro
       chrome: 'true',
     });
     vi.stubEnv('PATH', '/usr/bin:/bin');
+    vi.stubEnv('USER', undefined);
+    writeFileSync(
+      join(bin, 'claude'),
+      '#!/bin/sh\nif [ "$1" = auth ]; then echo "$USER" > "$HOME/probe-user"; exit 1; fi\necho 1.1.1\n',
+    );
     expect((await executors()).map((e) => e.personalSubscriptionLoggedIn)).toEqual([true, false, true]);
+    expect(readFileSync(join(root, 'probe-user'), 'utf8').trim()).toBe(userInfo().username);
     expect(existsSync(join(root, 'usage-called'))).toBe(false);
     rmSync(join(root, '.gemini/google_accounts.json'));
     expect((await executors({ 'claude-code': true })).map((e) => e.personalSubscriptionLoggedIn)).toEqual([

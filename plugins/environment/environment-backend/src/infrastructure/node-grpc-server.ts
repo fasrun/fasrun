@@ -77,6 +77,7 @@ interface NodeSession {
   readonly orgId: string;
   readonly nodeId: string;
   readonly certFingerprint: string;
+  readonly bootId: string | undefined;
   readonly buffer: SequenceStreamBuffer;
   lastSeenAt: Date;
   online: boolean;
@@ -317,31 +318,31 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
           return;
         }
 
+        if (closed) return;
         const existing = sessions.get(reg.node.id);
-        const now = clock();
-        if (existing) {
-          if (existing.activeCall && existing.activeCall !== call) {
-            existing.activeCall.end();
-          }
-          existing.activeCall = call;
-          existing.lastSeenAt = now;
-          existing.online = true;
-          session = existing;
-        } else {
-          session = {
-            orgId,
-            nodeId: reg.node.id,
-            certFingerprint,
-            buffer: new SequenceStreamBuffer(),
-            lastSeenAt: now,
-            online: true,
-            activeCall: call,
-          };
-          sessions.set(reg.node.id, session);
+        const bootId = typeof payload['bootId'] === 'string' && payload['bootId'] ? payload['bootId'] : undefined;
+        // Legacy clients omit bootId. Only an explicit change starts a new sequence space.
+        const restarted = existing && bootId !== undefined && bootId !== existing.bootId;
+        if (existing?.activeCall) {
+          const previous = existing.activeCall;
+          existing.activeCall = undefined;
+          previous.end();
         }
+        const now = clock();
+        session = {
+          orgId,
+          nodeId: reg.node.id,
+          certFingerprint,
+          bootId: bootId ?? existing?.bootId,
+          buffer: existing && !restarted ? existing.buffer : new SequenceStreamBuffer(),
+          lastSeenAt: now,
+          online: true,
+          activeCall: call,
+        };
+        sessions.set(reg.node.id, session);
 
         const clientLastAckedSeq =
-          typeof payload['lastAckedSeq'] === 'number' && Number.isInteger(payload['lastAckedSeq'])
+          !restarted && typeof payload['lastAckedSeq'] === 'number' && Number.isSafeInteger(payload['lastAckedSeq'])
             ? payload['lastAckedSeq']
             : 0;
 
@@ -373,10 +374,12 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
         return;
       }
 
+      if (session.activeCall !== call) return;
       // Refresh heartbeat liveness on EVERY frame received from the node.
       const now = clock();
       session.lastSeenAt = now;
       await options.repository.touchNodeHeartbeat(session.orgId, session.nodeId, now);
+      if (session.activeCall !== call) return;
 
       if (frame.kind === 'ack') {
         if (typeof frame.ackSeq === 'number') {

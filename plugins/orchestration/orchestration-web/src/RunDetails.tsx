@@ -108,6 +108,7 @@ export function RunLogs({ run, context, query = '' }: { run: Run; context: Inspe
   const [logs, update] = useState<{ seq: number; text: string; stream: string }[]>();
   const [failed, fail] = useState(false);
   const load = context.loadLogs;
+  const active = ['running', 'preparing', 'waiting_input'].includes(run.status);
   useEffect(() => {
     if (!load || run.status === 'queued') return;
     const ctrl = new AbortController();
@@ -124,17 +125,18 @@ export function RunLogs({ run, context, query = '' }: { run: Run; context: Inspe
       } catch {
         if (!ctrl.signal.aborted) fail(true);
       }
-      if (!ctrl.signal.aborted && ['running', 'preparing', 'waiting_input'].includes(run.status))
-        timer = setTimeout(() => void fetchLogs(), 4000);
+      if (!ctrl.signal.aborted && active) timer = setTimeout(() => void fetchLogs(), 1500);
     };
     void fetchLogs();
     return () => {
       ctrl.abort();
       clearTimeout(timer);
     };
-  }, [run.id, run.status, revision, load]);
+  }, [run.id, run.status, revision, load, active]);
   if (!load || run.status === 'queued') return null;
-  const lines = logs?.filter((x) => x.text.toLowerCase().includes(query.trim().toLowerCase()));
+  const keyword = query.trim().toLowerCase();
+  const lines = logs?.filter((x) => x.text.toLowerCase().includes(keyword));
+  const empty = keyword ? '暂无匹配日志' : active ? '等待节点回传日志…' : '暂无执行日志';
   return (
     <section aria-label="脱敏执行日志">
       <div className="wi-line">
@@ -158,11 +160,7 @@ export function RunLogs({ run, context, query = '' }: { run: Run; context: Inspe
             overflow: 'auto',
           }}
         >
-          {lines?.length
-            ? lines.map((l) => l.stream + '  ' + l.text).join('\n')
-            : logs
-              ? '暂无匹配日志'
-              : '正在读取日志…'}
+          {lines?.length ? lines.map((l) => l.stream + '  ' + l.text).join('\n') : logs ? empty : '正在读取日志…'}
         </pre>
       )}
     </section>

@@ -5,6 +5,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
+import { RunLogs } from './RunDetails.js';
 import {
   AdminDispatchPage,
   CreateWorkPage,
@@ -767,6 +768,34 @@ it('uses the latest process level and does not submit a PR for clarification', a
     });
   } finally {
     unmount();
+  }
+});
+
+it.each([
+  ['preparing', '', '等待节点回传日志…', 2],
+  ['running', '  ', '等待节点回传日志…', 2],
+  ['waiting_input', '', '等待节点回传日志…', 2],
+  ['completed', '', '暂无执行日志', 1],
+  ['failed', 'missing', '暂无匹配日志', 1],
+] as const)('shows the empty log state and respects polling for %s', async (status, query, message, calls) => {
+  vi.useFakeTimers();
+  const run = { id: 'run_1', status, branchName: 'test', attemptNumber: 1, updatedAt: new Date().toISOString() };
+  const loadLogs = vi.fn(() => Promise.resolve([]));
+  const context = { id: 'wrk_1', runs: [run], steps: [], layers: [], loadLogs };
+  const { container, unmount } = renderElement(<RunLogs run={run} context={context} query={query} />);
+  try {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1499);
+    });
+    expect(container.querySelector('pre')?.textContent).toBe(message);
+    expect(loadLogs).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(loadLogs).toHaveBeenCalledTimes(calls);
+  } finally {
+    unmount();
+    vi.useRealTimers();
   }
 });
 

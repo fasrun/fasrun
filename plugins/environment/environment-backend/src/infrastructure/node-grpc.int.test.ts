@@ -347,6 +347,72 @@ describe('FASRUN-NODE-SVC mTLS gRPC stream, sequence resume, heartbeat timeout, 
     expect((await repo.findRunById(orgId, run.id))?.lastSeqAcked).toBe(3);
   });
 
+  it('TC-ENVIRONMENT-003 resets both sequence directions when the same node restarts on a live server', async () => {
+    const { appPool } = await setupMigratedDb();
+    const certs = generateEphemeralMtlsCerts();
+    const repository = createEnvironmentRepository(createDatabaseService(appPool, 'environment'));
+    const audit = createPostgresAuditService(appPool);
+    const received: NodeStreamFrame[] = [];
+    const server = createNodeGrpcServer({
+      tls: certs,
+      repository,
+      registry: createNodeRegistryService({ repository, audit }),
+      audit,
+      heartbeatScanIntervalMs: 0,
+      onFrameReceived: ({ frame }) => {
+        received.push(frame);
+      },
+    });
+    servers.push(server);
+    const { port } = await server.start();
+    const options = {
+      target: `127.0.0.1:${port}`,
+      orgId: newId('org'),
+      declaration: makeDeclaration(newId('mem'), certs.clientFingerprint),
+      tls: { ...certs, serverNameOverride: 'localhost' },
+      heartbeatIntervalMs: 0,
+    };
+    const first = createNodeGrpcClient(options);
+    clients.push(first);
+    await first.start();
+    const nodeId = await first.waitForConnected();
+    for (let i = 0; i < 5; i++) first.sendFrame({ kind: 'heartbeat' });
+    await waitFor(() => received.length === 5 && first.getBufferState().unackedCount === 0);
+    // A dispatch with a lost ACK belongs only to the old process.
+    first.setDropNextAcks(1);
+    server.sendToNode(nodeId, { kind: 'dispatch', runId: newId('run') });
+    await waitFor(() => first.getBufferState().inboundLastProcessedSeq === 1);
+    await first.stop();
+
+    const runId = newId('run');
+    const dispatched: NodeStreamFrame[] = [];
+    const restarted = createNodeGrpcClient({
+      ...options,
+      onFrameReceived: (frame) => {
+        dispatched.push(frame);
+        if (frame.kind !== 'dispatch' || frame.runId !== runId) return;
+        restarted.sendFrame({ kind: 'status', runId, payload: { status: 'running' } });
+        restarted.sendFrame({ kind: 'log', runId, payload: { text: 'started' } });
+        restarted.sendFrame({ kind: 'question', runId, payload: { question: 'Continue?' } });
+        restarted.sendFrame({ kind: 'status', runId, payload: { status: 'completed' } });
+      },
+    });
+    clients.push(restarted);
+    await restarted.start();
+    expect(await restarted.waitForConnected()).toBe(nodeId);
+    expect(restarted.getBufferState().outboundSeq).toBe(0);
+    const dispatch = server.sendToNode(nodeId, { kind: 'dispatch', runId });
+    expect(dispatch.seq).toBe(1);
+    await waitFor(() => received.length >= 9 && restarted.getBufferState().unackedCount === 0);
+    expect(dispatched).toEqual([dispatch]);
+    expect(received.slice(5)).toMatchObject([
+      { seq: 1, kind: 'status', runId, payload: { status: 'running' } },
+      { seq: 2, kind: 'log', runId, payload: { text: 'started' } },
+      { seq: 3, kind: 'question', runId },
+      { seq: 4, kind: 'status', runId, payload: { status: 'completed' } },
+    ]);
+  });
+
   it('TC-DSP-001 marks node offline after 45s without messages and re-queues active runs via infra retry without consuming attemptNumber', async () => {
     const { appPool } = await setupMigratedDb();
     const certs = generateEphemeralMtlsCerts();
