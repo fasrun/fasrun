@@ -1,5 +1,6 @@
-import { DEFAULT_CLI_PACKAGE, belowRecommended } from '@fasrun/plugin-environment-common';
-import { UpgradeGuide, validAddress } from './UpgradeGuide.js';
+import { JoinContent } from './JoinDrawer.js';
+import { belowRecommended } from '@fasrun/plugin-environment-common';
+import { UpgradeGuide } from './UpgradeGuide.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MachineIcon, systemName, machineStatus, heartbeat } from './MachinePresentation.js';
 import {
@@ -13,7 +14,6 @@ import {
   ArrowLeft,
   Check,
   Copy,
-  RefreshCw,
   ProviderLogo,
   Select,
   X,
@@ -32,11 +32,13 @@ function Dialog({
   title,
   close,
   small = false,
+  join = false,
   children,
 }: {
   title: string;
   close: () => void;
   small?: boolean;
+  join?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -53,7 +55,7 @@ function Dialog({
     <dialog
       aria-label={title}
       ref={ref}
-      className={small ? 'k-modal' : 'k-drawer fr-drawer-motion'}
+      className={small ? 'k-modal' : 'k-drawer fr-drawer-motion' + (join ? ' join-drawer' : '')}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -83,12 +85,6 @@ function Close({ close }: { close: () => void }) {
     </button>
   );
 }
-type CopyLabel = '安装命令' | '接入指令' | '终端命令' | '接入令牌';
-interface CopyNotice {
-  id: number;
-  label: CopyLabel;
-  success: boolean;
-}
 function Command({ text, copied, onCopy }: { text: string; copied: boolean; onCopy: () => void }) {
   return (
     <div className="cmd-block">
@@ -101,349 +97,10 @@ function Command({ text, copied, onCopy }: { text: string; copied: boolean; onCo
   );
 }
 
-export function Join({
-  options,
-  close,
-  showNode,
-}: {
-  showNode: (node: Node) => void;
-  options: Options;
-  close: () => void;
-}) {
-  const teams = options.teamOptions ?? [];
-  const [selected, select] = useState(options.currentTeamId);
-  const team = teams.find((t) => t.teamId === selected);
-  const [manualAddress, setManualAddress] = useState('');
-  const base = options.controlPlane || manualAddress.trim().replace(/\/+$/, '');
-  // Only include a plain base URL in the shell command.
-  const address = validAddress(base);
-  const [install, setInstall] = useState(0);
-  const guide = address && address + '/join/JOIN.md';
-  const npm = options.npm;
-  const installCommand =
-    install === 0
-      ? 'curl -fsSL ' + address + '/install.sh | sh'
-      : 'npm install -g ' +
-        (npm?.package ?? DEFAULT_CLI_PACKAGE) +
-        (npm?.registry ? ' --registry ' + npm.registry : '');
-  const scope = team ? '团队' + team.name : teams.length ? '我有权限服务的全部团队' : '';
-  const local = address && /^https?:\/\/(?:127\.[\d.]+|localhost|\[::1\])(?:[:/]|$)/i.test(address);
-  const prompt =
-    '请阅读 ' +
-    guide +
-    '，将这台机器接入 Fasrun' +
-    (scope ? '，服务' + scope : '') +
-    '。未安装 CLI 时先按文档安装。先给出计划并等我确认，令牌由我在本机终端输入。';
-  const [online, setOnline] = useState<Node>();
-  const [remaining, setRemaining] = useState(0);
-  const known = useRef(new Set<string>());
-  const [grant, setGrant] = useState<{ token: string; expiresAt: string }>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const enabled =
-    !!options.onIssueToken &&
-    !!options.controlPlane &&
-    teams.length > 0 &&
-    !!address &&
-    (address.startsWith('https://') || local);
-  const { pollMachines } = options;
-  useEffect(() => {
-    if (!grant || online) return;
-    const controller = new AbortController();
-    let busy = false;
-    const tick = () => {
-      const seconds = Math.max(0, Math.ceil((Date.parse(grant.expiresAt) - Date.now()) / 1000));
-      setRemaining(seconds);
-      if (!seconds) {
-        setGrant(undefined);
-        setError('令牌已过期，请重新生成。');
-      }
-    };
-    tick();
-    const clock = window.setInterval(tick, 1000);
-    const poll = window.setInterval(() => {
-      if (busy || !pollMachines || Date.parse(grant.expiresAt) <= Date.now()) return;
-      busy = true;
-      void pollMachines(controller.signal)
-        .then((items) => {
-          if (controller.signal.aborted) return;
-          const node = items.find(
-            (n) =>
-              n.owned &&
-              !known.current.has(n.nodeId) &&
-              (!team || n.teamIds?.includes(team.teamId)) &&
-              (n.status === 'online' || n.status === 'busy'),
-          );
-          setError('');
-          if (node) {
-            setOnline(node);
-            setGrant(undefined);
-            options.onRefresh?.();
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setError('暂时无法检测节点，将自动重试。');
-        })
-        .finally(() => {
-          busy = false;
-        });
-    }, 3000);
-    return () => {
-      controller.abort();
-      window.clearInterval(clock);
-      window.clearInterval(poll);
-    };
-  }, [grant, online, pollMachines, team?.teamId]);
-  async function issue() {
-    if (!enabled || pending || !options.onIssueToken) return;
-    known.current = new Set(options.machines.map((n) => n.nodeId));
-    setOnline(undefined);
-    setPending(true);
-    setGrant(undefined);
-    setError('');
-    setCopied(undefined);
-    try {
-      setGrant(await options.onIssueToken(team?.teamId ?? null));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '签发失败，请重试。');
-    } finally {
-      setPending(false);
-    }
-  }
-  const command = address
-    ? 'fasrun node join --control-plane ' + address + (enabled ? ' --token-stdin --confirm' : ' --plan-only')
-    : '';
-  const [copied, setCopied] = useState<CopyNotice>();
-  const [notices, setNotices] = useState<CopyNotice[]>([]);
-  const sequence = useRef(0);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(undefined), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  async function copy(label: CopyLabel, text: string) {
-    const id = ++sequence.current;
-    let success = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      success = true;
-    } catch {
-      // The browser may deny clipboard access, including on non-secure origins.
-    }
-    if (sequence.current !== id) return;
-    const notice = { id, label, success };
-    setCopied(success ? notice : undefined);
-    setNotices((prev) => [...prev, notice]);
-  }
-  function block(label: CopyLabel, text: string) {
-    return <Command text={text} copied={copied?.label === label} onCopy={() => void copy(label, text)} />;
-  }
+export function Join(props: Parameters<typeof JoinContent>[0]) {
   return (
-    <Dialog title="接入一台新机器" close={close}>
-      <header tabIndex={-1} className="drawer-header join-header">
-        <div className="drawer-header-top">
-          <div>
-            <div className="drawer-sub-row">
-              <span className="pill pill-blue">新增执行节点</span>
-              <span className="pill pill-neutral mono">组织 {options.orgSlug || options.orgName}</span>
-            </div>
-            <h2 className="drawer-title">接入一台新机器</h2>
-          </div>
-          <Close close={close} />
-        </div>
-      </header>
-      <div className="drawer-body join-body">
-        <section className="d-card">
-          <div className="join-method">
-            <span className="pill pill-blue">方式 一</span>
-            <h3 className="d-card-title">让你的编码 agent 读取 JOIN.md 并照做</h3>
-          </div>
-          <p>把下面这句话交给本机的编码 agent，它会安装节点并完成接入，过程中需要你确认一次</p>
-          {guide && (
-            <>
-              <a className="btn btn-xs btn-secondary" href={guide} target="_blank" rel="noreferrer">
-                查看 JOIN.md ↗
-              </a>
-              {block('接入指令', prompt)}
-            </>
-          )}
-        </section>
-        <section className="d-card">
-          <div className="join-method">
-            <span className="pill pill-blue">方式 二</span>
-            <h3 className="d-card-title">手动终端接入</h3>
-          </div>
-          <div className="join-environments" role="group" aria-label="安装方式">
-            {['一键脚本（macOS / Linux）', 'npm（Node 24+）', '已安装 CLI'].map((label, i) => (
-              <button
-                key={label}
-                className="btn btn-xs btn-secondary"
-                aria-pressed={install === i}
-                onClick={() => {
-                  setInstall(i);
-                  setCopied(undefined);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {!options.controlPlane && (
-            <label className="join-address">
-              后端连接地址
-              <input
-                type="url"
-                className="input"
-                placeholder="请输入控制平面地址"
-                value={manualAddress}
-                onChange={(event) => {
-                  sequence.current++;
-                  setCopied(undefined);
-                  setManualAddress(event.target.value);
-                }}
-              />
-            </label>
-          )}
-          {command ? (
-            <>
-              {install !== 2 && (
-                <>
-                  <h4>步骤 1 · 新电脑安装 CLI</h4>
-                  <p>需要 Node.js 24 或更高版本。安装后按提示设置 PATH。</p>
-                  {block('安装命令', installCommand)}
-                </>
-              )}
-              <div className="d-card-head">
-                <h4 className="join-method">步骤 2 · 生成令牌并接入</h4>
-                <button
-                  type="button"
-                  className="btn btn-xs btn-secondary"
-                  disabled={!enabled || pending}
-                  onClick={() => void issue()}
-                  title={enabled ? '生成新令牌后旧令牌立即失效' : '当前控制平面未开放令牌刷新'}
-                >
-                  <RefreshCw size={12} />
-                  {pending ? '生成中…' : grant ? '刷新令牌' : '生成令牌'}
-                </button>
-              </div>
-              <p>
-                {enabled
-                  ? '执行命令后按提示粘贴一次性令牌。macOS 和 Linux 默认启用用户级后台服务。'
-                  : '当前仅可预览接入计划。'}
-                {local && '当前地址仅限后端所在机器使用。'}
-              </p>
-              <div className="join-connect">{block('终端命令', command)}</div>
-              {online && (
-                <div className="d-card-head" role="status">
-                  <span className="pill pill-green">✓ 节点 {online.hostname} 已上线</span>
-                  <button className="btn btn-xs btn-secondary" onClick={() => showNode(online)}>
-                    查看节点
-                  </button>
-                </div>
-              )}
-              {error && <p role="alert">{error}</p>}
-              {grant && enabled && (
-                <div className="d-card-head">
-                  <span className="join-hint">
-                    一次性令牌 · {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')} 后到期 ·
-                    等待节点上线
-                  </span>
-                  <button
-                    className="btn btn-xs btn-secondary"
-                    type="button"
-                    onClick={() => void copy('接入令牌', grant.token)}
-                  >
-                    {copied?.label === '接入令牌' ? (
-                      <>
-                        <Check size={13} />
-                        已复制
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={12} />
-                        复制令牌
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
-            </>
-          ) : (
-            <p>请输入有效的 HTTP 或 HTTPS 后端地址以生成接入命令。</p>
-          )}
-        </section>
-        <section className="d-card">
-          <div className="d-card-head">
-            <h3 className="d-card-title">默认服务团队</h3>
-            <Select
-              className="select join-team"
-              aria-label="默认服务团队"
-              value={team?.teamId ?? ''}
-              disabled={!teams.length || pending}
-              onValueChange={(id) => {
-                sequence.current++;
-                setCopied(undefined);
-                setGrant(undefined);
-                setError('');
-                setOnline(undefined);
-                select(id);
-              }}
-            >
-              <option value="">{teams.length ? '全部团队' : '暂无可用团队'}</option>
-              {teams.map((t) => (
-                <option key={t.teamId} value={t.teamId}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <span className="join-hint">
-            {enabled
-              ? team
-                ? '接入后默认只服务所选团队，可在详情中修改。'
-                : '接入后服务当前有权配置的全部团队，可在详情中修改。'
-              : team
-                ? '接入计划使用所选团队标签，注册后可在节点详情中修改服务团队。'
-                : teams.length
-                  ? '全部团队包含你有权配置的团队。接入计划不指定单个团队，注册后请在节点详情中确认服务范围。'
-                  : '当前没有可配置的团队。'}
-          </span>
-        </section>
-      </div>
-      <footer className="drawer-footer join-footer">
-        <span className="join-hint">节点接入后自动上报心跳</span>
-        <div className="join-actions">
-          <button className="btn btn-sm btn-secondary" onClick={close}>
-            关闭
-          </button>
-          {options.onRefresh && (
-            <button
-              className="btn btn-sm btn-primary"
-              onClick={() => {
-                options.onRefresh?.();
-                close();
-              }}
-            >
-              刷新节点列表
-            </button>
-          )}
-        </div>
-      </footer>
-      <div className="join-notices" role="status" aria-live="polite">
-        {notices.map((n) => (
-          <div
-            className="join-notice"
-            key={n.id}
-            onAnimationEnd={(e) => {
-              if (e.animationName === 'joinNoticeOut') setNotices((prev) => prev.filter((item) => item.id !== n.id));
-            }}
-          >
-            {n.success && <Check size={13} strokeWidth={2.4} />}
-            {n.success ? '已复制' : '复制失败，请手动复制'}
-            {n.label}
-          </div>
-        ))}
-      </div>
+    <Dialog join title="接入一台新机器" close={props.close}>
+      <JoinContent {...props} />
     </Dialog>
   );
 }

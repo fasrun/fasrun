@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readFile, readdir, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   CLI_MANIFEST_PATH,
   DEFAULT_CLI_PACKAGE,
@@ -80,12 +80,13 @@ export function registerCliDistribution(
     }
     return { filename, nodeVersionPolicy: { ...policy, recommendedVersion } };
   }
-  server.get('/join/JOIN.md', route, async (req, reply) => {
+  async function joinGuide(req: FastifyRequest, reply: FastifyReply) {
     const base = address(req);
     const guide = await readFile(new URL('../../../JOIN.md', import.meta.url), 'utf8').catch(() =>
       readFile(new URL('./JOIN.md', import.meta.url), 'utf8'),
     );
     return reply
+      .header('Access-Control-Allow-Origin', '*')
       .type('text/markdown; charset=utf-8')
       .send(
         '> 控制平面 ' +
@@ -97,7 +98,10 @@ export function registerCliDistribution(
             .replaceAll('https://fasrun.example.com', base)
             .replaceAll('npm install -g @fasrun/cli', 'npm install -g ' + pkg + ' --registry ' + registry),
       );
-  });
+  }
+  server.get('/join/JOIN.md', route, joinGuide);
+  // The portal proxies /api only and restricts browser connections to its own origin.
+  server.get('/api/environment/v1/cli/JOIN.md', route, joinGuide);
   server.get('/install.sh', route, async (req, reply) =>
     reply.type('text/x-shellscript; charset=utf-8').send(installScript(address(req))),
   );

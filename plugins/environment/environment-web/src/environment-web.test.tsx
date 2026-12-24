@@ -189,7 +189,7 @@ it('builds the node plan from the configured backend and current team and only a
     expect(container.querySelector('.join-team')?.textContent).toContain('支付平台组');
     await click('.cmd-copy-btn');
     expect(write).toHaveBeenLastCalledWith(container.querySelector('code')?.textContent);
-    expect(container.querySelector('.join-notices')?.textContent).toContain('已复制接入指令');
+    expect(container.querySelector('.join-notices')?.textContent).toContain('已复制 Agent 提示词');
     await click('.join-team');
     expect(Array.from(container.querySelectorAll('.join-body [role=option]'), (o) => o.textContent)).toEqual([
       '全部团队',
@@ -199,6 +199,7 @@ it('builds the node plan from the configured backend and current team and only a
     await click('.join-body [role=option]');
     expect(container.querySelector('.join-team')?.textContent).toContain('全部团队');
     expect(container.querySelector('code')?.textContent).toContain('全部团队');
+    await click('.method-tab:nth-child(2)');
     expect(container.querySelector('.join-connect code')?.textContent).not.toContain('--labels');
     await click('.join-team');
     await click('.join-body [role=option]:nth-child(2)');
@@ -208,7 +209,7 @@ it('builds the node plan from the configured backend and current team and only a
     expect(cmd).not.toContain('token');
     await click('.join-connect .cmd-copy-btn');
     expect(write).toHaveBeenLastCalledWith(cmd);
-    expect(container.querySelector('.join-notices')?.textContent).toContain('已复制终端命令');
+    expect(container.querySelector('.join-notices')?.textContent).toContain('已复制接入命令');
     write.mockRejectedValueOnce(new Error('denied'));
     await click('.cmd-copy-btn');
     expect(container.querySelector('.cmd-copy-btn')?.textContent).toBe('复制');
@@ -242,17 +243,24 @@ it('issues grants for exactly the selected scope and never embeds a token in the
     });
   try {
     await click('.page-header-right .btn-primary');
-    const button = '.join-method + button';
-    expect(container.querySelector('.join-connect code')?.textContent).toContain('--token-stdin --confirm');
+    const button = '.token-top button';
+    expect(container.querySelector('.join-connect')).toBeNull();
     await click(button);
     expect(issue).toHaveBeenCalledWith('a');
     expect(container.textContent).toContain('复制令牌');
     expect(container.textContent).not.toContain('test-secret');
+    await click('[aria-label="显示明文"]');
+    expect(container.querySelector('.token-code')?.textContent).toBe('test-secret');
+    await click('.method-tab:nth-child(2)');
+    expect(container.textContent).not.toContain('test-secret');
+    expect(container.querySelector('.join-connect code')?.textContent).toContain('--token-stdin --confirm');
+    expect(container.textContent).toContain('复制令牌');
     await click('.join-team');
     await click('.join-body [role=option]');
     expect(container.textContent).not.toContain('复制令牌');
     await click(button);
     expect(issue).toHaveBeenLastCalledWith(null);
+    await click('.method-tab:nth-child(2)');
     expect(container.querySelector('.join-connect code')?.textContent).not.toContain('--labels');
   } finally {
     unmount();
@@ -401,19 +409,35 @@ it('TC-UI-004 installs from the selected channel and stops polling after the new
   try {
     await click('.page-header-right .btn-primary');
     expect(container.querySelector('code')?.textContent).toContain('https://control.example.org/join/JOIN.md');
-    expect(container.querySelector('a[target=_blank]')?.getAttribute('href')).toBe(
-      'https://control.example.org/join/JOIN.md',
-    );
+    const doc = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('文档正文', { headers: { 'content-type': 'text/markdown' } }));
+    try {
+      await click('.code-box-actions button');
+      expect(container.querySelector('.join-doc a[target=_blank]')?.getAttribute('href')).toBe(
+        'https://control.example.org/join/JOIN.md',
+      );
+      expect(doc).toHaveBeenCalledWith(
+        '/api/environment/v1/cli/JOIN.md',
+        expect.objectContaining({ credentials: 'same-origin' }),
+      );
+      expect(container.querySelector('.modal-body')?.textContent).toBe('文档正文');
+      await click('[aria-label="关闭预览"]');
+    } finally {
+      doc.mockRestore();
+    }
+    await click('.method-tab:nth-child(2)');
     expect(container.textContent).toContain('curl -fsSL https://control.example.org/install.sh | sh');
     await click('.join-environments button:nth-child(2)');
     expect(container.textContent).toContain('npm install -g @fasrun/cli');
     await click('.join-environments button:nth-child(3)');
-    expect(container.textContent).not.toContain('步骤 1');
+    expect(container.textContent).toContain('已跳过 CLI 安装');
+    expect(container.textContent).not.toContain('npm install -g');
     expect(container.querySelector('.join-connect code')?.textContent).toBe(
       'fasrun node join --control-plane https://control.example.org --token-stdin --confirm',
     );
     vi.useFakeTimers();
-    await click('.join-method + button');
+    await click('.token-top button');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3100);
     });
@@ -422,7 +446,7 @@ it('TC-UI-004 installs from the selected channel and stops polling after the new
       await vi.advanceTimersByTimeAsync(6100);
     });
     expect(pollMachines).toHaveBeenCalledTimes(1);
-    await click('.d-card-head[role=status] button');
+    await click('.callout-success button');
     expect(container.querySelector('.machine-header')?.textContent).toContain('new-machine');
   } finally {
     vi.useRealTimers();
@@ -455,6 +479,12 @@ it.each(['light', 'dark'] as const)(
           .filter((v) => v.impact === 'serious' || v.impact === 'critical')
           .map((v) => v.id),
       ).toEqual([]);
+      act(() => container.querySelector<HTMLButtonElement>('.method-tab:nth-child(2)')!.click());
+      expect(
+        (await axe.run(container)).violations
+          .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+          .map((v) => v.id),
+      ).toEqual([]);
       act(() => container.querySelector<HTMLButtonElement>('.join-footer button')!.click());
       act(() => container.querySelector<HTMLButtonElement>('.row-actions-cell .btn')!.click());
       act(() => container.querySelector<HTMLButtonElement>('.drawer-tab:nth-child(3)')!.click());
@@ -475,3 +505,53 @@ it.each(['light', 'dark'] as const)(
     }
   },
 );
+
+it('TC-UI-004 keeps refresh in the drawer and clears expired credentials even after reveal and copy', async () => {
+  const refresh = vi.fn();
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  const pollMachines = vi.fn(() => Promise.resolve([]));
+  const issue = vi.fn(() =>
+    Promise.resolve({ token: 'sample-credential', expiresAt: new Date(Date.now() + 2000).toISOString() }),
+  );
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      orgName="org"
+      memberDisplayName="成员"
+      availableTeams={[]}
+      machines={[]}
+      teamOptions={[{ teamId: 't', name: '研发' }]}
+      controlPlane="https://control.example.org"
+      onRefresh={refresh}
+      pollMachines={pollMachines}
+      onIssueToken={issue}
+    />,
+  );
+  const click = async (selector: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+      await Promise.resolve();
+    });
+  try {
+    await click('.page-header-right .btn-primary');
+    await click('.join-footer .btn-primary');
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(container.querySelector('.join-notices')?.textContent).toContain('节点列表已刷新');
+    vi.useFakeTimers();
+    await click('.token-top button');
+    expect(container.querySelector('.token-timer')?.textContent).toContain('00:02');
+    await click('[aria-label="显示明文"]');
+    await click('.token-value-row .btn');
+    expect(write).toHaveBeenCalledWith('sample-credential');
+    expect(container.querySelector('.code-box')?.textContent).not.toContain('sample-credential');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('已过期');
+    expect(container.textContent).not.toContain('sample-credential');
+    expect(pollMachines).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    unmount();
+    write.mockRestore();
+  }
+});

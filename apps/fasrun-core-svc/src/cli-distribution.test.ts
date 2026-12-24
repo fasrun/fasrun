@@ -34,9 +34,15 @@ it('TC-ENVIRONMENT-002 serves only hosted bundles and a portable read-only insta
     );
     registerCliDistribution(bare, {}, DEFAULT_NODE_VERSION_POLICY);
     const url = await app.listen({ host: '127.0.0.1', port: 0 });
-    const guide = await fetch(url + '/join/JOIN.md');
+    const guide = await fetch(url + '/join/JOIN.md', { headers: { Origin: 'https://portal.example.org' } });
+    expect(guide.headers.get('access-control-allow-origin')).toBe('*');
+    expect(guide.headers.has('access-control-allow-credentials')).toBe(false);
     expect(guide.headers.get('content-type')).toContain('text/markdown');
-    expect(await guide.text()).toContain(url + '/install.sh');
+    const content = await guide.text();
+    expect(content).toContain(url + '/install.sh');
+    const preview = await fetch(url + '/api/environment/v1/cli/JOIN.md');
+    expect(preview.headers.get('content-type')).toContain('text/markdown');
+    expect(await preview.text()).toBe(content);
     const manifest = (await (await fetch(url + CLI_MANIFEST_PATH)).json()) as CliManifest;
     expect(manifest).toMatchObject({
       controlPlaneVersion: '1.0.0',
