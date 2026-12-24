@@ -273,7 +273,15 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       click('.wr-compose .wi-brand');
       expect(submit).toHaveBeenCalledWith({ freeTextAnswer: '按渠道计数' });
       click('.wr-heading .wi-actions .wr-link');
-      click('.wi-main .wi-card:nth-of-type(2) button');
+      expect(container.querySelector('.wi-run-stats dd')?.textContent).toBe('2');
+      expect(container.querySelectorAll('.wi-run-stats dd')).toHaveLength(4);
+      expect(container.querySelector('.wi-run-note')?.textContent).toContain('独立尝试');
+      expect(container.querySelector('.wi-content[data-runs=true] .wi-side')).toBeNull();
+      expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45k tokens');
+      expect(container.querySelector('.wi-run-table tr:nth-child(2) .wi-run-buttons')?.textContent).toContain(
+        '查看终端',
+      );
+      click('.wi-run-table tr:nth-child(2) .wi-run-link');
       expect(container.querySelector('.wr-heading .wi-top b')?.textContent).toBe('执行 #2');
       expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45k tokens');
       expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45k tokens');
@@ -933,6 +941,12 @@ it('TC-UI-003 shows the running stage and keeps authorized controls and the late
     click('编辑');
     expect(container.querySelector('.wi-interventions')?.textContent).toContain('暂停');
     click('编辑');
+    click('查看完整详情');
+    expect(container.querySelector('.wi-content.fr-drawer-panel[data-full=true]')).toBeTruthy();
+    click('编辑工作');
+    expect(container.querySelector('.wi-interventions')?.textContent).toContain('暂停');
+    click('编辑工作');
+    click('快捷预览');
     click('终端 #2');
     expect(container.querySelector('.wr-heading')).toBeTruthy();
     expect(intervene).not.toHaveBeenCalled();

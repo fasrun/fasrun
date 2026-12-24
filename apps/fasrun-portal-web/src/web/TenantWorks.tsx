@@ -210,7 +210,7 @@ export function TenantWorks({
       orgId: session.orgId,
       teamId,
       teamName: data.teams.find((t) => t.teamId === teamId)?.name ?? teamName,
-      key: w.workKey ?? 'WRK-—',
+      key: w.workKey ?? '编号待同步',
       title: w.title,
       summary: [
         w.repo,
