@@ -28,7 +28,7 @@ const version = async (command: string, args: string[], pattern: RegExp) => {
   if (!commandPath) return undefined;
   try {
     return (
-      await exec(commandPath, args, { env: env(), timeout: 1500, killSignal: 'SIGKILL', maxBuffer: 8192 })
+      await exec(commandPath, args, { env: env(), timeout: 4000, killSignal: 'SIGKILL', maxBuffer: 8192 })
     ).stdout.match(pattern)?.[1];
   } catch {
     return undefined;

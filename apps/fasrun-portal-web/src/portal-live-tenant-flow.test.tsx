@@ -218,6 +218,7 @@ it.each(['light', 'dark'] as const)(
                 ? [
                     {
                       nodeId: 'node-1',
+                      nodeCode: 'NOD-001',
                       hostname: 'runner-orders',
                       teamIds: ['team-a'],
                       owned: true,
@@ -396,6 +397,8 @@ it.each(['light', 'dark'] as const)(
           if (workKeys.length === 1) return Promise.resolve(Response.json({ detail: '请重试' }, { status: 422 }));
           const work = {
             id: 'wrk_1',
+            latestExecutionId: 'run_1',
+            nodeCode: 'NOD-001',
             progress: {
               workKey: 'WRK-1002',
               total: 0,
@@ -417,7 +420,25 @@ it.each(['light', 'dark'] as const)(
         }
         if (path.endsWith('/works')) return respond({ items: works });
         if (path.endsWith('/works/wrk_1') && String(url).includes('context=1'))
-          return respond({ id: 'wrk_1', runs: [], steps: [], layers: [] });
+          return respond({
+            id: 'wrk_1',
+            runs: [
+              {
+                id: 'run_1',
+                executionCode: 'EXE-1002-1',
+                branchName: 'fasrun/wrk_1/attempt-1',
+                activeElapsedMs: 0,
+                startedAt: '2026-12-24T11:33:27.317Z',
+                finishedAt: '2026-12-24T12:40:07.186Z',
+                attemptNumber: 1,
+                callMode: 'personal_subscription',
+                status: 'cancelled',
+                updatedAt: '2026-12-24T00:00:00Z',
+              },
+            ],
+            steps: [],
+            layers: [],
+          });
         if (path.endsWith('/works/wrk_1')) return respond(works.find((w) => w.id === 'wrk_1'));
         return respond({ items: [] });
       }),
@@ -833,6 +854,17 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-work-detail')?.textContent).toContain('auth_1');
       expect(el.querySelector('.wi-heading dd')?.textContent).toBe(active.user.name + ' · 触发人');
       expect(el.querySelector('.wi-side')?.textContent).not.toContain('组织管理员');
+      await press(el.querySelectorAll<HTMLElement>('.wd-tabs [role=tab]')[2]);
+      await press(el.querySelector('.wi-run-link'));
+      expect(el.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1002-1');
+      expect(el.querySelector('.wr-heading .wi-top .wr-copy')?.textContent).toBe('EXE-1002-1');
+      expect(el.querySelector('.wr-clock')?.textContent).toBe('已历时 1 小时 6 分 39 秒');
+      expect(el.querySelector('.wr-meta')?.textContent).toContain('runner-orders');
+      expect(el.querySelector('.wr-meta [title*="NOD-001"]')).toBeTruthy();
+      expect(el.querySelector('.wr-meta')?.textContent).not.toContain('NOD-001');
+      expect(el.querySelector('.wr-body')?.textContent).not.toContain('NOD-001');
+      expect(el.querySelector('.wr-body .wi-side')?.textContent).toContain('runner-orders');
+      expect(el.querySelector('.wr-usage')?.textContent).toBe('¥0.00 · — tokens');
       await render('/works');
       expect(el.textContent).toContain('确认订单状态');
       expect(get('work-row-WRK-1002')?.querySelector('.wl-key')?.textContent).toBe('WRK-1002');

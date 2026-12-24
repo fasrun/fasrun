@@ -38,7 +38,11 @@ export function WorkRuns({
         </div>
         <div>
           <dt>累计耗时</dt>
-          <dd>{formatDurationChinese(rows.reduce((sum, r) => sum + r.elapsed, 0))}</dd>
+          <dd>
+            {rows.some((r) => r.elapsed != null)
+              ? formatDurationChinese(rows.reduce((sum, r) => sum + (r.elapsed ?? 0), 0))
+              : '—'}
+          </dd>
         </div>
         <div>
           <dt>累计成本</dt>
@@ -64,7 +68,6 @@ export function WorkRuns({
             {rows.map(({ run: r, agent, machine, mode, status, title, usage, elapsed }, index) => {
               const show = expanded === r.id;
               const started = Date.parse(r.startedAt ?? '');
-              const node = machine || r.nodeCode;
               return (
                 <Fragment key={r.id}>
                   <tr>
@@ -85,17 +88,16 @@ export function WorkRuns({
                     </td>
                     <td>
                       {agent}
-                      {node && (
+                      {machine && (
                         <>
                           {' '}
-                          · <code title={r.nodeCode ?? undefined}>{node}</code>
-                          {r.machineOwner && '（' + r.machineOwner + '）'}
+                          · <code title={r.nodeCode ?? undefined}>{machine}</code>
                         </>
                       )}{' '}
                       · {mode}
                     </td>
                     <td>{index === 0 && work.phase === 'execution' ? stage : '—'}</td>
-                    <td>{formatDurationChinese(elapsed)}</td>
+                    <td>{elapsed == null ? '—' : formatDurationChinese(elapsed)}</td>
                     <td>{usage || '—'}</td>
                     <td title={r.startedAt ?? undefined}>
                       {Number.isFinite(started)

@@ -199,6 +199,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
             for (;;) {
               let question: { id: string; text: string } | undefined;
               summary = executorError;
+              const previous: ExecutionUsageSummary | undefined = tokens;
               const result = await executeSandboxedAdapter({
                 adapter,
                 requireIsolation: true,
@@ -219,13 +220,21 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                 },
                 deniedReadPaths: [join(root, 'certs')],
                 onChildProcess: ctx.registerChildProcess,
+                onUsage: (snapshot) => {
+                  // Each answer starts another invocation within the same attempt.
+                  tokens = {
+                    promptTokens: (previous?.promptTokens ?? 0) + snapshot.promptTokens,
+                    completionTokens: (previous?.completionTokens ?? 0) + snapshot.completionTokens,
+                    totalTokens: (previous?.totalTokens ?? 0) + snapshot.totalTokens,
+                  };
+                  emit('telemetry', { tokens });
+                },
                 onEvent: (event) => {
                   if (event.type === 'log') log(event.text, event.stream);
                   if (event.type === 'question') question = { id: event.questionId, text: event.prompt };
                 },
               });
               summary = result.sandboxViolation ? '文件系统沙箱拒绝了执行器操作，请检查工作目录和访问权限。' : '';
-              tokens = result.usage;
               exitCode = result.exitCode;
               if (!question || ctx.signal.aborted) break;
               input += '\n' + redactNodeText(question.text) + '\n' + (await ask(question.id, question.text));

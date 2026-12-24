@@ -67,9 +67,12 @@ const reasons: Record<string, string> = {
   no_eligible_node: '没有可用节点',
 };
 type Run = InspectorContext['runs'][number];
+export function QueueReason({ run, context }: { run: Run; context: InspectorContext }) {
+  const reason = run.queueReason ?? (run.status === 'queued' ? context.queueReason : null);
+  return reason ? <span role="status">排队原因 · {reasons[reason] ?? reason}</span> : null;
+}
 export function RunIds({ run, context }: { run: Run; context: InspectorContext }) {
   const [message, show] = useState('');
-  const reason = run.queueReason ?? (run.status === 'queued' ? context.queueReason : null);
   const copy = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -80,7 +83,7 @@ export function RunIds({ run, context }: { run: Run; context: InspectorContext }
   };
   return (
     <div className="wi-line" style={{ flexWrap: 'wrap', fontSize: 12 }}>
-      {reason && <span role="status">排队原因 · {reasons[reason] ?? reason}</span>}
+      <QueueReason run={run} context={context} />
       {(
         [
           ['执行编号', run.executionCode],

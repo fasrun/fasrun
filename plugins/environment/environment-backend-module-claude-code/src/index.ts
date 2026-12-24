@@ -162,6 +162,7 @@ export function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions = {}):
           const costUsd = typeof parsed['total_cost_usd'] === 'number' ? parsed['total_cost_usd'] : undefined;
           events.push({
             type: 'usage',
+            cumulative: true,
             usage: {
               promptTokens: usage['input_tokens'],
               completionTokens: usage['output_tokens'],

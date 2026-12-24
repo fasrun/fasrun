@@ -280,13 +280,15 @@ if (mode === 'write') {
     writeFileSync(
       scriptPath,
       [
-        "process.stdout.write(JSON.stringify({ kind: 'usage', prompt: 120, completion: 30, cost: 4 }) + '\\n\\n');",
+        "process.stdout.write(JSON.stringify({ kind: 'usage', prompt: 100, completion: 20, cost: 3 }) + '\\n');",
+        "process.stdout.write(JSON.stringify({ kind: 'total', prompt: 120, completion: 30, cost: 4 }) + '\\n\\n');",
         "process.stdout.write(JSON.stringify({ kind: 'quota' }));",
       ].join('\n'),
       'utf8',
     );
     const tempMcpPath = join(tmpDir, 'nested', 'ephemeral-mcp.json');
     const seenEvents: string[] = [];
+    const totals: number[] = [];
     const streamRes = await executeSandboxedAdapter({
       adapter: {
         executorKey: 'claude-code',
@@ -299,10 +301,11 @@ if (mode === 'write') {
         }),
         parseStreamLine: (line) => {
           const parsed = JSON.parse(line) as { kind: string; prompt?: number; completion?: number; cost?: number };
-          if (parsed.kind === 'usage') {
+          if (parsed.kind === 'usage' || parsed.kind === 'total') {
             return [
               {
                 type: 'usage',
+                cumulative: parsed.kind === 'total',
                 usage: {
                   promptTokens: parsed.prompt ?? 0,
                   completionTokens: parsed.completion ?? 0,
@@ -321,6 +324,7 @@ if (mode === 'write') {
       ctx: makeContext({ worktreeDir, tmpDir, executorKey: 'claude-code' }),
       platform: 'linux',
       onEvent: (evt) => seenEvents.push(evt.type),
+      onUsage: (snapshot) => totals.push(snapshot.totalTokens),
     });
     expect(streamRes.exitCode).toBe(0);
     expect(streamRes.usage).toEqual({
@@ -332,7 +336,8 @@ if (mode === 'write') {
     expect(streamRes.quotaExhausted).toBe(true);
     expect(streamRes.tempFilesCleaned).toBe(true);
     expect(existsSync(tempMcpPath)).toBe(false);
-    expect(seenEvents).toEqual(['usage', 'quota_exhausted']);
+    expect(totals).toEqual([120, 150]);
+    expect(seenEvents).toEqual(['usage', 'usage', 'quota_exhausted']);
 
     // Already-aborted AbortSignal cancels immediately
     const preAborted = new AbortController();

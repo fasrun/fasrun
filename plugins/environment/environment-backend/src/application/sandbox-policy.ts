@@ -410,6 +410,7 @@ export async function executeSandboxedAdapter(input: {
   readonly platform?: NodeJS.Platform;
   readonly killGraceMs?: number;
   readonly onEvent?: (event: ExecutorStreamEvent) => void;
+  readonly onUsage?: (snapshot: ExecutionUsageSummary) => void;
   readonly onChildProcess?: (child: ChildProcess) => void;
 }): Promise<SandboxedExecutionResult> {
   const { adapter, ctx } = input;
@@ -462,9 +463,15 @@ export async function executeSandboxedAdapter(input: {
     for (const evt of parsed) {
       events.push(evt);
       if (evt.type === 'usage') {
+        // Some adapters emit per-message deltas followed by an invocation total.
+        if (evt.cumulative) {
+          promptTokens = completionTokens = totalTokens = estimatedCostCents = 0;
+          hasCost = false;
+        }
         promptTokens += evt.usage.promptTokens;
         completionTokens += evt.usage.completionTokens;
         totalTokens += evt.usage.totalTokens;
+        input.onUsage?.({ promptTokens, completionTokens, totalTokens });
         if (evt.usage.estimatedCostCents !== undefined) {
           estimatedCostCents += evt.usage.estimatedCostCents;
           hasCost = true;

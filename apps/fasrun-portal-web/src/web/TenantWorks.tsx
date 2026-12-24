@@ -57,10 +57,18 @@ export function TenantWorks({
   const loadContext = useCallback(
     async (id: string, signal: AbortSignal) => {
       const context = await portalApi.workContext(id, signal);
-      const machineLabel = (node: WorkContext['runs'][number] | NonNullable<WorkContext['planned']>) => {
+      // During a rolling upgrade the work summary may already include the node code
+      // while the detail endpoint still omits the machine. Match only the exact attempt.
+      const summary = data.work?.id === id ? data.work : data.workList.find((w) => w.id === id);
+      const latestId = summary?.latestExecutionId ?? summary?.latestRun?.id;
+      const codeFor = (run: WorkContext['runs'][number]) =>
+        run.nodeCode ?? (run.id === latestId ? summary?.nodeCode : undefined);
+      const machines = context.runs.some((run) => !run.machine && codeFor(run))
+        ? await portalApi.pollMachines(signal).catch(() => [])
+        : [];
+      const machineInfo = (node: Pick<WorkContext['runs'][number], 'machine' | 'machineOwner' | 'ownMachine'>) => {
         const owner = node.ownMachine ? data.member : personName(node.machineOwner);
-        const name = ['nodeCode' in node ? node.nodeCode : undefined, node.machine].filter(Boolean).join(' · ');
-        return name && owner ? name + '（' + owner + '）' : name || undefined;
+        return { machine: node.machine, machineOwner: owner === '—' ? undefined : owner };
       };
       return {
         ...context,
@@ -74,8 +82,16 @@ export function TenantWorks({
               },
             }
           : {}),
-        ...(context.planned ? { planned: { ...context.planned, machine: machineLabel(context.planned) } } : {}),
-        runs: context.runs.map((r) => ({ ...r, machine: machineLabel(r) })),
+        ...(context.planned ? { planned: { ...context.planned, ...machineInfo(context.planned) } } : {}),
+        runs: context.runs.map((r) => {
+          const nodeCode = codeFor(r) ?? null;
+          const node = nodeCode && machines.find((m) => m.nodeCode === nodeCode);
+          const info =
+            node && !r.machine
+              ? { machine: node.hostname, machineOwner: node.ownerName, ownMachine: node.owned === true }
+              : r;
+          return { ...r, nodeCode, ...machineInfo(info) };
+        }),
         layers: context.layers.map((l) => ({
           ...l,
           reviewers: (l.reviewers ?? []).map((r) => ({
@@ -85,7 +101,7 @@ export function TenantWorks({
         })),
       };
     },
-    [data.member, data.permissions, refresh],
+    [data.member, data.permissions, data.work, data.workList, refresh],
   );
   const [key] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<{ title: string; key: string; dirty: boolean } | null>(null);

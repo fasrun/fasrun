@@ -53,6 +53,27 @@ const active = (r: ExecutionRunRecord) => ['preparing', 'running', 'waiting_inpu
 const ended = (work: WorkRecord) => ['completed', 'cancelled'].includes(work.status);
 const count = (v: unknown) =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? Math.min(v, 2147483647) : 0;
+function reportedUsage(payload: Record<string, unknown>, previous: ExecutionRunRecord['usageSummary']) {
+  const tokens = payload['tokens'];
+  const usage = typeof tokens === 'object' && tokens ? (tokens as Record<string, unknown>) : payload;
+  const total = typeof tokens === 'number' ? tokens : usage['totalTokens'];
+  const prompt = usage['promptTokens'],
+    completion = usage['completionTokens'];
+  if (
+    ![total, prompt, completion].some((value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+  )
+    return previous;
+  const promptTokens = count(prompt),
+    completionTokens = count(completion);
+  const totalTokens = count(total) || count(promptTokens + completionTokens);
+  if (
+    previous &&
+    (totalTokens < previous.totalTokens ||
+      (totalTokens === previous.totalTokens && prompt == null && completion == null))
+  )
+    return previous;
+  return { promptTokens, completionTokens, totalTokens };
+}
 const stepKey = 'execute_work';
 const logKey = (org: string, run: string) => 'execution-logs/' + digest(org + '/' + run) + '.json';
 function missing(): never {
@@ -640,6 +661,12 @@ export function createWorkLifecycle(deps: Deps) {
           await deps.storage.put(logKey(orgId, run.id), Buffer.from(JSON.stringify(items.slice(-1000))));
           return;
         }
+        const usageSummary = reportedUsage(payload, run.usageSummary);
+        if (frame.kind === 'telemetry') {
+          if (usageSummary && usageSummary !== run.usageSummary)
+            await env.recordRunProgress(orgId, run.id, nodeId, { usageSummary });
+          return;
+        }
         if (frame.kind !== 'status' && frame.kind !== 'question') return;
         const status = frame.kind === 'question' ? 'waiting_input' : payload['status'];
         if (status === 'waiting_input') {
@@ -662,10 +689,7 @@ export function createWorkLifecycle(deps: Deps) {
           return;
         }
         if (status !== 'failed' && status !== 'completed' && status !== 'cancelled') return;
-        const tokens = payload['tokens'];
-        const usage = typeof tokens === 'object' && tokens ? (tokens as Record<string, unknown>) : payload;
-        const promptTokens = count(usage['promptTokens']),
-          completionTokens = count(usage['completionTokens']);
+        const { promptTokens = 0, completionTokens = 0 } = usageSummary ?? {};
         const exitCode = typeof payload['exitCode'] === 'number' ? payload['exitCode'] : status === 'completed' ? 0 : 1;
         const finalStatus = status === 'completed' && exitCode !== 0 ? 'failed' : status;
         const summary = redactNodeText(payload['summary']);
@@ -686,11 +710,7 @@ export function createWorkLifecycle(deps: Deps) {
             outputDataRef: output.ref,
             activeElapsedMs:
               count(payload['activeElapsedMs']) || count(Date.now() - Date.parse(run.startedAt ?? run.createdAt)),
-            usageSummary: {
-              promptTokens,
-              completionTokens,
-              totalTokens: count(tokens) || count(usage['totalTokens']) || promptTokens + completionTokens,
-            },
+            usageSummary,
           }))
         )
           return;
@@ -933,7 +953,12 @@ export function createWorkLifecycle(deps: Deps) {
       await change(todo.orgId, todo.todo.workId, todo.actorId, todo.requestId, { todo });
     },
     async receive(frame: NodeFrameEvent) {
-      if (!frame.frame.runId || !['status', 'question', 'log'].includes(frame.frame.kind)) return;
+      if (
+        !frame.frame.runId ||
+        (!['status', 'question', 'log'].includes(frame.frame.kind) &&
+          !(frame.frame.kind === 'telemetry' && frame.frame.payload['tokens'] != null))
+      )
+        return;
       const r = await createEnvironmentRepository(deps.db).findRunById(frame.orgId, frame.frame.runId);
       if (r?.nodeId === frame.nodeId) await change(frame.orgId, r.workId, frame.nodeId, newId('evt'), { frame });
     },
