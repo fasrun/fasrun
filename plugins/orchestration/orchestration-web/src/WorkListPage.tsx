@@ -828,7 +828,7 @@ export function WorkListPage({
             canViewCost={canViewCost}
           />
         ) : (
-          <SlideOverDrawer title="工作快览" size="sm" onClose={closePreview}>
+          <SlideOverDrawer title="工作快览" layout="panel" size="sm" onClose={closePreview}>
             <Preview
               key={quick.work.id}
               context={renderContext?.(quick.work.id, '活动')}

@@ -16,9 +16,10 @@ export function cumulativeCost(
   const total = reported.length ? reported.reduce((sum, tokens) => sum + tokens, 0) : undefined;
   const partial = reported.length > 0 && reported.length < runs.length;
   const text = cost + ' · ' + formatRunTokens(total) + (partial ? '*' : '');
+  const exact = total == null ? text : cost + ' · ' + total.toLocaleString() + ' tokens';
   return {
     text,
-    title: partial ? text + '（仅统计已上报用量的 ' + reported.length + ' / ' + runs.length + ' 次执行）' : text,
+    title: partial ? exact + '（仅统计已上报用量的 ' + reported.length + ' / ' + runs.length + ' 次执行）' : exact,
   };
 }
 
@@ -82,7 +83,7 @@ export function WorkRuns({
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ run: r, agent, machine, machineTitle, mode, title, usage, elapsed }, index) => {
+            {rows.map(({ run: r, agent, machine, machineTitle, mode, title, usage, usageTitle, elapsed }, index) => {
               const started = Date.parse(r.startedAt ?? '');
               return (
                 <tr key={r.id}>
@@ -103,7 +104,7 @@ export function WorkRuns({
                   </td>
                   <td>{index === 0 && work.phase === 'execution' ? stage : '—'}</td>
                   <td>{elapsed == null ? '—' : formatDurationChinese(elapsed)}</td>
-                  <td>{usage || '—'}</td>
+                  <td title={usageTitle}>{usage || '—'}</td>
                   <td title={r.startedAt ?? undefined}>
                     {Number.isFinite(started)
                       ? new Date(started).toLocaleTimeString('zh-CN', {

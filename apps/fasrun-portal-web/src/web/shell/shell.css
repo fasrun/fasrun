@@ -67,6 +67,10 @@
   -moz-osx-font-smoothing: grayscale;
   color: var(--text-primary);
 }
+/* Set both schemes so bundled light-dark() values resolve in either theme. */
+.fr-shell[data-theme='light'] {
+  color-scheme: light;
+}
 .fr-shell[data-theme='dark'] {
   color-scheme: dark;
   --bg-subtle: var(--fasrun-bg-subtle);
@@ -1549,6 +1553,9 @@
 .fr-shell .fr-id-usage small span {padding:0 4px;border-radius:4px;background:var(--border-subtle)}
 .fr-shell .fr-usage-track,.fr-shell .fr-usage-track span {display:block;height:6px;border-radius:6px;background:var(--border-default)}
 .fr-shell .fr-usage-track span {background:linear-gradient(90deg,#3b82f6,#6366f1)}
+.fr-shell .fr-drawer[data-size='notifications'] {
+  --fr-close-fg: light-dark(#64748b, var(--text-muted));
+}
 .fr-shell .fr-read-all,
 .fr-shell .fr-notifications button {
   cursor: pointer;
@@ -1565,22 +1572,21 @@
 .fr-shell .fr-notifications button:hover {
   background: var(--bg-hover);
 }
-.fr-shell .fr-overlay-content:has(.fr-notifications) {
-  padding: 0;
-}
 .fr-shell .fr-notifications {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   gap: 0;
 }
 .fr-shell .fr-notifications nav {
+  flex: none;
   padding: 8px 16px;
   background: var(--bg-subtle);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-default);
 }
 .fr-shell .fr-notifications nav button {
-  color: var(--text-tertiary);
+  color: light-dark(#64748b, var(--text-tertiary));
   border-radius: 6px;
 }
 .fr-shell .fr-notifications nav button[aria-pressed='true'] {
@@ -1589,10 +1595,12 @@
   box-shadow: var(--shadow-xs);
 }
 .fr-shell .fr-notifications section {
-  padding: 16px 18px;
+  padding: 16px 18px calc(16px + env(safe-area-inset-bottom));
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .fr-shell .fr-notifications article {
+  border-color: light-dark(#e2e8f0, var(--border-default));
   border-radius: 8px;
   margin-bottom: 10px;
   background: var(--bg-surface);
@@ -1606,18 +1614,28 @@
   justify-content: space-between;
   gap: 6px;
 }
+.fr-shell .fr-notifications header strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
 .fr-shell .fr-notifications time {
   font-size: 11px;
   white-space: nowrap;
-  color: var(--text-muted);
+  color: light-dark(#94a3b8, var(--text-muted));
 }
 .fr-shell .fr-notifications p {
   font-size: 12px;
   line-height: 1.5;
   margin: 4px 0 8px;
 }
-.fr-shell .fr-notifications button + button {
-  margin-left: 6px;
+.fr-shell .fr-notifications article button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+.fr-shell .fr-notifications article button + button {
+  margin-left: 8px;
 }
 .fr-shell .fr-notifications article[data-unread='true'] button:first-of-type {
   background: var(--bg-surface);

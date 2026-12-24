@@ -386,6 +386,7 @@ function Overlay({
   large,
   drawer = false,
   fullscreen = false,
+  layout,
   size,
   actions,
 }: {
@@ -394,6 +395,7 @@ function Overlay({
   icon?: ReactNode;
   large?: boolean;
   fullscreen?: boolean;
+  layout?: DrawerLayout;
   size?: DrawerSize;
   actions?: ReactNode;
   heading?: ReactNode;
@@ -432,6 +434,7 @@ function Overlay({
         data-testid={testId}
         data-size={large ? 'large' : size}
         data-fullscreen={fullscreen || undefined}
+        data-layout={layout}
         className={drawer ? 'fr-drawer' : 'fr-dialog'}
         onKeyDown={(ev) => {
           if (ev.key === 'Escape') {
@@ -524,9 +527,17 @@ export function ProviderDrawerHeading({
   );
 }
 
+// Panel drawers own their content padding and scroll region, including custom headings.
+type DrawerLayout = 'standard' | 'panel';
 type DrawerSize = 'sm' | 'md' | 'lg' | 'notifications';
 export function SlideOverDrawer(
-  props: OverlayProps & { fullscreen?: boolean; actions?: ReactNode; size?: DrawerSize; heading?: ReactNode },
+  props: OverlayProps & {
+    layout?: DrawerLayout;
+    fullscreen?: boolean;
+    actions?: ReactNode;
+    size?: DrawerSize;
+    heading?: ReactNode;
+  },
 ) {
   return <Overlay {...props} drawer />;
 }

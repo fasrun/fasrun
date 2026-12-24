@@ -277,9 +277,13 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
   });
 
   it.each([
-    [[94000, 6000, 0], '订阅 · 100k tokens'],
+    [[94000, 6000, 0], '订阅 · 100K tokens'],
     [[0, 0], '订阅 · 0 tokens'],
-    [[undefined, 12000], '订阅 · 12k tokens*'],
+    [[999], '订阅 · 999 tokens'],
+    [[386000, 111, undefined], '订阅 · 386.1K tokens*'],
+    [[999999], '订阅 · 1M tokens'],
+    [[950000, 320000], '订阅 · 1.3M tokens'],
+    [[undefined, 12000], '订阅 · 12K tokens*'],
     [[undefined, undefined], '订阅 · — tokens'],
   ] as const)('sums reported subscription tokens across attempts %j', async (counts, expected) => {
     const { container, unmount } = renderElement(
@@ -314,6 +318,10 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       act(() => container.querySelector<HTMLElement>('.wr-heading .wi-actions .wr-link')!.click());
       const cards = container.querySelectorAll('.wi-run-stats dd');
       expect(cards[2]?.textContent).toBe(expected);
+      if (counts.some((count) => count != null)) {
+        const total = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+        expect(cards[2]?.getAttribute('title')).toContain(total.toLocaleString() + ' tokens');
+      }
       expect(container.querySelector('.wi-heading dl div:last-child dd')?.textContent).toBe(expected);
       expect(cards[3]?.textContent).toBe('EXE-1002-5 · 失败');
       expect(container.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(counts.length);
@@ -387,7 +395,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       });
       const click = (sel: string) => act(() => container.querySelector<HTMLElement>(sel)!.click());
       expect(container.querySelector('.wi-question.wi-error')?.textContent).toContain('执行链已耗尽');
-      expect(container.querySelector('.wi-heading dl div:last-child dd')?.textContent).toBe('订阅 · 94k tokens');
+      expect(container.querySelector('.wi-heading dl div:last-child dd')?.textContent).toBe('订阅 · 94K tokens');
       click('[data-testid=open-full-work-detail-btn]');
       expect(container.querySelector('.wi-error')).toBeNull();
       expect(container.querySelector('.wi-goal')?.textContent).toContain('真实受理目标');
@@ -468,7 +476,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥4.82 · 128k tokens');
+      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥4.82 · 128K tokens');
       click('.wr-toolbar button:first-child');
       const input = container.querySelector<HTMLInputElement>('.wr-compose input')!;
       act(() => {
@@ -481,10 +489,10 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       click('.wr-heading .wi-actions .wr-link');
       expect(container.querySelector('.wi-run-stats dd')?.textContent).toBe('2');
       expect(container.querySelectorAll('.wi-run-stats dd')).toHaveLength(4);
-      expect(container.querySelectorAll('.wi-run-stats dd')[2]?.textContent).toContain(' · 173k tokens');
+      expect(container.querySelectorAll('.wi-run-stats dd')[2]?.textContent).toContain(' · 173K tokens');
       expect(container.querySelector('.wi-run-note')?.textContent).toContain('独立尝试');
       expect(container.querySelector('.wi-content[data-runs=true] .wi-side')).toBeNull();
-      expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45k tokens');
+      expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45K tokens');
       expect(container.querySelector('.wi-run-table tr:nth-child(2) td:last-child')?.textContent).toBe('查看终端');
       click('.wi-run-table tr:nth-child(2) td:last-child button');
       expect(container.querySelector('.wr-heading h2')?.textContent).toBe('执行 #2');
@@ -493,8 +501,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
         '第 2 次执行失败',
       );
       expect(container.querySelector('.wr-heading .wi-status[data-state=failed] svg')).toBeTruthy();
-      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45k tokens');
-      expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45k tokens');
+      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45K tokens');
+      expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45K tokens');
       expect(container.querySelector<HTMLInputElement>('.wr-compose input')?.value).toBe('');
       expect(container.querySelector<HTMLInputElement>('.wr-compose input')?.disabled).toBe(true);
       expect(submit).toHaveBeenCalledTimes(1);
@@ -1090,8 +1098,8 @@ it.each(['light', 'dark'] as const)(
       const panel = document.querySelector<HTMLElement>('[role=dialog]')!;
       expect(panel.textContent).toContain('测试分片');
       expect(loadLogs).toHaveBeenCalledTimes(1);
-      expect(panel.querySelector('.wr-heading .wr-usage')?.textContent).toBe('¥0.00 · 94k tokens');
-      expect(panel.querySelector('.wr-bottom')?.textContent).toContain('¥0.00 · 94k tokens');
+      expect(panel.querySelector('.wr-heading .wr-usage')?.textContent).toBe('¥0.00 · 94K tokens');
+      expect(panel.querySelector('.wr-bottom')?.textContent).toContain('¥0.00 · 94K tokens');
       expect(panel.querySelector('.wr-toolbar .wi-terminal')).toBeTruthy();
       for (const selector of ['.wr-meta', '.wi-side'])
         expect(panel.querySelector(selector)?.textContent).toContain('lin-mbp（林夏）');
@@ -1116,7 +1124,7 @@ it.each(['light', 'dark'] as const)(
             .click();
           await Promise.resolve();
         });
-      expect(panel.querySelector('.fr-drawer-panel .wr-log')?.textContent).toContain('测试分片');
+      expect(panel.querySelector('.wr-body .wr-log')?.textContent).toContain('测试分片');
       expect(panel.querySelector('.wr-live')?.textContent).toContain('1 行');
       await click('刷新日志');
       expect(loadLogs.mock.calls.length).toBeGreaterThan(1);
@@ -1189,12 +1197,13 @@ it('TC-UI-003 keeps editing in full details and authorized controls in the lates
       });
     expect(container.querySelectorAll('.wi-progress li[data-state=running]')).toHaveLength(1);
     expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent).toBe('执行中');
+    expect(container.querySelector('.fr-drawer[data-layout=panel] .wi-heading[data-full=false]')).toBeTruthy();
     expect(Array.from(container.querySelectorAll('.wi-foot button'), (button) => button.textContent)).toEqual([
       '终端 #2',
       '查看完整详情',
     ]);
     click('查看完整详情');
-    expect(container.querySelector('.wi-content.fr-drawer-panel[data-full=true]')).toBeTruthy();
+    expect(container.querySelector('.fr-drawer[data-layout=panel] .wi-content[data-full=true]')).toBeTruthy();
     expect(container.querySelector('.wi-heading')?.textContent).not.toContain('工作操作');
     click('编辑工作');
     expect(onEditWork).toHaveBeenCalledWith(buildState().works[0]!.id);

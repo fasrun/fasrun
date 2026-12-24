@@ -2,10 +2,7 @@
 // stylesheets and inline sizing. Stop at nested dialogs and keep page forms independent.
 export const FASRUN_DRAWER_CSS = `
 @layer fasrun-drawer {
-  @scope (.fr-drawer, dialog.fr-drawer-motion) to (.fr-backdrop, dialog, .fr-dialog) {
-    :scope {
-      font: 400 13px/1.5 var(--fasrun-font-sans) !important;
-    }
+  @scope (.fr-drawer:not([data-layout=panel]), dialog.fr-drawer-motion) to (.fr-backdrop, dialog, .fr-dialog) {
     :scope > :is(header, .drawer-header, .fr-drawer-header) {
       box-sizing: border-box !important;
       padding: 16px 24px !important;
@@ -150,6 +147,18 @@ export const FASRUN_DRAWER_CSS = `
     @media(max-width:768px) {
       .fr-form-grid, .two-col-fields { grid-template-columns: minmax(0,1fr) !important; }
     }
+    @media(max-width:540px) {
+      :scope > :is(header,.drawer-header,.fr-drawer-header),
+      :scope > footer.fr-drawer-footer-compact, .fr-form-body, :scope > .drawer-body, .fr-form-footer, .drawer-footer {
+        padding-inline: 14px !important;
+      }
+      :scope > header { gap: 6px !important; }
+    }
+  }
+  @scope (.fr-drawer, dialog.fr-drawer-motion) to (.fr-backdrop, dialog, .fr-dialog) {
+    :scope {
+      font: 400 13px/1.5 var(--fasrun-font-sans) !important;
+    }
     :scope[data-fullscreen] {
       width: 100vw !important;
       height: 100dvh !important;
@@ -168,11 +177,7 @@ export const FASRUN_DRAWER_CSS = `
       background: var(--fasrun-bg-canvas);
     }
     @media(max-width:540px) {
-      :scope > :is(header,.drawer-header,.fr-drawer-header),
-      :scope[data-fullscreen] > header, :scope > footer.fr-drawer-footer-compact, .fr-form-body, :scope > .drawer-body, .fr-form-footer, .drawer-footer {
-        padding-inline: 14px !important;
-      }
-      :scope > header { gap: 6px !important; }
+      :scope[data-fullscreen] > header { padding-inline: 14px !important; }
     }
   }
 }

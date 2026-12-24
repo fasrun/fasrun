@@ -256,6 +256,27 @@ it('keeps only an inert, scrubbed drawer during exit and cleans it up when the m
   }
 });
 
+it('lets a panel own its spacing without changing nested standard drawers', () => {
+  const close = vi.fn();
+  const { container, unmount } = renderElement(
+    <SlideOverDrawer title="Panel" layout="panel" onClose={close}>
+      <section>Custom content</section>
+      <SlideOverDrawer title="Settings" onClose={close}>
+        Settings
+      </SlideOverDrawer>
+    </SlideOverDrawer>,
+  );
+  try {
+    const [panel, settings] = container.querySelectorAll('.fr-drawer');
+    expect(panel?.getAttribute('data-layout')).toBe('panel');
+    expect(panel?.querySelector(':scope > .fr-overlay-content > section')?.textContent).toBe('Custom content');
+    expect(settings?.hasAttribute('data-layout')).toBe(false);
+    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-drawer:not([data-layout=panel])');
+  } finally {
+    unmount();
+  }
+});
+
 it('keeps nested modal actions outside scrolling content and scopes both shared layout layers', () => {
   const close = vi.fn();
   const { container, unmount } = renderElement(
