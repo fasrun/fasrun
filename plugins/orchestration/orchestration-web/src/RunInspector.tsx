@@ -1,4 +1,5 @@
-import { RunStatusBadge, runStatus } from './RunStatus.js';
+import { RunTerminal } from './RunTerminal.js';
+import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
 import { TicketBadge } from '@fasrun/ui';
 import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -246,7 +247,7 @@ export function RunBody(
     runSummary(props);
   const [chat, setChat] = useState(false);
   const [query, setQuery] = useState('');
-  const { logs, lines, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);
+  const { logs, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);
   const canReadLogs = !!run && !!context?.loadLogs && state !== 'queued';
   const lineCount = logs?.reduce((total, item) => total + item.text.replace(/\n$/, '').split('\n').length, 0);
   function exportLogs() {
@@ -357,7 +358,8 @@ export function RunBody(
                 <RunStatusBadge className="wi-right" state={state} fallback={status} />
               </div>
             )}
-            <div className="wr-lines">
+            <div className="wr-lines" data-streaming={!chat && canReadLogs && !!logs?.length}>
+              {!chat && logError && !!logs?.length && <span role="alert">刷新失败，已保留上次日志</span>}
               {props.error ||
                 (!context ? (
                   '正在读取执行记录…'
@@ -424,21 +426,23 @@ export function RunBody(
                     ) : context.loadLogs ? (
                       state === 'queued' ? (
                         <small>等待调度…</small>
-                      ) : logError ? (
+                      ) : logError && !logs?.length ? (
                         <span role="alert">日志读取失败</span>
                       ) : (
-                        <section className="wr-log" aria-label="脱敏执行日志">
-                          {lines?.length ? (
-                            lines.map((line) => (
-                              <div key={line.seq} data-stream={line.stream}>
-                                <b>{line.stream}</b>
-                                <code>{line.text}</code>
-                              </div>
-                            ))
-                          ) : (
-                            <small>{empty}</small>
-                          )}
-                        </section>
+                        <RunTerminal
+                          logs={logs}
+                          empty={empty}
+                          query={query}
+                          live={isLiveRun(state)}
+                          running={
+                            state === 'running' && (
+                              <>
+                                <RunClock run={run} />
+                                {usage && ' · ' + usage}
+                              </>
+                            )
+                          }
+                        />
                       )
                     ) : context.auditEvents === undefined ? (
                       <small>当前无权查看执行日志。</small>

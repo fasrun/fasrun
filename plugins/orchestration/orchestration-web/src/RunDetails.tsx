@@ -1,3 +1,4 @@
+import type { LogFrame } from './terminal-stream.js';
 import { isLiveRun } from './RunStatus.js';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog, Pause, Play, RefreshCw, X } from '@fasrun/ui';
@@ -75,7 +76,7 @@ export function QueueReason({ run, context }: { run: Run; context: InspectorCont
 
 export function useRunLogs(run: Run | undefined, load: InspectorContext['loadLogs'], query: string) {
   const [revision, refresh] = useState(0);
-  const [logs, update] = useState<{ seq: number; text: string; stream: string }[]>();
+  const [logs, update] = useState<LogFrame[]>();
   const [failed, fail] = useState(false);
   const id = run?.id;
   const status = run?.status;
@@ -89,7 +90,10 @@ export function useRunLogs(run: Run | undefined, load: InspectorContext['loadLog
         if (!document.hidden) {
           const items = await load(id, ctrl.signal);
           if (!ctrl.signal.aborted) {
-            update(items);
+            // The API returns a rolling snapshot. Keep the rendered stream stable between frames.
+            update((previous) =>
+              previous?.length === items.length && previous.at(-1)?.seq === items.at(-1)?.seq ? previous : items,
+            );
             fail(false);
           }
         }
@@ -105,7 +109,6 @@ export function useRunLogs(run: Run | undefined, load: InspectorContext['loadLog
     };
   }, [id, status, revision, load, active]);
   const keyword = query.trim().toLowerCase();
-  const lines = logs?.filter((x) => x.text.toLowerCase().includes(keyword));
   const empty = keyword ? '暂无匹配日志' : active ? '等待节点回传日志…' : '暂无执行日志';
-  return { logs, lines, failed, empty: logs ? empty : '正在读取日志…', refresh: () => refresh((n) => n + 1) };
+  return { logs, failed, empty: logs ? empty : '正在读取日志…', refresh: () => refresh((n) => n + 1) };
 }

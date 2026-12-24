@@ -1,3 +1,4 @@
+import type { LogFrame } from './terminal-stream.js';
 import { isLiveRun, runStatus } from './RunStatus.js';
 import { People, MergeConditions, ReviewList, layerNames } from './WorkReview.js';
 import { cumulativeCost, WorkRuns } from './WorkRuns.js';
@@ -42,7 +43,7 @@ export interface InspectorContext {
   paused?: boolean;
   canObserve?: boolean;
   intervene?: (action: Intervention) => Promise<void>;
-  loadLogs?: (id: string, signal: AbortSignal) => Promise<{ seq: number; stream: string; text: string }[]>;
+  loadLogs?: (id: string, signal: AbortSignal) => Promise<LogFrame[]>;
   planned?: MachineInfo & { branch?: string; auto: boolean; executor: 'auto' };
   intakeMs?: number;
   intakeConfirmationMs?: number;
@@ -562,7 +563,7 @@ export function WorkInspector({
         </>
       )}
       <h2 title={work.title}>{work.title}</h2>
-      <Badge work={work} showIcon />
+      {full && <Badge work={work} showIcon />}
     </div>
   );
   const { edit, buttons } = useInterventions({ context, refresh: () => retry((n) => n + 1) });
@@ -621,6 +622,7 @@ export function WorkInspector({
               ) : (
                 <>
                   <code title={work.id}>{work.key}</code>
+                  <Badge work={work} showIcon />
                   <TicketBadge ticket={work} />
                 </>
               )}

@@ -1197,13 +1197,17 @@ it('TC-UI-003 keeps editing in full details and authorized controls in the lates
       });
     expect(container.querySelectorAll('.wi-progress li[data-state=running]')).toHaveLength(1);
     expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent).toBe('执行中');
-    expect(container.querySelector('.fr-drawer[data-layout=panel] .wi-heading[data-full=false]')).toBeTruthy();
+    expect(
+      container.querySelector('.fr-drawer[data-layout=panel] .wi-heading[data-full=false] .wi-top > code + .wl-badge'),
+    ).toBeTruthy();
+    expect(container.querySelector('.wi-title .wl-badge')).toBeNull();
     expect(Array.from(container.querySelectorAll('.wi-foot button'), (button) => button.textContent)).toEqual([
       '终端 #2',
       '查看完整详情',
     ]);
     click('查看完整详情');
     expect(container.querySelector('.fr-drawer[data-layout=panel] .wi-content[data-full=true]')).toBeTruthy();
+    expect(container.querySelector('.wi-heading[data-full=true] .wi-title h2 + .wl-badge')).toBeTruthy();
     expect(container.querySelector('.wi-heading')?.textContent).not.toContain('工作操作');
     click('编辑工作');
     expect(onEditWork).toHaveBeenCalledWith(buildState().works[0]!.id);
