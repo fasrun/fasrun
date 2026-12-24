@@ -9,6 +9,7 @@ import {
   computePemCertFingerprint256,
   type NodeGrpcClientOptions,
 } from '@fasrun/plugin-environment-backend';
+import { NODE_ENROLL_PATH } from '@fasrun/plugin-environment-common';
 import { CliError, CliErrorCodes } from '../errors.js';
 import type { NodeJoinStateFile } from './node-join-wizard.js';
 
@@ -85,7 +86,7 @@ export async function enrollNode(
     throw new CliError(CliErrorCodes.CONFIG_INVALID, '未检测到可用的 Codex、Claude Code 或 agy，请先安装执行器。');
   const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const publicKey = pair.publicKey.export({ format: 'pem', type: 'spki' });
-  const res = await fetchFn(input.controlPlaneUrl + '/api/environment/v1/machines/enroll', {
+  const res = await fetchFn(input.controlPlaneUrl + NODE_ENROLL_PATH, {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(15000),

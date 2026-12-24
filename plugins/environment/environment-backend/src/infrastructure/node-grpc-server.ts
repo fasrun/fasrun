@@ -48,6 +48,7 @@ export interface HeartbeatScanResult {
 }
 
 export interface NodeGrpcServerOptions {
+  readonly additionalHost?: string;
   readonly host?: string;
   readonly port?: number;
   readonly tls: NodeGrpcServerTlsConfig;
@@ -492,34 +493,39 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
   };
 
   return {
-    start() {
-      return new Promise((resolve, reject) => {
-        const credentials = grpc.ServerCredentials.createSsl(
-          toBuffer(options.tls.caCertPem),
-          [
-            {
-              private_key: toBuffer(options.tls.serverKeyPem),
-              cert_chain: toBuffer(options.tls.serverCertPem),
-            },
-          ],
-          true, // Strictly require & verify client certificates (mTLS)
-        );
+    async start() {
+      const credentials = grpc.ServerCredentials.createSsl(
+        toBuffer(options.tls.caCertPem),
+        [
+          {
+            private_key: toBuffer(options.tls.serverKeyPem),
+            cert_chain: toBuffer(options.tls.serverCertPem),
+          },
+        ],
+        true, // Strictly require & verify client certificates (mTLS)
+      );
 
-        server.bindAsync(`${host}:${requestedPort}`, credentials, (err, port) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          boundPort = port;
-          if (heartbeatScanIntervalMs > 0 && !stopped) {
-            scanTimer = setInterval(() => {
-              void scanHeartbeats();
-            }, heartbeatScanIntervalMs);
-            scanTimer.unref();
-          }
-          resolve({ host, port });
+      const bind = (address: string, port: number) =>
+        new Promise<number>((resolve, reject) => {
+          server.bindAsync(address + ':' + port, credentials, (err, bound) => (err ? reject(err) : resolve(bound)));
         });
-      });
+      const port = await bind(host, requestedPort);
+      if (options.additionalHost && options.additionalHost !== host) {
+        try {
+          await bind(options.additionalHost, port);
+        } catch (error) {
+          server.forceShutdown();
+          throw error;
+        }
+      }
+      boundPort = port;
+      if (heartbeatScanIntervalMs > 0 && !stopped) {
+        scanTimer = setInterval(() => {
+          void scanHeartbeats();
+        }, heartbeatScanIntervalMs);
+        scanTimer.unref();
+      }
+      return { host, port };
     },
 
     async stop() {

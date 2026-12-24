@@ -136,7 +136,7 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
                 key={node.nodeId}
                 testId={`admin-node-card-${node.hostname}`}
                 title={node.hostname}
-                subtitle={`机器主人：${node.ownerName} · 绑定团队：${node.teamNames.join('、')} · 架构：${node.osArch}`}
+                subtitle={`机器签发：${node.ownerName} · 绑定团队：${node.teamNames.join('、')} · 架构：${node.osArch}`}
                 actions={
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
                     <span

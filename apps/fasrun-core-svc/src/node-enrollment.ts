@@ -12,6 +12,7 @@ import {
   type EnvironmentRepository,
 } from '@fasrun/plugin-environment-backend';
 import {
+  NODE_ENROLL_PATH,
   ExecutionNodeDeclarationSchema,
   evaluateNodeVersionPolicy,
   type NodeVersionPolicy,
@@ -32,6 +33,7 @@ interface JoinOptions {
   keyPath: string;
   caPem: string;
   serverName?: string;
+  lanAddress?: () => string | undefined;
   port: () => number | undefined;
   allowedTeams: (orgId: string, memberId: string) => Promise<string[]>;
 }
@@ -87,13 +89,21 @@ export function createNodeEnrollment(server: FastifyInstance, options: JoinOptio
     const now = Date.now();
     for (const [key, g] of grants)
       if (g.expires <= now || (g.orgId === orgId && g.memberId === memberId)) grants.delete(key);
-    const token = 'frn_join_' + randomBytes(32).toString('base64url');
+    const lanAddress = options.lanAddress?.();
+    // The authenticated portal carries the public trust anchor out of band.
+    const suffix = lanAddress
+      ? '.' +
+        new X509Certificate(options.caPem).raw.toString('base64url') +
+        '.' +
+        (options.serverName ?? new URL(lanAddress).hostname)
+      : '';
+    const token = 'frn_join_' + randomBytes(32).toString('base64url') + suffix;
     const expires = now + 600000;
     grants.set(digest(token), { orgId, memberId, teamIds, expires });
     return { token, expiresAt: new Date(expires).toISOString() };
   }
   server.post(
-    '/api/environment/v1/machines/enroll',
+    NODE_ENROLL_PATH,
     {
       bodyLimit: 16384,
       config: {
@@ -106,7 +116,7 @@ export function createNodeEnrollment(server: FastifyInstance, options: JoinOptio
     },
     async (req, reply) => {
       reply.header('cache-control', 'no-store');
-      const token = /^Bearer (frn_join_[\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
+      const token = /^Bearer (frn_join_[\w-]{43}(?:\.[\w-]+\.[\w.-]+)?)$/.exec(req.headers.authorization ?? '')?.[1];
       const key = digest(token ?? '');
       const grant = grants.get(key);
       if (!grant || grant.expires <= Date.now())

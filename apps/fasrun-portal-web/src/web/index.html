@@ -53,7 +53,10 @@
         background: #1b56c6;
       }
       .boot progress:indeterminate::-webkit-progress-bar {
-        background: linear-gradient(to right, transparent, #1b56c6, transparent) center / 55% 100% no-repeat #d5e1f0;
+        background: #1b56c6;
+        width: 55%;
+        border-radius: inherit;
+        transform: translateX(41%);
       }
       @media (prefers-reduced-motion: no-preference) {
         .boot progress:indeterminate::-webkit-progress-bar {
@@ -61,10 +64,10 @@
         }
         @keyframes waiting {
           from {
-            background-position: left;
+            transform: translateX(0);
           }
           to {
-            background-position: right;
+            transform: translateX(82%);
           }
         }
       }
