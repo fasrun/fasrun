@@ -24,9 +24,11 @@ export function servicePath() {
 }
 const env = () => ({ HOME: homedir(), PATH: servicePath() });
 const version = async (command: string, args: string[], pattern: RegExp) => {
+  const commandPath = executable(command);
+  if (!commandPath) return undefined;
   try {
     return (
-      await exec(command, args, { env: env(), timeout: 1500, killSignal: 'SIGKILL', maxBuffer: 8192 })
+      await exec(commandPath, args, { env: env(), timeout: 1500, killSignal: 'SIGKILL', maxBuffer: 8192 })
     ).stdout.match(pattern)?.[1];
   } catch {
     return undefined;
@@ -63,6 +65,8 @@ export async function runtimeLabels() {
 }
 // Never open a credential file or capture the output of an authentication command.
 function loggedIn(key: ExecutorKey, command: string): Promise<boolean> {
+  const commandPath = executable(command);
+  if (!commandPath) return Promise.resolve(false);
   const markers = {
     codex: ['.codex/auth.json'],
     'claude-code': ['.claude/.credentials.json'],
@@ -71,12 +75,12 @@ function loggedIn(key: ExecutorKey, command: string): Promise<boolean> {
   if (markers.some((marker) => existsSync(join(homedir(), marker)))) return Promise.resolve(true);
   return new Promise((resolve) => {
     const child = spawn(
-      command,
+      commandPath,
       key === 'codex' ? ['login', 'status'] : key === 'agy' ? ['usage'] : ['auth', 'status'],
       {
         env: env(),
         stdio: 'ignore',
-        timeout: 1500,
+        timeout: 4000,
         killSignal: 'SIGKILL',
       },
     );
