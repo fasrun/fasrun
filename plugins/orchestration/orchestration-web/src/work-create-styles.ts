@@ -1,7 +1,8 @@
 export const workCreateStyles = `
 .fr-drawer[data-size=lg]:has(.wc-heading){width:min(820px,96vw);box-sizing:border-box;border-left:1px solid var(--fasrun-border-default);font-size:13.5px}
 .fr-drawer>header:has(.wc-heading){background:var(--fasrun-bg-surface);height:auto;align-items:flex-start;padding:20px 24px 16px;gap:12px;border-color:var(--fasrun-border-default)}
-.fr-drawer .wc-heading h2{margin:0;font:700 20px/1.25 var(--fasrun-font-sans);letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
+.fr-drawer .wc-heading .wc-edit-label{display:inline-flex;padding:2px 8px;margin-bottom:6px;border:1px solid light-dark(#fed7aa,#9a3412);border-radius:6px;background:light-dark(#fff7ed,#431407);color:light-dark(#c2410c,#fdba74);font:500 11.5px/1.4 var(--fasrun-font-sans)}
+.fr-drawer .wc-heading h2{overflow-wrap:anywhere;margin:0;font:700 20px/1.25 var(--fasrun-font-sans);letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
 .fr-drawer .wc-heading p{font:400 13px/1.5 var(--fasrun-font-sans);margin:5px 0 0;color:var(--fasrun-color-text-muted)}
 .fr-drawer .wc-form[data-fasrun-form]{
   container-type:inline-size;overflow-wrap:anywhere;

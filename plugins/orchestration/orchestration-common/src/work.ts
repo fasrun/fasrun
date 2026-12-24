@@ -51,6 +51,7 @@ export interface WorkRecord {
   readonly projectId: string;
   readonly sourceEventKey: string;
   readonly title: string;
+  readonly description?: string;
   readonly workType?: WorkType;
   readonly source?: WorkSource;
   readonly callMode?: WorkCallMode;

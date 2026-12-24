@@ -410,6 +410,7 @@ export function WorkInspector({
   initialRunId,
   startFull = true,
   onInspectDetail,
+  onEditWork,
   close,
   decision,
   todos,
@@ -420,6 +421,7 @@ export function WorkInspector({
   initialTab?: WorkDetailTabKey;
   initialRunId?: string | undefined;
   startFull?: boolean;
+  onEditWork?: ((id: string) => void) | undefined;
   onInspectDetail?: ((id: string) => () => void) | undefined;
   close: () => void;
   decision: WorkDecision | undefined;
@@ -430,8 +432,8 @@ export function WorkInspector({
   const context = loaded?.id === inputWork.id ? loaded : undefined;
   const work = context?.workKey ? { ...inputWork, key: context.workKey } : inputWork;
   const [full, setFull] = useState(startFull || !!initialRunId);
-  const [editingId, setEditingId] = useState<string>();
-  const editing = editingId === work.id;
+  const [actionsId, setActionsId] = useState<string>();
+  const showActions = actionsId === work.id;
   const [runId, setRunId] = useState(initialRunId ?? (initialTab === 'executions' ? 'latest' : ''));
   const openRun = (id: string) => {
     setFull(true);
@@ -550,7 +552,7 @@ export function WorkInspector({
     ['累计成本', cost.text],
   ];
   const toggle = () => {
-    setEditingId(undefined);
+    setActionsId(undefined);
     if (!full) returnTo('spec');
     setFull(!full);
   };
@@ -566,7 +568,7 @@ export function WorkInspector({
       <Badge work={work} showIcon />
     </div>
   );
-  const canEdit = !!context?.intervene && !!context.availableActions?.length;
+  const canIntervene = !!context?.intervene && !!context.availableActions?.length;
   const { edit, buttons } = useInterventions({ context, refresh: () => retry((n) => n + 1) });
   const waited = useWaitLabel(decision?.createdAt);
   const timeline = <Timeline run={run} row={row} context={context} waited={waited} />;
@@ -638,13 +640,23 @@ export function WorkInspector({
                         回答提问
                       </button>
                     )}
-                    {canEdit && (
+                    {canIntervene && (
+                      <button
+                        type="button"
+                        aria-expanded={showActions}
+                        aria-controls={prefix + 'actions'}
+                        onClick={() => setActionsId(showActions ? undefined : work.id)}
+                      >
+                        工作操作
+                      </button>
+                    )}
+                    {onEditWork && (
                       <button
                         type="button"
                         className="wi-brand"
-                        aria-expanded={editing}
-                        aria-controls={prefix + 'actions'}
-                        onClick={() => setEditingId(editing ? undefined : work.id)}
+                        data-testid="edit-work-btn"
+                        aria-haspopup="dialog"
+                        onClick={() => onEditWork(work.id)}
                       >
                         <PenLine size={13} />
                         编辑工作
@@ -655,22 +667,22 @@ export function WorkInspector({
                     </button>
                   </>
                 ) : (
-                  <button data-testid="open-full-work-detail-btn" onClick={toggle}>
+                  <button className="wi-expand" data-testid="open-full-work-detail-btn" onClick={toggle}>
                     <ExpandIcon />
                     完整详情
                   </button>
                 )}
               </div>
             </div>
-            {full && canEdit && (
+            {full && canIntervene && (
               <div
                 id={prefix + 'actions'}
                 className="wi-interventions"
                 role="group"
                 aria-label="工作操作"
-                hidden={!editing}
+                hidden={!showActions}
               >
-                {editing && edit}
+                {showActions && edit}
               </div>
             )}
             {!full && title}
@@ -909,13 +921,18 @@ export function WorkInspector({
             </small>
           ) : (
             <>
-              {canEdit && (
+              {canIntervene && (
                 <button
                   type="button"
-                  aria-expanded={editing}
+                  aria-expanded={showActions}
                   aria-controls={prefix + 'actions'}
-                  onClick={() => setEditingId(editing ? undefined : work.id)}
+                  onClick={() => setActionsId(showActions ? undefined : work.id)}
                 >
+                  工作操作
+                </button>
+              )}
+              {onEditWork && (
+                <button type="button" aria-haspopup="dialog" onClick={() => onEditWork(work.id)}>
                   <PenLine size={13} />
                   编辑
                 </button>
@@ -933,15 +950,15 @@ export function WorkInspector({
             {full ? '快捷预览' : '查看完整详情'}
           </button>
           {full && <button onClick={close}>关闭</button>}
-          {!full && canEdit && (
+          {!full && canIntervene && (
             <div
               id={prefix + 'actions'}
               className="wi-interventions"
               role="group"
               aria-label="工作操作"
-              hidden={!editing}
+              hidden={!showActions}
             >
-              {editing && edit}
+              {showActions && edit}
             </div>
           )}
         </div>

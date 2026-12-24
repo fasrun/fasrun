@@ -29,7 +29,16 @@ const RecordTriageConfidenceInputSchema = z.object({
 import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
 import { registerRiskMergeRoutes } from './risk-merge-routes.js';
 
+const EditWorkDetails = z
+  .object({
+    title: CreateWorkbenchWorkInputSchema.shape.title,
+    description: z.string().trim().max(4000),
+    version: z.number().int().positive(),
+  })
+  .strict();
+
 export interface RegisterOrchestrationRoutesOptions {
+  editWorkDetails?: (id: string, details: z.infer<typeof EditWorkDetails>, request: FastifyRequest) => Promise<unknown>;
   intervene?: (input: {
     orgId: string;
     workId: string;
@@ -144,6 +153,34 @@ export function registerOrchestrationRoutes(
         }
       },
     );
+  if (options.editWorkDetails) {
+    server.put(
+      prefix + '/works/:id/details',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.intervene',
+            risk: { readOnly: false, destructive: false, idempotent: true },
+            summary: 'Edit the title and description of an existing work',
+          },
+        },
+      },
+      async (request, reply) => {
+        if (!request.fasrunPrincipal) return reply.status(401).send({ status: 401 });
+        try {
+          return reply.send(
+            await options.editWorkDetails!(
+              (request.params as { id: string }).id,
+              EditWorkDetails.parse(request.body),
+              request,
+            ),
+          );
+        } catch (error) {
+          return sendOrchestrationError(reply, error);
+        }
+      },
+    );
+  }
   if (options.intervene)
     for (const action of ['pause', 'resume', 'cancel', 'retry'] as const) {
       server.post(
