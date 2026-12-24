@@ -1,3 +1,4 @@
+import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
@@ -839,17 +840,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     });
   }
 
+  const orchestrationDb = createDatabaseService(pool, 'orchestration');
+  const orchestrationRepository = createOrchestrationRepository(orchestrationDb);
+
+  const resolveWorkSeq = async (orgId: string, workId: string) =>
+    (await orchestrationRepository.findWorkById(orgId, workId))?.workSeq;
   const envDb = createDatabaseService(pool, 'environment');
-  const environmentRepository = createEnvironmentRepository(envDb);
+  const environmentRepository = createEnvironmentRepository(envDb, resolveWorkSeq);
   const versionPolicy = resolveNodeVersionPolicy(config);
   const nodeRegistryService = createNodeRegistryService({
     repository: environmentRepository,
     audit,
     versionPolicy,
   });
-  const orchestrationDb = createDatabaseService(pool, 'orchestration');
-  const orchestrationRepository = createOrchestrationRepository(orchestrationDb);
-
   const deviceAuthService = createDeviceAuthService({
     audit,
     verifyRegisteredClient: async ({ orgId, clientId }) => {
@@ -897,6 +900,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         .filter((node) => node.ownerMemberId === memberId)
         .map((node) => ({
           id: node.id,
+          nodeCode: node.nodeCode,
           name: node.name,
           status: node.status,
           version: node.nodeVersion,
@@ -925,7 +929,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const entryDb = createDatabaseService(pool, 'entry');
   const entryEventStreamHub = createEntryEventStreamHub();
   const todoNotificationService = createTodoNotificationService({
-    repository: createEntryTodoNotificationRepository(entryDb),
+    repository: createEntryTodoNotificationRepository(entryDb, resolveWorkSeq),
     audit,
     eventHub: entryEventStreamHub,
     onTodoResolved: (event) => lifecycle.resolved(event),
@@ -933,7 +937,39 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(options.entryOutboxDelivery ? { outboxDelivery: options.entryOutboxDelivery } : {}),
     ...(options.entryClock ? { clock: options.entryClock } : {}),
   });
+  const entrySearchRepo = createEntrySearchRepository(entryDb);
+  const tickets = (orgId: string, ids: string[]) => entrySearchRepo.ticketLabels!(orgId, ids);
+  function workTicket(sourceEventKey: string, indexed: ReturnType<typeof externalTicketFields> | undefined) {
+    const externalUrl = githubIssueUrl(sourceEventKey);
+    const fallback = externalUrl ? ticketFromUrl(externalUrl) : undefined;
+    const fields = indexed?.externalTicketKey ? indexed : (fallback ?? externalTicketFields());
+    return { ...fields, externalUrl: fields.externalTicketKey === fallback?.externalTicketKey ? externalUrl : null };
+  }
   registerEntryTodoNotificationRoutes(assembled.server, {
+    async decorateTodos(orgId, items) {
+      const ids = items.map((t) => t.workId);
+      const [labels, latest, refs] = await Promise.all([
+        orchestrationRepository.workLabels(orgId, ids),
+        latestWorkRuns(
+          envDb,
+          orgId,
+          items.map((t) => ({ id: t.workId, teamId: t.teamId })),
+        ),
+        tickets(orgId, ids),
+      ]);
+      return items.map((t) => {
+        const work = labels.get(t.workId),
+          run = latest.get(t.workId);
+        if (!work || work.teamId !== t.teamId) return t;
+        return {
+          ...t,
+          workKey: work.workKey,
+          ...workTicket(work.sourceEventKey, refs.get(t.workId)),
+          executionCode: run?.executionCode ?? null,
+          nodeCode: run?.nodeCode ?? null,
+        };
+      });
+    },
     teamScope: (request) => request.fasrunScope?.teamId,
     prefix: '/api/entry/v1',
     todoNotificationService,
@@ -944,18 +980,47 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
 
-  const entrySearchRepo = createEntrySearchRepository(entryDb);
   const defaultSearchAuthzCheck: SearchAuthzCheckFn = async (checkInput) => {
+    const { orgId, principalId, scopeTeam, entityType, entityId } = checkInput;
+    let teamId = checkInput.teamId ?? scopeTeam;
+    if (entityType === 'node') {
+      const n = await environmentRepository.findNodeById(orgId, entityId);
+      if (!n || n.certRevokedAt || n.status === 'revoked') return false;
+      const { admin, teams } = await machineTeams(orgId, principalId);
+      const shared = teams.find(
+        (t) =>
+          (!scopeTeam || t.id === scopeTeam) &&
+          (n.teamIds.includes(t.id) ||
+            (!n.teamIds.length &&
+              n.enabledCallModes.includes('team_api') &&
+              !n.enabledCallModes.includes('personal_subscription'))),
+      );
+      if (!shared && (scopeTeam || (!admin && n.ownerMemberId !== principalId))) return false;
+      teamId = shared?.id;
+    }
+    if (entityType === 'todo') {
+      const mine = await todoNotificationService.listTodos({
+        orgId,
+        memberId: principalId,
+        ...(teamId ? { teamId } : {}),
+      });
+      if (!mine.some((t) => t.id === entityId)) return false;
+    }
+    if ((entityType === 'spec' || entityType === 'drift') && checkInput.repo) {
+      const repo = await knowledgeRepo.getRepoSetting(orgId, checkInput.repo);
+      if (!repo || (scopeTeam && scopeTeam !== repo.teamId)) return false;
+      teamId = repo.teamId ?? undefined;
+    }
     const decision = await identityAuthzService.check({
       orgId: checkInput.orgId,
       principalId: checkInput.principalId,
       principalKind: 'member',
       permission: checkInput.permission,
-      ...(checkInput.teamId ? { teamId: checkInput.teamId } : {}),
+      ...(teamId ? { teamId } : {}),
       resource: {
         entityType: checkInput.entityType,
         entityId: checkInput.entityId,
-        ...(checkInput.teamId ? { teamId: checkInput.teamId } : {}),
+        ...(teamId ? { teamId } : {}),
       },
       requestId: `search:${checkInput.entityType}:${checkInput.entityId}`,
     });
@@ -973,6 +1038,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerEntrySearchRoutes(assembled.server, {
     prefix: '/api/entry/v1',
     searchService: unifiedSearchService,
+    teamScope: (request) => request.fasrunScope?.teamId,
   });
 
   const governanceDb = createDatabaseService(pool, 'governance');
@@ -1041,6 +1107,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     prefix: '/api/governance/v1',
     budgetService: governanceBudgetService,
     securityPolicyService,
+    businessCodes: (orgId, ids, req) => entrySearchRepo.businessCodes!(orgId, ids, req.fasrunScope?.teamId),
     auditQueryService: governanceAuditQueryService,
     pluginGovernanceService,
     isPlatformAuditor: async ({ orgId, principalId }) => {
@@ -1179,100 +1246,108 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     },
   });
-  assembled.server.get(machinePath, machineAccess('List owned and shared execution nodes'), async (request, reply) => {
-    if (!request.fasrunPrincipal) return reply.status(401).send();
-    const { orgId, memberId, visible, teams, visibleIds } = await machineScope(request);
-    const [nodes, members] = await Promise.all([
-      environmentRepository.listNodes(orgId),
-      identityDirectoryRepo.listMembers(orgId),
-    ]);
-    const names = new Map(members.map((m) => [m.id, m.name]));
-    const visibleNodes = nodes.filter(visible);
-    const tasks = new Map<string, string[]>();
-    await Promise.all(
-      visibleNodes
-        .filter((n) => n.activeRuns > 0)
-        .map(async (n) => {
-          const active = (await environmentRepository.listActiveRunsForNode(orgId, n.id)).filter(
-            (run) => run.teamId && visibleIds.includes(run.teamId),
-          );
-          const words = await Promise.all(
-            active.map(async (run) => {
-              const work = await orchestrationRepository.findWorkById(orgId, run.workId);
-              return work?.teamId === run.teamId ? [run.workId, work.title] : [];
-            }),
-          );
-          tasks.set(n.id, words.flat());
-        }),
-    );
-    const items = visibleNodes.map((n) => {
-      const owned = n.ownerMemberId === memberId;
-      const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
-      const teamIds = n.teamIds.filter((id) => (owned ? teams.some((t) => t.id === id) : visibleIds.includes(id)));
+  for (const listPath of [machinePath, '/api/environment/v1/nodes'])
+    assembled.server.get(listPath, machineAccess('List owned and shared execution nodes'), async (request, reply) => {
+      if (!request.fasrunPrincipal) return reply.status(401).send();
+      const { orgId, memberId, visible, teams, visibleIds } = await machineScope(request);
+      const [nodes, members] = await Promise.all([
+        environmentRepository.listNodes(orgId),
+        identityDirectoryRepo.listMembers(orgId),
+      ]);
+      const names = new Map(members.map((m) => [m.id, m.name]));
+      const visibleNodes = nodes.filter(visible);
+      const tasks = new Map<string, string[]>();
+      await Promise.all(
+        visibleNodes
+          .filter((n) => n.activeRuns > 0)
+          .map(async (n) => {
+            const active = (await environmentRepository.listActiveRunsForNode(orgId, n.id)).filter(
+              (run) => run.teamId && visibleIds.includes(run.teamId),
+            );
+            const words = await Promise.all(
+              active.map(async (run) => {
+                const work = await orchestrationRepository.findWorkById(orgId, run.workId);
+                return work?.teamId === run.teamId ? [work.workKey, run.executionCode, work.title] : [];
+              }),
+            );
+            tasks.set(n.id, words.flat());
+          }),
+      );
+      const items = visibleNodes.map((n) => {
+        const owned = n.ownerMemberId === memberId;
+        const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
+        const teamIds = n.teamIds.filter((id) => (owned ? teams.some((t) => t.id === id) : visibleIds.includes(id)));
+        return {
+          nodeId: n.id,
+          nodeCode: n.nodeCode,
+          hostname: n.name,
+          runtimeLabels: Object.fromEntries(
+            Object.entries(n.labels).filter(([key]) => ['node', 'go', 'postgres', 'chrome'].includes(key)),
+          ),
+          deviceType: n.labels['deviceType'],
+          ownerName: names.get(n.ownerMemberId) ?? '—',
+          ...(tasks.has(n.id) ? { tasks: tasks.get(n.id) } : {}),
+          paused: n.labels['fasrun.paused'] === 'true',
+          owned,
+          version: n.nodeVersion,
+          status: !policy.compatible ? 'incompatible' : n.status === 'online' && n.activeRuns > 0 ? 'busy' : n.status,
+          ...(policy.compatible ? {} : { upgradeHint: policy.upgradeHint }),
+          lastSeenAt: n.lastSeenAt,
+          enabledCallModes: n.enabledCallModes,
+          maxConcurrency: n.maxConcurrency,
+          activeRuns: n.activeRuns,
+          osArch: [n.labels['os'], n.labels['arch']].filter(Boolean).join('/'),
+          teamIds,
+          servedTeams: teamIds.map((id) => teams.find((t) => t.id === id)!.name),
+          orgShared:
+            !n.teamIds.length &&
+            n.enabledCallModes.includes('team_api') &&
+            !n.enabledCallModes.includes('personal_subscription'),
+          ...(owned
+            ? {
+                revision: n.settingsRevision ?? 0,
+                executors: n.executors.map((x) => x.executor + ' ' + x.version),
+                mtlsCertExpiresAt: n.labels['fasrun.certExpiresAt'],
+                canConfigure: teamIds.length === n.teamIds.length,
+              }
+            : {}),
+        };
+      });
       return {
-        nodeId: n.id,
-        hostname: n.name,
-        runtimeLabels: Object.fromEntries(
-          Object.entries(n.labels).filter(([key]) => ['node', 'go', 'postgres', 'chrome'].includes(key)),
-        ),
-        deviceType: n.labels['deviceType'],
-        ownerName: names.get(n.ownerMemberId) ?? '—',
-        ...(tasks.has(n.id) ? { tasks: tasks.get(n.id) } : {}),
-        paused: n.labels['fasrun.paused'] === 'true',
-        owned,
-        version: n.nodeVersion,
-        status: !policy.compatible ? 'incompatible' : n.status === 'online' && n.activeRuns > 0 ? 'busy' : n.status,
-        ...(policy.compatible ? {} : { upgradeHint: policy.upgradeHint }),
-        lastSeenAt: n.lastSeenAt,
-        enabledCallModes: n.enabledCallModes,
-        maxConcurrency: n.maxConcurrency,
-        activeRuns: n.activeRuns,
-        osArch: [n.labels['os'], n.labels['arch']].filter(Boolean).join('/'),
-        teamIds,
-        servedTeams: teamIds.map((id) => teams.find((t) => t.id === id)!.name),
-        orgShared:
-          !n.teamIds.length &&
-          n.enabledCallModes.includes('team_api') &&
-          !n.enabledCallModes.includes('personal_subscription'),
-        ...(owned
-          ? {
-              revision: n.settingsRevision ?? 0,
-              executors: n.executors.map((x) => x.executor + ' ' + x.version),
-              mtlsCertExpiresAt: n.labels['fasrun.certExpiresAt'],
-              canConfigure: teamIds.length === n.teamIds.length,
-            }
-          : {}),
+        items,
+        teams: teams.map((t) => ({ teamId: t.id, name: t.name })),
+        versionPolicy: (await distribution.release()).nodeVersionPolicy,
+        npm: distribution.npm,
+        ...(lanAddress ? { lanAddress } : {}),
+        canEnroll: !!enrollment,
       };
     });
-    return {
-      items,
-      teams: teams.map((t) => ({ teamId: t.id, name: t.name })),
-      versionPolicy: (await distribution.release()).nodeVersionPolicy,
-      npm: distribution.npm,
-      ...(lanAddress ? { lanAddress } : {}),
-      canEnroll: !!enrollment,
-    };
-  });
-  assembled.server.get(
-    machinePath + '/:id/runs',
-    machineAccess('Recent visible execution summaries for a node'),
-    async (request, reply) => {
-      if (!request.fasrunPrincipal) return reply.status(401).send();
-      const { orgId, visible, visibleIds } = await machineScope(request);
-      const n = await environmentRepository.findNodeById(orgId, (request.params as { id: string }).id);
-      if (!n || !visible(n)) return reply.status(404).send();
-      const runs = await memberNodeRuns(envDb, orgId, n.id, visibleIds);
-      const titles = new Map(
-        await Promise.all(
-          [...new Set(runs.map((r) => r.workId))].map(async (id) => {
-            const work = await orchestrationRepository.findWorkById(orgId, id);
-            return [id, work?.teamId && visibleIds.includes(work.teamId) ? work.title : undefined] as const;
+  for (const path of [machinePath + '/:id/runs', '/api/environment/v1/nodes/:nodeId/runs']) {
+    assembled.server.get(
+      path,
+      machineAccess('Recent visible execution summaries for a node'),
+      async (request, reply) => {
+        if (!request.fasrunPrincipal) return reply.status(401).send();
+        const { orgId, visible, visibleIds } = await machineScope(request);
+        const params = request.params as { id?: string; nodeId: string };
+        const n = await environmentRepository.findNodeById(orgId, params.id ?? params.nodeId);
+        if (!n || !visible(n)) return reply.status(404).send();
+        const runs = await memberNodeRuns(envDb, orgId, n.id, visibleIds);
+        const labels = await orchestrationRepository.workLabels(
+          orgId,
+          runs.map((r) => r.workId),
+        );
+        return {
+          items: runs.map((run) => {
+            const work = labels.get(run.workId);
+            return work?.teamId && visibleIds.includes(work.teamId)
+              ? { ...run, workKey: work.workKey, title: work.title }
+              : run;
           }),
-        ),
-      );
-      return { items: runs.map((run) => ({ ...run, title: titles.get(run.workId) })) };
-    },
-  );
+        };
+      },
+    );
+  }
   for (const remove of [false, true]) {
     assembled.server.post(
       machinePath + '/:id/' + (remove ? 'remove' : 'settings'),
@@ -1376,6 +1451,55 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerInsightRoutes(assembled.server, {
     prefix: '/api/insight/v1',
     insightQueryService,
+    async resolveTraceCode(orgId, code) {
+      if (/^WRK-/i.test(code)) {
+        const work = await orchestrationRepository.findWorkByKey(orgId, code);
+        return work && { workId: work.id };
+      }
+      const parsed = parseDisplayCode(code);
+      if (parsed?.kind === 'node' || (parsed?.kind === 'ulid' && parsed.code.startsWith('nod_'))) {
+        const node =
+          parsed.kind === 'node'
+            ? await environmentRepository.findNodeByCode(orgId, code)
+            : await environmentRepository.findNodeById(orgId, parsed.code);
+        return node ? { executionIds: await environmentRepository.runsForNode(orgId, node.id) } : undefined;
+      }
+      if (parsed?.kind !== 'execution') {
+        const docs = await entrySearchRepo.searchDocuments({ orgId, query: code, limit: 500 });
+        const workIds = docs.flatMap((d) => (d.entityType === 'work' ? [d.entityId] : d.workId ? [d.workId] : []));
+        return workIds.length ? { workIds } : undefined;
+      }
+      const run = await environmentRepository.findRunByExecutionCode(orgId, code);
+      return run && { executionId: run.id };
+    },
+    async labelsFor(orgId, items) {
+      const [works, runs, refs] = await Promise.all([
+        orchestrationRepository.workLabels(
+          orgId,
+          items.flatMap((t) => (t.workId ? [t.workId] : [])),
+        ),
+        environmentRepository.runLabels(
+          orgId,
+          items.flatMap((t) => (t.executionId ? [t.executionId] : [])),
+        ),
+        tickets(
+          orgId,
+          items.flatMap((t) => (t.workId ? [t.workId] : [])),
+        ),
+      ]);
+      return items.map((t) => {
+        const work = t.workId ? works.get(t.workId) : undefined;
+        const run = t.executionId ? runs.get(t.executionId) : undefined;
+        return {
+          ...(work && (work.teamId ?? null) === t.teamId
+            ? { workKey: work.workKey, workTitle: work.title, ...workTicket(work.sourceEventKey, refs.get(t.workId!)) }
+            : {}),
+          ...(run && (run.teamId ?? null) === t.teamId && (!t.workId || run.workId === t.workId)
+            ? { executionCode: run.executionCode, nodeCode: run.nodeCode }
+            : {}),
+        };
+      });
+    },
     usageInsightService,
     m5InsightService,
     productTelemetryService,
@@ -1595,6 +1719,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         .filter((node) => node.ownerMemberId === memberId)
         .map((node) => ({
           id: node.id,
+          nodeCode: node.nodeCode,
           name: node.name,
           status: node.status,
           version: node.nodeVersion,
@@ -1950,12 +2075,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   async function notifyIntake(
     db: OrgScopedDatabaseService,
-    work: { orgId: string; id: string; title: string; triggerMemberId: string },
+    work: { orgId: string; id: string; title: string; triggerMemberId: string; workSeq?: number },
     teamId: string,
     requestId: string,
     goal?: string,
   ) {
-    const entry = createTodoNotificationService({ repository: createEntryTodoNotificationRepository(db), audit });
+    const entry = createTodoNotificationService({
+      repository: createEntryTodoNotificationRepository(
+        db,
+        async (org, id) => work.workSeq ?? (await createOrchestrationRepository(db).findWorkById(org, id))?.workSeq,
+      ),
+      audit,
+    });
     const { orgId, id: workId, triggerMemberId: actorId } = work;
     const title = '确认受理 · ' + work.title;
     await entry.createTodo({
@@ -2145,6 +2276,34 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     });
   }
   async function workSummaries(request: FastifyRequest, items: readonly WorkRecord[]) {
+    const [runs, refs] = await Promise.all([
+      latestWorkRuns(envDb, request.fasrunPrincipal!.orgId, items),
+      tickets(
+        request.fasrunPrincipal!.orgId,
+        items.map((t) => t.id),
+      ),
+    ]);
+    const codes = ({ id, sourceEventKey }: WorkRecord) => {
+      const latest = runs.get(id);
+      return {
+        ...workTicket(sourceEventKey, refs.get(id)),
+        nodeCode: latest?.nodeCode ?? null,
+        latestExecutionId: latest?.id ?? null,
+        latestExecutionCode: latest?.executionCode ?? null,
+        executionCodes: latest?.executionCodes ?? [],
+        executionIds: latest?.executionIds ?? [],
+        latestRun: latest
+          ? {
+              id: latest.id,
+              nodeCode: latest.nodeCode,
+              executionCode: latest.executionCode,
+              status: latest.status,
+              attemptNumber: latest.attemptNumber,
+            }
+          : undefined,
+      };
+    };
+    if ((request.query as { summary?: string }).summary !== '1') return new Map(items.map((w) => [w.id, codes(w)]));
     const principal = request.fasrunPrincipal!;
     const { orgId } = principal;
     const teamId = request.fasrunScope?.teamId;
@@ -2154,7 +2313,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       scopeType: teamId ? 'team' : 'organization',
       scopeId: teamId ?? orgId,
     });
-    const [progress, members, calls, latest] = await Promise.all([
+    const [progress, members, calls] = await Promise.all([
       orchestrationRepository.listProgress(
         orgId,
         teamId ?? undefined,
@@ -2162,7 +2321,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ),
       identityDirectoryRepo.listMembers(orgId),
       canViewCost?.allowed ? modelCallRepo.listRecords(orgId) : [],
-      latestWorkRuns(envDb, orgId, items),
     ]);
     const names = new Map(members.map((m) => [m.id, m.name]));
     const costs = new Map<string, number>();
@@ -2172,10 +2330,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       items.map((w) => [
         w.id,
         {
-          latestRun: latest.has(w.id)
-            ? { status: latest.get(w.id)!.status, attemptNumber: latest.get(w.id)!.attemptNumber }
-            : undefined,
-          latestExecutionId: latest.get(w.id)?.id ?? null,
+          ...codes(w),
           latestTraceId: progress.get(w.id)?.traceId ?? null,
           progress: progress.get(w.id),
           triggerMemberName: names.get(w.triggerMemberId),
@@ -2289,6 +2444,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   registerSpecRoutes(assembled.server, {
     prefix: '/api/spec/v1',
+    async fixWorkKeys(orgId, ids) {
+      return orchestrationRepository.workLabels(orgId, ids);
+    },
     driftService: specDriftDetectionService,
     archivedDesignIndexService,
     teamScope: (request) => request.fasrunScope?.teamId,
@@ -2370,7 +2528,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             requirementId,
             workId,
           });
-          return { workId };
+          return { workId, workKey: created.work.workKey };
         });
       },
     },
@@ -3335,58 +3493,60 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     };
   };
 
-  assembled.server.get(
-    '/api/entry/v1/admin-templates',
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'work.view',
-          risk: { readOnly: true, destructive: false, idempotent: true },
-          summary: 'Execution environment template metadata for tenant management',
+  for (const templatePath of ['/api/entry/v1/admin-templates', '/api/environment/v1/templates'])
+    assembled.server.get(
+      templatePath,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'Execution environment template metadata for tenant management',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const { orgId } = principal,
-        teamId = request.fasrunScope?.teamId;
-      const roles = await rbacRepo.listActiveRoleAssignments(orgId, principal.memberId ?? principal.principalId);
-      if (
-        !roles.some(
-          (r) =>
-            (r.scopeType === 'organization' && ['org_admin', 'env_template_admin'].includes(r.roleCode)) ||
-            (r.scopeType === 'team' && r.scopeRefId === teamId && r.roleCode === 'env_template_admin'),
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        const { orgId } = principal,
+          teamId = request.fasrunScope?.teamId;
+        const roles = await rbacRepo.listActiveRoleAssignments(orgId, principal.memberId ?? principal.principalId);
+        if (
+          !roles.some(
+            (r) =>
+              (r.scopeType === 'organization' && ['org_admin', 'env_template_admin'].includes(r.roleCode)) ||
+              (r.scopeType === 'team' && r.scopeRefId === teamId && r.roleCode === 'env_template_admin'),
+          )
         )
-      )
-        return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
-      const [templates, repos] = await Promise.all([
-        environmentRepository.listEnvTemplates(orgId),
-        knowledgeService.listRepoSettings(orgId),
-      ]);
-      return {
-        items: templates.map((t) => ({
-          orgId,
-          id: t.id,
-          name: t.name,
-          version: t.version,
-          executorChain: t.executorChain.map((x) => x.executor),
-          allowedCallModes:
-            t.callModePreference === 'api_only'
-              ? ['team_api']
-              : t.allowApiFallback
-                ? ['personal_subscription', 'team_api']
-                : ['personal_subscription'],
-          sandboxMode: null,
-          networkEgressPolicy: t.allowedDomains.join('、') || '—',
-          updatedAt: t.updatedAt,
-          referencedRepos: repos
-            .filter((r) => (!teamId || r.teamId === teamId) && r.defaultEnvTemplateId === t.id)
-            .map((r) => r.repo),
-        })),
-      };
-    },
-  );
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+        const [templates, repos] = await Promise.all([
+          environmentRepository.listEnvTemplates(orgId),
+          knowledgeService.listRepoSettings(orgId),
+        ]);
+        return {
+          items: templates.map((t) => ({
+            templateCode: t.templateCode,
+            orgId,
+            id: t.id,
+            name: t.name,
+            version: t.version,
+            executorChain: t.executorChain.map((x) => x.executor),
+            allowedCallModes:
+              t.callModePreference === 'api_only'
+                ? ['team_api']
+                : t.allowApiFallback
+                  ? ['personal_subscription', 'team_api']
+                  : ['personal_subscription'],
+            sandboxMode: null,
+            networkEgressPolicy: t.allowedDomains.join('、') || '—',
+            updatedAt: t.updatedAt,
+            referencedRepos: repos
+              .filter((r) => (!teamId || r.teamId === teamId) && r.defaultEnvTemplateId === t.id)
+              .map((r) => r.repo),
+          })),
+        };
+      },
+    );
 
   // Tenant console. Never return executor configuration, credentials, logs or work payloads.
   assembled.server.get(
@@ -3431,11 +3591,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const teamNames = new Map(teams.map((t) => [t.id, t.name]));
       const queue = runs.filter((r) => r.status === 'queued');
       const works = new Map(
-        queue.length
+        queue.length || pending.length
           ? (await orchestrationRepository.listWorks(orgId))
               .filter((w) => !teamId || w.teamId === teamId)
               .map((w) => [w.id, w])
           : [],
+      );
+      const escalated = pending.filter((t) => t.escalationLevel > 0 && works.get(t.workId)?.teamId === t.teamId);
+      const latest = await latestWorkRuns(
+        envDb,
+        orgId,
+        escalated.map((t) => works.get(t.workId)!),
       );
       const byTeam = new Map<string, number>();
       for (const todo of pending) byTeam.set(todo.teamId, (byTeam.get(todo.teamId) ?? 0) + 1);
@@ -3454,7 +3620,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             teamId: run.teamId ?? '',
             teamName: teamNames.get(run.teamId ?? '') ?? '—',
             workId: run.workId,
-            workKey: run.workId,
+            workKey: work?.workKey,
+            executionCode: run.executionCode,
             workTitle: work?.title ?? '',
             executionId: run.id,
             priority: work?.scheduleRuleId ? 'scheduled' : (work?.dispatchPriority ?? 0) > 0 ? 'urgent' : 'normal',
@@ -3463,19 +3630,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             callMode: run.callMode,
           };
         }),
-        escalations: pending
-          .filter((t) => t.escalationLevel > 0)
-          .map((t) => ({
-            orgId,
-            teamId: t.teamId,
-            teamName: teamNames.get(t.teamId) ?? t.teamId,
-            todoId: t.id,
-            workKey: t.workId,
-            title: t.title,
-            escalationLevel: t.escalationLevel,
-            escalatedTo: t.escalatedToMemberIds.join('、'),
-            overdueDurationMs: t.deadlineAt ? Math.max(0, now - Date.parse(t.deadlineAt)) : 0,
-          })),
+        escalations: escalated.map((t) => ({
+          orgId,
+          teamId: t.teamId,
+          teamName: teamNames.get(t.teamId) ?? t.teamId,
+          todoId: t.id,
+          todoCode: t.todoCode,
+          nodeCode: latest.get(t.workId)?.nodeCode ?? null,
+          workId: t.workId,
+          workKey: works.get(t.workId)?.workKey,
+          executionCode: latest.get(t.workId)?.executionCode ?? null,
+          title: t.title,
+          escalationLevel: t.escalationLevel,
+          escalatedTo: t.escalatedToMemberIds.join('、'),
+          overdueDurationMs: t.deadlineAt ? Math.max(0, now - Date.parse(t.deadlineAt)) : 0,
+        })),
         teamBacklogs: limits
           .filter((l) => !teamId || l.teamId === teamId)
           .map((l) => {
@@ -3495,6 +3664,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           .filter((n) => n.status !== 'revoked' && (!teamId || n.teamIds.includes(teamId)))
           .map((n) => ({
             nodeId: n.id,
+            nodeCode: n.nodeCode,
             orgId,
             teamIds: teamId ? [teamId] : n.teamIds,
             teamNames: (teamId ? [teamId] : n.teamIds).map((id) => teamNames.get(id) ?? id),
@@ -3563,6 +3733,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ? w.teamId === teamId
             : organizationAdmin || (w.teamId ? teams.includes(w.teamId) : w.triggerMemberId === memberId),
         );
+        const workKeys = new Map(visible.map((w) => [w.id, w.workKey]));
         const byWork = new Map(visible.map((w) => [w.id, w.teamId ?? null]));
         const allowed = async (permission: 'insight.usage_view' | 'cost.view') =>
           (
@@ -3582,6 +3753,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ]);
         const runs = attempts.filter((r) => byWork.get(r.workId) === r.teamId);
         const visibleByMember = new Set(visible.filter((w) => w.triggerMemberId === memberId).map((w) => w.id));
+        const runCodes = await environmentRepository.runLabels(
+          orgId,
+          runs.map((r) => r.id),
+        );
         const ownRuns = new Map(runs.filter((r) => visibleByMember.has(r.workId)).map((r) => [r.id, r.workId]));
         return {
           failed24h: runs.filter((r) => {
@@ -3590,7 +3765,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           }).length,
           runs: runs
             .filter((r) => r.status === 'running')
-            .map((r) => ({ workId: r.workId, id: r.id, durationMs: r.activeElapsedMs, startedAt: r.startedAt })),
+            .map((r) => ({
+              workId: r.workId,
+              workKey: workKeys.get(r.workId),
+              nodeCode: runCodes.get(r.id)?.nodeCode ?? null,
+              executionCode: r.executionCode,
+              id: r.id,
+              durationMs: r.activeElapsedMs,
+              startedAt: r.startedAt,
+            })),
           completedThisWeek: validWeek
             ? visible.filter(
                 (w) => w.status === 'completed' && Date.parse(w.updatedAt) >= start && Date.parse(w.updatedAt) <= now,
@@ -3719,6 +3902,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           const node = nodeId && machines.get(nodeId);
           if (!node) return {};
           return {
+            nodeCode: node.nodeCode,
             machine: node.name,
             machineOwner: names.get(node.ownerMemberId),
             ownMachine: node.ownerMemberId === (principal.memberId ?? principal.principalId),
@@ -3766,10 +3950,31 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                   runId: [details['runId'], details['executionId']].find((v) => typeof v === 'string' && runIds.has(v)),
                 }))
             : undefined;
+        const latest = visibleRuns.slice().sort((a, b) => b.attemptNumber - a.attemptNumber)[0];
         return reply.send({
           id: work.id,
+          workKey: work.workKey,
+          ...workTicket(work.sourceEventKey, (await tickets(principal.orgId, [work.id])).get(work.id)),
+          nodeCode: latest?.nodeId ? (machines.get(latest.nodeId)?.nodeCode ?? null) : null,
+          todos: todos.map((t) => ({
+            id: t.id,
+            kind: t.kind,
+            todoCode: t.todoCode,
+            status: t.status,
+            workKey: work.workKey,
+          })),
           auditEvents,
-          latestExecutionId: visibleRuns.slice().sort((a, b) => b.attemptNumber - a.attemptNumber)[0]?.id ?? null,
+          latestExecutionId: latest?.id ?? null,
+          latestExecutionCode: latest?.executionCode ?? null,
+          latestRun: latest
+            ? {
+                id: latest.id,
+                nodeCode: latest.nodeId ? (machines.get(latest.nodeId)?.nodeCode ?? null) : null,
+                executionCode: latest.executionCode,
+                status: latest.status,
+                attemptNumber: latest.attemptNumber,
+              }
+            : null,
           latestTraceId:
             steps.find((step) => step.cfvId === work.currentCfvId && typeof step.metadata['traceId'] === 'string')
               ?.metadata['traceId'] ?? null,
@@ -3821,6 +4026,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             .map(
               ({
                 id,
+                executionCode,
                 status,
                 branchName,
                 attemptNumber,
@@ -3836,6 +4042,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 stepRunId,
               }) => ({
                 id,
+                executionCode,
                 queueReason,
                 traceId: steps.find((s) => s.id === stepRunId)?.metadata['trace:' + id] ?? null,
                 stepRunId,
@@ -3906,10 +4113,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return reply.status(200).send({
         ...work,
         ...(launch.success ? { launch: launch.data } : {}),
-        ...((request.query as { summary?: string }).summary === '1'
-          ? (await workSummaries(request, [work])).get(work.id)
-          : {}),
-        externalUrl: githubIssueUrl(work.sourceEventKey),
+        ...(await workSummaries(request, [work])).get(work.id),
         authorization: await identityAuthorizationRepo.findAuthorizationRecordById(
           principal.orgId,
           work.authorizationRecordId,
@@ -4207,6 +4411,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   );
   const orgMaxConcurrency = Number(config.get('ORG_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.orgMaxConcurrency);
   const schedulerOptions: Omit<ExecutionSchedulerDeps, 'repository'> = {
+    resolveWorkSeq,
     async resolvePlacement(input) {
       const work = await orchestrationRepository.findWorkById(input.orgId, input.workId);
       if (work?.source !== 'workbench') return;

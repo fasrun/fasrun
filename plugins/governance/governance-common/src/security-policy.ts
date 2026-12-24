@@ -71,6 +71,7 @@ export const SecurityPolicyDecisionInputSchema = z
 export type SecurityPolicyDecisionInput = z.infer<typeof SecurityPolicyDecisionInputSchema>;
 
 export interface SecurityPolicyProposalRecord {
+  readonly proposalCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly targetPolicyId: string | null;

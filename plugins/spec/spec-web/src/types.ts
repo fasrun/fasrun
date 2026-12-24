@@ -50,6 +50,8 @@ export interface SpecDriftFindingView {
   readonly scenarioId?: string | null;
   readonly requirementId?: string | undefined;
   readonly status: DriftStatus;
+  readonly driftCode?: string;
+  readonly fixWorkKey?: string | null;
   readonly fixWorkId?: string | null;
   readonly detectedAt: string;
 }
@@ -75,7 +77,7 @@ export interface SpecWebActions {
 }
 
 export interface CatalogSource {
-  submit?(input: SpecChange): Promise<{ workId: string }>;
+  submit?(input: SpecChange): Promise<{ workId: string; workKey?: string }>;
   summary(signal: AbortSignal): Promise<{ items: SpecRepoSummary[]; totalRepos: number }>;
   load(repo: string, signal: AbortSignal): Promise<{ catalog: SpecCatalogResponse; drifts: SpecDriftFinding[] }>;
   search(

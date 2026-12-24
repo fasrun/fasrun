@@ -1,3 +1,4 @@
+import type { TicketReference } from '@fasrun/ui';
 // View models & interactive state contracts for @fasrun/plugin-orchestration-web (SF-7 T009, D-8, TC-UI-003, TC-UI-004).
 import type { ExecutionStatusCode, WorkStatusCode } from '@fasrun/ui';
 
@@ -135,9 +136,13 @@ export interface WorkLightweightFeedback {
   readonly submittedAt: string;
 }
 
-export interface DetailedWorkModel {
+export interface DetailedWorkModel extends TicketReference {
+  nodeCode?: string | null;
   readonly phase?: string;
-  readonly latestRun?: { status: string; attemptNumber: number } | undefined;
+  readonly latestExecutionCode?: string | null | undefined;
+  readonly executionCodes?: readonly string[] | undefined;
+  readonly executionIds?: readonly string[] | undefined;
+  readonly latestRun?: { executionCode?: string; status: string; attemptNumber: number } | undefined;
   readonly launch?: { specLevel?: string; reference?: { id: string; kind: string }; branch?: string } | undefined;
   readonly updatedAt?: string | undefined;
   readonly priority?: number | undefined;
@@ -182,6 +187,7 @@ export interface DetailedWorkModel {
 }
 
 export interface DispatchQueueItem {
+  readonly executionCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly teamId: string;
@@ -198,6 +204,8 @@ export interface DispatchQueueItem {
 }
 
 export interface EscalatedTodoAlert {
+  readonly todoCode?: string;
+  readonly executionCode?: string | null;
   readonly todoId: string;
   readonly orgId: string;
   readonly teamId: string;

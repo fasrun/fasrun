@@ -1,3 +1,5 @@
+import { formatReviewCode } from '@fasrun/contracts-core';
+import { nextDisplaySequence } from '@fasrun/backend-defaults';
 // RLS-scoped PostgreSQL repository for third-party plugin installations, review requests, hierarchical configs,
 // and platform trusted publishers (SF-9 T001, D-1, R-platform-023). Row types stay strictly in infrastructure.
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -63,6 +65,7 @@ function toInstallation(row: typeof pluginInstallation.$inferSelect): PluginInst
 
 function toReviewRequest(row: typeof pluginReviewRequest.$inferSelect): PluginReviewRequestRecord {
   return {
+    reviewCode: row.reviewCode,
     id: row.id,
     orgId: row.orgId,
     pluginName: row.pluginName,
@@ -344,9 +347,18 @@ export function createPluginGovernanceRepository(dbService: OrgScopedDatabaseSer
 
     async createReviewRequest(input) {
       return dbService.withOrg(input.orgId, async (tx) => {
+        const reviewSeq = await nextDisplaySequence(
+          tx,
+          input.orgId,
+          pluginReviewRequest,
+          pluginReviewRequest.reviewSeq,
+          1000,
+        );
         const [inserted] = await tx
           .insert(pluginReviewRequest)
           .values({
+            reviewSeq,
+            reviewCode: formatReviewCode(reviewSeq),
             id: newId('plr'),
             orgId: input.orgId,
             pluginName: input.pluginName,

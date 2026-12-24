@@ -77,6 +77,7 @@ export function createMcpClientRegistryService(
           teamStatusMapping: integration.config.teamStatusMapping,
         });
         return {
+          ...(integration.connectorCode ? { connectorCode: integration.connectorCode } : {}),
           ...(mappings.success ? mappings.data : defaultMappings(integration.provider)),
           credentials,
           lastRotatedAt:

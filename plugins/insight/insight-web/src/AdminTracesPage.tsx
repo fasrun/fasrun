@@ -1,3 +1,4 @@
+import { TicketBadge } from '@fasrun/ui';
 // C2 Observable Execution Traces Page: Search, Span Tree Waterfall, Correlated Logs & Audit Usage Reconciliation (SF-7 T009, D-7, D-8, 1.6 Figma 可观测执行链路, TC-UI-004).
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -48,13 +49,15 @@ export function AdminTracesPage({
     setSearchFailed(false);
     if (!search) return;
     const value = query.trim();
-    const key = value.startsWith('wrk_')
-      ? 'workId'
-      : value.startsWith('run_')
-        ? 'executionId'
-        : /^[a-f0-9]{32}$/i.test(value)
-          ? 'traceId'
-          : null;
+    const key = /^(?:nod_\w+|[a-z][a-z0-9_]*-[\w.-]+|[\w./-]*[#!]\d+)$/i.test(value)
+      ? 'q'
+      : value.startsWith('wrk_')
+        ? 'workId'
+        : value.startsWith('run_')
+          ? 'executionId'
+          : /^[a-f0-9]{32}$/i.test(value)
+            ? 'traceId'
+            : null;
     const target =
       initialTraceId && value === initialWorkFilter && !state.traces.some((t) => t.traceId === initialTraceId)
         ? initialTraceId
@@ -84,11 +87,18 @@ export function AdminTracesPage({
   );
 
   const filteredTraces = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query
+      .trim()
+      .toLowerCase()
+      .replace(/^run-(?=\d)/, 'exe-');
     return traces.filter((trace) => {
       if (statusFilter !== 'all' && trace.status !== statusFilter) return false;
       if (!q) return true;
       return (
+        matches.some((t) => t.traceId === trace.traceId) ||
+        [trace.nodeCode, trace.externalTicketKey, trace.externalTicketLabel].some((v) =>
+          v?.toLowerCase().includes(q),
+        ) ||
         trace.workId.toLowerCase().includes(q) ||
         trace.executionId.toLowerCase().includes(q) ||
         trace.workKey.toLowerCase().includes(q) ||
@@ -97,7 +107,7 @@ export function AdminTracesPage({
         trace.executionCode.toLowerCase().includes(q)
       );
     });
-  }, [traces, query, statusFilter]);
+  }, [traces, query, statusFilter, matches]);
 
   const current: ObservableTraceModel | null = useMemo(() => {
     if (filteredTraces.length === 0) return null;
@@ -138,8 +148,8 @@ export function AdminTracesPage({
               offsetPct: (100 * (s.startTimeMs - start)) / total,
               widthPct: Math.max(0.5, (100 * s.durationMs) / total),
               attributes: {
-                工作: s.workId ?? '',
-                执行: s.executionId ?? '',
+                工作: s.workId === current?.workId ? current.workKey : '',
+                执行: s.executionId === current?.executionId ? current.executionCode : '',
                 控制流: s.controlFlowVersion ?? '',
                 步骤: s.stepId ?? '',
                 步骤实例: typeof s.attributes['stepRunId'] === 'string' ? s.attributes['stepRunId'] : '',
@@ -234,7 +244,7 @@ export function AdminTracesPage({
             data-testid="traces-search-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="按工作编号（如 SF-1051）、执行号或 Trace ID 搜索..."
+            placeholder="按工作编号（如 WRK-1001）、执行编号（如 EXE-1001-1）、节点或 Trace ID 搜索..."
             style={{
               flex: 1,
               border: 'none',
@@ -319,7 +329,8 @@ export function AdminTracesPage({
                     <div style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
                       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
                         <Activity size={14} aria-hidden="true" />
-                        <TabularNumber value={trace.workKey} />
+                        <TabularNumber value={trace.workKey} /> <TicketBadge ticket={trace} />{' '}
+                        {trace.nodeCode && <code>{trace.nodeCode}</code>}
                         <strong style={{ fontSize: '14px' }}>{trace.workTitle}</strong>
                         <span
                           style={{

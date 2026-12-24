@@ -39,7 +39,20 @@ export interface RegisterOrchestrationRoutesOptions {
     requestId: string;
   }) => Promise<unknown>;
   runLogs?: (orgId: string, workId: string, runId: string, teamId: string | null) => Promise<unknown>;
-  workSummaries?: (request: FastifyRequest, items: readonly WorkRecord[]) => Promise<ReadonlyMap<string, object>>;
+  workSummaries?: (
+    request: FastifyRequest,
+    items: readonly WorkRecord[],
+  ) => Promise<
+    ReadonlyMap<
+      string,
+      {
+        executionCodes?: string[];
+        executionIds?: string[];
+        externalTicketKey?: string | null;
+        externalTicketLabel?: string | null;
+      }
+    >
+  >;
   workCreateOptions?: (request: FastifyRequest, teamId: string, repo: string) => Promise<WorkCreateOptions>;
   createManagedWork?: (
     input: Parameters<TeamOrchestrationService['createWorkFromWorkbench']>[0],
@@ -204,20 +217,34 @@ export function registerOrchestrationRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const query = request.query as { sort?: string };
+      const query = request.query as { sort?: string; q?: string };
       const sort = WORK_SORT_MODES.includes(query.sort as WorkSortMode) ? (query.sort as WorkSortMode) : undefined;
       const works = await options.teamOrchestrationService.listWorks(principal.orgId, sort ? { sort } : undefined);
       const items = works
         .filter((w) => !options.teamScope?.(request) || w.teamId === options.teamScope?.(request))
         .map((work) => ({ ...work, externalUrl: githubIssueUrl(work.sourceEventKey) }));
-      const summaries =
-        items.length && (query as { summary?: string }).summary === '1'
-          ? await options.workSummaries?.(request, items)
-          : undefined;
-      return reply.status(200).send({
-        items: summaries ? items.map((item) => ({ ...item, ...summaries.get(item.id) })) : items,
-        count: items.length,
-      });
+      const summaries = items.length ? await options.workSummaries?.(request, items) : undefined;
+      const q = query.q
+        ?.trim()
+        .toLowerCase()
+        .replace(/^run-(?=\d)/, 'exe-');
+      const matches = items
+        .map((item) => ({ ...item, ...summaries?.get(item.id) }))
+        .filter((w) => {
+          if (!q) return true;
+          if (/^(wrk|exe)-\d+(-\d+)?$/.test(q))
+            return w.workKey.toLowerCase() === q || w.executionCodes?.includes(q.toUpperCase());
+          return [
+            w.title,
+            w.externalTicketKey,
+            w.externalTicketLabel,
+            w.repo,
+            w.id,
+            w.workKey,
+            ...(w.executionIds ?? []),
+          ].some((s) => s?.toLowerCase().includes(q));
+        });
+      return reply.status(200).send({ items: matches, count: matches.length });
     },
   );
 

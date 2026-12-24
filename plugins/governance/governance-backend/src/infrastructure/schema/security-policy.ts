@@ -1,3 +1,4 @@
+import { unique } from 'drizzle-orm/pg-core';
 // Dual-control security policy and change proposal tables in governance schema (SF-8 T001, D-1, R-governance-002).
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
@@ -63,6 +64,8 @@ export const securityPolicyProposal = governanceSchema.table(
   'security_policy_proposal',
   {
     id: text('id').notNull(),
+    proposalSeq: integer('proposal_seq').notNull(),
+    proposalCode: text('proposal_code').notNull(),
     orgId: text('org_id').notNull(),
     targetPolicyId: text('target_policy_id'),
     category: text('category').notNull(),
@@ -84,6 +87,7 @@ export const securityPolicyProposal = governanceSchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_security_policy_proposal_org_code').on(t.orgId, t.proposalCode),
     primaryKey({ name: 'pk_security_policy_proposal', columns: [t.id] }),
     foreignKey({
       name: 'fk_security_policy_proposal_target_policy_id',

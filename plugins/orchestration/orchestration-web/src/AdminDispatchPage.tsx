@@ -117,7 +117,7 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                       >
                         {prio.label}
                       </span>
-                      <TabularNumber value={item.workKey} />
+                      <TabularNumber value={item.workKey} /> <code>{item.executionCode}</code>
                       <strong style={{ fontSize: '14px' }}>{item.workTitle}</strong>
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
@@ -302,7 +302,10 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                       <AlertTriangle size={11} aria-hidden="true" />
                       <span>L{esc.escalationLevel} 升级</span>
                     </span>
-                    <TabularNumber value={esc.workKey} />
+                    <TabularNumber value={esc.workKey} />{' '}
+                    <code>
+                      {esc.todoCode} {esc.executionCode}
+                    </code>
                     <strong style={{ fontSize: '13px' }}>{esc.title}</strong>
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>

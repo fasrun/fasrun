@@ -137,6 +137,7 @@ export interface PluginInstallationRecord {
 }
 
 export interface PluginReviewRequestRecord {
+  readonly reviewCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly pluginName: string;

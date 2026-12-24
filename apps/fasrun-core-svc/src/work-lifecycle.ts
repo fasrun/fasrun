@@ -265,7 +265,10 @@ export function createWorkLifecycle(deps: Deps) {
       const env = createEnvironmentRepository(db('environment'));
       const knowledge = createKnowledgeRepository(db('knowledge'));
       const specs = createSpecRepository(db('spec'));
-      const entry = createEntryTodoNotificationRepository(db('entry'));
+      const entry = createEntryTodoNotificationRepository(
+        db('entry'),
+        async (org, id) => (await orch.findWorkById(org, id))?.workSeq,
+      );
       const todos = createTodoNotificationService({ repository: entry, audit: deps.audit });
       const work = await orch.findWorkById(orgId, workId);
       if (!work || ('action' in event && event.teamId && work.teamId !== event.teamId)) {
@@ -455,6 +458,7 @@ export function createWorkLifecycle(deps: Deps) {
         const result = await scheduler.dispatchExecutionRun({
           ...actor,
           workId,
+          workSeq: work!.workSeq,
           stepRunId: s.id,
           teamId: work!.teamId ?? null,
           triggerMemberId: member,

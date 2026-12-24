@@ -67,6 +67,7 @@ export interface RetrospectiveRecord {
 }
 
 export interface KnowledgeChangeProposalRecord {
+  readonly proposalCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly retrospectiveId: string | null;

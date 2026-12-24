@@ -105,10 +105,15 @@ export async function personalDetails(
     cost ? [] : src.todoNotificationService.listTodos({ orgId }),
     hasCost ? src.modelCallRepo.listRecords(orgId) : [],
   ]);
+  const labels = await src.environmentRepository.runLabels(
+    orgId,
+    runs.map((r) => r.id),
+  );
   const names = new Map(people.map((m) => [m.id, m.name]));
   const byWork = new Map<string, InsightWork>();
   for (const w of works) {
     byWork.set(w.id, {
+      workKey: w.workKey,
       id: w.id,
       title: w.title,
       repo: w.repo ?? '',
@@ -138,6 +143,7 @@ export async function personalDetails(
     const card = t.decisionCard;
     const intake = t.gateId === 'intake:' + w.id;
     w.tasks.push({
+      todoCode: t.todoCode,
       id: t.id,
       time: t.createdAt,
       end: t.resolvedAt,
@@ -201,6 +207,8 @@ export async function personalDetails(
     )
       continue;
     w.runs.push({
+      nodeCode: labels.get(r.id)?.nodeCode ?? null,
+      executionCode: r.executionCode,
       id: r.id,
       attempt: r.attemptNumber,
       status: r.status,

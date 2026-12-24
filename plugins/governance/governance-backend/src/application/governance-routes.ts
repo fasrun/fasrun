@@ -1,3 +1,4 @@
+import type { FastifyRequest } from 'fastify';
 // Permission-annotated HTTP routes for governance budgets, dual-control security policies, and audit query/verify/export (SF-8 T001, D-1).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
@@ -25,6 +26,7 @@ export interface RegisterGovernanceRoutesOptions {
   readonly prefix?: string;
   readonly budgetService: BudgetEvaluator;
   readonly securityPolicyService: SecurityPolicyEvaluator;
+  readonly businessCodes?: (orgId: string, ids: string[], request: FastifyRequest) => Promise<Map<string, string>>;
   readonly auditQueryService: GovernanceAuditQueryService;
   readonly pluginGovernanceService?: PluginGovernanceService;
   /** Resolves whether the authenticated principal holds the `platform_auditor` role. */
@@ -397,6 +399,21 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
           isPlatformAuditor,
           filter,
         });
+        if (options.businessCodes && res.chainOrgId === principal.orgId) {
+          const refs = res.items.map((row) =>
+            Object.values(row.details).filter(
+              (v): v is string => typeof v === 'string' && /^[a-z]+_[A-Z0-9]{26}$/i.test(v),
+            ),
+          );
+          const codes = await options.businessCodes(res.chainOrgId, [...new Set(refs.flat())], request);
+          return reply.status(200).send({
+            ...res,
+            items: res.items.map((row, n) => ({
+              ...row,
+              businessCodes: [...new Set(refs[n]!.map((id) => codes.get(id)).filter(Boolean))],
+            })),
+          });
+        }
         return reply.status(200).send(res);
       } catch (error) {
         return sendGovernanceError(reply, error);

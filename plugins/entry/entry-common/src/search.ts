@@ -1,7 +1,22 @@
 // Cross-domain unified search contracts and raw-content exclusion guards (SF-7 T005, D-5, R-entry-005).
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 
-export const SEARCH_ENTITY_TYPES = ['work', 'execution', 'spec', 'repo', 'member', 'page'] as const;
+export const SEARCH_ENTITY_TYPES = [
+  'work',
+  'execution',
+  'spec',
+  'repo',
+  'member',
+  'page',
+  'node',
+  'connector',
+  'template',
+  'drift',
+  'todo',
+  'observation',
+  'proposal',
+  'review',
+] as const;
 export type SearchEntityType = (typeof SEARCH_ENTITY_TYPES)[number];
 
 export const SEARCH_HISTORY_KINDS = ['query', 'visit'] as const;
@@ -61,6 +76,9 @@ export interface SearchDocumentRecord {
 }
 
 export interface SearchResultItem {
+  readonly workId?: string;
+  readonly repo?: string;
+  readonly capability?: string;
   readonly entityType: SearchEntityType;
   readonly entityId: string;
   readonly code: string;

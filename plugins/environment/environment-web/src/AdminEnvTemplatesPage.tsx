@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Button, Card, CostDisplay, Layers, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
 
 export interface EnvTemplateAdminItem {
+  readonly templateCode?: string;
   readonly id: string;
   readonly name: string;
   readonly version: number;
@@ -57,7 +58,12 @@ export interface AdminEnvTemplatesPageProps {
 }
 
 export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersion }: AdminEnvTemplatesPageProps) {
-  const [selectedId, setSelectedId] = useState<string>(templates[0]?.id ?? '');
+  const [selectedId, setSelectedId] = useState<string>(
+    () =>
+      templates.find((t) => t.id === new URLSearchParams(window.location.search).get('template'))?.id ??
+      templates[0]?.id ??
+      '',
+  );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const selected = templates.find((t) => t.id === selectedId) ?? templates[0];
 
@@ -147,7 +153,8 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                      <strong style={{ fontSize: '13px' }}>{tpl.name}</strong>
+                      <strong style={{ fontSize: '13px' }}>{tpl.name}</strong>{' '}
+                      <code title={tpl.id}>{tpl.templateCode}</code>
                       <span style={{ fontSize: '11px', fontFamily: 'var(--fasrun-font-mono)' }}>v{tpl.version}</span>
                     </div>
                     <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
@@ -163,7 +170,7 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
         {selected ? (
           <Card
             title={`${selected.name}（v${selected.version}）`}
-            subtitle={`模板标识：${selected.id} · 最近更新：${selected.updatedAt}`}
+            subtitle={`模板标识：${selected.templateCode ?? '—'} · 最近更新：${selected.updatedAt}`}
             testId="env-template-detail"
             actions={
               <Button

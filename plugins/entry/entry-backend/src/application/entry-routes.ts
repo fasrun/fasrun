@@ -4,6 +4,7 @@ import {
   formatDelegatedActorDisplay,
   type DocCategory,
   type TodoResolutionChannel,
+  type TodoItem,
   type TodoStatus,
 } from '@fasrun/plugin-entry-common';
 import type { DocsService, EntryEventStreamHub, TodoNotificationService } from '@fasrun/plugin-entry-node';
@@ -15,6 +16,7 @@ export interface RegisterEntryDocsRoutesOptions {
 }
 
 export interface RegisterEntryTodoNotificationRoutesOptions {
+  decorateTodos?: (orgId: string, items: readonly TodoItem[]) => Promise<unknown[]>;
   readonly prefix?: string;
   readonly todoNotificationService: TodoNotificationService;
   readonly eventHub: EntryEventStreamHub;
@@ -63,7 +65,9 @@ export function registerEntryTodoNotificationRoutes(
         ...(query.workId ? { workId: query.workId } : {}),
       });
       const pendingCount = items.filter((item) => item.status === 'pending').length;
-      return reply.status(200).send({ items, pendingCount });
+      return reply
+        .status(200)
+        .send({ items: (await options.decorateTodos?.(principal.orgId, items)) ?? items, pendingCount });
     },
   );
 

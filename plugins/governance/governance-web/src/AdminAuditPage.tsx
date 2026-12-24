@@ -67,6 +67,7 @@ export function AdminAuditPage({
     if (!q) return chainEvents;
     return chainEvents.filter(
       (e) =>
+        e.businessCodes?.some((code) => code.toLowerCase().includes(q)) ||
         e.action.toLowerCase().includes(q) ||
         (e.actorDisplay ?? '').toLowerCase().includes(q) ||
         e.summaryText.toLowerCase().includes(q) ||
@@ -308,7 +309,8 @@ export function AdminAuditPage({
                   >
                     #<TabularNumber value={ev.seq} />
                   </span>
-                  <code style={{ fontSize: '12px', fontWeight: 600 }}>{ev.action}</code>
+                  <code style={{ fontSize: '12px', fontWeight: 600 }}>{ev.action}</code>{' '}
+                  <code>{ev.businessCodes?.join(' · ')}</code>
                   <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
                     {ev.actorDisplay ?? ev.actorId}
                   </span>

@@ -1,5 +1,6 @@
-import { RunIds, Interventions, RunLogs, type Intervention } from './RunDetails.js';
-import { RunHeading, RunBody } from './RunInspector.js';
+import { TicketBadge } from '@fasrun/ui';
+import { RunIds, useInterventions, RunLogs, type Intervention } from './RunDetails.js';
+import { RunClock, RunHeading, RunBody } from './RunInspector.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   PenLine,
@@ -22,11 +23,14 @@ import { workListStyles } from './work-list-styles.js';
 import { inspectorStyles } from './work-inspector-styles.js';
 
 export interface MachineInfo {
+  nodeCode?: string | null;
   machine?: string | undefined;
   machineOwner?: string;
   ownMachine?: boolean;
 }
 export interface InspectorContext {
+  workKey?: string;
+  latestExecutionCode?: string | null;
   queueReason?: string | null;
   availableActions?: Intervention[];
   paused?: boolean;
@@ -55,6 +59,7 @@ export interface InspectorContext {
     id: string;
     status: string;
     branchName: string;
+    executionCode?: string;
     attemptNumber: number;
     updatedAt: string;
   })[];
@@ -181,7 +186,17 @@ function QuickAnswer({ decision: d, heading, waited }: { decision: WorkDecision;
   );
 }
 
-function Timeline({ row, context, waited }: { row: Row; context: InspectorContext | undefined; waited: string }) {
+function Timeline({
+  row,
+  context,
+  waited,
+  run,
+}: {
+  row: Row;
+  context: InspectorContext | undefined;
+  waited: string;
+  run: InspectorContext['runs'][number] | undefined;
+}) {
   const durations = new Map<number, number>();
   const steps = [...(context?.frontSteps ?? []), ...(context?.steps.filter((s) => s.status === 'completed') ?? [])];
   for (const step of steps) {
@@ -199,7 +214,8 @@ function Timeline({ row, context, waited }: { row: Row; context: InspectorContex
     const span = Math.max(...ends) - Math.min(...starts);
     if (span >= 0 && Number.isFinite(span)) durations.set(2, span);
   }
-  if (context?.runs[0]?.activeElapsedMs != null) durations.set(3, context.runs[0].activeElapsedMs);
+  const elapsed = (run ?? context?.runs[0])?.activeElapsedMs;
+  if (elapsed != null) durations.set(3, elapsed);
   return (
     <section className="wi-card wi-progress">
       <h3>阶段进度</h3>
@@ -218,7 +234,7 @@ function Timeline({ row, context, waited }: { row: Row; context: InspectorContex
                     : labels[status];
           return (
             <li key={name} data-state={status}>
-              <i>
+              <i aria-hidden="true">
                 {status === 'completed' ? (
                   <Check size={14} />
                 ) : status === 'failed' ? (
@@ -229,7 +245,9 @@ function Timeline({ row, context, waited }: { row: Row; context: InspectorContex
               </i>
               <div>
                 <b>{name}</b>
-                <small>{text}</small>
+                <small>
+                  {i === 3 && status === 'running' && run?.status === 'running' ? <RunClock run={run} stage /> : text}
+                </small>
               </div>
             </li>
           );
@@ -288,14 +306,18 @@ function Records({
   tab: WorkDetailTabKey;
   openRun: (id: string) => void;
 }) {
+  const displayBranch = (name: string) =>
+    context.workKey && name.startsWith('fasrun/' + context.id + '/attempt-')
+      ? name.replace('/' + context.id + '/', '/' + context.workKey + '/')
+      : name;
   if (tab === 'executions' && context.runs.length)
     return (
       <>
         {context.runs.map((r) => (
           <section key={r.id} className="wi-card">
             <div className="wi-line">
-              <b>执行 #{r.attemptNumber}</b>
-              <code>{r.branchName}</code>
+              <b>{r.executionCode ?? '执行 #' + r.attemptNumber}</b>
+              <code title={r.branchName}>{displayBranch(r.branchName)}</code>
               <small>{labels[r.status] ?? r.status}</small>
               <button className="wi-right" onClick={() => openRun(r.id)}>
                 <Terminal size={13} />
@@ -319,7 +341,7 @@ function Records({
     })),
     ...context.runs.map((r) => ({
       key: r.id,
-      title: '执行 #' + r.attemptNumber + ' · ' + r.branchName,
+      title: (r.executionCode ?? '执行 #' + r.attemptNumber) + ' · ' + displayBranch(r.branchName),
       status: r.status,
       at: r.updatedAt,
       tab: 'executions',
@@ -355,6 +377,7 @@ export function WorkInspector({
   work,
   loadContext,
   initialTab = 'spec',
+  initialRunId,
   startFull = true,
   onInspectDetail,
   close,
@@ -365,6 +388,7 @@ export function WorkInspector({
   work: DetailedWorkModel;
   loadContext: LoadInspector;
   initialTab?: WorkDetailTabKey;
+  initialRunId?: string | undefined;
   startFull?: boolean;
   onInspectDetail?: ((id: string) => () => void) | undefined;
   close: () => void;
@@ -372,8 +396,10 @@ export function WorkInspector({
   todos: (() => void) | undefined;
   canViewCost?: boolean;
 }) {
-  const [full, setFull] = useState(startFull);
-  const [runId, setRunId] = useState(initialTab === 'executions' ? 'latest' : '');
+  const [full, setFull] = useState(startFull || !!initialRunId);
+  const [editingId, setEditingId] = useState<string>();
+  const editing = editingId === work.id;
+  const [runId, setRunId] = useState(initialRunId ?? (initialTab === 'executions' ? 'latest' : ''));
   const openRun = (id: string) => {
     setFull(true);
     setRunId(id);
@@ -458,8 +484,8 @@ export function WorkInspector({
   const ref = work.launch?.reference;
   const source = ref
     ? ({ ticket: '工单', schedule: '定时', chat: '对话', webhook: 'Webhook' }[ref.kind] ?? '来源') + ' ' + ref.id
-    : work.externalUrl
-      ? '工单 ' + work.key
+    : work.externalTicketKey
+      ? '工单 ' + work.externalTicketKey
       : work.sourceChannel;
   const counts = {
     spec: layers.length,
@@ -493,14 +519,20 @@ export function WorkInspector({
   };
   const title = (
     <div className="wi-line wi-title">
-      {full && <code title={work.id}>{work.key}</code>}
-      <h2>{work.title}</h2>
+      {full && (
+        <>
+          <code title={work.id}>{work.key}</code>
+          <TicketBadge ticket={work} />
+        </>
+      )}
+      <h2 title={full ? undefined : work.title}>{work.title}</h2>
       <Badge work={work} showIcon />
     </div>
   );
-  const edit = <Interventions context={context} refresh={() => retry((n) => n + 1)} />;
+  const canEdit = !!context?.intervene && !!context.availableActions?.length;
+  const { edit, buttons } = useInterventions({ context, refresh: () => retry((n) => n + 1) });
   const waited = useWaitLabel(decision?.createdAt);
-  const timeline = <Timeline row={row} context={context} waited={waited} />;
+  const timeline = <Timeline run={run} row={row} context={context} waited={waited} />;
   const attempt = work.latestRun?.attemptNumber ?? latest?.attemptNumber;
   const subject = work.phase === 'execution' && attempt ? '执行 #' + attempt : row.stage.split(' · ')[0];
   const failure = work.progress?.failedChecks
@@ -544,7 +576,14 @@ export function WorkInspector({
         ) : (
           <div className="wi wi-heading" data-full={full}>
             <div className="wi-line wi-top">
-              {full ? title : <code title={work.id}>{work.key}</code>}
+              {full ? (
+                title
+              ) : (
+                <>
+                  <code title={work.id}>{work.key}</code>
+                  <TicketBadge ticket={work} />
+                </>
+              )}
               <div className="wi-line wi-actions">
                 {full ? (
                   <>
@@ -626,6 +665,9 @@ export function WorkInspector({
           key={JSON.stringify([work.id, run?.id, runDecision?.id])}
           {...runProps}
           context={context}
+          controls={
+            run && run === latest && ['running', 'waiting_input', 'preparing'].includes(run.status) ? buttons : null
+          }
           timeline={timeline}
           decision={runDecision}
           waited={waited}
@@ -641,7 +683,7 @@ export function WorkInspector({
       )}
       <div
         hidden={inRun}
-        className="wi wi-content"
+        className={full ? 'wi wi-content' : 'wi wi-content fr-drawer-panel'}
         data-full={full}
         data-testid={full ? 'page-work-detail' : undefined}
       >
@@ -684,7 +726,7 @@ export function WorkInspector({
                 )}
               </div>
             )}
-            {full && context && (tab !== 'spec' || layers.length > 0 || !action) && (
+            {full && !inRun && context && (tab !== 'spec' || layers.length > 0 || !action) && (
               <>
                 {tab === 'spec' && pendingLayer && (
                   <div className="wi-pending">
@@ -740,7 +782,11 @@ export function WorkInspector({
                   </p>
                   <p className="wi-related">
                     <span>分支</span>{' '}
-                    <code>{latest?.branchName || context?.planned?.branch || work.launch?.branch || '—'}</code>
+                    <code title={latest?.branchName}>
+                      {latest?.branchName
+                        ? latest.branchName.replace('/' + work.id + '/attempt-', '/' + work.key + '/attempt-')
+                        : context?.planned?.branch || work.launch?.branch || '—'}
+                    </code>
                   </p>
                   <p className="wi-related">
                     <span>PR</span>{' '}
@@ -789,18 +835,41 @@ export function WorkInspector({
             </small>
           ) : (
             <>
-              {edit}
-              <button onClick={() => openRun('latest')}>
-                <Terminal size={13} />
-                执行详情{attempt ? ' #' + attempt : ''}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  aria-expanded={editing}
+                  aria-controls={prefix + 'actions'}
+                  onClick={() => setEditingId(editing ? undefined : work.id)}
+                >
+                  <PenLine size={13} />
+                  编辑
+                </button>
+              )}
+              {attempt != null && (
+                <button type="button" onClick={() => openRun('latest')}>
+                  <Terminal size={13} className="wi-terminal" />
+                  终端 #{attempt}
+                </button>
+              )}
             </>
           )}
           <button className={'wi-right ' + (full ? '' : 'wi-brand')} onClick={toggle}>
             <ExpandIcon small={full} />
-            {full ? '快捷预览' : '完整工作详情'}
+            {full ? '快捷预览' : '查看完整详情'}
           </button>
           {full && <button onClick={close}>关闭</button>}
+          {!full && canEdit && (
+            <div
+              id={prefix + 'actions'}
+              className="wi-interventions"
+              role="group"
+              aria-label="工作操作"
+              hidden={!editing}
+            >
+              {editing && edit}
+            </div>
+          )}
         </div>
       </div>
     </SlideOverDrawer>

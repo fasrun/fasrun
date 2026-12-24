@@ -161,8 +161,8 @@ it('loads a trace outside the first page and correlates the execution step, log 
   const row = {
     ...XINGHE_OBSERVABLE_TRACES[0]!,
     ...ids,
-    workKey: workId,
-    executionCode: executionId,
+    workKey: 'WRK-1001',
+    executionCode: 'EXE-1001-1',
     spans: [],
     logs: [],
     usageReconciliation: null,
@@ -239,6 +239,18 @@ it('loads a trace outside the first page and correlates the execution step, log 
     act(() => container.querySelector<HTMLButtonElement>('[data-testid="trace-span-span_test"]')!.click());
     for (const id of ['cfv_test', 'stp_test', '执行日志分片 #9', 'receipt_test'])
       expect(container.textContent).toContain(id);
+    const input = container.querySelector('input')!;
+    for (const value of ['wrk-1001', 'EXE-1001-1', 'RUN-1001-1', 'NOD-001', 'PAY-456', '#214', 'fasrun/fasrun#214']) {
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 320));
+      });
+      expect(searchTraces).toHaveBeenCalledWith({ key: 'q', value }, expect.anything());
+      expect(container.querySelector('[data-testid="trace-row-WRK-1001"]')).toBeTruthy();
+    }
   } finally {
     unmount();
   }

@@ -186,7 +186,7 @@ export function useFindShortcut() {
   }, []);
   return ref;
 }
-export const shortId = (id: string) => (id.startsWith('wrk_') ? id.slice(-8) : id);
+
 export const dateLabel = (d: string | null) => d?.slice(5) ?? '—';
 export const spanLabel = (s: { fromDate: string | null; toDate: string | null }) =>
   dateLabel(s.fromDate) + ' – ' + dateLabel(s.toDate);

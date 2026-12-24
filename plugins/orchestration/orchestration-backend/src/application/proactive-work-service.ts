@@ -349,7 +349,16 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       };
     },
 
-    listObservations: (orgId, filter) => options.proactiveRepository.listObservations(orgId, filter),
+    async listObservations(orgId, filter) {
+      const items = await options.proactiveRepository.listObservations(orgId, filter);
+      const ids = items.flatMap((item) => (item.convertedWorkId ? [item.convertedWorkId] : []));
+      if (!ids.length) return items;
+      const keys = await options.orchestrationRepository.workLabels(orgId, ids);
+      return items.map((item) => {
+        const work = item.convertedWorkId && keys.get(item.convertedWorkId);
+        return work && work.teamId === item.teamId ? { ...item, convertedWorkKey: work.workKey } : item;
+      });
+    },
 
     async convertObservation({ orgId, observationId, payload, actorId, requestId }) {
       const obs = await options.proactiveRepository.getObservationById(orgId, observationId);

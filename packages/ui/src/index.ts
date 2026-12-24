@@ -1,3 +1,4 @@
+export { TicketBadge, type TicketReference } from './TicketBadge.js';
 export { animateDrawerExit } from './drawer-motion.js';
 export {
   TopProgressBar,

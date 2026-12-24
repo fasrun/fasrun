@@ -14,6 +14,7 @@ export type DriftStatus = (typeof DRIFT_STATUSES)[number];
 export type ScenarioTraceStatus = 'covered' | 'missing' | 'failing';
 
 export interface SpecDriftFinding {
+  readonly driftCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly repo: string;
@@ -26,6 +27,7 @@ export interface SpecDriftFinding {
   readonly title: string;
   readonly summary: string;
   readonly evidence: Readonly<Record<string, unknown>>;
+  readonly fixWorkKey?: string | null;
   readonly linkedWorkId: string | null;
   readonly detectedAt: string;
   readonly resolvedAt: string | null;

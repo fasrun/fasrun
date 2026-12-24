@@ -57,7 +57,7 @@ export function TenantHome({
     const status = work.status === 'waiting_human_gate' && gate ? gateStatus[gate] : undefined;
     return {
       id: work.id,
-      key: work.externalUrl ? '#' + work.externalUrl.split('/').at(-1) : work.id,
+      key: work.workKey ?? 'WRK-—',
       title: work.title,
       teamName: data.teams.find((team) => team.teamId === work.teamId)?.name ?? teamName,
       repository: work.repo ?? '',

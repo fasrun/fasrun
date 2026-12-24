@@ -1,3 +1,4 @@
+import type { TicketReference } from '@fasrun/ui';
 import type { TraceDetailResponse } from '@fasrun/plugin-insight-common';
 // View models for @fasrun/plugin-insight-web C2 Observable Execution Traces (SF-7 T009, D-7, D-8, TC-UI-004).
 export interface TraceSpanEventItem {
@@ -39,7 +40,8 @@ export interface TraceAuditReconciliation {
   readonly summary: string;
 }
 
-export interface ObservableTraceModel {
+export interface ObservableTraceModel extends TicketReference {
+  nodeCode?: string | null;
   readonly spanCount?: number;
   readonly auditEvents?: readonly {
     id: string;
@@ -76,7 +78,7 @@ export interface InsightTracesStateSnapshot {
 
 export interface InsightTracesActions {
   readonly searchTraces?: (
-    filter: { key: 'workId' | 'executionId' | 'traceId'; value: string },
+    filter: { key: 'workId' | 'executionId' | 'traceId' | 'q'; value: string },
     signal: AbortSignal,
   ) => Promise<InsightTracesStateSnapshot['traces']>;
   readonly loadTrace?: (id: string, signal: AbortSignal) => Promise<TraceDetailResponse>;

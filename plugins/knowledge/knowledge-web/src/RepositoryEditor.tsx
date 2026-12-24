@@ -408,7 +408,8 @@ export function RepositoryEditor({
                           <option value="">{integrations.length ? msg('请选择连接器') : noCredentials}</option>
                           {integrations.map((i) => (
                             <option key={i.id} value={i.id}>
-                              {i.name} · {i.id.slice(-6)}
+                              {i.name}
+                              {i.connectorCode ? ' · ' + i.connectorCode : ''}
                             </option>
                           ))}
                         </Select>

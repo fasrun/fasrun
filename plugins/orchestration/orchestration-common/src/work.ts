@@ -44,6 +44,8 @@ export interface PendingHumanItem {
 }
 
 export interface WorkRecord {
+  readonly workSeq: number;
+  readonly workKey: string;
   readonly id: string;
   readonly orgId: string;
   readonly projectId: string;

@@ -279,13 +279,14 @@ export interface UnifiedSearchService {
     readonly recordHistory?: boolean;
   }): Promise<UnifiedSearchResponse>;
   recordVisit(input: {
+    readonly teamId?: string | null | undefined;
     readonly orgId: string;
     readonly memberId: string;
     readonly entityType: SearchEntityType;
     readonly entityId: string;
     readonly entityTitle: string;
   }): Promise<UserSearchHistoryItem>;
-  getRecent(orgId: string, memberId: string, limit?: number): Promise<RecentSearchSummary>;
+  getRecent(orgId: string, memberId: string, limit?: number, teamId?: string | null): Promise<RecentSearchSummary>;
 }
 
 export const unifiedSearchServiceRef = createServiceRef<UnifiedSearchService>({

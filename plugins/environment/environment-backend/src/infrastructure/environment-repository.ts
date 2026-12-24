@@ -1,6 +1,9 @@
+import { formatEnvTemplateCode } from '@fasrun/contracts-core';
+import { nextDisplaySequence } from '@fasrun/backend-defaults';
+import { formatExecutionCode, parseDisplayCode, formatNodeCode } from '@fasrun/contracts-core';
 // PostgreSQL repository for environment.* tables (SF-6 T001, D-1, R-environment-001).
 // Runs ONLY on fasrun-core-svc; all queries execute inside `database.withOrg(orgId, ...)` and zero row types leave this layer.
-import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId, ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type {
   CallMode,
@@ -21,6 +24,7 @@ import { executionEnvTemplate, executionNode, executionRun, nodeCertificateRevoc
 
 function toEnvTemplateRecord(row: typeof executionEnvTemplate.$inferSelect): ExecutionEnvTemplateRecord {
   return {
+    templateCode: row.templateCode,
     id: row.id,
     orgId: row.orgId,
     name: row.name,
@@ -49,6 +53,7 @@ function toEnvTemplateRecord(row: typeof executionEnvTemplate.$inferSelect): Exe
 
 function toNodeRecord(row: typeof executionNode.$inferSelect): ExecutionNodeRecord {
   return {
+    nodeCode: row.nodeCode,
     id: row.id,
     orgId: row.orgId,
     ownerMemberId: row.ownerMemberId,
@@ -81,6 +86,7 @@ function toExecutionRunRecord(row: typeof executionRun.$inferSelect): ExecutionR
     workId: row.workId,
     stepRunId: row.stepRunId,
     teamId: row.teamId,
+    executionCode: row.executionCode,
     attemptNumber: row.attemptNumber,
     executorKey: row.executorKey as ExecutorKey,
     callMode: row.callMode as CallMode,
@@ -118,11 +124,26 @@ function toCertRevocationRecord(row: typeof nodeCertificateRevocation.$inferSele
   };
 }
 
+// Standalone environment tests can enqueue runs without an orchestration work.
+export async function executionCodeFor(
+  tx: DatabaseTransaction,
+  input: { orgId: string; workSeq?: number | undefined; attemptNumber: number },
+) {
+  if (input.workSeq !== undefined) return formatExecutionCode(input.workSeq, input.attemptNumber);
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'env_code:' + input.orgId},0))`);
+  const [next] = await tx
+    .select({ seq: sql<number>`coalesce(max(split_part(${executionRun.executionCode}, '-', 3)::integer), 0)+1` })
+    .from(executionRun)
+    .where(and(eq(executionRun.orgId, input.orgId), sql`${executionRun.executionCode} like 'EXE-0-%'`));
+  return formatExecutionCode(0, next!.seq);
+}
+
 export interface CreateExecutionRunInput {
   readonly orgId: string;
   readonly workId: string;
   readonly stepRunId: string;
   readonly teamId?: string | null;
+  readonly workSeq?: number | undefined;
   readonly attemptNumber: number;
   readonly executorKey: ExecutorKey;
   readonly callMode: CallMode;
@@ -162,6 +183,7 @@ export interface EnvironmentRepository {
     readonly createdBy: string;
     readonly now?: Date;
   }): Promise<ExecutionNodeRecord>;
+  findNodeByCode(orgId: string, code: string): Promise<ExecutionNodeRecord | undefined>;
   findNodeById(orgId: string, nodeId: string): Promise<ExecutionNodeRecord | undefined>;
   findNodeByCertFingerprint(orgId: string, certFingerprint: string): Promise<ExecutionNodeRecord | undefined>;
   listNodes(orgId: string, filter?: { readonly status?: NodeStatus }): Promise<readonly ExecutionNodeRecord[]>;
@@ -188,6 +210,14 @@ export interface EnvironmentRepository {
   listCertificateRevocations(orgId: string, nodeId?: string): Promise<readonly NodeCertificateRevocationRecord[]>;
 
   createRun(input: CreateExecutionRunInput): Promise<ExecutionRunRecord>;
+  runsForNode(orgId: string, nodeId: string): Promise<string[]>;
+  runLabels(
+    orgId: string,
+    ids: readonly string[],
+  ): Promise<
+    Map<string, Pick<ExecutionRunRecord, 'workId' | 'executionCode' | 'teamId'> & { nodeCode: string | null }>
+  >;
+  findRunByExecutionCode(orgId: string, executionCode: string): Promise<ExecutionRunRecord | undefined>;
   findRunById(orgId: string, runId: string): Promise<ExecutionRunRecord | undefined>;
   listOperationalRuns(orgId: string, teamId: string | undefined, since: Date): Promise<readonly ExecutionRunRecord[]>;
   listRunsByWork(orgId: string, workId: string | readonly string[]): Promise<readonly ExecutionRunRecord[]>;
@@ -207,11 +237,23 @@ export interface EnvironmentRepository {
   }): Promise<{ readonly run: ExecutionRunRecord; readonly exhausted: boolean } | undefined>;
 }
 
-export function createEnvironmentRepository(database: OrgScopedDatabaseService): EnvironmentRepository {
+export function createEnvironmentRepository(
+  database: OrgScopedDatabaseService,
+  resolveWorkSeq?: (orgId: string, workId: string) => Promise<number | undefined>,
+): EnvironmentRepository {
   return {
     async createEnvTemplate(input) {
       return database.withOrg(input.orgId, async (tx) => {
+        const templateSeq = await nextDisplaySequence(
+          tx,
+          input.orgId,
+          executionEnvTemplate,
+          executionEnvTemplate.templateSeq,
+          0,
+        );
         const insert = tx.insert(executionEnvTemplate).values({
+          templateSeq,
+          templateCode: formatEnvTemplateCode(templateSeq),
           id: newId('env'),
           orgId: input.orgId,
           name: input.template.name,
@@ -315,9 +357,12 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
           return toNodeRecord(updated!);
         }
 
+        const nodeSeq = await nextDisplaySequence(tx, input.orgId, executionNode, executionNode.nodeSeq, 0);
         const [created] = await tx
           .insert(executionNode)
           .values({
+            nodeSeq,
+            nodeCode: formatNodeCode(nodeSeq),
             id: newId('nod'),
             orgId: input.orgId,
             ownerMemberId: input.declaration.ownerMemberId,
@@ -347,6 +392,16 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
           .select()
           .from(executionNode)
           .where(and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId)));
+        return row ? toNodeRecord(row) : undefined;
+      });
+    },
+
+    async findNodeByCode(orgId, nodeId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(executionNode)
+          .where(and(eq(executionNode.orgId, orgId), eq(executionNode.nodeCode, parseDisplayCode(nodeId)?.code ?? '')));
         return row ? toNodeRecord(row) : undefined;
       });
     },
@@ -515,6 +570,7 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
     },
 
     async createRun(input) {
+      const workSeq = input.workSeq ?? (await resolveWorkSeq?.(input.orgId, input.workId));
       return database.withOrg(input.orgId, async (tx) => {
         const [created] = await tx
           .insert(executionRun)
@@ -524,6 +580,7 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
             workId: input.workId,
             stepRunId: input.stepRunId,
             teamId: input.teamId ?? null,
+            executionCode: await executionCodeFor(tx, { ...input, workSeq }),
             attemptNumber: input.attemptNumber,
             executorKey: input.executorKey,
             callMode: input.callMode,
@@ -535,6 +592,47 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
           })
           .returning();
         return toExecutionRunRecord(created!);
+      });
+    },
+
+    async runsForNode(orgId, nodeId) {
+      return database.withOrg(orgId, async (tx) =>
+        (
+          await tx
+            .select({ id: executionRun.id })
+            .from(executionRun)
+            .where(and(eq(executionRun.orgId, orgId), eq(executionRun.nodeId, nodeId)))
+        ).map((r) => r.id),
+      );
+    },
+    async runLabels(orgId, ids) {
+      if (!ids.length) return new Map();
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({
+            id: executionRun.id,
+            workId: executionRun.workId,
+            executionCode: executionRun.executionCode,
+            teamId: executionRun.teamId,
+            nodeCode: executionNode.nodeCode,
+          })
+          .from(executionRun)
+          .leftJoin(
+            executionNode,
+            and(eq(executionNode.id, executionRun.nodeId), eq(executionNode.orgId, executionRun.orgId)),
+          )
+          .where(and(eq(executionRun.orgId, orgId), inArray(executionRun.id, [...ids])));
+        return new Map(rows.map((r) => [r.id, r]));
+      });
+    },
+    async findRunByExecutionCode(orgId, executionCode) {
+      const code = parseDisplayCode(executionCode)?.code ?? '';
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(executionRun)
+          .where(and(eq(executionRun.orgId, orgId), eq(executionRun.executionCode, code)));
+        return row ? toExecutionRunRecord(row) : undefined;
       });
     },
 
@@ -754,6 +852,7 @@ export async function memberNodeRuns(db: OrgScopedDatabaseService, orgId: string
         id: executionRun.id,
         workId: executionRun.workId,
         status: executionRun.status,
+        executionCode: executionRun.executionCode,
         attemptNumber: executionRun.attemptNumber,
         startedAt: executionRun.startedAt,
         executor: executionRun.executorKey,
@@ -778,17 +877,41 @@ export async function latestWorkRuns(
   orgId: string,
   items: readonly { id: string; teamId?: string | null }[],
 ) {
-  if (!items.length) return new Map<string, { id: string; status: string; attemptNumber: number }>();
+  if (!items.length)
+    return new Map<
+      string,
+      {
+        id: string;
+        status: string;
+        attemptNumber: number;
+        executionCode: string;
+        executionCodes: string[];
+        executionIds: string[];
+        nodeCode: string | null;
+      }
+    >();
   return db.withOrg(orgId, async (tx) => {
     const rows = await tx
       .selectDistinctOn([executionRun.workId, executionRun.teamId], {
+        nodeCode: executionNode.nodeCode,
+        executionCodes: sql<
+          string[]
+        >`array_agg(${executionRun.executionCode}) over(partition by ${executionRun.workId},${executionRun.teamId})`,
+        executionIds: sql<
+          string[]
+        >`array_agg(${executionRun.id}) over(partition by ${executionRun.workId},${executionRun.teamId})`,
         id: executionRun.id,
         workId: executionRun.workId,
         teamId: executionRun.teamId,
         status: executionRun.status,
+        executionCode: executionRun.executionCode,
         attemptNumber: executionRun.attemptNumber,
       })
       .from(executionRun)
+      .leftJoin(
+        executionNode,
+        and(eq(executionNode.id, executionRun.nodeId), eq(executionNode.orgId, executionRun.orgId)),
+      )
       .where(
         and(
           eq(executionRun.orgId, orgId),
@@ -801,15 +924,11 @@ export async function latestWorkRuns(
       .orderBy(
         executionRun.workId,
         executionRun.teamId,
-        desc(executionRun.createdAt),
         desc(executionRun.attemptNumber),
+        desc(executionRun.createdAt),
         desc(executionRun.id),
       );
     const teams = new Map(items.map((w) => [w.id, w.teamId ?? null]));
-    return new Map(
-      rows
-        .filter((r) => teams.get(r.workId) === r.teamId)
-        .map(({ id, workId, status, attemptNumber }) => [workId, { id, status, attemptNumber }]),
-    );
+    return new Map(rows.filter((r) => teams.get(r.workId) === r.teamId).map(({ workId, ...run }) => [workId, run]));
   });
 }

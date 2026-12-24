@@ -1,3 +1,4 @@
+import { unique } from 'drizzle-orm/pg-core';
 // External system integration and opaque AES-256-GCM encrypted secret envelope tables (SF-5 T007, D-7, R-connect-001).
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
@@ -18,6 +19,8 @@ export const externalIntegration = connectSchema.table(
   'external_integration',
   {
     id: text('id').notNull(),
+    connectorSeq: integer('connector_seq').notNull(),
+    connectorCode: text('connector_code').notNull(),
     orgId: text('org_id').notNull(),
     provider: text('provider').notNull(),
     name: text('name').notNull(),
@@ -37,6 +40,7 @@ export const externalIntegration = connectSchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_external_integration_org_code').on(t.orgId, t.connectorCode),
     primaryKey({ name: 'pk_external_integration', columns: [t.id] }),
     idCheck(t.id, 'int'),
     idCheck(t.orgId, 'org'),

@@ -1,4 +1,5 @@
 // Transactional PostgreSQL repository for 3-tier concurrency scheduling, node slot claims, and quota cooldowns (SF-6 T003, D-3, R-environment-003).
+import { executionCodeFor } from './environment-repository.js';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import type {
@@ -47,6 +48,7 @@ function toRunRecord(row: typeof executionRun.$inferSelect): ExecutionRunRecord 
     workId: row.workId,
     stepRunId: row.stepRunId,
     teamId: row.teamId,
+    executionCode: row.executionCode,
     attemptNumber: row.attemptNumber,
     executorKey: row.executorKey as ExecutorKey,
     callMode: row.callMode as CallMode,
@@ -77,6 +79,7 @@ export interface ClaimAndUpsertRunInput {
   readonly workId: string;
   readonly stepRunId: string;
   readonly teamId: string | null;
+  readonly workSeq?: number | undefined;
   readonly attemptNumber: number;
   readonly executorKey: ExecutorKey;
   readonly callMode: CallMode;
@@ -92,6 +95,7 @@ export interface UpsertQueuedRunInput {
   readonly workId: string;
   readonly stepRunId: string;
   readonly teamId: string | null;
+  readonly workSeq?: number | undefined;
   readonly attemptNumber: number;
   readonly executorKey: ExecutorKey;
   readonly callMode: CallMode;
@@ -196,6 +200,7 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
                 workId: input.workId,
                 stepRunId: input.stepRunId,
                 teamId: input.teamId,
+                executionCode: await executionCodeFor(tx, input),
                 attemptNumber: input.attemptNumber,
                 executorKey: input.executorKey,
                 callMode: input.callMode,
@@ -236,6 +241,7 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
                 workId: input.workId,
                 stepRunId: input.stepRunId,
                 teamId: input.teamId,
+                executionCode: await executionCodeFor(tx, input),
                 attemptNumber: input.attemptNumber,
                 executorKey: input.executorKey,
                 callMode: input.callMode,

@@ -180,7 +180,23 @@ describe('Orchestration data-flow engine, immutability triggers & taint/exclusio
       status: 'failed',
       createdBy: 'orchestration',
     });
+    const second = await repo.insertWork({
+      orgId,
+      teamId: newId('team'),
+      projectId: work.projectId,
+      sourceEventKey: `evt:${newId('itm')}`,
+      title: 'Second work',
+      status: 'pending',
+      phase: 'front',
+      triggerMemberId: work.triggerMemberId,
+      authorizationRecordId: newId('auth'),
+      createdBy: 'sys',
+    });
+    expect((await repo.findWorkByKey(orgId, 'wrk-1002'))?.id).toBe(second.id);
+    expect(await repo.findWorkByKey(newId('org'), 'WRK-1002')).toBeUndefined();
+    expect((await repo.listProgress(orgId, second.teamId!, [second.id])).get(second.id)?.workKey).toBe('WRK-1002');
     expect((await repo.listProgress(orgId)).get(work.id)).toMatchObject({
+      workKey: 'WRK-1001',
       total: 1,
       completed: 0,
       checks: 1,

@@ -58,6 +58,10 @@ export interface WorkbenchStateSnapshot {
   readonly notifications: readonly NotificationItem[];
   readonly nodes: readonly WorkbenchNodeSummary[];
   readonly repos: readonly WorkbenchRepoSummary[];
+  readonly searchRemote?: (q: string, signal: AbortSignal) => Promise<readonly WorkbenchSearchCorpusItem[]>;
+  readonly loadRecent?: (
+    signal: AbortSignal,
+  ) => Promise<RecentSearchSummary & { targets?: readonly WorkbenchSearchCorpusItem[] }>;
   readonly searchCorpus: readonly WorkbenchSearchCorpusItem[];
   readonly recentSearch: RecentSearchSummary;
 }

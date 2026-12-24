@@ -1,3 +1,4 @@
+import { unique } from 'drizzle-orm/pg-core';
 // Three-source spec drift findings table (SF-8 T006, D-6, R-spec-009, TC-SPC-001).
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
@@ -8,6 +9,8 @@ export const driftFinding = specSchema.table(
   'drift_finding',
   {
     id: text('id').notNull(),
+    driftSeq: integer('drift_seq').notNull(),
+    driftCode: text('drift_code').notNull(),
     orgId: text('org_id').notNull(),
     repo: text('repo').notNull(),
     capability: text('capability').notNull(),
@@ -31,6 +34,7 @@ export const driftFinding = specSchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_drift_finding_org_code').on(t.orgId, t.driftCode),
     primaryKey({ name: 'pk_drift_finding', columns: [t.id] }),
     idCheck(t.id, 'drf'),
     idCheck(t.orgId, 'org'),

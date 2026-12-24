@@ -13,7 +13,7 @@ export interface LifecyclePort {
   submit(
     context: { orgId: string; teamId: string; actorId: string; requestId: string },
     input: SpecChange | SpecTestReport,
-  ): Promise<{ workId: string } | { accepted: true }>;
+  ): Promise<{ workId: string; workKey?: string } | { accepted: true }>;
 }
 export function registerLifecycle(
   server: FastifyInstance,

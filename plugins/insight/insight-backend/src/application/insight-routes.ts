@@ -1,5 +1,5 @@
 // Permission-filtered HTTP routes for insight traces, gate metrics, customer usage insights (C13), and 3-level product telemetry (C14) (SF-7 T007, SF-8 T007, D-7, R-insight-002, R-insight-003, R-insight-004).
-import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import { parseDisplayCode, ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type {
   PersonalInsightQuery,
   PersonalDetails,
@@ -35,7 +35,19 @@ export type ResolvePersonalInsightScopeFn = (input: {
   readonly principalId: string;
 }) => Promise<PersonalInsightScopeContext> | PersonalInsightScopeContext;
 
+type TraceIds = {
+  executionIds?: string[];
+  workIds?: string[];
+  workId?: string;
+  executionId?: string;
+  traceId?: string;
+};
 export interface RegisterInsightRoutesOptions {
+  readonly resolveTraceCode?: (orgId: string, code: string) => Promise<TraceIds | undefined>;
+  readonly labelsFor?: (
+    orgId: string,
+    items: readonly { workId: string | null; executionId?: string | null; teamId: string | null }[],
+  ) => Promise<{ workKey?: string; workTitle?: string; executionCode?: string }[]>;
   readonly prefix?: string;
   readonly insightQueryService: InsightQueryService;
   /** Returns undefined for org-wide observers (e.g. org_admin/operator/platform_auditor), or teamIds allowlist for team-scoped observers (e.g. team_lead). */
@@ -98,14 +110,17 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
 
-      const allowedTeamIds = options.resolveAllowedTeamIds
+      const grants = options.resolveAllowedTeamIds
         ? await options.resolveAllowedTeamIds({
             orgId: principal.orgId,
             principalId: principal.memberId ?? principal.principalId,
           })
         : undefined;
 
+      const team = options.teamScope?.(request);
+      const allowedTeamIds = team ? (grants && !grants.includes(team) ? [] : [team]) : grants;
       const query = request.query as {
+        q?: string;
         traceId?: string;
         workId?: string;
         executionId?: string;
@@ -121,11 +136,32 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       const toMs = query.toMs && Number.isFinite(Number(query.toMs)) ? Number(query.toMs) : undefined;
       const limit = query.limit && Number.isFinite(Number(query.limit)) ? Number(query.limit) : undefined;
 
+      const ids: TraceIds = query.traceId ? { traceId: query.traceId } : {};
+      for (const key of ['workId', 'executionId', 'q'] as const) {
+        const value = query[key]?.trim();
+        if (!value) continue;
+        let resolved: TraceIds | undefined;
+        const parsed = parseDisplayCode(value);
+        if (parsed && parsed.kind !== 'ulid' && parsed.kind !== 'trace') {
+          resolved = await options.resolveTraceCode?.(principal.orgId, parsed.code);
+        } else if (parsed?.kind === 'ulid' && parsed.code.startsWith('wrk_')) resolved = { workId: parsed.code };
+        else if (parsed?.kind === 'ulid' && parsed.code.startsWith('run_')) resolved = { executionId: parsed.code };
+        else if (parsed?.kind === 'ulid' && parsed.code.startsWith('nod_'))
+          resolved = await options.resolveTraceCode?.(principal.orgId, parsed.code);
+        else if (key !== 'q') resolved = { [key]: value };
+        else if (value.startsWith('wrk_')) resolved = { workId: value };
+        else if (value.startsWith('run_')) resolved = { executionId: value };
+        else if (/^[a-f0-9]{32}$/i.test(value)) resolved = { traceId: value };
+        if (
+          !resolved ||
+          Object.entries(resolved).some(([k, v]) => ids[k as keyof TraceIds] && ids[k as keyof TraceIds] !== v)
+        )
+          return reply.status(200).send({ items: [], count: 0 });
+        Object.assign(ids, resolved);
+      }
       const items = await options.insightQueryService.searchTraces({
         orgId: principal.orgId,
-        ...(query.traceId ? { traceId: query.traceId } : {}),
-        ...(query.workId ? { workId: query.workId } : {}),
-        ...(query.executionId ? { executionId: query.executionId } : {}),
+        ...ids,
         ...(query.teamId ? { teamId: query.teamId } : {}),
         ...(allowedTeamIds !== undefined ? { allowedTeamIds } : {}),
         ...(status ? { status } : {}),
@@ -133,7 +169,8 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         ...(toMs !== undefined ? { toMs } : {}),
         ...(limit !== undefined ? { limit } : {}),
       });
-      return reply.status(200).send({ items, count: items.length });
+      const labels = await options.labelsFor?.(principal.orgId, items);
+      return reply.status(200).send({ items: items.map((t, n) => ({ ...t, ...labels?.[n] })), count: items.length });
     },
   );
 
@@ -153,13 +190,15 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
 
-      const allowedTeamIds = options.resolveAllowedTeamIds
+      const grants = options.resolveAllowedTeamIds
         ? await options.resolveAllowedTeamIds({
             orgId: principal.orgId,
             principalId: principal.memberId ?? principal.principalId,
           })
         : undefined;
 
+      const team = options.teamScope?.(request);
+      const allowedTeamIds = team ? (grants && !grants.includes(team) ? [] : [team]) : grants;
       const params = request.params as { traceId: string };
       const detail = await options.insightQueryService.getTraceDetail({
         orgId: principal.orgId,
@@ -175,7 +214,8 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
           detail: `Trace "${params.traceId}" was not found in the authorized organization/team scope.`,
         });
       }
-      return reply.status(200).send(detail);
+      const labels = await options.labelsFor?.(principal.orgId, [detail]);
+      return reply.status(200).send({ ...detail, ...labels?.[0] });
     },
   );
 
@@ -749,7 +789,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
           const memberId = principal.memberId ?? principal.principalId;
           const scope = await selectedScope(request, principal.orgId, memberId);
           const params = (request.query ?? {}) as Record<string, unknown>;
-          const result = await m5Service.getPersonalActivity({
+          const page = await m5Service.getPersonalActivity({
             orgId: principal.orgId,
             scope,
             query: {
@@ -757,6 +797,8 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
               ...(params['offset'] === undefined ? {} : { offset: Number(params['offset']) }),
             },
           });
+          const labels = await options.labelsFor?.(principal.orgId, page.items);
+          const result = { ...page, items: page.items.map((t, n) => ({ ...t, ...labels?.[n] })) };
           if (options.personalDetails && (request.query as { details?: string })?.details === '1') {
             const details = await options.personalDetails(request, 'activity', result.scope);
             return reply.status(200).send({ ...result, details });

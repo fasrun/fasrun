@@ -741,6 +741,9 @@ it('keeps the execution number and source channels scoped to the selected inbox 
         todos: [
           {
             ...todo,
+            workKey: 'WRK-1001',
+            todoCode: 'TDO-1001-4',
+            executionCode: 'EXE-1001-3',
             kind: 'waiting_input',
             externalCardRefs: [
               { channel: 'feishu', messageId: 'msg' },
@@ -759,6 +762,7 @@ it('keeps the execution number and source channels scoped to the selected inbox 
     act(() => container.querySelector<HTMLButtonElement>('[data-testid="todo-row-' + id + '"]')!.click());
   try {
     click(todo.id);
+    for (const code of ['WRK-1001', 'TDO-1001-4', 'EXE-1001-3']) expect(container.textContent).toContain(code);
     expect(container.querySelector('.ib-crumb')?.textContent).toContain('执行 #3 提问');
     expect(container.querySelector('.ib-buttons')?.textContent).toContain('飞书工单 PAY-2231');
     expect(container.querySelector('.ib-buttons a')?.getAttribute('href')).toBe(
@@ -798,4 +802,56 @@ it('restores inbox layout and density separately for each member', () => {
   }
   for (const key of ['board', 'compact'])
     localStorage.removeItem('fasrun.home.inbox:' + JSON.stringify([state.orgId, 'pref-user']) + ':' + key);
+});
+
+it('opens remote execution matches from the palette and the full search page', async () => {
+  const state = buildMainOrgState(),
+    actions = buildMockActions(),
+    navigate = vi.fn();
+  const path = '/works/detail?work=wrk_fixture&run=run_fixture';
+  const remote = {
+    ...state,
+    searchCorpus: [],
+    searchRemote: vi.fn(() =>
+      Promise.resolve([
+        {
+          ...state.searchCorpus[0]!,
+          entityType: 'execution' as const,
+          entityId: 'run_fixture',
+          code: 'EXE-1001-1',
+          path,
+        },
+      ]),
+    ),
+  };
+  const { container, unmount } = renderElement(
+    <>
+      <SearchResultsPage state={remote} actions={actions} initialQuery="run-1001-1" onNavigate={navigate} />
+      <CommandPaletteModal
+        open
+        state={remote}
+        actions={actions}
+        canCreateWork={false}
+        onClose={vi.fn()}
+        onNavigate={navigate}
+        onSubmitFullSearch={vi.fn()}
+      />
+    </>,
+  );
+  try {
+    const input = container.querySelector<HTMLInputElement>('[data-testid="command-palette-input"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'EXE-1001-1');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 280));
+    });
+    expect(remote.searchRemote).toHaveBeenCalledTimes(2);
+    expect(container.textContent?.match(/EXE-1001-1/g)?.length).toBeGreaterThanOrEqual(2);
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="page-search-results"] li button')!.click());
+    expect(navigate).toHaveBeenCalledWith(path);
+  } finally {
+    unmount();
+  }
 });

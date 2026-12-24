@@ -1,3 +1,4 @@
+import type { TicketReference } from '@fasrun/ui';
 import type { TraceDetailResponse } from '@fasrun/plugin-insight-web';
 import type {
   MemberConnectionsResponse,
@@ -67,7 +68,14 @@ export interface WorkbenchSummary {
     tokens?: number;
     backlog?: { pending: number; limit: number };
     knowledge: { id: string; title: string; updatedAt: string }[];
-    runs: { id: string; workId: string; durationMs: number; startedAt: string | null }[];
+    runs: {
+      id: string;
+      workId: string;
+      workKey?: string;
+      executionCode?: string;
+      durationMs: number;
+      startedAt: string | null;
+    }[];
   };
   orgId: string;
   memberId: string;
@@ -82,10 +90,16 @@ export interface WorkbenchSummary {
 }
 export class TodoConflict extends Error {}
 export type WorkContext = InspectorContext;
-export interface Work {
+export interface Work extends TicketReference {
+  nodeCode?: string | null;
+  workKey?: string;
+  latestExecutionCode?: string | null;
+  executionCodes?: string[];
+  executionIds?: string[];
+  createdAt?: string;
   latestTraceId?: string | null;
   latestExecutionId?: string | null;
-  latestRun?: { status: string; attemptNumber: number };
+  latestRun?: { id?: string; executionCode?: string; status: string; attemptNumber: number };
   launch?: { specLevel?: string; reference?: { id: string; kind: string }; branch?: string };
   callMode?: 'team_api' | 'personal_subscription';
   costCents?: number;
@@ -146,6 +160,7 @@ interface Cache {
   parsedSummary: { constraintsSummary?: unknown };
 }
 interface Integration extends Partial<ConnectorDetails> {
+  readonly connectorCode?: string;
   keyFingerprint?: string | null;
   lastSyncedAt?: string | null;
   lastSyncSummary?: string | null;
@@ -285,6 +300,8 @@ interface Policy extends Pick<
   rulePayload: { maxAutonomyLevel?: 'L1' | 'L2' | 'L3'; excludedPaths?: string[] };
 }
 interface Proposal extends Omit<Policy, 'status'> {
+  proposalCode?: string;
+  decisionReason?: string | null;
   targetPolicyId: string | null;
   proposedBy: string;
   status: 'proposed' | 'confirmed' | 'rejected';
@@ -361,7 +378,67 @@ export const profileApi = {
   verify: (id: string, signal: AbortSignal) =>
     request<{ linked?: boolean; interval?: number }>(me + 'github/verify', signal, { id }),
 };
+import type { WorkbenchStateSnapshot as SearchState } from '@fasrun/plugin-entry-web';
+type SearchItem = SearchState['searchCorpus'][number];
+function destination(item: SearchItem) {
+  const id = item.entityId;
+  switch (item.entityType) {
+    case 'execution':
+      return '/works/detail?' + new URLSearchParams({ work: item.workId ?? '', tab: 'executions', run: id }).toString();
+    case 'work':
+      return '/works/detail?work=' + encodeURIComponent(id);
+    case 'node':
+      return '/machines?node=' + encodeURIComponent(id);
+    case 'todo':
+      return '/todos?todo=' + encodeURIComponent(id);
+    case 'connector':
+      return '/admin/integrations?connector=' + encodeURIComponent(id);
+    case 'drift':
+      return '/specs?' + new URLSearchParams({ repo: item.repo ?? '', drift: id }).toString();
+    case 'spec':
+      return (
+        '/specs?' +
+        new URLSearchParams({ repo: item.repo ?? '', q: item.code, capability: item.capability ?? '' }).toString()
+      );
+    case 'repo':
+      return '/repos?repo=' + encodeURIComponent(item.code);
+    case 'template':
+      return '/admin/env-templates?template=' + encodeURIComponent(id);
+    case 'proposal':
+      return '/admin/security-policies';
+    case 'review':
+      return '/admin/plugins';
+    case 'observation':
+      return '/admin/proactive';
+    default:
+      return '/search';
+  }
+}
 export const portalApi = {
+  async search(orgId: string, teamId: string | null, q: string, signal: AbortSignal) {
+    const params = new URLSearchParams({ q });
+    if (teamId) params.set('teamId', teamId);
+    const result = await request<{ groups: { items: SearchItem[] }[] }>(
+      '/api/entry/v1/search?' + params.toString(),
+      signal,
+    );
+    return result.groups.flatMap((group) => group.items.map((item) => ({ ...item, orgId, path: destination(item) })));
+  },
+  async recent(signal: AbortSignal) {
+    const recent = await request<
+      Omit<SearchState['recentSearch'], 'recentVisits'> & {
+        recentVisits: (SearchState['recentSearch']['recentVisits'][number] & { target?: SearchItem })[];
+      }
+    >('/api/entry/v1/search/recent?limit=8', signal);
+    return {
+      ...recent,
+      targets: recent.recentVisits.flatMap((v) =>
+        'target' in v && v.target ? [{ ...v.target, path: destination(v.target) }] : [],
+      ),
+    };
+  },
+  visit: (entityType: string, entityId: string, entityTitle: string) =>
+    request('/api/entry/v1/search/recent', undefined, { entityType, entityId, entityTitle }),
   searchTraces: (session: PortalAuthSession, filter: Parameters<typeof searchTraces>[2], signal: AbortSignal) =>
     searchTraces(session, <T>(url: string) => request<T>(url, signal), filter),
   loadTrace: (id: string, signal: AbortSignal) =>
@@ -537,6 +614,16 @@ export const portalApi = {
     return {
       permissions,
       admin: await adminData(session, path, permissions, get),
+      securityProposals: proposals
+        .filter((r) => r.scopeType !== 'organization' || r.scopeRefId === session.orgId)
+        .map((r) => ({
+          ...r,
+          orgId: session.orgId,
+          scopeLabel: r.scopeRefId === session.orgId ? session.orgName : r.scopeRefId,
+          ruleSummary: r.rulePayload.maxAutonomyLevel ?? r.name,
+          proposedAt: r.createdAt,
+          decisionReason: r.decisionReason ?? null,
+        })),
       securityPolicies: policies
         .filter((p) => p.scopeType !== 'organization' || p.scopeRefId === session.orgId)
         .map((p) => ({

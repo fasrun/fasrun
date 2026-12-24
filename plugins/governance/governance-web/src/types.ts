@@ -28,6 +28,7 @@ export interface BudgetPolicyView {
 }
 
 export interface GovernanceAuditEventView extends AuditEventView {
+  readonly businessCodes?: readonly string[];
   readonly chain: 'organization' | 'platform';
   readonly summaryText: string;
 }
@@ -48,6 +49,7 @@ export interface SecurityPolicyView {
 }
 
 export interface SecurityPolicyProposalView {
+  readonly proposalCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly category: SecurityPolicyCategory;
@@ -104,6 +106,7 @@ export interface InstalledPluginView {
 }
 
 export interface PluginReviewRequestView {
+  readonly reviewCode?: string;
   readonly id: string;
   readonly pluginId: string;
   readonly displayName: string;

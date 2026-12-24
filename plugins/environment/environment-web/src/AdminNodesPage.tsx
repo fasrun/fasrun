@@ -40,12 +40,16 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
   );
   const revokedNodes = useMemo(() => state.nodes.filter((n) => n.status === 'revoked'), [state.nodes]);
 
-  const visibleNodes = useMemo(() => {
+  const [query, setQuery] = useState('');
+  const filteredNodes = useMemo(() => {
     if (activeTab === 'active') return activeNodes;
     if (activeTab === 'attention') return attentionNodes;
     if (activeTab === 'revoked') return revokedNodes;
     return state.nodes;
   }, [activeTab, activeNodes, attentionNodes, revokedNodes, state.nodes]);
+  const visibleNodes = filteredNodes.filter((n) =>
+    [n.nodeId, n.nodeCode, n.hostname].some((s) => s?.toLowerCase().includes(query.trim().toLowerCase())),
+  );
 
   const totalUsedSlots = activeNodes.reduce((sum, n) => sum + n.activeSlots, 0);
   const totalCapacitySlots = activeNodes.reduce((sum, n) => sum + n.maxSlots, 0);
@@ -121,6 +125,13 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
 
       {/* Node Pool List */}
       <div style={{ display: 'grid', gap: 'var(--fasrun-space-3)' }}>
+        <input
+          type="search"
+          aria-label="搜索节点"
+          placeholder="搜索节点编号或主机名"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         {visibleNodes.length === 0 ? (
           <Card title="暂无节点">
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
@@ -135,7 +146,7 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
               <Card
                 key={node.nodeId}
                 testId={`admin-node-card-${node.hostname}`}
-                title={node.hostname}
+                title={[node.nodeCode, node.hostname].filter(Boolean).join(' · ')}
                 subtitle={`机器签发：${node.ownerName} · 绑定团队：${node.teamNames.join('、')} · 架构：${node.osArch}`}
                 actions={
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>

@@ -4,6 +4,60 @@ import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@fasrun/plugin-entry
 import { Button, Card, Search, TabularNumber, Plus } from '@fasrun/ui';
 import type { WorkbenchActions, WorkbenchSearchCorpusItem, WorkbenchStateSnapshot } from './types.js';
 
+function useSearch(state: WorkbenchStateSnapshot, q: string) {
+  const { searchRemote, loadRecent } = state;
+  const [result, setResult] = useState<{
+    query: string;
+    rows: readonly WorkbenchSearchCorpusItem[];
+    scope: typeof searchRemote;
+  }>();
+  const [history, setHistory] = useState<{
+    scope: typeof loadRecent;
+    recent: WorkbenchStateSnapshot['recentSearch'] & { targets?: readonly WorkbenchSearchCorpusItem[] };
+  }>();
+  useEffect(() => {
+    if (!searchRemote) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(
+      () => {
+        if (q)
+          void searchRemote(q, signal)
+            .then((rows) => {
+              if (!signal.aborted) setResult({ query: q, rows, scope: searchRemote });
+            })
+            .catch(() => {
+              if (!signal.aborted) setResult(undefined);
+            });
+        else if (loadRecent)
+          void loadRecent(signal)
+            .then((recent) => {
+              if (!signal.aborted) setHistory({ scope: loadRecent, recent });
+            })
+            .catch(() => {
+              if (!signal.aborted) setHistory(undefined);
+            });
+      },
+      q ? 180 : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [q, searchRemote, loadRecent]);
+  return {
+    rows: searchRemote
+      ? result?.scope === searchRemote && result.query === q
+        ? result.rows
+        : []
+      : q
+        ? filterCorpus(state.searchCorpus, q)
+        : state.searchCorpus,
+    recent: history && history.scope === loadRecent ? history.recent : state.recentSearch,
+    targets: history && history.scope === loadRecent ? history.recent.targets : undefined,
+  };
+}
+
 export const SEARCH_TYPE_LABELS: Readonly<Record<SearchEntityType, string>> = {
   work: '工作',
   execution: '执行',
@@ -11,6 +65,14 @@ export const SEARCH_TYPE_LABELS: Readonly<Record<SearchEntityType, string>> = {
   repo: '仓库',
   member: '成员',
   page: '页面与命令',
+  node: '节点',
+  connector: '连接器',
+  template: '环境模板',
+  drift: '规格漂移',
+  todo: '待办',
+  observation: '主动发现',
+  proposal: '提议',
+  review: '适配器审查',
 };
 
 function filterCorpus(
@@ -79,6 +141,7 @@ function Palette({
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
   const q = query.trim();
+  const { rows: results, recent: history, targets } = useSearch(state, q);
   const rows: PaletteCommand[] = commands.filter(
     (c) => (q || c.section !== '其他页面') && c.label.toLowerCase().includes(q.toLowerCase()),
   );
@@ -91,8 +154,8 @@ function Palette({
       run: () => onCreateWork?.(),
     });
   if (!q) {
-    for (const visit of state.recentSearch.recentVisits) {
-      const match = state.searchCorpus.find(
+    for (const visit of history.recentVisits) {
+      const match = (targets ?? state.searchCorpus).find(
         (item) => item.entityId === visit.entityId && item.entityType === visit.entityType,
       );
       if (match)
@@ -103,12 +166,12 @@ function Palette({
           run: () => onNavigate(match.path ?? '/search'),
         });
     }
-    for (const recent of state.recentSearch.recentQueries) {
+    for (const recent of history.recentQueries) {
       const text = recent.queryText;
       if (text) rows.push({ section: '最近搜索（仅本人可见）', label: text, keepOpen: true, run: () => update(text) });
     }
   } else {
-    for (const group of groupByType(filterCorpus(state.searchCorpus, q))) {
+    for (const group of groupByType(results)) {
       for (const item of group.items) {
         const label = item.code + ' ' + item.title;
         rows.push({
@@ -252,13 +315,8 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
   const [selectedType, setSelectedType] = useState<SearchEntityType | 'all'>('all');
 
   const effectiveQuery = query.trim();
-  const matched = useMemo(
-    () =>
-      effectiveQuery
-        ? filterCorpus(state.searchCorpus, effectiveQuery, selectedType === 'all' ? undefined : [selectedType])
-        : state.searchCorpus.filter((i) => (selectedType === 'all' ? true : i.entityType === selectedType)),
-    [state.searchCorpus, effectiveQuery, selectedType],
-  );
+  const { rows: results, recent } = useSearch(state, effectiveQuery);
+  const matched = selectedType === 'all' ? results : results.filter((i) => i.entityType === selectedType);
   const grouped = useMemo(() => groupByType(matched), [matched]);
 
   return (
@@ -273,6 +331,16 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
         </p>
       </header>
 
+      {!effectiveQuery && state.searchRemote && recent.recentQueries.length > 0 && (
+        <div>
+          最近搜索{' '}
+          {recent.recentQueries.map((item) => (
+            <Button key={item.id} variant="ghost" onClick={() => setQuery(item.queryText ?? '')}>
+              {item.queryText}
+            </Button>
+          ))}
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -340,7 +408,7 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
             <Card
               key={group.entityType}
               title={`${SEARCH_TYPE_LABELS[group.entityType]}（${group.items.length}）`}
-              data-testid={`search-results-group-${group.entityType}`}
+              testId={`search-results-group-${group.entityType}`}
             >
               <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '8px' }}>
                 {group.items.map((item) => (

@@ -61,13 +61,13 @@ export function FindingCard({
   return (
     <FailureCard
       title={trace && scenario ? scenario.split('.').pop() + (missing ? ' 缺少用例追溯' : ' 关联测试未通过') : d.title}
-      source={branch + ' · ' + source}
+      source={[d.driftCode, branch, source].filter(Boolean).join(' · ')}
       scenario={scenario}
       description={d.summary}
       warning={missing}
       log={lines.filter(Boolean).join('\n')}
     >
-      {d.fixWorkId && <span>修正工作 {d.fixWorkId}</span>}
+      {d.fixWorkKey && <span title={d.fixWorkId ?? undefined}>修正工作 {d.fixWorkKey}</span>}
       {children}
       {e && Object.keys(e).length > 0 && (
         <details className="fail-evidence">

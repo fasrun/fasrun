@@ -174,6 +174,8 @@ function createFakeOrchRepo(): { repo: OrchestrationRepository; works: WorkRecor
     insertWork(input: Parameters<OrchestrationRepository['insertWork']>[0]): Promise<WorkRecord> {
       const now = new Date().toISOString();
       const rec: WorkRecord = {
+        workKey: 'WRK-1001',
+        workSeq: 1001,
         id: newId('wrk'),
         orgId: input.orgId,
         projectId: input.projectId,

@@ -360,6 +360,7 @@ it.each(['light', 'dark'] as const)(
         if (path.endsWith('/sync-issues')) {
           const issue = {
             id: 'wrk_2',
+            workKey: 'WRK-1066',
             title: '修复订单校验',
             repo,
             status: 'executing',
@@ -783,6 +784,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.wl-view')?.textContent).toBe('分组平铺');
       await press(el.querySelector<HTMLElement>('.wl-title'));
       expect(el.querySelector('.fr-drawer .wl-preview')).toBeTruthy();
+      expect(el.querySelector('.wi-top code')?.textContent).toBe('WRK-1066');
       const inspector = el.querySelector('.fr-drawer');
       await press(get('open-full-work-detail-btn'));
       expect(el.querySelector('.fr-drawer')).toBe(inspector);

@@ -136,6 +136,8 @@ export function createInsightQueryService(options: CreateInsightQueryServiceOpti
       const filtered = spans.filter((s) => {
         if (filter.traceId && s.traceId !== filter.traceId) return false;
         if (s.orgId !== filter.orgId) return false;
+        if (filter.executionIds && (!s.executionId || !filter.executionIds.includes(s.executionId))) return false;
+        if (filter.workIds && (!s.workId || !filter.workIds.includes(s.workId))) return false;
         if (filter.workId && s.workId !== filter.workId) return false;
         if (filter.executionId && s.executionId !== filter.executionId) return false;
         if (filter.teamId && s.teamId !== filter.teamId) return false;

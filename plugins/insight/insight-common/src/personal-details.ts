@@ -1,5 +1,7 @@
 // Additional fields are opt-in and permission filtered at the control plane.
 export interface InsightRun {
+  nodeCode?: string | null;
+  executionCode?: string;
   id: string;
   attempt: number;
   executor: string;
@@ -11,6 +13,7 @@ export interface InsightRun {
   calls: { model: string; date: string; input: number; output: number; usd: number | null }[];
 }
 export interface InsightTask {
+  todoCode?: string | undefined;
   id: string;
   kind: string;
   activityType?: ActivityType;
@@ -25,6 +28,7 @@ export interface InsightTask {
   };
 }
 export interface InsightWork {
+  workKey?: string;
   id: string;
   title: string;
   repo: string;

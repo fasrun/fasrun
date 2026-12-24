@@ -1,3 +1,4 @@
+import { TicketBadge } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { TODO_CHANNEL_LABELS, type TodoItem, type TodoKind } from '@fasrun/plugin-entry-common';
 import {
@@ -25,7 +26,11 @@ import { todoInboxStyles } from './todo-inbox-styles.js';
 
 type TodoWork = Pick<WorkbenchWorkSummary, 'id' | 'key' | 'teamName' | 'repository' | 'triggerMemberName'> & {
   title?: string;
-  latestRun?: { attemptNumber: number } | undefined;
+  latestExecutionCode?: string | null | undefined;
+  latestRun?: { executionCode?: string; attemptNumber: number } | undefined;
+  externalTicketKey?: string | null | undefined;
+  externalTicketLabel?: string | null | undefined;
+  externalTicketProvider?: string | null | undefined;
   externalUrl?: string | null | undefined;
 };
 export interface TodoInboxPageProps {
@@ -124,7 +129,11 @@ function shortRepo(w?: TodoWork) {
   return w?.repository?.split('/').at(-1) || '—';
 }
 function workNumber(t: TodoItem, w?: TodoWork) {
-  return w?.key ?? (/^wrk_[A-Z0-9]{26}$/.test(t.workId) ? t.workId.slice(-8) : t.workId);
+  const code = t.executionCode ?? w?.latestExecutionCode ?? w?.latestRun?.executionCode;
+  const key = [t.workKey ?? w?.key ?? '—', t.todoCode].filter(Boolean).join(' · ');
+  return code && ['waiting_input', 'needs_human', 'code_review', 'merge_approval', 'acceptance'].includes(t.kind)
+    ? key + ' · ' + code
+    : key;
 }
 function sourceName(t: TodoItem, w?: TodoWork) {
   if (t.kind === 'waiting_input' && w?.latestRun) return '执行 #' + w.latestRun.attemptNumber + ' 提问';
@@ -149,7 +158,7 @@ export function TodoInboxPage({
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<keyof typeof sorts>('urgency');
 
-  const [current, setCurrent] = useState('');
+  const [current, setCurrent] = useState(() => new URLSearchParams(window.location.search).get('todo') ?? '');
   const [context, setContext] = useState(false);
   const [confirm, setConfirm] = useState<{ id: string; action: 'submit' | 'replace' }>();
   const search = useRef<HTMLInputElement>(null);
@@ -176,15 +185,33 @@ export function TodoInboxPage({
     ...new Set(['全部', '待评审', '待验收', '等待输入', '需人处理', ...pending.map((t) => labels[t.kind])]),
   ];
   const works = new Map(state.works.map((w) => [w.id, w]));
-  const keyword = query.trim().toLowerCase();
+  const keyword = query
+    .trim()
+    .toLowerCase()
+    .replace(/^run-(?=\d)/, 'exe-');
   const matches = state.todos.filter((t) => {
     if (filter !== '全部' && labels[t.kind] !== filter) return false;
     const work = works.get(t.workId);
     return (
       !keyword ||
-      [t.title, t.workId, t.decisionCard.blockingReason, work?.key, work?.title, work?.repository, work?.teamName].some(
-        (s) => s?.toLowerCase().includes(keyword),
-      )
+      [
+        t.title,
+        t.workId,
+        t.workKey,
+        t.executionCode,
+        t.todoCode,
+        t.externalTicketKey,
+        t.externalTicketLabel,
+        work?.externalTicketKey,
+        work?.externalTicketLabel,
+        t.decisionCard.blockingReason,
+        work?.key,
+        work?.latestExecutionCode,
+        work?.latestRun?.executionCode,
+        work?.title,
+        work?.repository,
+        work?.teamName,
+      ].some((s) => s?.toLowerCase().includes(keyword))
     );
   });
   const history = matches.filter((t) => t.status !== 'pending').sort((a, b) => resolvedTime(b) - resolvedTime(a));
@@ -340,7 +367,8 @@ export function TodoInboxPage({
               <span className="ib-line">
                 <span className="ib-clip">
                   <i data-alert={deadline(t) < now || t.escalationLevel > 0} />{' '}
-                  <b title={t.workId}>{workNumber(t, w)}</b> · {shortRepo(w)}
+                  <b title={t.workId}>{workNumber(t, w)}</b> <TicketBadge ticket={w?.externalTicketKey ? w : t} /> ·{' '}
+                  {shortRepo(w)}
                 </span>
                 <span>{elapsed(t, now)}</span>
               </span>
@@ -383,7 +411,7 @@ export function TodoInboxPage({
           <>
             {visibleHistory.map((record, n) => {
               const invalid = record.status === 'invalidated';
-              const key = works.get(record.workId)?.key ?? record.workId;
+              const key = works.get(record.workId)?.key ?? '—';
               const who = memberId && record.resolvedBy === memberId ? '你' : (record.resolvedByName ?? '协作成员');
               const channel =
                 record.resolvedChannel === 'workbench'
@@ -517,7 +545,7 @@ export function TodoInboxPage({
                 </code>
                 <span>/</span>
                 <b className="ib-clip" title={todo.workId}>
-                  {workNumber(todo, work)}
+                  {workNumber(todo, work)} <TicketBadge ticket={work?.externalTicketKey ? work : todo} />
                 </b>
                 <span>·</span>
                 <span className="ib-clip">{sourceName(todo, work)}</span>

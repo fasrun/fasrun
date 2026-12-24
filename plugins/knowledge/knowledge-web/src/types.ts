@@ -118,7 +118,13 @@ export interface RepositoryManagement {
   busy: boolean;
   teams: readonly { teamId: string; name: string }[];
   environments: readonly { id: string; name: string }[];
-  integrations: readonly { provider?: string; id: string; name: string; scope: readonly string[] }[];
+  integrations: readonly {
+    provider?: string;
+    id: string;
+    connectorCode?: string;
+    name: string;
+    scope: readonly string[];
+  }[];
   onValidationError?: (message: string) => void;
   save: (input: RepositoryConfiguration, editing: boolean, done: () => void) => void;
   sync: (repo: string, done: () => void) => void;

@@ -34,6 +34,7 @@ export const INTEGRATION_SECRET_KINDS: readonly IntegrationSecretKind[] = [
 
 /** Sanitized view of an external integration returned by HTTP APIs (never includes secret plaintext). */
 export interface ExternalIntegration {
+  readonly connectorCode?: string;
   readonly credentials?: ConnectorDetails['credentials'];
   readonly id: string;
   readonly orgId: string;

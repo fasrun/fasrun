@@ -1,3 +1,4 @@
+import { unique } from 'drizzle-orm/pg-core';
 // Drizzle schema for entry separated todos, notifications, preferences, outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
 import { idCheck } from '@fasrun/backend-defaults';
 import type {
@@ -14,6 +15,7 @@ export const todoItem = entrySchema.table(
   'todo_item',
   {
     id: text('id').notNull(),
+    todoCode: text('todo_code').notNull(),
     orgId: text('org_id').notNull(),
     workId: text('work_id').notNull(),
     gateId: text('gate_id').notNull(),
@@ -52,6 +54,7 @@ export const todoItem = entrySchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_todo_item_org_code').on(t.orgId, t.todoCode),
     primaryKey({ name: 'pk_todo_item', columns: [t.id] }),
     idCheck(t.id, 'tod'),
     idCheck(t.orgId, 'org'),

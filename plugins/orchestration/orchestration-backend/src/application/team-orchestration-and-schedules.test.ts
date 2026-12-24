@@ -59,6 +59,8 @@ function createMemoryRepo(): {
   > = {
     insertWork: (input) => {
       const w: WorkRecord = {
+        workKey: 'WRK-1001',
+        workSeq: 1001,
         id: newId('wrk'),
         orgId: input.orgId,
         projectId: input.projectId,

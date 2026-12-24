@@ -1,6 +1,6 @@
 // PostgreSQL repository for work, work_discussion_link, control_flow_version, step_run, and data_object (SF-5 T011, D-12).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
-import { newId } from '@fasrun/contracts-core';
+import { formatWorkKey, newId } from '@fasrun/contracts-core';
 import type {
   ControlFlowSource,
   ControlFlowVersion,
@@ -37,6 +37,8 @@ import {
 function toWork(row: typeof work.$inferSelect): WorkRecord {
   return {
     id: row.id,
+    workSeq: row.workSeq,
+    workKey: row.workKey,
     orgId: row.orgId,
     projectId: row.projectId,
     sourceEventKey: row.sourceEventKey,
@@ -187,6 +189,11 @@ function toScheduleRule(row: typeof scheduleRule.$inferSelect): ScheduleRuleReco
 
 export interface OrchestrationRepository {
   findWorkBySourceEventKey(orgId: string, sourceEventKey: string): Promise<WorkRecord | undefined>;
+  workLabels(
+    orgId: string,
+    ids: readonly string[],
+  ): Promise<Map<string, Pick<WorkRecord, 'workKey' | 'title' | 'teamId' | 'sourceEventKey'>>>;
+  findWorkByKey(orgId: string, workKey: string): Promise<WorkRecord | undefined>;
   findWorkById(orgId: string, workId: string): Promise<WorkRecord | undefined>;
   listWorks(orgId: string, options?: { readonly sort?: WorkSortMode | undefined }): Promise<readonly WorkRecord[]>;
   listActiveWorksByTriggerMember(orgId: string, triggerMemberId: string): Promise<readonly WorkRecord[]>;
@@ -352,6 +359,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
     ReadonlyMap<
       string,
       {
+        workKey: string;
         specLevel: string | null;
         endMode: string | null;
         traceId: string | null;
@@ -402,6 +410,33 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       });
     },
 
+    async workLabels(orgId, ids) {
+      if (!ids.length) return new Map();
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({
+            id: work.id,
+            workKey: work.workKey,
+            title: work.title,
+            teamId: work.teamId,
+            sourceEventKey: work.sourceEventKey,
+          })
+          .from(work)
+          .where(and(eq(work.orgId, orgId), inArray(work.id, [...ids])));
+        return new Map(rows.map((r) => [r.id, r]));
+      });
+    },
+
+    async findWorkByKey(orgId, workKey) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(work)
+          .where(and(eq(work.orgId, orgId), eq(work.workKey, workKey.trim().toUpperCase())));
+        return row ? toWork(row) : undefined;
+      });
+    },
+
     async findWorkById(orgId, workId) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
@@ -419,6 +454,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
         const rows = await tx
           .select({
             workId: work.id,
+            workKey: work.workKey,
             specLevel: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'specLevel')`,
             endMode: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'endMode')`,
             traceId: sql<string | null>`max(${stepRun.metadata}->>'traceId')`,
@@ -493,10 +529,18 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
 
     async insertWork(input) {
       return database.withOrg(input.orgId, async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'work_seq:' + input.orgId}, 0))`);
+        const [next] = await tx
+          .select({ seq: sql<number>`coalesce(max(${work.workSeq}), 1000) + 1` })
+          .from(work)
+          .where(eq(work.orgId, input.orgId));
+        const workSeq = next!.seq;
         const [created] = await tx
           .insert(work)
           .values({
             id: newId('wrk'),
+            workSeq,
+            workKey: formatWorkKey(workSeq),
             orgId: input.orgId,
             projectId: input.projectId,
             sourceEventKey: input.sourceEventKey,
@@ -949,7 +993,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
 
 // Projection composed by Core with the specification proposal and layer queries.
 export function repositoryWorkQuery(orgId: string, repo: string, teamId: string | null) {
-  return sql`select id,title,status from ${work} where org_id=${orgId} and repo=${repo}
+  return sql`select id,work_key,title,status from ${work} where org_id=${orgId} and repo=${repo}
  and team_id is not distinct from ${teamId}`;
 }
 

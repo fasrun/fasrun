@@ -1,3 +1,4 @@
+export * from './display-codes.js';
 export { AUDIT_GENESIS_HASH, computeAuditEventHash, type AuditHashInput } from './audit-hash.js';
 export {
   canonicalizeLabels,

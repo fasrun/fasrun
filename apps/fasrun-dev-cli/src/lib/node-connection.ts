@@ -128,7 +128,7 @@ export async function enrollNode(
 
 export async function serveNode(
   configFile: string,
-  onReady: (nodeId: string | undefined) => void,
+  onReady: (nodeId: string | undefined, nodeCode?: string) => void,
   options: DispatchOptions = {},
 ) {
   const config = JSON.parse(readFileSync(configFile, 'utf8')) as {
@@ -179,14 +179,14 @@ export async function serveNode(
       ...(serverName ? { serverNameOverride: serverName } : {}),
     },
     onTerminalError: stop,
-    onConnected: ({ nodeId }) => {
+    onConnected: ({ nodeId, nodeCode }) => {
       if (nodeId !== connection.nodeId) {
         mismatch = true;
         stop();
         return;
       }
       online = true;
-      onReady(nodeId);
+      onReady(nodeId, nodeCode);
     },
   });
   process.once('SIGINT', stop);

@@ -355,6 +355,7 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
           payload: {
             accepted: true,
             nodeId: session.nodeId,
+            ...(reg.node.nodeCode ? { nodeCode: reg.node.nodeCode } : {}),
             lastAckedSeq: session.buffer.getState().inboundLastProcessedSeq,
           },
         };

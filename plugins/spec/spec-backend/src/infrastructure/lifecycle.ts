@@ -14,7 +14,7 @@ export function lifecycleStore(db: OrgScopedDatabaseService, orgId: string) {
     read(repo: string, revision: string, works: SQL): Promise<SpecLifecycle> {
       return db.withOrg(orgId, async (tx) => {
         const changes = await tx.execute<SpecChangeView & Record<string, unknown>>(sql`
-      select p.id,p.work_id as "workId",w.title,p.change_dir as "changeDir",
+      select p.id,p.work_id as "workId",w.work_key as "workKey",w.title,p.change_dir as "changeDir",
         case when w.status in ('failed','cancelled') and p.status in ('draft','in_review') then 'rejected' else p.status end as status,p.updated_at as "updatedAt",
         p.requested_delta as request,coalesce(l.items,'[]'::jsonb) layers
       from ${changeProposal} p join (${works}) w on w.id=p.work_id

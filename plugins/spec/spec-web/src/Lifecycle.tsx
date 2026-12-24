@@ -98,7 +98,7 @@ export function Changes({ items }: { items: SpecChangeView[] }) {
             <section className="d-card">
               <h3 className="d-card-title">变更目录与增量说明</h3>
               <code>{item.changeDir}</code>
-              <p>关联工作 · {item.workId}</p>
+              <p title={item.workId}>关联工作 · {item.workKey ?? '—'}</p>
               {item.request && (
                 <>
                   <p>

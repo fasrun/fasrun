@@ -280,6 +280,8 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
       controller.buildTrustedPlannerContext({
         orgId,
         work: {
+          workKey: 'WRK-1001',
+          workSeq: 1001,
           id: newId('wrk'),
           orgId,
           projectId: 'prj_1',

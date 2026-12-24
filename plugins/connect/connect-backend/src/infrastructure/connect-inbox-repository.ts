@@ -14,8 +14,10 @@ import type {
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { discussion, discussionMessage, webhookInbox, workItem } from './schema/index.js';
 
+import { externalTicketFields } from '@fasrun/contracts-core';
 function toWorkItem(row: typeof workItem.$inferSelect): UnifiedWorkItem {
   return {
+    ...externalTicketFields(row),
     id: row.id,
     orgId: row.orgId,
     integrationId: row.integrationId,

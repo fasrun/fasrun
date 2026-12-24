@@ -3,6 +3,7 @@ import type { ConnectorDetails } from '@fasrun/plugin-connect-common';
 import type { IntegrationHealthStatus, IntegrationProvider, McpClientGroup } from '@fasrun/plugin-connect-common';
 
 export interface ExternalIntegrationView extends Partial<ConnectorDetails> {
+  readonly connectorCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly provider: IntegrationProvider;

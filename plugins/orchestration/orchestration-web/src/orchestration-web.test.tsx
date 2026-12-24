@@ -817,11 +817,13 @@ it.each(['light', 'dark'] as const)(
             loadContext={(id) =>
               Promise.resolve({
                 id,
+                workKey: 'WRK-1001',
                 steps: [],
                 layers: [],
                 runs: [
                   {
                     id: 'run_1',
+                    executionCode: 'EXE-1001-1',
                     traceId: 'trace1',
                     attemptNumber: 1,
                     updatedAt: new Date().toISOString(),
@@ -845,7 +847,20 @@ it.each(['light', 'dark'] as const)(
       });
       const panel = document.querySelector<HTMLElement>('[role=dialog]')!;
       expect(panel.textContent).toContain('测试分片');
-      expect(panel.querySelector('a[href*="/admin/traces?work="]')?.getAttribute('href')).toContain('trace=trace1');
+      expect(loadLogs).toHaveBeenCalledTimes(1);
+      expect(panel.querySelector('a[href*="/admin/traces?work="]')?.getAttribute('href')).toContain(
+        'work=WRK-1001&execution=EXE-1001-1&trace=trace1',
+      );
+      expect(panel.querySelector('h2 .wr-copy')?.textContent).toBe('EXE-1001-1');
+      const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+      try {
+        act(() => {
+          panel.querySelector<HTMLButtonElement>('h2 .wr-copy')!.click();
+        });
+        expect(clipboard).toHaveBeenCalledWith('EXE-1001-1');
+      } finally {
+        clipboard.mockRestore();
+      }
       const click = async (label: string) =>
         act(async () => {
           Array.from(document.querySelectorAll('button'))
@@ -853,6 +868,11 @@ it.each(['light', 'dark'] as const)(
             .click();
           await Promise.resolve();
         });
+      expect(panel.querySelector('.fr-drawer-panel .wr-log')?.textContent).toContain('测试分片');
+      expect(panel.querySelector('.wr-live')?.textContent).toContain('1 行');
+      expect(panel.querySelector('.wr-ids')?.getAttribute('aria-expanded')).toBe('false');
+      await click('执行 ID / Trace ID');
+      expect(panel.querySelector('.wr-ids')?.getAttribute('aria-expanded')).toBe('true');
       await click('刷新日志');
       expect(loadLogs.mock.calls.length).toBeGreaterThan(1);
       const result = await axe.run(panel);
@@ -867,3 +887,93 @@ it.each(['light', 'dark'] as const)(
     }
   },
 );
+
+it('TC-UI-003 shows the running stage and keeps authorized controls and the latest terminal in the preview', async () => {
+  const intervene = vi.fn(() => Promise.resolve());
+  const run = {
+    id: 'run_2',
+    attemptNumber: 2,
+    updatedAt: new Date().toISOString(),
+    status: 'running',
+    branchName: 'main',
+  };
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={{ ...buildState().works[0]!, phase: 'execution', status: 'executing', lastExecutionFailed: false }}
+      startFull={false}
+      close={() => {}}
+      todos={undefined}
+      decision={undefined}
+      loadContext={(id) =>
+        Promise.resolve({
+          id,
+          steps: [],
+          layers: [],
+          runs: [run],
+          availableActions: ['pause', 'cancel'],
+          intervene,
+        })
+      }
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const click = (label: string) =>
+      act(() => {
+        Array.from(container.querySelectorAll('button'))
+          .find((button) => button.textContent === label)!
+          .click();
+      });
+    expect(container.querySelectorAll('.wi-progress li[data-state=running]')).toHaveLength(1);
+    expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent).toBe('执行中');
+    expect(container.querySelector('.wi-foot')?.textContent).toContain('查看完整详情');
+    expect(container.querySelector('.wi-interventions')?.textContent).toBe('');
+    click('编辑');
+    expect(container.querySelector('.wi-interventions')?.textContent).toContain('暂停');
+    click('编辑');
+    click('终端 #2');
+    expect(container.querySelector('.wr-heading')).toBeTruthy();
+    expect(intervene).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});
+
+it('finds the work by key, earlier attempts, latest code or raw run ID', () => {
+  const state = buildState();
+  const work = {
+    ...state.works[0]!,
+    key: 'WRK-1001',
+    externalTicketKey: 'fasrun/fasrun#214',
+    externalTicketLabel: '#214',
+    externalTicketProvider: 'github',
+    latestExecutionCode: 'EXE-1001-2',
+    executionCodes: ['EXE-1001-1', 'EXE-1001-2'],
+    latestExecutionId: 'run_latest',
+  };
+  const { container, unmount } = renderElement(
+    <WorkListPage state={{ ...state, works: [work] }} actions={buildActions()} />,
+  );
+  try {
+    const input = container.querySelector('input[placeholder="搜索工作/执行编号、标题、仓库"]')!;
+    for (const value of [
+      'WRK-9999',
+      'WRK-1001',
+      'exe-1001-1',
+      'EXE-1001-2',
+      'run_latest',
+      '#214',
+      'fasrun/fasrun#214',
+    ]) {
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(container.querySelector('tbody')?.textContent?.includes(work.title) ?? false).toBe(value !== 'WRK-9999');
+    }
+  } finally {
+    unmount();
+  }
+});

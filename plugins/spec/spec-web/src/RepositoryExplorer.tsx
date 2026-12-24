@@ -311,10 +311,14 @@ export function RepositoryExplorer({
   renderDetail,
 }: RepositorySpecsProps & { heading: ReactNode; renderDetail: (props: CurrentSpecsPageProps) => ReactNode }) {
   const [rows, setRows] = useState(summaries);
-  const [repo, setRepo] = useState(summaries.length === 1 ? summaries[0]!.repo : '');
+  const [repo, setRepo] = useState(
+    () =>
+      summaries.find((s) => s.repo === new URLSearchParams(window.location.search).get('repo'))?.repo ??
+      (summaries.length === 1 ? summaries[0]!.repo : ''),
+  );
   const [target, setTarget] = useState<SpecSearchHit>();
   const [all, setAll] = useState(!repo);
-  const [term, setTerm] = useState('');
+  const [term, setTerm] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [detail, setDetail] = useState<Detail>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -493,7 +497,7 @@ export function RepositoryExplorer({
                 ? (input) =>
                     update(async () => {
                       const saved = await source.submit!(input);
-                      setNotice('规格变更已提交，工作 ' + saved.workId + '。审批合并并同步后生效。');
+                      setNotice('规格变更已提交，工作 ' + (saved.workKey ?? '—') + '。审批合并并同步后生效。');
                     })
                 : undefined,
             busy,

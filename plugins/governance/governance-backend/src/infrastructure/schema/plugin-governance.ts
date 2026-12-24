@@ -1,3 +1,4 @@
+import { unique } from 'drizzle-orm/pg-core';
 // Third-party plugin installation, security-review request, hierarchical config, and platform trusted publisher tables (SF-9 T001, D-1, R-platform-023).
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
@@ -79,6 +80,8 @@ export const pluginReviewRequest = governanceSchema.table(
   'plugin_review_request',
   {
     id: text('id').notNull(),
+    reviewSeq: integer('review_seq').notNull(),
+    reviewCode: text('review_code').notNull(),
     orgId: text('org_id').notNull(),
     pluginName: text('plugin_name').notNull(),
     targetVersion: text('target_version').notNull(),
@@ -106,6 +109,7 @@ export const pluginReviewRequest = governanceSchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_plugin_review_request_org_code').on(t.orgId, t.reviewCode),
     primaryKey({ name: 'pk_plugin_review_request', columns: [t.id] }),
     idCheck(t.id, 'plr'),
     idCheck(t.orgId, 'org'),

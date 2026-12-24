@@ -15,6 +15,8 @@ export type SearchAuthzCheckFn = (input: {
   readonly orgId: string;
   readonly principalId: string;
   readonly permission: string;
+  readonly scopeTeam?: string;
+  readonly repo?: string;
   readonly teamId?: string | null;
   readonly entityType: SearchEntityType;
   readonly entityId: string;
@@ -44,7 +46,7 @@ export function createUnifiedSearchService(options: CreateUnifiedSearchServiceOp
   // Built-in PostgreSQL pg_trgm metadata index provider covering all persisted entity metadata.
   const pgTrgmProvider: SearchProvider = {
     id: 'entry.pg_trgm',
-    entityTypes: ['work', 'execution', 'spec', 'repo', 'member', 'page'],
+    entityTypes: SEARCH_ENTITY_TYPES,
     search(query) {
       return options.repository.searchDocuments({
         orgId: query.orgId,
@@ -126,12 +128,17 @@ export function createUnifiedSearchService(options: CreateUnifiedSearchServiceOp
             orgId: input.orgId,
             principalId: input.principalId,
             permission: item.requiredPermission,
+            ...(item.repo ? { repo: item.repo } : {}),
+            ...(input.teamId ? { scopeTeam: input.teamId } : {}),
             teamId: item.teamId,
             entityType: item.entityType,
             entityId: item.entityId,
           });
           if (allowed) {
             authorizedItems.push({
+              ...(item.workId ? { workId: item.workId } : {}),
+              ...(item.repo ? { repo: item.repo } : {}),
+              ...(item.capability ? { capability: item.capability } : {}),
               entityType: item.entityType,
               entityId: item.entityId,
               code: item.code,
@@ -170,6 +177,7 @@ export function createUnifiedSearchService(options: CreateUnifiedSearchServiceOp
           orgId: input.orgId,
           memberId: input.principalId,
           kind: 'query',
+          teamId: input.teamId,
           queryText: q,
         });
       }
@@ -182,14 +190,15 @@ export function createUnifiedSearchService(options: CreateUnifiedSearchServiceOp
         orgId: input.orgId,
         memberId: input.memberId,
         kind: 'visit',
+        teamId: input.teamId,
         entityType: input.entityType,
         entityId: input.entityId,
         entityTitle: input.entityTitle,
       });
     },
 
-    async getRecent(orgId, memberId, limit = 20): Promise<RecentSearchSummary> {
-      const history = await options.repository.listHistory(orgId, memberId, limit * 2);
+    async getRecent(orgId, memberId, limit = 20, teamId): Promise<RecentSearchSummary> {
+      const history = await options.repository.listHistory(orgId, memberId, limit * 2, teamId);
       const recentQueries = history.filter((item) => item.kind === 'query').slice(0, limit);
       const recentVisits = history.filter((item) => item.kind === 'visit').slice(0, limit);
       return { recentQueries, recentVisits };

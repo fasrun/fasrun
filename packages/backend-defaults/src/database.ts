@@ -2,7 +2,7 @@
 import type { DatabaseService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, idPattern, isId } from '@fasrun/contracts-core';
 import { getTableName, sql } from 'drizzle-orm';
-import { check, type AnyPgColumn, type CheckBuilder } from 'drizzle-orm/pg-core';
+import { check, type PgTable, type AnyPgColumn, type CheckBuilder } from 'drizzle-orm/pg-core';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
@@ -51,4 +51,29 @@ export function createDatabaseService(pool: pg.Pool, schema: string): OrgScopedD
     db,
     withOrg: (orgId, fn) => withOrg(db, orgId, fn),
   };
+}
+
+/** Serialize MAX + 1 and the subsequent INSERT within the caller's tenant transaction. */
+export async function nextDisplaySequence(
+  tx: DatabaseTransaction,
+  orgId: string,
+  table: PgTable & { orgId: AnyPgColumn },
+  column: AnyPgColumn,
+  base: number,
+) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${getTableName(table) + ':' + orgId},0))`);
+  const [next] = await tx
+    .select({ seq: sql<number>`coalesce(max(${column}),${base})+1` })
+    .from(table)
+    .where(sql`${table.orgId}=${orgId}`);
+  return next!.seq;
+}
+
+/** Both proposal stores share a single organization numbering namespace. */
+export async function nextProposalSequence(tx: DatabaseTransaction, orgId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'proposal:' + orgId},0))`);
+  const result = await tx.execute<{ seq: number }>(sql`select greatest(1000,
+ (select max(proposal_seq) from governance.security_policy_proposal where org_id=${orgId}),
+ (select max(proposal_seq) from knowledge.change_proposal where org_id=${orgId}))+1 as seq`);
+  return result.rows[0]!.seq;
 }

@@ -42,6 +42,7 @@ const details: PersonalDetails = {
   works: [
     {
       id: 'SF-001',
+      workKey: 'WRK-1001',
       title: '统一结算',
       actor: '林夏',
       mine: true,
@@ -264,10 +265,10 @@ it('groups work with its title, repo, pending state and newest time, and opens t
     expect(ui.div.querySelector('.ip-audit a')?.getAttribute('href')).toBe('/admin/audit');
     expect(ui.div.querySelector('.ip-day')?.textContent).toContain('12 月 14 日 · 周一');
     expect(ui.div.querySelector('.ip-quote')?.textContent).toBe('确认环境');
-    expect(ui.div.querySelector('.ip-run')?.textContent).toBe('SF-001 · 执行 #2');
+    expect(ui.div.querySelector('.ip-run')?.textContent).toBe('WRK-1001 · 执行 #2');
     ui.click('.ip-tools .ip-switch button:last-child');
     const header = ui.div.querySelector('.ip-work-head')!;
-    for (const text of ['SF-001', '统一结算', 'pay', '有待响应项', '4 条动态 · 最新 06:00'])
+    for (const text of ['WRK-1001', '统一结算', 'pay', '有待响应项', '4 条动态 · 最新 06:00'])
       expect(header.textContent).toContain(text);
     const rows = ui.div.querySelectorAll<HTMLButtonElement>('.ip-event');
     act(() => rows[0]!.focus());

@@ -286,7 +286,8 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     mtlsCertExpiresAt: '2027-03-23T15:01:17.000Z',
   };
   const run = {
-    workId: 'PY-1051',
+    workId: 'wrk_01234567890123456789ABCDEF',
+    workKey: 'WRK-1001',
     title: '对账',
     executor: 'codex',
     callMode: 'team_api',
@@ -305,15 +306,16 @@ it('filters by owner and team, displays hardware, splits active and recent attem
       onSave={onSave}
       onRuns={() =>
         Promise.resolve([
-          { ...run, id: 'r2', attemptNumber: 2, status: 'running' },
-          { ...run, id: 'r1', attemptNumber: 1, status: 'failed' },
+          { ...run, id: 'run_2', executionCode: 'EXE-1001-2', attemptNumber: 2, status: 'running' },
+          { ...run, id: 'run_1', executionCode: 'EXE-1001-1', attemptNumber: 1, status: 'failed' },
         ])
       }
       machines={[
-        base,
+        { ...base, nodeCode: 'NOD-001' },
         {
           ...base,
           nodeId: 'n2',
+          nodeCode: 'NOD-002',
           activeRuns: 0,
           hostname: 'server',
           osArch: 'Linux/x64',
@@ -343,11 +345,15 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     await click('.tree-group .tree-nav-btn:nth-child(3)');
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
     await click('.row-actions-cell .btn');
+    expect(container.querySelector('.drawer-title')?.textContent).toContain('NOD-001');
     expect(container.querySelector('.machine-header')?.textContent).toContain('机器签发：远洋');
-    expect(container.querySelector('.drawer-body')?.textContent).toContain('执行 #2');
-    expect(container.querySelector('.drawer-body')?.textContent).not.toContain('执行 #1');
+    expect(container.querySelector('.drawer-body')?.textContent).toContain('EXE-1001-2');
+    expect(container.querySelector('.drawer-body')?.textContent).toContain('WRK-1001');
+    expect(container.querySelector('.drawer-body')?.textContent).not.toContain('89ABCDEF');
+    expect(container.querySelector('.exec-id')?.getAttribute('title')).toBe('run_2');
+    expect(container.querySelector('.drawer-body')?.textContent).not.toContain('EXE-1001-1');
     await click('.drawer-tab:nth-child(2)');
-    expect(container.querySelector('.drawer-body')?.textContent).toContain('执行 #1');
+    expect(container.querySelector('.drawer-body')?.textContent).toContain('EXE-1001-1');
     await click('.drawer-tab:nth-child(3)');
     const info = container.querySelector('.kv-grid')?.textContent;
     expect(info).toContain('最大并发任务数');
@@ -664,4 +670,16 @@ it('keeps independent machine heartbeat clocks, refreshes by node id and stops o
     vi.useRealTimers();
   }
   expect(pollMachines.mock.calls[0]?.[0].aborted).toBe(true);
+});
+
+import { AdminEnvTemplatesPage, XINGHE_ENV_TEMPLATES } from './AdminEnvTemplatesPage.js';
+it('shows the persisted template code instead of the primary key', () => {
+  const item = { ...XINGHE_ENV_TEMPLATES[0]!, templateCode: 'ENV-001' };
+  const { container, unmount } = renderElement(<AdminEnvTemplatesPage orgName="demo" templates={[item]} />);
+  try {
+    expect(container.textContent).toContain('模板标识：ENV-001');
+    expect(container.textContent).not.toContain(item.id);
+  } finally {
+    unmount();
+  }
 });
