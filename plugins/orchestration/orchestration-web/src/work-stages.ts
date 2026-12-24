@@ -78,10 +78,10 @@ export function workStages(w: DetailedWorkModel) {
         ? 'completed'
         : i > current
           ? 'pending'
-          : bad
-            ? 'failed'
-            : w.status === 'cancelled'
-              ? 'cancelled'
+          : w.status === 'cancelled'
+            ? 'cancelled'
+            : bad
+              ? 'failed'
               : waiting
                 ? 'waiting'
                 : 'running',

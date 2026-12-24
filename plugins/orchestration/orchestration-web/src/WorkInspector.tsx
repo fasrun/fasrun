@@ -1,3 +1,4 @@
+import { isLiveRun, runStatus } from './RunStatus.js';
 import { WorkRuns } from './WorkRuns.js';
 import { TicketBadge } from '@fasrun/ui';
 import { useInterventions, type Intervention } from './RunDetails.js';
@@ -84,16 +85,9 @@ const labels: Record<string, string> = {
   changes_requested: '待修改',
   approved: '已确认',
   pending: '待执行',
-  completed: '已完成',
-  failed: '失败',
   waiting_gate: '等待确认',
-  running: '执行中',
-  waiting_input: '等待输入',
   skipped: '已跳过',
-  cancelled: '已取消',
   blocked: '已阻塞',
-  preparing: '准备中',
-  queued: '排队中',
 };
 const tabs = { spec: '规格', plan: '计划', executions: '执行', review: '评审', activity: '活动' };
 const keys = Object.keys(tabs) as WorkDetailTabKey[];
@@ -216,7 +210,20 @@ function Timeline({
     if (span >= 0 && Number.isFinite(span)) durations.set(2, span);
   }
   const currentRun = run ?? context?.runs[0];
-  const attempt = currentRun?.attemptNumber ?? row.work.latestRun?.attemptNumber;
+  const latest = context?.runs[0] ?? row.work.latestRun;
+  const attempt = (run ?? latest)?.attemptNumber;
+  function stageStatus(index: number, workflowStatus: string) {
+    // A cancelled attempt may leave the workflow step marked as failed.
+    if (!run) {
+      return index === 3 && workflowStatus === 'failed' && latest?.status === 'cancelled'
+        ? 'cancelled'
+        : workflowStatus;
+    }
+    if (index < 3) return 'completed';
+    if (index === 3) return run.status;
+    // Only the latest successful attempt can share the workflow's checks and approvals.
+    return run === latest && run.status === 'completed' ? workflowStatus : 'pending';
+  }
   const elapsed = runElapsed(currentRun, Date.now());
   if (elapsed != null) durations.set(3, elapsed);
   return (
@@ -224,20 +231,22 @@ function Timeline({
       <h3>阶段进度</h3>
       <ol>
         {row.stages.map(({ name, status: workStatus }, i) => {
-          const status = run?.status === 'failed' && i >= 3 ? (i === 3 ? 'failed' : 'pending') : workStatus;
+          const status = stageStatus(i, workStatus);
+          const meta = runStatus(status);
+          const label = meta?.label ?? labels[status] ?? status;
           const ms = durations.get(i);
           const text =
-            status === 'failed' && i === 3 && attempt
-              ? '第 ' + attempt + ' 次执行失败'
+            (status === 'failed' || status === 'cancelled') && i === 3 && attempt
+              ? '第 ' + attempt + ' 次执行' + label
               : status === 'failed' && i === 4 && row.work.progress?.failedChecks
                 ? row.check.replace('× ', '')
                 : status === 'completed' && ms != null
                   ? formatDurationChinese(ms)
-                  : status === 'pending' || status === 'completed'
+                  : status === 'pending' || (status === 'completed' && !(i === 3 && run))
                     ? '—'
                     : status === 'waiting'
                       ? waited || '等待处理'
-                      : labels[status];
+                      : label;
           return (
             <li key={name} data-state={status}>
               <i aria-hidden="true">
@@ -245,6 +254,8 @@ function Timeline({
                   <Check size={14} />
                 ) : status === 'failed' ? (
                   <X size={14} />
+                ) : meta && status !== 'running' && status !== 'preparing' ? (
+                  <meta.Icon size={status === 'cancelled' || status === 'queued' ? 22 : 13} />
                 ) : status === 'waiting' && row.work.status === 'waiting_input' ? (
                   <MessageSquare size={12} />
                 ) : null}
@@ -273,7 +284,7 @@ function Layers({ layers }: { layers: InspectorContext['layers'] }) {
             <small>v{l.version}</small>
             <span className="wi-status" data-state={l.status}>
               {l.status === 'approved' ? <Check size={13} /> : null}
-              {l.status === 'in_review' ? '待确认' : (labels[l.status] ?? l.status)}
+              {l.status === 'in_review' ? '待确认' : (labels[l.status] ?? runStatus(l.status)?.label ?? l.status)}
             </span>
           </div>
           {((l.reviewers?.length ?? 0) > 0 || l.prUrl) && (
@@ -341,7 +352,7 @@ function Records({ context, tab }: { context: InspectorContext; tab: WorkDetailT
         <section key={e.key} className="wi-card">
           <b>{e.title}</b>
           <p>
-            {labels[e.status] ?? e.status} {new Date(e.at).toLocaleString('zh-CN')}
+            {runStatus(e.status)?.label ?? labels[e.status] ?? e.status} {new Date(e.at).toLocaleString('zh-CN')}
           </p>
         </section>
       ))}
@@ -514,13 +525,16 @@ export function WorkInspector({
   const { edit, buttons } = useInterventions({ context, refresh: () => retry((n) => n + 1) });
   const waited = useWaitLabel(decision?.createdAt);
   const timeline = <Timeline run={run} row={row} context={context} waited={waited} />;
-  const attempt = work.latestRun?.attemptNumber ?? latest?.attemptNumber;
+  const lastAttempt = latest ?? work.latestRun;
+  const attempt = lastAttempt?.attemptNumber;
   const subject = work.phase === 'execution' && attempt ? '执行 #' + attempt : row.stage.split(' · ')[0];
   const failure = work.progress?.failedChecks
     ? '检查阶段 ' + row.check.replace('× ', '')
-    : work.lastExecutionFailed
-      ? '最近一次执行失败'
-      : '';
+    : lastAttempt?.status === 'cancelled'
+      ? '最近一次执行已取消'
+      : work.lastExecutionFailed
+        ? '最近一次执行失败'
+        : '';
   const action = decision ? (
     <QuickAnswer
       key={decision.id}
@@ -548,7 +562,7 @@ export function WorkInspector({
       heading={
         inRun ? (
           <RunHeading
-            controls={edit}
+            controls={run === latest ? edit : null}
             context={context}
             {...runProps}
             back={() => returnTo('spec')}
@@ -668,9 +682,7 @@ export function WorkInspector({
           key={JSON.stringify([work.id, run?.id, runDecision?.id])}
           {...runProps}
           context={context}
-          controls={
-            run && run === latest && ['running', 'waiting_input', 'preparing'].includes(run.status) ? buttons : null
-          }
+          controls={run && run === latest && isLiveRun(run.status) ? buttons : null}
           timeline={timeline}
           decision={runDecision}
           waited={waited}
@@ -815,7 +827,7 @@ export function WorkInspector({
                               (l) =>
                                 (l.prNumber ? '#' + l.prNumber : layerNames[l.layer]) +
                                 ' ' +
-                                (labels[l.status] ?? l.status),
+                                (labels[l.status] ?? runStatus(l.status)?.label ?? l.status),
                             )
                             .join(' · ')}
                         </button>

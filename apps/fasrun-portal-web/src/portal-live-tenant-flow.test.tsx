@@ -858,6 +858,13 @@ it.each(['light', 'dark'] as const)(
       await press(el.querySelector('.wi-run-link'));
       expect(el.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1002-1');
       expect(el.querySelector('.wr-heading .wi-top .wr-copy')?.textContent).toBe('EXE-1002-1');
+      for (const selector of ['.wr-heading .wi-status', '.wr-topbar .wi-run-status']) {
+        expect(el.querySelector(selector)?.textContent).toBe('已取消');
+      }
+      expect(el.querySelector('.wr-body .wi-progress li[data-state=cancelled] small')?.textContent).toBe(
+        '第 1 次执行已取消',
+      );
+      expect(el.querySelector('.wr-body .wi-progress li[data-state=failed]')).toBeNull();
       expect(el.querySelector('.wr-clock')?.textContent).toBe('已历时 1 小时 6 分 39 秒');
       expect(el.querySelector('.wr-meta')?.textContent).toContain('runner-orders');
       expect(el.querySelector('.wr-meta [title*="NOD-001"]')).toBeTruthy();

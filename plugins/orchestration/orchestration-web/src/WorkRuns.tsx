@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
-import { Check, ChevronDown, Info, Terminal, XCircle, formatDurationChinese } from '@fasrun/ui';
+import { RunStatusBadge } from './RunStatus.js';
+import { ChevronDown, Info, Terminal, formatDurationChinese } from '@fasrun/ui';
 import { RunIds, RunLogs } from './RunDetails.js';
 import { runElapsed, runSummary } from './RunInspector.js';
 import type { InspectorContext } from './WorkInspector.js';
@@ -65,7 +66,7 @@ export function WorkRuns({
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ run: r, agent, machine, mode, status, title, usage, elapsed }, index) => {
+            {rows.map(({ run: r, agent, machine, mode, title, usage, elapsed }, index) => {
               const show = expanded === r.id;
               const started = Date.parse(r.startedAt ?? '');
               return (
@@ -77,14 +78,7 @@ export function WorkRuns({
                       </button>
                     </td>
                     <td>
-                      <span className="wi-run-status" data-state={r.status}>
-                        {r.status === 'failed' ? (
-                          <XCircle size={13} />
-                        ) : r.status === 'completed' ? (
-                          <Check size={13} />
-                        ) : null}
-                        {status}
-                      </span>
+                      <RunStatusBadge state={r.status} />
                     </td>
                     <td>
                       {agent}
@@ -141,7 +135,7 @@ export function WorkRuns({
       </div>
       <div className="wi-run-note">
         <Info size={14} />
-        每次执行是一次独立尝试，失败或取消后重新执行会生成新的执行编号。工作本身的状态取最新一次执行。
+        每次执行是一次独立尝试，失败或取消后重新执行会生成新的执行编号。工作状态还会受检查、审批等后续步骤影响。
       </div>
     </>
   );
