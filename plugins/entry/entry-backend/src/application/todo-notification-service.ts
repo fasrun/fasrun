@@ -2,6 +2,7 @@
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  defaultNotificationChannels,
   DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS,
   DEFAULT_PENDING_DECISIONS_PER_MEMBER,
   TODO_CHANNEL_LABELS,
@@ -75,6 +76,39 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
   const defaultReminderLeadMs = options.defaultReminderLeadMs ?? DEFAULT_REMINDER_LEAD_MS;
   const defaultL2GraceMs = options.defaultL2GraceMs ?? DEFAULT_L2_GRACE_MS;
 
+  async function deliveryChannels(orgId: string, memberId: string, topic: string, requested?: readonly string[]) {
+    const category = topic.split('.').slice(0, 2).join('.');
+    const eventType = category.startsWith('intake.')
+      ? 'todo.waiting_input'
+      : [
+            'todo.spec_review',
+            'todo.code_review',
+            'todo.plugin_review',
+            'spec.pr_opened',
+            'todo.merge_approval',
+            'todo.release_approval',
+            'todo.policy_confirm',
+          ].includes(category)
+        ? 'todo.review'
+        : ['todo.escalated', 'todo.overdue', 'todo.reminder'].includes(category)
+          ? 'todo.due'
+          : category;
+    // Keep existing per-event organization policy ahead of the personal grouping.
+    const specific = topic === eventType ? undefined : await options.repository.getPreference(orgId, memberId, topic);
+    const pref = specific ?? (await options.repository.getPreference(orgId, memberId, eventType));
+    const chosen = pref?.channels ?? requested ?? defaultNotificationChannels(eventType);
+    return [...new Set(chosen.filter((c) => c !== 'workbench' && (!requested || requested.includes(c))))];
+  }
+
+  async function deliverTodo(
+    topic: string,
+    item: Omit<Parameters<EntryTodoNotificationRepository['enqueueOutbox']>[0], 'channel'>,
+  ) {
+    for (const channel of await deliveryChannels(item.orgId, item.recipientMemberId, topic)) {
+      await options.repository.enqueueOutbox({ ...item, channel });
+    }
+  }
+
   return {
     async createTodo(input: CreateTodoInput): Promise<TodoItem> {
       const created = await options.repository.insertTodo({
@@ -95,10 +129,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       // Todos are urgent and NEVER coalesced in external outbox delivery (R-entry-004.S2).
       const now = clock();
       for (const assigneeId of created.assigneeMemberIds) {
-        await options.repository.enqueueOutbox({
+        await deliverTodo('todo.' + created.kind, {
           orgId: input.orgId,
           recipientMemberId: assigneeId,
-          channel: 'feishu',
           coalesceKey: null,
           urgent: true,
           itemPayload: {
@@ -332,10 +365,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           if (reminded) {
             remindedTodoIds.push(todo.id);
             for (const memberId of todo.assigneeMemberIds) {
-              await options.repository.enqueueOutbox({
+              await deliverTodo('todo.reminder', {
                 orgId: input.orgId,
                 recipientMemberId: memberId,
-                channel: 'feishu',
                 coalesceKey: null,
                 urgent: true,
                 itemPayload: {
@@ -371,10 +403,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           if (escalated) {
             l1EscalatedTodoIds.push(todo.id);
             for (const leadId of teamLeads) {
-              await options.repository.enqueueOutbox({
+              await deliverTodo('todo.escalated', {
                 orgId: input.orgId,
                 recipientMemberId: leadId,
-                channel: 'feishu',
                 coalesceKey: null,
                 urgent: true,
                 itemPayload: {
@@ -421,10 +452,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           if (escalated) {
             l2EscalatedTodoIds.push(todo.id);
             for (const adminId of orgAdmins) {
-              await options.repository.enqueueOutbox({
+              await deliverTodo('todo.escalated', {
                 orgId: input.orgId,
                 recipientMemberId: adminId,
-                channel: 'feishu',
                 coalesceKey: null,
                 urgent: true,
                 itemPayload: {
@@ -463,7 +493,12 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
     async createNotification(input: CreateNotificationInput) {
       const now = clock();
-      const channels = input.externalChannels ? [...input.externalChannels] : ['feishu'];
+      const channels = await deliveryChannels(
+        input.orgId,
+        input.recipientMemberId,
+        input.topic,
+        input.externalChannels,
+      );
       const deliveryStatus: Record<string, 'delivered' | 'pending' | 'failed'> = { workbench: 'delivered' };
       for (const ch of channels) {
         if (ch !== 'workbench') deliveryStatus[ch] = 'pending';
@@ -556,7 +591,10 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
     async upsertPreference(input) {
       const existing = await options.repository.getPreference(input.orgId, input.memberId, input.eventType);
-      if (existing?.mandatory && input.channels.length === 0) {
+      if (
+        existing?.mandatory &&
+        (input.channels.length === 0 || existing.channels.some((c) => !input.channels.includes(c)))
+      ) {
         throw new FasrunError(
           ErrorCodes.FORBIDDEN,
           `Mandatory notification event "${input.eventType}" cannot be disabled`,

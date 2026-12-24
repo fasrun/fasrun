@@ -86,6 +86,7 @@ function toLink(row: typeof externalAccountLink.$inferSelect): ExternalAccountLi
     provider: row.provider,
     externalUserId: row.externalUserId,
     externalUsername: row.externalUsername,
+    ...(row.provider === 'github' ? { issuesEnabled: row.issuesEnabled, issuesRepository: row.issuesRepository } : {}),
     status: row.status as ExternalAccountLinkStatus,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

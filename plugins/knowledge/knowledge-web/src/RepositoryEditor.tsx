@@ -133,7 +133,8 @@ export function RepositoryEditor({
   const blocked = (l: KnowledgeAutonomyLevel) => compareAutonomyLevels(l, limit) > 0;
   const processId =
     item?.defaultProcessTemplateId ??
-    state.processTemplates.find((p) => p.templateKey === (item?.defaultProcessTemplateKey ?? 'std-feature-flow'))?.id;
+    state.processTemplates.find((p) => p.templateKey === (item?.defaultProcessTemplateKey ?? 'three-layer-feature'))
+      ?.id;
   const environments =
     management?.environments ??
     [
@@ -296,7 +297,7 @@ export function RepositoryEditor({
           </div>
         )}
         <div
-          className="repo-drawer-panel"
+          className="repo-drawer-panel fr-drawer-panel"
           {...(item ? { role: 'tabpanel', id: fieldId + '-panel', 'aria-labelledby': fieldId + '-' + active } : {})}
         >
           {item && active !== 'config' ? (
@@ -325,9 +326,9 @@ export function RepositoryEditor({
                 submit(e.currentTarget);
               }}
             >
-              <fieldset disabled={busy}>
+              <fieldset className="fr-form-body" disabled={busy}>
                 {!item && (
-                  <section className="repo-form-card">
+                  <section className="repo-form-card fr-form-card">
                     <h3 id={fieldId + '-platform'}>{msg('代码托管平台')}</h3>
                     <div
                       className="repo-platforms"
@@ -366,7 +367,7 @@ export function RepositoryEditor({
                     </div>
                   </section>
                 )}
-                <section className="repo-form-card">
+                <section className="repo-form-card fr-form-card">
                   <h3>{item ? msg('仓库信息') : msg('仓库与连接器')}</h3>
                   {!item && (
                     <>
@@ -467,7 +468,7 @@ export function RepositoryEditor({
                     )}
                   </div>
                 </section>
-                <section className="repo-form-card">
+                <section className="repo-form-card fr-form-card">
                   <h3>{msg('默认配置')}</h3>
                   <div className="repo-defaults">
                     {management && (
@@ -542,7 +543,7 @@ export function RepositoryEditor({
                     </label>
                   </div>
                 </section>
-                <section className="repo-form-card">
+                <section className="repo-form-card fr-form-card">
                   <h3>{msg('自主等级')}</h3>
                   <div
                     data-testid={'repo-autonomy-select-' + (item?.repo ?? 'new')}
@@ -606,7 +607,7 @@ export function RepositoryEditor({
                   </p>
                 )}
               </fieldset>
-              <footer>
+              <footer className="fr-form-footer">
                 <Button
                   size="sm"
                   disabled={busy}

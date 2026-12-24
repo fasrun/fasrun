@@ -124,22 +124,12 @@ export async function bootstrapOrganizationDefaults(
       const env = owners.createEnvironmentRepository(db('environment'));
       const governance = owners.createGovernanceRepository(db('governance'));
       for (const item of BUILT_IN_DEFAULT_PROCESS_TEMPLATES) {
-        const key = item.templateKey === 'legacy-repo-onboarding' ? 'legacy-onboarding-flow' : item.templateKey;
         await tx
           .insert(processTemplate)
           .values({
             ...item,
             id: newId('prc'),
             orgId,
-            templateKey: key,
-            name:
-              (
-                {
-                  'std-feature-flow': '标准功能开发',
-                  'fast-bugfix-flow': '缺陷快速修复',
-                  'legacy-onboarding-flow': '存量项目接入',
-                } as Record<string, string>
-              )[key] ?? item.name,
             isBuiltinDefault: true,
             createdBy,
           })

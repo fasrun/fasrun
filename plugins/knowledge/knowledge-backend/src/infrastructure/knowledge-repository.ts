@@ -12,7 +12,7 @@ import type {
   SpecTemplateRecord,
 } from '@fasrun/plugin-knowledge-common';
 import type { MainlineCheck, TestTraceEntry } from '@fasrun/plugin-spec-common';
-import { and, desc, eq, max, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, max, sql } from 'drizzle-orm';
 import { fasfileCache, orgGuideline, processTemplate, repoSetting, specTemplate } from './schema/index.js';
 
 function toProcessTemplate(row: typeof processTemplate.$inferSelect): ProcessTemplateRecord {
@@ -86,6 +86,20 @@ function toFasfileCache(row: typeof fasfileCache.$inferSelect): FasfileCacheReco
   };
 }
 
+// Resolve a retired repository default for future launches without changing a pinned work record.
+// An organization revision of the original key takes precedence over a replacement seed.
+const effectiveRepoColumns = {
+  ...getTableColumns(repoSetting),
+  defaultProcessTemplateId: sql<string | null>`coalesce((
+ select replacement.id from ${processTemplate} old
+ join ${processTemplate} replacement on replacement.org_id=old.org_id
+ where old.org_id=repo_setting.org_id and old.id=repo_setting.default_process_template_id
+ and old.is_builtin_default and old.template_key in ('std-feature-flow','fast-bugfix-flow')
+ and ((replacement.template_key=old.template_key and not replacement.is_builtin_default)
+ or replacement.template_key=case old.template_key when 'std-feature-flow' then 'three-layer-feature' else 'standard-bugfix' end)
+ order by (replacement.template_key=old.template_key) desc, replacement.template_version desc limit 1
+ ),${repoSetting.defaultProcessTemplateId})`,
+};
 function toRepoSetting(row: typeof repoSetting.$inferSelect): RepoSettingRecord {
   return {
     id: row.id,
@@ -471,7 +485,7 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
     async getRepoSetting(orgId, repo) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
-          .select()
+          .select(effectiveRepoColumns)
           .from(repoSetting)
           .where(and(eq(repoSetting.orgId, orgId), eq(repoSetting.repo, repo)));
         return row ? toRepoSetting(row) : undefined;
@@ -481,7 +495,7 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
     async listRepoSettings(orgId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
-          .select()
+          .select(effectiveRepoColumns)
           .from(repoSetting)
           .where(eq(repoSetting.orgId, orgId))
           .orderBy(desc(repoSetting.updatedAt));

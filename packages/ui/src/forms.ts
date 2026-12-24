@@ -125,6 +125,48 @@ ${focusTargets} {
 [data-fasrun-form] .field-input.has-suffix { padding-right: 48px; }
 [data-fasrun-form] textarea.field-input { height: auto; min-height: var(--fasrun-control-height); padding-block: 10px; }
 
+.fr-segmented {
+  display: inline-flex;
+  align-items: center;
+  background: var(--fasrun-bg-subtle);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.fr-segmented > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: transparent;
+  color: var(--fasrun-color-text-secondary);
+  font-family: inherit;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  line-height: 1.2;
+  font-weight: 500;
+  white-space: nowrap;
+  gap: 6px;
+}
+.fr-segmented > button:hover:not([aria-pressed='true']) {
+  background: rgb(148 163 184 / 12%);
+  color: var(--fasrun-color-text-primary);
+}
+.fr-segmented > button[aria-pressed='true'] {
+  color: var(--fasrun-color-accent);
+  background: var(--fasrun-bg-surface);
+  border-color: var(--fasrun-border-default);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+  font-weight: 600;
+}
+[data-theme='light'] .fr-segmented > button[aria-pressed='true'] {
+  color: #2563eb;
+}
+
 /* Opt-in drawer forms share typography, card spacing and a pinned action row. */
 .fr-drawer:has(>header .fr-form-heading){width:min(680px,100vw)}
 .fr-drawer>header:has(.fr-form-heading){align-items:flex-start;padding:18px 24px 14px;gap:14px;border-color:var(--fasrun-border-default)}

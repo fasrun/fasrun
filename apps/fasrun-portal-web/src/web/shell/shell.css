@@ -1,3 +1,5 @@
+@import './role-permissions.css';
+@import './profile.css';
 @import './agent.css';
 @import './page-skeleton.css';
 @import './getting-started.css';
@@ -1552,11 +1554,12 @@
 .fr-shell .fr-account .fr-logout small {color:inherit;background:#ffffff22;padding:2px 5px;border-radius:4px}
 .fr-shell .shell-pop.fr-account > .fr-id-quota {
   margin-block:4px;
-  gap:12px;
-  border-radius:12px;
-  padding:10px;
-  background:var(--bg-subtle);
-  border:1px solid var(--border-subtle);
+  padding:11px;
+  background:transparent !important;
+  border:0;
+}
+.fr-shell .fr-id-quota:hover .fr-id-usage > span:first-child {
+  color:var(--fasrun-color-accent);
 }
 .fr-shell .fr-id-quota .fr-id-spark {margin-top:2px;display:grid;place-items:center;align-self:flex-start;width:32px;height:32px;border-radius:8px;background:var(--brand-50);color:var(--fasrun-color-accent);flex:none}
 .fr-shell .fr-id-quota .fr-id-usage {flex:1;min-width:0;display:grid;gap:6px}
@@ -1567,16 +1570,6 @@
 .fr-shell .fr-id-usage small span {padding:0 4px;border-radius:4px;background:var(--border-subtle)}
 .fr-shell .fr-usage-track,.fr-shell .fr-usage-track span {display:block;height:6px;border-radius:6px;background:var(--border-default)}
 .fr-shell .fr-usage-track span {background:linear-gradient(90deg,#3b82f6,#6366f1)}
-.fr-shell .fr-drawer {
-  font-size: 13px;
-}
-.fr-shell .fr-drawer > header {
-  font-size: 14px;
-  flex-shrink: 0;
-}
-.fr-shell .fr-drawer > header strong {
-  font-weight: 600;
-}
 .fr-shell .fr-read-all,
 .fr-shell .fr-notifications button {
   cursor: pointer;
@@ -2077,8 +2070,3 @@
 }
 
 .fr-profile-preferences>div {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--border-default);padding:16px 0;font-size:13px}
-.fr-profile-preferences .fr-language button[data-language]{display:inline-flex;align-items:center}
-.fr-profile-preferences .fr-language button.fr-select[role='combobox']{display:none}
-.fr-profile-preferences [role=switch]{display:inline-flex;align-items:center;gap:8px;font:inherit;color:inherit;background:transparent;border:none;cursor:pointer}
-.fr-profile-preferences [role=switch]::after{content:"";width:32px;height:18px;border-radius:12px;background:radial-gradient(circle at 9px,white 6px,transparent 7px) var(--text-secondary)}
-.fr-profile-preferences [aria-checked=true]::after{background:radial-gradient(circle at 23px,white 6px,transparent 7px) var(--fasrun-color-accent)}

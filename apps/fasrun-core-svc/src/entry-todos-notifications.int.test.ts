@@ -556,6 +556,9 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     // All urgent todo/escalation outbox entries MUST have coalesceKey === null.
     const urgentEntries = allOutbox.filter((e) => e.urgent);
     expect(urgentEntries.length).toBeGreaterThanOrEqual(4);
+    expect(urgentEntries.some((e) => e.channel === 'email' && e.payload['kind'] === 'todo_deadline_reminder')).toBe(
+      true,
+    );
     expect(urgentEntries.every((e) => e.coalesceKey === null)).toBe(true);
 
     // 7. Outbox delivery failure marks notification.channelDeliveryStatus.feishu = 'failed' for workbench display.
@@ -587,6 +590,23 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     });
     expect(disableMandatoryRes.statusCode).toBe(403);
 
+    const preferenceRes = await host.backend.server.inject({
+      method: 'PUT',
+      url: '/api/entry/v1/notification-preferences',
+      headers: { authorization: 'Bearer tok-member' },
+      payload: { eventType: 'todo.review', channels: ['workbench', 'email'] },
+    });
+    expect(preferenceRes.statusCode).toBe(200);
+    const reviewNotice = await host.todoNotificationService.createNotification({
+      orgId: org.id,
+      recipientMemberId: member.id,
+      topic: 'todo.code_review',
+      severity: 'info',
+      title: '评审',
+      summary: '检查渠道',
+      actorId: member.id,
+    });
+    expect(reviewNotice.channelDeliveryStatus).toEqual({ workbench: 'delivered', email: 'pending' });
     // 9. SSE real-time stream receives newly published notification event immediately (< 1s).
     const sseAbort = new AbortController();
     const ssePromise = (async () => {

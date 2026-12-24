@@ -770,3 +770,32 @@ it('keeps the execution number and source channels scoped to the selected inbox 
     unmount();
   }
 });
+
+it('restores inbox layout and density separately for each member', () => {
+  const state = buildMainOrgState();
+  const render = (memberId: string) =>
+    renderElement(
+      <WorkbenchHomePage state={state} memberId={memberId} actions={buildMockActions()} onNavigate={vi.fn()} />,
+    );
+  const buttons = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll('button')).filter((b) => ['看板', '紧凑'].includes(b.textContent ?? ''));
+  const first = render('pref-user');
+  try {
+    expect(buttons(first.container)).toHaveLength(2);
+    act(() => buttons(first.container).forEach((b) => b.click()));
+  } finally {
+    first.unmount();
+  }
+  for (const member of ['other', 'pref-user']) {
+    const view = render(member);
+    try {
+      expect(buttons(view.container).map((b) => b.getAttribute('aria-pressed'))).toEqual(
+        Array(2).fill(String(member === 'pref-user')),
+      );
+    } finally {
+      view.unmount();
+    }
+  }
+  for (const key of ['board', 'compact'])
+    localStorage.removeItem('fasrun.home.inbox:' + JSON.stringify([state.orgId, 'pref-user']) + ':' + key);
+});

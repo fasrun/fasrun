@@ -161,3 +161,5 @@ export {
   type StartupBootstrapPlan,
   type StartupInput,
 } from './application/startup-bootstrap.js';
+
+export { registerPersonalGithubRoutes } from './application/personal-github.js';

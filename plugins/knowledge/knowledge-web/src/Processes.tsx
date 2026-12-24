@@ -1,3 +1,4 @@
+import { processVersion } from './process-version.js';
 import { useState, Fragment } from 'react';
 import { Select, Workflow, Plus, X, ChevronRight } from '@fasrun/ui';
 import {
@@ -192,7 +193,7 @@ export function Processes({
                     <div className="wf-main">
                       <div className="wf-name-row">
                         <strong className="wf-name">{f.name}</strong>
-                        <span className="pill pill-neutral mono">v{f.templateVersion}</span>
+                        <span className="pill pill-neutral mono">{processVersion(f.templateVersion)}</span>
                       </div>
                       <div className="wf-sub">
                         维护人 {maintainer(f)} · 进行中 {active ?? '—'} 项
@@ -275,7 +276,7 @@ export function FlowDetail({
       badges={
         <>
           <span className="pill pill-blue">处理流程</span>
-          <span className="pill pill-neutral mono">v{f.templateVersion}</span>
+          <span className="pill pill-neutral mono">{processVersion(f.templateVersion)}</span>
         </>
       }
       tabs={
@@ -314,7 +315,7 @@ export function FlowDetail({
               }}
             >
               <b>
-                v{v.templateVersion} {v.name}
+                {processVersion(v.templateVersion)} {v.name}
               </b>
               <span>
                 {maintainer(v)} · {v.createdAt?.slice(0, 10)} · 近 30 天 {v.usage30d ?? '—'} 次 · 进行中{' '}
@@ -399,7 +400,9 @@ export function FlowEditor({
   return (
     <Sheet
       title={flow ? '编辑流程' : '新建流程'}
-      badges={<span className="pill pill-blue">{flow ? '基于 v' + flow.templateVersion : '处理流程'}</span>}
+      badges={
+        <span className="pill pill-blue">{flow ? '基于 ' + processVersion(flow.templateVersion) : '处理流程'}</span>
+      }
       close={close}
       dirty={dirty}
       submit={flow ? '保存新版本' : '创建流程'}

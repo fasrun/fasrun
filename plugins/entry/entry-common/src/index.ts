@@ -137,3 +137,10 @@ export {
   type TodoStatus,
   type WorkTriggerSource,
 } from './todos-notifications.js';
+
+/** Default delivery channels when a member has not chosen an override. */
+export function defaultNotificationChannels(eventType: string): string[] {
+  return eventType === 'todo.needs_human' || eventType === 'todo.due'
+    ? ['workbench', 'feishu', 'email']
+    : ['workbench', 'feishu'];
+}

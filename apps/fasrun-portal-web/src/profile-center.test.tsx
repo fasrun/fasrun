@@ -1,0 +1,140 @@
+// @vitest-environment happy-dom
+import { PERMISSION_POINTS } from '@fasrun/plugin-identity-common';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, vi } from 'vitest';
+import { ProfileCenter } from './web/shell/ProfileCenter.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+it('uses member APIs, enforces token lifetime, forgets plaintext and saves notification selection', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const requests: { url: string; method: string; body: unknown }[] = [];
+  const secret = 'temporary-example';
+  const me = '/api/identity/v1/me/';
+  let preferences: unknown[] = [];
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
+    requests.push({ url, method: init.method ?? 'GET', body });
+    if (url === me + 'connections')
+      return Promise.resolve(
+        Response.json({
+          orgMaxPatDays: 14,
+          notificationPreferences: preferences,
+          personalAccessTokens: [],
+          authorizedClients: [
+            { id: 'id', clientId: 'cli', clientName: 'Test CLI', scopes: ['work.view'], grantedAt: '2026-01-01' },
+          ],
+          externalLinks: [],
+        }),
+      );
+    if (url === me + 'tokens') return Promise.resolve(Response.json({ plaintextToken: secret }));
+    if (url.endsWith('notification-preferences')) preferences = [body];
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+  const click = async (sel: string) =>
+    act(async () => {
+      container.querySelector<HTMLElement>(sel)!.click();
+      await Promise.resolve();
+    });
+  const props = {
+    name: '陈月',
+    email: 'chen@example.test',
+    summary: '成员',
+    theme: 'light',
+    toggle: vi.fn(),
+    logout: vi.fn(),
+    close: vi.fn(),
+    initial: 'profile',
+    live: true,
+    permissions: new Set(['work.view']),
+  };
+  try {
+    await act(async () => {
+      root.render(<ProfileCenter {...props} />);
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('GitHub Issues');
+    expect(container.textContent).toContain('关联 GitHub 后可管理工单同步');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await click('.pc-item .pc-entry');
+    expect(container.querySelector('[data-testid=profile-roles] [data-granted=false]')).toBeTruthy();
+    expect(container.querySelector('.prm-banner span')?.textContent).toBe(
+      '1 / ' + PERMISSION_POINTS.length + ' 项权限',
+    );
+    expect(container.querySelectorAll('.prm-group button')).toHaveLength(PERMISSION_POINTS.length);
+    expect(container.querySelectorAll('.prm-group [data-granted=false]')).toHaveLength(PERMISSION_POINTS.length - 1);
+    expect(container.querySelector('.prm-group [data-granted=false] small')?.textContent).toBe('未授予');
+    await click('.prm-toolbar input[type=checkbox]');
+    expect(container.querySelectorAll('.prm-group button')).toHaveLength(1);
+    await click('.prm-group button');
+    expect(writeText).toHaveBeenCalledWith('work.view');
+    await click('.prm-toolbar button:last-child');
+    expect(container.querySelector('.prm-raw button')?.textContent).toBe('work.view');
+    await click('.fr-dialog footer button:first-child');
+    expect(writeText).toHaveBeenLastCalledWith('work.view');
+    await click('.fr-dialog footer button:last-child');
+    expect(container.querySelector('.fr-dialog')).toBeNull();
+    await click('#pc-tab-pat');
+    expect(container.querySelectorAll('.pc-new-token')).toHaveLength(2);
+    await click('.pc-item button');
+    const form = container.querySelector('.pc-token-form')!;
+    expect(form.textContent).toContain('查看工作项与执行进度');
+    expect(form.textContent).not.toContain('work.view');
+    expect(form.querySelectorAll('input[type=checkbox]')).toHaveLength(1);
+    expect(form.textContent).toContain('最长 14 天');
+    const submit = form.querySelector<HTMLButtonElement>('[type=submit]')!;
+    const field = form.querySelector<HTMLInputElement>('input[required]')!;
+    expect(submit.disabled).toBe(true);
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'CLI');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(submit.disabled).toBe(true);
+    await click('.pc-config input[type=checkbox]');
+    expect(submit.disabled).toBe(false);
+    await click('.pc-config [type=submit]');
+    expect(requests).toContainEqual({
+      url: me + 'tokens',
+      method: 'POST',
+      body: { name: 'CLI', scopes: ['work.view'], expiresInDays: 14 },
+    });
+    expect(container.querySelector<HTMLInputElement>('input[readonly]')?.value).toBe(secret);
+    await click('#pc-tab-notifications');
+    expect(container.innerHTML).not.toContain(secret);
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="到期提醒 email"]')?.checked).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="需人处理 email"]')?.checked).toBe(true);
+    const email = 'input[aria-label="待评审 email"]';
+    await click(email);
+    expect(requests).toContainEqual({
+      url: '/api/entry/v1/notification-preferences',
+      method: 'PUT',
+      body: { eventType: 'todo.review', channels: ['workbench', 'feishu', 'email'] },
+    });
+    expect(container.querySelector<HTMLInputElement>(email)?.checked).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="待评审 workbench"]')?.disabled).toBe(true);
+    await click('.pc-expand');
+    const expanded = container.querySelector('[data-testid=page-personal-settings][data-fullscreen]');
+    expect(expanded?.querySelector('#pc-tab-notifications')?.getAttribute('aria-selected')).toBe('true');
+    expect(expanded?.querySelector(email)).toBeTruthy();
+    await click('.pc-collapse');
+    expect(
+      container.querySelector('[data-testid=profile-drawer] #pc-tab-notifications')?.getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(container.querySelector<HTMLInputElement>(email)?.checked).toBe(true);
+    await click('#pc-tab-security');
+    await click('.pc-item:last-child button');
+    expect(requests.some((r) => r.method === 'DELETE')).toBe(false);
+    await click('.fr-dialog footer button:last-child');
+    expect(requests).toContainEqual({ url: me + 'clients/cli', method: 'DELETE', body: null });
+    await click('#pc-tab-pat');
+    expect(container.querySelector('input[readonly]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

@@ -273,12 +273,19 @@ export function registerEntryTodoNotificationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const body = (request.body ?? {}) as { eventType?: string; channels?: string[]; mandatory?: boolean };
       const memberId = principal.memberId ?? principal.principalId;
+      if (
+        typeof body.eventType !== 'string' ||
+        !body.eventType.trim() ||
+        !Array.isArray(body.channels) ||
+        body.channels.some((c) => !['workbench', 'email', 'feishu'].includes(c))
+      )
+        return reply.code(422).send();
       const saved = await svc.upsertPreference({
         orgId: principal.orgId,
         memberId,
         eventType: body.eventType ?? '',
         channels: Array.isArray(body.channels) ? body.channels : [],
-        ...(body.mandatory !== undefined ? { mandatory: body.mandatory } : {}),
+
         actorId: memberId,
       });
       return reply.status(200).send(saved);

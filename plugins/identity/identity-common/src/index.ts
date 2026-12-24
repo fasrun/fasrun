@@ -209,6 +209,8 @@ export interface TeamMembership {
 export type ExternalAccountLinkStatus = 'linked' | 'pending_confirmation';
 
 export interface ExternalAccountLink {
+  readonly issuesEnabled?: boolean;
+  readonly issuesRepository?: string | null;
   readonly id: string;
   readonly orgId: string;
   readonly memberId: string | null;

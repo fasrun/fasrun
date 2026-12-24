@@ -161,6 +161,7 @@ import {
   registerIdentityAdminRoutes,
   registerOAuthWellKnownRoute,
   registerPersonalAndPlatformRoutes,
+  registerPersonalGithubRoutes,
   registerScopesRoute,
   SERVICE_ACCOUNT_TOKEN_PREFIX,
   type AboutService,
@@ -294,6 +295,7 @@ export interface CoreHostNodeGrpcConfig {
 }
 
 export interface CoreHostOptions {
+  readonly githubDeviceFetch?: typeof fetch;
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
   plugins?: readonly BackendFeature[];
@@ -791,6 +793,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           );
           return 'pending';
         }
+        if (
+          link.issuesEnabled === false ||
+          (link.issuesRepository && link.issuesRepository.toLowerCase() !== repo.data.toLowerCase())
+        )
+          return 'unmanaged';
         const memberId = link.memberId;
         const teamId = setting.teamId;
         return withOrganizationLock(orchestrationDb, orgId, sourceEventKey, async (db) => {
@@ -1612,6 +1619,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     platformAdminService,
   });
 
+  registerPersonalGithubRoutes(assembled.server, {
+    database: identityDb,
+    audit,
+    clientId: config.get('GITHUB_CLIENT_ID'),
+    fetcher: options.githubDeviceFetch ?? fetch,
+  });
   const serviceAccountRepo = createServiceAccountRepository(identityDb);
   const serviceAccountService = createServiceAccountService({
     repository: serviceAccountRepo,
@@ -1954,7 +1967,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if ((latest.get(p.templateKey)?.templateVersion ?? -1) < p.templateVersion) latest.set(p.templateKey, p);
     }
     const binding = settings.find((r) => r.id === bindings.get(repo))!;
-    const bound = processes.find((p) => p.id === binding.defaultProcessTemplateId);
+    // Keep a retired specialty template available only to its already-bound repository.
+    const bound =
+      processes.find((p) => p.id === binding.defaultProcessTemplateId) ??
+      (binding.defaultProcessTemplateId
+        ? await knowledgeRepo.getProcessTemplateById(orgId, binding.defaultProcessTemplateId)
+        : undefined);
+    if (bound && !latest.has(bound.templateKey)) latest.set(bound.templateKey, bound);
     const references: WorkCreateOptions['references'] = [];
     for (const w of works) {
       if (!w.repo || bindings.get(w.repo) !== w.projectId || !githubIssueUrl(w.sourceEventKey)) continue;
@@ -2478,7 +2497,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const defaultProcessTemplateId =
         input.defaultProcessTemplateId ??
         previous?.defaultProcessTemplateId ??
-        processes.find((p) => p.templateKey === 'std-feature-flow')?.id;
+        processes.find((p) => p.templateKey === 'three-layer-feature')?.id;
       const autonomyLevel = input.autonomyLevel ?? previous?.autonomyLevel ?? 'L1';
       const snapshot = await github<GithubSnapshot>(orgId, actorId, { action: 'snapshot', id: integration.id, repo });
       return withOrganizationLock(knowledgeDb, orgId, 'repo:' + repo, async (db) => {

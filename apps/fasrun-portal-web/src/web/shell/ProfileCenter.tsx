@@ -1,0 +1,915 @@
+import { defaultNotificationChannels } from '@fasrun/plugin-entry-common';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Button,
+  ConfirmDialog,
+  ChevronRight,
+  Copy,
+  Dialog,
+  GitBranch,
+  ListChecks,
+  MessageSquare,
+  KeyRound,
+  Monitor,
+  Moon,
+  Plus,
+  Select,
+  Shield,
+  SlideOverDrawer,
+  Sun,
+  Terminal,
+  useFasrunLocale,
+} from '@fasrun/ui';
+import type { MemberConnectionsResponse, ExternalAccountLink } from '@fasrun/plugin-identity-common';
+import { profileApi as api } from '../api/portal-api.js';
+import { permissionDescription, RolePermissions } from './RolePermissions.js';
+import { LanguageSwitch } from './PortalLanguage.js';
+import { repositoryMessages } from '../repository-messages.js';
+
+const tabs = ['profile', 'pat', 'security', 'notifications'] as const;
+type Tab = (typeof tabs)[number];
+type Props = {
+  name: string;
+  email: string;
+  summary: string;
+  theme: string;
+  toggle: () => void;
+  logout: () => void;
+  close: () => void;
+  switchView?: (tab: Tab) => void;
+  full?: boolean;
+  initial: string;
+  provider?: string | undefined;
+  permissions: ReadonlySet<string>;
+  admin?: boolean;
+  live: boolean;
+};
+type Task = (fn: () => Promise<void>, success?: string) => Promise<boolean>;
+const expiry = (date: string) => new Date(date).toLocaleDateString();
+const events = [
+  ['todo.review', '待评审'],
+  ['todo.acceptance', '待验收'],
+  ['todo.waiting_input', '等待输入'],
+  ['todo.needs_human', '需人处理'],
+  ['todo.due', '到期提醒'],
+] as const;
+function useText() {
+  const locale = useFasrunLocale();
+  return (zh: string, en: string, tw: string) => (locale === 'en' ? en : locale === 'zh-TW' ? tw : zh);
+}
+export function ProfileCenter(props: Props) {
+  const { name, email, summary, theme, toggle, logout, close, live, permissions } = props;
+  const [full, setFull] = useState(!!props.full);
+  const locale = useFasrunLocale();
+  const msg = repositoryMessages(locale);
+  const t = useText();
+  const initial =
+    props.initial === 'connections' ? 'notifications' : (tabs.find((s) => s === props.initial) ?? 'profile');
+  const [tab, setTab] = useState<Tab>(initial);
+  const [data, set] = useState<MemberConnectionsResponse>();
+  const [busy, lock] = useState(false);
+  const [error, fail] = useState('');
+  const [status, report] = useState('');
+  const [confirm, ask] = useState<{ label: string; run: () => Promise<void> }>();
+  const [issues, manage] = useState<ExternalAccountLink>();
+  const [device, pair] = useState<{ code: string; interval: number; id: string }>();
+  const [roles, show] = useState(false);
+  const [revision, reload] = useState(0);
+  const active = useRef(false);
+  const writing = useRef(false);
+  const [loading, loadingState] = useState(live);
+  const refresh = () => reload((n) => n + 1);
+  useEffect(() => {
+    active.current = true;
+    const ctrl = new AbortController();
+    if (live) {
+      loadingState(true);
+      void api
+        .connections(ctrl.signal)
+        .then((result) => {
+          if (!ctrl.signal.aborted) {
+            set(result);
+            fail('');
+          }
+        })
+        .catch((err: Error) => {
+          if (!ctrl.signal.aborted) fail(err.message);
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) loadingState(false);
+        });
+    }
+    return () => {
+      active.current = false;
+      ctrl.abort();
+    };
+  }, [live, revision]);
+  const perform: Task = async (fn, success) => {
+    if (!live || writing.current) return false;
+    writing.current = true;
+    lock(true);
+    fail('');
+    report('');
+    try {
+      await fn();
+      if (active.current) {
+        report(success ?? t('已保存', 'Saved', '已儲存'));
+        refresh();
+      }
+      return true;
+    } catch (err) {
+      if (active.current) fail(err instanceof Error ? err.message : t('操作失败', 'Request failed', '操作失敗'));
+      return false;
+    } finally {
+      writing.current = false;
+      lock(false);
+    }
+  };
+  useEffect(() => {
+    if (!device) return;
+    const ctrl = new AbortController();
+    let timer = setTimeout(() => void check(), device.interval * 1000);
+    async function check() {
+      if (!device) return;
+      try {
+        const result = await api.verify(device.id, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        if (result.linked) {
+          pair(undefined);
+          refresh();
+          return;
+        }
+        timer = setTimeout(() => void check(), (result.interval ?? 5) * 1000);
+      } catch (e) {
+        if (!ctrl.signal.aborted) {
+          pair(undefined);
+          fail((e as Error).message);
+        }
+      }
+    }
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [device]);
+  const github = data?.externalLinks?.find((l) => l.provider === 'github' && l.status === 'linked');
+  const clients = data?.authorizedClients?.filter((c) => !c.revokedAt) ?? [];
+  const tokens = data?.personalAccessTokens?.filter((c) => !c.revokedAt) ?? [];
+  const identity =
+    props.provider === 'slack'
+      ? 'Slack'
+      : props.provider === 'feishu'
+        ? t('飞书', 'Feishu', '飛書')
+        : props.provider === 'local_admin'
+          ? t('本地管理员', 'Local administrator', '本機管理員')
+          : 'OIDC';
+  const avatar = <span className="pc-avatar">{Array.from(name)[0]}</span>;
+  const title = msg('个人信息中心');
+  const heading = full ? (
+    <div className="pc-heading">
+      <span className="pc-brand" aria-hidden="true">
+        f
+      </span>
+      <strong>{title}</strong>
+      <span className="pc-pill">
+        {name} · {summary}
+      </span>
+    </div>
+  ) : (
+    <div className="pc-heading">
+      <strong>{title}</strong>
+      <span className="pc-pill">
+        {avatar}
+        <span>
+          {name} · {summary}
+        </span>
+        <code>{email}</code>
+      </span>
+    </div>
+  );
+  const expand = t('展开全屏设置页', 'Open full settings', '展開全螢幕設定頁');
+  const view = () => {
+    if (props.switchView) props.switchView(tab);
+    else setFull(!full);
+  };
+  const labels = [msg('个人资料与偏好'), msg('API 密钥 / PAT'), msg('账号安全与设备'), msg('消息与告警订阅')];
+  const nav = (
+    <nav className="pc-nav" role="tablist" aria-orientation={full ? 'vertical' : 'horizontal'} aria-label={title}>
+      {tabs.map((id, i) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          id={'pc-tab-' + id}
+          aria-controls="pc-panel"
+          aria-selected={tab === id}
+          tabIndex={tab === id ? 0 : -1}
+          onClick={() => {
+            setTab(id);
+            report('');
+            pair(undefined);
+          }}
+          onKeyDown={(e) => {
+            const dest = (
+              { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: 3 } as Record<
+                string,
+                number
+              >
+            )[e.key];
+            if (dest === undefined) return;
+            e.preventDefault();
+            const next = e.currentTarget.parentElement?.children[(dest + 4) % 4] as HTMLButtonElement;
+            next.click();
+            next.focus();
+          }}
+        >
+          {labels[i]}
+          {data && (i === 1 || i === 2) && <small>{i === 1 ? tokens.length : clients.length}</small>}
+        </button>
+      ))}
+    </nav>
+  );
+  const remove = async (ids: string[]) => {
+    const result = await Promise.allSettled(ids.map((id) => api.revoke('clients', id)));
+    if (result.some((r) => r.status === 'rejected')) {
+      refresh();
+      throw Error(
+        t(
+          '部分客户端撤销失败，请重试。',
+          'Some clients could not be revoked. Try again.',
+          '部分用戶端撤銷失敗，請重試。',
+        ),
+      );
+    }
+  };
+  const linked = t('已关联', 'Linked', '已關聯');
+  const orgLogin = props.provider === 'feishu' || props.provider === 'slack' ? identity + ' + Keycloak' : identity;
+  const provider = (
+    <div className="pc-item fr-setting-row">
+      <MessageSquare size={16} />
+      <div>
+        <b>{identity}</b> <span className="pc-account-name">{name}</span> <span className="pc-ok">{linked}</span>
+        <small>
+          {props.provider === 'feishu'
+            ? t('组织身份登录与消息卡片通知', 'Organization sign-in and message cards', '組織身分登入與訊息卡片通知')
+            : t('组织身份登录', 'Organization sign-in', '組織身分登入')}
+        </small>
+      </div>
+      <span className="pc-label">
+        <svg
+          aria-hidden="true"
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <rect x="3" y="10" width="18" height="12" rx="2" />
+          <path d="M7 10V7a5 5 0 0 1 10 0v3" />
+        </svg>
+        {t('组织身份', 'Organization', '組織身分')}
+      </span>
+    </div>
+  );
+  const body = (
+    <div
+      className={full ? 'pc-body' : 'pc-body fr-form-body'}
+      data-drawer-scroll=""
+      key={tab}
+      id="pc-panel"
+      role="tabpanel"
+      aria-labelledby={'pc-tab-' + tab}
+    >
+      {error && (
+        <div role="alert">
+          {error === 'An unexpected internal error occurred'
+            ? t(
+                '暂时无法读取个人设置，请重试。',
+                'Unable to load settings. Please retry.',
+                '暫時無法讀取個人設定，請重試。',
+              )
+            : error}{' '}
+          <Button size="sm" onClick={refresh}>
+            {t('重试', 'Retry', '重試')}
+          </Button>
+        </div>
+      )}
+      {loading && !data && <div role="status">{t('正在加载…', 'Loading…', '載入中…')}</div>}
+      {tab === 'profile' && (
+        <>
+          <section className="pc-card" data-testid="settings-tab-profile">
+            <div className="pc-item fr-setting-row">
+              {avatar}
+              <div>
+                <b>{name}</b> <span className="pc-blue">{summary}</span>
+                <small>{email}</small>
+              </div>
+              <button className="pc-entry" onClick={() => show(true)}>
+                {t('角色与权限', 'Roles & permissions', '角色與權限')} <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="fr-profile-preferences">
+              <div className="fr-setting-row">
+                {msg('界面语言')}
+                <LanguageSwitch segmented />
+              </div>
+              <div className="fr-setting-row">
+                {msg('外观')}
+                <button
+                  role="switch"
+                  data-testid="profile-theme-toggle"
+                  aria-checked={theme === 'dark'}
+                  onClick={toggle}
+                >
+                  {theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
+                  {msg('深色模式')}
+                  <span aria-hidden="true" className="pc-track" />
+                </button>
+              </div>
+            </div>
+          </section>
+          <section className="pc-card pc-accounts">
+            <div className="pc-item fr-section-heading">
+              <b>{t('账号关联', 'Linked accounts', '帳號關聯')}</b>
+              <small>
+                {t(
+                  '用于署名、评审同步与通知，登录统一走组织身份',
+                  'Sign-in uses your organization identity',
+                  '用於署名、評審同步與通知，使用組織身分登入',
+                )}
+                （{orgLogin}）
+              </small>
+            </div>
+            {data && (
+              <div className="pc-item fr-setting-row">
+                <GitBranch size={16} />
+                <div>
+                  <b>GitHub</b> {github && <code>{github.externalUsername}</code>}{' '}
+                  <span className={github ? 'pc-ok' : 'pc-label'}>
+                    {github ? linked : t('未关联', 'Not linked', '未關聯')}
+                  </span>
+                  <small>{t('用于关联工单和识别提交人', 'Identify issue authors', '用於關聯工單與識別提交人')}</small>
+                </div>
+                {github ? (
+                  <button
+                    className="pc-danger"
+                    onClick={() =>
+                      ask({
+                        label: t('解除 GitHub 关联', 'Unlink GitHub', '解除 GitHub 關聯'),
+                        run: () => api.github('unlink', { linkId: github.id }),
+                      })
+                    }
+                  >
+                    {t('解除关联', 'Unlink', '解除關聯')}
+                  </button>
+                ) : (
+                  <button
+                    className="pc-entry"
+                    disabled={busy}
+                    onClick={() => void perform(async () => pair(await api.start()), '')}
+                  >
+                    {t('立即关联', 'Link account', '立即關聯')} <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {provider}
+            {data && (
+              <div className="pc-item fr-setting-row">
+                <ListChecks size={16} />
+                <div>
+                  <b>{t('工单系统', 'Issue tracker', '工單系統')} · GitHub Issues</b>{' '}
+                  {github && <code>{github.externalUsername}</code>}{' '}
+                  <span className={github ? 'pc-ok' : 'pc-label'}>
+                    {github ? linked : t('未关联', 'Not linked', '未關聯')}
+                  </span>
+                  <small>
+                    {!github
+                      ? t(
+                          '关联 GitHub 后可管理工单同步',
+                          'Link GitHub to manage issue sync',
+                          '關聯 GitHub 後可管理工單同步',
+                        )
+                      : github.issuesEnabled === false
+                        ? t('同步已暂停', 'Paused', '已暫停同步')
+                        : t(
+                            '复用 GitHub 账号，同步已接入仓库的工单',
+                            'Sync issues from connected repositories',
+                            '使用 GitHub 帳號同步已接入儲存庫的工單',
+                          )}{' '}
+                    {github?.issuesRepository}
+                  </small>
+                </div>
+                {github && <button onClick={() => manage(github)}>{t('管理', 'Manage', '管理')}</button>}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+      {data && tab === 'pat' && (
+        <Tokens
+          permissions={permissions}
+          data={data}
+          perform={perform}
+          busy={busy}
+          revoke={(id) =>
+            ask({ label: t('撤销令牌', 'Revoke token', '撤銷權杖'), run: () => api.revoke('tokens', id) })
+          }
+        />
+      )}
+      {tab === 'security' && (
+        <>
+          <div className="pc-info">
+            <Shield size={16} />
+            <span>
+              {props.provider === 'local_admin'
+                ? t('当前登录方式', 'Sign-in method', '目前登入方式') + ' · ' + identity
+                : t('登录统一通过组织身份', 'Organization sign-in', '登入統一透過組織身分') +
+                  '（' +
+                  orgLogin +
+                  '）' +
+                  t(
+                    '完成，密码与 MFA 策略由组织管理员统一管控。',
+                    ' · Password and MFA policies are managed by your organization.',
+                    '完成，密碼及 MFA 政策由組織管理員統一管理。',
+                  )}
+            </span>
+          </div>
+          {data && (
+            <section className="pc-card">
+              <div className="pc-item fr-section-heading">
+                <b>{t('已授权的客户端', 'Authorized clients', '已授權的用戶端')}</b>
+                <small>
+                  {t('通过浏览器授权登录的客户端', 'Clients authorized in the browser', '瀏覽器授權的用戶端')}
+                </small>
+                {!!clients.length && (
+                  <button
+                    className="pc-danger"
+                    onClick={() =>
+                      ask({
+                        label: t('全部撤销', 'Revoke all', '全部撤銷'),
+                        run: () => remove(clients.map((c) => c.clientId)),
+                      })
+                    }
+                  >
+                    {t('全部撤销', 'Revoke all', '全部撤銷')}
+                  </button>
+                )}
+              </div>
+              {clients.map((c) => (
+                <div key={c.id} className="pc-item fr-setting-row">
+                  <Monitor size={18} />
+                  <div>
+                    <b>{c.clientName}</b>
+                    <small>
+                      {t('授权于', 'Granted', '授權於')} {expiry(c.grantedAt)} ·{' '}
+                      {c.scopes.map((key) => permissionDescription(key, locale)).join(' · ')} ·{' '}
+                      {t('最近使用', 'Last used', '最近使用')}{' '}
+                      {c.lastUsedAt ? new Date(c.lastUsedAt).toLocaleString() : '—'}
+                    </small>
+                  </div>
+                  <button
+                    className="pc-danger"
+                    onClick={() =>
+                      ask({ label: t('撤销', 'Revoke', '撤銷') + ' ' + c.clientName, run: () => remove([c.clientId]) })
+                    }
+                  >
+                    {t('撤销', 'Revoke', '撤銷')}
+                  </button>
+                </div>
+              ))}
+              {!clients.length && (
+                <div className="pc-zero">
+                  <Shield size={16} />
+                  <b>{t('暂无已授权的客户端', 'No authorized clients', '尚無授權用戶端')}</b>
+                  <small>
+                    {t(
+                      '当你通过浏览器在 IDE 插件、命令行或 MCP 客户端中完成登录后，设备将显示在这里。',
+                      'Sign in through your browser from an IDE plugin, CLI or MCP client to see it here.',
+                      '透過瀏覽器在 IDE 外掛、命令列或 MCP 用戶端登入後，裝置將顯示在此。',
+                    )}
+                  </small>
+                </div>
+              )}
+            </section>
+          )}
+          <button className="pc-logout" data-testid="settings-logout-btn" onClick={logout}>
+            {t('退出登录', 'Sign out', '登出')}
+          </button>
+        </>
+      )}
+      {tab === 'notifications' && (data || !live) && (
+        <section className="pc-card" data-testid="settings-tab-connections">
+          <div className="pc-item fr-section-heading">
+            <b>{t('通知', 'Notifications', '通知')}</b>
+            <small>{t('按事项类型选择渠道', 'Choose channels by event', '依事項類型選擇管道')}</small>
+          </div>
+          {data && (
+            <table>
+              <thead>
+                <tr>
+                  {[
+                    t('事项类型', 'Event', '事項類型'),
+                    t('工作台', 'Inbox', '工作台'),
+                    t('飞书', 'Feishu', '飛書'),
+                    t('邮件', 'Email', '郵件'),
+                  ].map((n) => (
+                    <th key={n}>{n}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {events.map(([id, label], i) => {
+                  const preference = data.notificationPreferences?.find((p) => p.eventType === id);
+                  const channels = preference?.channels ?? defaultNotificationChannels(id);
+                  const event = t(
+                    label,
+                    ['Review', 'Acceptance', 'Input', 'Intervention', 'Due soon'][i]!,
+                    ['待評審', '待驗收', '等待輸入', '需人處理', '到期提醒'][i]!,
+                  );
+                  return (
+                    <tr key={id}>
+                      <td>
+                        {event}
+                        {id === 'todo.waiting_input' && (
+                          <small>{t('执行器提问', 'Executor questions', '執行器提問')}</small>
+                        )}
+                        {id === 'todo.due' && (
+                          <small>{t('临近时限与已超时', 'Upcoming and overdue', '即將到期與已逾時')}</small>
+                        )}
+                      </td>
+                      {['workbench', 'feishu', 'email'].map((ch) => (
+                        <td key={ch}>
+                          <input
+                            aria-label={event + ' ' + ch}
+                            type="checkbox"
+                            disabled={ch === 'workbench' || busy || loading || preference?.mandatory}
+                            checked={ch === 'workbench' || channels.includes(ch)}
+                            onChange={(e) => {
+                              const next = channels.filter((c) => c !== ch);
+                              if (e.target.checked) next.push(ch);
+                              void perform(() => api.notify(id, [...new Set(['workbench', ...next])]));
+                            }}
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          <p className="pc-note">
+            {t(
+              '工作台通知不能关闭，到期提醒会按处理流程的关卡时限发送',
+              'Inbox delivery is always on. Reminders follow workflow deadlines.',
+              '工作台通知無法關閉，到期提醒依流程時限傳送。',
+            )}
+          </p>
+        </section>
+      )}
+      {full && status && <div role="status">{status}</div>}
+    </div>
+  );
+  const dialogs = (
+    <>
+      {roles && (
+        <RolePermissions summary={summary} permissions={permissions} admin={!!props.admin} close={() => show(false)} />
+      )}
+      {confirm && (
+        <ConfirmDialog
+          title={confirm.label}
+          onClose={() => ask(undefined)}
+          onConfirm={() => {
+            ask(undefined);
+            void perform(confirm.run);
+          }}
+        >
+          {t('确认执行此操作？', 'Confirm this action?', '確認執行此操作？')}
+        </ConfirmDialog>
+      )}
+      {issues && (
+        <Dialog title="GitHub Issues" onClose={() => manage(undefined)}>
+          <form
+            className="pc-config fr-form-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void perform(() =>
+                api.github('issues', {
+                  linkId: issues.id,
+                  enabled: issues.issuesEnabled !== false,
+                  repository: issues.issuesRepository ?? '',
+                }),
+              ).then((ok) => {
+                if (ok) manage(undefined);
+              });
+            }}
+          >
+            <label className="pc-check">
+              <input
+                type="checkbox"
+                checked={issues.issuesEnabled !== false}
+                onChange={(e) => manage({ ...issues, issuesEnabled: e.target.checked })}
+              />{' '}
+              {t('自动同步工单', 'Sync issues', '自動同步工單')}
+            </label>
+            <label>
+              {t('仓库筛选（留空为全部）', 'Repository filter (optional)', '倉庫篩選（留空為全部）')}
+              <input
+                placeholder="org/repo"
+                pattern="[a-zA-Z0-9_\-]+/[a-zA-Z0-9_.\-]+"
+                value={issues.issuesRepository ?? ''}
+                onChange={(e) => manage({ ...issues, issuesRepository: e.target.value })}
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <Button variant="primary" type="submit" disabled={busy}>
+              {t('保存配置', 'Save', '儲存設定')}
+            </Button>
+          </form>
+        </Dialog>
+      )}
+      {device && (
+        <Dialog title="GitHub" onClose={() => pair(undefined)}>
+          <p>{t('在 GitHub 输入设备码完成授权', 'Enter the code on GitHub', '在 GitHub 輸入裝置碼完成授權')}</p>
+          <input readOnly autoComplete="off" aria-label="GitHub" value={device.code} />{' '}
+          <a href="https://github.com/login/device" target="_blank" rel="noreferrer">
+            GitHub ↗
+          </a>
+        </Dialog>
+      )}
+    </>
+  );
+  return (
+    <SlideOverDrawer
+      title={title}
+      heading={heading}
+      fullscreen={full}
+      testId={full ? 'page-personal-settings' : 'profile-drawer'}
+      onClose={close}
+      actions={
+        full ? (
+          <Button onClick={view} className="pc-collapse">
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M14 4v6h6m-6 0 6-6M4 14h6v6m0-6-6 6" />
+            </svg>
+            {t('收起为抽屉', 'Open as drawer', '收合為抽屜')}
+          </Button>
+        ) : (
+          <button type="button" className="pc-expand" data-icon-only="" aria-label={expand} onClick={view}>
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M14 4h6v6m0-6-6 6M4 14v6h6m-6 0 6-6" />
+            </svg>
+          </button>
+        )
+      }
+    >
+      <div className={full ? 'pc-layout' : 'fr-drawer-stack'}>
+        {nav}
+        {body}
+      </div>
+      {!full && (
+        <footer className="pc-foot fr-form-footer">
+          <button onClick={view}>
+            {expand} <ArrowRight size={14} />
+          </button>
+          <span role="status">
+            {busy || loading ? t('同步中…', 'Saving…', '同步中…') : status || t('偏好设置', 'Preferences', '偏好設定')}
+          </span>
+          <kbd>Esc {t('关闭', 'Close', '關閉')}</kbd>
+        </footer>
+      )}
+      {dialogs}
+    </SlideOverDrawer>
+  );
+}
+
+function Tokens({
+  data,
+  perform,
+  revoke,
+  busy,
+  permissions,
+}: {
+  data: MemberConnectionsResponse;
+  perform: Task;
+  revoke: (id: string) => void;
+  busy: boolean;
+  permissions: ReadonlySet<string>;
+}) {
+  const t = useText();
+  const locale = useFasrunLocale();
+  const max = Math.min(90, data.orgMaxPatDays ?? 90);
+  const [creating, create] = useState(false);
+  const [name, rename] = useState('');
+  const [days, change] = useState(Math.min(max, 30));
+  const [scopes, choose] = useState<string[]>([]);
+  const [token, show] = useState('');
+  const [copy, feedback] = useState('');
+  const list = data.personalAccessTokens?.filter((p) => !p.revokedAt) ?? [];
+  const add = t('新建令牌', 'New token', '新增權杖');
+  const begin = (primary: boolean) => (
+    <button type="button" className="pc-new-token" data-primary={primary} disabled={busy} onClick={() => create(true)}>
+      <Plus size={14} />
+      {add}
+    </button>
+  );
+  const copyToken = async () => {
+    try {
+      await navigator.clipboard.writeText(token);
+      feedback(t('已复制', 'Copied', '已複製'));
+    } catch {
+      feedback(t('请手动复制', 'Copy manually', '請手動複製'));
+    }
+  };
+  const expires = t('到期时间', 'Expires', '到期時間');
+  const used = t('最近使用', 'Last used', '最近使用');
+  const options = ['work.view', 'work.create', 'work.answer', 'observe.view'].filter(
+    (p) => permissions.has(p) || permissions.has('*'),
+  );
+  const canIssue =
+    !busy && !!name.trim() && days > 0 && days <= max && scopes.length > 0 && scopes.every((p) => options.includes(p));
+  return (
+    <>
+      {token && (
+        <section className="pc-card">
+          <div className="pc-item fr-setting-row">
+            <div>
+              <input readOnly autoComplete="off" aria-label="PAT" value={token} onFocus={(e) => e.target.select()} />
+              <small role="status">{copy}</small>
+            </div>
+            <button onClick={() => void copyToken()}>
+              <Copy size={14} />
+              {t('复制', 'Copy', '複製')}
+            </button>
+            <button onClick={() => show('')}>{t('我已保存', 'Done', '已儲存')}</button>
+          </div>
+        </section>
+      )}
+      <section className="pc-card">
+        <div className="pc-item fr-section-heading">
+          <b>{t('个人访问令牌', 'Personal access tokens', '個人存取權杖')}</b>
+          <small>
+            {t(
+              '令牌只显示一次，到期后自动失效',
+              'Shown only once. Tokens expire automatically.',
+              '權杖僅顯示一次，到期後自動失效',
+            )}
+          </small>
+          {!creating && !token && begin(false)}
+        </div>
+        {creating && (
+          <form
+            className="pc-config pc-token-form fr-form-card"
+            aria-label={add}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!canIssue) return;
+              void perform(async () => {
+                const issued = await api.issue({ name: name.trim(), scopes, expiresInDays: days });
+                show(issued.plaintextToken);
+                feedback('');
+                create(false);
+                rename('');
+                choose([]);
+              });
+            }}
+          >
+            <h3>{add}</h3>
+            <div className="pc-token-fields">
+              <label className="field-group">
+                {t('名称', 'Name', '名稱')}
+                <input
+                  maxLength={120}
+                  required
+                  placeholder="ide-lin-mbp"
+                  autoComplete="off"
+                  value={name}
+                  onChange={(e) => rename(e.target.value)}
+                />
+              </label>
+              <fieldset disabled={busy}>
+                <legend>
+                  {t('范围（必选，至少一项）', 'Scopes (choose at least one)', '範圍（必選，至少一項）')}{' '}
+                  <span aria-hidden="true">*</span>
+                </legend>
+                <div className="pc-token-options">
+                  {options.map((p) => (
+                    <label key={p}>
+                      <input
+                        type="checkbox"
+                        checked={scopes.includes(p)}
+                        onChange={(e) => choose(e.target.checked ? [...scopes, p] : scopes.filter((s) => s !== p))}
+                      />
+                      <span>{permissionDescription(p, locale)}</span>
+                    </label>
+                  ))}
+                  {!options.length && t('当前账号没有可授权的范围', 'No available scopes', '目前帳號無可授權範圍')}
+                </div>
+              </fieldset>
+              <div className="field-group">
+                <span>
+                  {t('有效期（必选）', 'Lifetime (required)', '有效期（必選）')} <span aria-hidden="true">*</span>
+                </span>
+                <Select aria-label={expires} value={String(days)} onValueChange={(v) => change(Number(v))}>
+                  {[...new Set([7, 30, 60, max])]
+                    .filter((d) => d <= max)
+                    .map((d) => (
+                      <option key={d} value={String(d)}>
+                        {d} {t('天', 'days', '天')}
+                      </option>
+                    ))}
+                </Select>
+              </div>
+            </div>
+            <div className="pc-token-actions">
+              <Button type="submit" variant="primary" disabled={!canIssue}>
+                {t('生成令牌', 'Generate token', '產生權杖')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  create(false);
+                  rename('');
+                  choose([]);
+                  change(Math.min(max, 30));
+                }}
+              >
+                {t('取消', 'Cancel', '取消')}
+              </Button>
+              <small>
+                {t(
+                  '不选范围或有效期时不能生成，最长',
+                  'Select scopes and a lifetime of up to',
+                  '不選範圍或有效期時無法產生，最長',
+                )}{' '}
+                {max} {t('天', 'days', '天')}
+              </small>
+            </div>
+          </form>
+        )}
+        {list.map((p) => (
+          <div className="pc-item fr-setting-row" key={p.id}>
+            <Terminal size={16} />
+            <div>
+              <b>{p.name}</b> <code>{p.tokenPrefix}…</code>
+              <small>{p.scopes.map((key) => permissionDescription(key, locale)).join(' · ')}</small>
+              <small>
+                {new Date(p.expiresAt).getTime() <= Date.now() ? t('已过期', 'Expired', '已過期') : expires}{' '}
+                {expiry(p.expiresAt)} · {used} {p.lastUsedAt ? expiry(p.lastUsedAt) : '—'}
+              </small>
+            </div>
+            <button
+              className="pc-danger"
+              disabled={busy}
+              onClick={() => {
+                show('');
+                revoke(p.id);
+              }}
+            >
+              {t('撤销', 'Revoke', '撤銷')}
+            </button>
+          </div>
+        ))}
+        {!list.length && !creating && !token && (
+          <div className="pc-zero">
+            <KeyRound size={16} />
+            <b>{t('暂无个人访问令牌', 'No personal access tokens', '尚無個人存取權杖')}</b>
+            <small>
+              {t(
+                '创建 PAT 用于 CLI、脚本或自动化工具调用 fasrun API。',
+                'Create a PAT for the CLI, scripts or automation using the fasrun API.',
+                '建立 PAT 供 CLI、腳本或自動化工具呼叫 fasrun API。',
+              )}
+            </small>
+            {begin(true)}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}

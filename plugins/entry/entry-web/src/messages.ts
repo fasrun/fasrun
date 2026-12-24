@@ -12,6 +12,7 @@ export const messages = createMessages({
   '本周完成的工作。': ['Work completed this week.', '本週完成的工作。'],
 
   离线: ['Offline', '離線'],
+  '详情 →': ['Details →', '詳情 →'],
   查看详情: ['View details', '查看詳情'],
   忙碌: ['Busy', '忙碌'],
   在线: ['Online', '在線'],
@@ -118,6 +119,9 @@ export const messages = createMessages({
   恢复默认: ['Reset', '恢復預設'],
   添加卡片: ['Add card', '添加卡片'],
   完成编辑: ['Done editing', '完成編輯'],
+  最近刷新: ['Last refreshed', '最近重新整理'],
+  '每 60 秒自动刷新': ['Refreshes every 60 seconds', '每 60 秒自動重新整理'],
+  进入对话: ['Start chat', '進入對話'],
   编辑卡片: ['Edit cards', '編輯卡片'],
   '拖动卡片或用左右方向键排序。可调整宽度或移除卡片。': [
     'Drag or use the arrow keys to reorder. Resize or remove cards as needed.',

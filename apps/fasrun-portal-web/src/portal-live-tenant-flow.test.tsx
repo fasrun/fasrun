@@ -854,6 +854,12 @@ it.each(['light', 'dark'] as const)(
       expect(get('toast-stack')?.textContent).toContain('待办已处理');
       await press(el.querySelector('.ib-foot button'));
       expect(get('settings-tab-connections')).toBeTruthy();
+      await render('/');
+      expect(el.querySelector('.hb-brand')).toBeNull();
+      expect(get('workbench-count-definition')?.textContent).toContain('每 60 秒自动刷新');
+      expect(el.querySelector('.hb-greeting .hb-online')).toBeTruthy();
+      await press(get('home-open-agent'));
+      expect(get('agent-page')).toBeTruthy();
       await press(get('agent-entry'));
       expect(get('agent-page')?.textContent).toContain('团队尚未接入模型网关');
       expect(get('agent-page')?.textContent).toContain('修复订单校验');

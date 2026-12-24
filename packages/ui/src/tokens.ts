@@ -1,3 +1,5 @@
+import { FASRUN_DIALOG_CSS } from './dialog-styles.js';
+import { FASRUN_DRAWER_CSS } from './drawer-styles.js';
 import { FASRUN_FORM_CSS } from './forms.js';
 // Programmatic Fasrun design tokens (--fasrun-*) for light/dark themes and Keycloakify/portal reuse (SF-7 T001, D-1, R-platform-019).
 
@@ -160,6 +162,22 @@ function renderCssRule(selector: string, tokens: Readonly<Record<string, string>
 
 /** Complete CSS stylesheet defining light & dark `--fasrun-*` variables and tabular-nums helper. */
 export const FASRUN_TOKENS_CSS = [
+  `@layer fasrun-overlays {
+    /* Retain scrolling, including keyboard and touch, without a gutter or visible thumb. */
+    :is(.fr-drawer,.fr-dialog,dialog,[role=dialog][aria-modal=true]),
+    :is(.fr-drawer,.fr-dialog,dialog,[role=dialog][aria-modal=true]) * {
+      scrollbar-width: none !important;
+      scrollbar-gutter: auto !important;
+    }
+    :is(.fr-drawer,.fr-dialog,dialog,[role=dialog][aria-modal=true])::-webkit-scrollbar,
+    :is(.fr-drawer,.fr-dialog,dialog,[role=dialog][aria-modal=true]) *::-webkit-scrollbar {
+      display: none !important;
+      width: 0 !important;
+      height: 0 !important;
+    }
+  }`,
+  FASRUN_DIALOG_CSS,
+  FASRUN_DRAWER_CSS,
   FASRUN_FORM_CSS,
   `.fr-progress{position:fixed;top:var(--fasrun-topbar-h);height:2px;left:0;right:0;overflow:hidden;z-index:1500}
 .fr-progress span{display:block;height:100%;width:45%;background:linear-gradient(90deg,transparent,var(--fasrun-brand-500),transparent);animation:fr-flow 1s linear infinite}
@@ -205,7 +223,7 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-banner-actions button:hover{box-shadow:inset 0 0 0 24px rgba(15,23,42,.07)}
 @media(max-width:720px){.fr-banner{flex-wrap:wrap;padding:8px 12px;gap:6px}.fr-banner-copy{flex-wrap:wrap;gap:4px 9px;flex:1 1 200px}.fr-banner-copy>strong+span{flex-basis:100%}.fr-banner-actions{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){.fr-banner{animation:none}}
-.fr-toast span,.fr-drawer>header strong,.fr-dialog>header strong{flex:1}
+.fr-toast span,.fr-drawer>header>strong,.fr-dialog>header strong{flex:1}
 .fr-toasts{position:fixed;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));display:grid;justify-items:end;gap:8px;z-index:1600;pointer-events:none}
 .fr-toast{pointer-events:auto;overflow-wrap:anywhere}
 .fr-toast,.fr-drawer,.fr-dialog{box-sizing:border-box;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-lg);border-radius:12px;overflow:hidden}

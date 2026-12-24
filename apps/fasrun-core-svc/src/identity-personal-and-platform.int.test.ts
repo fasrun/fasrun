@@ -183,7 +183,30 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     };
 
     const host = createCoreHost({
-      env: { FASRUN_CORE_DATABASE_URL: db.appUrl, FASRUN_CORE_PORT: '0' },
+      env: { FASRUN_CORE_DATABASE_URL: db.appUrl, FASRUN_CORE_PORT: '0', FASRUN_CORE_GITHUB_CLIENT_ID: 'test-app' },
+      githubDeviceFetch: (url, init) => {
+        if (url === 'https://github.com/login/device/code')
+          return Promise.resolve(
+            Response.json({
+              device_code: 'server-only',
+              user_code: 'mock-code',
+              expires_in: 900,
+              interval: 0.001,
+            }),
+          );
+        if (
+          url === 'https://github.com/login/oauth/access_token' &&
+          init?.body instanceof URLSearchParams &&
+          init.body.get('device_code') === 'server-only'
+        )
+          return Promise.resolve(Response.json({ access_token: 'mock-only' }));
+        if (
+          url === 'https://api.github.com/user' &&
+          new Headers(init?.headers).get('authorization') === 'Bearer mock-only'
+        )
+          return Promise.resolve(Response.json({ id: 12345, login: 'test-developer' }));
+        throw Error('Unexpected GitHub request');
+      },
       logger: silent,
       auth,
     });
@@ -291,6 +314,41 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     const listedPats = listPatRes.json<{ items: PersonalAccessToken[] }>().items;
     expect(listedPats).toHaveLength(1);
     expect(JSON.stringify(listedPats)).not.toContain(issuedPat.plaintextToken);
+
+    const github = (action: string, payload: Record<string, unknown>, session = 'sess-dev-browser') =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: '/api/identity/v1/me/github/' + action,
+        headers: authHeaders(session),
+        payload,
+      });
+    const start = await github('start', {});
+    expect(start.statusCode).toBe(200);
+    expect(start.body).not.toContain('server-only');
+    const challenge = { id: start.json<{ id: string }>().id };
+    expect((await github('verify', challenge, 'sess-org-admin')).statusCode).toBe(410);
+    expect((await github('verify', challenge)).json()).toEqual({ linked: true });
+    expect((await github('verify', challenge)).statusCode).toBe(410);
+    const links = async () =>
+      (
+        await host.backend.server.inject({
+          method: 'GET',
+          url: '/api/identity/v1/me/connections',
+          headers: authHeaders('sess-dev-browser'),
+        })
+      ).json<MemberConnectionsResponse>().externalLinks;
+    const link = (await links()).find((l) => l.provider === 'github')!;
+    expect(link).toMatchObject({ externalUsername: 'test-developer', issuesEnabled: true });
+    const change = { linkId: link.id, enabled: false, repository: 'team/orders' };
+    expect((await github('issues', change, 'sess-org-admin')).statusCode).toBe(404);
+    expect((await github('issues', { ...change, repository: 'invalid' })).statusCode).toBe(422);
+    expect((await github('issues', change)).statusCode).toBe(204);
+    expect(await links()).toContainEqual(
+      expect.objectContaining({ issuesEnabled: false, issuesRepository: 'team/orders' }),
+    );
+    expect((await github('unlink', { linkId: link.id }, 'sess-org-admin')).statusCode).toBe(404);
+    expect((await github('unlink', { linkId: link.id })).statusCode).toBe(204);
+    expect((await links()).some((l) => l.id === link.id)).toBe(false);
 
     // Logout terminates ONLY browser session -> old session gets 401 while PAT & authorized client remain active (200)
     const logoutRes = await host.backend.server.inject({

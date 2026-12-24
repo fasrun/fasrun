@@ -15,7 +15,8 @@ import { TenantPage, useTenantNotifications, useAdminBindings } from './TenantPa
 import { GettingStarted, firstVisit, useGettingStarted } from './shell/GettingStarted.js';
 import { portalApi, createAssistantClient, livePaths, type WorkbenchSummary } from './api/portal-api.js';
 import { useShell } from './shell/use-shell.js';
-import { NotificationDrawer, ProfileDrawer, QuotaDrawer, StatusBar } from './shell/details.js';
+import { ProfileCenter } from './shell/ProfileCenter.js';
+import { NotificationDrawer, QuotaDrawer, StatusBar } from './shell/details.js';
 import { createFrontendAppRegistry, groupShellNav } from '@fasrun/frontend-app';
 import {
   createFrontendPlugin,
@@ -529,11 +530,11 @@ function Workspace({
 
   // B19 owns its tab state. Select the requested section only after navigation succeeds.
   useEffect(() => {
-    if (currentPath === '/settings' && settingsTab) {
+    if (!live && currentPath === '/settings' && settingsTab) {
       settingsRoot.current?.querySelector<HTMLButtonElement>('#tab-' + settingsTab)?.click();
       setSettingsTab('');
     }
-  }, [currentPath, settingsTab]);
+  }, [currentPath, settingsTab, live]);
   useEffect(() => {
     const online = () => setOffline(false),
       lost = () => setOffline(true);
@@ -795,7 +796,9 @@ function Workspace({
     [syncBrowserUrl, guard, progress, dismiss],
   );
 
+  const settingsReturn = useRef('/');
   const openSettings = (tab: string) => {
+    if (currentPath !== '/settings') settingsReturn.current = currentPath;
     setSettingsTab(tab);
     navigate('/settings');
   };
@@ -1870,6 +1873,21 @@ function Workspace({
     : scopedState.nodes.filter((n) => n.status === 'online' || n.status === 'busy').length;
 
   const [agentState, reportAgent] = useState<AgentState>();
+  const profileProps = {
+    name: persona.displayName,
+    email: persona.email,
+    summary: activeScopeRoleSummary,
+    theme,
+    toggle: toggleTheme,
+    logout: exit,
+    initial: settingsTab,
+    admin: authSession
+      ? authSession.roles.includes('org_admin') || authSession.roles.includes('platform_admin')
+      : rolePreset === 'org_admin' || rolePreset === 'platform_admin',
+    permissions: persona.permissions,
+    provider: authSession?.provider,
+    live,
+  };
   const showAgent = !admin && !platformOnly;
   const agentActive = showAgent && currentPath === '/agent';
   const currentPageTitle = agentActive
@@ -2538,7 +2556,13 @@ function Workspace({
                   onToggleTheme={toggleTheme}
                   onOpenAbout={() => navigate('/about')}
                   onLogout={() => guard(signOut)}
-                  onOpenSettings={() => shell.open('profile')}
+                  onOpenSettings={() => {
+                    document
+                      .querySelector<HTMLButtonElement>('[data-popup=user] [data-testid^=user-menu-trigger]')
+                      ?.focus();
+                    setSettingsTab('profile');
+                    shell.open('profile');
+                  }}
                   {...(canSwitch ? { surfaceLabel: switchLabel, onSwitchSurface: switchSurface } : {})}
                   onShortcuts={() => setShortcuts(true)}
                   {...(!platformOnly && (!authSession || quotaRow) ? { onQuota: () => shell.open('quota') } : {})}
@@ -2683,7 +2707,20 @@ function Workspace({
                       notify={notify}
                     />
                   )}
-                  {agentActive ? null : live && livePaths.includes(currentPath) ? (
+                  {agentActive ? null : live && currentPath === '/settings' && resolution.status === 'ok' ? (
+                    <ProfileCenter
+                      {...profileProps}
+                      key={JSON.stringify([orgId, persona.memberId])}
+                      full
+                      close={() => navigate(settingsReturn.current)}
+                      switchView={(tab) =>
+                        navigate(settingsReturn.current, () => {
+                          setSettingsTab(tab);
+                          shell.open('profile');
+                        })
+                      }
+                    />
+                  ) : live && livePaths.includes(currentPath) ? (
                     <TenantPage
                       onQuickJump={() => setCommandPaletteOpen(true)}
                       key={[orgId, teamId, currentPath, selectedWorkId].join('/')}
@@ -2791,15 +2828,11 @@ function Workspace({
           />
         )}
         {panel === 'profile' && (
-          <ProfileDrawer
-            name={persona.displayName}
-            email={persona.email}
-            summary={activeScopeRoleSummary}
-            theme={theme}
-            toggle={toggleTheme}
+          <ProfileCenter
+            {...profileProps}
+            key={JSON.stringify([orgId, persona.memberId])}
             close={dismiss}
-            settings={openSettings}
-            logout={exit}
+            {...(!live ? { switchView: openSettings } : {})}
           />
         )}
         {panel === 'quota' && !platformOnly && (

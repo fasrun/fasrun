@@ -431,12 +431,8 @@ describe('SF-9 T006 M5 knowledge unit suite', () => {
   });
 
   it('TC-KNW-002 drafts legacy onboarding PRs with missing-test tags, keeps proposals unapplied until human approval, and generates weekly report without code PRs', async () => {
-    expect(
-      BUILT_IN_DEFAULT_PROCESS_TEMPLATES.some(
-        (t) => t.templateKey === 'legacy-repo-onboarding' && t.gateTimeoutHours === 72,
-      ),
-    ).toBe(true);
-    expect(BUILT_IN_DEFAULT_PROCESS_TEMPLATES.some((t) => t.templateKey === 'weekly-retrospective')).toBe(true);
+    expect(BUILT_IN_DEFAULT_PROCESS_TEMPLATES.map((t) => t.templateKey)).not.toContain('legacy-repo-onboarding');
+    expect(BUILT_IN_DEFAULT_PROCESS_TEMPLATES.map((t) => t.templateKey)).not.toContain('weekly-retrospective');
 
     const repo = createInMemoryM5Repo();
     const { audit } = createMemoryAudit();

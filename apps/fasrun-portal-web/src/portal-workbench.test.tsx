@@ -169,7 +169,7 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
 
       expect(localStorage.getItem('fasrun.personal.offline.theme')).toBe('dark');
       localStorage.removeItem('fasrun.personal.offline.theme');
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="profile-drawer"] header button')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="profile-drawer"] .fr-drawer-close')!.click());
       // Open mobile drawer and navigate to B20 About via topbar UserMenu
       act(() => {
         (container.querySelector('[data-testid="mobile-menu-toggle"]') as HTMLButtonElement).click();

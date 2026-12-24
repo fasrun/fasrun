@@ -250,8 +250,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     ).id;
     const knowledge = createKnowledgeRepository(createDatabaseService(pool, 'knowledge'));
     const templates = await knowledge.listProcessTemplates(orgId);
+    expect(templates).toHaveLength(5);
     expect(templates.map((t) => t.templateKey)).toEqual(
-      expect.arrayContaining(['std-feature-flow', 'fast-bugfix-flow', 'legacy-onboarding-flow']),
+      expect.arrayContaining([
+        'small-change',
+        'standard-bugfix',
+        'three-layer-feature',
+        'clarify-first',
+        'dependency-security-fix',
+      ]),
     );
     await knowledge.upsertGuideline({
       orgId,

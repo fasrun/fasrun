@@ -14,6 +14,7 @@ export function statusOf(status: string): WorkStatusCode {
 }
 
 interface TenantHomeProps {
+  refreshedAt?: number | undefined;
   onQuickJump?: (() => void) | undefined;
   session: PortalAuthSession;
   data: TenantData;
@@ -25,6 +26,7 @@ interface TenantHomeProps {
   busy: boolean;
 }
 export function TenantHome({
+  refreshedAt,
   onQuickJump,
   session,
   data,
@@ -99,6 +101,7 @@ export function TenantHome({
   return (
     <WorkbenchHomePage
       state={state}
+      refreshedAt={refreshedAt}
       onQuickJump={onQuickJump}
       getRun={(workId) => {
         const run = runs.get(workId);

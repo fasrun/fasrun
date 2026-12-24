@@ -73,6 +73,7 @@ export function Button({
     <button
       type={type}
       data-fasrun-button-variant={variant}
+      data-icon-only={iconOnly || undefined}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -380,16 +381,32 @@ function Overlay({
   children,
   onClose,
   testId,
+  footer,
+  icon,
+  large,
   drawer = false,
+  fullscreen = false,
   size,
   actions,
-}: { drawer?: boolean; size?: DrawerSize; actions?: ReactNode; heading?: ReactNode } & OverlayProps) {
+}: {
+  drawer?: boolean;
+  footer?: ReactNode;
+  icon?: ReactNode;
+  large?: boolean;
+  fullscreen?: boolean;
+  size?: DrawerSize;
+  actions?: ReactNode;
+  heading?: ReactNode;
+} & OverlayProps) {
   const locale = useFasrunLocale();
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
   useLayoutEffect(() => {
     const node = panel.current;
-    if (drawer && node) return () => animateDrawerExit(node);
+    if (drawer && node)
+      return () => {
+        if (!node.hasAttribute('data-fullscreen')) animateDrawerExit(node);
+      };
   }, [drawer]);
   useEffect(() => {
     const before = document.activeElement;
@@ -413,14 +430,15 @@ function Overlay({
         aria-modal="true"
         aria-labelledby={id}
         data-testid={testId}
-        data-size={size}
+        data-size={large ? 'large' : size}
+        data-fullscreen={fullscreen || undefined}
         className={drawer ? 'fr-drawer' : 'fr-dialog'}
         onKeyDown={(ev) => {
           if (ev.key === 'Escape') {
             ev.stopPropagation();
             onClose();
           }
-          if (ev.key === 'Tab') {
+          if (ev.key === 'Tab' && (ev.target as HTMLElement).closest('[role=dialog]') === ev.currentTarget) {
             const list = ev.currentTarget.querySelectorAll<HTMLElement>(
               'button:not(:disabled),a[href],input:not(:disabled),select,textarea,[tabindex="0"]',
             );
@@ -437,6 +455,7 @@ function Overlay({
         }}
       >
         <header>
+          {icon}
           {heading ? (
             <div id={id} className="fr-drawer-heading">
               {heading}
@@ -452,7 +471,7 @@ function Overlay({
           {actions}
           <Button
             size={drawer || subtitle ? 'sm' : 'xs'}
-            className={drawer ? 'fr-drawer-close' : undefined}
+            className={drawer ? 'fr-drawer-close' : 'fr-dialog-close'}
             style={
               drawer
                 ? {
@@ -470,6 +489,7 @@ function Overlay({
           </Button>
         </header>
         <div className="fr-overlay-content">{children}</div>
+        {footer && <footer>{footer}</footer>}
       </div>
     </div>
   );
@@ -505,10 +525,12 @@ export function ProviderDrawerHeading({
 }
 
 type DrawerSize = 'sm' | 'md' | 'lg' | 'notifications';
-export function SlideOverDrawer(props: OverlayProps & { actions?: ReactNode; size?: DrawerSize; heading?: ReactNode }) {
+export function SlideOverDrawer(
+  props: OverlayProps & { fullscreen?: boolean; actions?: ReactNode; size?: DrawerSize; heading?: ReactNode },
+) {
   return <Overlay {...props} drawer />;
 }
-export function Dialog(props: OverlayProps) {
+export function Dialog(props: OverlayProps & { icon?: ReactNode; footer?: ReactNode; large?: boolean }) {
   return <Overlay {...props} />;
 }
 export function ConfirmDialog({
@@ -520,7 +542,17 @@ export function ConfirmDialog({
   const locale = useFasrunLocale();
   const [value, setValue] = useState('');
   return (
-    <Overlay {...props}>
+    <Overlay
+      {...props}
+      footer={
+        <>
+          <Button onClick={props.onClose}>{locale === 'en' ? 'Cancel' : '取消'}</Button>
+          <Button variant={word ? 'danger' : 'primary'} disabled={!!word && word !== value} onClick={onConfirm}>
+            {confirmLabel ?? (locale === 'en' ? 'Confirm' : locale === 'zh-TW' ? '確認' : '确认')}
+          </Button>
+        </>
+      }
+    >
       {props.children}
       {word && (
         <div data-fasrun-form="">
@@ -541,12 +573,6 @@ export function ConfirmDialog({
           </label>
         </div>
       )}
-      <footer>
-        <Button onClick={props.onClose}>{locale === 'en' ? 'Cancel' : '取消'}</Button>
-        <Button variant={word ? 'danger' : 'primary'} disabled={!!word && word !== value} onClick={onConfirm}>
-          {confirmLabel ?? (locale === 'en' ? 'Confirm' : locale === 'zh-TW' ? '確認' : '确认')}
-        </Button>
-      </footer>
     </Overlay>
   );
 }
