@@ -316,14 +316,60 @@ function Layers({ layers, goal }: { layers: InspectorContext['layers']; goal?: s
     </>
   );
 }
-function Records({ context, tab }: { context: InspectorContext; tab: WorkDetailTabKey }) {
+const planTitles = new Map([
+  ['execution.run', '执行工作任务'],
+  ['gate.spec_review', '评审并确认规格'],
+  ['orchestration.triage_confidence', '澄清需求并确定规格层级'],
+  ['spec.draft', '起草规格'],
+  ['spec.validate', '校验规格'],
+]);
+function WorkPlan({ work, context }: { work: DetailedWorkModel; context: InspectorContext }) {
+  const steps = context.steps.length
+    ? context.steps.map((step) => ({
+        ...step,
+        name:
+          work.planSteps.find((item) => item.stepId === step.stepId)?.name ??
+          planTitles.get(step.catalogKey) ??
+          step.catalogKey,
+      }))
+    : work.planSteps;
+  const stateLabels: Record<string, string> = {
+    completed: '已完成',
+    running: '进行中',
+    pending: '待开始',
+    waiting: '等待中',
+  };
+  return (
+    <section className="wi-card wi-plan">
+      <h3>实施计划与拆解</h3>
+      <p>{context.goal?.trim() || work.title}</p>
+      {steps.length ? (
+        <ol>
+          {steps.map(({ stepId, name, status }, index) => (
+            <li key={stepId}>
+              <span>
+                {index + 1}. {name}
+              </span>
+              <span className="wi-run-status" data-state={status}>
+                {stateLabels[status] ?? labels[status] ?? runStatus(status)?.label ?? status}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <small>暂无计划记录</small>
+      )}
+    </section>
+  );
+}
+
+function ActivityRecords({ context }: { context: InspectorContext }) {
   const events = [
     ...context.steps.map((s) => ({
       key: s.stepId,
       title: s.catalogKey,
       status: s.status,
       at: s.updatedAt,
-      tab: 'plan',
     })),
     ...context.runs.map((r) => ({
       key: r.id,
@@ -333,23 +379,18 @@ function Records({ context, tab }: { context: InspectorContext; tab: WorkDetailT
         displayRunBranch(r.branchName, context.id, context.workKey),
       status: r.status,
       at: r.updatedAt,
-      tab: 'executions',
     })),
     ...(context.auditEvents ?? []).map((e) => ({
       key: e.id,
       title: e.action,
       status: '',
       at: e.createdAt,
-      tab: 'activity',
     })),
-  ]
-    .filter((e) => tab === 'activity' || e.tab === tab)
-    .sort((a, b) => (tab === 'activity' ? b.at.localeCompare(a.at) : 0));
-  const layers = tab === 'spec' || tab === 'activity' ? context.layers : [];
-  if (!events.length && !layers.length) return <section className="wi-card wi-empty">暂无{tabs[tab]}记录</section>;
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  if (!events.length && !context.layers.length) return <section className="wi-card wi-empty">暂无活动记录</section>;
   return (
     <>
-      <Layers layers={layers} goal={tab === 'spec' ? context.goal : undefined} />
+      <Layers layers={context.layers} />
       {events.map((e) => (
         <section key={e.key} className="wi-card">
           <b>{e.title}</b>
@@ -724,7 +765,7 @@ export function WorkInspector({
             ) : (
               !context && <small role="status">正在读取工作记录…</small>
             )}
-            {full && !runList && tab !== 'review' && (
+            {full && !runList && (tab === 'spec' || tab === 'activity') && (
               <div className="wi-line wi-section">
                 <h3>{tabs[tab]}</h3>
                 {tab === 'spec' && layers.length > 0 && (
@@ -775,13 +816,16 @@ export function WorkInspector({
                     canViewCost={canViewCost}
                     openRun={openRun}
                   />
+                ) : tab === 'plan' ? (
+                  <WorkPlan work={work} context={context} />
                 ) : tab === 'review' ? (
                   <ReviewList context={context} work={work} layers={layers} />
+                ) : tab === 'activity' ? (
+                  <ActivityRecords context={context} />
+                ) : layers.length ? (
+                  <Layers layers={layers} goal={context.goal || work.title} />
                 ) : (
-                  <Records
-                    context={tab === 'spec' ? { ...context, goal: context.goal || work.title, layers } : context}
-                    tab={tab}
-                  />
+                  <section className="wi-card wi-empty">暂无规格记录</section>
                 )}
               </>
             )}

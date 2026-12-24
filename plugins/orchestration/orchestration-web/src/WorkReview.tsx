@@ -1,4 +1,5 @@
 import { CheckCircle2, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
+import { ExternalLinkIcon } from './WorkListPanels.js';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
 
@@ -84,6 +85,12 @@ export function ReviewList({ work, layers, context }: Props) {
   const prs = [...work.reviewPrs].sort((a, b) => a.order - b.order);
   const specs = layers.filter((l) => l.prUrl?.startsWith('https://'));
   const all = context?.pullRequestsUrl;
+  const linkLabel = (
+    <>
+      <ExternalLinkIcon />
+      在托管平台查看全部
+    </>
+  );
   return (
     <>
       <div className="wi-line wi-section wi-review-head">
@@ -91,11 +98,11 @@ export function ReviewList({ work, layers, context }: Props) {
         <small>按依赖顺序 · 评审在代码托管平台进行，Fasrun 同步状态</small>
         {all?.startsWith('https://') ? (
           <a className="wi-right" href={all} target="_blank" rel="noreferrer">
-            ↗ 在托管平台查看全部
+            {linkLabel}
           </a>
         ) : (
           <button className="wi-right" disabled title="暂无托管平台地址">
-            ↗ 在托管平台查看全部
+            {linkLabel}
           </button>
         )}
       </div>
