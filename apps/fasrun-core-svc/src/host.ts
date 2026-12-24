@@ -2341,6 +2341,28 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   registerOrchestrationRoutes(assembled.server, {
     workSummaries,
+    async editWorkDetails(workId, details, request) {
+      const principal = request.fasrunPrincipal!;
+      const { orgId } = principal;
+      const work = await orchestrationRepository.findWorkById(orgId, workId);
+      if (!work || (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId))
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '找不到该工作');
+      const access = await wrappedHostAuth?.authorize?.({
+        principal,
+        permission: 'work.intervene',
+        scopeType: work.teamId ? 'team' : 'organization',
+        scopeId: work.teamId ?? orgId,
+      });
+      if (!access?.allowed) throw new FasrunError(ErrorCodes.FORBIDDEN, '没有编辑工作权限');
+      const updated = await orchestrationRepository.editWorkDetails({ orgId, workId, ...details });
+      if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '工作已更新，请重新打开编辑抽屉后再保存。');
+      await audit.record(
+        { orgId, actorId: principal.memberId ?? principal.principalId, requestId: request.id },
+        'orchestration.work_details_updated',
+        { workId, version: updated.version },
+      );
+      return { id: updated.id, version: updated.version };
+    },
     intervene: (input) => lifecycle.intervene(input),
     runLogs: (...args) => lifecycle.logs(...args),
     teamScope: (request) => request.fasrunScope?.teamId,
@@ -3947,6 +3969,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const latest = visibleRuns.slice().sort((a, b) => b.attemptNumber - a.attemptNumber)[0];
         return reply.send({
           id: work.id,
+          goal: work.description,
           workKey: work.workKey,
           ...workTicket(work.sourceEventKey, (await tickets(principal.orgId, [work.id])).get(work.id)),
           nodeCode: latest?.nodeId ? (machines.get(latest.nodeId)?.nodeCode ?? null) : null,

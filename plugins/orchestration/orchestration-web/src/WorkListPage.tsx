@@ -17,6 +17,7 @@ export interface WorkListPageProps {
   readonly loadContext?: LoadInspector;
   readonly renderContext?: (id: string, tab: string) => React.ReactNode;
   readonly headerAction?: React.ReactNode;
+  readonly onEditWork?: ((id: string) => void) | undefined;
   readonly onCreateWork?: (title: string) => void;
   readonly memberId?: string;
   readonly memberName?: string;
@@ -133,6 +134,7 @@ export function WorkListPage({
   memberId,
   headerAction,
   onCreateWork,
+  onEditWork,
   loadContext,
   onInspectDetail,
   renderContext,
@@ -815,6 +817,7 @@ export function WorkListPage({
         (loadContext ? (
           <WorkInspector
             work={quick.work}
+            onEditWork={onEditWork}
             startFull={startFull}
             initialTab={startFull && startRun ? 'executions' : 'spec'}
             onInspectDetail={onInspectDetail}
@@ -882,7 +885,14 @@ export function WorkListPage({
                 打开 Agent 终端
               </button>
               <hr />
-              <button disabled title="当前没有可用的编辑操作">
+              <button
+                disabled={!onEditWork}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setPopup(null);
+                  onEditWork?.(menuWork.id);
+                }}
+              >
                 <PenLine size={13} />
                 编辑工作
               </button>

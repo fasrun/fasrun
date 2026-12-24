@@ -43,6 +43,7 @@ function toWork(row: typeof work.$inferSelect): WorkRecord {
     projectId: row.projectId,
     sourceEventKey: row.sourceEventKey,
     title: row.title,
+    ...(row.description != null ? { description: row.description } : {}),
     workType: row.workType as WorkType,
     source: row.source as WorkSource,
     callMode: row.callMode as WorkCallMode,
@@ -219,6 +220,13 @@ export interface OrchestrationRepository {
     readonly maxReplans?: number;
     readonly createdBy: string;
   }): Promise<WorkRecord>;
+  editWorkDetails(input: {
+    readonly orgId: string;
+    readonly workId: string;
+    readonly version: number;
+    readonly title: string;
+    readonly description: string;
+  }): Promise<WorkRecord | undefined>;
   updateWork(input: {
     readonly orgId: string;
     readonly workId: string;
@@ -566,6 +574,17 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           })
           .returning();
         return toWork(created!);
+      });
+    },
+
+    async editWorkDetails({ orgId, workId, version, title, description }) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(work)
+          .set({ title, description, updatedAt: new Date(), version: version + 1 })
+          .where(and(eq(work.orgId, orgId), eq(work.id, workId), eq(work.version, version)))
+          .returning();
+        return updated ? toWork(updated) : undefined;
       });
     },
 

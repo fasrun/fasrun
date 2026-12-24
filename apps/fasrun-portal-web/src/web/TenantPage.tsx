@@ -1,4 +1,4 @@
-import { TodoConflict } from './api/portal-api.js';
+import { TodoConflict, WorkEditConflict } from './api/portal-api.js';
 import { useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { AutonomyControls } from './AutonomyControls.js';
@@ -279,6 +279,7 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
         setBusy(false);
         if (
           err instanceof TodoConflict ||
+          err instanceof WorkEditConflict ||
           path === '/admin/open-access' ||
           path === '/admin/integrations' ||
           path === '/admin/security-policies'

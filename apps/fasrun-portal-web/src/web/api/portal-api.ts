@@ -89,8 +89,11 @@ export interface WorkbenchSummary {
   totalNodes: number;
 }
 export class TodoConflict extends Error {}
+export class WorkEditConflict extends Error {}
 export type WorkContext = InspectorContext;
 export interface Work extends TicketReference {
+  version?: number;
+  description?: string;
   nodeCode?: string | null;
   workKey?: string;
   latestExecutionCode?: string | null;
@@ -218,6 +221,8 @@ async function request<T>(
         code: typeof code === 'string' ? code : undefined,
       });
     }
+    if (response.status === 409 && url.startsWith(works + '/') && url.endsWith('/details'))
+      throw new WorkEditConflict('工作已更新。当前草稿已保留，请重新打开编辑抽屉核对最新内容。');
     if (response.status === 409 && url.endsWith('/resolve'))
       throw new TodoConflict('该待办已由其他渠道处理，正在刷新。');
     if (response.status === 403) throw Error('当前账号无此操作权限。');
@@ -762,6 +767,14 @@ export const portalApi = {
       signal,
     ),
   create: (input: object, key: string) => request<{ work: Work }>(works, undefined, input, key),
+  editWork: (id: string, input: { version: number; title: string; description: string }) =>
+    request<{ id: string; version: number }>(
+      works + '/' + encodeURIComponent(id) + '/details',
+      undefined,
+      input,
+      undefined,
+      'PUT',
+    ),
   intervene: (id: string, action: string) =>
     request<void>(works + '/' + encodeURIComponent(id) + '/' + action, undefined, {}),
   runLogs: async (id: string, runId: string, signal: AbortSignal) =>

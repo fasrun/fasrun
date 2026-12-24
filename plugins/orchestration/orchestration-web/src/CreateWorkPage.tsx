@@ -45,6 +45,12 @@ export interface CreateWorkPageProps {
   readonly busy?: boolean;
   readonly teams: readonly CreateWorkTeamOption[];
   readonly repos: readonly CreateWorkRepoOption[];
+  readonly edit?: {
+    readonly workKey: string;
+    readonly repo: string;
+    readonly description: string;
+    readonly save: (values: { title: string; description: string }) => void;
+  };
   readonly initialTitle?: string;
   readonly defaultTeamId?: string | null;
   readonly orgMaxAutonomyLevel?: CreateWorkAutonomyLevel;

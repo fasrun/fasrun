@@ -1189,14 +1189,14 @@ it('TC-UI-003 shows the running stage and keeps authorized controls and the late
     expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent).toBe('执行中');
     expect(container.querySelector('.wi-foot')?.textContent).toContain('查看完整详情');
     expect(container.querySelector('.wi-interventions')?.textContent).toBe('');
-    click('编辑');
+    click('工作操作');
     expect(container.querySelector('.wi-interventions')?.textContent).toContain('暂停');
-    click('编辑');
+    click('工作操作');
     click('查看完整详情');
     expect(container.querySelector('.wi-content.fr-drawer-panel[data-full=true]')).toBeTruthy();
-    click('编辑工作');
+    click('工作操作');
     expect(container.querySelector('.wi-interventions')?.textContent).toContain('暂停');
-    click('编辑工作');
+    click('工作操作');
     click('快捷预览');
     click('终端 #2');
     expect(container.querySelector('.wr-heading')).toBeTruthy();

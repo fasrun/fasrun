@@ -55,6 +55,10 @@ export function TenantWorks({
   run,
   onDirtyChange,
 }: Props) {
+  function intakeGoal(todos: TenantData['todos'], id: string) {
+    const text = todos.find((t) => t.workId === id && t.gateId === 'intake:' + id)?.decisionCard.blockingReason?.trim();
+    return text === '请确认工作目标与受理信息。' ? undefined : text;
+  }
   const loadContext = useCallback(
     async (id: string, signal: AbortSignal) => {
       const context = await portalApi.workContext(id, signal);
@@ -72,7 +76,6 @@ export function TenantWorks({
         return { machine: node.machine, machineOwner: owner === '—' ? undefined : owner };
       };
       const todos = data.todos.filter((t) => t.workId === id);
-      const goal = todos.find((t) => t.gateId === 'intake:' + id)?.decisionCard.blockingReason?.trim();
       const repo = summary?.repo;
       const provider = repo ? (data.providers[repo] ?? 'github') : undefined;
       const address = repo && provider ? repositoryAddress(repo, provider) : undefined;
@@ -84,7 +87,7 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
-        goal: context.goal ?? (goal === '请确认工作目标与受理信息。' ? undefined : goal),
+        goal: context.goal ?? summary?.description ?? intakeGoal(data.todos, id),
         pullRequestsUrl,
         approvers: todos.flatMap((t) => {
           if (t.kind !== 'merge_approval' && t.kind !== 'code_review') return [];
@@ -136,7 +139,33 @@ export function TenantWorks({
     ],
   );
   const [key] = useState(() => crypto.randomUUID());
-  const [draft, setDraft] = useState<{ title: string; key: string; dirty: boolean } | null>(null);
+  const [draft, setDraft] = useState<{
+    title: string;
+    key: string;
+    dirty: boolean;
+    edit?: { id: string; version: number; workKey: string; description: string; repo: string };
+  } | null>(null);
+  const onEditWork = data.permissions.has('work.intervene')
+    ? (id: string) => {
+        const item = data.work?.id === id ? data.work : data.workList.find((w) => w.id === id);
+        if (!item || item.version == null) {
+          refresh();
+          return;
+        }
+        setDraft({
+          title: item.title,
+          key: crypto.randomUUID(),
+          dirty: false,
+          edit: {
+            id,
+            version: item.version,
+            workKey: item.workKey ?? item.progress?.workKey ?? '编号待同步',
+            repo: item.repo,
+            description: item.description ?? intakeGoal(data.todos, id) ?? '',
+          },
+        });
+      }
+    : undefined;
   const [discard, setDiscard] = useState(false);
   function closeDraft() {
     onDirtyChange(false);
@@ -146,9 +175,10 @@ export function TenantWorks({
   const teamName = session.teamName ?? '全部团队';
   const canCreate = data.permissions.has('work.create');
   const openRepos = () => navigate('/repos');
-  const renderCreate = (initialTitle: string, close: () => void) => {
-    if (!canCreate) return <p>当前账号无发起工作权限。</p>;
-    if (!data.repos.length)
+  const renderDraft = (initialTitle: string, close: () => void) => {
+    const edit = draft?.edit;
+    if (!edit && !canCreate) return <p>当前账号无发起工作权限。</p>;
+    if (!edit && !data.repos.length)
       return (
         <section>
           <h1>发起工作</h1>
@@ -158,15 +188,24 @@ export function TenantWorks({
       );
     return (
       <SlideOverDrawer
-        title="发起工作"
+        title={edit ? '编辑工作' : '发起工作'}
         size="lg"
         onClose={() => {
           if (!busy) close();
         }}
         heading={
           <div className="wc-heading">
-            <h2>发起工作</h2>
-            <p>回答五个问题：从哪来、在哪执行、由谁执行、做什么、怎么结束。Fasrun 会先澄清与分级，再按规格执行。</p>
+            {edit ? (
+              <>
+                <span className="wc-edit-label">编辑工作</span>
+                <h2>{initialTitle}</h2>
+              </>
+            ) : (
+              <>
+                <h2>发起工作</h2>
+                <p>回答五个问题：从哪来、在哪执行、由谁执行、做什么、怎么结束。Fasrun 会先澄清与分级，再按规格执行。</p>
+              </>
+            )}
           </div>
         }
       >
@@ -180,6 +219,20 @@ export function TenantWorks({
             onDirtyChange(dirty);
           }}
           initialTitle={initialTitle}
+          {...(edit
+            ? {
+                edit: {
+                  ...edit,
+                  save: (values: { title: string; description: string }) => {
+                    run(async () => {
+                      await portalApi.editWork(edit.id, { version: edit.version, ...values });
+                      closeDraft();
+                      return '工作已更新';
+                    });
+                  },
+                },
+              }
+            : {})}
           orgName={session.orgName}
           orgMaxAutonomyLevel={data.orgMaxAutonomyLevel ?? 'L2'}
           defaultTeamId={session.teamId}
@@ -199,6 +252,7 @@ export function TenantWorks({
           ]}
           onCancel={close}
           onSubmit={({ teamId, repo, title, goal, workType, callMode, maxReplans, processTemplateKey, launch }) => {
+            if (edit) return;
             const target = data.repos.find((r) => r.repo === repo && r.teamId === teamId);
             if (!target) return;
             run(async () => {
@@ -225,7 +279,7 @@ export function TenantWorks({
       </SlideOverDrawer>
     );
   };
-  if (path === '/works/new') return renderCreate('', () => navigate('/works'));
+  if (path === '/works/new') return renderDraft('', () => navigate('/works'));
   const works = data.work && !data.workList.length ? [data.work] : data.workList;
   const workModel = (w: Work): DetailedWorkModel => {
     const setting = data.repos.find((r) => r.repo === w.repo && (!w.teamId || r.teamId === w.teamId));
@@ -371,11 +425,12 @@ export function TenantWorks({
   if (path === '/works/detail' && !work) return <p role="alert">找不到该工作或无权查看。</p>;
   return (
     <>
-      <div className="wl-slot" inert={!!work}>
+      <div className="wl-slot" inert={!!work || !!draft} data-editing={!!draft?.edit}>
         <WorkListPage
           state={state}
           memberId={session.user.memberId}
           memberName={data.member}
+          onEditWork={onEditWork}
           loadContext={loadContext}
           canViewCost={data.permissions.has('cost.view')}
           pendingIds={pending.map((t) => t.workId)}
@@ -396,19 +451,22 @@ export function TenantWorks({
         />
       </div>
       {work && (
-        <WorkInspector
-          key={work.id}
-          work={work}
-          close={() => navigate('/works')}
-          loadContext={loadContext}
-          initialTab={workTab}
-          initialRunId={new URLSearchParams(window.location.search).get('run') ?? undefined}
-          canViewCost={data.permissions.has('cost.view')}
-          decision={getDecision(work.id)}
-          todos={pending.some((t) => t.workId === work.id) ? openTodos : undefined}
-        />
+        <div hidden={!!draft?.edit}>
+          <WorkInspector
+            key={work.id}
+            onEditWork={onEditWork}
+            work={work}
+            close={() => navigate('/works')}
+            loadContext={loadContext}
+            initialTab={workTab}
+            initialRunId={new URLSearchParams(window.location.search).get('run') ?? undefined}
+            canViewCost={data.permissions.has('cost.view')}
+            decision={getDecision(work.id)}
+            todos={pending.some((t) => t.workId === work.id) ? openTodos : undefined}
+          />
+        </div>
       )}
-      {draft && renderCreate(draft.title, () => (draft.dirty ? setDiscard(true) : closeDraft()))}
+      {draft && renderDraft(draft.title, () => (draft.dirty ? setDiscard(true) : closeDraft()))}
       {discard && (
         <ConfirmDialog
           title="未保存草稿"

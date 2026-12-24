@@ -264,7 +264,112 @@ function useCatalog(load: Props['loadOptions'], teamId: string, repo: string) {
   };
 }
 
-export function WorkCreateDrawer({
+function WorkFields({
+  title,
+  goal,
+  setTitle,
+  setGoal,
+  children,
+}: {
+  title: string;
+  goal: string;
+  setTitle: (v: string) => void;
+  setGoal: (v: string) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      <label className="field-block">
+        <span className="field-label">标题</span>
+        <input
+          id="wc-title"
+          name="title"
+          className="field-input"
+          data-testid="create-work-title"
+          required
+          maxLength={500}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="用一句话说清目标，如：结算单增加多币种展示"
+        />
+      </label>
+      <div className="field-block">
+        <label className="field-label" htmlFor="wc-goal">
+          描述
+        </label>
+        <textarea
+          className="field-input"
+          id="wc-goal"
+          name="goal"
+          data-testid="create-work-goal"
+          maxLength={4000}
+          value={goal}
+          onChange={(e) => setGoal(e.target.value)}
+          placeholder="补充验收口径、边界条件或参考规范..."
+        />
+        {children}
+      </div>
+    </>
+  );
+}
+
+function EditWorkForm({
+  edit,
+  initialTitle = '',
+  busy,
+  onCancel,
+  onDraftChange,
+}: Props & { edit: NonNullable<Props['edit']> }) {
+  const [title, setTitle] = useState(initialTitle);
+  const [goal, setGoal] = useState(edit.description);
+  const dirty = title !== initialTitle || goal !== edit.description;
+  useEffect(() => {
+    onDraftChange?.(dirty);
+  }, [dirty, onDraftChange]);
+  const canSave = dirty && !busy && !!title.trim() && goal.length <= 4000;
+  return (
+    <>
+      <style>{workCreateStyles}</style>
+      <form
+        data-testid="edit-work-form"
+        className="fr-drawer-form wc-form"
+        data-fasrun-form=""
+        aria-busy={!!busy}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canSave) edit.save({ title: title.trim(), description: goal.trim() });
+        }}
+      >
+        <div className="fr-form-body" data-testid="page-create-work" inert={!!busy}>
+          <Step step={1} title="基础信息" hint="工作标题与说明" summary={edit.repo}>
+            <WorkFields title={title} goal={goal} setTitle={setTitle} setGoal={setGoal} />
+            {goal.length > 4000 && <p role="alert">说明不能超过 4000 字。</p>}
+            <p className="policy-note">保存仅更新工作标题和说明。仓库、已确认的规格和执行配置保持不变。</p>
+          </Step>
+        </div>
+        <footer className="fr-form-footer">
+          <span className="footer-summary">
+            <span className="wc-pill">{edit.workKey}</span>
+          </span>
+          <div className="footer-actions">
+            <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={onCancel}>
+              取消
+            </Button>
+            <Button type="submit" size="sm" variant="primary" disabled={!canSave}>
+              保存修改
+            </Button>
+          </div>
+        </footer>
+      </form>
+    </>
+  );
+}
+
+export function WorkCreateDrawer(props: Props) {
+  return props.edit ? <EditWorkForm {...props} edit={props.edit} /> : <NewWorkForm {...props} />;
+}
+
+function NewWorkForm({
   teams,
   repos,
   workTypes,
@@ -758,34 +863,7 @@ export function WorkCreateDrawer({
             </div>
           </Step>
           <Step step={4} title="做什么" hint="标题、描述与规格层级" summary={levelSummary}>
-            <label className="field-block">
-              <span className="field-label">标题</span>
-              <input
-                id="wc-title"
-                name="title"
-                className="field-input"
-                data-testid="create-work-title"
-                required
-                maxLength={500}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="用一句话说清目标，如：结算单增加多币种展示"
-              />
-            </label>
-            <div className="field-block">
-              <label className="field-label" htmlFor="wc-goal">
-                描述
-              </label>
-              <textarea
-                className="field-input"
-                id="wc-goal"
-                name="goal"
-                data-testid="create-work-goal"
-                maxLength={4000}
-                value={goal}
-                onChange={(e) => setGoal(e.target.value)}
-                placeholder="补充验收口径、边界条件或参考规范..."
-              />
+            <WorkFields title={title} goal={goal} setTitle={setTitle} setGoal={setGoal}>
               <p className="field-note">
                 {data?.knowledge.length ? '引用知识与流程：' : '暂无可引用的知识条目'}
                 {data?.knowledge.map((g) => (
@@ -799,7 +877,7 @@ export function WorkCreateDrawer({
                   </button>
                 ))}
               </p>
-            </div>
+            </WorkFields>
             <div className="field-block">
               <span className="field-label">规格层级</span>
               <div className="option-grid-3">

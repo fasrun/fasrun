@@ -413,6 +413,39 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     expect(wb1.work.triggerMemberId).toBe(alice.id);
     expect(wb1.work.currentCfvId).toBe(wb1.frontControlFlow.id);
 
+    const edit = (token: string, patch: object = {}) =>
+      server.inject({
+        method: 'PUT',
+        url: '/api/orchestration/v1/works/' + wb1.work.id + '/details',
+        headers: { authorization: 'Bearer ' + token },
+        payload: { version: wb1.work.version, title: '账单导出支持按月份筛选', description: '按自然月筛选', ...patch },
+      });
+    expect((await edit('tok-bob')).statusCode).toBe(403);
+    expect([403, 404]).toContain((await edit('tok-orgb')).statusCode);
+    expect((await edit('tok-lead', { title: '  ' })).statusCode).toBe(422);
+    expect((await edit('tok-lead', { repo: 'other/repo' })).statusCode).toBe(422);
+    const saved = await edit('tok-lead');
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await edit('tok-lead')).statusCode).toBe(409);
+    const details = await server.inject({
+      method: 'GET',
+      url: '/api/orchestration/v1/works/' + wb1.work.id,
+      headers: { authorization: 'Bearer tok-lead' },
+    });
+    expect(details.json()).toMatchObject({
+      id: wb1.work.id,
+      workKey: wb1.work.workKey,
+      title: '账单导出支持按月份筛选',
+      description: '按自然月筛选',
+      version: wb1.work.version + 1,
+      authorizationRecordId: wb1.work.authorizationRecordId,
+    });
+    const context = await server.inject({
+      method: 'GET',
+      url: '/api/orchestration/v1/works/' + wb1.work.id + '?context=1',
+      headers: { authorization: 'Bearer tok-lead' },
+    });
+    expect(context.json()).toMatchObject({ id: wb1.work.id, workKey: wb1.work.workKey, goal: '按自然月筛选' });
     const wb2Res = await server.inject({
       method: 'POST',
       url: '/api/orchestration/v1/works',
@@ -585,6 +618,7 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     expect(actions.has('orchestration.schedule_rule_triggered')).toBe(true);
     expect(actions.has('orchestration.schedule_rule_skipped_active_work')).toBe(true);
     expect(actions.has('orchestration.schedule_rule_paused_pending_limit')).toBe(true);
+    expect(actions.has('orchestration.work_details_updated')).toBe(true);
     expect(actions.has('orchestration.work_created_from_workbench')).toBe(true);
     expect(actions.has('orchestration.work_transferred')).toBe(true);
     expect(actions.has('orchestration.work_transfer_cancelled')).toBe(true);

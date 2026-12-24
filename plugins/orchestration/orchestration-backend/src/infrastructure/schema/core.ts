@@ -27,6 +27,7 @@ export const work = orchestrationSchema.table(
     projectId: text('project_id').notNull(),
     sourceEventKey: text('source_event_key').notNull(),
     title: text('title').notNull(),
+    description: text('description'),
     workType: text('work_type').notNull().default('feature'),
     source: text('source').notNull().default('external_ticket'),
     callMode: text('call_mode').notNull().default('team_api'),

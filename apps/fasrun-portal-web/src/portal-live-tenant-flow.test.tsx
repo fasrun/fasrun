@@ -31,6 +31,7 @@ const session: PortalAuthSession = {
 const permissions = [
   'work.view',
   'work.create',
+  'work.intervene',
   'work.answer',
   'repo.settings',
   'integration.manage',
@@ -397,6 +398,8 @@ it.each(['light', 'dark'] as const)(
           if (workKeys.length === 1) return Promise.resolve(Response.json({ detail: '请重试' }, { status: 422 }));
           const work = {
             id: 'wrk_1',
+            version: 3,
+            description: '核对订单',
             latestExecutionId: 'run_1',
             nodeCode: 'NOD-001',
             progress: {
@@ -417,6 +420,17 @@ it.each(['light', 'dark'] as const)(
           };
           works.push(work);
           return respond({ work });
+        }
+        if (path.endsWith('/works/wrk_1/details')) {
+          expect(options.method).toBe('PUT');
+          const work = works.find((w) => w.id === 'wrk_1')!;
+          if (Number(body.version) === 3) {
+            Object.assign(work, { version: 4, description: '核对最新订单' });
+            return Promise.resolve(Response.json({}, { status: 409 }));
+          }
+          expect(body).toEqual({ version: 4, title: '确认订单状态（更新）', description: '核对最新订单' });
+          Object.assign(work, body, { version: 5 });
+          return respond({ id: work.id, version: 5 });
         }
         if (path.endsWith('/works')) return respond({ items: works });
         if (path.endsWith('/works/wrk_1') && String(url).includes('context=1'))
@@ -854,6 +868,27 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-work-detail')?.textContent).toContain('auth_1');
       expect(el.querySelector('.wi-heading dd')?.textContent).toBe(active.user.name + ' · 触发人');
       expect(el.querySelector('.wi-side')?.textContent).not.toContain('组织管理员');
+      await press(get('edit-work-btn'));
+      expect(el.querySelector('.wc-edit-label')?.textContent).toBe('编辑工作');
+      expect(el.querySelector('.wc-heading h2')?.textContent).toBe('确认订单状态');
+      expect((get('create-work-title') as HTMLInputElement).value).toBe('确认订单状态');
+      expect((get('create-work-goal') as HTMLTextAreaElement).value).toBe('核对订单');
+      expect(get('create-work-submit')).toBeNull();
+      await press(get('edit-work-form')?.querySelector('button[type="button"]'));
+      expect(get('edit-work-form')).toBeNull();
+      await press(get('edit-work-btn'));
+      await submit('title', '未提交的修改');
+      expect((get('create-work-title') as HTMLInputElement).value).toBe('未提交的修改');
+      await press(get('edit-work-form')?.querySelector('button[type="button"]'));
+      await press(
+        [...el.querySelectorAll<HTMLButtonElement>('.fr-dialog button')].find((b) => b.textContent === '放弃并离开'),
+      );
+      await press(get('edit-work-btn'));
+      expect((get('create-work-goal') as HTMLTextAreaElement).value).toBe('核对最新订单');
+      await submit('title', '确认订单状态（更新）');
+      expect(get('edit-work-form')).toBeNull();
+      expect(workKeys).toHaveLength(2);
+      expect(el.querySelector('.wi-heading h2')?.textContent).toBe('确认订单状态（更新）');
       await press(el.querySelectorAll<HTMLElement>('.wd-tabs [role=tab]')[2]);
       await press(el.querySelector('.wi-run-link'));
       expect(el.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1002-1');
