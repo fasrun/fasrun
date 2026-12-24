@@ -2614,7 +2614,7 @@ function Workspace({
             {pure && resolution.status === 'ok' ? (
               <>
                 {admin && (
-                  <header className="fr-slot-header">
+                  <header className="fr-slot-header" data-fasrun-page-actions="">
                     <h1>{currentPageTitle}</h1>
                     <span>App Shell Content Slot</span>
                     <button type="button" onClick={() => setPure(false)}>

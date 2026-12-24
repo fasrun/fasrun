@@ -354,7 +354,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             <p className="page-subtitle">{msg('管理代码托管与协作系统的授权范围、凭据和工单映射。')}</p>
           </div>
         </div>
-        <div className="page-actions">
+        <div className="page-actions" data-fasrun-page-actions="">
           <button
             className="btn btn-secondary"
             type="button"

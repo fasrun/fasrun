@@ -237,6 +237,29 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       unmount();
     }
   });
+  it.each([
+    '/',
+    '/works',
+    '/repos',
+    '/machines',
+    '/knowledge',
+    '/specs',
+    '/insights/analytics',
+    '/insights/costs',
+    '/insights/activity',
+  ])('limits the shared page actions to the title on %s', (initialPath) => {
+    const { container, unmount } = mount({ initialPath });
+    try {
+      const actions = container.querySelectorAll('[data-fasrun-page-actions]');
+      expect(actions.length).toBeGreaterThan(0);
+      for (const group of actions) {
+        expect(group.closest('header')?.querySelector('h1')).toBeTruthy();
+        expect(group.closest('dialog, [role="dialog"], table')).toBeNull();
+      }
+    } finally {
+      unmount();
+    }
+  });
   it('coordinates four drawers, presence, command palette and layered Escape', () => {
     const { find, click, container, text, unmount } = mount();
     try {
@@ -252,6 +275,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('context-assistant-drawer')).not.toBeNull();
       key('k', true);
       expect(find('command-palette-modal')).not.toBeNull();
+      expect(document.activeElement).toBe(find('command-palette-input'));
       key('Escape');
       expect(find('command-palette-modal')).toBeNull();
       expect(find('context-assistant-drawer')).not.toBeNull();

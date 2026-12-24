@@ -1688,7 +1688,13 @@
   border: 0;
   outline: 0;
   color: inherit;
+}
+.fr-shell .fr-palette header > input:focus {
+  outline: none !important;
   box-shadow: none !important;
+}
+.fr-shell .fr-palette header:has(> input:focus) > svg {
+  color: var(--fasrun-brand-500);
 }
 .fr-shell :is(.fr-palette, .shell-pop) .kbd-cap {
   display: inline-block;
@@ -1760,6 +1766,63 @@
   font-size: 17px !important;
   letter-spacing: -0.015em;
   font-weight: 700;
+}
+/* Opt in on the right-hand title actions only. Direct children keep menus,
+   inline filters, table actions and drawer controls outside this contract.
+   Button metrics and palettes may also be supplied inline by the UI kit. */
+.fr-shell [data-fasrun-page-actions] {
+  --fasrun-page-action-height: 30px;
+}
+.fr-shell [data-fasrun-page-actions] > :is(button, select, .cap, .wl-scope, .ip-switch, .ip-period) {
+  box-sizing: border-box;
+  height: var(--fasrun-page-action-height) !important;
+  min-height: var(--fasrun-page-action-height) !important;
+  border-radius: 6px !important;
+  font-size: 12px !important;
+}
+.fr-shell [data-fasrun-page-actions] > :is(button, .cap) {
+  padding: 0 10px !important;
+  gap: 5px !important;
+  white-space: nowrap;
+}
+.fr-shell [data-fasrun-page-actions] > button[data-icon-only] {
+  width: var(--fasrun-page-action-height) !important;
+  padding: 0 !important;
+}
+/* Keep filled buttons readable in both themes. The dark brand and danger
+   text tokens are too light for white labels on a solid background. */
+.fr-shell [data-fasrun-page-actions] > button:is(.btn-primary, [data-fasrun-button-variant='primary']) {
+  --fasrun-page-action-bg: #2563eb;
+  --fasrun-page-action-hover: #1d4ed8;
+  --fasrun-page-action-fg: white;
+  --fasrun-page-action-weight: 600;
+  --fasrun-page-action-shadow: 0 1px 2px rgb(37 99 235 / 25%);
+}
+.fr-shell [data-fasrun-page-actions] > button[data-fasrun-button-variant='danger'] {
+  --fasrun-page-action-bg: #b91c1c;
+  --fasrun-page-action-hover: #991b1b;
+  --fasrun-page-action-fg: white;
+  --fasrun-page-action-weight: 600;
+}
+.fr-shell [data-fasrun-page-actions] > button {
+  background: var(--fasrun-page-action-bg, var(--fasrun-bg-surface)) !important;
+  color: var(--fasrun-page-action-fg, var(--fasrun-color-text-secondary)) !important;
+  border: 1px solid var(--fasrun-page-action-bg, var(--fasrun-border-default)) !important;
+  font-weight: var(--fasrun-page-action-weight, 500) !important;
+}
+.fr-shell [data-fasrun-page-actions] > button:not(:focus-visible) {
+  box-shadow: var(--fasrun-page-action-shadow, none) !important;
+}
+.fr-shell [data-fasrun-page-actions] > button:enabled:hover {
+  background: var(--fasrun-page-action-hover, var(--fasrun-bg-hover)) !important;
+  color: var(--fasrun-page-action-fg, var(--fasrun-color-text-primary)) !important;
+}
+.fr-shell [data-fasrun-page-actions] > :is(.wl-scope, .ip-switch, .ip-period) {
+  flex-wrap: nowrap;
+}
+.fr-shell [data-fasrun-page-actions] > :is(.wl-scope, .ip-switch, .ip-period) > :is(button, select) {
+  height: 100%;
+  padding-block: 0;
 }
 .fr-shell .app-content-slot:has(.fr-blueprint) {
   display: flex;

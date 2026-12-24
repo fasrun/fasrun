@@ -154,6 +154,7 @@ export function AdminUsageInsightsPage({
   return (
     <div data-testid="page-admin-usage-insights" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
       <header
+        data-fasrun-page-actions=""
         style={{
           display: 'flex',
           justifyContent: 'space-between',

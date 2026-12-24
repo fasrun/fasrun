@@ -746,6 +746,10 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('修复订单校验');
       expect(get('work-list-search')).toBeTruthy();
       expect(el.querySelector('.wl-heading')?.textContent).toBe('我的工作');
+      expect(el.querySelector('[data-fasrun-page-actions] > .wl-new')?.getAttribute('data-fasrun-button-variant')).toBe(
+        'primary',
+      );
+      expect(get('work-list-search')?.closest('[data-fasrun-page-actions]')).toBeNull();
       expect(el.querySelector('.wl-view')?.textContent).toBe('分组平铺');
       await press(el.querySelector<HTMLElement>('.wl-title'));
       expect(el.querySelector('.fr-drawer .wl-preview')).toBeTruthy();

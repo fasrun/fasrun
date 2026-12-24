@@ -204,7 +204,7 @@ function RepositoryContent({
             <p>{msg('查看仓库的默认流程、执行环境和自主等级')}</p>
           </div>
         </div>
-        <div className="repo-actions">
+        <div className="repo-actions" data-fasrun-page-actions="">
           <span tabIndex={0} className="cap" aria-describedby="repo-limit-info">
             <ShieldAlert size={15} />
             <span>

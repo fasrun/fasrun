@@ -665,7 +665,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
             )}
           </div>
         </div>
-        <div className="hb-end hb-row">
+        <div className="hb-end hb-row" data-fasrun-page-actions="">
           {!editing && props.onQuickJump && (
             <button type="button" onClick={props.onQuickJump}>
               <Search size={13} aria-hidden="true" />
@@ -675,12 +675,19 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           )}
           {editing && (
             <>
-              <Button iconOnly aria-label={msg('取消')} data-shell-tip={msg('取消')} onClick={() => finish(false)}>
+              <Button
+                iconOnly
+                data-icon-only=""
+                aria-label={msg('取消')}
+                data-shell-tip={msg('取消')}
+                onClick={() => finish(false)}
+              >
                 <X size={16} aria-hidden="true" />
                 <span hidden>{msg('取消')}</span>
               </Button>
               <Button
                 iconOnly
+                data-icon-only=""
                 aria-label={msg('恢复默认')}
                 data-shell-tip={msg('恢复默认')}
                 onClick={() => update(defaults)}
@@ -690,6 +697,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
               </Button>
               <Button
                 iconOnly
+                data-icon-only=""
                 aria-label={msg('添加卡片')}
                 data-shell-tip={msg('添加卡片')}
                 onClick={() => setCatalog(true)}

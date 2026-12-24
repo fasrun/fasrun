@@ -160,7 +160,10 @@ export function AdminAuditPage({
             只追加防篡改哈希链（组织链 / 平台链分链存储）；合规导出自动脱敏并反写审计事件
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div
+          data-fasrun-page-actions=""
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
+        >
           <Button variant="primary" data-testid="c7-verify-chain-btn" onClick={handleVerifyHashChain}>
             <ShieldCheck size={14} aria-hidden="true" />
             <span>校验哈希链</span>
