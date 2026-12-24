@@ -5,7 +5,7 @@ import { Badge, Initiator, type Row } from './work-list-row.js';
 
 export interface WorkDecision {
   readonly id: string;
-  readonly kind: 'waiting_input' | 'needs_human';
+  readonly kind: 'waiting_input' | 'needs_human' | 'spec_review' | 'acceptance' | 'merge_approval' | 'code_review';
   readonly createdAt?: string;
   readonly busy?: boolean;
   readonly prompt: string;

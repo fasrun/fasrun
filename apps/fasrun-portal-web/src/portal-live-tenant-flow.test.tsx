@@ -47,6 +47,7 @@ it.each(['light', 'dark'] as const)(
     let active = tenant,
       revision = 0;
     let pending = true;
+    let todoKind = 'waiting_input';
     let traceFailure = false;
     let failRead = true;
     let rejectConnection = true;
@@ -272,13 +273,16 @@ it.each(['light', 'dark'] as const)(
                       createdAt: new Date().toISOString(),
                       workId: 'wrk_2',
                       status: 'pending',
-                      kind: 'waiting_input',
+                      kind: todoKind,
                       title: '确认订单受理',
                       changeSummarySinceLastView: [],
                       decisionCard: {
                         blockingReason: '请核对受理信息',
-                        allowFreeTextAnswer: true,
-                        options: [{ id: 'confirm', label: '确认', value: 'confirmed', recommended: true }],
+                        allowFreeTextAnswer: todoKind === 'waiting_input',
+                        options:
+                          todoKind !== 'waiting_input'
+                            ? [{ id: 'approve', label: '批准', value: 'approve' }]
+                            : [{ id: 'confirm', label: '确认', value: 'confirmed', recommended: true }],
                       },
                     },
                   ]
@@ -290,7 +294,8 @@ it.each(['light', 'dark'] as const)(
             expect(body.selectedOptionId).toBeUndefined();
             return Promise.resolve(new Response('', { status: 503 }));
           }
-          expect(body.selectedOptionId).toBe('confirm');
+          expect(body.selectedOptionId).toBe(todoKind === 'waiting_input' ? 'confirm' : 'approve');
+          if (todoKind !== 'waiting_input') expect(body.decision).toBe('approve');
           pending = false;
           return respond({});
         }
@@ -753,6 +758,20 @@ it.each(['light', 'dark'] as const)(
       expect(get('notif-save-n1')?.textContent).toBe('保存');
       await accessible();
       await render('/admin/integrations');
+      for (const kind of ['spec_review', 'acceptance', 'code_review', 'merge_approval']) {
+        todoKind = kind;
+        pending = true;
+        await render('/works');
+        await press(el.querySelector<HTMLElement>('.wl-title'));
+        await press(get('open-full-work-detail-btn'));
+        const approve = el.querySelector<HTMLButtonElement>('.wi-question button');
+        expect(approve?.textContent).toBe('批准');
+        await press(approve);
+        expect(pending).toBe(false);
+        expect(el.querySelector('.wi-question')).toBeNull();
+      }
+      todoKind = 'waiting_input';
+      pending = true;
       await render('/works');
       expect(el.textContent).toContain('修复订单校验');
       expect(get('work-list-search')).toBeTruthy();

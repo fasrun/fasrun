@@ -45,6 +45,7 @@ import {
   createMcpClientRegistryService,
   createMcpClientRepository,
   createModelCallRepository,
+  createExecutionKeyClient,
   createWebhookSubscriptionRepository,
   createWebhookSubscriptionService,
   parseMasterKeyring,
@@ -4240,6 +4241,28 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
   }
   const lifecycle = createWorkLifecycle({
+    gateway: createExecutionKeyClient(connectGatewayUrl, internalToken),
+    async modelAllowed(work, provider, model) {
+      const scope = {
+        orgId: work.orgId,
+        ...(work.teamId ? { teamId: work.teamId } : {}),
+        projectId: work.projectId,
+        actorId: work.triggerMemberId,
+        requestId: newId('req'),
+      };
+      const security = await securityPolicyService.evaluateCheck({
+        ...scope,
+        category: 'model_provider',
+        provider,
+        model,
+      });
+      if (!security.allowed) return false;
+      return (
+        !work.repo ||
+        (await securityPolicyService.evaluateCheck({ ...scope, category: 'content_exclusion', targetRepo: work.repo }))
+          .allowed
+      );
+    },
     githubEnabled,
     telemetry: telemetryRecorder,
     db: orchestrationDb,
@@ -4266,7 +4289,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   const executionScheduler = createExecutionScheduler({
     ...schedulerOptions,
-    onRunReleased: (run) => lifecycle.wake(run.orgId),
+    onRunReleased: async (run) => {
+      await lifecycle.revoke(run, run.status === 'completed');
+      await lifecycle.wake(run.orgId);
+    },
     repository: createSchedulerRepository(envDb),
     onDispatch: lifecycle.onDispatch,
   });

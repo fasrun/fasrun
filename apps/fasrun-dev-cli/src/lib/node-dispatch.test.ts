@@ -18,6 +18,7 @@ it('detects version labels and checks only local login state with silent CLI pro
       chromium: '',
       codex: '0.5.0',
       claude: '1.1.1',
+      agy: '1.6.4',
     })) {
       writeFileSync(
         join(root, file),
@@ -33,7 +34,7 @@ it('detects version labels and checks only local login state with silent CLI pro
       postgres: '17',
       chrome: 'true',
     });
-    expect((await executors()).map((e) => e.personalSubscriptionLoggedIn)).toEqual([true, false]);
+    expect((await executors()).map((e) => e.personalSubscriptionLoggedIn)).toEqual([true, false, true]);
     expect((await executors({ 'claude-code': true }))[1]?.personalSubscriptionLoggedIn).toBe(true);
   } finally {
     vi.unstubAllEnvs();
@@ -67,6 +68,8 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
         executorKey: 'codex',
         attemptNumber: 1,
         callMode: 'team_api',
+        modelScopedApiKey: 'fixture-scoped',
+        modelGatewayUrl: 'https://gateway.test',
         traceId: 'trace',
         parentSpanId: 'span',
       },
@@ -106,6 +109,29 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
     await handler.receive({ ...input, kind: 'cancel', runId: 'run_2' });
     await next;
     expect(out.at(-1)?.payload.status).toBe('cancelled');
+    for (const [patch, reason] of [
+      [{ modelScopedApiKey: '' }, '短时凭据'],
+      [{ baseBranch: 'missing' }, '目标分支不存在'],
+      [{ repo: 'private/unmapped' }, 'node-config.json'],
+    ] as const) {
+      await handler.receive({ ...input, runId: 'run_invalid', payload: { ...input.payload, ...patch } });
+      expect(out.at(-1)?.payload.status).toBe('failed');
+      expect(out.at(-1)?.payload.summary).toContain(reason);
+      expect(out.at(-2)?.kind).toBe('log');
+      expect(out.at(-2)?.payload.text).toContain(reason);
+    }
+    const upstream = join(root, 'upstream');
+    git(root, 'clone', '--quiet', repoDir, upstream);
+    git(upstream, 'commit', '--allow-empty', '-qm', 'new upstream change');
+    git(repoDir, 'remote', 'add', 'origin', upstream);
+    const fetched = handler.receive({ ...input, runId: 'run_fetch', payload: { ...input.payload, attemptNumber: 3 } });
+    await vi.waitFor(() => expect(out.at(-1)?.kind).toBe('question'), { timeout: 3000 });
+    await handler.receive({ ...input, kind: 'input_answer', runId: 'run_fetch', payload: { answer: 'done' } });
+    await fetched;
+    expect(git(repoDir, 'rev-parse', 'fasrun/wrk_1/attempt-3^').toString()).toBe(
+      git(upstream, 'rev-parse', 'HEAD').toString(),
+    );
+    expect(git(repoDir, 'log', '-1', '--format=%s', 'main').toString().trim()).toBe('initial');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -135,6 +161,19 @@ it.runIf(process.platform === 'darwin')(
           'set -eu',
           'test "$1" = exec',
           'test "$2" = --json',
+          'test "$3" = --sandbox && test "$4" = danger-full-access && test "$5" = --ephemeral || exit 14',
+          'if test -L "$CODEX_HOME/auth.json"; then',
+          '  test -z "${OPENAI_API_KEY:-}"',
+          '  test -r "$CODEX_HOME/auth.json"',
+          '  if (echo bad > "$CODEX_HOME/auth.json") 2>/dev/null; then exit 13; fi',
+          '  echo state > "$CODEX_HOME/state"',
+          '  git commit -qm personal --allow-empty',
+          '  exit 0',
+          'fi',
+          'test "$OPENAI_API_KEY" = fixture-scoped',
+          'test "$OPENAI_BASE_URL" = https://gateway.test',
+          'test "$CODEX_HOME" = "$HOME/.codex"',
+          'echo "$OPENAI_API_KEY" >&2',
           'if cat "$PWD/../../../../private-test" >/dev/null 2>&1; then exit 12; fi',
           'echo test > "$TMPDIR/probe"',
           'echo "log started"',
@@ -160,6 +199,8 @@ it.runIf(process.platform === 'darwin')(
           baseBranch: 'main',
           attemptNumber: 1,
           callMode: 'team_api',
+          modelScopedApiKey: 'fixture-scoped',
+          modelGatewayUrl: 'https://gateway.test',
           executorKey: 'codex',
         },
       };
@@ -176,8 +217,17 @@ it.runIf(process.platform === 'darwin')(
       expect(frames.at(-1)?.payload, JSON.stringify(frames)).toMatchObject({ status: 'completed', exitCode: 0 });
       expect(frames.some((f) => f.kind === 'log' && f.payload.stream === 'stderr')).toBe(true);
       expect(JSON.stringify(frames)).not.toContain('never-send-this');
+      expect(JSON.stringify(frames)).not.toContain('fixture-scoped');
       expect(git(['rev-parse', 'fasrun/wrk_shell/attempt-1'])).toBe(frames.at(-1)?.payload.commitSha);
       expect(git(['log', '-1', '--format=%s', 'main'])).toBe('initial');
+      mkdirSync(join(home, '.codex'));
+      writeFileSync(join(home, '.codex', 'auth.json'), 'fixture');
+      await client.receive({
+        ...dispatch,
+        runId: 'run_personal',
+        payload: { ...dispatch.payload, attemptNumber: 2, callMode: 'personal_subscription' },
+      });
+      expect(frames.at(-1)?.payload).toMatchObject({ status: 'completed', exitCode: 0 });
     } finally {
       vi.unstubAllEnvs();
       rmSync(home, { recursive: true, force: true });

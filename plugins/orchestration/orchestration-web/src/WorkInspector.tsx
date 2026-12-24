@@ -133,7 +133,7 @@ function useWaitLabel(createdAt?: string) {
 
 function QuickAnswer({ decision: d, heading, waited }: { decision: WorkDecision; heading: string; waited: string }) {
   const { answer, setAnswer, selected, input, editor, open, submit, confirmation } = useWorkAnswer(d);
-  const waiting = d.kind === 'waiting_input';
+  const waiting = d.kind !== 'needs_human';
   return (
     <section className={'wi-card wi-question' + (waiting ? '' : ' wi-error')} aria-busy={d.busy}>
       <div className="wi-line">
@@ -512,7 +512,16 @@ export function WorkInspector({
     <QuickAnswer
       key={decision.id}
       decision={decision}
-      heading={decision.kind === 'waiting_input' ? subject + ' 在等你回答' : failure || '需要人工干预'}
+      heading={
+        {
+          waiting_input: subject + ' 在等你回答',
+          needs_human: failure || '需要人工干预',
+          spec_review: '规格审批',
+          acceptance: '工作验收',
+          merge_approval: '合并审批',
+          code_review: '代码评审',
+        }[decision.kind]
+      }
       waited={waited}
     />
   ) : todos ? (

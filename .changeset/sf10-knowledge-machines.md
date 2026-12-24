@@ -7,8 +7,6 @@
 '@fasrun/plugin-knowledge-backend': patch
 '@fasrun/plugin-orchestration-backend': patch
 '@fasrun/plugin-spec-web': patch
-'@fasrun/fasrun-core-svc': patch
-'@fasrun/fasrun-portal-web': patch
 '@fasrun/ui': patch
 ---
 

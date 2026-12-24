@@ -1,3 +1,4 @@
+import type { createExecutionKeyClient } from '@fasrun/plugin-connect-backend';
 import type { FasrunTelemetryRecorder } from '@fasrun/plugin-insight-node';
 import { createHash } from 'node:crypto';
 import type { AuditService, DataRefService, FileStorageService } from '@fasrun/backend-plugin-api';
@@ -35,6 +36,8 @@ type Resolution = Parameters<NonNullable<CreateTodoNotificationServiceOptions['o
 type Action = 'pause' | 'resume' | 'retry' | 'cancel';
 type Deps = {
   telemetry: FasrunTelemetryRecorder;
+  gateway: ReturnType<typeof createExecutionKeyClient>;
+  modelAllowed: (work: WorkRecord, provider: string, model: string) => Promise<boolean>;
   db: OrgScopedDatabaseService;
   audit: AuditService;
   storage: FileStorageService;
@@ -80,14 +83,66 @@ export function availableActions(
     return ['retry', 'cancel'];
   return ['cancel'];
 }
+const missingGateway = '未配置团队模型网关，请在「连接器」配置模型网关或改用个人订阅';
 export function createWorkLifecycle(deps: Deps) {
+  const keyScope = (run: ExecutionRunRecord) => ({
+    orgId: run.orgId,
+    workId: run.workId,
+    executionRunId: run.id,
+    actorId: run.createdBy,
+  });
+  async function revoke(run: ExecutionRunRecord, completed = false) {
+    if (run.callMode !== 'team_api') return;
+    try {
+      await deps.gateway.revoke({ ...keyScope(run), completed });
+    } catch {
+      await deps.audit.record(
+        { orgId: run.orgId, actorId: run.createdBy, requestId: newId('req') },
+        'connect.model_gateway.revoke_failed',
+        { workId: run.workId, executionId: run.id },
+      );
+    }
+  }
+  async function issue({ run, template }: Dispatch, work: WorkRecord, configuredModel: string | undefined) {
+    const provider = { codex: 'openai', 'claude-code': 'anthropic', agy: 'google' }[run.executorKey];
+    const model =
+      configuredModel ??
+      template.allowedModels[0] ??
+      { codex: 'gpt-5-codex', 'claude-code': 'claude-sonnet-4', agy: 'gemini-2.5-pro' }[run.executorKey];
+    if (
+      (template.allowedModels.length && !template.allowedModels.includes(model)) ||
+      !(await deps.modelAllowed(work, provider, model))
+    )
+      return '当前模型不符合执行环境或组织安全策略，请检查模型白名单。';
+    try {
+      return (
+        (await deps.gateway.issue({
+          ...keyScope(run),
+          model,
+          provider,
+          ttlSeconds: Math.min(3600, template.timeoutSeconds),
+        })) ?? missingGateway
+      );
+    } catch {
+      await revoke(run);
+      return '团队模型网关签发短时凭据失败，请检查连接器和模型权限后重试。';
+    }
+  }
   // Both the public scheduler and the transaction-scoped work scheduler use this
   // allowlist. Never forward arbitrary input, repository URLs or integration credentials.
-  async function prepareDispatch(event: Dispatch, work: WorkRecord, goal: string, branch: string | undefined) {
+  async function prepareDispatch(
+    event: Dispatch,
+    work: WorkRecord,
+    goal: string,
+    branch: string | undefined,
+    configuredModel: string | undefined,
+  ) {
     const { nodeId, run, template, callMode, orgId } = event;
     const repo = work.repo ?? '';
     const cache = repo ? await createKnowledgeRepository(deps.db).getLatestFasfileCache(orgId, repo) : undefined;
     const github = await deps.githubEnabled(orgId, repo, cache?.parsedSummary.integrationId);
+    const key = callMode === 'team_api' ? await issue(event, work, configuredModel) : undefined;
+    if (typeof key === 'string') return key;
     return (traceId: string, parentSpanId: string, answer = '') => {
       const grpc = deps.transport();
       if (!grpc?.isNodeConnected(nodeId)) {
@@ -100,6 +155,7 @@ export function createWorkLifecycle(deps: Deps) {
         payload: {
           traceId,
           parentSpanId,
+          ...key,
           github,
           runId: run.id,
           workId: work.id,
@@ -170,7 +226,17 @@ export function createWorkLifecycle(deps: Deps) {
     const intake = (await createEntryTodoNotificationRepository(deps.db).listTodos({ orgId, workId: work.id })).find(
       (t) => t.gateId === 'intake:' + work.id,
     );
-    const send = await prepareDispatch(event, work, intake?.decisionCard.blockingReason || work.title, undefined);
+    const send = await prepareDispatch(
+      event,
+      work,
+      intake?.decisionCard.blockingReason || work.title,
+      undefined,
+      event.template.executorChain.find((c) => c.executor === run.executorKey)?.model,
+    );
+    if (typeof send === 'string') {
+      await createSchedulerRepository(deps.db).releaseRunSlot(orgId, run.id, 'failed', new Date());
+      throw new FasrunError(ErrorCodes.CONFIG_INVALID, send);
+    }
     send(traceId, rootSpanId);
   }
   const readLogs = async (org: string, run: string): Promise<LogItem[]> => {
@@ -193,6 +259,7 @@ export function createWorkLifecycle(deps: Deps) {
   ) {
     const after: Array<() => void> = [];
     let released = false;
+    let issued: ExecutionRunRecord | undefined;
     await withOrganizationLock(deps.db, orgId, 'lifecycle:' + workId, async (db) => {
       const orch = createOrchestrationRepository(db('orchestration'));
       const env = createEnvironmentRepository(db('environment'));
@@ -343,14 +410,11 @@ export function createWorkLifecycle(deps: Deps) {
         ...deps.scheduler,
         isNodeReady: (nodeId) => deps.transport()?.isNodeConnected(nodeId) ?? false,
         repository: createSchedulerRepository(db('environment')),
-        async onDispatch(dispatchEvent) {
-          const send = await prepareDispatch(dispatchEvent, work, goal, launch?.branch);
-          after.push(() => send(traceId, rootSpanId, answer));
-        },
       });
       let answer = '';
       const release = async (run: ExecutionRunRecord, finalStatus: 'completed' | 'failed' | 'cancelled') => {
         await scheduler.completeRunAndRelease({ ...actor, runId: run.id, finalStatus });
+        if (active(run)) await revoke(run, finalStatus === 'completed');
         released = true;
       };
       const stop = async () => {
@@ -367,7 +431,7 @@ export function createWorkLifecycle(deps: Deps) {
         await stopGates();
       };
       const needHuman = async (s: StepRunRecord, reason: string) => {
-        await setStep(s, 'failed', { paused: false });
+        await setStep(s, 'failed', { paused: false, queueReason: null, summary: reason });
         await update({ phase: 'execution', currentCfvId: s.cfvId, status: 'needs_human' });
         await gate('needs_human', reason, newId('evt'));
       };
@@ -376,9 +440,10 @@ export function createWorkLifecycle(deps: Deps) {
         const template = setting?.defaultEnvTemplateId
           ? await env.findEnvTemplateById(orgId, setting.defaultEnvTemplateId)
           : (await env.listEnvTemplates(orgId))[0];
-        const executor = template?.executorChain.flatMap((c) =>
-          Array.from({ length: c.maxAttempts }, () => c.executor),
-        )[index];
+        const chainEntry = template?.executorChain.flatMap((c) => Array.from({ length: c.maxAttempts }, () => c))[
+          index
+        ];
+        const executor = chainEntry?.executor;
         if (!template || !executor || !repo || !setting || (setting.teamId && setting.teamId !== work!.teamId)) {
           if (queued) await release(queued, 'cancelled');
           return needHuman(
@@ -406,6 +471,28 @@ export function createWorkLifecycle(deps: Deps) {
           rootSpanId = recorder.generateSpanId();
         }
         const run = result.run;
+        if (result.dispatched) {
+          const send = await prepareDispatch(
+            { orgId, run, template, nodeId: result.node.id, callMode: result.callMode },
+            work!,
+            goal,
+            launch?.branch,
+            chainEntry.model,
+          );
+          if (typeof send === 'string') {
+            await scheduler.completeRunAndRelease({ ...actor, runId: run.id, finalStatus: 'failed' });
+            released = true;
+            await deps.audit.record(actor, 'orchestration.execution.blocked', {
+              workId,
+              executionId: run.id,
+              stepRunId: s.id,
+              reason: send,
+            });
+            return needHuman(s, send);
+          }
+          if (result.callMode === 'team_api') issued = run;
+          after.push(() => send(traceId, rootSpanId, answer));
+        }
         if (!queued || result.dispatched) {
           await deps.audit.record(
             actor,
@@ -491,6 +578,7 @@ export function createWorkLifecycle(deps: Deps) {
         return;
       }
       if ('infra' in event) {
+        await revoke(event.infra.run);
         if (current && current.metadata['runId'] === event.infra.run.id) {
           await state(current, event.infra.run, event.infra.nodeId, 'heartbeat_lost');
           if (event.infra.exhausted) await state(current, event.infra.run, event.infra.nodeId, 'failed');
@@ -808,6 +896,9 @@ export function createWorkLifecycle(deps: Deps) {
 
         await begin();
       } else if (['acceptance', 'merge_approval', 'code_review'].includes(todo.kind)) await complete();
+    }).catch(async (error: unknown) => {
+      if (issued) await revoke(issued);
+      throw error;
     });
     for (const send of after) send();
     if (released && !('queued' in event)) await wake(orgId);
@@ -830,6 +921,7 @@ export function createWorkLifecycle(deps: Deps) {
   }
   return {
     wake,
+    revoke,
     onDispatch,
     async resolved(todo: Resolution) {
       const t = todo.todo;

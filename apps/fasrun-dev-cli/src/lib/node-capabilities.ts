@@ -49,15 +49,23 @@ export async function runtimeLabels() {
 // Never open a credential file or capture the output of an authentication command.
 function loggedIn(key: ExecutorKey, command: string): Promise<boolean> {
   const marker =
-    key === 'codex' ? '.codex/auth.json' : key === 'claude-code' ? '.claude/.credentials.json' : '.agy/auth.json';
+    key === 'codex'
+      ? '.codex/auth.json'
+      : key === 'claude-code'
+        ? '.claude/.credentials.json'
+        : '.gemini/oauth_creds.json';
   if (existsSync(join(homedir(), marker))) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const child = spawn(command, key === 'codex' ? ['login', 'status'] : ['auth', 'status'], {
-      env: env(),
-      stdio: 'ignore',
-      timeout: 1500,
-      killSignal: 'SIGKILL',
-    });
+    const child = spawn(
+      command,
+      key === 'codex' ? ['login', 'status'] : key === 'agy' ? ['usage'] : ['auth', 'status'],
+      {
+        env: env(),
+        stdio: 'ignore',
+        timeout: 1500,
+        killSignal: 'SIGKILL',
+      },
+    );
     child.once('error', () => resolve(false));
     child.once('close', (code) => resolve(code === 0));
   });

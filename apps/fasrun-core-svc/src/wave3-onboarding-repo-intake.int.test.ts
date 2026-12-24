@@ -68,8 +68,40 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   const certs = generateEphemeralMtlsCerts(tempDirs);
   let bio = '';
   const comments = new Set<string>();
+  const gatewayAdmin = randomBytes(24).toString('hex');
+  let issued = 0,
+    unconfigured = false;
+  const revoked = new Set<string>();
+  const receivedKeys = new Set<string>();
   const server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
+    if (path.startsWith('/admin/v1/keys')) {
+      if (req.headers.authorization !== 'Bearer ' + gatewayAdmin) {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
+      if (path.endsWith('/revoke')) {
+        revoked.add(path.split('/')[4]!);
+        res.end(
+          JSON.stringify({
+            revokedAt: new Date().toISOString(),
+            usage: { promptTokens: 2, completionTokens: 3, estimatedCostCents: 1 },
+          }),
+        );
+      } else {
+        const keyId = 'key-' + ++issued;
+        res.end(
+          JSON.stringify({
+            keyId,
+            apiKey: 'fixture-' + keyId,
+            allowedModels: ['gpt-5-codex'],
+            expiresAt: new Date(Date.now() + 60000).toISOString(),
+          }),
+        );
+      }
+      return;
+    }
     if (path.startsWith('/repo.git/')) {
       if (req.headers.authorization !== 'Basic ' + Buffer.from('reader:' + token).toString('base64')) {
         res.writeHead(403);
@@ -354,6 +386,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     connect = createConnectHost({
       env: {
         FASRUN_CONNECT_CORE_URL: url,
+        FASRUN_CONNECT_MODEL_GATEWAY_URL: local,
+        FASRUN_CONNECT_MODEL_GATEWAY_ORG_ID: orgId,
+        FASRUN_CONNECT_MODEL_GATEWAY_ADMIN_TOKEN: gatewayAdmin,
         FASRUN_CONNECT_GIT_HOSTS: 'git.example.test,gitlab.example.test',
         FASRUN_CONNECT_INTERNAL_TOKEN: internal,
         FASRUN_CONNECT_MASTER_KEY: randomBytes(32).toString('base64'),
@@ -412,6 +447,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           init,
         ),
     }).backend;
+    connect.server.addHook('onRequest', async (req, reply) => {
+      if (unconfigured && req.url.endsWith('/execution-keys/issue')) return reply.code(404).send({ configured: false });
+    });
     await connect.start();
     await connect.server.listen({ host: '127.0.0.1', port });
     async function request<T = unknown>(path: string, payload?: object, actor = memberId, status = 200) {
@@ -942,6 +980,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           }
           if (frame.kind !== 'dispatch') return;
           frames.push('dispatch');
+          if (frame.payload.modelGatewayUrl === local && !JSON.stringify(frame).includes(gatewayAdmin))
+            receivedKeys.add(String(frame.payload.modelScopedApiKey));
           const { traceId, parentSpanId, workId } = frame.payload;
           const send = (kind: 'status' | 'log' | 'question', payload: Record<string, unknown>) =>
             client.sendFrame({ kind, runId: frame.runId!, payload: { ...payload, traceId, parentSpanId } });
@@ -1010,7 +1050,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         }
         await vi.waitFor(() => expect(comments.has('fasrun-completed-' + synced)).toBe(true));
         if (failedWork !== todos[0]!.workId) await resolveGate(failedWork, 'waiting_input', 'confirm');
+        unconfigured = true;
         await resolveGate(failedWork, 'spec_review', 'approve');
+        expect(await request(works + '/' + failedWork)).toMatchObject({ status: 'needs_human' });
+        expect(JSON.stringify(await request('entry/v1/todos?status=pending'))).toContain(
+          '未配置团队模型网关，请在「连接器」配置模型网关或改用个人订阅',
+        );
+        expect(attempts).toBe(0);
+        unconfigured = false;
+        await resolveGate(failedWork, 'needs_human', 'retry');
         await vi.waitFor(async () => expect((await context(failedWork)).availableActions).toContain('retry'), {
           timeout: 5000,
         });
@@ -1024,6 +1072,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await request(works + '/' + failedWork + '/cancel', {});
         await vi.waitFor(() => expect(frames.filter((f) => f === 'cancel')).toHaveLength(2));
         expect(await request(works + '/' + failedWork)).toMatchObject({ status: 'cancelled' });
+        expect(issued).toBe(6);
+        expect(revoked.size).toBe(issued);
+        expect(receivedKeys).toEqual(new Set([...revoked].map((id) => 'fixture-' + id)));
         expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).not.toContainEqual(
           expect.objectContaining({ workId: failedWork }),
         );

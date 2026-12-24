@@ -32,6 +32,53 @@ export interface DispatchOptions {
   execute?: Execute;
 }
 const git = promisify(execFile);
+class DispatchError extends Error {}
+const mappingError = '仓库不可用。私有仓库请在 ~/.fasrun/node/node-config.json 的 repositories 中映射本地路径。';
+const branchError = '目标分支不存在，请检查仓库的基础分支并同步本地仓库。';
+const executorError = '执行器不可用，请检查安装状态、执行权限和节点 PATH。';
+async function prepareRepository(repoDir: string, repo: string, branch: string, clone: boolean, signal: AbortSignal) {
+  const opts = {
+    signal,
+    timeout: 15000,
+    env: { PATH: process.env.PATH, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -oBatchMode=yes' },
+  };
+  const head = 'refs/heads/' + branch;
+  const remote = 'refs/remotes/origin/' + branch;
+  if (!existsSync(repoDir) && clone) {
+    mkdirSync(join(repoDir, '..'), { recursive: true, mode: 0o700 });
+    try {
+      await git(
+        'git',
+        ['clone', '--single-branch', '--branch', branch, 'https://github.com/' + repo + '.git', repoDir],
+        { ...opts, timeout: 60000 },
+      );
+    } catch (error) {
+      throw new DispatchError(/remote branch .* not found/i.test(String(error)) ? branchError : mappingError);
+    }
+  } else {
+    if (!existsSync(join(repoDir, '.git'))) throw new DispatchError(mappingError);
+    // Do not modify a user's checked-out branch or rely on shared FETCH_HEAD.
+    try {
+      await git('git', ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', '+' + head + ':' + remote], {
+        ...opts,
+        cwd: repoDir,
+      });
+      return remote;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (/couldn't find remote ref/i.test(String(error))) throw new DispatchError(branchError);
+    }
+  }
+  for (const ref of [head, remote]) {
+    try {
+      await git('git', ['rev-parse', '--verify', ref + '^{commit}'], { ...opts, cwd: repoDir });
+      return ref;
+    } catch {
+      if (signal.aborted) throw new DispatchError('已取消');
+    }
+  }
+  throw new DispatchError(branchError);
+}
 const validPart = (text: unknown): text is string => typeof text === 'string' && /^[\w][\w.-]{0,150}$/.test(text);
 export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendFrame'], options: DispatchOptions = {}) {
   const runner = createNodeExecutionRunner();
@@ -79,15 +126,23 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
       const executorKey = ExecutorKeySchema.parse(p['executorKey']),
         callMode = CallModeSchema.parse(p['callMode']);
       const repoDir = options.repositories?.[repo] ?? join(root, 'repos', repo);
-      if (!existsSync(repoDir) && p['github'] === true && !options.repositories?.[repo]) {
-        mkdirSync(join(root, 'repos', repo.split('/')[0]!), { recursive: true, mode: 0o700 });
-        await git(
-          'git',
-          ['clone', '--single-branch', '--branch', branch, 'https://github.com/' + repo + '.git', repoDir],
-          { signal: abort.signal, timeout: 60000, env: { PATH: process.env.PATH, GIT_TERMINAL_PROMPT: '0' } },
-        );
-      }
-      if (!existsSync(join(repoDir, '.git'))) throw new Error('missing checkout');
+      const key = callMode === 'team_api' && typeof p['modelScopedApiKey'] === 'string' ? p['modelScopedApiKey'] : '';
+      const gateway = p['modelGatewayUrl'];
+      if (callMode === 'team_api' && (!key.trim() || typeof gateway !== 'string' || !/^https?:\/\//.test(gateway)))
+        throw new DispatchError('团队模型网关未提供有效短时凭据，请检查连接器配置。');
+      const clean = (value: unknown) =>
+        redactNodeText(key && typeof value === 'string' ? value.replaceAll(key, '[REDACTED]') : value);
+      const startRef = await prepareRepository(
+        repoDir,
+        repo,
+        branch,
+        p['github'] === true && !options.repositories?.[repo],
+        abort.signal,
+      );
+      if (!options.execute && process.platform === 'linux' && !existsSync('/usr/bin/bwrap'))
+        throw new DispatchError('Linux 缺少 /usr/bin/bwrap，请安装 bubblewrap 后重试。');
+      const command = executable(executorKey === 'claude-code' ? 'claude' : executorKey);
+      if (!options.execute && !command) throw new DispatchError(executorError);
       const prompt = [p['title'], p['goal'], p['answer'], '在当前隔离分支完成变更、运行检查并提交，禁止推送。']
         .map((x) => redactNodeText(x))
         .filter(Boolean)
@@ -95,7 +150,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
       const fasfileConstraintsSummary = redactNodeText(p['fasfileSummary'], 8192);
       const domains = p['allowedDomains'];
       const tools = p['allowedTools'];
-      const log = (text: string, stream = 'stdout') => emit('log', { text: redactNodeText(text), stream });
+      const log = (text: string, stream = 'stdout') => emit('log', { text: clean(text), stream });
       let tokens: ExecutionUsageSummary | undefined,
         summary = '',
         exitCode = 1;
@@ -106,14 +161,14 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         attemptNumber,
         executorKey,
         repoDir,
-        baseBranch: branch,
+        baseBranch: startRef,
         runRootDir: join(root, 'worktrees', workId),
         useAttemptDirectory: true,
         prompt,
         fasfileConstraintsSummary,
         timeoutSeconds: Math.max(1, Math.ceil((Number(p['timeoutMs']) || 3600000) / 1000)),
         onQuestion: ({ questionId, prompt }) =>
-          emit('question', { questionId: redactNodeText(questionId, 100), prompt: redactNodeText(prompt) }),
+          emit('question', { questionId: clean(questionId).slice(0, 100), prompt: clean(prompt) }),
         async execute(ctx) {
           if (ctx.signal.aborted) return { exitCode: 1 };
           const ask = async (id: string, text: string) => {
@@ -131,11 +186,10 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
           if (options.execute) {
             const result = await options.execute(ctx, log, ask);
             exitCode = result.exitCode;
-            summary = redactNodeText(result.summary);
+            summary = clean(result.summary);
             tokens = result.tokens;
           } else {
-            const command = executable(executorKey === 'claude-code' ? 'claude' : executorKey);
-            if (!command) throw new Error('executor unavailable');
+            if (!command) return { exitCode: 1 };
             const adapter = {
               codex: createCodexAdapter,
               'claude-code': createClaudeCodeAdapter,
@@ -144,6 +198,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
             let input = prompt;
             for (;;) {
               let question: { id: string; text: string } | undefined;
+              summary = executorError;
               const result = await executeSandboxedAdapter({
                 adapter,
                 requireIsolation: true,
@@ -151,6 +206,8 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                   ...ctx,
                   executorKey,
                   callMode,
+                  ...(key && typeof gateway === 'string' ? { modelScopedApiKey: key, modelGatewayUrl: gateway } : {}),
+                  ...(typeof p['model'] === 'string' ? { model: p['model'] } : {}),
                   prompt: input,
                   fasfileConstraintsSummary,
                   mcpEndpointUrl: '',
@@ -167,6 +224,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                   if (event.type === 'question') question = { id: event.questionId, text: event.prompt };
                 },
               });
+              summary = result.sandboxViolation ? '文件系统沙箱拒绝了执行器操作，请检查工作目录和访问权限。' : '';
               tokens = result.usage;
               exitCode = result.exitCode;
               if (!question || ctx.signal.aborted) break;
@@ -195,12 +253,16 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
       });
     };
     job.done = perform()
-      .catch(() => {
-        emit('status', {
-          status: abort.signal.aborted ? 'cancelled' : 'failed',
-          exitCode: 1,
-          summary: '无法准备仓库或执行器，请检查本地仓库映射、分支和执行器配置。',
-        });
+      .catch((err: unknown) => {
+        const cancelled = abort.signal.aborted;
+        // Git and process errors can include an authenticated remote or the whole prompt.
+        const summary = cancelled
+          ? '已取消'
+          : err instanceof DispatchError
+            ? err.message
+            : '无法创建隔离工作目录，请检查仓库、磁盘和写入权限。';
+        if (!cancelled) emit('log', { stream: 'stderr', text: summary });
+        emit('status', { status: cancelled ? 'cancelled' : 'failed', exitCode: 1, summary });
       })
       .finally(() => jobs.delete(runId));
     await job.done;

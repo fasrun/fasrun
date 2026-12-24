@@ -14,6 +14,8 @@ import type {
 } from '@fasrun/plugin-environment-common';
 
 export interface ExecutorInvocationContext {
+  /** Set by the sandbox enforcer only after verifying the outer Seatbelt. */
+  readonly outerSeatbelt?: boolean;
   readonly runId: string;
   readonly workId: string;
   readonly orgId: string;

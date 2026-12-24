@@ -128,3 +128,8 @@ export {
   type CollaborationCheck,
 } from './application/collaboration-onboarding.js';
 export { registerRotationGateway } from './application/connector-management.js';
+export {
+  registerExecutionKeyRoutes,
+  createExecutionKeyClient,
+  type ExecutionKey,
+} from './application/execution-keys.js';

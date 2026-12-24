@@ -22,7 +22,7 @@ function composePrompt(ctx: ExecutorInvocationContext): string {
 export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapter {
   const executable = options.executable ?? 'agy';
   const extraPrefixArgs = options.extraPrefixArgs ?? [];
-  const mode = options.mode ?? 'auto_edit';
+  const mode = options.mode ?? 'accept-edits';
 
   return {
     executorKey: 'agy',
@@ -61,7 +61,7 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         composePrompt(ctx),
         '--output-format',
         'stream-json',
-        '--sandbox',
+        ...(ctx.outerSeatbelt ? ['--no-server', '--log-file', join(ctx.tmpDir, 'agy.log')] : ['--sandbox']),
         '--settings',
         settingsPath,
         '--mode',

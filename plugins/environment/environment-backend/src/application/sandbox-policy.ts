@@ -1,6 +1,6 @@
 // Shared SandboxPolicyEnforcer and streaming adapter executor for Claude Code, Codex, and Agy (SF-6 T005, D-5, R-environment-005, TC-DSP-006, TC-SEC-007).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { AuditService } from '@fasrun/backend-plugin-api';
@@ -75,7 +75,14 @@ export function buildSandboxedEnv(
   const env: Record<string, string> = {
     PATH: options.basePath ?? '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
     TMPDIR: ctx.tmpDir,
-    HOME: ctx.callMode === 'personal_subscription' ? homedir() : options.sandboxHomeDir,
+    HOME: options.sandboxHomeDir,
+    XDG_RUNTIME_DIR: options.sandboxHomeDir,
+    XDG_STATE_HOME: join(options.sandboxHomeDir, 'state'),
+    XDG_CONFIG_HOME: join(options.sandboxHomeDir, 'config'),
+    XDG_CACHE_HOME: join(options.sandboxHomeDir, 'cache'),
+    XDG_DATA_HOME: join(options.sandboxHomeDir, 'data'),
+    CODEX_HOME: join(options.sandboxHomeDir, '.codex'),
+    CLAUDE_CONFIG_DIR: join(options.sandboxHomeDir, '.claude'),
     LANG: 'en_US.UTF-8',
     FASRUN_AGENT_TOKEN: ctx.agentToken,
     FASRUN_MCP_ENDPOINT: ctx.mcpEndpointUrl,
@@ -90,6 +97,7 @@ export function buildSandboxedEnv(
       if (ctx.modelGatewayUrl) env['ANTHROPIC_BASE_URL'] = ctx.modelGatewayUrl;
     } else if (ctx.executorKey === 'codex') {
       env['OPENAI_API_KEY'] = ctx.modelScopedApiKey;
+      env['CODEX_API_KEY'] = ctx.modelScopedApiKey;
       if (ctx.modelGatewayUrl) env['OPENAI_BASE_URL'] = ctx.modelGatewayUrl;
     } else if (ctx.executorKey === 'agy') {
       env['GEMINI_API_KEY'] = ctx.modelScopedApiKey;
@@ -203,8 +211,26 @@ export function wrapCommandWithSandbox(
 ): SandboxedCommandSpec {
   const platform = options.platform ?? process.platform;
   const seatbeltBin = options.seatbeltBinary ?? '/usr/bin/sandbox-exec';
-  const sandboxHomeDir = join(options.tmpDir, 'sandbox-home');
-  mkdirSync(sandboxHomeDir, { recursive: true });
+  mkdirSync(options.tmpDir, { recursive: true, mode: 0o700 });
+  const sandboxHomeDir = mkdtempSync(join(options.tmpDir, 'sandbox-home-'));
+  const seatbelt = platform === 'darwin' && canExecuteSeatbelt(seatbeltBin);
+  const authFiles = {
+    codex: '.codex/auth.json',
+    'claude-code': '.claude/.credentials.json',
+    agy: '.gemini/oauth_creds.json',
+  };
+  const auth = authFiles[ctx.executorKey];
+  const link = join(sandboxHomeDir, auth);
+  mkdirSync(dirname(link), { recursive: true, mode: 0o700 });
+  // Keep CLI state in a fresh HOME. The OS sandbox protects the original
+  // login marker from writes, even through this link.
+  if (
+    ctx.callMode === 'personal_subscription' &&
+    (seatbelt || (platform === 'linux' && options.requireIsolation && !isNodeExecutable(adapterCmd.command)))
+  ) {
+    const target = join(homedir(), auth);
+    if (existsSync(target)) symlinkSync(target, link);
+  }
 
   const env = buildSandboxedEnv(ctx, {
     sandboxHomeDir,
@@ -212,9 +238,14 @@ export function wrapCommandWithSandbox(
     extraAllowedEnv: adapterCmd.env,
   });
 
-  const deniedReadPaths = resolveDeniedReadPaths(options.deniedReadPaths);
+  const deniedReadPaths = resolveDeniedReadPaths([
+    ...(options.deniedReadPaths ?? []),
+    ...Object.values(authFiles)
+      .filter((path) => ctx.callMode !== 'personal_subscription' || path !== auth)
+      .map((path) => join(homedir(), dirname(path))),
+  ]);
 
-  if (platform === 'darwin' && canExecuteSeatbelt(seatbeltBin)) {
+  if (seatbelt) {
     const profilePath = join(options.tmpDir, `sandbox-${ctx.runId}.sb`);
     const profileContent = buildSeatbeltProfile({
       worktreeDir: options.worktreeDir,
@@ -385,7 +416,9 @@ export async function executeSandboxedAdapter(input: {
   const killGraceMs = input.killGraceMs ?? 200;
   mkdirSync(ctx.tmpDir, { recursive: true });
 
-  const built = adapter.buildCommand(ctx);
+  const outerSeatbelt =
+    (input.platform ?? process.platform) === 'darwin' && canExecuteSeatbelt('/usr/bin/sandbox-exec');
+  const built = adapter.buildCommand({ ...ctx, outerSeatbelt });
   const createdTempPaths: string[] = [];
 
   if (built.tempFiles) {

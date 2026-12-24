@@ -11,6 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +37,7 @@ import connectPlugin, {
   createHttpTestAccountClient,
   createMultiRepoMergeCoordinator,
   createTokenHubAdapter,
+  registerExecutionKeyRoutes,
   encryptSecretEnvelope,
   parseMasterKeyring,
   registerConnectGatewayInternalRoutes,
@@ -389,8 +391,15 @@ describe('M2 Three-Host Full End-to-End Acceptance (SF-6 T012)', () => {
       return Promise.resolve();
     });
 
+    const orgId = newId('org');
+    const socket = createServer();
+    await new Promise<void>((resolve) => socket.listen(0, '127.0.0.1', resolve));
+    const connectPort = (socket.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => socket.close(() => resolve()));
+    const connectUrl = 'http://127.0.0.1:' + connectPort;
     const coreHost = createCoreHost({
       env: {
+        FASRUN_CORE_CONNECT_URL: connectUrl,
         FASRUN_CORE_DATABASE_URL: db.appUrl,
         FASRUN_CORE_INTERNAL_TOKEN: internalToken,
         FASRUN_CORE_STORAGE_DIR: storageDir,
@@ -452,13 +461,11 @@ describe('M2 Three-Host Full End-to-End Acceptance (SF-6 T012)', () => {
       resolveGateway: () => gateway,
       internalToken,
     });
+    registerExecutionKeyRoutes(connectBackend.server, internalToken, { gateway: tokenHub, orgId });
     registerTestAccountInternalRoutes(connectBackend.server, { service: testAccountService, internalToken });
     connectBackends.push(connectBackend);
     await connectBackend.start();
-    await connectBackend.server.listen({ host: '127.0.0.1', port: 0 });
-    const connectPort = (connectBackend.server.server.address() as AddressInfo).port;
-    const connectUrl = `http://127.0.0.1:${String(connectPort)}`;
-
+    await connectBackend.server.listen({ host: '127.0.0.1', port: connectPort });
     const writebackService = createCoreConnectWritebackService({
       connectGatewayUrl: connectUrl,
       internalToken,
@@ -479,7 +486,6 @@ describe('M2 Three-Host Full End-to-End Acceptance (SF-6 T012)', () => {
       audit,
     });
 
-    const orgId = newId('org');
     const teamId = newId('tem');
     const projectId = newId('prj');
 
@@ -975,53 +981,37 @@ describe('M2 Three-Host Full End-to-End Acceptance (SF-6 T012)', () => {
       },
     };
 
-    let issuedScopedKeyId = '';
-    const { result: sandboxedResult, revocation: modelRevocation } = await tokenHub.withScopedKey(
-      {
-        orgId,
+    const lease = receivedDispatches[0]!.payload;
+    expect(lease.modelGatewayUrl).toBe(modelStubUrl);
+    expect(lease.modelScopedApiKey).toBeTruthy();
+    expect(JSON.stringify(lease)).not.toContain(adminTokenPlain);
+    const sandboxedResult = await executeSandboxedAdapter({
+      adapter: mockAdapter,
+      ctx: {
+        runId: run.id,
         workId,
-        executionRunId: run.id,
-        provider: 'anthropic',
-        model: 'claude-sonnet-4',
-        allowedModels: ['claude-sonnet-4'],
-        ttlSeconds: 300,
-        policy: { allowedProviders: ['anthropic'], allowedModels: ['claude-sonnet-4'], blockExcludedData: true },
-        actorId: alice.id,
-        requestId: newId('req'),
+        orgId,
+        executorKey: 'claude-code',
+        callMode: 'team_api',
+        worktreeDir: runWorktreeDir,
+        tmpDir: runTmpDir,
+        prompt: 'Implement payment idempotency key validation',
+        fasfileConstraintsSummary: executionConstraints?.summary ?? '',
+        mcpEndpointUrl: `${coreUrl}/mcp`,
+        agentToken: `agt_${randomBytes(12).toString('hex')}`,
+        modelGatewayUrl: String(lease.modelGatewayUrl),
+        modelScopedApiKey: String(lease.modelScopedApiKey),
+        allowedTools: ['read_file', 'edit_file'],
+        allowedDomains: ['127.0.0.1'],
+        signal: new AbortController().signal,
       },
-      async (issuedKey) => {
-        issuedScopedKeyId = issuedKey.scopedKeyId;
-        return executeSandboxedAdapter({
-          adapter: mockAdapter,
-          ctx: {
-            runId: run.id,
-            workId,
-            orgId,
-            executorKey: 'claude-code',
-            callMode: 'team_api',
-            worktreeDir: runWorktreeDir,
-            tmpDir: runTmpDir,
-            prompt: 'Implement payment idempotency key validation',
-            fasfileConstraintsSummary: executionConstraints?.summary ?? '',
-            mcpEndpointUrl: `${coreUrl}/mcp`,
-            agentToken: `agt_${randomBytes(12).toString('hex')}`,
-            modelGatewayUrl: modelStubUrl,
-            modelScopedApiKey: issuedKey.apiKey,
-            allowedTools: ['read_file', 'edit_file'],
-            allowedDomains: ['127.0.0.1'],
-            signal: new AbortController().signal,
-          },
-          platform: 'linux',
-          audit,
-        });
-      },
-    );
-
+      platform: 'linux',
+      audit,
+    });
     expect(sandboxedResult.exitCode).toBe(0);
     expect(sandboxedResult.sandboxViolation).toBe(false);
     expect(sandboxedResult.usage.totalTokens).toBe(600);
-    expect(modelRevocation.revokedAt).toBeTruthy();
-    expect(modelStub.getKey(issuedScopedKeyId)?.revoked).toBe(true);
+
     expect(modelStub.getInferenceRequestCount()).toBe(1);
 
     // Commit changes in isolated worktree branch & verify commit count > 0
@@ -1055,6 +1045,8 @@ describe('M2 Three-Host Full End-to-End Acceptance (SF-6 T012)', () => {
     // Verify connect.model_call_record written back to PostgreSQL via fasrun-core-svc internal API
     const modelRecords = await modelCallStoreClient.listRecords(orgId, workId);
     expect(modelRecords).toHaveLength(1);
+    expect(modelStub.getKey(modelRecords[0]!.scopedKeyId!)?.revoked).toBe(true);
+    expect(JSON.stringify(modelRecords)).not.toContain(lease.modelScopedApiKey);
     expect(modelRecords[0]?.status).toBe('completed');
     expect(modelRecords[0]?.revokedAt).toBeTruthy();
 
