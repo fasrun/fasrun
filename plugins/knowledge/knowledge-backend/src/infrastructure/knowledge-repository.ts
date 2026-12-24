@@ -181,13 +181,18 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${input.orgId + ':ProcessTemplate:' + input.templateKey},0))`,
         );
-        const [agg] = await tx
-          .select({ maxVer: max(processTemplate.templateVersion) })
+        // Concurrent first reads may both request a seed. Recheck under the per-key lock.
+        const [latest] = await tx
+          .select()
           .from(processTemplate)
-          .where(and(eq(processTemplate.orgId, input.orgId), eq(processTemplate.templateKey, input.templateKey)));
-        if (input.expectedVersion !== undefined && input.expectedVersion !== (agg?.maxVer ?? 0))
+          .where(and(eq(processTemplate.orgId, input.orgId), eq(processTemplate.templateKey, input.templateKey)))
+          .orderBy(desc(processTemplate.templateVersion))
+          .limit(1);
+        if (input.isBuiltinDefault && latest) return toProcessTemplate(latest);
+        const version = latest?.templateVersion ?? 0;
+        if (input.expectedVersion !== undefined && input.expectedVersion !== version)
           throw new FasrunError(ErrorCodes.CONFLICT, '已有更新版本，请复制草稿并刷新后重新编辑。');
-        const nextVer = (agg?.maxVer ?? 0) + 1;
+        const nextVer = version + 1;
         const [inserted] = await tx
           .insert(processTemplate)
           .values({

@@ -1,12 +1,15 @@
 // B15 Personal Workbench Activity Timeline Page: personal & own-team recent work, PR merge, handoff, and feedback activity feed (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
 import { useMemo, useState } from 'react';
 import {
+  ACTIVITY_TYPES,
+  activityTypeForKind,
+  type ActivityType,
   computePersonalActivity,
   type PersonalActivityItem,
   type UsageAttributionDailyRecord,
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-common';
-import { Activity, CheckCircle2, GitPullRequest, Clock, User } from '@fasrun/ui';
+import { Activity, ShieldCheck, Layers, List, Search, Select } from '@fasrun/ui';
 import {
   Drawer,
   Empty,
@@ -19,6 +22,7 @@ import {
   type LoadReport,
 } from './personal-insight-ui.js';
 import { stage } from './personal-insight-metrics.js';
+import { ActivityFeed, ActivityTypes, type EventRow } from './ActivityFeed.js';
 import type { InsightTask } from '@fasrun/plugin-insight-common';
 import {
   XINGHE_INITIAL_WORK_FEEDBACKS,
@@ -57,19 +61,6 @@ const labels: Record<PersonalActivityItem['kind'], string> = {
   work_received: '工作受理',
   feedback_submitted: '工作反馈',
 };
-interface EventRow {
-  id: string;
-  work: string;
-  key: string;
-  time: string;
-  actor: string;
-  repo: string;
-  mine: boolean;
-  summary: string;
-  type: string;
-  team: string;
-  task?: InsightTask;
-}
 export function PersonalActivityPage({
   loadReport,
   onDecide,
@@ -105,7 +96,7 @@ export function PersonalActivityPage({
       },
       teamRows,
       teamFeedbacks,
-      limit: 50,
+      limit: Number.MAX_SAFE_INTEGER,
     });
   }, [report, orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks]);
 
@@ -115,7 +106,7 @@ export function PersonalActivityPage({
     [layout, group] = useState('时间线'),
     [query, find] = useState(''),
     [selected, open] = useState('');
-  const [types, filter] = useState<string[]>([]),
+  const [types, filter] = useState<readonly ActivityType[]>(ACTIVITY_TYPES),
     [works, pickWork] = useState<string[]>([]),
     [repos, pickRepo] = useState<string[]>([]);
   const [message, notice] = useState('');
@@ -125,93 +116,119 @@ export function PersonalActivityPage({
     teamNames?.get(id) ??
     (!report ? XINGHE_TEAM_DISPLAY_NAMES[id] : undefined) ??
     scopeLabel;
-  const events: EventRow[] = items.map((i) => ({
-    id: i.id,
-    work: i.workId,
-    key: i.workKey ?? shortId(i.workId),
-    time: i.occurredAt,
-    actor:
-      i.actorId === memberId
-        ? memberDisplayName
-        : ((!report ? XINGHE_MEMBER_DISPLAY_NAMES[i.actorId] : undefined) ??
-          details?.works.find((w) => w.id === i.workId)?.actor ??
-          '团队成员'),
-    repo: i.repository ?? '',
-    mine: i.isPersonal,
-    summary: i.summary,
-    type: labels[i.kind],
-    team: team(i.teamId),
-  }));
-  for (const w of details?.works ?? []) {
-    const add = (id: string, time: string, type: string, summary: string, actor: string, task?: InsightTask) => {
-      const day = time.slice(0, 10);
+  const workDetails = new Map(details?.works.map((w) => [w.id, w]));
+  const keys = new Map(items.flatMap((i) => (i.workKey ? [[i.workId, i.workKey] as const] : [])));
+  const received = new Set(items.filter((i) => i.kind === 'work_received').map((i) => i.workId));
+  const events: EventRow[] = items.map((i) => {
+    const w = workDetails.get(i.workId);
+    return {
+      id: i.id,
+      work: i.workId,
+      title: w?.title ?? '',
+      key: keys.get(i.workId) ?? shortId(i.workId),
+      time: i.occurredAt,
+      actor:
+        i.actorId === memberId
+          ? memberDisplayName
+          : ((!report ? XINGHE_MEMBER_DISPLAY_NAMES[i.actorId] : undefined) ?? w?.actor ?? '团队成员'),
+      repo: i.repository ?? w?.repo ?? '',
+      mine: i.isPersonal,
+      summary: labels[i.kind] + ' · ' + i.summary,
+      type: i.activityType ?? activityTypeForKind(i.kind),
+      team: team(i.teamId),
+    };
+  });
+  for (const w of workDetails.values()) {
+    const key = keys.get(w.id) ?? shortId(w.id);
+    function add(row: Omit<EventRow, 'work' | 'key' | 'title' | 'team' | 'repo' | 'mine'>) {
+      const day = row.time.slice(0, 10);
       if (day < (scope.fromDate ?? '') || day > (scope.toDate ?? '9999-12-31')) return;
-      if (events.some((e) => e.work === w.id && e.type === type && (e.time === time || type === '工作受理'))) return;
       events.push({
-        id,
+        ...row,
         work: w.id,
-        key: shortId(w.id),
-        actor,
-        time,
-        type,
-        summary,
+        key,
+        title: w.title,
         team: team(w.team),
         repo: w.repo,
-        mine: w.mine || !!task?.action,
-        ...(task ? { task } : {}),
+        mine: w.mine || !!row.task?.action,
       });
-    };
-    add('new-' + w.id, w.created, '工作受理', w.title, w.actor);
-    for (const r of w.runs)
-      add(
-        r.id,
-        r.started,
-        '执行',
-        '执行 #' +
-          r.attempt +
-          ' · ' +
-          w.title +
-          '（' +
-          r.executor +
-          '，' +
-          (r.subscription ? '个人订阅' : '团队 API') +
-          '）',
-        '系统',
-      );
-    w.steps.forEach((s, i) => {
-      if (['completed', 'failed'].includes(s.status))
-        add(
-          w.id + '-' + i,
-          s.end,
-          stage(s.key),
-          w.title + ' · ' + s.key + (s.status === 'completed' ? ' 已完成' : ' 失败'),
-          '系统',
-        );
+    }
+    if (!received.has(w.id))
+      add({ id: 'new-' + w.id, time: w.created, type: '执行', summary: '提交工作 ' + w.title, actor: w.actor });
+    for (const r of w.runs) {
+      const representative = w.actor + '，' + (r.subscription ? '个人订阅' : '团队 API');
+      const base = { attempt: r.attempt, actor: '系统', type: '执行' as const };
+      const run = key + ' 执行 #' + r.attempt;
+      add({
+        ...base,
+        id: r.id,
+        time: r.started,
+        summary:
+          (r.queuedOnly ? '排队等待 ' : '开始执行 ') + run + '（代表 ' + representative + '，' + r.executor + '）',
+        ...(!r.queuedOnly ? { tone: 'started', representative } : {}),
+      });
+      if (r.finished && (r.status === 'failed' || r.status === 'cancelled' || r.status === 'completed')) {
+        add({
+          ...base,
+          id: 'end-' + r.id,
+          time: r.finished,
+          tone: r.status,
+          summary: run + { failed: ' 失败', cancelled: ' 已取消', completed: ' 已完成' }[r.status],
+        });
+      }
+    }
+    w.steps.forEach((step, index) => {
+      if (step.status !== 'failed' && step.status !== 'completed') return;
+      const type = step.activityType ?? activityTypeForKind(step.key);
+      add({
+        id: w.id + '-' + index,
+        time: step.end,
+        type,
+        actor: '系统',
+        summary:
+          key + ' ' + (type === '执行' ? stage(step.key) : type) + (step.status === 'completed' ? ' 已完成' : ' 失败'),
+        tone: step.status,
+      });
     });
-    for (const t of w.tasks)
-      add(t.id, t.time, /deploy|accept/.test(t.kind) ? '部署' : '评审', t.title || w.title, '系统', t);
+    for (const task of w.tasks) {
+      const type = task.activityType ?? (task.title.startsWith('确认受理') ? '评审' : activityTypeForKind(task.kind));
+      const question = task.kind === 'waiting_input' && type === '执行';
+      add({
+        id: task.id,
+        time: task.time,
+        type,
+        actor: question ? '执行器' : '系统',
+        task,
+        summary: question ? '在 ' + key + ' 中提出问题' : task.title || w.title,
+        ...(task.action?.reason ? { quote: task.action.reason } : {}),
+        ...(question ? { tone: 'question' } : {}),
+      });
+    }
   }
-  events.sort((a, b) => b.time.localeCompare(a.time));
+  events.sort((a, b) => b.time.localeCompare(a.time) || a.id.localeCompare(b.id));
+  const pending = events.filter((e) => e.task?.action);
   const tabs = [
     { label: '团队', id: 'all', rows: events },
     { label: '我的', id: 'personal', rows: events.filter((e) => e.mine) },
-    { label: '待我响应', id: 'pending', rows: events.filter((e) => e.task?.action) },
+    { label: '待我响应', id: 'pending', rows: pending },
   ];
   const current = tabs.find((t) => t.label === view)!;
   const filtered = current.rows.filter(
     (e) =>
-      (!types.length || types.includes(e.type)) &&
+      types.includes(e.type) &&
       (!repos.length || repos.includes(e.repo)) &&
       (!works.length || works.includes(e.work)) &&
-      [e.actor, e.key, e.summary, e.repo, e.team, e.type].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+      [e.actor, e.key, e.title, e.summary, e.repo, e.team, e.type, e.quote]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
   const grouped = layout === '按工作聚合';
-  const groups = Map.groupBy(filtered, (e) => (grouped ? e.work : e.time.slice(0, 10)));
   const chosen = events.find((e) => e.id === selected);
   const options = (list: string[]) => [...new Set(list.filter(Boolean))].map((id) => ({ id, name: id }));
   const days = state.period || 2;
   function reset() {
-    filter([]);
+    filter(ACTIVITY_TYPES);
     pickRepo([]);
     pickWork([]);
     find('');
@@ -224,22 +241,26 @@ export function PersonalActivityPage({
       icon={<Activity size={19} />}
       controls={
         <>
-          {loadReport && <small className="ip-live">{state.error ? '同步失败' : '● 实时同步'}</small>}
-          <select
+          {loadReport && (
+            <span className="ip-live" role="status" data-error={!!state.error}>
+              {state.error ? '同步失败' : '实时同步'}
+            </span>
+          )}
+          <Select
             aria-label="活动时间范围"
             disabled={!loadReport || state.busy}
-            value={days}
-            onChange={(e) => {
+            value={String(days)}
+            onValueChange={(value) => {
               reset();
-              void state.refresh(Number(e.target.value));
+              void state.refresh(Number(value));
             }}
           >
             {[2, 7, 30].map((v) => (
-              <option key={v} value={v}>
+              <option key={v} value={String(v)}>
                 最近 {v} 天
               </option>
             ))}
-          </select>
+          </Select>
           {state.button}
         </>
       }
@@ -254,127 +275,118 @@ export function PersonalActivityPage({
               data-testid={'b15-filter-' + t.id}
               onClick={() => setView(t.label)}
             >
-              {t.label} <span className="ip-tag">{t.rows.length}</span>
+              {t.label}
+              <span className="ip-count" data-pending={t.id === 'pending' && pending.length > 0}>
+                {t.rows.length}
+              </span>
             </button>
           ))}
         </div>
-        <small>
-          {scopeLabel} · 最近 {days} 天 · {tabs[2]!.rows.length} 项待处理
+        <small className="ip-tabs-meta">
+          最近 {days} 天
+          {pending.length > 0 && (
+            <>
+              <span>·</span>
+              <strong>{pending.length} 项待处理</strong>
+            </>
+          )}
         </small>
       </div>
+      <aside className="ip-between ip-audit">
+        <ShieldCheck size={15} aria-hidden="true" />
+        <span>
+          这里只显示与你和你团队相关的工作动态。完整的审计记录（权限、配置、导出等）在管理控制台中，由平台审计员查看。
+        </span>
+        <a href="/admin/audit" target="_blank" rel="noopener noreferrer">
+          前往管理控制台
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M14 3h7v7m0-7L11 13M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
+          </svg>
+        </a>
+      </aside>
       {message && <div role="status">{message}</div>}
-      <section aria-label={orgName + '工作动态'} className="ip-box">
+      <section aria-label={orgName + '工作动态'} className="ip-box ip-feed">
         <div className="ip-between ip-tools">
           <div className="ip-line">
-            <input
-              ref={ref}
-              type="search"
-              aria-label="搜索活动"
-              placeholder="搜索工作、人员、仓库… ⌘K"
-              value={query}
-              onChange={(e) => find(e.target.value)}
-            />
+            <label className="ip-search field-frame field-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                ref={ref}
+                type="search"
+                aria-label="搜索活动"
+                placeholder="搜索工作编号、成员、PR 或关键词..."
+                value={query}
+                onChange={(e) => find(e.target.value)}
+              />
+              <kbd aria-hidden="true">⌘K</kbd>
+            </label>
             <Picker
+              className="ip-work-picker"
               label={'工作 · ' + (works.length || '全部')}
               options={[
-                ...new Map(events.map((e) => [e.work, { id: e.work, name: e.key + ' ' + e.summary }])).values(),
+                ...new Map(
+                  events.map((e) => [e.work, { id: e.work, name: e.key + ' ' + (e.title || e.summary) }]),
+                ).values(),
               ]}
               selected={works}
               change={pickWork}
             />
             <Picker
+              className="ip-repo-picker"
               label={'仓库 · ' + (repos.length || '全部')}
               options={options(events.map((e) => e.repo))}
               selected={repos}
               change={pickRepo}
             />
-            <Picker
-              label={'类型 · ' + (types.length || '全部')}
-              options={options(events.map((e) => e.type))}
-              selected={types}
-              change={filter}
-            />
-            {!!(types.length || works.length || repos.length || query) && <button onClick={reset}>重置</button>}
+            <ActivityTypes events={events} selected={types} change={filter} />
           </div>
-          <Switcher label="活动视图" items={['时间线', '按工作聚合']} value={layout} change={group} />
+          <Switcher
+            label="活动视图"
+            icons={{
+              时间线: <List size={13} aria-hidden="true" />,
+              按工作聚合: <Layers size={13} aria-hidden="true" />,
+            }}
+            items={['时间线', '按工作聚合']}
+            value={layout}
+            change={group}
+          />
         </div>
-        {!filtered.length && <Empty>当前范围暂无活动</Empty>}
-        {[...groups].map(([key, rows]) => (
-          <div key={key}>
-            <div className="ip-between ip-day">
-              <b>
-                {grouped
-                  ? rows[0]!.key
-                  : new Date(key + 'T00:00:00Z').toLocaleDateString('zh-CN', {
-                      month: 'long',
-                      day: 'numeric',
-                      weekday: 'short',
-                      timeZone: 'UTC',
-                    })}
-              </b>
-              <span>{rows.length} 条</span>
-            </div>
-            {rows.map((e, i) => {
-              const Icon = e.task?.action
-                ? Clock
-                : e.type === 'PR 合并'
-                  ? GitPullRequest
-                  : e.mine
-                    ? User
-                    : CheckCircle2;
-              return (
-                <div
-                  key={e.id}
-                  className="ip-event"
-                  data-testid={'b15-item-' + e.id}
-                  data-is-personal={String(e.mine)}
-                  data-last={i === rows.length - 1}
-                >
-                  <button
-                    className="ip-bare ip-event-main"
-                    onClick={() => {
-                      notice('');
-                      open(e.id);
-                    }}
-                  >
-                    <span className="ip-dot">
-                      <Icon size={15} />
-                    </span>
-                    <span className="ip-description">
-                      <span>
-                        <b>{e.actor}</b> {e.summary}
-                      </span>
-                      <small className="ip-line">
-                        <span className="ip-tag">{e.type}</span>
-                        {e.key} {e.repo}
-                      </small>
-                    </span>
-                  </button>
-                  {e.task?.action && (
-                    <button className="ip-answer" onClick={() => open(e.id)}>
-                      {e.type === '部署' ? '待验收' : '待回答'} →
-                    </button>
-                  )}
-                  <small>
-                    {grouped && e.time.slice(5, 10) + ' '}
-                    {e.time.slice(11, 16)}
-                  </small>
-                </div>
-              );
-            })}
-          </div>
-        ))}
-        <details className="ip-pad">
-          <summary>快速筛选</summary>
+        <ActivityFeed
+          key={JSON.stringify([view, layout, query, works, repos, types, days])}
+          rows={filtered}
+          grouped={grouped}
+          selected={selected}
+          open={(id) => {
+            notice('');
+            open(id);
+          }}
+        />
+        <footer className="ip-between ip-feed-footer">
           <div className="ip-line">
-            <button data-testid="b15-filter-feedback" onClick={() => filter(['工作反馈'])}>
-              工作反馈
-            </button>
-            <button data-testid="b15-filter-merged" onClick={() => filter(['PR 合并'])}>
-              PR 合并
-            </button>
+            <span>
+              显示 {filtered.length} / {events.length} 条动态
+            </span>
+            {!!(types.length !== ACTIVITY_TYPES.length || works.length || repos.length || query) && (
+              <button className="ip-bare" onClick={reset}>
+                重置筛选
+              </button>
+            )}
           </div>
-        </details>
+          <div className="ip-keys">
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> 选择 <kbd>Enter</kbd> 打开抽屉 <kbd>⌘K</kbd> 搜索
+          </div>
+        </footer>
       </section>
       {selected && (
         <Drawer title="活动详情" close={() => open('')}>

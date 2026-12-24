@@ -1026,8 +1026,8 @@
   gap: 16px;
 }
 /* Keep list workspaces in the content slot. Each list owns its scrolling and pagination. */
-.fr-shell .fr-content:has(> :is(.repo-page,.c9-connectors)) {height:100%;grid-template-rows:minmax(0,1fr)}
-.fr-shell .fr-content > :is(.repo-page,.c9-connectors) {min-height:0}
+.fr-shell .fr-content:has(> :is(.repo-page,.c9-connectors,.ins-activity)) {height:100%;grid-template-rows:minmax(0,1fr)}
+.fr-shell .fr-content > :is(.repo-page,.c9-connectors,.ins-activity) {min-height:0}
 .fr-shell .fr-tip {
   position: fixed;
   z-index: 700;
@@ -1777,7 +1777,7 @@
   box-sizing: border-box;
   height: var(--fasrun-page-action-height) !important;
   min-height: var(--fasrun-page-action-height) !important;
-  border-radius: 6px !important;
+  border-radius: var(--fasrun-page-action-radius, 6px) !important;
   font-size: 12px !important;
 }
 .fr-shell [data-fasrun-page-actions] > :is(button, .cap) {
@@ -1807,7 +1807,7 @@
 .fr-shell [data-fasrun-page-actions] > button {
   background: var(--fasrun-page-action-bg, var(--fasrun-bg-surface)) !important;
   color: var(--fasrun-page-action-fg, var(--fasrun-color-text-secondary)) !important;
-  border: 1px solid var(--fasrun-page-action-bg, var(--fasrun-border-default)) !important;
+  border: 1px solid var(--fasrun-page-action-border, var(--fasrun-page-action-bg, var(--fasrun-border-default))) !important;
   font-weight: var(--fasrun-page-action-weight, 500) !important;
 }
 .fr-shell [data-fasrun-page-actions] > button:not(:focus-visible) {

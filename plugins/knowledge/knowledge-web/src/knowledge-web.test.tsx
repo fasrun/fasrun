@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Unit & accessibility tests for @fasrun/plugin-knowledge-web B9 & B10 pages (SF-8 T010, R-knowledge-001, TC-UI-005).
 import axe from 'axe-core';
+import { STANDARD_PROCESS_TEMPLATES } from '@fasrun/plugin-knowledge-common';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
@@ -106,6 +107,71 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       b10.unmount();
     }
   }, 30_000);
+  it('TC-UI-005 shows the five process definitions, typed steps, exclusions and synchronized proposal counts', () => {
+    const processTemplates = STANDARD_PROCESS_TEMPLATES.map((f, index) => ({
+      ...f,
+      id: f.templateKey,
+      templateVersion: 1,
+      isBuiltinDefault: true,
+      description: f.description ?? '',
+      usage30d: 30 - index,
+      activeCount: index,
+    }));
+    const changeProposals = (['proposed', 'proposed', 'approved'] as const).map((status, i) => ({
+      status,
+      id: String(i),
+      orgId: state.orgId,
+      retrospectiveId: null,
+      workId: null,
+      targetKind: 'process_template' as const,
+      targetRef: 'small-change',
+      title: '提案' + i,
+      rationale: '来自复盘',
+      proposedPayload: {},
+      trust: 'untrusted' as const,
+      reviewedBy: null,
+      reviewedAt: null,
+      reviewNote: null,
+      appliedResult: null,
+      createdAt: '2026-12-12',
+      updatedAt: '2026-12-12',
+      createdBy: 'user',
+      version: 1,
+    }));
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage state={{ ...state, processTemplates, changeProposals }} actions={{}} />,
+    );
+    function click(selector: string) {
+      act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    }
+    try {
+      const panel = container.querySelector('#panel-processes')!;
+      expect(panel.querySelectorAll('tbody tr')).toHaveLength(5);
+      expect(panel.querySelector('.mini-step-dot.system')?.textContent).toBe('接收');
+      expect(panel.querySelector('.mini-step-dot.agent')?.textContent).toBe('起草变更摘要');
+      expect(panel.querySelector('.mini-step-dot.human')?.textContent).toBe('等待确认');
+      for (const text of [
+        '系统（团队负责人）',
+        '规模 = 小改动；涉及仓库数 = 1',
+        '均不满足',
+        '发送方是 bot',
+        '涉及仓库数 ≥ 2；预计 ≥ 3 天',
+      ])
+        expect(panel.textContent).toContain(text);
+      expect(container.querySelector('.proposal-strip-title')?.textContent).toContain('知识变更提案 2 条');
+      expect(container.querySelector('.proposal-strip-body')).toBeNull();
+      click('.proposal-trigger');
+      expect(container.querySelectorAll('.proposal-row')).toHaveLength(2);
+      expect(container.querySelector('.proposal-history')?.textContent).toContain('已确认');
+      click('.proposal-strip-head button');
+      expect(container.querySelector('.proposal-trigger')?.getAttribute('aria-expanded')).toBe('false');
+      click('#panel-processes .filter-pill-btn:nth-child(3)');
+      expect(panel.querySelectorAll('tbody tr')).toHaveLength(3);
+      expect(panel.textContent).toContain('依赖安全修复');
+    } finally {
+      unmount();
+    }
+  });
   it('opens the process list and distinguishes a missing cache from an undeclared Fasfile', () => {
     const { container, unmount } = renderElement(
       <KnowledgeAndProcessesPage state={state} actions={{ saveGuideline: vi.fn() }} canEditKnowledge={false} />,

@@ -1,7 +1,12 @@
 import type { AuthService } from '@fasrun/backend-plugin-api';
 import type { createModelCallRepository } from '@fasrun/plugin-connect-backend';
 import type { createIdentityDirectoryRepository } from '@fasrun/plugin-identity-backend';
-import type { PersonalDetails, PersonalInsightScopeSummary, InsightWork } from '@fasrun/plugin-insight-common';
+import {
+  activityTypeForKind,
+  type PersonalDetails,
+  type PersonalInsightScopeSummary,
+  type InsightWork,
+} from '@fasrun/plugin-insight-common';
 import type { FastifyRequest } from 'fastify';
 import type { CoreHost } from './host.js';
 
@@ -128,17 +133,25 @@ export async function personalDetails(
     });
   }
   for (const s of steps)
-    byWork.get(s.workId)?.steps.push({ key: s.catalogKey, status: s.status, start: s.createdAt, end: s.updatedAt });
+    byWork.get(s.workId)?.steps.push({
+      ...(activity ? { activityType: activityTypeForKind(s.catalogKey) } : {}),
+      key: s.catalogKey,
+      status: s.status,
+      start: s.createdAt,
+      end: s.updatedAt,
+    });
   for (const t of todos) {
     const w = byWork.get(t.workId);
     if (!w || w.team !== t.teamId) continue;
     const assigned = t.assigneeMemberIds.includes(memberId);
     const card = t.decisionCard;
+    const intake = t.gateId === 'intake:' + w.id;
     w.tasks.push({
       id: t.id,
       time: t.createdAt,
       end: t.resolvedAt,
       kind: t.kind,
+      ...(activity ? { activityType: intake ? ('评审' as const) : activityTypeForKind(t.kind) } : {}),
       status: t.status,
       title: assigned ? t.title : '',
       ...(assigned && t.status === 'pending' && access.get(t.teamId)?.answer
@@ -189,7 +202,13 @@ export async function personalDetails(
         output: u.completionTokens,
         usd: subscription || u.estimatedCostCents === undefined ? null : u.estimatedCostCents / 100,
       });
-    if (!inPeriod(started) && !billed.length && page !== 'analytics') continue;
+    if (
+      !inPeriod(started) &&
+      !billed.length &&
+      page !== 'analytics' &&
+      !(activity && r.finishedAt && inPeriod(r.finishedAt))
+    )
+      continue;
     w.runs.push({
       id: r.id,
       attempt: r.attemptNumber,
@@ -197,6 +216,8 @@ export async function personalDetails(
       executor: r.executorKey,
       subscription,
       started,
+      ...(activity && r.finishedAt ? { finished: r.finishedAt } : {}),
+      ...(activity && !r.startedAt ? { queuedOnly: true } : {}),
       calls: billed,
     });
   }
@@ -207,7 +228,7 @@ export async function personalDetails(
         inPeriod(w.updated) ||
         w.tasks.some((t) => inPeriod(t.time) || !!t.action) ||
         w.steps.some((s) => inPeriod(s.end)) ||
-        w.runs.some((r) => inPeriod(r.started)),
+        w.runs.some((r) => inPeriod(r.started) || (!!r.finished && inPeriod(r.finished))),
   );
   return details;
 }

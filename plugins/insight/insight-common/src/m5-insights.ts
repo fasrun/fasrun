@@ -1,4 +1,4 @@
-import type { PersonalDetails } from './personal-details.js';
+import { activityTypeForKind, type ActivityType, type PersonalDetails } from './personal-details.js';
 // M5 customer-side usage habits & adoption, multi-dimensional attribution, lightweight work feedback, and personal workbench B13-B15 contracts (SF-9 T007, D-7, R-insight-005, TC-INS-003, TC-INS-004).
 // Strictly separated from OpenTelemetry operational observability (telemetry.ts).
 import { z } from 'zod';
@@ -301,6 +301,7 @@ export const PersonalInsightQuerySchema = z
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'toDate must be YYYY-MM-DD')
       .optional(),
     limit: z.number().int().min(1).max(200).optional(),
+    offset: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type PersonalInsightQuery = z.infer<typeof PersonalInsightQuerySchema>;
@@ -380,6 +381,7 @@ export interface PersonalCostsResponse {
 }
 
 export interface PersonalActivityItem {
+  readonly activityType?: ActivityType;
   readonly id: string;
   readonly occurredAt: string;
   readonly kind: 'work_completed' | 'pr_merged' | 'work_needs_human' | 'work_received' | 'feedback_submitted';
@@ -871,6 +873,7 @@ export function computePersonalActivity(input: {
   readonly teamRows: readonly UsageAttributionDailyRecord[];
   readonly teamFeedbacks: readonly WorkFeedbackRecord[];
   readonly limit?: number;
+  readonly offset?: number;
 }): PersonalActivityResponse {
   const memberId = input.scope.memberId;
   const items: PersonalActivityItem[] = [];
@@ -881,6 +884,7 @@ export function computePersonalActivity(input: {
         id: act.id,
         occurredAt: act.occurredAt,
         kind: act.kind,
+        activityType: activityTypeForKind(act.kind),
         workId: act.workId,
         workKey: act.workKey,
         teamId: act.teamId,
@@ -900,6 +904,7 @@ export function computePersonalActivity(input: {
       id: fb.id,
       occurredAt: fb.updatedAt,
       kind: 'feedback_submitted',
+      activityType: '评审',
       workId: fb.workId,
       workKey: null,
       teamId: fb.teamId,
@@ -915,10 +920,11 @@ export function computePersonalActivity(input: {
 
   items.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id));
   const limit = input.limit ?? 50;
+  const offset = input.offset ?? 0;
   return {
     orgId: input.orgId,
     scope: input.scope,
-    items: items.slice(0, limit),
+    items: items.slice(offset, offset + limit),
     totalCount: items.length,
   };
 }

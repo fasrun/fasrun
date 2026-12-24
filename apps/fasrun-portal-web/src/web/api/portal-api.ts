@@ -312,11 +312,36 @@ export const specSource: CatalogSource = {
   createDriftFixWork: (id) =>
     request(specRoot + 'drifts/' + encodeURIComponent(id) + '/create-work', undefined, { confirmed: true }),
 };
+async function loadActivity(days: number, signal: AbortSignal) {
+  type Report = NonNullable<PersonalActivityPageProps['report']>;
+  const url = insightQuery('activity', days) + '&limit=200';
+  const first = await request<Report>(url, signal);
+  if (first.items.length >= first.totalCount) return first;
+  const items = new Map(first.items.map((item) => [item.id, item]));
+  // Only the initial page needs the permission-filtered work details.
+  const next = url.replace('&details=1', '');
+  for (let offset = first.items.length; offset < first.totalCount;) {
+    const page = await request<Report>(next + '&offset=' + offset, signal);
+    if (
+      page.orgId !== first.orgId ||
+      page.scope.memberId !== first.scope.memberId ||
+      page.scope.mode !== first.scope.mode ||
+      JSON.stringify(page.scope.teamIds) !== JSON.stringify(first.scope.teamIds)
+    )
+      throw Error('活动范围已变更，请刷新页面。');
+    if (!page.items.length) break;
+    const before = items.size;
+    for (const item of page.items) items.set(item.id, item);
+    if (items.size === before) throw Error('活动列表已更新，请刷新页面。');
+    offset += page.items.length;
+  }
+  return { ...first, items: [...items.values()] };
+}
+
 export const portalApi = {
   analytics: (offset: number, signal: AbortSignal) =>
     request<NonNullable<PersonalAnalyticsPageProps['report']>>(insightQuery('analytics', offset), signal),
-  activity: (offset: number, signal: AbortSignal) =>
-    request<NonNullable<PersonalActivityPageProps['report']>>(insightQuery('activity', offset), signal),
+  activity: loadActivity,
   costs: (offset: number, signal: AbortSignal) =>
     request<NonNullable<PersonalCostsPageProps['report']>>(insightQuery('costs', offset), signal),
   saveBudget: (policy: Parameters<NonNullable<PersonalCostsPageProps['onSaveBudget']>>[0]) =>
@@ -461,7 +486,7 @@ export const portalApi = {
       home && insights
         ? get<PersonalActivityPageProps['report']>(insightUrl('activity')).catch(() => undefined)
         : insights && path === '/insights/activity'
-          ? get<PersonalActivityPageProps['report']>(insightUrl('activity'))
+          ? loadActivity(0, signal)
           : undefined,
       list<Policy>(policyUrl, governance),
       list<Proposal>(policyUrl + '/proposals', governance),

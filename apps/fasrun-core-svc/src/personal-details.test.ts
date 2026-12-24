@@ -11,6 +11,7 @@ function fixtures(permissions: string[]) {
     workId: 'w',
     callMode: 'team_api',
     startedAt: date,
+    finishedAt: date,
     usageSummary: { promptTokens: 3, completionTokens: 4, estimatedCostCents: 700 },
   };
   const call = {
@@ -26,6 +27,8 @@ function fixtures(permissions: string[]) {
   };
   const task = {
     id: 'task',
+    gateId: 'intake:w',
+    kind: 'waiting_input',
     status: 'pending',
     createdAt: date,
     workId: 'w',
@@ -107,6 +110,8 @@ describe('permission filtered insight details', () => {
     expect((await fixtures([]).read('activity')).works).toEqual([]);
     const { read, repo } = fixtures(['work.view', 'work.answer']);
     const result = await read('activity');
+    expect(result.works[0]?.tasks[0]?.activityType).toBe('评审');
+    expect(result.works[0]?.runs[0]?.finished).toBe(date);
     expect(result.works[0]?.tasks[0]?.action?.options[0]).toMatchObject({ danger: true, id: 'o' });
     expect(result.works[0]?.tasks[1]?.action).toBeUndefined();
     expect(JSON.stringify(result)).not.toContain('hidden');

@@ -1096,3 +1096,35 @@ it('scopes B8–B11 lists, caches and totals to the global team selection, inclu
     vi.unstubAllGlobals();
   }
 });
+
+it('loads all scoped activity batches once per refresh and rejects a changed team', async () => {
+  const { portalApi } = await import('./web/api/portal-api.js');
+  const scope = { memberId: 'm', teamIds: ['a'], mode: 'member' };
+  const first = {
+    orgId: 'org',
+    scope,
+    items: Array.from({ length: 200 }, (_, id) => ({ id: String(id) })),
+    totalCount: 201,
+    details: { works: [] },
+  };
+  const last = { orgId: 'org', scope, items: [{ id: '200' }], totalCount: 201 };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(first))
+    .mockResolvedValueOnce(Response.json(last))
+    .mockResolvedValueOnce(Response.json(first))
+    .mockResolvedValueOnce(Response.json({ ...last, scope: { ...scope, teamIds: ['b'] } }));
+  vi.stubGlobal('fetch', request);
+  try {
+    const signal = new AbortController().signal;
+    const result = await portalApi.activity(7, signal);
+    expect(result.items).toHaveLength(201);
+    expect(result.details).toEqual(first.details);
+    expect(request.mock.calls[0]?.[0]).toContain('details=1&limit=200');
+    expect(request.mock.calls[1]?.[0]).toContain('limit=200&offset=200');
+    expect(request.mock.calls[1]?.[0]).not.toContain('details=');
+    await expect(portalApi.activity(7, signal)).rejects.toThrow('活动范围已变更');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

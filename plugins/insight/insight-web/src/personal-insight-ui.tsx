@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { X, RefreshCw, animateDrawerExit } from '@fasrun/ui';
+import { X, ChevronDown, RefreshCw, animateDrawerExit } from '@fasrun/ui';
 import { insightStyles } from './personal-insight-styles.js';
 export type LoadReport<T> = (offset: number, signal: AbortSignal) => Promise<T>;
 export function useReport<T extends { orgId: string; scope: { memberId: string; teamIds: readonly string[] | null } }>(
@@ -138,11 +138,13 @@ export function Drawer({ title, close, children }: { title: string; close: () =>
   );
 }
 export function Switcher({
+  icons,
   items,
   value,
   change,
   label,
 }: {
+  icons?: Record<string, ReactNode>;
   items: string[];
   value: string;
   change: (item: string) => void;
@@ -152,6 +154,7 @@ export function Switcher({
     <div className="ip-switch" role="group" aria-label={label}>
       {items.map((i) => (
         <button type="button" key={i} aria-pressed={value === i} onClick={() => change(i)}>
+          {icons?.[i]}
           {i}
         </button>
       ))}
@@ -188,6 +191,7 @@ export const dateLabel = (d: string | null) => d?.slice(5) ?? '—';
 export const spanLabel = (s: { fromDate: string | null; toDate: string | null }) =>
   dateLabel(s.fromDate) + ' – ' + dateLabel(s.toDate);
 export function Picker({
+  className,
   label,
   options,
   selected,
@@ -195,6 +199,7 @@ export function Picker({
   shortcut = false,
 }: {
   label: string;
+  className?: string;
   options: { id: string; name: string }[];
   selected: string[];
   change: (ids: string[]) => void;
@@ -231,10 +236,11 @@ export function Picker({
     };
   }, [open, shortcut]);
   return (
-    <div ref={ref} className="ip-popup">
+    <div ref={ref} className={className ? 'ip-popup ' + className : 'ip-popup'}>
       <button type="button" aria-expanded={open} onClick={() => toggle(!open)}>
-        {label}
-        {shortcut && <small>⌘K</small>} ﹀
+        <span>{label}</span>
+        {shortcut && <small>⌘K</small>}
+        <ChevronDown size={13} aria-hidden="true" />
       </button>
       {open && (
         <div className="ip-menu ip-stack">

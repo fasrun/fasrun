@@ -3,10 +3,14 @@ import { Select, Workflow, Plus, X, ChevronRight } from '@fasrun/ui';
 import {
   KNOWLEDGE_WORK_TYPES,
   PROCESS_SPEC_LEVELS,
+  PROCESS_STEPS,
+  PROCESS_GROUPS,
+  processConditions,
   processSpecLevels,
   type ProcessSpecLevel,
   type KnowledgeWorkType,
 } from '@fasrun/plugin-knowledge-common';
+import { Conditions, ConditionEditor, groupsFor } from './ProcessConditions.js';
 import { useTablePage, Sheet, Find, Source } from './KnowledgeControls.js';
 import type { ProcessTemplateView as Flow, KnowledgeWebActions } from './types.js';
 const labels = { feature: '新功能', bug: '缺陷修复', maintenance: '维护', exploration: '技术调研' };
@@ -17,6 +21,7 @@ const levelHelp = {
   clarify: '只澄清与分级，不生成规格或执行代码',
 };
 const steps: Record<string, string> = {
+  ...PROCESS_STEPS,
   'spec.draft_requirements': '起草需求',
   'human.approve_requirements': '确认需求',
   'spec.draft_design': '起草设计',
@@ -32,6 +37,11 @@ const steps: Record<string, string> = {
   'knowledge.collect_retrospectives': '收集复盘',
   'knowledge.generate_weekly_report': '生成周报',
 };
+function maintainer(flow: Flow) {
+  const name = flow.maintainer ?? (flow.isBuiltinDefault ? '系统' : (flow.createdBy ?? '—'));
+  const role = flow.frontPhaseDefinition?.['maintainerRole'];
+  return typeof role === 'string' && role ? name + '（' + role + '）' : name;
+}
 function sequence(flow: Flow) {
   const values = flow.frontPhaseDefinition?.['steps'];
   return Array.isArray(values) ? values.filter((s): s is string => typeof s === 'string') : [];
@@ -53,16 +63,23 @@ function Chain({ flow, mini = false }: { flow: Flow; mini?: boolean }) {
       {!list.length && '未配置步骤'}
       {list.map((s, i) => (
         <Fragment key={i}>
-          {i > 0 && <ChevronRight className="mini-arrow" size={11} />}
+          {i > 0 && <ChevronRight className="mini-arrow" size={10} />}
           <span
             title={s}
-            className={(mini ? 'mini-step-dot' : 'step-node') + (s.startsWith('human.') ? ' human' : ' agent')}
+            className={
+              (mini ? 'mini-step-dot' : 'step-node') +
+              (s.startsWith('human.') ? ' human' : s.startsWith('system.') ? ' system' : ' agent')
+            }
           >
             {label(s)}
           </span>
         </Fragment>
       ))}
-      {all.length > list.length && <span>+{all.length - list.length}</span>}
+      {all.length > list.length && (
+        <span className="mini-more" title={all.slice(list.length).map(label).join(' → ')}>
+          +{all.length - list.length}
+        </span>
+      )}
     </div>
   );
 }
@@ -86,6 +103,8 @@ export function Processes({
         f.name,
         f.description,
         work(f),
+        maintainer(f),
+        ...groupsFor(f).map((g) => PROCESS_GROUPS[g.type] + g.text),
         ...f.applicableWorkTypes,
         ...sequence(f).flatMap((s) => [s, label(s)]),
       ]
@@ -96,7 +115,7 @@ export function Processes({
   const groups = [
     items,
     items.filter((x) => (x.usage ?? 0) >= 20),
-    items.filter((x) => x.flow.applicableWorkTypes.length > 1),
+    items.filter((x) => groupsFor(x.flow).some((g) => g.type !== 'all')),
   ];
   const shown = groups[which]!.sort((a, b) =>
     sort === 'name'
@@ -110,7 +129,7 @@ export function Processes({
     <section className="main-card" data-testid="knowledge-processes-panel">
       <div className="table-toolbar">
         <div className="filter-pill-bar">
-          {['全部流程', '高频使用（≥20次）', '含任一满足规则'].map((v, i) => (
+          {['全部流程', '高频使用（≥20次）', '含任一/排除规则'].map((v, i) => (
             <button
               key={v}
               aria-pressed={which === i}
@@ -155,7 +174,7 @@ export function Processes({
         <table className="data-table">
           <thead>
             <tr>
-              {['处理流程与版本', '适用条件（工单类型）', '前段可信控制流', '近 30 天使用', '操作'].map((h, i) => (
+              {['处理流程与版本', '适用条件', '前段可信控制流', '近 30 天使用', '操作'].map((h, i) => (
                 <th key={h} style={{ width: [24, 31, 23, 10, 12][i] + '%' }}>
                   {h}
                 </th>
@@ -176,19 +195,13 @@ export function Processes({
                         <span className="pill pill-neutral mono">v{f.templateVersion}</span>
                       </div>
                       <div className="wf-sub">
-                        维护人 {f.maintainer ?? f.createdBy ?? (f.isBuiltinDefault ? '系统' : '—')} · 进行中{' '}
-                        {active ?? '—'} 项
+                        维护人 {maintainer(f)} · 进行中 {active ?? '—'} 项
                       </div>
                     </div>
                   </div>
                 </td>
                 <td>
-                  <div className="cond-line">
-                    <span className={'pill ' + (f.applicableWorkTypes.length > 1 ? 'pill-blue' : 'pill-green')}>
-                      {f.applicableWorkTypes.length > 1 ? '任一满足' : '全部满足'}
-                    </span>
-                    工单类型 = {work(f)}
-                  </div>
+                  <Conditions flow={f} />
                 </td>
                 <td>
                   <Chain flow={f} mini />
@@ -304,7 +317,7 @@ export function FlowDetail({
                 v{v.templateVersion} {v.name}
               </b>
               <span>
-                {v.maintainer ?? v.createdBy} · {v.createdAt?.slice(0, 10)} · 近 30 天 {v.usage30d ?? '—'} 次 · 进行中{' '}
+                {maintainer(v)} · {v.createdAt?.slice(0, 10)} · 近 30 天 {v.usage30d ?? '—'} 次 · 进行中{' '}
                 {v.activeCount ?? '—'} 项
               </span>
             </button>
@@ -315,6 +328,8 @@ export function FlowDetail({
           <section className="d-card">
             <h3 className="d-card-title">适用条件</h3>
             {f.description}
+            <Conditions flow={f} />
+            <div>维护人 {maintainer(f)}</div>
             <div>工单类型 · {work(f)}</div>
             <div>
               规格层级 ·{' '}
@@ -376,6 +391,9 @@ export function FlowEditor({
     mark(true);
     setLevels({ allowed, defaultLevel: allowed.includes(levels.defaultLevel) ? levels.defaultLevel : allowed[0]! });
   }
+  const [conditions, setConditions] = useState(() => processConditions(flow?.frontPhaseDefinition));
+  const originalRole = flow?.frontPhaseDefinition?.['maintainerRole'];
+  const [role, setRole] = useState(typeof originalRole === 'string' ? originalRole : '');
   const raw = flow?.frontPhaseDefinition?.['steps'];
   const locked = raw !== undefined && (!Array.isArray(raw) || !raw.every((v) => typeof v === 'string'));
   return (
@@ -389,6 +407,12 @@ export function FlowEditor({
         if (!flow && keys.includes(key.trim())) throw Error('流程标识已存在，请更换标识或编辑已有流程');
         if (!types.length) throw Error('请至少选择一种工单类型');
         if (!name.trim()) throw Error('请填写流程名称');
+        if (conditions.some((c) => !c.rules.length)) throw Error('每个条件组至少选择一项规则');
+        const definition = { ...flow?.frontPhaseDefinition };
+        if (conditions.length) definition['conditions'] = conditions;
+        else delete definition['conditions'];
+        if (role.trim()) definition['maintainerRole'] = role.trim();
+        else delete definition['maintainerRole'];
         await save({
           expectedVersion: flow?.templateVersion ?? 0,
           templateKey: key.trim(),
@@ -396,7 +420,7 @@ export function FlowEditor({
           description,
           applicableWorkTypes: [...types],
           frontPhaseDefinition: {
-            ...flow?.frontPhaseDefinition,
+            ...definition,
             specLevels: levels,
             ...(locked ? {} : { steps: list }),
           },
@@ -416,6 +440,16 @@ export function FlowEditor({
               maxLength={120}
               value={name}
               onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label className="form-field">
+            维护人职责
+            <input
+              className="input field-input"
+              maxLength={40}
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              placeholder="例如团队负责人"
             />
           </label>
           <label className="form-field">
@@ -443,7 +477,7 @@ export function FlowEditor({
         </label>
       </div>
       <section className="d-card" onChange={() => mark(true)}>
-        <h3 className="d-card-title">适用条件 · 工单类型（任一满足）</h3>
+        <h3 className="d-card-title">工单类型（任一满足）</h3>
         <div className="k-row">
           {KNOWLEDGE_WORK_TYPES.map((t) => (
             <label key={t} className="chapter-chip">
@@ -457,6 +491,13 @@ export function FlowEditor({
           ))}
         </div>
       </section>
+      <ConditionEditor
+        value={conditions}
+        change={(rows) => {
+          mark(true);
+          setConditions(rows);
+        }}
+      />
       <section className="d-card" data-testid="process-spec-levels">
         <h3 className="d-card-title">规格层级</h3>
         <div className="wf-sub">勾选新建工作时可用的层级，至少保留一项。保存后，新工作使用此流程的最新版本。</div>

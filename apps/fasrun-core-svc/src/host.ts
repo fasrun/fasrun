@@ -1946,7 +1946,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       schedule ? scheduleRuleService.listRules(orgId, { teamId }) : [],
       knowledgeRepo.listGuidelines(orgId),
       environmentRepository.listNodes(orgId),
-      knowledgeRepo.listProcessTemplates(orgId),
+      knowledgeService.listProcessTemplates(orgId),
     ]);
     // Repository defaults point to immutable versions. Follow the same template key for new launches only.
     const latest = new Map<string, (typeof processes)[number]>();
@@ -2427,7 +2427,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ...item,
         usage30d: counts.get(item.id)?.usage30d ?? 0,
         activeCount: counts.get(item.id)?.activeCount ?? 0,
-        maintainer: names.get(item.createdBy) ?? (item.isBuiltinDefault ? '系统' : item.createdBy),
+        maintainer: names.get(item.createdBy) ?? (item.isBuiltinDefault ? '系统' : '—'),
       }));
     },
     async repoOptions(orgId, repos) {
@@ -2474,7 +2474,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const defaultEnvTemplateId = input.defaultEnvTemplateId ?? previous?.defaultEnvTemplateId ?? environments[0]?.id;
       if (!defaultEnvTemplateId || !environments.some((e) => e.id === defaultEnvTemplateId))
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '环境模板无效');
-      const processes = await knowledgeRepo.listProcessTemplates(orgId);
+      const processes = await knowledgeService.listProcessTemplates(orgId);
       const defaultProcessTemplateId =
         input.defaultProcessTemplateId ??
         previous?.defaultProcessTemplateId ??

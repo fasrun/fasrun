@@ -102,11 +102,12 @@ export function createKnowledgeGovernanceService(
   return {
     async listProcessTemplates(orgId) {
       const existing = await options.repository.listProcessTemplates(orgId);
-      if (existing.length > 0) return existing;
+      const keys = new Set(existing.map((item) => item.templateKey));
 
-      // Lazily seed the 2.17 built-in default process templates for the organization (R-knowledge-001).
+      // Backfill only missing keys, preserving custom versions and repository bindings.
       const seeded: ProcessTemplateRecord[] = [];
       for (const def of BUILT_IN_DEFAULT_PROCESS_TEMPLATES) {
+        if (keys.has(def.templateKey)) continue;
         seeded.push(
           await options.repository.insertProcessTemplate({
             orgId,
@@ -122,7 +123,7 @@ export function createKnowledgeGovernanceService(
           }),
         );
       }
-      return seeded;
+      return [...existing, ...seeded];
     },
 
     async createProcessTemplate(input) {

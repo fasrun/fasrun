@@ -119,6 +119,62 @@ it('filters by model, opens an execution and rejects a refresh outside the activ
     ui.close();
   }
 });
+it('selects the activity period with the shared combobox and keeps the last report on failure', async () => {
+  const loadReport = vi
+    .fn()
+    .mockResolvedValueOnce(activity)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(activity);
+  const ui = render(<PersonalActivityPage report={activity} scopeLabel="示例团队" loadReport={loadReport} />);
+  try {
+    const header = ui.div.querySelector('.ip-head')!;
+    const range = header.querySelector<HTMLButtonElement>('button[role=combobox]')!;
+    const status = header.querySelector('[role=status]')!;
+    const meta = ui.div.querySelector('.ip-tabs-meta')!;
+    expect(header.querySelector('select')).toBeNull();
+    expect(status.textContent).toBe('实时同步');
+    expect(meta.textContent).not.toContain('示例团队');
+    expect(meta.querySelector('strong')?.textContent).toBe('1 项待处理');
+    ui.click('.ip-head [role=combobox]');
+    const choices = header.querySelectorAll<HTMLElement>('[role=option]');
+    expect([...choices].map((o) => o.textContent)).toEqual(['最近 2 天', '最近 7 天', '最近 30 天']);
+    await act(async () => {
+      await Promise.resolve();
+      choices[1]!.click();
+    });
+    expect(loadReport).toHaveBeenCalledWith(7, expect.anything());
+    expect(range.textContent).toBe('最近 7 天');
+    expect(meta.textContent).toContain('最近 7 天');
+    const refresh = header.querySelector<HTMLButtonElement>('button:not([role=combobox])')!;
+    await act(async () => {
+      await Promise.resolve();
+      refresh.click();
+    });
+    expect(status.textContent).toBe('同步失败');
+    expect(range.textContent).toBe('最近 7 天');
+    await act(async () => {
+      await Promise.resolve();
+      refresh.click();
+    });
+    expect(status.textContent).toBe('实时同步');
+    expect(loadReport).toHaveBeenLastCalledWith(7, expect.anything());
+  } finally {
+    ui.close();
+  }
+});
+it('shows only the time range when there is no pending activity and supports switching the activity view', () => {
+  const ui = render(<PersonalActivityPage report={computePersonalActivity(input)} />);
+  try {
+    expect(ui.div.querySelector('.ip-tabs-meta')?.textContent).toBe('最近 2 天');
+    expect(ui.div.querySelector('.ip-live')).toBeNull();
+    ui.click('[data-testid=b15-filter-personal]');
+    expect(ui.div.querySelector('.ip-tabs [aria-pressed=true]')?.textContent).toContain('我的');
+    ui.click('.ip-tools .ip-switch button:last-child');
+    expect(ui.div.querySelector('.ip-tools [aria-pressed=true]')?.textContent).toBe('按工作聚合');
+  } finally {
+    ui.close();
+  }
+});
 it('refreshes a conflicting cross-channel task instead of locally approving it', async () => {
   const onDecide = vi.fn().mockRejectedValue(new Error('conflict'));
   const ui = render(
@@ -154,7 +210,7 @@ for (const theme of ['light', 'dark'] as const)
     'checks all insight surfaces with axe in ' + theme,
     async () => {
       for (const node of [
-        <PersonalActivityPage key="a" report={activity} />,
+        <PersonalActivityPage key="a" report={activity} loadReport={() => Promise.resolve(activity)} />,
         <PersonalCostsPage key="c" report={{ ...computePersonalCosts(input), details }} />,
         <PersonalAnalyticsPage key="b" report={{ ...computePersonalAnalytics(input), details }} />,
       ]) {
@@ -175,3 +231,57 @@ for (const theme of ['light', 'dark'] as const)
     },
     30000,
   );
+
+it('counts all five activity categories and keeps at least one selected until reset', () => {
+  const ui = render(<PersonalActivityPage report={activity} />);
+  try {
+    const button = '.ip-type-picker>button';
+    expect(ui.div.querySelector(button)?.textContent).toBe('类型：评审 · 执行 · 部署 · 规格');
+    ui.click(button);
+    const choices = ui.div.querySelectorAll<HTMLInputElement>('.ip-type-picker input');
+    expect([...choices].map((c) => c.parentElement?.textContent)).toEqual([
+      '执行3',
+      '评审0',
+      '部署1',
+      '规格0',
+      '规则放行0',
+    ]);
+    for (const choice of choices) if (choice.getAttribute('aria-label') !== '部署') act(() => choice.click());
+    expect(ui.div.querySelector('.ip-feed-footer')?.textContent).toContain('显示 1 / 4 条动态');
+    ui.click('.ip-type-picker input[aria-label=部署]');
+    expect(ui.div.querySelector('.ip-type-picker [role=status]')?.textContent).toContain('至少保留');
+    ui.click('.ip-type-picker .ip-menu button:first-child');
+    ui.click('.ip-type-picker .ip-menu button:last-child');
+    expect(ui.div.querySelector('.ip-type-picker .ip-menu')).toBeNull();
+    expect(ui.div.querySelectorAll('.ip-event')).toHaveLength(4);
+  } finally {
+    ui.close();
+  }
+});
+it('groups work with its title, repo, pending state and newest time, and opens the selected entry with Enter', () => {
+  const ui = render(<PersonalActivityPage report={activity} />);
+  try {
+    expect(ui.div.querySelector('.ip-audit a')?.getAttribute('href')).toBe('/admin/audit');
+    expect(ui.div.querySelector('.ip-day')?.textContent).toContain('12 月 14 日 · 周一');
+    expect(ui.div.querySelector('.ip-quote')?.textContent).toBe('确认环境');
+    expect(ui.div.querySelector('.ip-run')?.textContent).toBe('SF-001 · 执行 #2');
+    ui.click('.ip-tools .ip-switch button:last-child');
+    const header = ui.div.querySelector('.ip-work-head')!;
+    for (const text of ['SF-001', '统一结算', 'pay', '有待响应项', '4 条动态 · 最新 06:00'])
+      expect(header.textContent).toContain(text);
+    const rows = ui.div.querySelectorAll<HTMLButtonElement>('.ip-event');
+    act(() => rows[0]!.focus());
+    const press = (key: string) =>
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      });
+    press('ArrowDown');
+    expect(document.activeElement).toBe(rows[1]);
+    press('ArrowUp');
+    expect(document.activeElement).toBe(rows[0]);
+    press('Enter');
+    expect(ui.div.querySelector('dialog')).toBeTruthy();
+  } finally {
+    ui.close();
+  }
+});

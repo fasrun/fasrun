@@ -370,6 +370,16 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal Insights (
     expect(b14.dailySeries.every((d) => d.personalSubscriptionCostUsd === null)).toBe(true);
 
     const b15 = await m5Service.getPersonalActivity({ orgId: XINGHE_ORG_ID, scope: memberScope });
+    const page = await m5Service.getPersonalActivity({
+      orgId: XINGHE_ORG_ID,
+      scope: memberScope,
+      query: { offset: 1, limit: 1 },
+    });
+    expect(page.items).toEqual(b15.items.slice(1, 2));
+    expect(page.totalCount).toBe(b15.totalCount);
+    await expect(
+      m5Service.getPersonalActivity({ orgId: XINGHE_ORG_ID, scope: memberScope, query: { offset: -1 } }),
+    ).rejects.toThrow();
     expect(b15.totalCount).toBe(XINGHE_M5_EXPECTED_INSIGHT_METRICS.productTeamOnly.receivedWorkCount);
     expect(b15.items.every((item) => item.teamId === XINGHE_TEAM_IDS.product)).toBe(true);
     expect(b15.items.filter((item) => item.isPersonal)).toHaveLength(
