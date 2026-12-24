@@ -39,7 +39,7 @@ export type ExecutorStreamEvent =
   | { readonly type: 'status'; readonly status: string; readonly message?: string }
   | { readonly type: 'log'; readonly stream: 'stdout' | 'stderr'; readonly text: string }
   | { readonly type: 'question'; readonly questionId: string; readonly prompt: string }
-  | { readonly type: 'usage'; readonly usage: ExecutionUsageSummary }
+  | { readonly type: 'usage'; readonly usage: ExecutionUsageSummary; readonly cumulative?: boolean }
   | { readonly type: 'quota_exhausted'; readonly retryAfterSeconds?: number; readonly message: string }
   | { readonly type: 'result'; readonly exitCode: number; readonly output: Record<string, unknown> };
 

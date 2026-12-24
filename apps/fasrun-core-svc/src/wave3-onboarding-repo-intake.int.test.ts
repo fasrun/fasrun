@@ -916,6 +916,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           },
         });
       expect(await dispatch(1)).toMatchObject({ dispatched: true, node: { id: chosen }, callMode: 'team_api' });
+      const assigned = await request<{ runs: { nodeCode: string }[] }>(works + '/' + placed.work.id + '?context=1');
+      expect(assigned.runs[0]).toMatchObject({ machine: 'chosen', ownMachine: true });
+      expect(assigned.runs[0]?.nodeCode).toMatch(/^NOD-/);
       // A spare node is idle. A pinned attempt must nevertheless wait for its selected node.
       expect(await dispatch(2)).toMatchObject({ dispatched: false, run: { nodeId: null } });
 
@@ -945,6 +948,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const direct = created.work.id;
       const owner = new pg.Pool({ connectionString: db.ownerUrl });
       try {
+        await owner.query(
+          "UPDATE environment.execution_run SET node_id=$1, call_mode='personal_subscription', usage_summary=$2 WHERE org_id=$3 AND id=$4",
+          [chosen, { promptTokens: 90000, completionTokens: 4000, totalTokens: 94000 }, orgId, firstAttempt.id],
+        );
+        hideUsage = true;
+        const personal = (await context(work.id)).runs.find((r) => r.id === firstAttempt.id);
+        hideUsage = false;
+        expect(personal).toMatchObject({
+          machine: 'chosen',
+          tokens: 94000,
+          promptTokens: 90000,
+          completionTokens: 4000,
+          costCents: 0,
+        });
         const connector = await store.createIntegrationWithEnvelopes({
           orgId,
           provider: 'jira',
@@ -1008,7 +1025,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           if (frame.payload.modelGatewayUrl === local && !JSON.stringify(frame).includes(gatewayAdmin))
             receivedKeys.add(String(frame.payload.modelScopedApiKey));
           const { traceId, parentSpanId, workId } = frame.payload;
-          const send = (kind: 'status' | 'log' | 'question', payload: Record<string, unknown>) =>
+          const send = (kind: 'status' | 'log' | 'question' | 'telemetry', payload: Record<string, unknown>) =>
             client.sendFrame({ kind, runId: frame.runId!, payload: { ...payload, traceId, parentSpanId } });
           send('status', { status: 'running' });
           send('log', { text: 'test log token=should-be-hidden' });
@@ -1018,7 +1035,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             else send('question', { questionId: 'q1', prompt: 'continue?' });
             return;
           }
-          if (workId === direct && frames.length === 1) return;
+          if (workId === direct && frames.length === 1) {
+            send('telemetry', { tokens: { promptTokens: 11, completionTokens: 4, totalTokens: 15 } });
+            return;
+          }
           send('status', {
             status: 'completed',
             summary: 'ok',
@@ -1034,9 +1054,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await vi.waitFor(async () => expect((await context(direct)).runs[0]?.status).toBe('running'), {
           timeout: 5000,
         });
+        const firstRunId = (await context(direct)).latestExecutionId;
+        const snapshot = async () => (await core!.environmentRepository.findRunById(orgId, firstRunId))?.usageSummary;
+        await vi.waitFor(async () => expect(await snapshot()).toMatchObject({ totalTokens: 15 }), { timeout: 5000 });
         await request(works + '/' + direct + '/pause', {});
         await vi.waitFor(() => expect(frames).toContain('cancel'));
         expect((await context(direct)).availableActions).toContain('resume');
+        expect(await snapshot()).toMatchObject({ totalTokens: 15 });
+        // Billed team usage still comes from the model gateway.
+        expect((await context(direct)).runs[0]).toMatchObject({ tokens: 5 });
         await request(works + '/' + direct + '/resume', {});
         for (const id of [direct, synced]) {
           await vi.waitFor(async () => expect((await context(id)).runs[0]?.status).toBe('completed'), {

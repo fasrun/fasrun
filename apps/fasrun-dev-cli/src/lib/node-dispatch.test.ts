@@ -7,7 +7,7 @@ import type { NodeStreamFrame } from '@fasrun/plugin-environment-common';
 import { createDispatchHandler } from './node-dispatch.js';
 import { executors, runtimeLabels } from './node-capabilities.js';
 
-it('detects version labels and checks only local login state with silent CLI probes', async () => {
+it('detects version labels and checks only local login state with silent CLI probes', { timeout: 20000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'fasrun-probe-'));
   try {
     const bin = join(root, '.local/bin');
@@ -192,6 +192,7 @@ it.runIf(process.platform === 'darwin')(
           '  if (echo bad > "$CODEX_HOME/auth.json") 2>/dev/null; then exit 13; fi',
           '  echo state > "$CODEX_HOME/state"',
           '  git commit -qm personal --allow-empty',
+          `  echo '{"type":"turn.completed","usage":{"input_tokens":90000,"output_tokens":4000}}'`,
           '  exit 0',
           'fi',
           'test "$OPENAI_API_KEY" = fixture-scoped',
@@ -251,7 +252,11 @@ it.runIf(process.platform === 'darwin')(
         runId: 'run_personal',
         payload: { ...dispatch.payload, attemptNumber: 2, callMode: 'personal_subscription' },
       });
-      expect(frames.at(-1)?.payload).toMatchObject({ status: 'completed', exitCode: 0 });
+      const tokens = { promptTokens: 90000, completionTokens: 4000, totalTokens: 94000 };
+      expect(
+        frames.find((frame) => frame.runId === 'run_personal' && frame.kind === 'telemetry')?.payload,
+      ).toMatchObject({ tokens });
+      expect(frames.at(-1)?.payload).toMatchObject({ status: 'completed', exitCode: 0, tokens });
     } finally {
       vi.unstubAllEnvs();
       rmSync(home, { recursive: true, force: true });

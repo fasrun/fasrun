@@ -68,7 +68,11 @@ describe('Claude Code adapter (TC-DSP-006)', () => {
         }),
       ),
     ).toMatchObject([
-      { type: 'usage', usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30, estimatedCostCents: 12 } },
+      {
+        type: 'usage',
+        cumulative: true,
+        usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30, estimatedCostCents: 12 },
+      },
       { type: 'result', exitCode: 0 },
     ]);
   });

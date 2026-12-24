@@ -245,7 +245,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
               attemptNumber,
               branchName: 'branch-' + attemptNumber,
               updatedAt: '2026-10-01T00:00:00Z',
-              status: attemptNumber === 3 ? 'waiting_input' : 'completed',
+              status: attemptNumber === 3 ? 'waiting_input' : 'failed',
               tokens: attemptNumber === 3 ? 128000 : 45000,
               costCents: attemptNumber === 3 ? 482 : 137,
               callMode: 'team_api' as const,
@@ -282,7 +282,12 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
         '查看终端',
       );
       click('.wi-run-table tr:nth-child(2) .wi-run-link');
-      expect(container.querySelector('.wr-heading .wi-top b')?.textContent).toBe('执行 #2');
+      expect(container.querySelector('.wr-heading h2')?.textContent).toBe('执行 #2');
+      expect(container.querySelector('.wr-heading .wi-status')?.textContent).toBe('失败');
+      expect(container.querySelector('.wr-body .wi-progress [data-state=failed] small')?.textContent).toBe(
+        '第 2 次执行失败',
+      );
+      expect(container.querySelector('.wr-heading .wi-status[data-state=failed] svg')).toBeTruthy();
       expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45k tokens');
       expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45k tokens');
       expect(container.querySelector<HTMLInputElement>('.wr-compose input')?.value).toBe('');
@@ -833,6 +838,11 @@ it.each(['light', 'dark'] as const)(
                     id: 'run_1',
                     executionCode: 'EXE-1001-1',
                     traceId: 'trace1',
+                    callMode: 'personal_subscription',
+                    tokens: 94000,
+                    nodeCode: 'NOD-001',
+                    machine: 'lin-mbp',
+                    machineOwner: '林夏',
                     attemptNumber: 1,
                     updatedAt: new Date().toISOString(),
                     status: 'running',
@@ -856,15 +866,21 @@ it.each(['light', 'dark'] as const)(
       const panel = document.querySelector<HTMLElement>('[role=dialog]')!;
       expect(panel.textContent).toContain('测试分片');
       expect(loadLogs).toHaveBeenCalledTimes(1);
-      expect(panel.querySelector('a[href*="/admin/traces?work="]')?.getAttribute('href')).toContain(
-        'work=WRK-1001&execution=EXE-1001-1&trace=trace1',
-      );
-      expect(panel.querySelector('h2 .wr-copy')?.textContent).toBe('EXE-1001-1');
+      expect(panel.querySelector('.wr-heading .wr-usage')?.textContent).toBe('¥0.00 · 94k tokens');
+      expect(panel.querySelector('.wr-bottom')?.textContent).toContain('¥0.00 · 94k tokens');
+      expect(panel.querySelector('.wr-toolbar .wi-terminal')).toBeTruthy();
+      for (const selector of ['.wr-meta', '.wi-side'])
+        expect(panel.querySelector(selector)?.textContent).toContain('lin-mbp（林夏）');
+      expect(panel.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1001-1');
+      expect(panel.querySelector('.wr-heading')?.textContent).not.toMatch(/执行 ID|Trace ID|第 1 次执行/);
+      expect(panel.querySelector('.wr-heading .wi-top .wr-copy')?.textContent).toBe('EXE-1001-1');
       const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
       try {
         act(() => {
-          panel.querySelector<HTMLButtonElement>('h2 .wr-copy')!.click();
+          panel.querySelector<HTMLButtonElement>('.wr-heading .wi-top .wr-copy')!.click();
+          panel.querySelector<HTMLButtonElement>('.wr-heading h2 .wr-copy')!.click();
         });
+        expect(clipboard).toHaveBeenCalledTimes(2);
         expect(clipboard).toHaveBeenCalledWith('EXE-1001-1');
       } finally {
         clipboard.mockRestore();
@@ -878,9 +894,6 @@ it.each(['light', 'dark'] as const)(
         });
       expect(panel.querySelector('.fr-drawer-panel .wr-log')?.textContent).toContain('测试分片');
       expect(panel.querySelector('.wr-live')?.textContent).toContain('1 行');
-      expect(panel.querySelector('.wr-ids')?.getAttribute('aria-expanded')).toBe('false');
-      await click('执行 ID / Trace ID');
-      expect(panel.querySelector('.wr-ids')?.getAttribute('aria-expanded')).toBe('true');
       await click('刷新日志');
       expect(loadLogs.mock.calls.length).toBeGreaterThan(1);
       const result = await axe.run(panel);
@@ -889,6 +902,14 @@ it.each(['light', 'dark'] as const)(
       expect(intervene).not.toHaveBeenCalled();
       await click('确认暂停');
       expect(intervene).toHaveBeenCalledWith('pause');
+      await click('返回执行列表');
+      act(() => {
+        panel.querySelector<HTMLButtonElement>('.wi-run-buttons button[aria-expanded]')!.click();
+      });
+      expect(panel.querySelector('a[href*="/admin/traces?work="]')?.getAttribute('href')).toContain(
+        'work=WRK-1001&execution=EXE-1001-1&trace=trace1',
+      );
+
       expect(container.isConnected).toBe(true);
     } finally {
       unmount();

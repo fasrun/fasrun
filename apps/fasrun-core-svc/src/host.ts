@@ -3846,7 +3846,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       // Whitelist display fields. Never serialize raw step metadata, logs or credentials.
       if ((request.query as { context?: string }).context === '1') {
-        const [steps, runs, layers, logAccess, people, versions, costAccess, nodeAccess, todos] = await Promise.all([
+        const [steps, runs, layers, logAccess, people, versions, costAccess, nodeScope, todos] = await Promise.all([
           orchestrationRepository.listStepRunsByWork(principal.orgId, work.id),
           environmentRepository.listRunsByWork(principal.orgId, work.id),
           specRepo.listSpecLayersByWork(principal.orgId, work.id),
@@ -3864,12 +3864,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             scopeType: work.teamId ? 'team' : 'organization',
             scopeId: work.teamId ?? principal.orgId,
           }),
-          wrappedHostAuth?.authorize?.({
-            principal,
-            permission: 'node.view',
-            scopeType: work.teamId ? 'team' : 'organization',
-            scopeId: work.teamId ?? principal.orgId,
-          }),
+          machineScope(request),
           todoNotificationService.listTodos({
             orgId: principal.orgId,
             workId: work.id,
@@ -3889,11 +3884,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             : undefined;
         const pinned = ownLaunch && ownLaunch.placement !== 'auto' ? ownLaunch.placement.nodeId : undefined;
         const nodes =
-          nodeAccess?.allowed && (pinned || visibleRuns.some((r) => r.nodeId))
-            ? await environmentRepository.listNodes(principal.orgId)
-            : [];
+          pinned || visibleRuns.some((r) => r.nodeId) ? await environmentRepository.listNodes(principal.orgId) : [];
         const machines = new Map(
           nodes
+            .filter(nodeScope.visible)
             .filter((n) => !n.teamIds.length || (work.teamId && n.teamIds.includes(work.teamId)))
             .map((n) => [n.id, n]),
         );
@@ -4053,12 +4047,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 executorKey,
                 callMode,
                 ...machineInfo(nodeId),
-                ...(costAccess?.allowed && callMode === 'team_api'
-                  ? (usageByRun.get(id) ??
-                    (usageSummary
-                      ? { tokens: usageSummary.totalTokens, costCents: usageSummary.estimatedCostCents }
-                      : {}))
-                  : {}),
+                ...(callMode === 'personal_subscription'
+                  ? {
+                      costCents: 0,
+                      ...(usageSummary
+                        ? {
+                            tokens: usageSummary.totalTokens,
+                            promptTokens: usageSummary.promptTokens,
+                            completionTokens: usageSummary.completionTokens,
+                          }
+                        : {}),
+                    }
+                  : costAccess?.allowed && callMode === 'team_api'
+                    ? (usageByRun.get(id) ??
+                      (usageSummary
+                        ? { tokens: usageSummary.totalTokens, costCents: usageSummary.estimatedCostCents }
+                        : {}))
+                    : {}),
                 status,
                 branchName,
                 attemptNumber,

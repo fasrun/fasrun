@@ -1,8 +1,9 @@
 import { TicketBadge } from '@fasrun/ui';
-import { RunIds, useRunLogs } from './RunDetails.js';
+import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Clock,
+  XCircle,
   Play,
   RefreshCw,
   GitBranch,
@@ -53,7 +54,7 @@ export function runSummary({ work, run, canViewCost, planned, loading, failed }:
   const state = run?.status ?? (!loading && !failed && work.status === 'waiting_input' ? 'waiting_input' : undefined);
   const cost =
     mode === 'personal_subscription'
-      ? '个人订阅'
+      ? '¥0.00'
       : run?.costCents != null
         ? formatCostDisplay({ callMode: 'team_api', costCents: run.costCents }).displayText
         : '¥—';
@@ -63,7 +64,11 @@ export function runSummary({ work, run, canViewCost, planned, loading, failed }:
       : run.tokens >= 1000 && run.tokens % 1000 === 0
         ? run.tokens / 1000 + 'k'
         : run.tokens.toLocaleString();
-  const usage = mode === 'personal_subscription' ? cost : canViewCost ? cost + ' · ' + tokens + ' tokens' : '';
+  const usage = mode === 'personal_subscription' || canViewCost ? cost + ' · ' + tokens + ' tokens' : '';
+  const machineInfo = run ?? planned;
+  const machine = machineInfo?.machine;
+  const machineLabel =
+    machine && machineInfo?.machineOwner ? machine + '（' + machineInfo.machineOwner + '）' : machine;
   const branchName = run ? run.branchName : (planned?.branch ?? work.launch?.branch);
   // Only abbreviate the system-generated branch. Keep the real Git ref in the tooltip.
   const branch = branchName && displayRunBranch(branchName, work.id, work.key);
@@ -73,7 +78,10 @@ export function runSummary({ work, run, canViewCost, planned, loading, failed }:
       : planned?.executor === 'auto' && !run
         ? '自动选择执行器'
         : '执行器待定',
-    machine: run ? run.machine : (planned?.machine ?? (planned?.auto ? '自动调度' : '机器待定')),
+    machine:
+      machineLabel ||
+      (run ? (run.status === 'queued' ? '等待派工' : '未记录执行机器') : planned?.auto ? '自动调度' : '机器待定'),
+    machineTitle: [machineLabel, machineInfo?.nodeCode].filter(Boolean).join(' · '),
     branch,
     branchName,
     mode: mode === 'team_api' ? '团队 API' : mode === 'personal_subscription' ? '个人订阅' : '—',
@@ -90,11 +98,11 @@ export function runElapsed(run: Run | undefined, now: number) {
   const finished = Date.parse(run?.finishedAt ?? '');
   const base = run?.activeElapsedMs ?? 0;
   const snapshot = base > 0 && Number.isFinite(updated) ? updated : started;
-  return running && Number.isFinite(snapshot)
-    ? base + Math.max(0, now - snapshot)
-    : !base && Number.isFinite(started) && Number.isFinite(finished) && run?.activeElapsedMs == null
-      ? Math.max(0, finished - started)
-      : base;
+  if (running && Number.isFinite(snapshot)) return base + Math.max(0, now - snapshot);
+  if (base > 0) return base;
+  // A control-plane cancellation can finish the run before the node reports its active time.
+  if (Number.isFinite(started) && finished >= started) return finished - started;
+  return undefined;
 }
 export function RunClock({ run, stage }: { run: Run | undefined; stage?: boolean }) {
   const [now, setNow] = useState(Date.now);
@@ -106,11 +114,17 @@ export function RunClock({ run, stage }: { run: Run | undefined; stage?: boolean
     return () => clearInterval(timer);
   }, [running, run?.id]);
   const elapsed = runElapsed(run, now);
-  if (stage) return <>{formatDurationChinese(elapsed)} · 进行中</>;
+  const wallTime = !running && !run?.activeElapsedMs && elapsed != null;
+  const seconds = elapsed == null ? 0 : Math.floor(elapsed / 1000) % 60;
+  const duration =
+    elapsed == null
+      ? '—'
+      : formatDurationChinese(elapsed) + (elapsed >= 3600000 && seconds ? ' ' + seconds + ' 秒' : '');
+  if (stage) return <>{duration} · 进行中</>;
   return (
-    <span className="wr-clock">
+    <span className="wr-clock" title={wallTime ? '按开始和结束时间计算，可能包含等待时间' : undefined}>
       <Clock size={13} />
-      已运行 {run ? formatDurationChinese(elapsed) : '—'}
+      {wallTime ? '已历时' : '已运行'} {duration}
     </span>
   );
 }
@@ -118,9 +132,29 @@ export function RunHeading(
   props: Props & { controls: ReactNode; context: InspectorContext | undefined; back: () => void; list: () => void },
 ) {
   const { work, run } = props;
-  const [showIds, setShowIds] = useState(false);
-  const [copied, setCopied] = useState('');
-  const { title, status, state, agent, mode, usage, machine, branch, branchName } = runSummary(props);
+  const [copyMessage, setCopyMessage] = useState('');
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(title);
+      setCopyMessage('已复制');
+    } catch {
+      setCopyMessage('请手动复制');
+    }
+  }
+  const { title, status, state, agent, mode, usage, machine, machineTitle, branch, branchName } = runSummary(props);
+  const code = run?.executionCode ? (
+    <button
+      type="button"
+      className="wr-link wr-copy"
+      aria-label={'复制执行编号 ' + title}
+      title="点击复制执行编号"
+      onClick={() => void copyCode()}
+    >
+      {title}
+    </button>
+  ) : (
+    <b title={run?.id ?? '尚无执行编号'}>{title}</b>
+  );
   return (
     <div className="wi wi-heading wr-heading" data-full="true">
       <div className="wi-line wi-top">
@@ -128,45 +162,13 @@ export function RunHeading(
         <button className="wr-link wr-crumb" title={work.key + ' ' + work.title} onClick={props.back}>
           {work.key} {work.title}
         </button>{' '}
-        <TicketBadge ticket={work} /> › <b title={run?.id ?? '尚无执行编号'}>{title}</b>
-        {run && props.context && state !== 'queued' && (
-          <button
-            type="button"
-            className="wr-link wi-right wr-ids"
-            aria-expanded={showIds}
-            onClick={() => setShowIds(!showIds)}
-          >
-            执行 ID{run.traceId && ' / Trace ID'}
-          </button>
-        )}
+        <TicketBadge ticket={work} /> ›{code}
+        {copyMessage && <small role="status">{copyMessage}</small>}
       </div>
       <div className="wi-line wi-title">
-        <h2>
-          {run?.executionCode ? (
-            <button
-              type="button"
-              className="wr-copy"
-              aria-label={'复制执行编号 ' + title}
-              title="点击复制执行编号"
-              onClick={() => {
-                void navigator.clipboard.writeText(title).then(
-                  () => setCopied(title),
-                  () => setShowIds(true),
-                );
-              }}
-            >
-              {title}
-            </button>
-          ) : (
-            title
-          )}
-        </h2>
-        {run?.executionCode && (
-          <small role="status">
-            {copied === title ? '已复制 · ' : ''}第 {run.attemptNumber} 次执行
-          </small>
-        )}
+        <h2>{run ? code : '执行详情'}</h2>
         <span className="wi-status" data-state={state}>
+          {state === 'failed' && <XCircle size={13} aria-hidden="true" />}
           {state === 'running' && <Play size={11} />}
           {state === 'waiting_input' && <MessageSquare size={12} />}
           {status}
@@ -176,7 +178,7 @@ export function RunHeading(
             <code
               className="wr-usage"
               title={
-                props.canViewCost && run?.promptTokens != null && run.completionTokens != null
+                (props.canViewCost || mode === '个人订阅') && run?.promptTokens != null && run.completionTokens != null
                   ? title +
                     ' · 输入 ' +
                     run.promptTokens.toLocaleString() +
@@ -197,7 +199,7 @@ export function RunHeading(
       </div>
       <div className="wi-line wr-meta">
         {machine && (
-          <span>
+          <span title={machineTitle}>
             <Monitor size={13} />
             {machine}
           </span>
@@ -231,11 +233,7 @@ export function RunHeading(
         </span>{' '}
         <span>· 模型调用：{mode}</span>
       </div>
-      {run && props.context && (
-        <div hidden={!showIds && state !== 'queued'}>
-          <RunIds run={run} context={props.context} />
-        </div>
-      )}
+      {run && props.context && state === 'queued' && <QueueReason run={run} context={props.context} />}
     </div>
   );
 }
@@ -251,7 +249,7 @@ export function RunBody(
   },
 ) {
   const { work, run, context, decision, waited } = props;
-  const { agent, mode, usage, status, state, machine, branch, branchName, title } = runSummary(props);
+  const { agent, mode, usage, status, state, machine, machineTitle, branch, branchName, title } = runSummary(props);
   const [chat, setChat] = useState(false);
   const [query, setQuery] = useState('');
   const { logs, lines, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);
@@ -284,13 +282,13 @@ export function RunBody(
   const showQuestion =
     decision && match([decision.prompt, author, time, ...decision.options.map((o) => o.label)].join(' '));
   const showPrompt = match(work.key + ' ' + work.title);
-  const terminalName = [run?.executorKey === 'agy' ? agent : run?.executorKey, machine?.split('（')[0], branch]
+  const terminalName = [run?.executorKey === 'agy' ? agent : run?.executorKey, (run ?? props.planned)?.machine, branch]
     .filter(Boolean)
     .join(' — ');
   const specVersion = Math.max(0, ...(context?.layers ?? []).map((l) => l.version));
   const fields = [
     ['执行器', agent],
-    ['机器', machine ?? '—'],
+    ['机器', machine, machineTitle || machine],
     ['模型调用', mode === '团队 API' ? '团队 API · 经模型网关' : mode],
     [run ? '分支' : '目标分支', branch ?? '—', branchName],
     ['规格', specLabel(work) + (specVersion ? ' · v' + specVersion : '')],
@@ -318,7 +316,7 @@ export function RunBody(
                 对话
               </button>
               <button aria-pressed={!chat} onClick={() => setChat(false)}>
-                <Terminal size={13} />
+                <Terminal size={13} className="wi-terminal" />
                 终端
               </button>
             </div>
@@ -481,7 +479,7 @@ export function RunBody(
             {!chat && (
               <div className="wi-line wr-bar wr-bottom">
                 {agent} · {mode}
-                <span className="wi-right">{usage && mode !== '个人订阅' && usage + ' · '}UTF-8</span>
+                <span className="wi-right">{usage && usage + ' · '}UTF-8</span>
               </div>
             )}
           </div>

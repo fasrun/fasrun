@@ -1,7 +1,7 @@
 import { WorkRuns } from './WorkRuns.js';
 import { TicketBadge } from '@fasrun/ui';
 import { useInterventions, type Intervention } from './RunDetails.js';
-import { RunClock, RunHeading, RunBody, displayRunBranch } from './RunInspector.js';
+import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   PenLine,
@@ -26,7 +26,7 @@ import { inspectorStyles } from './work-inspector-styles.js';
 export interface MachineInfo {
   nodeCode?: string | null;
   machine?: string | undefined;
-  machineOwner?: string;
+  machineOwner?: string | undefined;
   ownMachine?: boolean;
 }
 export interface InspectorContext {
@@ -215,24 +215,29 @@ function Timeline({
     const span = Math.max(...ends) - Math.min(...starts);
     if (span >= 0 && Number.isFinite(span)) durations.set(2, span);
   }
-  const elapsed = (run ?? context?.runs[0])?.activeElapsedMs;
+  const currentRun = run ?? context?.runs[0];
+  const attempt = currentRun?.attemptNumber ?? row.work.latestRun?.attemptNumber;
+  const elapsed = runElapsed(currentRun, Date.now());
   if (elapsed != null) durations.set(3, elapsed);
   return (
     <section className="wi-card wi-progress">
       <h3>阶段进度</h3>
       <ol>
-        {row.stages.map(({ name, status }, i) => {
+        {row.stages.map(({ name, status: workStatus }, i) => {
+          const status = run?.status === 'failed' && i >= 3 ? (i === 3 ? 'failed' : 'pending') : workStatus;
           const ms = durations.get(i);
           const text =
-            status === 'failed' && i === 4 && row.work.progress?.failedChecks
-              ? row.check.replace('× ', '')
-              : status === 'completed' && ms != null
-                ? formatDurationChinese(ms)
-                : status === 'pending' || status === 'completed'
-                  ? '—'
-                  : status === 'waiting'
-                    ? waited || '等待处理'
-                    : labels[status];
+            status === 'failed' && i === 3 && attempt
+              ? '第 ' + attempt + ' 次执行失败'
+              : status === 'failed' && i === 4 && row.work.progress?.failedChecks
+                ? row.check.replace('× ', '')
+                : status === 'completed' && ms != null
+                  ? formatDurationChinese(ms)
+                  : status === 'pending' || status === 'completed'
+                    ? '—'
+                    : status === 'waiting'
+                      ? waited || '等待处理'
+                      : labels[status];
           return (
             <li key={name} data-state={status}>
               <i aria-hidden="true">
