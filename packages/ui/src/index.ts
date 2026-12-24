@@ -1,3 +1,4 @@
+export { animateDrawerExit } from './drawer-motion.js';
 export {
   TopProgressBar,
   SystemBanner,

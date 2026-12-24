@@ -185,6 +185,10 @@ export const knowledgeStyles = `
 .knowledge-page .param-table tr { border-bottom: 1px solid var(--border-subtle); }
 .knowledge-page .param-table tr:last-child { border-bottom: none; }
 .knowledge-page .param-table th { width: 122px; text-align: left; vertical-align: top; padding: 9px 10px 9px 0; font-weight: 500; color: var(--text-muted); }
+.knowledge-page .level-options th {width:auto; vertical-align:middle}
+.knowledge-page .level-options th:first-child {width:26%}
+.knowledge-page .level-options :is(th,td):last-child {width:18%;text-align:center;padding-inline:0}
+.knowledge-page .level-options input {accent-color:var(--brand-600)}
 .knowledge-page .param-table td { padding: 9px 0; color: var(--text-primary); line-height: 1.55; }
 .knowledge-page .ver-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 8px; background: var(--bg-subtle); font-size: 12.5px; flex-wrap: wrap; }
 .knowledge-page .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

@@ -16,6 +16,7 @@ export interface WorkIntakeRequest {
   readonly projectId: string;
   readonly sourceEventKey: string;
   readonly source: string;
+  readonly intakeChannel?: 'github_webhook' | 'github_sync';
   readonly title: string;
   readonly teamId?: string;
   readonly repo?: string;
@@ -260,7 +261,10 @@ export function createWorkIntakeService(options: {
         createdBy: request.triggerMemberId,
       });
 
-      const frontPlan = buildFrontPlan(request);
+      const basePlan = buildFrontPlan(request);
+      const frontPlan = request.intakeChannel
+        ? { ...basePlan, metadata: { ...basePlan.metadata, intakeChannel: request.intakeChannel } }
+        : basePlan;
       const frontCfv = await options.repository.appendControlFlowVersion({
         orgId: request.orgId,
         workId: createdWork.id,

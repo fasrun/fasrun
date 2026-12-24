@@ -7,7 +7,7 @@ import {
   type TodoStatus,
 } from '@fasrun/plugin-entry-common';
 import type { DocsService, EntryEventStreamHub, TodoNotificationService } from '@fasrun/plugin-entry-node';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 export interface RegisterEntryDocsRoutesOptions {
   readonly prefix?: string;
@@ -18,6 +18,7 @@ export interface RegisterEntryTodoNotificationRoutesOptions {
   readonly prefix?: string;
   readonly todoNotificationService: TodoNotificationService;
   readonly eventHub: EntryEventStreamHub;
+  readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly resolveActorName?: (orgId: string, memberId: string) => Promise<string | undefined>;
 }
 
@@ -48,12 +49,16 @@ export function registerEntryTodoNotificationRoutes(
         workId?: string;
         mineOnly?: string;
       };
+      const scope = options.teamScope?.(request);
+      if (scope && query.teamId && scope !== query.teamId)
+        return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+      const teamId = scope ?? query.teamId;
       const mineOnly = query.mineOnly !== 'false';
       const memberId = principal.memberId ?? principal.principalId;
       const items = await svc.listTodos({
         orgId: principal.orgId,
         ...(mineOnly ? { memberId } : {}),
-        ...(query.teamId ? { teamId: query.teamId } : {}),
+        ...(teamId ? { teamId } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.workId ? { workId: query.workId } : {}),
       });
@@ -84,32 +89,62 @@ export function registerEntryTodoNotificationRoutes(
         freeTextAnswer?: string;
         adoptedRecommendation?: boolean;
         decision?: 'approve' | 'reject' | 'adopt_recommendation' | 'answer';
-        actorName?: string;
+        confirmedRisk?: boolean;
       };
       const actorId = principal.memberId ?? principal.principalId;
       const baseName =
-        body.actorName?.trim() ||
-        principal.actorDisplay ||
-        (await options.resolveActorName?.(principal.orgId, actorId)) ||
-        actorId;
+        principal.actorDisplay || (await options.resolveActorName?.(principal.orgId, actorId)) || actorId;
       const resolvedName = formatDelegatedActorDisplay(baseName, principal.clientName);
       const effectiveAnswerText = body.answerText ?? body.freeTextAnswer;
       const effectiveDecision = body.decision ?? (body.adoptedRecommendation ? 'adopt_recommendation' : undefined);
 
+      const todo = await svc.getTodo(principal.orgId, params.id);
+      const teamId = options.teamScope?.(request);
+      if (!todo || (teamId && todo.teamId !== teamId))
+        return reply.status(404).send({ status: 404, code: 'entry.todo_not_found' });
+      if (!todo.assigneeMemberIds.includes(actorId))
+        return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+      const card = todo.decisionCard;
+      const note = typeof effectiveAnswerText === 'string' ? effectiveAnswerText.trim() : '';
+      const recommendation = card.recommendedOptionId ?? card.options.find((o) => o.recommended)?.id;
+      const selected =
+        body.selectedOptionId ?? (effectiveDecision === 'adopt_recommendation' ? recommendation : undefined);
+      const choice = card.options.find((o) => o.id === selected);
+      if (
+        (body.selectedOptionId !== undefined && !choice) ||
+        ((effectiveDecision === 'approve' || effectiveDecision === 'reject') && !choice) ||
+        (!choice && (!card.allowFreeTextAnswer || !note)) ||
+        (effectiveAnswerText !== undefined && typeof effectiveAnswerText !== 'string') ||
+        (note && !card.allowFreeTextAnswer && !choice?.requireNote) ||
+        (choice?.requireNote && !note) ||
+        (choice?.danger && body.confirmedRisk !== true) ||
+        (effectiveDecision === 'adopt_recommendation' && (!choice || choice.id !== recommendation)) ||
+        (effectiveDecision && !['approve', 'reject', 'adopt_recommendation', 'answer'].includes(effectiveDecision)) ||
+        (body.channel && !['workbench', 'feishu', 'github', 'cli', 'mcp'].includes(body.channel)) ||
+        (choice &&
+          ['approve', 'reject'].includes(choice.value) &&
+          effectiveDecision &&
+          effectiveDecision !== 'adopt_recommendation' &&
+          effectiveDecision !== choice.value)
+      )
+        return reply
+          .status(400)
+          .send({ status: 400, code: 'entry.invalid_answer', detail: '请检查处理选项、必填说明与风险确认。' });
       const result = await svc.resolveTodo({
         orgId: principal.orgId,
         todoId: params.id,
         actorId,
         actorName: resolvedName,
         channel: body.channel ?? 'workbench',
-        ...(body.selectedOptionId ? { selectedOptionId: body.selectedOptionId } : {}),
-        ...(effectiveAnswerText !== undefined ? { answerText: effectiveAnswerText } : {}),
+        ...(choice ? { selectedOptionId: choice.id } : {}),
+        ...(note ? { answerText: note } : {}),
         ...(effectiveDecision ? { decision: effectiveDecision } : {}),
         requestId: String(request.id),
       });
       const primary = result.resolvedTodos.find((t) => t.id === params.id) ?? result.resolvedTodos[0];
       return reply.status(200).send({
         ...result,
+        syncResults: result.syncResults.map(({ channel, synced }) => ({ channel, synced })),
         ...(primary
           ? {
               todo: primary,

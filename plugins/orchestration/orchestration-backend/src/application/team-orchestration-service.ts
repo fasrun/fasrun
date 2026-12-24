@@ -10,6 +10,9 @@ import {
   DispatchReorderInputSchema,
   TransferWorkInputSchema,
   type CreateWorkbenchWorkResult,
+  type WorkLaunch,
+  type PlanDocument,
+  type CreateWorkbenchWorkPayload,
   type DispatchBudgetReleaseResult,
   type DispatchReorderResult,
   type TransferWorkResult,
@@ -48,6 +51,7 @@ export interface CreateTeamOrchestrationServiceOptions {
     readonly actorId: string;
     readonly requestId: string;
   }) => Promise<void>;
+  readonly validateLaunch?: (payload: CreateWorkbenchWorkPayload) => Promise<string | undefined>;
   readonly decideBudgetRelease?: BudgetReleaseDeciderHook;
   readonly onBudgetReleaseApproved?: (input: {
     readonly orgId: string;
@@ -61,6 +65,38 @@ export interface CreateTeamOrchestrationServiceOptions {
 
 const TERMINAL_WORK_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 
+function workbenchPlan(version: string, launch?: WorkLaunch): PlanDocument {
+  const plan = buildDefaultFrontPhasePlan(version);
+  if (!launch) return plan;
+  const specLayers =
+    launch.specLevel === 'clarify'
+      ? []
+      : launch.specLevel === 'small'
+        ? ['requirements']
+        : ['requirements', 'design', 'tasks'];
+  plan.metadata = { launch, specLayers };
+  if (launch.specLevel === 'clarify') {
+    // This front phase ends at the existing triage-confidence command. It has no drafting or PR gate.
+    plan.steps = [
+      {
+        id: 'front_triage',
+        kind: 'system',
+        catalogKey: 'orchestration.triage_confidence',
+        catalogVersion: '1.0.0',
+        dependsOn: [],
+        inputs: { work: { from: 'initial', key: 'workRef', type: 'data_ref' } },
+        outputs: { confidence: 'string' },
+        requiredPermissions: ['work.create'],
+        estimatedCostCents: 0,
+      },
+    ];
+  } else if (launch.specLevel === 'small') {
+    // Keep validation and the requirement reviewer gate.
+    plan.steps[0]!.taskRef = 'requirements';
+  }
+  return plan;
+}
+
 export function createTeamOrchestrationService(
   options: CreateTeamOrchestrationServiceOptions,
 ): TeamOrchestrationService {
@@ -71,9 +107,9 @@ export function createTeamOrchestrationService(
     let frontCfv = existing.currentCfvId
       ? await options.repository.findControlFlowVersionById(orgId, existing.currentCfvId)
       : undefined;
-    if (!frontCfv) {
+    if (!frontCfv || frontCfv.phase !== 'front') {
       const versions = await options.repository.listControlFlowVersions(orgId, existing.id);
-      frontCfv = versions[0];
+      frontCfv = versions.find((v) => v.phase === 'front' && v.versionNumber === 1);
     }
     if (!frontCfv) {
       const fallbackPlan = buildDefaultFrontPhasePlan(existing.processTemplateId ?? 'wf-front-1.0.0');
@@ -116,6 +152,14 @@ export function createTeamOrchestrationService(
           problemCode: 'orchestration.work_not_found',
         });
       }
+      const front =
+        existing.source === 'workbench' && existing.phase === 'front' && existing.currentCfvId
+          ? await options.repository.findControlFlowVersionById(input.orgId, existing.currentCfvId)
+          : undefined;
+      const onlyTriage =
+        front?.planDocument.steps.some((s) => s.id === 'front_triage') && front.planDocument.steps.length === 1;
+      if (onlyTriage && (existing.triggerMemberId !== input.actorId || TERMINAL_WORK_STATUSES.has(existing.status)))
+        throw new FasrunError(ErrorCodes.CONFLICT, '当前工作不能继续澄清');
       const trimmedReason = input.reason.trim().slice(0, 1000);
       const enteredClarificationLoop = input.confidence === 'low';
       const nextPendingItems = enteredClarificationLoop
@@ -137,6 +181,12 @@ export function createTeamOrchestrationService(
           workId: existing.id,
           triageConfidence: input.confidence,
           triageConfidenceReason: trimmedReason,
+          ...(onlyTriage &&
+          !enteredClarificationLoop &&
+          !existing.pendingHumanItems.length &&
+          existing.status === 'front_running'
+            ? { status: 'completed' as const }
+            : {}),
           ...(enteredClarificationLoop
             ? { status: 'waiting_human_gate' as const, pendingHumanItems: nextPendingItems }
             : {}),
@@ -245,13 +295,29 @@ export function createTeamOrchestrationService(
           ? `idempotency:${normalizedIdemKey}`
           : `workbench:${newId('evt')}`;
 
+      const replay = (existing: WorkRecord) => {
+        if (
+          existing.triggerMemberId !== input.triggerMemberId ||
+          existing.teamId !== parsed.teamId ||
+          existing.projectId !== parsed.projectId ||
+          existing.repo !== parsed.repo
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '幂等键已用于其他工作范围');
+        return resolveExistingWorkResult(input.orgId, existing);
+      };
       if (normalizedIdemKey && normalizedIdemKey.length > 0) {
         const existing = await options.repository.findWorkBySourceEventKey(input.orgId, sourceEventKey);
         if (existing) {
-          return resolveExistingWorkResult(input.orgId, existing);
+          return replay(existing);
         }
       }
 
+      let processTemplateId = parsed.processTemplateId ?? null;
+      if (parsed.launch) {
+        if (principalKind !== 'member' || !options.validateLaunch)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '当前入口不支持指定发起配置');
+        processTemplateId = (await options.validateLaunch(parsed)) ?? null;
+      }
       const authRecord = await options.authorizationService.createRecord({
         orgId: input.orgId,
         policyVersion: PERMISSION_MATRIX_VERSION,
@@ -279,7 +345,7 @@ export function createTeamOrchestrationService(
           callMode: parsed.callMode,
           teamId: parsed.teamId,
           repo: parsed.repo,
-          processTemplateId: parsed.processTemplateId ?? null,
+          processTemplateId,
           status: 'front_running',
           phase: 'front',
           triggerMemberId: input.triggerMemberId,
@@ -298,13 +364,13 @@ export function createTeamOrchestrationService(
         ) {
           const existing = await options.repository.findWorkBySourceEventKey(input.orgId, sourceEventKey);
           if (existing) {
-            return resolveExistingWorkResult(input.orgId, existing);
+            return replay(existing);
           }
         }
         throw err;
       }
 
-      const frontPlan = buildDefaultFrontPhasePlan(parsed.processTemplateId ?? 'wf-front-1.0.0');
+      const frontPlan = workbenchPlan(processTemplateId ?? 'wf-front-1.0.0', parsed.launch);
       const frontCfv = await options.repository.appendControlFlowVersion({
         orgId: input.orgId,
         workId: createdWork.id,
@@ -334,7 +400,7 @@ export function createTeamOrchestrationService(
           repo: parsed.repo,
           workType: parsed.workType,
           callMode: parsed.callMode,
-          processTemplateId: parsed.processTemplateId ?? null,
+          processTemplateId,
           authorizationRecordId: authRecord.id,
           cfvId: frontCfv.id,
         },

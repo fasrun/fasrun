@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "build": "tsdown src/index.ts --format esm --platform node",
+    "build": "tsdown src/index.ts --format esm --platform node --copy ../../JOIN.md",
     "start": "node dist/index.mjs",
     "test": "vitest run"
   },

@@ -232,7 +232,16 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       (s) => s.isFile(),
       () => false,
     );
-    // Unknown paths fall back to the page, which handles its own routes.
+    // Missing subresources (especially Chrome's automatic favicon request) must not start a login.
+    if (!isFile && path === '/favicon.ico') return reply.code(204).send();
+    const destination = request.headers['sec-fetch-dest'];
+    if (
+      !isFile &&
+      typeof destination === 'string' &&
+      ['image', 'script', 'style', 'font', 'manifest'].includes(destination)
+    )
+      return reply.code(404).send();
+    // Unknown page paths fall back to the application router.
     const target = isFile ? file : index;
     const body = await readFile(target).catch(() => undefined);
     if (!body) return reply.code(404).send();

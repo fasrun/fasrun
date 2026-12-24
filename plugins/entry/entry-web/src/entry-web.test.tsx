@@ -151,7 +151,7 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     }
   });
 
-  it('renders B16 TodoInboxPage tabs, decision cards, L1 escalation badge, and resolved channel attribution', () => {
+  it('renders B16 TodoInboxPage inline history, decision cards, L1 escalation badge, and resolved channel attribution', () => {
     const state = buildMainOrgState();
     const actions = buildMockActions();
     const { container, unmount } = renderElement(
@@ -162,17 +162,20 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       </FasrunThemeProvider>,
     );
     try {
-      expect(container.textContent).toContain('Agent 推荐');
+      expect(container.textContent).toContain('推荐做法');
+      expect(container.querySelector('.ib-letter')?.textContent).toBe('A');
+      expect(container.querySelector('.ib-row .ib-tag svg')).toBeTruthy();
       expect(container.textContent).toContain('L1 升级待办');
       expect(container.textContent).toContain('第 3 次执行在补偿状态机遇到未决业务边界');
 
-      // Switch to 已处理 tab and verify cross-channel attribution
-      const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-      const completedTab = tabs.find((t) => t.textContent?.includes('已处理'));
-      expect(completedTab).toBeDefined();
-      act(() => {
-        completedTab?.click();
-      });
+      const older = container.querySelector<HTMLButtonElement>('.ib-older');
+      if (older) act(() => older.click());
+      const record = Array.from(container.querySelectorAll<HTMLButtonElement>('.ib-history-row')).find((row) =>
+        row.textContent?.includes('周景行'),
+      );
+      expect(record).toBeDefined();
+      act(() => record!.click());
+      expect(container.querySelector('.ib-choice')).toBeNull();
       expect(container.textContent).toContain('已由 周景行 在 飞书 处理');
     } finally {
       unmount();
@@ -382,7 +385,68 @@ it('SF-10 T001 drags the entire editable card, highlights one target and reverts
 });
 
 describe('SF-10 T001 todo inbox', () => {
-  it('keeps an alternative selection across density changes and resolves it once', () => {
+  it('resizes each inbox pane independently and resets it without changing the selected card', () => {
+    const { container, unmount } = renderElement(
+      <TodoInboxPage state={buildMainOrgState()} actions={buildMockActions()} />,
+    );
+    try {
+      const card = container.querySelector('.ib-row[aria-pressed=true]');
+      for (const vertical of [true, false]) {
+        const separator = container.querySelector<HTMLElement>(
+          vertical ? '.ib-splitter[aria-orientation=vertical]' : '.ib-splitter[aria-orientation=horizontal]',
+        )!;
+        const host = separator.parentElement!;
+        Object.defineProperty(host, vertical ? 'clientWidth' : 'clientHeight', { value: 1000 });
+        const read = () => host.style.getPropertyValue(vertical ? '--ib-width' : '--ib-height');
+        const press = (key: string) =>
+          act(() => {
+            separator.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          });
+        press('End');
+        expect(read()).toBe(vertical ? '60%' : '80%');
+        press('Home');
+        expect(read()).toBe(vertical ? '20%' : '8%');
+        press('Enter');
+        expect(read()).toBe('');
+        expect(container.querySelector('.ib-row[aria-pressed=true]')).toBe(card);
+      }
+    } finally {
+      unmount();
+    }
+  });
+
+  it('cycles urgency, latest and longest wait without changing the selected todo', () => {
+    const state = buildMainOrgState();
+    const todo = state.todos.find((t) => t.status === 'pending')!;
+    const { container, unmount } = renderElement(
+      <TodoInboxPage
+        state={{
+          ...state,
+          todos: [
+            { ...todo, id: 'urgent', escalationLevel: 2, createdAt: '2026-10-02', updatedAt: '2026-10-02' },
+            { ...todo, id: 'latest', escalationLevel: 0, createdAt: '2026-10-03', updatedAt: '2026-10-03' },
+            { ...todo, id: 'oldest', escalationLevel: 0, createdAt: '2026-10-01', updatedAt: '2026-10-01' },
+          ],
+        }}
+        actions={buildMockActions()}
+      />,
+    );
+    try {
+      const sort = container.querySelector<HTMLButtonElement>('.ib-sort')!;
+      for (const id of ['urgent', 'latest', 'oldest']) {
+        expect(container.querySelector('.ib-row')?.getAttribute('data-testid')).toBe('todo-row-' + id);
+        expect(container.querySelector('.ib-row[aria-pressed=true]')?.getAttribute('data-testid')).toBe(
+          'todo-row-urgent',
+        );
+        act(() => sort.click());
+      }
+      expect(sort.textContent).toBe('按紧急');
+    } finally {
+      unmount();
+    }
+  });
+
+  it('keeps the alternative selection in the decision card and resolves it once', () => {
     const state = buildMainOrgState();
     const todo = state.todos.find((t) => t.kind === 'waiting_input')!;
     const actions = buildMockActions();
@@ -390,12 +454,12 @@ describe('SF-10 T001 todo inbox', () => {
       <TodoInboxPage state={state} actions={actions} memberId={todo.assigneeMemberIds[0]!} canDecide />,
     );
     try {
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="todo-row-' + todo.id + '"]')!.click());
       const card = container.querySelector<HTMLElement>('[data-testid="todo-card-' + todo.id + '"]')!;
       const radio = card.querySelectorAll<HTMLInputElement>('input[type=radio]')[1]!;
       act(() => radio.click());
-      const density = container.querySelectorAll<HTMLButtonElement>('.density button');
-      act(() => density[1]!.click());
-      act(() => density[0]!.click());
+      expect(container.querySelector('.density')).toBeNull();
+      expect(container.querySelector('.opt-card.selected input')).toBe(radio);
       const submit = card.querySelector<HTMLButtonElement>('[data-testid^=todo-submit-btn]')!;
       act(() => {
         submit.click();
@@ -502,3 +566,133 @@ it.each(['light', 'dark'] as const)(
     }
   },
 );
+
+it('distinguishes a cleared inbox from filtering and offers completed history', () => {
+  const state = buildMainOrgState();
+  const now = new Date().toISOString();
+  const reload = vi.fn();
+  const settings = vi.fn();
+  const record = state.todos[0]!;
+  const { container, unmount } = renderElement(
+    <TodoInboxPage
+      onNotifications={settings}
+      onReload={reload}
+      state={{
+        ...state,
+        todos: [
+          { ...record, status: 'completed', resolvedAt: now },
+          {
+            ...record,
+            id: 'past',
+            status: 'completed',
+            resolvedAt: new Date(Date.now() - 8 * 86400000).toISOString(),
+            updatedAt: now,
+          },
+          {
+            ...record,
+            id: 'invalid',
+            status: 'invalidated',
+            resolvedAt: null,
+            updatedAt: new Date(Date.now() - 1000).toISOString(),
+          },
+        ],
+      }}
+      actions={buildMockActions()}
+    />,
+  );
+  try {
+    expect(container.querySelector('.ib-blank h1')?.textContent).toBe('收件箱已清空');
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    expect(container.querySelector('.ib-history-toggle b')?.textContent).toBe('2');
+    expect(container.querySelectorAll('.ib-history-row')).toHaveLength(2);
+    expect(container.querySelector('.ib-history-row time')?.textContent).toBe('刚刚');
+    click('.ib-blank-actions button:last-child');
+    click('.ib-foot button');
+    expect(reload).toHaveBeenCalledOnce();
+    expect(settings).toHaveBeenCalledOnce();
+    click('.ib-history-toggle');
+    expect(container.querySelector('.ib-history-row')).toBeNull();
+    click('.ib-blank button');
+    expect(container.querySelector('.ib-history-row')?.getAttribute('aria-pressed')).toBe('true');
+    click('.ib-older');
+    expect(container.querySelectorAll('.ib-history-row')).toHaveLength(3);
+    click('.ib-history-row + .ib-history-row');
+    expect(container.querySelector('[data-testid=todo-invalidated-info-invalid]')).not.toBeNull();
+    expect(container.querySelector('.ib-blank')).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+it('adopts a recommendation as a draft and asks before a high-risk submission', () => {
+  const state = buildMainOrgState(),
+    actions = buildMockActions();
+  const todo = state.todos.find((t) => t.status === 'pending')!;
+  const card = {
+    ...todo.decisionCard,
+    recommendedOptionId: 'x',
+    options: [{ id: 'x', label: '确认操作', value: 'approve', recommended: true, danger: true }],
+  };
+  const { container, unmount } = renderElement(
+    <TodoInboxPage
+      state={{ ...state, todos: [{ ...todo, decisionCard: card }] }}
+      actions={actions}
+      memberId={todo.assigneeMemberIds[0]!}
+      canDecide
+    />,
+  );
+  const click = (s: string) => act(() => container.querySelector<HTMLButtonElement>(s)!.click());
+  try {
+    click('[data-testid^=todo-adopt-btn]');
+    expect(actions.resolveTodo).not.toHaveBeenCalled();
+    click('[data-testid^=todo-submit-btn]');
+    expect(actions.resolveTodo).not.toHaveBeenCalled();
+    click('[role=dialog] footer button:last-child');
+    expect(actions.resolveTodo).toHaveBeenCalledWith(
+      expect.objectContaining({ selectedOptionId: 'x', confirmedRisk: true }),
+    );
+  } finally {
+    unmount();
+  }
+});
+
+it('keeps the execution number and source channels scoped to the selected inbox item', () => {
+  const state = buildMainOrgState();
+  const todo = state.todos.find((t) => t.status === 'pending')!;
+  const work = state.works.find((w) => w.id === todo.workId)!;
+  const { container, unmount } = renderElement(
+    <TodoInboxPage
+      state={{
+        ...state,
+        works: [{ ...work, latestRun: { attemptNumber: 3 } }],
+        todos: [
+          {
+            ...todo,
+            kind: 'waiting_input',
+            externalCardRefs: [
+              { channel: 'feishu', messageId: 'msg' },
+              { channel: 'github', repo: 'demo/example', issueNumber: 2231, externalObjectId: 'PAY-2231' },
+            ],
+          },
+          { ...todo, id: 'unlinked', externalCardRefs: [] },
+        ],
+      }}
+      actions={buildMockActions()}
+      memberId={todo.assigneeMemberIds[0]!}
+      canDecide
+    />,
+  );
+  const click = (id: string) =>
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="todo-row-' + id + '"]')!.click());
+  try {
+    click(todo.id);
+    expect(container.querySelector('.ib-crumb')?.textContent).toContain('执行 #3 提问');
+    expect(container.querySelector('.ib-buttons')?.textContent).toContain('飞书工单 PAY-2231');
+    expect(container.querySelector('.ib-buttons a')?.getAttribute('href')).toBe(
+      'https://github.com/demo/example/issues/2231',
+    );
+    click('unlinked');
+    expect(container.querySelector('.ib-buttons')?.textContent).not.toMatch(/飞书|PAY-2231/);
+  } finally {
+    unmount();
+  }
+});

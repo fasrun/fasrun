@@ -1,4 +1,3 @@
-import { Select } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronRight, ConfirmDialog, formatDurationChinese, WORK_STATUS_META, X } from '@fasrun/ui';
 import type { ExecutionDetailModel, OrchestrationActions } from './types.js';
@@ -7,14 +6,40 @@ import { Badge, Initiator, type Row } from './work-list-row.js';
 export interface WorkDecision {
   readonly id: string;
   readonly kind: 'waiting_input' | 'needs_human';
+  readonly createdAt?: string;
+  readonly busy?: boolean;
   readonly prompt: string;
-  readonly options: readonly { id: string; label: string }[];
+  readonly options: readonly { id: string; label: string; danger?: boolean; requireNote?: boolean }[];
   readonly recommended: string | undefined;
   readonly custom: boolean;
-  readonly submit: (answer: { selectedOptionId: string } | { freeTextAnswer: string }) => void;
+  readonly submit: (
+    answer: { selectedOptionId: string; freeTextAnswer?: string; confirmedRisk?: boolean } | { freeTextAnswer: string },
+  ) => void;
 }
 
-export function ExportDialog({ count, total, close }: { count: number; total: number; close: () => void }) {
+export function DownloadIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+    </svg>
+  );
+}
+const formats = [
+  ['csv', 'CSV 表格 (.csv)', '适合在 Excel / 飞书多维表格中做统计'],
+  ['json', 'JSON 结构化数据 (.json)', '包含完整阶段与检查字段'],
+  ['md', 'Markdown 周报摘要 (.md)', '按状态分组输出清单'],
+] as const;
+export function ExportDialog({ count, close }: { count: number; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current;
@@ -38,32 +63,89 @@ export function ExportDialog({ count, total, close }: { count: number; total: nu
             <X size={16} />
           </button>
         </header>
-        <label>
-          导出格式
-          <Select>
-            <option>CSV 表格（.csv）</option>
-            <option>JSON 数据（.json）</option>
-          </Select>
-        </label>
-        <label>
-          导出范围
-          <Select>
-            <option>当前筛选结果（{count} 项）</option>
-            <option>当前可见工作（{total} 项）</option>
-          </Select>
-        </label>
+        <div className="wl-export-body">
+          <div>
+            将导出当前筛选范围内的 <strong>{count}</strong> 条工作记录。
+          </div>
+          <div className="wl-formats" role="radiogroup" aria-label="导出格式">
+            {formats.map(([value, name, description]) => (
+              <label key={value}>
+                <input type="radio" name="format" value={value} defaultChecked={value === 'csv'} />
+                <span>
+                  <strong>{name}</strong>
+                  <small>{description}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
         <footer className="wl-flex">
-          <small>当前没有工作列表导出授权</small>
+          <small id="wl-export-reason">暂未开放导出</small>
           <button className="wl-btn wl-end" onClick={close}>
             取消
           </button>
-          <button className="wl-btn" disabled>
+          <button className="wl-btn wl-new" aria-describedby="wl-export-reason" disabled>
+            <DownloadIcon />
             确认导出
           </button>
         </footer>
       </div>
     </dialog>
   );
+}
+
+export function requiresConfirmation(label: string) {
+  return /删除|清空|销毁|强制|永久|撤销授权/.test(label);
+}
+
+// Preview and execution views must enforce the same note and confirmation rules.
+export function useWorkAnswer(d: WorkDecision | undefined) {
+  const [editor, setEditor] = useState<string>();
+  const [answer, setAnswer] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const selected = d?.options.find((o) => o.id === editor);
+  const open = (id: string) => {
+    if (editor !== id) setAnswer('');
+    setEditor(editor === id ? undefined : id);
+  };
+  useEffect(() => {
+    if (editor !== undefined) input.current?.focus({ preventScroll: true });
+  }, [editor]);
+  const submit = (option?: WorkDecision['options'][number], confirmed = false) => {
+    if (!d || d.busy || (!option && !d.custom)) return;
+    const note = answer.trim();
+    if ((!option || option.requireNote) && !note) return;
+    if (
+      !confirmed &&
+      (option?.danger ||
+        requiresConfirmation(option?.label ?? '') ||
+        ((!option || option.requireNote) && requiresConfirmation(note)))
+    ) {
+      setEditor(option?.id ?? '');
+      setConfirm(true);
+      return;
+    }
+    setConfirm(false);
+    if (option)
+      d.submit({
+        selectedOptionId: option.id,
+        ...(option.requireNote ? { freeTextAnswer: note } : {}),
+        ...(option.danger ? { confirmedRisk: true } : {}),
+      });
+    else d.submit({ freeTextAnswer: note });
+  };
+  const confirmation = confirm && (
+    <ConfirmDialog
+      title="确认提交方案"
+      word="确认"
+      onClose={() => setConfirm(false)}
+      onConfirm={() => submit(selected, true)}
+    >
+      {selected?.label ?? answer}
+    </ConfirmDialog>
+  );
+  return { answer, setAnswer, selected, input, editor, open, submit, confirmation };
 }
 
 export function DecisionCard({
@@ -75,7 +157,7 @@ export function DecisionCard({
   decision: WorkDecision;
   todos: (() => void) | undefined;
 }) {
-  const [choice, setChoice] = useState(d.recommended ?? d.options[0]?.id);
+  const [choice, setChoice] = useState(d.recommended);
   const [answer, setAnswer] = useState('');
   const [confirm, setConfirm] = useState(false);
   const selected = d.options.find((o) => o.id === choice);
@@ -83,11 +165,16 @@ export function DecisionCard({
   const letter = (i: number) => String.fromCharCode(65 + i);
   const submit = () => {
     setConfirm(false);
-    if (selected) d.submit({ selectedOptionId: selected.id });
+    if (selected)
+      d.submit({
+        selectedOptionId: selected.id,
+        ...(selected.requireNote ? { freeTextAnswer: answer.trim() } : {}),
+        ...(selected.danger ? { confirmedRisk: true } : {}),
+      });
     else if (custom && answer.trim()) d.submit({ freeTextAnswer: answer.trim() });
   };
   const label = selected?.label ?? answer.trim();
-  const risky = /删除|清空|销毁|强制|永久|撤销授权/.test(label);
+  const risky = selected?.danger || requiresConfirmation(label);
   return (
     <section className="wl-focus" data-tone={d.kind}>
       <strong>
@@ -111,7 +198,7 @@ export function DecisionCard({
           <b>{letter(d.options.length)}</b>自定义输入回答
         </button>
       )}
-      {custom && (
+      {(custom || selected?.requireNote) && (
         <textarea
           aria-label="自定义回答"
           value={answer}
@@ -121,7 +208,11 @@ export function DecisionCard({
         />
       )}
       <div className="wl-flex wl-actions">
-        <button className="wl-primary" disabled={!label} onClick={() => (risky ? setConfirm(true) : submit())}>
+        <button
+          className="wl-primary"
+          disabled={!label || (selected?.requireNote && !answer.trim())}
+          onClick={() => (risky ? setConfirm(true) : submit())}
+        >
           {custom ? '提交回答' : '提交方案 ' + (selected ? letter(d.options.indexOf(selected)) : '')}
         </button>
         {todos && <button onClick={todos}>前往待我处理</button>}
@@ -234,16 +325,16 @@ export function ReviewCard({ pr, open }: { pr: Row['work']['reviewPrs'][number];
 export function Preview({
   row,
   actions,
-  close,
   todos,
   decision,
   canViewLogs,
   failedRun,
+  context,
 }: {
+  context?: React.ReactNode;
   row: Row;
   actions: Pick<OrchestrationActions, 'onOpenWorkDetail'> &
     Partial<Pick<OrchestrationActions, 'onOpenExecutionDetail'>>;
-  close: () => void;
   todos: (() => void) | undefined;
   decision: WorkDecision | undefined;
   canViewLogs: boolean;
@@ -276,9 +367,6 @@ export function Preview({
           </svg>
           打开完整工作详情
         </button>
-        <button aria-label="关闭分屏" title="关闭分屏 (Esc)" onClick={close}>
-          <X size={14} />
-        </button>
       </div>
       <div className="wl-detail">
         <div className="wl-flex">
@@ -286,6 +374,7 @@ export function Preview({
           <Badge work={work} />
         </div>
         <p>{work.summary}</p>
+        {context}
         <dl>
           <div>
             <dt>发起人</dt>
@@ -299,7 +388,7 @@ export function Preview({
               '当前阶段',
               row.steps.find((s) => s.status !== 'completed')?.name ?? (row.steps.length ? '已完成' : stage),
             ],
-            ['本次成本', cost],
+            [run ? '本次成本' : '累计成本', cost],
           ].map(([label, value]) => (
             <div key={label}>
               <dt>{label}</dt>

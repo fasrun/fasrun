@@ -48,7 +48,7 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         id: 'orchestration.nav.works',
         surface: 'workbench',
         group: 'main',
-        label: '工作列表',
+        label: '我的工作',
         path: '/works',
         order: 5,
         requiredPermissions: ['work.view'],
@@ -69,7 +69,7 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         id: 'orchestration.page.works',
         surface: 'workbench',
         path: '/works',
-        title: '工作列表',
+        title: '我的工作',
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <WorkListPage

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createPortalHost } from './host.js';
 
 it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy and revokes only its session', async () => {
@@ -172,6 +172,16 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     expect(timedOut.body).not.toContain('example.org');
     ready = true;
     expect((await get('/portal-ready?login=1')).statusCode).toBe(204);
+    const favicon = await get('/favicon.ico');
+    expect(favicon.statusCode).toBe(204);
+    expect(favicon.headers.location).toBeUndefined();
+    const image = await host.server.inject({
+      method: 'GET',
+      url: '/missing.png',
+      headers: { 'sec-fetch-dest': 'image' },
+    });
+    expect(image.statusCode).toBe(404);
+    expect(image.headers.location).toBeUndefined();
     expect((await get('/')).headers.location).toBe('/auth/login?returnTo=%2F');
     expect((await get('/auth/session')).statusCode).toBe(401);
     expect((await get('/api/private')).statusCode).toBe(401);
@@ -188,6 +198,54 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     const attempt = await start('/work');
     expect((await attempt('ok', 'fake')).statusCode).toBe(400);
     expect(requests).toBe(0);
+    const openTab = async (path: string) => {
+      const login = await get('/auth/login?returnTo=' + encodeURIComponent(path));
+      const params = new URL(login.headers.location!).searchParams;
+      const pending = login.cookies.find((c) => c.name.startsWith('fasrun_transaction_'))!;
+      expect(pending).toMatchObject({ httpOnly: true, path: '/auth' });
+      return { params, cookie: pending.name + '=' + pending.value, url: '/auth/callback?state=' + params.get('state') };
+    };
+    const browser = (url: string, cookie: string) =>
+      host.server.inject({ method: 'GET', url, headers: { cookie, accept: 'text/html,application/xhtml+xml' } });
+    const machines = await openTab('/machines');
+    const works = await openTab('/works?tab=plan');
+    const jar = machines.cookie + '; ' + works.cookie;
+    const missing = await browser(machines.url + '&code=unused-secret&returnTo=//evil.example', works.cookie);
+    expect(missing.statusCode).toBe(400);
+    expect(missing.headers['cache-control']).toBe('no-store');
+    expect(missing.headers['referrer-policy']).toBe('no-referrer');
+    expect(missing.body).toContain('重新登录');
+    expect(missing.body).not.toMatch(/unused-secret|evil\.example/);
+    expect(requests).toBe(0);
+    for (const tab of [machines, works]) {
+      authorization = tab.params;
+      const result = await browser(tab.url + '&code=ok', jar);
+      expect(result.headers.location).toBe(tab === machines ? '/machines' : '/works?tab=plan');
+      expect(result.cookies.filter((c) => c.maxAge === 0).map((c) => c.name)).toEqual([tab.cookie.split('=')[0]]);
+      expect((await browser(tab.url + '&code=ok', jar)).statusCode).toBe(400);
+    }
+    expect(requests).toBe(2);
+    const canceled = await openTab('/machines');
+    const canceledPage = await browser(canceled.url + '&error=access_denied', canceled.cookie);
+    expect(canceledPage.statusCode).toBe(400);
+    expect(canceledPage.body).toContain('href="/auth/login?returnTo=%2Fmachines"');
+    const expired = await openTab('/machines');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301000);
+    try {
+      expect((await browser(expired.url + '&code=old', expired.cookie)).statusCode).toBe(400);
+    } finally {
+      now.mockRestore();
+    }
+    const pending = await openTab('/machines');
+    const pending2 = await openTab('/works');
+    await host.server.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie: pending.cookie + '; ' + pending2.cookie },
+    });
+    for (const tab of [pending, pending2])
+      expect((await browser(tab.url + '&code=ok', tab.cookie)).statusCode).toBe(400);
+    expect(requests).toBe(2);
     for (const invalidCode of ['bad', 'nonce', 'aud', 'issuer'])
       expect((await (await start('/'))(invalidCode)).statusCode).toBe(401);
     for (const path of ['//evil.example', '/a/..//example.org', '/\\outside', '/%2Foutside', '/works?q=1']) {
@@ -198,10 +256,14 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       const session = login.cookies.find((c) => c.name === 'fasrun_session')!;
       const cookie = session.name + '=' + session.value;
       expect(session.httpOnly).toBe(true);
-      expect((await get('/', cookie)).body).toContain('fasrun-auth');
+      const page = (await get('/', cookie)).body;
+      expect(page).toContain('fasrun-auth');
+
       const result = await get('/auth/session', cookie);
       expect(Number(result.headers['x-fasrun-session-ttl-ms'])).toBeGreaterThan(0);
+      expect(result.headers['cache-control']).toBe('no-store');
       expect(result.json()).toMatchObject({
+        controlPlane: coreUrl,
         apiBacked: true,
         orgName: '灵控智能',
         roles: ['viewer'],

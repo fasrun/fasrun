@@ -166,6 +166,28 @@ describe('Orchestration data-flow engine, immutability triggers & taint/exclusio
       createdBy: 'orchestration',
     });
 
+    await repo.updateWork({ orgId, workId: work.id, currentCfvId: cfv.id });
+    await repo.upsertStepRun({
+      orgId,
+      workId: work.id,
+      cfvId: cfv.id,
+      stepId: 'scope',
+      stepKind: 'system',
+      catalogKey: 'spec.check_execution_scope',
+      catalogVersion: '1.0.0',
+      definitionHash: 'a'.repeat(64),
+      idempotencyKey: 'b'.repeat(64),
+      status: 'failed',
+      createdBy: 'orchestration',
+    });
+    expect((await repo.listProgress(orgId)).get(work.id)).toMatchObject({
+      total: 1,
+      completed: 0,
+      checks: 1,
+      failedChecks: 1,
+    });
+    expect((await repo.listProgress(orgId, 'other-team')).size).toBe(0);
+    expect((await repo.listProgress(newId('org'))).size).toBe(0);
     // Append-only trigger on control_flow_version forbids UPDATE and DELETE.
     await expect(
       ownerPool.query(`UPDATE orchestration.control_flow_version SET change_reason = 'hacked' WHERE id = $1`, [cfv.id]),

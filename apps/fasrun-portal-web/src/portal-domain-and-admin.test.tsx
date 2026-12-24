@@ -33,7 +33,9 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
     const find = (selector: string) => container.querySelector<HTMLElement>(selector);
     const click = (selector: string) => act(() => find(selector)!.click());
     try {
-      expect(find('.wl-sub')?.textContent).toContain('可见工作 5 项 · 我的 3 项');
+      expect(find('.wl-sub')?.textContent).toMatch(
+        /按阶段与状态分段.*「我的」.*待我处理（3 项）.*「全部」.*工作（5 项）/,
+      );
       const count = () => find('[data-testid="work-filter-all"] span')?.textContent;
       expect(count()).toBe('3');
       click('.wl-scope button:last-child');
@@ -52,7 +54,7 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
     }
   });
 
-  it('TC-UI-003 keeps a searchable split view, switches by arrow keys and submits the assigned decision only once', () => {
+  it('TC-UI-003 keeps a searchable work list and preview drawer, switches by arrow keys and submits the assigned decision only once', () => {
     const { container, unmount } = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="team_lead" />);
     const find = (selector: string) => container.querySelector<HTMLElement>(selector);
     const click = (selector: string) => act(() => find(selector)!.click());
@@ -61,7 +63,7 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
         find('.wl-preview button')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
       });
     try {
-      click('button[aria-label="SF-1051 分屏预览"]');
+      click('[data-testid="work-row-SF-1051"] .wl-title');
       expect(find('.wl-search input')).toBeTruthy();
       expect(find('.wl-option[aria-pressed=true]')?.textContent).toContain('推荐');
       arrow('ArrowDown');
@@ -89,7 +91,7 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
     const { container, unmount } = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="viewer" />);
     const click = (selector: string) => act(() => container.querySelector<HTMLElement>(selector)!.click());
     try {
-      click('.wl-controls .wl-scope button:last-child');
+      click('.wl-scope button:last-child');
       click('[data-testid="work-row-SF-1051"]');
       expect(container.querySelector('.wl-option')).toBeNull();
       click('.wl-steps li button');
@@ -143,7 +145,7 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
     }
   });
 
-  it('TC-UI-003 navigates B3 split-pane -> B4 five tabs (spec/plan+audit/executions/review/activity) -> B5 SSE live stream & interventions with personal subscription hiding money', () => {
+  it('TC-UI-003 navigates B3 preview drawer -> B4 five tabs (spec/plan+audit/executions/review/activity) -> B5 SSE live stream & interventions with personal subscription hiding money', () => {
     let emitSse: ((evt: ExecutionStreamEvent) => void) | null = null;
     const subscribeExecutionEvents = (listener: (evt: ExecutionStreamEvent) => void) => {
       emitSse = listener;
@@ -160,10 +162,11 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
       />,
     );
     try {
-      // B3 Split-pane work list
+      // B3 work list
       expect(container.querySelector('[data-testid="page-work-list"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="work-failed-hint-SF-1051"]')).not.toBeNull();
 
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="work-row-SF-1051"] .wl-title')!.click());
       // Open B4 Work Detail for SF-1051
       act(() => {
         (container.querySelector('[data-testid="open-full-work-detail-btn"]') as HTMLButtonElement).click();

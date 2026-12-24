@@ -28,6 +28,7 @@ export interface WorkDetailPageProps {
   readonly state: OrchestrationStateSnapshot;
   readonly actions: Partial<OrchestrationActions>;
   readonly workId?: string | null;
+  readonly renderContext?: (id: string, tab: string) => React.ReactNode;
   readonly initialTab?: WorkDetailTabKey;
   readonly canReadDataRef?: boolean;
   readonly hasPermission?: (permission: string) => boolean;
@@ -55,6 +56,7 @@ export function WorkDetailPage({
   actions,
   workId,
   initialTab = 'spec',
+  renderContext,
   canReadDataRef = true,
   canViewCost = false,
   hasPermission = (permission) => permission === 'work.view',
@@ -169,12 +171,16 @@ export function WorkDetailPage({
               }
             }}
           >
-            {label}
-            {count !== null && <span>{count}</span>}
+            {renderContext ? ['规格', '计划', '执行', '评审', '活动'][i] : label}
+            {!renderContext && count !== null && <span>{count}</span>}
           </button>
         ))}
       </div>
       <div role="tabpanel" id={prefix + 'panel'} aria-labelledby={prefix + activeTab} tabIndex={0}>
+        {renderContext?.(
+          work.id,
+          { spec: '规格', plan: '计划', executions: '执行', review: '评审', activity: '活动' }[activeTab],
+        )}
         {activeTab === 'spec' && (
           <section data-testid="work-tab-spec">
             <div className="wl wd-focus">
@@ -213,36 +219,38 @@ export function WorkDetailPage({
                 )}
               </div>
             </article>
-            <details className="wd-card">
-              <summary>规格 PR 链（{work.specPrs.length}）</summary>
-              <p>
-                {work.teamName} · 来源 {work.sourceChannel} · 发起人 {work.triggerMemberName} · 累计耗时{' '}
-                {formatDurationChinese(work.activeDurationMs)}
-              </p>
-              {work.specPrs.length === 0 && '暂无规格 PR 记录'}
-              {work.specPrs.map((pr) => (
-                <div className="wd-item" key={pr.id} data-testid={'spec-pr-' + pr.prNumber}>
-                  <div>
-                    <strong>
-                      {pr.layerLabel} · PR #{pr.prNumber} · {pr.title}
-                    </strong>
-                    <small>
-                      评审人 {pr.reviewers.join('、') || '待指定'} · 同步于{' '}
-                      {new Date(pr.syncedFromPrAt).toLocaleString('zh-CN')}
-                    </small>
+            {!renderContext && (
+              <details className="wd-card">
+                <summary>规格 PR 链（{work.specPrs.length}）</summary>
+                <p>
+                  {work.teamName} · 来源 {work.sourceChannel} · 发起人 {work.triggerMemberName} · 累计耗时{' '}
+                  {formatDurationChinese(work.activeDurationMs)}
+                </p>
+                {work.specPrs.length === 0 && '暂无规格 PR 记录'}
+                {work.specPrs.map((pr) => (
+                  <div className="wd-item" key={pr.id} data-testid={'spec-pr-' + pr.prNumber}>
+                    <div>
+                      <strong>
+                        {pr.layerLabel} · PR #{pr.prNumber} · {pr.title}
+                      </strong>
+                      <small>
+                        评审人 {pr.reviewers.join('、') || '待指定'} · 同步于{' '}
+                        {new Date(pr.syncedFromPrAt).toLocaleString('zh-CN')}
+                      </small>
+                    </div>
+                    <span className="wd-pill" data-status={pr.confirmationStatus}>
+                      {CONFIRM_LABELS[pr.confirmationStatus].text}
+                    </span>
+                    <a href={pr.prUrl} target="_blank" rel="noreferrer">
+                      <GitPullRequest size={13} /> 在 PR 中评审
+                    </a>
                   </div>
-                  <span className="wd-pill" data-status={pr.confirmationStatus}>
-                    {CONFIRM_LABELS[pr.confirmationStatus].text}
-                  </span>
-                  <a href={pr.prUrl} target="_blank" rel="noreferrer">
-                    <GitPullRequest size={13} /> 在 PR 中评审
-                  </a>
-                </div>
-              ))}
-            </details>
+                ))}
+              </details>
+            )}
           </section>
         )}
-        {activeTab === 'plan' && (
+        {!renderContext && activeTab === 'plan' && (
           <section data-testid="work-tab-plan">
             {!work.planSteps.length && <p>暂无控制流计划</p>}
             {work.planSteps.map((step, i) => (
@@ -309,7 +317,7 @@ export function WorkDetailPage({
             ))}
           </section>
         )}
-        {activeTab === 'executions' && (
+        {!renderContext && activeTab === 'executions' && (
           <section data-testid="work-tab-executions">
             {latest && (
               <div className="wd-row wd-tools">
@@ -386,7 +394,7 @@ export function WorkDetailPage({
             )}
           </section>
         )}
-        {activeTab === 'activity' && (
+        {!renderContext && activeTab === 'activity' && (
           <section data-testid="work-tab-activity" className="wd-card">
             {!activity.length
               ? '暂无活动记录'
@@ -398,7 +406,7 @@ export function WorkDetailPage({
                 ))}
           </section>
         )}
-        {activeTab === 'review' && (
+        {!renderContext && activeTab === 'review' && (
           <section data-testid="work-tab-review">
             {!work.reviewPrs.length && <p>暂无评审 PR</p>}
             {work.reviewPrs.map((pr) => (

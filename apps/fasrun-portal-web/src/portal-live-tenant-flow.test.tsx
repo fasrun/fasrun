@@ -74,6 +74,7 @@ it.each(['light', 'dark'] as const)(
     };
     let proposal: object | undefined;
     const called: string[] = [];
+    const workKeys: (string | null)[] = [];
     const connections: object[] = [];
     const repos: { id: string; repo: string; teamId: string; autonomyLevel: string; updatedAt: string }[] = [],
       works: { id: string; title: string }[] = [];
@@ -136,7 +137,7 @@ it.each(['light', 'dark'] as const)(
         if (path.endsWith('/assistant/gateway'))
           return respond({ orgId: active.orgId, teamId: active.teamId, status: 'unconfigured' });
         if (path.endsWith('/me/scopes')) return respond(active.scopes);
-        if (path.endsWith('/me/profile')) return respond({ member: { name: active.user.name, orgId: active.orgId } });
+        if (path.endsWith('/me/profile')) return respond({ member: { name: '组织管理员', orgId: active.orgId } });
         if (path.endsWith('/me/permissions'))
           return respond({
             orgId: active.orgId,
@@ -364,9 +365,20 @@ it.each(['light', 'dark'] as const)(
               },
             ],
           });
+        if (path.endsWith('/work-create-options'))
+          return respond({
+            branch: 'main',
+            nodes: [],
+            knowledge: [{ id: 'guideline1', title: '接口规范' }],
+            references: [],
+          });
         if (path.endsWith('/works') && options.method === 'POST') {
+          workKeys.push(new Headers(options.headers).get('idempotency-key'));
+          expect(body).toMatchObject({ launch: { branch: 'main', placement: 'auto', endMode: 'open_pr' } });
+          if (workKeys.length === 1) return Promise.resolve(Response.json({ detail: '请重试' }, { status: 422 }));
           const work = {
             id: 'wrk_1',
+            triggerMemberId: active.user.memberId,
             title: body.title!,
             repo,
             authorizationRecordId: 'auth_1',
@@ -377,6 +389,8 @@ it.each(['light', 'dark'] as const)(
           return respond({ work });
         }
         if (path.endsWith('/works')) return respond({ items: works });
+        if (path.endsWith('/works/wrk_1') && String(url).includes('context=1'))
+          return respond({ id: 'wrk_1', runs: [], steps: [], layers: [] });
         if (path.endsWith('/works/wrk_1')) return respond(works.find((w) => w.id === 'wrk_1'));
         return respond({ items: [] });
       }),
@@ -731,13 +745,48 @@ it.each(['light', 'dark'] as const)(
       await render('/works');
       expect(el.textContent).toContain('修复订单校验');
       expect(get('work-list-search')).toBeTruthy();
-      await click('分屏');
+      expect(el.querySelector('.wl-heading')?.textContent).toBe('我的工作');
+      expect(el.querySelector('.wl-view')?.textContent).toBe('分组平铺');
+      await press(el.querySelector<HTMLElement>('.wl-title'));
+      expect(el.querySelector('.fr-drawer .wl-preview')).toBeTruthy();
+      const inspector = el.querySelector('.fr-drawer');
+      await press(get('open-full-work-detail-btn'));
+      expect(el.querySelector('.fr-drawer')).toBe(inspector);
+      expect(el.querySelectorAll('.wi-side .wi-progress li')).toHaveLength(8);
+      await press(el.querySelector<HTMLElement>('.wi-foot button'));
+      expect(el.querySelector('.fr-drawer')).toBe(inspector);
       expect(el.querySelector('.wl-preview')).toBeTruthy();
-      await click('关闭分屏');
-      await click('发起工作');
+      await press(el.querySelector<HTMLElement>('.fr-drawer-close'));
+      const list = el.querySelector('.wl-grid');
+      expect(list).toBeTruthy();
+      await click('新建工作');
       expect(get('page-create-work')).toBeTruthy();
+      const heading = el.querySelector('.fr-drawer > header');
+      expect(heading?.querySelector('p')?.textContent).toContain('回答五个问题');
+      expect(heading?.querySelector('h2')?.textContent).toBe('发起工作');
+      expect(get('page-create-work')?.querySelector('h1')).toBeNull();
+      expect(get('page-create-work')?.textContent).not.toContain('返回我的工作');
+      expect(get('page-create-work')?.querySelector('h3')?.textContent).toBe('从哪来');
+      expect(get('page-create-work')?.querySelectorAll('.step-card')).toHaveLength(5);
+      expect(get('create-work-submit')?.textContent).toBe('发起工作');
+      expect(get('create-work-title')?.hasAttribute('required')).toBe(true);
+      expect(get('create-work-repo')?.getAttribute('role')).toBe('combobox');
+      expect(get('create-work-process')).toBeFalsy();
+      await press(el.querySelector<HTMLElement>('.fr-form-toggle'));
+      expect(get('create-work-process')?.getAttribute('role')).toBe('combobox');
+      expect(el.querySelector('.wl-grid')).toBe(list);
+      await press(el.querySelector<HTMLElement>('.fr-drawer-close'));
+      expect(get('page-create-work')).toBeFalsy();
+      expect(el.querySelector('.wl-grid')).toBe(list);
+      await click('新建工作');
       await submit('title', '确认订单状态');
+      expect((get('create-work-title') as HTMLInputElement).value).toBe('确认订单状态');
+      await submit('title', '确认订单状态');
+      expect(workKeys[0]).toBeTruthy();
+      expect(workKeys).toEqual([workKeys[0], workKeys[0]]);
       expect(get('page-work-detail')?.textContent).toContain('auth_1');
+      expect(el.querySelector('.wi-heading dd')?.textContent).toBe(active.user.name + ' · 触发人');
+      expect(el.querySelector('.wi-side')?.textContent).not.toContain('组织管理员');
       await render('/works');
       expect(el.textContent).toContain('确认订单状态');
       expect(called).toContain('/api/connect/v1/integrations/int_1/sync-issues');
@@ -794,9 +843,13 @@ it.each(['light', 'dark'] as const)(
       pending = true;
       await render('/todos');
       await press(get('todo-adopt-btn-td1'));
+      expect(pending).toBe(true);
+      await press(get('todo-submit-btn-td1'));
       expect(pending).toBe(false);
       expect(get('todo-card-td1')).toBeNull();
       expect(get('toast-stack')?.textContent).toContain('待办已处理');
+      await press(el.querySelector('.ib-foot button'));
+      expect(get('settings-tab-connections')).toBeTruthy();
       await press(get('agent-entry'));
       expect(get('agent-page')?.textContent).toContain('团队尚未接入模型网关');
       expect(get('agent-page')?.textContent).toContain('修复订单校验');

@@ -49,6 +49,11 @@ export {
 } from './contracts.js';
 export {
   compareSemver,
+  DEFAULT_NODE_VERSION,
+  CLI_MANIFEST_PATH,
+  DEFAULT_CLI_PACKAGE,
+  type CliManifest,
+  belowRecommended,
   DEFAULT_NODE_VERSION_POLICY,
   evaluateNodeVersionPolicy,
   parseSemver,

@@ -1,20 +1,9 @@
 import { useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
-import { ROLE_LABELS_ZH } from '@fasrun/plugin-identity-web';
 import { WorkbenchHomePage, type WorkbenchHomePageProps } from '@fasrun/plugin-entry-web';
 import { WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
 import { livePaths, type TenantData } from './api/portal-api.js';
-
-// Startup can provision an account with its role as the initial display name.
-const accountLabels = new Set([
-  ...Object.keys(ROLE_LABELS_ZH),
-  ...Object.values(ROLE_LABELS_ZH),
-  '应急管理员',
-  '研发负责人',
-  '研发成员',
-  '只读成员',
-]);
 
 type HomeState = WorkbenchHomePageProps['state'];
 export function statusOf(status: string): WorkStatusCode {
@@ -46,9 +35,6 @@ export function TenantHome({
 }: TenantHomeProps) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
-  const greetingName = [data.member, session.user.name]
-    .map((name) => name.trim())
-    .find((name) => name && !accountLabels.has(name));
   const teamName = session.teamName ?? msg('全部团队');
   const works: HomeState['works'] = data.workList.map((work) => ({
     id: work.id,
@@ -56,7 +42,7 @@ export function TenantHome({
     title: work.title,
     teamName: data.teams.find((team) => team.teamId === work.teamId)?.name ?? teamName,
     repository: work.repo ?? '',
-    triggerMemberName: work.triggerMemberId === session.user.memberId ? data.member : work.triggerMemberId,
+    triggerMemberName: work.triggerMemberName ?? '—',
     status: statusOf(work.status),
     lastExecutionFailed: work.status === 'failed',
   }));
@@ -95,7 +81,7 @@ export function TenantHome({
       state={state}
       busy={busy}
       memberId={session.user.memberId}
-      memberName={greetingName ?? ''}
+      memberName={data.member === '我' ? '' : data.member}
       onDirtyChange={onDirtyChange}
       onNavigate={navigate}
       canNavigate={(path) => livePaths.includes(path)}

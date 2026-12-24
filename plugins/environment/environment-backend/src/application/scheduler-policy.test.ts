@@ -84,6 +84,21 @@ function makeRequest(overrides: Partial<ExecutionDispatchRequest> = {}): Executi
 }
 
 describe('Scheduler policy: personal subscription isolation, quota fallback, and 3-tier concurrency (R-environment-003)', () => {
+  it('keeps a paused online node out of new dispatches', () => {
+    const input = {
+      request: makeRequest(),
+      nodes: [makeNode()],
+      concurrency: { orgActiveRuns: 0, activeRunsByTeam: {} },
+      now: NOW,
+    };
+    expect(selectNodeForExecution(input).dispatched).toBe(true);
+    expect(
+      selectNodeForExecution({
+        ...input,
+        nodes: [makeNode({ labels: { ...input.nodes[0]!.labels, 'fasrun.paused': 'true' } })],
+      }),
+    ).toMatchObject({ dispatched: false, queueReason: 'no_online_node' });
+  });
   it('TC-SEC-006 strictly restricts personal_subscription to the node owner, forces team_api on shared nodes, and blocks local credential fields/paths', () => {
     const aliceNode = makeNode({
       id: 'nod_01J0000000000000000000000A',

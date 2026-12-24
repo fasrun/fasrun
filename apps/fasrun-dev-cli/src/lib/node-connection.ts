@@ -1,0 +1,196 @@
+// A join grant authorizes a public key once. Only the local CLI ever holds the private key.
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, X509Certificate } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import {
+  createNodeGrpcClient,
+  computePemCertFingerprint256,
+  type NodeGrpcClientOptions,
+} from '@fasrun/plugin-environment-backend';
+import { CliError, CliErrorCodes } from '../errors.js';
+import type { NodeJoinStateFile } from './node-join-wizard.js';
+
+type Connection = Pick<NodeGrpcClientOptions, 'orgId' | 'target' | 'declaration'> & {
+  nodeId: string;
+  serverName?: string;
+};
+
+export async function readJoinToken() {
+  process.stderr.write('请粘贴一次性接入令牌，按回车确认（输入隐藏）\n');
+  const reader = createInterface({ input: process.stdin, terminal: !!process.stdin.isTTY, historySize: 0 });
+  try {
+    for await (const line of reader) return line.trim();
+    return '';
+  } finally {
+    reader.close();
+    process.stdin.pause();
+  }
+}
+
+export function deviceType() {
+  try {
+    if (process.platform === 'darwin') {
+      const model = execFileSync('/usr/sbin/sysctl', ['-n', 'hw.model'], { encoding: 'utf8', timeout: 1200 }).trim();
+      if (/^MacBook/.test(model)) return 'laptop';
+      // Some newer Macs use generic model numbers.
+      return execFileSync('/usr/bin/pmset', ['-g', 'batt'], { encoding: 'utf8', timeout: 1200 }).includes(
+        'InternalBattery',
+      )
+        ? 'laptop'
+        : 'desktop';
+    }
+    if (process.platform === 'linux') {
+      const chassis = Number(readFileSync('/sys/class/dmi/id/chassis_type', 'utf8'));
+      return [8, 9, 10, 14, 31, 32].includes(chassis) ? 'laptop' : 'server';
+    }
+  } catch {
+    /* Chassis details are optional on VMs and containers. */
+  }
+  return undefined;
+}
+function executors() {
+  return (['codex', 'claude-code', 'agy'] as const).flatMap((executor) => {
+    try {
+      const output = execFileSync(executor === 'claude-code' ? 'claude' : executor, ['--version'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 3500,
+        env: { ...process.env, FASRUN_JOIN_TOKEN: '' },
+      });
+      const version = output.match(/\d+\.\d+(?:\.\d+)?/)?.[0];
+      return version ? [{ executor, version, personalSubscriptionLoggedIn: false }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export async function enrollNode(
+  input: NodeJoinStateFile['inputs'],
+  token: string,
+  fetchFn: typeof fetch,
+): Promise<Connection> {
+  const address = new URL(input.controlPlaneUrl);
+  if (address.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(address.hostname))
+    throw new CliError(CliErrorCodes.CONFIG_INVALID, '远程接入必须使用 HTTPS。');
+  if (!token)
+    throw new CliError(CliErrorCodes.USAGE, '请在执行节点页生成接入令牌，使用 --token-stdin 或 FASRUN_JOIN_TOKEN。');
+  const certs = join(input.outputDir, 'certs');
+  if (existsSync(certs))
+    throw new CliError(CliErrorCodes.CONFIG_INVALID, '本地证书目录已存在，请使用 --resume 或选择新的 --output-dir。');
+  const installed = executors();
+  if (!installed.length)
+    throw new CliError(CliErrorCodes.CONFIG_INVALID, '未检测到可用的 Codex、Claude Code 或 agy，请先安装执行器。');
+  const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const publicKey = pair.publicKey.export({ format: 'pem', type: 'spki' });
+  const res = await fetchFn(input.controlPlaneUrl + '/api/environment/v1/machines/enroll', {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      publicKey,
+      declaration: {
+        name: input.nodeName,
+        nodeVersion: input.nodeVersion,
+        labels: { os: process.platform, arch: process.arch, ...input.labels, deviceType: deviceType() },
+        enabledCallModes: [input.callMode],
+        executors: installed,
+      },
+    }),
+  });
+  if (!res.ok)
+    throw new CliError(
+      CliErrorCodes.CHECK_FAILED,
+      res.status === 401
+        ? '接入令牌失效，请刷新后重试。'
+        : res.status === 403
+          ? '团队授权不匹配，请重新选择服务团队。'
+          : '节点登记失败 HTTP ' + res.status + '，请检查节点版本和签发配置。',
+    );
+  const data = (await res.json()) as Connection & { certificate: string; ca: string; port: number };
+  const cert = new X509Certificate(data.certificate);
+  if (
+    !cert.checkPrivateKey(pair.privateKey) ||
+    !cert.verify(new X509Certificate(data.ca).publicKey) ||
+    computePemCertFingerprint256(data.certificate) !== data.declaration.certFingerprint ||
+    !Number.isInteger(data.port) ||
+    data.port < 1 ||
+    data.port > 65535
+  )
+    throw new CliError(CliErrorCodes.CHECK_FAILED, '服务端返回的证书、节点身份或端口无效。');
+  mkdirSync(certs, { mode: 0o700 });
+  for (const [name, content] of [
+    ['node.crt', data.certificate],
+    ['ca.crt', data.ca],
+    ['node.key', pair.privateKey.export({ format: 'pem', type: 'pkcs8' })],
+  ] as const) {
+    writeFileSync(join(certs, name), content, { mode: 0o600, flag: 'wx' });
+  }
+  return {
+    orgId: data.orgId,
+    nodeId: data.nodeId,
+    declaration: data.declaration,
+    target: address.hostname + ':' + data.port,
+    ...(data.serverName ? { serverName: data.serverName } : {}),
+  };
+}
+
+export async function serveNode(configFile: string, onReady: (nodeId: string | undefined) => void) {
+  const config = JSON.parse(readFileSync(configFile, 'utf8')) as {
+    connection?: Connection;
+    tls: { certPath: string; keyPath: string; caPath: string };
+  };
+  const connection = config.connection;
+  if (!connection) throw new CliError(CliErrorCodes.CONFIG_INVALID, '旧配置尚未登记，请重新生成令牌并在新目录接入。');
+  const { orgId, declaration, target, serverName } = connection;
+  const hardware = deviceType();
+  const labels = hardware ? { ...declaration.labels, deviceType: hardware } : declaration.labels;
+  const stopped = Promise.withResolvers<void>();
+  const stop = () => stopped.resolve();
+  let online = false;
+  let mismatch = false;
+  const client = createNodeGrpcClient({
+    orgId,
+    declaration: { ...declaration, labels },
+    target,
+    tls: {
+      caCertPem: readFileSync(config.tls.caPath),
+      clientCertPem: readFileSync(config.tls.certPath),
+      clientKeyPem: readFileSync(config.tls.keyPath),
+      ...(serverName ? { serverNameOverride: serverName } : {}),
+    },
+    onTerminalError: stop,
+    onConnected: ({ nodeId }) => {
+      if (nodeId !== connection.nodeId) {
+        mismatch = true;
+        stop();
+        return;
+      }
+      online = true;
+      onReady(nodeId);
+    },
+  });
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  // The transport unrefs its retry timers. Keep the worker alive while the network is down.
+  const monitor = setInterval(() => {
+    if (online && !client.isConnected()) {
+      online = false;
+      onReady(undefined);
+    }
+  }, 1000);
+  try {
+    await client.start();
+    await stopped.promise;
+    if (mismatch || client.getTerminalError())
+      throw new CliError(CliErrorCodes.AUTH_DENIED, '节点连接已被控制平面拒绝，请检查证书与授权。');
+  } finally {
+    clearInterval(monitor);
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    await client.stop();
+  }
+}

@@ -1,3 +1,5 @@
+import type { WorkCreateOptions, WorkLaunch } from '@fasrun/plugin-orchestration-common';
+import { WorkCreateDrawer } from './WorkCreateDrawer.js';
 import { Select } from '@fasrun/ui';
 // B6 Create Work Form Page aligned with 1.6 Figma prototype & R-orchestration-010 (SF-8 T010, D-9, TC-UI-005).
 import { useState, type FormEvent } from 'react';
@@ -18,6 +20,7 @@ export interface CreateWorkFormValues {
   readonly processTemplateKey: string;
   readonly autonomyLevel: CreateWorkAutonomyLevel;
   readonly maxReplans: number;
+  readonly launch?: WorkLaunch;
 }
 
 export interface CreateWorkTeamOption {
@@ -34,10 +37,15 @@ export interface CreateWorkRepoOption {
 
 export interface CreateWorkPageProps {
   readonly orgName: string;
+  readonly inDrawer?: boolean;
+  readonly memberName?: string;
+  readonly onDraftChange?: (dirty?: boolean) => void;
+  readonly loadOptions?: (teamId: string, repo: string, signal: AbortSignal) => Promise<WorkCreateOptions>;
   readonly processOptions?: readonly { key: string; label: string }[];
   readonly busy?: boolean;
   readonly teams: readonly CreateWorkTeamOption[];
   readonly repos: readonly CreateWorkRepoOption[];
+  readonly initialTitle?: string;
   readonly defaultTeamId?: string | null;
   readonly orgMaxAutonomyLevel?: CreateWorkAutonomyLevel;
   readonly onSubmit: (values: CreateWorkFormValues) => void;
@@ -63,12 +71,21 @@ const PROCESS_TEMPLATES: readonly { readonly key: string; readonly label: string
 
 const AUTONOMY_RANK: Readonly<Record<CreateWorkAutonomyLevel, number>> = { L1: 1, L2: 2, L3: 3 };
 
-export function CreateWorkPage({
+export function CreateWorkPage(props: CreateWorkPageProps) {
+  return props.inDrawer ? (
+    <WorkCreateDrawer {...props} workTypes={WORK_TYPE_OPTIONS} />
+  ) : (
+    <StandaloneWorkPage {...props} />
+  );
+}
+function StandaloneWorkPage({
   orgName,
+  onDraftChange,
   processOptions,
   busy,
   teams,
   repos,
+  initialTitle = '',
   defaultTeamId,
   orgMaxAutonomyLevel = 'L2',
   onSubmit,
@@ -89,7 +106,7 @@ export function CreateWorkPage({
   const [teamId, setTeamId] = useState(initialRepo.teamId ?? initialTeam.teamId);
   const [repo, setRepo] = useState(initialRepo.repo);
   const [workType, setWorkType] = useState<CreateWorkTypeOption>('feature');
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(initialTitle.slice(0, 500));
   const [goal, setGoal] = useState('');
   const [callMode, setCallMode] = useState<ModelCallMode>('team_api');
   const [processTemplateKey, setProcessTemplateKey] = useState(initialRepo.defaultProcessKey);
@@ -100,9 +117,9 @@ export function CreateWorkPage({
   const selectedTeam = teams.find((t) => t.teamId === teamId) ?? initialTeam;
   const autonomyExceedsOrg = AUTONOMY_RANK[autonomyLevel] > AUTONOMY_RANK[orgMaxAutonomyLevel];
 
-  const handleRepoChange = (nextRepo: string) => {
+  const handleRepoChange = (nextRepo: string, nextTeam = teamId) => {
+    const meta = repos.find((r) => r.repo === nextRepo && (!r.teamId || r.teamId === nextTeam));
     setRepo(nextRepo);
-    const meta = repos.find((r) => r.repo === nextRepo);
     if (meta) {
       setProcessTemplateKey(meta.defaultProcessKey);
       setAutonomyLevel(meta.defaultAutonomyLevel);
@@ -111,6 +128,7 @@ export function CreateWorkPage({
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const cleanTitle = title.trim();
     const cleanGoal = goal.trim();
     if (!cleanTitle) {
@@ -140,6 +158,176 @@ export function CreateWorkPage({
     });
   };
 
+  const typeField = (
+    <label className="field-group field-label" style={labelStyle}>
+      <span>工作类型</span>
+      <Select
+        className="field-select"
+        aria-label="工作类型"
+        data-testid="create-work-type"
+        value={workType}
+        onValueChange={(selectedValue) => {
+          setWorkType(selectedValue as CreateWorkTypeOption);
+          onDraftChange?.();
+        }}
+        style={inputStyle}
+      >
+        {WORK_TYPE_OPTIONS.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+  const settings = (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+        <label className="field-group field-label" style={labelStyle}>
+          <span>处理流程模板</span>
+          <Select
+            className="field-select"
+            aria-label="处理流程模板"
+            data-testid="create-work-process"
+            value={processTemplateKey}
+            onValueChange={(selectedValue) => {
+              setProcessTemplateKey(selectedValue);
+              onDraftChange?.();
+            }}
+            style={inputStyle}
+          >
+            {(processOptions ?? PROCESS_TEMPLATES).map((tpl) => (
+              <option key={tpl.key} value={tpl.key}>
+                {tpl.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+
+        <label className="field-group field-label" style={labelStyle}>
+          <span>自主等级（组织上限：{orgMaxAutonomyLevel}）</span>
+          <Select
+            className="field-select"
+            aria-label="自主等级"
+            data-testid="create-work-autonomy"
+            disabled={!!processOptions}
+            value={autonomyLevel}
+            onValueChange={(selectedValue) => setAutonomyLevel(selectedValue as CreateWorkAutonomyLevel)}
+            style={inputStyle}
+          >
+            <option value="L1">L1 — 每步人工确认</option>
+            <option value="L2">L2 — 规格与合并人工把关（推荐）</option>
+            <option value="L3">L3 — 全自动执行（受组织上限控制）</option>
+          </Select>
+        </label>
+
+        <label className="field-group field-label" style={labelStyle}>
+          <span>最大重规划次数</span>
+          <input
+            className="field-input"
+            type="number"
+            min={0}
+            max={5}
+            data-testid="create-work-max-replans"
+            value={maxReplans}
+            onChange={(e) => setMaxReplans(Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
+            style={{ ...inputStyle, fontFamily: 'var(--fasrun-font-mono)' }}
+          />
+        </label>
+      </div>
+
+      <fieldset
+        style={{
+          border: '1px solid var(--fasrun-color-border)',
+          borderRadius: 'var(--fasrun-radius-md)',
+          padding: '12px',
+        }}
+      >
+        <legend
+          style={{
+            fontSize: '12px',
+            fontWeight: 600,
+            padding: '0 6px',
+            color: 'var(--fasrun-color-text-secondary)',
+          }}
+        >
+          模型调用方式与费用口径
+        </legend>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+          <label style={radioCardStyle(callMode === 'team_api')}>
+            <input
+              type="radio"
+              name="callMode"
+              value="team_api"
+              data-testid="create-work-callmode-team"
+              checked={callMode === 'team_api'}
+              onChange={() => setCallMode('team_api')}
+            />
+            <div>
+              <div style={{ fontWeight: 600, fontSize: '13px' }}>团队 API（TokenHub 预算计费）</div>
+              <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
+                按实际用量计费
+              </div>
+            </div>
+          </label>
+
+          <label style={radioCardStyle(callMode === 'personal_subscription')}>
+            <input
+              type="radio"
+              name="callMode"
+              value="personal_subscription"
+              data-testid="create-work-callmode-personal"
+              checked={callMode === 'personal_subscription'}
+              onChange={() => setCallMode('personal_subscription')}
+            />
+            <div>
+              <div style={{ fontWeight: 600, fontSize: '13px' }}>本机个人订阅（不计金额）</div>
+              <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
+                费用口径：
+                <CostDisplay callMode="personal_subscription" quotaLabel="个人订阅配额" />
+              </div>
+            </div>
+          </label>
+        </div>
+      </fieldset>
+    </>
+  );
+  const alerts = (
+    <>
+      {autonomyExceedsOrg ? (
+        <div
+          role="alert"
+          data-testid="create-work-autonomy-warning"
+          style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--fasrun-radius-md)',
+            backgroundColor: 'var(--fasrun-color-danger-bg)',
+            color: 'var(--fasrun-color-danger)',
+            fontSize: '13px',
+            fontWeight: 500,
+          }}
+        >
+          当前所选自主等级 {autonomyLevel} 超出组织安全上限 {orgMaxAutonomyLevel}，无法提交。
+        </div>
+      ) : null}
+
+      {errorMessage ? (
+        <div
+          role="alert"
+          data-testid="create-work-error"
+          style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--fasrun-radius-md)',
+            backgroundColor: 'var(--fasrun-color-danger-bg)',
+            color: 'var(--fasrun-color-danger)',
+            fontSize: '13px',
+          }}
+        >
+          {errorMessage}
+        </div>
+      ) : null}
+    </>
+  );
   return (
     <div data-testid="page-create-work" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
       <header
@@ -158,7 +346,7 @@ export function CreateWorkPage({
           </p>
         </div>
         <Button variant="secondary" onClick={onCancel}>
-          返回工作列表
+          返回我的工作
         </Button>
       </header>
 
@@ -181,7 +369,7 @@ export function CreateWorkPage({
                   onValueChange={(selectedValue) => {
                     setTeamId(selectedValue);
                     const first = repos.find((r) => r.teamId === selectedValue);
-                    if (first) handleRepoChange(first.repo);
+                    if (first) handleRepoChange(first.repo, selectedValue);
                   }}
                   style={inputStyle}
                 >
@@ -213,23 +401,7 @@ export function CreateWorkPage({
                 </Select>
               </label>
 
-              <label className="field-group field-label" style={labelStyle}>
-                <span>工作类型</span>
-                <Select
-                  className="field-select"
-                  aria-label="工作类型"
-                  data-testid="create-work-type"
-                  value={workType}
-                  onValueChange={(selectedValue) => setWorkType(selectedValue as CreateWorkTypeOption)}
-                  style={inputStyle}
-                >
-                  {WORK_TYPE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
+              {typeField}
             </div>
 
             <label className="field-group field-label" style={labelStyle}>
@@ -266,147 +438,9 @@ export function CreateWorkPage({
 
         <Card title="2. 执行流程、自主等级与模型调用方式" subtitle="自动继承仓库默认参数，自主等级受组织安全上限约束">
           <div style={{ display: 'grid', gap: '14px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-              <label className="field-group field-label" style={labelStyle}>
-                <span>处理流程模板</span>
-                <Select
-                  className="field-select"
-                  aria-label="处理流程模板"
-                  data-testid="create-work-process"
-                  value={processTemplateKey}
-                  onValueChange={(selectedValue) => setProcessTemplateKey(selectedValue)}
-                  style={inputStyle}
-                >
-                  {(processOptions ?? PROCESS_TEMPLATES).map((tpl) => (
-                    <option key={tpl.key} value={tpl.key}>
-                      {tpl.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
+            {settings}
 
-              <label className="field-group field-label" style={labelStyle}>
-                <span>自主等级（组织上限：{orgMaxAutonomyLevel}）</span>
-                <Select
-                  className="field-select"
-                  aria-label="自主等级"
-                  data-testid="create-work-autonomy"
-                  disabled={!!processOptions}
-                  value={autonomyLevel}
-                  onValueChange={(selectedValue) => setAutonomyLevel(selectedValue as CreateWorkAutonomyLevel)}
-                  style={inputStyle}
-                >
-                  <option value="L1">L1 — 每步人工确认</option>
-                  <option value="L2">L2 — 规格与合并人工把关（推荐）</option>
-                  <option value="L3">L3 — 全自动执行（受组织上限控制）</option>
-                </Select>
-              </label>
-
-              <label className="field-group field-label" style={labelStyle}>
-                <span>最大重规划次数</span>
-                <input
-                  className="field-input"
-                  type="number"
-                  min={0}
-                  max={5}
-                  data-testid="create-work-max-replans"
-                  value={maxReplans}
-                  onChange={(e) => setMaxReplans(Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
-                  style={{ ...inputStyle, fontFamily: 'var(--fasrun-font-mono)' }}
-                />
-              </label>
-            </div>
-
-            <fieldset
-              style={{
-                border: '1px solid var(--fasrun-color-border)',
-                borderRadius: 'var(--fasrun-radius-md)',
-                padding: '12px',
-              }}
-            >
-              <legend
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  padding: '0 6px',
-                  color: 'var(--fasrun-color-text-secondary)',
-                }}
-              >
-                模型调用方式与费用口径
-              </legend>
-              <div
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}
-              >
-                <label style={radioCardStyle(callMode === 'team_api')}>
-                  <input
-                    type="radio"
-                    name="callMode"
-                    value="team_api"
-                    data-testid="create-work-callmode-team"
-                    checked={callMode === 'team_api'}
-                    onChange={() => setCallMode('team_api')}
-                  />
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: '13px' }}>团队 API（TokenHub 预算计费）</div>
-                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
-                      按实际用量计费
-                    </div>
-                  </div>
-                </label>
-
-                <label style={radioCardStyle(callMode === 'personal_subscription')}>
-                  <input
-                    type="radio"
-                    name="callMode"
-                    value="personal_subscription"
-                    data-testid="create-work-callmode-personal"
-                    checked={callMode === 'personal_subscription'}
-                    onChange={() => setCallMode('personal_subscription')}
-                  />
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: '13px' }}>本机个人订阅（不计金额）</div>
-                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '2px' }}>
-                      费用口径：
-                      <CostDisplay callMode="personal_subscription" quotaLabel="个人订阅配额" />
-                    </div>
-                  </div>
-                </label>
-              </div>
-            </fieldset>
-
-            {autonomyExceedsOrg ? (
-              <div
-                role="alert"
-                data-testid="create-work-autonomy-warning"
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
-                  backgroundColor: 'var(--fasrun-color-danger-bg)',
-                  color: 'var(--fasrun-color-danger)',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                }}
-              >
-                当前所选自主等级 {autonomyLevel} 超出组织安全上限 {orgMaxAutonomyLevel}，无法提交。
-              </div>
-            ) : null}
-
-            {errorMessage ? (
-              <div
-                role="alert"
-                data-testid="create-work-error"
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
-                  backgroundColor: 'var(--fasrun-color-danger-bg)',
-                  color: 'var(--fasrun-color-danger)',
-                  fontSize: '13px',
-                }}
-              >
-                {errorMessage}
-              </div>
-            ) : null}
-
+            {alerts}
             <div
               style={{
                 display: 'flex',

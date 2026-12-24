@@ -32,7 +32,61 @@ export interface ScheduleRuleRecord {
   readonly version: number;
 }
 
+// A reference never becomes a trigger or a grant. Only modes consumed by the
+// current workflow are admitted. Reject unknown overrides instead of stripping them.
+export const WorkLaunchSchema = z
+  .object({
+    reference: z
+      .object({
+        kind: z.enum(['ticket', 'chat', 'schedule', 'webhook']),
+        id: z.string().trim().min(1).max(128),
+      })
+      .strict()
+      .optional(),
+    branch: z.string().min(1).max(256).optional(),
+    placement: z.union([z.literal('auto'), z.object({ nodeId: z.string().trim().min(1).max(128) }).strict()]),
+    executor: z.literal('auto'),
+    permission: z.literal('policy'),
+    specLevel: z.enum(['standard', 'small', 'clarify']),
+    endMode: z.enum(['open_pr', 'spec_only', 'clarify_only']),
+  })
+  .strict()
+  .refine((l) => (l.specLevel === 'clarify') === (l.endMode === 'clarify_only'), '先澄清只能在澄清分级后结束');
+export type WorkLaunch = z.infer<typeof WorkLaunchSchema>;
+export interface WorkCreateOptions {
+  processes?: {
+    defaultId: string | null;
+    items: {
+      id: string;
+      name: string;
+      version: number;
+      allowed: WorkLaunch['specLevel'][];
+      defaultLevel: WorkLaunch['specLevel'];
+    }[];
+  };
+  branch: string | null;
+  references: {
+    kind: NonNullable<WorkLaunch['reference']>['kind'];
+    id: string;
+    label: string;
+    title: string;
+    repo: string;
+  }[];
+  knowledge: { id: string; title: string }[];
+  nodes: {
+    id: string;
+    name: string;
+    owned: boolean;
+    online: boolean;
+    teamApi: boolean;
+    personal: boolean;
+    active: number;
+    capacity: number;
+  }[];
+}
+
 export const CreateWorkbenchWorkInputSchema = z.object({
+  launch: WorkLaunchSchema.optional(),
   teamId: z.string().trim().min(1).max(128),
   projectId: z.string().trim().min(1).max(128),
   repo: z.string().trim().min(1).max(256),

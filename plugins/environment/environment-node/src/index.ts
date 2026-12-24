@@ -109,6 +109,7 @@ export interface NodeRegistryService {
 
   registerOrUpdateNode(input: {
     readonly orgId: string;
+    readonly certExpiresAt?: Date;
     readonly declaration: ExecutionNodeDeclaration;
     readonly actorId: string;
     readonly requestId: string;

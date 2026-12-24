@@ -40,6 +40,9 @@
       "path": "../../plugins/environment/environment-backend"
     },
     {
+      "path": "../../plugins/environment/environment-common"
+    },
+    {
       "path": "../../plugins/governance/governance-backend"
     },
     {

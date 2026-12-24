@@ -1,3 +1,4 @@
+import { TodoConflict } from './api/portal-api.js';
 import { useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { AutonomyControls } from './AutonomyControls.js';
@@ -31,6 +32,8 @@ interface Props {
   path: string;
   workId: string | null;
   navigate: (path: string) => void;
+  openConnections: () => void;
+  syncBrowserUrl?: boolean;
   workTab: WorkDetailTabKey;
   openWork: OrchestrationActions['onOpenWorkDetail'];
   onSummary: (summary: WorkbenchSummary | undefined) => void;
@@ -39,7 +42,7 @@ interface Props {
 }
 const titles: Record<string, string> = {
   '/': '工作台',
-  '/works': '工作列表',
+  '/works': '我的工作',
   '/works/detail': '工作详情',
   '/works/new': '发起工作',
   '/knowledge': '知识与流程',
@@ -240,7 +243,12 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
         if (err instanceof LoginRedirect) return;
         notify(err.message, 'error');
         setBusy(false);
-        if (path === '/admin/open-access' || path === '/admin/integrations' || path === '/admin/security-policies')
+        if (
+          err instanceof TodoConflict ||
+          path === '/admin/open-access' ||
+          path === '/admin/integrations' ||
+          path === '/admin/security-policies'
+        )
           setRevision((n) => n + 1);
       });
   };
@@ -437,7 +445,16 @@ export function TenantPage(props: Props) {
       />
     );
   if (data && ['/works', '/works/detail', '/works/new', '/todos'].includes(path))
-    return <TenantWorks {...props} data={data} run={run} busy={busy} />;
+    return (
+      <TenantWorks
+        key={JSON.stringify([session.orgId, session.teamId, session.user.memberId, path])}
+        {...props}
+        data={data}
+        refresh={refresh}
+        run={run}
+        busy={busy}
+      />
+    );
 
   if (data && path === '/machines') {
     const machines = data.machines;
@@ -447,11 +464,35 @@ export function TenantPage(props: Props) {
         key={JSON.stringify([session.orgId, session.teamId])}
         orgName={session.orgName}
         memberDisplayName={data.member}
+        orgSlug={session.scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.slug}
+        currentTeamId={session.teamId}
+        controlPlane={
+          session.controlPlane ?? document.querySelector<HTMLMetaElement>('meta[name="fasrun-control-plane"]')?.content
+        }
         machines={machines.items}
         teamOptions={machines.teams}
         availableTeams={machines.teams.map((t) => t.name)}
         policy={machines.versionPolicy}
+        npm={machines.npm}
+        pollMachines={portalApi.pollMachines}
         onRefresh={refresh}
+        onIssueToken={machines.canEnroll ? portalApi.machineJoinToken : undefined}
+        onBudget={
+          data.permissions.has('cost.view') && session.teamId
+            ? async (signal) => {
+                const row = await portalApi.quota(session, signal);
+                if (!row || row.policy.scopeType !== 'team' || row.policy.scopeRefId !== session.teamId) return;
+                const usage =
+                  row.teamApiSpendUsd !== undefined && row.policy.currency === 'USD'
+                    ? '$' +
+                      row.teamApiSpendUsd.toLocaleString('zh-CN') +
+                      ' / $' +
+                      row.policy.monthlyLimit.toLocaleString('zh-CN')
+                    : row.usagePct + '%';
+                return { teamId: row.policy.scopeRefId, usage };
+              }
+            : undefined
+        }
         onRuns={portalApi.machineRuns}
         onSave={(id, input) => saveAndRefresh(portalApi.machineSave(id, input))}
         onRemove={(id, rev) => saveAndRefresh(portalApi.machineRemove(id, rev))}

@@ -195,6 +195,7 @@ export function resolveCallModeForNode(
 }
 
 export function selectNodeForExecution(input: {
+  readonly placement?: { readonly nodeId: string; readonly callMode: CallMode };
   readonly request: ExecutionDispatchRequest;
   readonly nodes: readonly ExecutionNodeRecord[];
   readonly concurrency: ActiveConcurrencySnapshot;
@@ -217,7 +218,14 @@ export function selectNodeForExecution(input: {
 
   const onlineEligible = input.nodes.filter(
     (node) =>
+      (!input.placement ||
+        (node.id === input.placement.nodeId &&
+          ((request.teamId !== null && node.teamIds.includes(request.teamId)) ||
+            (!node.teamIds.length &&
+              node.enabledCallModes.includes('team_api') &&
+              !node.enabledCallModes.includes('personal_subscription'))))) &&
       node.status === 'online' &&
+      node.labels['fasrun.paused'] !== 'true' &&
       node.certRevokedAt === null &&
       evaluateNodeVersionPolicy(node.nodeVersion, versionPolicy).compatible &&
       canNodeServeRequest(node, request),
@@ -248,10 +256,17 @@ export function selectNodeForExecution(input: {
   const callModeEligible: Array<{ readonly node: ExecutionNodeRecord; readonly callMode: CallMode }> = [];
   let quotaBlockedCount = 0;
   for (const node of matchingCapabilities) {
-    const resolved = resolveCallModeForNode(node, request, now);
-    if (resolved.eligible) {
+    const requestedMode = input.placement?.callMode;
+    const resolved = resolveCallModeForNode(
+      node,
+      requestedMode === 'team_api'
+        ? { ...request, template: { ...request.template, callModePreference: 'api_only' } }
+        : request,
+      now,
+    );
+    if (resolved.eligible && (!requestedMode || resolved.callMode === requestedMode)) {
       callModeEligible.push({ node, callMode: resolved.callMode });
-    } else if (resolved.reason === 'quota_exhausted') {
+    } else if (!resolved.eligible && resolved.reason === 'quota_exhausted') {
       quotaBlockedCount += 1;
     }
   }

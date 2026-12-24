@@ -42,6 +42,10 @@ export type DispatchExecutionOutcome =
 
 export interface ExecutionSchedulerDeps {
   readonly repository: SchedulerRepository;
+  // Resolved from the authorized work, never from an executor-supplied payload.
+  readonly resolvePlacement?: (
+    request: DispatchExecutionInput,
+  ) => Promise<{ nodeId: string; callMode: CallMode } | undefined>;
   readonly audit?: AuditService;
   readonly limits?: ConcurrencyLimits;
   readonly versionPolicy?: NodeVersionPolicy;
@@ -85,11 +89,13 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
       assertNoLocalCredentialFields(input.dispatchPayload, 'dispatchPayload');
     }
 
+    const placement = await deps.resolvePlacement?.(input);
     const now = clock();
     const outcome = await deps.repository.withOrgDispatchLock(input.orgId, async (txRepo) => {
       const [nodes, concurrency] = await Promise.all([txRepo.listOrgNodes(), txRepo.getActiveConcurrency()]);
       const selection = selectNodeForExecution({
         request: input,
+        ...(placement ? { placement } : {}),
         nodes,
         concurrency,
         limits,
@@ -128,7 +134,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
         teamId: input.teamId,
         attemptNumber: input.attemptNumber,
         executorKey: input.executorKey,
-        callMode: 'team_api',
+        callMode: placement?.callMode ?? 'team_api',
         branchName: input.branchName,
         queueReason: selection.queueReason,
         createdBy: input.actorId,

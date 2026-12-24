@@ -252,6 +252,9 @@ export type NodeStreamFrame = z.infer<typeof NodeStreamFrameSchema>;
 
 export const MemberNodeSettingsSchema = z
   .object({
+    paused: z.boolean().optional(),
+    name: z.string().trim().min(1).max(120).optional(),
+    maxConcurrency: z.number().int().min(1).max(64).optional(),
     revision: z.number().int().nonnegative(),
     teamIds: z.array(z.string().min(1)).min(1).max(100),
     enabledCallModes: z.array(CallModeSchema).min(1).max(2),

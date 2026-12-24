@@ -22,11 +22,13 @@ export interface ManagedNodeItem {
 }
 
 export interface NodeVersionPolicyView {
+  readonly recommendedVersion?: string;
   readonly minSupportedVersion: string;
   readonly maxSupportedVersion: string;
 }
 
 export interface EnvironmentNodesStateSnapshot {
+  readonly controlPlane?: string;
   readonly orgId: string;
   readonly orgName: string;
   readonly teamId: string | null;

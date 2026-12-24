@@ -141,6 +141,7 @@ export interface EnvironmentRepository {
 
   upsertNodeByCertFingerprint(input: {
     readonly orgId: string;
+    readonly certExpiresAt?: Date;
     readonly declaration: ExecutionNodeDeclaration;
     readonly status: NodeStatus;
     readonly createdBy: string;
@@ -265,7 +266,15 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
           )
           .for('update');
 
+        // Admission is an owner setting. A new hello must neither set nor clear it.
+        const labels = { ...input.declaration.labels };
+        delete labels['fasrun.paused'];
+        // Trust only the issuer or the authenticated peer certificate, never a node-supplied label.
+        const expiry = input.certExpiresAt?.toISOString() ?? existing?.labels['fasrun.certExpiresAt'];
+        if (expiry) labels['fasrun.certExpiresAt'] = expiry;
+        else delete labels['fasrun.certExpiresAt'];
         if (existing) {
+          if (existing.labels['fasrun.paused'] === 'true') labels['fasrun.paused'] = 'true';
           if (existing.ownerMemberId !== input.declaration.ownerMemberId)
             throw new FasrunError(ErrorCodes.FORBIDDEN, '节点归属与登记不符');
           const nextStatus: NodeStatus = existing.certRevokedAt ? 'revoked' : input.status;
@@ -275,13 +284,13 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
               ...(existing.settingsRevision === 0
                 ? { teamIds: [...input.declaration.teamIds], enabledCallModes: [...input.declaration.enabledCallModes] }
                 : {}),
-              name: input.declaration.name,
+              name: existing.settingsRevision ? existing.name : input.declaration.name,
               nodeVersion: input.declaration.nodeVersion,
               status: nextStatus,
               executors: input.declaration.executors.map((e) => ({ ...e })),
-              labels: { ...input.declaration.labels },
+              labels,
               cachedRepos: [...input.declaration.cachedRepos],
-              maxConcurrency: input.declaration.maxConcurrency,
+              maxConcurrency: existing.settingsRevision ? existing.maxConcurrency : input.declaration.maxConcurrency,
               lastSeenAt: now,
               updatedAt: now,
               version: sql`${executionNode.version} + 1`,
@@ -303,7 +312,7 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
             status: input.status,
             executors: input.declaration.executors.map((e) => ({ ...e })),
             enabledCallModes: [...input.declaration.enabledCallModes],
-            labels: { ...input.declaration.labels },
+            labels,
             cachedRepos: [...input.declaration.cachedRepos],
             maxConcurrency: input.declaration.maxConcurrency,
             certFingerprint: input.declaration.certFingerprint,
@@ -651,13 +660,29 @@ export async function configureMemberNode(
   orgId: string,
   memberId: string,
   nodeId: string,
-  settings: { teamIds: string[]; enabledCallModes: CallMode[]; revision: number },
+  settings: {
+    teamIds: string[];
+    enabledCallModes: CallMode[];
+    revision: number;
+    name?: string | undefined;
+    maxConcurrency?: number | undefined;
+    paused?: boolean | undefined;
+  },
 ) {
   return db.withOrg(orgId, async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'env_sched:' + orgId}))`);
     const [row] = await tx
       .update(executionNode)
       .set({
+        ...(settings.paused === undefined
+          ? {}
+          : {
+              labels: settings.paused
+                ? sql`${executionNode.labels} || '{"fasrun.paused":"true"}'::jsonb`
+                : sql`${executionNode.labels} - 'fasrun.paused'`,
+            }),
+        ...(settings.name ? { name: settings.name } : {}),
+        ...(settings.maxConcurrency ? { maxConcurrency: settings.maxConcurrency } : {}),
         teamIds: settings.teamIds,
         enabledCallModes: settings.enabledCallModes,
         settingsRevision: settings.revision + 1,
@@ -685,6 +710,8 @@ export async function memberNodeRuns(db: OrgScopedDatabaseService, orgId: string
         id: executionRun.id,
         workId: executionRun.workId,
         status: executionRun.status,
+        attemptNumber: executionRun.attemptNumber,
+        startedAt: executionRun.startedAt,
         executor: executionRun.executorKey,
         callMode: executionRun.callMode,
         createdAt: executionRun.createdAt,
@@ -692,7 +719,52 @@ export async function memberNodeRuns(db: OrgScopedDatabaseService, orgId: string
       })
       .from(executionRun)
       .where(and(eq(executionRun.orgId, orgId), eq(executionRun.nodeId, nodeId), inArray(executionRun.teamId, teamIds)))
-      .orderBy(desc(executionRun.createdAt), desc(executionRun.id))
+      .orderBy(
+        sql`case when ${executionRun.status} in ('preparing','running','queued') then 0 else 1 end`,
+        desc(executionRun.createdAt),
+        desc(executionRun.id),
+      )
       .limit(30),
   );
+}
+
+// Select the latest visible attempt before testing its status. Successful retries clear prior failures.
+export async function latestWorkRuns(
+  db: OrgScopedDatabaseService,
+  orgId: string,
+  items: readonly { id: string; teamId?: string | null }[],
+) {
+  if (!items.length) return new Map<string, { status: string; attemptNumber: number }>();
+  return db.withOrg(orgId, async (tx) => {
+    const rows = await tx
+      .selectDistinctOn([executionRun.workId, executionRun.teamId], {
+        workId: executionRun.workId,
+        teamId: executionRun.teamId,
+        status: executionRun.status,
+        attemptNumber: executionRun.attemptNumber,
+      })
+      .from(executionRun)
+      .where(
+        and(
+          eq(executionRun.orgId, orgId),
+          inArray(
+            executionRun.workId,
+            items.map((w) => w.id),
+          ),
+        ),
+      )
+      .orderBy(
+        executionRun.workId,
+        executionRun.teamId,
+        desc(executionRun.createdAt),
+        desc(executionRun.attemptNumber),
+        desc(executionRun.id),
+      );
+    const teams = new Map(items.map((w) => [w.id, w.teamId ?? null]));
+    return new Map(
+      rows
+        .filter((r) => teams.get(r.workId) === r.teamId)
+        .map(({ workId, status, attemptNumber }) => [workId, { status, attemptNumber }]),
+    );
+  });
 }

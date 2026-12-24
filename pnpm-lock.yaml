@@ -387,6 +387,9 @@ importers:
       '@fasrun/plugin-environment-backend':
         specifier: workspace:*
         version: link:../../plugins/environment/environment-backend
+      '@fasrun/plugin-environment-common':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-common
       '@fasrun/plugin-governance-backend':
         specifier: workspace:*
         version: link:../../plugins/governance/governance-backend

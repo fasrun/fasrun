@@ -1,0 +1,221 @@
+import { installedVersion } from './node-version.js';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { CliError, CliErrorCodes } from '../errors.js';
+import { serveNode } from './node-connection.js';
+
+export const defaultNodeDir = join(homedir(), '.fasrun', 'node');
+export const actions = ['start', 'restart', 'stop', 'status', 'uninstall', 'run'] as const;
+export type ServiceAction = (typeof actions)[number];
+export interface Report {
+  state: 'online' | 'connecting' | 'rejected' | 'invalid' | 'stopped' | 'absent';
+  pid?: number;
+  version?: string;
+  nodeId?: string;
+}
+const description = {
+  online: '节点已上线',
+  connecting: '服务已启动，正在连接控制平面',
+  rejected: '节点授权已失效，请检查证书和授权',
+  invalid: '无法读取节点配置或证书',
+  stopped: '服务已停止',
+  absent: '未安装节点服务',
+};
+export function describeService(report: Report) {
+  return [description[report.state], report.nodeId, report.pid && 'PID ' + report.pid].filter(Boolean).join(' · ');
+}
+function xml(value: string) {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+export function launchAgent(dir: string, entry: string) {
+  const label = 'dev.fasrun.node.' + createHash('sha256').update(dir).digest('hex').slice(0, 16);
+  const args = [process.execPath, entry, 'node', 'service', 'run', '--output-dir', dir];
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>${label}</string>
+<key>ProgramArguments</key><array>${args.map((arg) => '<string>' + xml(arg) + '</string>').join('')}</array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>ThrottleInterval</key><integer>15</integer>
+</dict></plist>
+`;
+  return { label, plist };
+}
+function save(path: string, value: string) {
+  const temp = path + '.' + process.pid + '.tmp';
+  writeFileSync(temp, value, { mode: 0o600, flag: 'wx' });
+  renameSync(temp, path);
+}
+async function worker(dir: string, statusFile: string) {
+  const report = (state: Report['state'], nodeId?: string) =>
+    save(statusFile, JSON.stringify({ state, nodeId, pid: process.pid, version: installedVersion() }));
+  report('connecting');
+  try {
+    await serveNode(join(dir, 'node-config.json'), (id) => report(id ? 'online' : 'connecting', id));
+    report('stopped');
+  } catch (error) {
+    // A permanent credentials failure should not start a launchd crash loop.
+    if (error instanceof CliError && error.code === CliErrorCodes.AUTH_DENIED) report('rejected');
+    else if (
+      error instanceof CliError ||
+      error instanceof SyntaxError ||
+      ['ENOENT', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')
+    )
+      report('invalid');
+    else throw error;
+  }
+}
+function ctl(args: string[], required = true) {
+  const result = spawnSync('/bin/launchctl', args, { encoding: 'utf8', timeout: 8000 });
+  if (result.status === 0) return result.stdout;
+  if (required)
+    throw new CliError(
+      CliErrorCodes.CONFIG_INVALID,
+      '无法管理 macOS 登录服务，请检查当前用户的登录项权限。' + result.stderr?.trim(),
+    );
+  return undefined;
+}
+export function systemdUnit(dir: string, entry: string) {
+  const unit = 'fasrun-node-' + createHash('sha256').update(dir).digest('hex').slice(0, 16) + '.service';
+  const quote = (arg: string) => JSON.stringify(arg.replaceAll('%', '%%').replaceAll('$', '$$$$'));
+  const command = [process.execPath, entry, 'node', 'service', 'run', '--output-dir', dir].map(quote).join(' ');
+  return {
+    unit,
+    content: `[Unit]
+Description=Fasrun execution node
+
+[Service]
+Type=simple
+ExecStart=${command}
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target
+`,
+  };
+}
+function systemctl(args: string[], required = true) {
+  const cmd = spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8', timeout: 20000 });
+  if (cmd.status === 0) return cmd.stdout;
+  if (required)
+    throw new CliError(
+      CliErrorCodes.CONFIG_INVALID,
+      '无法使用 systemd 用户服务。请检查登录会话或使用 --foreground。' + (cmd.stderr?.trim() ?? ''),
+    );
+  return undefined;
+}
+function readStatus(statusFile: string, pid: number): Report {
+  if (existsSync(statusFile)) {
+    const report = JSON.parse(readFileSync(statusFile, 'utf8')) as Report;
+    if (pid && pid === report.pid) return report;
+    if (!pid && (report.state === 'rejected' || report.state === 'invalid')) return { state: report.state };
+  }
+  return pid ? { state: 'connecting', pid } : { state: 'stopped' };
+}
+async function waitForService(inspect: () => Report) {
+  let result = inspect();
+  for (let retry = 0; retry < 120 && result.state !== 'online'; retry++) {
+    await delay(200);
+    result = inspect();
+    if (result.state === 'invalid' || result.state === 'rejected')
+      throw new CliError(CliErrorCodes.CONFIG_INVALID, describeService(result));
+  }
+  if (!result.pid) throw new CliError(CliErrorCodes.UNREACHABLE, '后台服务未启动，请检查用户服务。');
+  return result;
+}
+export async function linuxService(
+  action: Exclude<ServiceAction, 'run'>,
+  dir: string,
+  entry: string,
+  ctl = systemctl,
+  configHome = process.env.XDG_CONFIG_HOME || join(homedir(), '.config'),
+): Promise<Report> {
+  const { unit, content } = systemdUnit(dir, entry);
+  const folder = join(configHome, 'systemd/user');
+  const path = join(folder, unit);
+  const inspect = (): Report => {
+    if (!existsSync(path)) return { state: 'absent' };
+    const pid = Number(ctl(['show', '--property=MainPID', '--value', unit]));
+    return readStatus(join(dir, 'node-service.json'), pid);
+  };
+  if (action === 'status') return inspect();
+  if (action === 'stop' || action === 'uninstall') {
+    if (!existsSync(path)) return { state: 'absent' };
+    ctl(['disable', '--now', unit]);
+    if (action === 'stop') return { state: 'stopped' };
+    unlinkSync(path);
+    ctl(['daemon-reload']);
+    return { state: 'absent' };
+  }
+  if (!existsSync(join(dir, 'node-config.json'))) throw new CliError(CliErrorCodes.CONFIG_INVALID, '请先接入节点。');
+  const changed = !existsSync(path) || readFileSync(path, 'utf8') !== content;
+  if (changed) {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    save(path, content);
+    ctl(['daemon-reload']);
+  }
+  ctl(['enable', unit]);
+  ctl([changed || action === 'restart' ? 'restart' : 'start', unit]);
+  return waitForService(inspect);
+}
+export async function nodeService(action: ServiceAction, outputDir = defaultNodeDir): Promise<Report> {
+  if (process.platform !== 'darwin' && process.platform !== 'linux')
+    throw new CliError(CliErrorCodes.NOT_IMPLEMENTED, '当前系统暂不支持后台服务。请使用 --foreground。');
+  const dir = existsSync(outputDir) ? realpathSync(outputDir) : resolve(outputDir);
+  const statusFile = join(dir, 'node-service.json');
+  if (action === 'run') {
+    await worker(dir, statusFile);
+    return { state: 'stopped' };
+  }
+  const entry = fileURLToPath(new URL('../bin/run.js', import.meta.url));
+  if (process.platform === 'linux') return linuxService(action, dir, entry);
+  const { label, plist } = launchAgent(dir, entry);
+  const agents = join(homedir(), 'Library', 'LaunchAgents');
+  const path = join(agents, label + '.plist');
+  const domain = 'gui/' + process.getuid!();
+  const target = domain + '/' + label;
+  const inspect = (): Report => {
+    const info = ctl(['print', target], false);
+    if (!info) return { state: existsSync(path) ? 'stopped' : 'absent' };
+    const pid = Number(info.match(/^\s*pid = (\d+)/m)?.[1]);
+    return readStatus(statusFile, pid);
+  };
+  if (action === 'status') return inspect();
+  const loaded = ctl(['print', target], false) !== undefined;
+  async function unload() {
+    ctl(['bootout', target]);
+    // bootout can return before launchd has removed the old job.
+    for (let retry = 0; retry < 50; retry++) {
+      await delay(100);
+      if (ctl(['print', target], false) === undefined) return;
+    }
+    throw new CliError(CliErrorCodes.UNREACHABLE, '正在等待旧服务停止，请稍后重试。');
+  }
+  if (action === 'stop' || action === 'uninstall') {
+    if (loaded) await unload();
+    if (existsSync(path)) {
+      if (action === 'stop') ctl(['disable', target]);
+      else {
+        unlinkSync(path);
+        ctl(['enable', target]);
+      }
+    }
+    return { state: existsSync(path) ? 'stopped' : 'absent' };
+  }
+  if (!existsSync(join(dir, 'node-config.json')))
+    throw new CliError(CliErrorCodes.CONFIG_INVALID, '请先运行 fasrun node join 完成登记。');
+  const changed = !existsSync(path) || readFileSync(path, 'utf8') !== plist;
+  mkdirSync(agents, { recursive: true, mode: 0o700 });
+  if (changed) save(path, plist);
+  ctl(['enable', target]);
+  if (loaded && (changed || action === 'restart')) await unload();
+  if (!loaded || changed || action === 'restart') ctl(['bootstrap', domain, path]);
+  else if (!inspect().pid) ctl(['kickstart', target]);
+  return waitForService(inspect);
+}

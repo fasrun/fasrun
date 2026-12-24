@@ -6,6 +6,8 @@ import Check from './commands/check.js';
 import Init from './commands/init.js';
 import Login from './commands/login.js';
 import Migrate from './commands/migrate.js';
+import NodeUpgrade from './commands/node-upgrade.js';
+import NodeService from './commands/node-service.js';
 import NodeJoin from './commands/node-join.js';
 import PluginAdd from './commands/plugin-add.js';
 import PluginBuild from './commands/plugin-build.js';
@@ -30,6 +32,9 @@ export const COMMANDS = {
   login: Login,
   migrate: Migrate,
   'node:join': NodeJoin,
+  'node:upgrade': NodeUpgrade,
+  upgrade: NodeUpgrade,
+  'node:service': NodeService,
   'plugin:add': PluginAdd,
   'plugin:build': PluginBuild,
   'plugin:dev': PluginDev,

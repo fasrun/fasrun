@@ -44,6 +44,9 @@ export interface TodoDecisionOption {
   readonly label: string;
   readonly value: string;
   readonly recommended?: boolean;
+  readonly requireNote?: boolean;
+  readonly danger?: boolean;
+  readonly defaultNote?: string;
 }
 
 export interface TodoDecisionCard {

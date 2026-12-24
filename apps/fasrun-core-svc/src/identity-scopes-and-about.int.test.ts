@@ -1,4 +1,12 @@
 // PostgreSQL RLS + CoreHost integration tests for scope switcher, per-request withOrg isolation, and B20 About Fasrun (SF-7 T002, D-2, R-identity-006.S2, TC-PRF-002).
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { generateKeyPairSync, X509Certificate } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { ExecutionNodeDeclaration } from '@fasrun/plugin-environment-common';
+import { createNodeGrpcClient } from '@fasrun/plugin-environment-backend';
 import { fileURLToPath } from 'node:url';
 import {
   createDatabaseService,
@@ -29,10 +37,12 @@ const REPO = fileURLToPath(new URL('../../..', import.meta.url));
 const dbs: TestDatabase[] = [];
 const pools: pg.Pool[] = [];
 const hosts: CoreHost[] = [];
+const tempDirs: string[] = [];
 
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((h) => h.stop().catch(() => undefined)));
   await Promise.all(pools.splice(0).map((p) => p.end().catch(() => undefined)));
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   for (const db of dbs.splice(0)) await db.drop();
 });
 
@@ -198,9 +208,20 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       ...(baseAuthProvider.authorize ? { authorize: (input) => baseAuthProvider.authorize!(input) } : {}),
     };
 
+    const root = mkdtempSync(join(tmpdir(), 'frn-enrollment-'));
+    tempDirs.push(root);
+    const ca = join(root, 'ca');
+    execFileSync('sh', [join(REPO, 'tools/init-local-node-ca.sh'), ca], { stdio: 'pipe' });
     const host = createCoreHost({
       env: {
         FASRUN_CORE_DATABASE_URL: db.appUrl,
+        FASRUN_CORE_GRPC_CA_CERT_PATH: join(ca, 'ca.crt'),
+        FASRUN_CORE_GRPC_CA_KEY_PATH: join(ca, 'ca.key'),
+        FASRUN_CORE_GRPC_CERT_PATH: join(ca, 'server.crt'),
+        FASRUN_CORE_GRPC_KEY_PATH: join(ca, 'server.key'),
+        FASRUN_CORE_GRPC_HOST: '127.0.0.1',
+        FASRUN_CORE_GRPC_PORT: '0',
+        FASRUN_CORE_GRPC_SERVER_NAME: 'localhost',
         FASRUN_CORE_PRODUCT_VERSION: '0.3.0',
         FASRUN_CORE_SOURCE_REF: 'v0.3.0',
         FASRUN_CORE_MIN_NODE_VERSION: '0.2.0',
@@ -424,7 +445,9 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       host.backend.server.inject({ method: 'POST', url: path + '/' + action, headers, payload });
     const settings = { revision: 0, teamIds: [teamB.id], enabledCallModes: ['team_api'] };
     expect((await post('settings', { ...settings, teamIds: [teamA.id] })).statusCode).toBe(403);
-    expect((await post('settings', settings)).statusCode).toBe(200);
+    expect(
+      (await post('settings', { ...settings, paused: true, name: 'node-revised', maxConcurrency: 6 })).statusCode,
+    ).toBe(200);
     expect((await post('settings', settings)).statusCode).toBe(409);
     const reconnect = await host.environmentRepository.upsertNodeByCertFingerprint({
       orgId: orgB.id,
@@ -443,7 +466,14 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       status: 'online',
       createdBy: aliceB.id,
     });
-    expect(reconnect).toMatchObject({ settingsRevision: 1, teamIds: [teamB.id], enabledCallModes: ['team_api'] });
+    expect(reconnect).toMatchObject({
+      name: 'node-revised',
+      maxConcurrency: 6,
+      labels: { 'fasrun.paused': 'true' },
+      settingsRevision: 1,
+      teamIds: [teamB.id],
+      enabledCallModes: ['team_api'],
+    });
     expect(
       (
         await host.backend.server.inject({
@@ -453,8 +483,11 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
         })
       ).statusCode,
     ).toBe(404);
-    expect((await post('remove', { confirmed: false, revision: 1 })).statusCode).toBe(422);
-    expect((await post('remove', { confirmed: true, revision: 1 })).statusCode).toBe(200);
+    expect((await post('settings', { ...settings, paused: false, revision: 1 })).statusCode).toBe(200);
+    const resumed = await host.environmentRepository.findNodeById(orgB.id, nodeId);
+    expect(resumed?.labels['fasrun.paused']).toBeUndefined();
+    expect((await post('remove', { confirmed: false, revision: 2 })).statusCode).toBe(422);
+    expect((await post('remove', { confirmed: true, revision: 2 })).statusCode).toBe(200);
     expect(await host.environmentRepository.isCertificateRevoked(orgB.id, 'a'.repeat(32))).toBe(true);
 
     // 7. Any authenticated role (including platform_auditor who does NOT hold work.view) can read B20 /about.
@@ -465,6 +498,112 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     });
     expect(aboutAuditorRes.statusCode).toBe(200);
     expect(aboutAuditorRes.json<AboutFasrunResponse>().license).toBe('AGPL-3.0-only');
+
+    const issue = (teamId: string | null) =>
+      host.backend.server.inject({ method: 'POST', url: machines + '/join-token', headers, payload: { teamId } });
+    expect((await issue('outside')).statusCode).toBe(403);
+    const extraTeam = await directoryRepo.createTeam({
+      orgId: orgB.id,
+      name: '第二团队',
+      slug: 'extra-b',
+      createdBy: 'system:test',
+    });
+    const first = await issue(null);
+    expect(first.statusCode, first.statusCode === 200 ? '' : first.body).toBe(200);
+    const fresh = await issue(teamB.id);
+    const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const enroll = (token: string) =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: machines + '/enroll',
+        headers: { authorization: 'Bearer ' + token },
+        payload: {
+          publicKey: pair.publicKey.export({ format: 'pem', type: 'spki' }),
+          declaration: {
+            name: 'test-machine',
+            nodeVersion: '0.5.0',
+            ownerMemberId: peer.id,
+            teamIds: ['outside'],
+            executors: [{ executor: 'codex', version: '1.0.0' }],
+            enabledCallModes: ['team_api'],
+          },
+        },
+      });
+    expect((await enroll(first.json<{ token: string }>().token)).statusCode).toBe(401);
+    const registered = await enroll(fresh.json<{ token: string }>().token);
+    expect(registered.statusCode, registered.statusCode === 200 ? '' : registered.body).toBe(200);
+    expect((await enroll(fresh.json<{ token: string }>().token)).statusCode).toBe(401);
+    const record = registered.json<{
+      nodeId: string;
+      port: number;
+      ca: string;
+      certificate: string;
+      declaration: ExecutionNodeDeclaration;
+    }>();
+    expect(record.declaration).toMatchObject({ ownerMemberId: aliceB.id, teamIds: [teamB.id] });
+    const connection = {
+      orgId: orgB.id,
+      target: '127.0.0.1:' + record.port,
+      declaration: { ...record.declaration, teamIds: ['outside'], labels: { 'fasrun.certExpiresAt': 'fake' } },
+      tls: {
+        serverNameOverride: 'localhost',
+        caCertPem: record.ca,
+        clientCertPem: record.certificate,
+        clientKeyPem: pair.privateKey.export({ format: 'pem', type: 'pkcs8' }),
+      },
+    };
+    const other = createNodeGrpcClient({ ...connection, orgId: orgA.id, autoReconnect: false });
+    try {
+      await other.start();
+      await expect(other.waitForConnected(2000)).rejects.toThrow(/enrollment/);
+    } finally {
+      await other.stop();
+    }
+    const client = createNodeGrpcClient({ ...connection, heartbeatIntervalMs: 50 });
+    try {
+      await client.start();
+      expect(await client.waitForConnected(4000)).toBe(record.nodeId);
+      const readNode = () => host.environmentRepository.findNodeById(orgB.id, record.nodeId);
+      const online = await readNode();
+      expect(online).toMatchObject({ status: 'online', teamIds: [teamB.id] });
+      await delay(350);
+      expect((await readNode())!.lastSeenAt).not.toBe(online!.lastSeenAt);
+      const refreshed = await host.backend.server.inject({ method: 'GET', url: machines, headers });
+      expect(refreshed.json<{ items: unknown[] }>().items).toContainEqual(
+        expect.objectContaining({
+          nodeId: record.nodeId,
+          owned: true,
+          status: 'online',
+          executors: ['codex 1.0.0'],
+          mtlsCertExpiresAt: new Date(new X509Certificate(record.certificate).validTo).toISOString(),
+        }),
+      );
+      const removed = await host.backend.server.inject({
+        method: 'POST',
+        url: machines + '/' + record.nodeId + '/remove',
+        headers,
+        payload: { confirmed: true, revision: 0 },
+      });
+      expect(removed.statusCode).toBe(200);
+      for (let i = 0; i < 40 && client.isConnected(); i++) await delay(25);
+      expect(client.isConnected()).toBe(false);
+      expect(await readNode()).toMatchObject({ status: 'revoked', teamIds: [] });
+    } finally {
+      await client.stop();
+    }
+    const revoked = createNodeGrpcClient({ ...connection, autoReconnect: false });
+    try {
+      await revoked.start();
+      await expect(revoked.waitForConnected(2000)).rejects.toThrow(/revoked/);
+    } finally {
+      await revoked.stop();
+    }
+    const all = await issue(null);
+    const both = await enroll(all.json<{ token: string }>().token);
+    expect(both.statusCode).toBe(200);
+    const allRecord = await host.environmentRepository.findNodeById(orgB.id, both.json<{ nodeId: string }>().nodeId);
+    expect(allRecord?.teamIds.slice().sort()).toEqual([teamB.id, extraTeam.id].sort());
+    expect(allRecord?.status).toBe('offline');
 
     // 8. All M3 identity contracts are included in the aggregated OpenAPI 3.1.0 document.
     const openApi = generateOpenApi31Document(ALL_RESOURCE_HTTP_CONTRACTS);

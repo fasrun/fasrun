@@ -22,6 +22,7 @@ export interface Runtime extends Pick<OrchestrationStateSnapshot, 'dispatchQueue
   running: number;
   failed: number;
   waiting: number;
+  versionPolicy?: EnvironmentNodesStateSnapshot['versionPolicy'];
   nodes: EnvironmentNodesStateSnapshot['nodes'];
 }
 type Get = <T>(url: string) => Promise<T>;

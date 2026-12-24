@@ -1,22 +1,63 @@
-import { formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
+import { workStages } from './work-stages.js';
+import { MessageSquare, formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
 import type { DetailedWorkModel, ExecutionDetailModel } from './types.js';
 
-const avatarColors = [
-  ['#E0F2FE', '#0369A1'],
-  ['#E0E7FF', '#3730A3'],
-  ['#FCE7F3', '#9D174D'],
-  ['#DCFCE7', '#166534'],
-  ['#DBEAFE', '#1E40AF'],
-] as const;
-
-export function Initiator({ name }: { name: string }) {
-  // Keep the same palette entry across sorting, filtering and split preview.
+const colors = ['#2563eb', '#7c3aed', '#ea580c', '#059669', '#0891b2'];
+export function repoColor(name: string) {
   let hash = 0;
-  for (const char of name) hash = (Math.imul(hash, 37) + char.charCodeAt(0)) >>> 0;
-  const [background, color] = avatarColors[(hash >>> 5) % avatarColors.length] ?? avatarColors[0];
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return colors[hash % colors.length];
+}
+export function StatusGlyph({ status }: { status: string }) {
+  const review = status.startsWith('pending') || status === 'spec_review';
+  const wait = status === 'waiting_input';
   return (
-    <span className="wl-initiator">
-      <span aria-hidden="true" className="wl-avatar" style={{ background, color }}>
+    <svg
+      aria-hidden="true"
+      className="wl-glyph"
+      data-state={status}
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {status === 'completed' ? (
+        <>
+          <circle cx="8" cy="8" r="6.2" fill="#10b981" />
+          <path d="m5.4 8.1 1.8 1.8 3.5-3.6" stroke="white" strokeWidth="1.6" />
+        </>
+      ) : (
+        <>
+          <circle
+            cx="8"
+            cy="8"
+            r="6"
+            stroke="currentColor"
+            strokeWidth={wait ? 1.5 : 1.6}
+            strokeDasharray={wait ? '2.5 2' : undefined}
+            strokeLinecap="butt"
+          />
+          {status === 'needs_human' && (
+            <>
+              <path d="M8 5v3.2" stroke="currentColor" strokeWidth="1.6" />
+              <circle cx="8" cy="10.8" r="0.9" fill="currentColor" />
+            </>
+          )}
+          {wait && <circle cx="8" cy="8" r="2.2" fill="#f59e0b" />}
+          {review && <path d="M8 2a6 6 0 0 1 6 6H8Z" fill="#f59e0b" />}
+          {status === 'executing' && <path d="M8 2a6 6 0 1 1-6 6h6Z" fill="#8b5cf6" opacity=".85" />}
+          {status === 'checking' && <circle cx="8" cy="8" r="2.6" stroke="currentColor" strokeWidth="1.5" />}
+        </>
+      )}
+    </svg>
+  );
+}
+export function Initiator({ name }: { name: string }) {
+  return (
+    <span className="wl-initiator" title={name}>
+      <span aria-hidden="true" className="wl-avatar">
         {Array.from(name)[0]}
       </span>
       <span>{name}</span>
@@ -25,61 +66,42 @@ export function Initiator({ name }: { name: string }) {
 }
 
 export function rowData(work: DetailedWorkModel, run: ExecutionDetailModel | undefined, allowed: boolean) {
-  const cents = allowed && run?.callMode === 'team_api' ? run.costCents : undefined;
+  const mode = run?.callMode ?? work.callMode;
+  const cents = allowed && mode === 'team_api' ? (run?.costCents ?? work.costCents) : undefined;
   const cost =
-    run?.callMode === 'personal_subscription'
+    mode === 'personal_subscription'
       ? '订阅'
       : cents === undefined
         ? '—'
         : formatCostDisplay({ callMode: 'team_api', costCents: cents }).displayText;
   const steps = run?.steps.length ? run.steps : work.planSteps;
-  const active = steps.findIndex((s) => s.status !== 'completed');
-  const stage = steps.length
-    ? (active === -1 ? '已完成' : (steps[active]?.name ?? '—')) +
-      ' ' +
-      (active === -1 ? steps.length : active + 1) +
-      '/' +
-      steps.length
-    : '—';
-  const shortStage =
-    active < 0
-      ? stage
-      : {
-          running: '执行',
-          waiting_input: '等待',
-          failed: '失败',
-          cancelled: '取消',
-          queued: '排队',
-          pending: '待执行',
-          waiting: '等待',
-          completed: '完成',
-        }[steps[active]?.status ?? 'pending'] +
-        ' ' +
-        (active + 1) +
-        '/' +
-        steps.length;
+  const { stages, label, number } = workStages(work);
+  const stage = label + ' · ' + number;
+  const shortStage = label + ' ' + number;
   const checks = work.reviewPrs.flatMap((pr) => pr.externalChecks);
-  const failed = checks.filter((c) => c.status === 'failed').length;
-  const passed = checks.filter((c) => c.status === 'passed').length;
+  const total = work.progress?.checks ?? checks.length;
+  const failed = work.progress?.failedChecks ?? checks.filter((c) => c.status === 'failed').length;
+  const passed = work.progress?.passedChecks ?? checks.filter((c) => c.status === 'passed').length;
   const check = failed
     ? '× ' + failed + ' 项未通过'
-    : checks.length
-      ? (passed === checks.length ? '✓ ' : '') + passed + '/' + checks.length
+    : total
+      ? (passed === total ? '✓ ' : '') + passed + '/' + total
       : '—';
   return {
     work,
     run,
     steps,
+    stages,
     stage,
     shortStage,
     cents,
     cost,
     check,
-    checkTone: failed ? 'bad' : checks.length && passed === checks.length ? 'good' : '',
+    checkTone: failed ? 'bad' : total && passed === total ? 'good' : '',
   };
 }
 export type Row = ReturnType<typeof rowData>;
-export function Badge({ work }: { work: DetailedWorkModel }) {
+export function Badge({ work, showIcon = false }: { work: DetailedWorkModel; showIcon?: boolean }) {
   const info = WORK_STATUS_META[work.status];
   return (
     <span
@@ -89,6 +111,7 @@ export function Badge({ work }: { work: DetailedWorkModel }) {
       data-tone={info.tone}
       title={info.description}
     >
+      {showIcon && work.status === 'waiting_input' && <MessageSquare size={12} />}
       {info.label}
     </span>
   );
