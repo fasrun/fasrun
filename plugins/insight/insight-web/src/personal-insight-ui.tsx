@@ -127,13 +127,13 @@ export function Drawer({ title, close, children }: { title: string; close: () =>
         if (e.target === el.current && e.clientX < el.current.getBoundingClientRect().left) close();
       }}
     >
-      <div className="ip-between">
+      <div className="ip-between fr-drawer-header">
         <h2>{title}</h2>
         <button type="button" aria-label="关闭" className="fr-drawer-close" onClick={close}>
           <X size={17} />
         </button>
       </div>
-      <section>{children}</section>
+      <section className="fr-form-body">{children}</section>
     </dialog>
   );
 }

@@ -70,6 +70,7 @@ function Decision({
   todo,
   work,
   compact,
+  board,
   actions,
   busy,
   error,
@@ -80,6 +81,7 @@ function Decision({
   todo: TodoItem;
   work: Work | undefined;
   compact: boolean;
+  board: boolean;
   error: string | undefined;
   submitted: () => void;
 }) {
@@ -180,7 +182,11 @@ function Decision({
         <div className="hb-decision-heading">
           <div className="hb-row hb-meta">
             {key ? <b>{key}</b> : work?.key.startsWith('#') && <b>{work.key}</b>}
-            <span className="hb-tag">{done ? msg('已处理') : msg(kinds[todo.kind].label)}</span>
+            {board && work?.repository && !done ? (
+              <code>{work.repository}</code>
+            ) : (
+              <span className="hb-tag">{done ? msg('已处理') : msg(kinds[todo.kind].label)}</span>
+            )}
             {todo.escalationLevel > 0 && (
               <small>
                 L{todo.escalationLevel} {msg('已升级')}
@@ -208,10 +214,10 @@ function Decision({
         ) : (
           <div className="hb-reason">{card.blockingReason}</div>
         )}
-        {!compact && (
+        {!compact && (!board || todo.deadlineAt) && (
           <div className="hb-row hb-context">
-            {work?.repository && <code>{work.repository}</code>}
-            {work?.teamName && <small>{work.teamName}</small>}
+            {!board && work?.repository && <code>{work.repository}</code>}
+            {!board && work?.teamName && <small>{work.teamName}</small>}
             {todo.deadlineAt && !done && (
               <small>
                 {msg('截止')} {new Date(todo.deadlineAt).toLocaleString(locale)}
@@ -230,7 +236,11 @@ function Decision({
         <div className="hb-row hb-actions">
           {!detail && decide}
           <button type="button" className="hb-end hb-link" onClick={open}>
-            {card.allowFreeTextAnswer && !done && actions.resolveTodo ? msg('回复与详情') : msg('查看详情')}
+            {board
+              ? msg('详情 →')
+              : card.allowFreeTextAnswer && !done && actions.resolveTodo
+                ? msg('回复与详情')
+                : msg('查看详情')}
           </button>
         </div>
       </article>
@@ -319,7 +329,29 @@ function Decision({
   );
 }
 
+function useDisplayOption(key: string) {
+  const [value, set] = useState(() => {
+    try {
+      return localStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  });
+  return [
+    value,
+    (next: boolean) => {
+      set(next);
+      try {
+        localStorage.setItem(key, next ? '1' : '0');
+      } catch {
+        /* Restricted browser storage. Keep the current view usable. */
+      }
+    },
+  ] as const;
+}
+
 export function HomeInbox({
+  memberId,
   state,
   actions,
   onNavigate,
@@ -331,8 +363,9 @@ export function HomeInbox({
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const [filter, setFilter] = useState<(typeof filters)[number]>('全部');
-  const [board, setBoard] = useState(false);
-  const [compact, setCompact] = useState(false);
+  const key = 'fasrun.home.inbox:' + JSON.stringify([state.orgId, memberId]);
+  const [board, setBoard] = useDisplayOption(key + ':board');
+  const [compact, setCompact] = useDisplayOption(key + ':compact');
   const [includeRunning, setIncludeRunning] = useState(false);
   const [processed, setProcessed] = useState<string[]>([]);
   const pending = state.todos.filter((t) => t.status === 'pending');
@@ -412,7 +445,7 @@ export function HomeInbox({
         </div>
       )}
       <div className="hb-board" data-list={!board} data-four={includeRunning} data-testid="home-needs-you-list">
-        {lanes.map(({ title, icon: Icon, hint, tone, empty, help }, idx) => {
+        {lanes.map(({ title, icon: Icon, hint, tone, empty }, idx) => {
           const items = visible.filter((t) => laneOf(t) === idx);
           if (!board && !items.length && (filter !== '全部' || idx === 0)) return null;
           return (
@@ -431,6 +464,7 @@ export function HomeInbox({
                   todo={t}
                   actions={actions}
                   work={works.get(t.workId)}
+                  board={board}
                   compact={compact || editing}
                   onNavigate={onNavigate}
                   onOpenWork={onOpenWork}
@@ -440,10 +474,7 @@ export function HomeInbox({
                 />
               ))}
               {board && !items.length && (
-                <div className="hb-quiet">
-                  {msg(empty)}
-                  <small>{msg(help)}</small>
-                </div>
+                <div className="hb-quiet">{locale === 'zh-CN' ? '暂无' + title + '事项' : msg(empty)}</div>
               )}
             </section>
           );

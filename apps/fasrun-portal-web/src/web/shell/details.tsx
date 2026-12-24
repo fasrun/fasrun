@@ -1,8 +1,5 @@
 import type { Runtime } from '../api/admin.js';
 import type { WorkbenchSummary } from '../api/portal-api.js';
-import { repositoryMessages } from '../repository-messages.js';
-import { LanguageSwitch } from './PortalLanguage.js';
-import { Moon, Sun } from '@fasrun/ui';
 import { Fragment, useEffect, useState } from 'react';
 import { messages } from '../messages.js';
 import { useFasrunLocale, FASRUN_EDITION, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
@@ -311,95 +308,6 @@ export function NotificationDrawer({
             </article>
           ))}
         </section>
-      </div>
-    </SlideOverDrawer>
-  );
-}
-
-export function ProfileDrawer({
-  name,
-  email,
-  summary,
-  theme,
-  toggle,
-  close,
-  settings,
-  logout,
-}: {
-  name: string;
-  email: string;
-  summary: string;
-  theme: string;
-  toggle: () => void;
-  close: () => void;
-  settings: (tab: string) => void;
-  logout: () => void;
-}) {
-  const [index, change] = useState(0);
-
-  const locale = useFasrunLocale();
-  const msg = repositoryMessages(locale);
-  const titles = [msg('个人资料与偏好'), msg('API 密钥 / PAT'), msg('账号安全与设备'), msg('消息与告警订阅')];
-  return (
-    <SlideOverDrawer title={msg('个人信息中心')} testId="profile-drawer" onClose={close}>
-      <div className="fr-list">
-        <Tabs titles={titles} index={index} change={change} />
-        <article>
-          <strong>
-            {name} · {summary}
-          </strong>
-          <p>{email}</p>
-          {index === 0 ? (
-            <div className="fr-profile-preferences">
-              <div>
-                <strong>{msg('界面语言')}</strong>
-                <LanguageSwitch />
-              </div>
-              <div>
-                <strong>{msg('外观')}</strong>
-                <button
-                  data-testid="profile-theme-toggle"
-                  type="button"
-                  role="switch"
-                  aria-checked={theme === 'dark'}
-                  onClick={toggle}
-                >
-                  {theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />} {msg('深色模式')}
-                </button>
-              </div>
-            </div>
-          ) : index === 1 ? (
-            <>
-              <p>{msg('个人访问令牌仅在创建时展示一次。')}</p>
-              <button type="button" onClick={() => settings('connections')}>
-                {msg('管理令牌和授权客户端')}
-              </button>
-            </>
-          ) : index === 2 ? (
-            <>
-              <p>{msg('当前浏览器会话 · OIDC')}</p>
-              <button type="button" onClick={() => settings('connections')}>
-                {msg('查看已授权设备')}
-              </button>
-              <button type="button" onClick={logout}>
-                {msg('退出登录')}
-              </button>
-            </>
-          ) : (
-            <>
-              <p>{msg('在个人设置中管理通知渠道和提醒偏好。')}</p>
-              <button type="button" onClick={() => settings('preferences')}>
-                {msg('管理消息订阅')}
-              </button>
-            </>
-          )}
-        </article>
-        <button
-          type="button"
-          onClick={() => settings(['profile', 'connections', 'connections', 'preferences'][index] ?? 'profile')}
-        >
-          {msg('展开全屏设置页 →')}
-        </button>
       </div>
     </SlideOverDrawer>
   );

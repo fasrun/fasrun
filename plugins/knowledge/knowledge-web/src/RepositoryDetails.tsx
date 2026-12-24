@@ -1,3 +1,4 @@
+import { processVersion } from './process-version.js';
 import { Button, Settings, ShieldCheck, useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import type { KnowledgeWebStateSnapshot, RepoSettingView } from './types.js';
@@ -80,7 +81,9 @@ export function RepositoryDetails({
             </section>
             <section className="ins-sec">
               <h3 className="ins-k">{msg('默认处理流程')}</h3>
-              <strong>{flow ? flow.name + ' v' + flow.templateVersion : item.defaultProcessTemplateKey}</strong>
+              <strong>
+                {flow ? flow.name + ' ' + processVersion(flow.templateVersion) : item.defaultProcessTemplateKey}
+              </strong>
               <span className="rt-sub mono">{item.defaultProcessTemplateKey}</span>
             </section>
             <section className="ins-sec">

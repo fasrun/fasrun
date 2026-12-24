@@ -56,14 +56,14 @@ export function ExportDialog({ count, close }: { count: number; close: () => voi
         if (e.target === e.currentTarget) close();
       }}
     >
-      <div>
+      <div className="fr-dialog-panel">
         <header className="wl-flex">
           <strong id="wl-export-title">导出工作列表</strong>
           <button className="wl-end" aria-label="关闭导出" onClick={close}>
             <X size={16} />
           </button>
         </header>
-        <div className="wl-export-body">
+        <div className="wl-export-body modal-body">
           <div>
             将导出当前筛选范围内的 <strong>{count}</strong> 条工作记录。
           </div>

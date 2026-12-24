@@ -26,11 +26,11 @@ export function PortalLanguage({ children, account }: { account: string; childre
   );
 }
 
-export function LanguageSwitch() {
+export function LanguageSwitch({ segmented = false }: { segmented?: boolean } = {}) {
   const locale = useFasrunLocale();
   const choose = useContext(changeLanguage);
   return (
-    <div role="group" aria-label="Language" className="fr-language">
+    <div role="group" aria-label="Language" className={segmented ? 'fr-segmented' : 'fr-language'}>
       {languages.map(([id, short, name]) => (
         <button
           type="button"
@@ -44,17 +44,19 @@ export function LanguageSwitch() {
           {short}
         </button>
       ))}
-      <Select
-        aria-label="Language"
-        value={locale}
-        onValueChange={(selectedValue) => choose(selectedValue as FasrunLocale)}
-      >
-        {languages.map(([id, short, name]) => (
-          <option key={id} value={id} lang={id}>
-            {locale === id ? short : name}
-          </option>
-        ))}
-      </Select>
+      {!segmented && (
+        <Select
+          aria-label="Language"
+          value={locale}
+          onValueChange={(selectedValue) => choose(selectedValue as FasrunLocale)}
+        >
+          {languages.map(([id, short, name]) => (
+            <option key={id} value={id} lang={id}>
+              {locale === id ? short : name}
+            </option>
+          ))}
+        </Select>
+      )}
     </div>
   );
 }

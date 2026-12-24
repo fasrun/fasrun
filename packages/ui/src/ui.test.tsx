@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
   animateDrawerExit,
+  Dialog,
+  SlideOverDrawer,
   Button,
   Select,
   EXECUTION_STATUS_CODES,
@@ -251,5 +253,27 @@ it('keeps only an inert, scrubbed drawer during exit and cleans it up when the m
     if (previous) Object.defineProperty(Element.prototype, 'getAnimations', previous);
     else Reflect.deleteProperty(Element.prototype, 'getAnimations');
     host.remove();
+  }
+});
+
+it('keeps nested modal actions outside scrolling content and scopes both shared layout layers', () => {
+  const close = vi.fn();
+  const { container, unmount } = renderElement(
+    <SlideOverDrawer title="Settings" onClose={close} fullscreen>
+      <Dialog large title="Roles" onClose={close} footer={<button>Done</button>}>
+        Content
+      </Dialog>
+    </SlideOverDrawer>,
+  );
+  try {
+    const modal = container.querySelector('.fr-drawer[data-fullscreen] .fr-dialog[data-size=large]');
+    expect(modal?.querySelector(':scope > .fr-overlay-content')?.textContent).toBe('Content');
+    expect(modal?.querySelector(':scope > footer')?.textContent).toBe('Done');
+    expect(FASRUN_TOKENS_CSS).toContain('@layer fasrun-dialog');
+    expect(FASRUN_TOKENS_CSS).toContain('@layer fasrun-drawer');
+    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-drawer, dialog.fr-drawer-motion)');
+    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-dialog, dialog:not(.fr-drawer-motion)');
+  } finally {
+    unmount();
   }
 });

@@ -1,3 +1,8 @@
+import type {
+  MemberConnectionsResponse,
+  CreatePatPayload,
+  IssuedPersonalAccessToken,
+} from '@fasrun/plugin-identity-common';
 import { currentUserName, personName } from '../member-display.js';
 import type { CreateWorkPageProps, InspectorContext } from '@fasrun/plugin-orchestration-web';
 import type { MachineList, MachineRun } from '@fasrun/plugin-environment-web';
@@ -159,12 +164,13 @@ async function request<T>(
   signal?: AbortSignal,
   body?: object,
   key?: string,
-  method: 'POST' | 'PUT' = 'POST',
+  method: 'POST' | 'PUT' | 'DELETE' = 'POST',
 ): Promise<T> {
   const response = await fetch(url, {
     cache: 'no-store',
     redirect: 'error',
     ...(signal ? { signal } : {}),
+    ...(method === 'DELETE' ? { method } : {}),
     ...(body
       ? {
           method,
@@ -338,6 +344,18 @@ async function loadActivity(days: number, signal: AbortSignal) {
   return { ...first, items: [...items.values()] };
 }
 
+export const profileApi = {
+  connections: (signal?: AbortSignal) => request<MemberConnectionsResponse>(me + 'connections', signal),
+  issue: (payload: CreatePatPayload) => request<IssuedPersonalAccessToken>(me + 'tokens', undefined, payload),
+  revoke: (kind: 'tokens' | 'clients', id: string) =>
+    request<void>(me + kind + '/' + encodeURIComponent(id), undefined, undefined, undefined, 'DELETE'),
+  notify: (eventType: string, channels: string[]) =>
+    request<void>(entry + 'notification-preferences', undefined, { eventType, channels }, undefined, 'PUT'),
+  github: (action: 'unlink' | 'issues', data: object) => request<void>(me + 'github/' + action, undefined, data),
+  start: () => request<{ code: string; id: string; interval: number }>(me + 'github/start', undefined, {}),
+  verify: (id: string, signal: AbortSignal) =>
+    request<{ linked?: boolean; interval?: number }>(me + 'github/verify', signal, { id }),
+};
 export const portalApi = {
   analytics: (offset: number, signal: AbortSignal) =>
     request<NonNullable<PersonalAnalyticsPageProps['report']>>(insightQuery('analytics', offset), signal),

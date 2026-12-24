@@ -147,6 +147,9 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     try {
       const panel = container.querySelector('#panel-processes')!;
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(5);
+      expect(Array.from(panel.querySelectorAll('tbody tr td:first-child .pill'), (el) => el.textContent)).toEqual(
+        Array(5).fill('v1.0'),
+      );
       expect(panel.querySelector('.mini-step-dot.system')?.textContent).toBe('接收');
       expect(panel.querySelector('.mini-step-dot.agent')?.textContent).toBe('起草变更摘要');
       expect(panel.querySelector('.mini-step-dot.human')?.textContent).toBe('等待确认');

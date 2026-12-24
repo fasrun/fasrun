@@ -82,6 +82,7 @@ interface HomeCards {
   readonly costs: readonly { repo: string; usd: number }[] | null;
 }
 export interface WorkbenchHomePageProps {
+  readonly refreshedAt?: number | undefined;
   readonly onQuickJump?: (() => void) | undefined;
   readonly busy?: boolean | undefined;
   readonly decisionError?: string;
@@ -645,22 +646,30 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       <style>{homeStyles}</style>
       <header className="hb-row hb-heading">
         <div>
-          <h1 className="hb-title">
-            <span className="hb-brand" aria-hidden="true">
-              f
-            </span>
-            {memberName === undefined
-              ? msg('工作台')
-              : memberName
-                ? greeting + (locale === 'en' ? ', ' : '，') + memberName
-                : greeting}
-          </h1>
-          <div className="hb-row" data-testid="workbench-count-definition">
-            {state.teamName} · {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })}
+          <div className="hb-row hb-greeting">
+            <h1 className="hb-title">
+              {memberName === undefined
+                ? msg('工作台')
+                : memberName
+                  ? greeting + (locale === 'en' ? ', ' : '，') + memberName
+                  : greeting}
+            </h1>
             {props.cards?.online && (
               <span className="hb-online">
                 {props.cards.online.online}/{props.cards.online.total}
                 {msg(' 节点在线')}
+              </span>
+            )}
+          </div>
+          <div className="hb-row" data-testid="workbench-count-definition">
+            {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })}
+            {props.refreshedAt && (
+              <span className="hb-refresh">
+                {msg('最近刷新')}{' '}
+                <time dateTime={new Date(props.refreshedAt).toISOString()}>
+                  {new Date(props.refreshedAt).toLocaleString(locale, { hour12: false })}
+                </time>{' '}
+                · {msg('每 60 秒自动刷新')}
               </span>
             )}
           </div>
@@ -736,6 +745,15 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
             <LayoutDashboard size={14} />
             {editing ? msg('完成编辑') : msg('编辑卡片')}
           </Button>
+          <Button variant="primary" data-testid="home-open-agent" onClick={() => onNavigate('/agent')}>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="currentColor">
+              <path
+                fillRule="evenodd"
+                d="M10 1a9 9 0 1 1-4.9 16.55L1 19l1.3-4.35A9 9 0 0 1 10 1ZM5.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM10 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM14.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2Z"
+              />
+            </svg>
+            {msg('进入对话')}
+          </Button>
         </div>
       </header>
       {editing && (
@@ -745,7 +763,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       )}
       {saveError && <div role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</div>}
       <Metrics {...props} />
-      <HomeInbox {...props} editing={editing} />
+      <HomeInbox key={state.orgId} {...props} editing={editing} />
       <div className={split ? 'hb-dashboard' : 'hb-grid'}>
         {columns.map((column, i) => (
           <div key={i} className={split ? (i ? 'hb-side' : 'hb-main') : 'hb-flat'}>

@@ -179,7 +179,12 @@ type DataInput = Pick<Props, 'notify' | 'path' | 'inbox' | 'onSummary'> & {
 };
 function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeReady, notify }: DataInput) {
   const msg = repositoryMessages(useFasrunLocale());
-  const [result, setResult] = useState<{ session: PortalAuthSession; path: string; data: TenantData }>();
+  const [result, setResult] = useState<{
+    session: PortalAuthSession;
+    path: string;
+    data: TenantData;
+    refreshedAt: number;
+  }>();
   const data = result && result.session === session && result.path === path ? result.data : undefined;
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -187,7 +192,12 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
   const savingRepository = useRef(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    if (!session || path !== '/admin/integrations' || !data || busy || !data.permissions.has('integration.manage'))
+    if (
+      !session ||
+      !data ||
+      busy ||
+      (path !== '/' && (path !== '/admin/integrations' || !data.permissions.has('integration.manage')))
+    )
       return;
     const update = () => {
       if (!document.hidden) setRevision((n) => n + 1);
@@ -212,7 +222,7 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
       .load(session, path, workId, controller.signal)
       .then((next) => {
         if (controller.signal.aborted) return;
-        setResult({ session, path, data: next });
+        setResult({ session, path, data: next, refreshedAt: Date.now() });
         onSummary(next.summary);
         if (path === '/' && next.permissions.has('work.view'))
           onHomeReady?.(!next.repos.length && !next.workList.length);
@@ -220,8 +230,10 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
       .catch((err: Error) => {
         if (!controller.signal.aborted && !(err instanceof LoginRedirect)) {
           setLoadFailed(true);
-          setResult(undefined);
-          onSummary(undefined);
+          if (path !== '/') {
+            setResult(undefined);
+            onSummary(undefined);
+          }
           notify(err.message, 'error');
         }
       })
@@ -299,7 +311,7 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
       setRevision((n) => n + 1);
     }
   };
-  return { data, loadFailed, run, runRepository, refresh, busy, saveAndRefresh };
+  return { data, refreshedAt: result?.refreshedAt, loadFailed, run, runRepository, refresh, busy, saveAndRefresh };
 }
 
 // The registry owns rendering. Supply only the data and commands for the selected account.
@@ -412,7 +424,7 @@ export function TenantPage(props: Props) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
   const { session, path, navigate, openWork, inbox } = props;
-  const { data, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } = useTenantData(props);
+  const { data, refreshedAt, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } = useTenantData(props);
   if (!data && !loadFailed) return <PageSkeleton path={path} />;
   if (path === '/notifications' && data && inbox.loading && !inbox.notifications.length)
     return <PageSkeleton path={path} />;
@@ -430,6 +442,7 @@ export function TenantPage(props: Props) {
   if (path === '/' && data)
     return (
       <TenantHome
+        refreshedAt={refreshedAt}
         onQuickJump={props.onQuickJump}
         session={session}
         data={data}

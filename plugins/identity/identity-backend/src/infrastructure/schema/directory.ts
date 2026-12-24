@@ -1,7 +1,17 @@
 // Identity directory and emergency admin tables (SF-5 T003, D-2, D-3, R-identity-001/002).
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
-import { check, foreignKey, index, integer, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 import { identitySchema } from './schema.js';
 
 export const team = identitySchema.table(
@@ -95,6 +105,8 @@ export const externalAccountLink = identitySchema.table(
     provider: text('provider').notNull(),
     externalUserId: text('external_user_id').notNull(),
     externalUsername: text('external_username'),
+    issuesEnabled: boolean('issues_enabled').notNull().default(true),
+    issuesRepository: text('issues_repository'),
     status: text('status').notNull().default('pending_confirmation'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

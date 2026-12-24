@@ -103,6 +103,15 @@ export function createKnowledgeGovernanceService(
     async listProcessTemplates(orgId) {
       const existing = await options.repository.listProcessTemplates(orgId);
       const keys = new Set(existing.map((item) => item.templateKey));
+      // Retired seeds stay addressable by ID for historical work. Never hide user versions.
+      const retired = new Set([
+        'std-feature-flow',
+        'fast-bugfix-flow',
+        'legacy-onboarding-flow',
+        'legacy-repo-onboarding',
+        'weekly-retrospective',
+      ]);
+      const catalog = existing.filter((item) => !item.isBuiltinDefault || !retired.has(item.templateKey));
 
       // Backfill only missing keys, preserving custom versions and repository bindings.
       const seeded: ProcessTemplateRecord[] = [];
@@ -123,7 +132,10 @@ export function createKnowledgeGovernanceService(
           }),
         );
       }
-      return [...existing, ...seeded];
+      const order = new Map(BUILT_IN_DEFAULT_PROCESS_TEMPLATES.map((item, i) => [item.templateKey, i]));
+      return [...catalog, ...seeded].sort(
+        (a, b) => (order.get(a.templateKey) ?? order.size) - (order.get(b.templateKey) ?? order.size),
+      );
     },
 
     async createProcessTemplate(input) {

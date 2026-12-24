@@ -14,6 +14,7 @@ import {
   createIdentityDirectoryRepository,
   createRbacRepository,
 } from '@fasrun/plugin-identity-backend';
+import { createKnowledgeRepository } from '@fasrun/plugin-knowledge-backend';
 import type {
   FasfileCacheRecord,
   OrgGuidelineRecord,
@@ -306,9 +307,13 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
     const [procsRes, otherRead] = await Promise.all([listProcesses(), listProcesses()]);
     expect(procsRes.statusCode).toBe(200);
     const procs = procsRes.json<{ items: ProcessTemplateRecord[] }>().items;
-    expect(procs.map((row) => row.name)).toEqual(
-      expect.arrayContaining(['小改动', '缺陷修复（标准）', '新功能（三层规格）', '先澄清', '依赖安全修复']),
-    );
+    expect(procs.map((row) => row.name)).toEqual([
+      '小改动',
+      '缺陷修复（标准）',
+      '新功能（三层规格）',
+      '先澄清',
+      '依赖安全修复',
+    ]);
     expect(new Set(procs.map((row) => row.templateKey)).size).toBe(procs.length);
     expect(
       otherRead
@@ -486,6 +491,46 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
     expect(savedSetting.autonomyLevel).toBe('L2');
     expect(savedSetting.defaultProcessTemplateId).toBe(procs[0]!.id);
     expect(savedSetting.defaultEnvTemplateId).toBe('env_node24_billing');
+
+    // Upgraded organizations can have both aliases for onboarding plus three other retired seeds.
+    const knowledge = createKnowledgeRepository(createDatabaseService(appPool, 'knowledge'));
+    const legacy = newId('prc');
+    for (const key of [
+      'std-feature-flow',
+      'fast-bugfix-flow',
+      'legacy-onboarding-flow',
+      'legacy-repo-onboarding',
+      'weekly-retrospective',
+    ]) {
+      await owner.query(
+        "insert into knowledge.process_template (id,org_id,template_key,name,is_builtin_default,created_by) values ($1,$2,$3,$3,true,'system:org-defaults')",
+        [key === 'std-feature-flow' ? legacy : newId('prc'), orgA.id, key],
+      );
+    }
+    await owner.query('update knowledge.repo_setting set default_process_template_id=$1 where id=$2', [
+      legacy,
+      savedSetting.id,
+    ]);
+    await owner.query('update orchestration.work set process_template_id=$1 where id=$2', [legacy, fixed.workId]);
+    const upgraded = (await listProcesses()).json<{ items: ProcessTemplateRecord[] }>().items;
+    expect(upgraded.filter((p) => p.isBuiltinDefault)).toHaveLength(5);
+    expect(upgraded.some((p) => p.name === '新版流程')).toBe(true);
+    expect((await knowledge.getRepoSetting(orgA.id, savedSetting.repo))?.defaultProcessTemplateId).toEqual(
+      procs.find((p) => p.templateKey === 'three-layer-feature')!.id,
+    );
+    expect((await knowledge.getProcessTemplateById(orgA.id, legacy))?.templateKey).toBe('std-feature-flow');
+    expect(
+      (await owner.query('select process_template_id from orchestration.work where id=$1', [fixed.workId])).rows[0],
+    ).toMatchObject({ process_template_id: legacy });
+    const custom = newId('prc');
+    await owner.query(
+      "insert into knowledge.process_template (id,org_id,template_key,template_version,name,is_builtin_default,created_by) values ($1,$2,'std-feature-flow',2,'团队定制',false,$3)",
+      [custom, orgA.id, teamLead.id],
+    );
+    expect((await listProcesses()).json<{ items: ProcessTemplateRecord[] }>().items.some((p) => p.id === custom)).toBe(
+      true,
+    );
+    expect((await knowledge.getRepoSetting(orgA.id, savedSetting.repo))?.defaultProcessTemplateId).toBe(custom);
 
     // Cross-org RLS isolation: Org B sees 0 drifts, 0 spec templates, 0 guidelines, 0 fasfiles, 0 repo settings
     expect(

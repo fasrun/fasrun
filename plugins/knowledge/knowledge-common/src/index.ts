@@ -149,71 +149,8 @@ export const CreateProcessTemplateInputSchema = z
 
 export type CreateProcessTemplateInput = z.infer<typeof CreateProcessTemplateInputSchema>;
 
-/** Built-in 2.17 default process templates seeded for every organization. */
-export const BUILT_IN_DEFAULT_PROCESS_TEMPLATES: readonly CreateProcessTemplateInput[] = [
-  {
-    templateKey: 'std-feature-flow',
-    name: '标准功能交付流程（2.17 默认）',
-    description: '适用于需求、设计、任务三层规格评审与代码实施验证的完整功能交付流程',
-    applicableWorkTypes: ['feature'],
-    frontPhaseDefinition: {
-      steps: [
-        'spec.draft_requirements',
-        'human.approve_requirements',
-        'spec.draft_design',
-        'human.approve_design',
-        'spec.draft_tasks',
-      ],
-    },
-    gateTimeoutHours: 24,
-    maxReplans: 2,
-  },
-  {
-    templateKey: 'fast-bugfix-flow',
-    name: '缺陷快速修复流程（2.17 默认）',
-    description: '适用于缺陷复现、定位、补齐回归测试与验证关闭的精简流程',
-    applicableWorkTypes: ['bug', 'maintenance'],
-    frontPhaseDefinition: {
-      steps: ['spec.reproduce_bug', 'spec.draft_tasks'],
-    },
-    gateTimeoutHours: 12,
-    maxReplans: 2,
-  },
-  {
-    templateKey: 'legacy-repo-onboarding',
-    name: '存量项目接入流程（2.17 默认）',
-    description: '从已有仓库提取 Fasfile 草案、fasrun.yaml 与分能力现行规格草案（规格评审默认时限 72 小时）',
-    applicableWorkTypes: ['maintenance', 'exploration'],
-    frontPhaseDefinition: {
-      steps: [
-        'knowledge.analyze_legacy_repo',
-        'knowledge.draft_fasfile_pr',
-        'human.approve_fasfile_pr',
-        'knowledge.update_code_map',
-        'knowledge.draft_capability_specs_pr',
-        'human.approve_spec_pr',
-      ],
-      acceptsWorkBeforeCompletion: true,
-    },
-    gateTimeoutHours: 72,
-    maxReplans: 2,
-  },
-  {
-    templateKey: 'weekly-retrospective',
-    name: '周复盘流程（2.17 默认）',
-    description: '每周定时汇总工作复盘摘要与指标产出周报与采纳建议（不写代码、不开代码 PR）',
-    applicableWorkTypes: ['maintenance'],
-    frontPhaseDefinition: {
-      scheduled: true,
-      opensCodePr: false,
-      modifiesCode: false,
-      steps: ['knowledge.collect_retrospectives', 'knowledge.generate_weekly_report'],
-    },
-    gateTimeoutHours: 72,
-    maxReplans: 0,
-  },
-  ...STANDARD_PROCESS_TEMPLATES,
-] as const;
+/** The organization bootstrap and lazy backfill share one ordered catalog. */
+export const BUILT_IN_DEFAULT_PROCESS_TEMPLATES: readonly CreateProcessTemplateInput[] = STANDARD_PROCESS_TEMPLATES;
 
 export const SPEC_TEMPLATE_LAYERS = ['requirements', 'design', 'tasks'] as const;
 export type SpecTemplateLayer = (typeof SPEC_TEMPLATE_LAYERS)[number];
