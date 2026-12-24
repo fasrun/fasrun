@@ -432,8 +432,6 @@ export function WorkInspector({
   const context = loaded?.id === inputWork.id ? loaded : undefined;
   const work = context?.workKey ? { ...inputWork, key: context.workKey } : inputWork;
   const [full, setFull] = useState(startFull || !!initialRunId);
-  const [actionsId, setActionsId] = useState<string>();
-  const showActions = actionsId === work.id;
   const [runId, setRunId] = useState(initialRunId ?? (initialTab === 'executions' ? 'latest' : ''));
   const openRun = (id: string) => {
     setFull(true);
@@ -552,7 +550,6 @@ export function WorkInspector({
     ['累计成本', cost.text],
   ];
   const toggle = () => {
-    setActionsId(undefined);
     if (!full) returnTo('spec');
     setFull(!full);
   };
@@ -568,7 +565,6 @@ export function WorkInspector({
       <Badge work={work} showIcon />
     </div>
   );
-  const canIntervene = !!context?.intervene && !!context.availableActions?.length;
   const { edit, buttons } = useInterventions({ context, refresh: () => retry((n) => n + 1) });
   const waited = useWaitLabel(decision?.createdAt);
   const timeline = <Timeline run={run} row={row} context={context} waited={waited} />;
@@ -640,16 +636,6 @@ export function WorkInspector({
                         回答提问
                       </button>
                     )}
-                    {canIntervene && (
-                      <button
-                        type="button"
-                        aria-expanded={showActions}
-                        aria-controls={prefix + 'actions'}
-                        onClick={() => setActionsId(showActions ? undefined : work.id)}
-                      >
-                        工作操作
-                      </button>
-                    )}
                     {onEditWork && (
                       <button
                         type="button"
@@ -674,17 +660,6 @@ export function WorkInspector({
                 )}
               </div>
             </div>
-            {full && canIntervene && (
-              <div
-                id={prefix + 'actions'}
-                className="wi-interventions"
-                role="group"
-                aria-label="工作操作"
-                hidden={!showActions}
-              >
-                {showActions && edit}
-              </div>
-            )}
             {!full && title}
             <dl>
               {meta.map(([name, value]) => (
@@ -919,48 +894,17 @@ export function WorkInspector({
             <small>
               仓库 {repo} · 更新于 {relativeTime(work.updatedAt)}
             </small>
-          ) : (
-            <>
-              {canIntervene && (
-                <button
-                  type="button"
-                  aria-expanded={showActions}
-                  aria-controls={prefix + 'actions'}
-                  onClick={() => setActionsId(showActions ? undefined : work.id)}
-                >
-                  工作操作
-                </button>
-              )}
-              {onEditWork && (
-                <button type="button" aria-haspopup="dialog" onClick={() => onEditWork(work.id)}>
-                  <PenLine size={13} />
-                  编辑
-                </button>
-              )}
-              {attempt != null && (
-                <button type="button" onClick={() => openRun('latest')}>
-                  <Terminal size={13} className="wi-terminal" />
-                  终端 #{attempt}
-                </button>
-              )}
-            </>
-          )}
+          ) : attempt != null ? (
+            <button type="button" onClick={() => openRun('latest')}>
+              <Terminal size={13} className="wi-terminal" />
+              终端 #{attempt}
+            </button>
+          ) : null}
           <button className={'wi-right ' + (full ? '' : 'wi-brand')} onClick={toggle}>
             <ExpandIcon small={full} />
             {full ? '快捷预览' : '查看完整详情'}
           </button>
           {full && <button onClick={close}>关闭</button>}
-          {!full && canIntervene && (
-            <div
-              id={prefix + 'actions'}
-              className="wi-interventions"
-              role="group"
-              aria-label="工作操作"
-              hidden={!showActions}
-            >
-              {showActions && edit}
-            </div>
-          )}
         </div>
       </div>
     </SlideOverDrawer>

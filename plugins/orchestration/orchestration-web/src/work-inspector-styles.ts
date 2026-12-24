@@ -173,7 +173,6 @@ export const inspectorStyles = `
 .wi-content[data-full=false] .wi-foot button:not(.fr-btn){font-size:12.5px;border-radius:8px}
 .wi-content[data-full=false] .wi-foot button.wi-brand{background:#2563eb}
 .wi-content[data-full=false] .wi-foot button.wi-brand:hover{background:#1d4ed8}
-.wi .wi-interventions:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;width:100%;padding-top:8px;border-top:1px solid var(--line)}
 .wi .wi-progress li[data-state=waiting] small{color:light-dark(#c2410c,#fdba74)}
 .wi .wi-progress li[data-state=waiting] i:has(svg){background:light-dark(#fff7ed,#321f14);color:#f97316;box-shadow:none}
 .wi [data-state=running]{--run-color:light-dark(#6d28d9,#c4b5fd)}
