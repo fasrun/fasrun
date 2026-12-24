@@ -110,6 +110,80 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     }
   });
 
+  it('opens the old show-all preset in the two-column dashboard and keeps custom card widths', () => {
+    const memberId = 'legacy-overview';
+    const key = 'fasrun.workbench.layout.v2:' + memberId;
+    const old = [
+      'running',
+      'machines',
+      'completed',
+      'cost',
+      'reviews',
+      'specs',
+      'knowledge',
+      'activity',
+      'recent_works',
+      'connected_repos',
+      'pending_limit',
+      'metrics',
+    ].map((id) => ({ id, wide: false }));
+    for (const custom of [false, true]) {
+      old[0]!.wide = custom;
+      const raw = JSON.stringify(old);
+      localStorage.setItem(key, raw);
+      const { container, unmount } = renderElement(
+        <WorkbenchHomePage
+          state={buildMainOrgState()}
+          memberId={memberId}
+          actions={buildMockActions()}
+          onNavigate={vi.fn()}
+          cards={{ overview: null, costs: null }}
+        />,
+      );
+      try {
+        expect(container.querySelector('[data-card=running]')?.getAttribute('data-wide')).toBe(String(custom));
+        if (!custom) {
+          expect(container.querySelector('.hb-main')?.firstElementChild?.getAttribute('data-card')).toBe(
+            'recent_works',
+          );
+          expect(container.querySelector('.hb-side')?.firstElementChild?.getAttribute('data-card')).toBe(
+            'pending_limit',
+          );
+          expect(container.querySelectorAll('.hb-side .hb-card')).toHaveLength(5);
+        }
+        expect(localStorage.getItem(key)).toBe(raw);
+      } finally {
+        unmount();
+        localStorage.removeItem(key);
+      }
+    }
+  });
+  it('renders the live overview cards and switches the inbox layout without losing metrics', () => {
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage
+        state={buildMainOrgState()}
+        actions={buildMockActions()}
+        onNavigate={vi.fn()}
+        cards={{
+          costs: null,
+          overview: { failed24h: 23, completedThisWeek: 42, backlog: { pending: 3, limit: 20 }, knowledge: [] },
+        }}
+      />,
+    );
+    try {
+      expect(container.querySelectorAll('.hb-card')).toHaveLength(12);
+      expect(container.querySelector('.hb-kpis')?.textContent).toContain('23');
+      expect(container.querySelector('.hb-kpis')?.textContent).toContain('42');
+      const buttons = container.querySelectorAll<HTMLButtonElement>('.hb-view button');
+      act(() => buttons[1]!.click());
+      expect(container.querySelector('.hb-board')?.getAttribute('data-list')).toBe('false');
+      act(() => buttons[0]!.click());
+      expect(container.querySelector('.hb-board')?.getAttribute('data-list')).toBe('true');
+      expect(container.querySelector('.hb-kpis')?.textContent).toContain('23');
+    } finally {
+      unmount();
+    }
+  });
   it('renders B2 WorkbenchHomePage edit mode and triggers one-click recommended adoption', () => {
     const state = buildMainOrgState();
     const actions = buildMockActions();

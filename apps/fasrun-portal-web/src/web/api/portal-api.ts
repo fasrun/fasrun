@@ -55,6 +55,14 @@ export const livePaths = [
   '/insights/activity',
 ];
 export interface WorkbenchSummary {
+  overview?: {
+    failed24h: number;
+    completedThisWeek?: number;
+    tokens?: number;
+    backlog?: { pending: number; limit: number };
+    knowledge: { id: string; title: string; updatedAt: string }[];
+    runs: { id: string; workId: string; durationMs: number; startedAt: string | null }[];
+  };
   orgId: string;
   memberId: string;
   teamId: string | null;
@@ -242,10 +250,15 @@ function insightQuery(page: string, offset = 0) {
     );
   return '/api/insight/v1/me/' + page + '?fromDate=' + day(start) + '&toDate=' + day(end) + '&details=1';
 }
-function weeklyQuery() {
-  const today = new Date();
+function weekStart(today: Date) {
   const monday = new Date(today);
   monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  monday.setHours(0, 0, 0, 0);
+  return monday;
+}
+function weeklyQuery() {
+  const today = new Date();
+  const monday = weekStart(today);
   const day = (date: Date) =>
     [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join(
       '-',
@@ -438,14 +451,18 @@ export const portalApi = {
           })
         : undefined,
       view && !path.startsWith('/admin/')
-        ? get<WorkbenchSummary>(entry + 'workbench-summary').catch(() => undefined)
+        ? get<WorkbenchSummary>(
+            entry + 'workbench-summary' + (home ? '?overview=1&weekStart=' + weekStart(new Date()).getTime() : ''),
+          ).catch(() => undefined)
         : undefined,
       insights && path === '/insights/analytics'
         ? get<PersonalAnalyticsPageProps['report']>(insightUrl('analytics'))
         : undefined,
-      insights && path === '/insights/activity'
-        ? get<PersonalActivityPageProps['report']>(insightUrl('activity'))
-        : undefined,
+      home && insights
+        ? get<PersonalActivityPageProps['report']>(insightUrl('activity')).catch(() => undefined)
+        : insights && path === '/insights/activity'
+          ? get<PersonalActivityPageProps['report']>(insightUrl('activity'))
+          : undefined,
       list<Policy>(policyUrl, governance),
       list<Proposal>(policyUrl + '/proposals', governance),
     ]);

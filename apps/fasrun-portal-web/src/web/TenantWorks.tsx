@@ -314,7 +314,7 @@ export function TenantWorks({
   if (path === '/works/detail' && !work) return <p role="alert">找不到该工作或无权查看。</p>;
   return (
     <>
-      <div style={{ display: 'contents' }} inert={!!work}>
+      <div className="wl-slot" inert={!!work}>
         <WorkListPage
           state={state}
           memberId={session.user.memberId}

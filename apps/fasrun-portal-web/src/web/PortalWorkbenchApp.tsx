@@ -2685,6 +2685,7 @@ function Workspace({
                   )}
                   {agentActive ? null : live && livePaths.includes(currentPath) ? (
                     <TenantPage
+                      onQuickJump={() => setCommandPaletteOpen(true)}
                       key={[orgId, teamId, currentPath, selectedWorkId].join('/')}
                       session={authSession}
                       path={currentPath}

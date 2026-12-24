@@ -284,20 +284,32 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     }
   });
 
-  it('paginates visible work without leaking selections or unauthorized API costs', () => {
+  it('navigates a continuous work list and clears selection on regrouping without exposing API costs', () => {
     const state = buildState();
     const work = state.works.find((w) => w.key === 'SF-1050')!;
     const works = [work, ...Array.from({ length: 10 }, (_, i) => ({ ...work, id: 'w' + i, key: 'T-' + i }))];
     const { container, unmount } = renderElement(<WorkListPage state={{ ...state, works }} actions={buildActions()} />);
     try {
-      expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
+      expect(container.querySelectorAll('tbody tr')).toHaveLength(11);
+      expect(container.querySelector('footer nav')).toBeNull();
       expect(container.querySelector('table')?.textContent).not.toContain('4.25');
+      const titles = container.querySelectorAll<HTMLButtonElement>('.wl-title');
+      titles[9]!.focus();
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+      });
+      expect(document.activeElement).toBe(titles[10]);
       act(() => container.querySelector<HTMLInputElement>('tbody input')!.click());
       act(() => container.querySelector<HTMLInputElement>('.wl-batch input')!.click());
-      expect(container.querySelectorAll('tbody input:checked')).toHaveLength(10);
-      act(() => container.querySelector<HTMLButtonElement>('footer button:last-child')!.click());
-      expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+      expect(container.querySelectorAll('tbody input:checked')).toHaveLength(11);
+      act(() => container.querySelector<HTMLButtonElement>('.wl-view button')!.click());
+      expect(container.querySelectorAll('.wl-title')).toHaveLength(11);
       expect(container.querySelector('tbody')?.textContent).toContain('T-9');
+      const group = container.querySelector<HTMLButtonElement>('.wl-group button')!;
+      act(() => group.click());
+      expect(container.querySelector('.wl-title')).toBeNull();
+      act(() => group.click());
+      expect(container.querySelectorAll('.wl-title')).toHaveLength(11);
       expect(container.querySelector('.wl-batch')).toBeNull();
     } finally {
       unmount();

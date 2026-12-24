@@ -10,7 +10,7 @@ import {
   Eye,
   MessageCircleQuestion,
   AlertTriangle,
-  ChevronRight,
+  ArrowRight,
   Play,
   CheckCircle2,
 } from '@fasrun/ui';
@@ -108,12 +108,26 @@ function Decision({
       adoptedRecommendation: !free && selected === recommended,
     });
   };
+  const adopting = !detail && !busy && !!recommended && selected === recommended;
   const decide = !done && actions.resolveTodo && (selected || free) && (
     <Button
       size={detail ? 'md' : 'xs'}
-      variant={detail ? 'primary' : 'secondary'}
+      variant={detail || selected === recommended ? 'primary' : 'secondary'}
       disabled={busy}
       className="hb-submit"
+      style={
+        detail
+          ? undefined
+          : {
+              height: 26,
+              minHeight: 26,
+              borderRadius: 6,
+              gap: 6,
+              padding: '0 10px',
+              fontSize: 11.5,
+              ...(adopting ? { backgroundColor: 'var(--fasrun-brand-500)' } : {}),
+            }
+      }
       data-testid={detail ? 'drawer-submit' : 'home-adopt-' + todo.id}
       onClick={() => (risk ? setConfirm(true) : submit())}
     >
@@ -124,6 +138,9 @@ function Decision({
           : selected === recommended
             ? msg('采用推荐')
             : msg('提交方案 ') + String.fromCharCode(65 + card.options.indexOf(selected!))}
+      {adopting && (
+        <span className="hb-option-letter"> {String.fromCharCode(65 + card.options.indexOf(recommended))}</span>
+      )}
     </Button>
   );
   const options = (
@@ -160,23 +177,30 @@ function Decision({
           if (event.target instanceof Element && !event.target.closest('button,details')) open();
         }}
       >
-        <div className="hb-row hb-meta">
-          {key ? <b>{key}</b> : work?.key.startsWith('#') && <b>{work.key}</b>}
-          <span className="hb-tag">{done ? msg('已处理') : msg(kinds[todo.kind].label)}</span>
-          {todo.escalationLevel > 0 && (
-            <small>
-              L{todo.escalationLevel} {msg('已升级')}
-            </small>
-          )}
-          {stamp && (
-            <time className="hb-end" dateTime={todo.createdAt}>
-              {stamp.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-            </time>
-          )}
+        <div className="hb-decision-heading">
+          <div className="hb-row hb-meta">
+            {key ? <b>{key}</b> : work?.key.startsWith('#') && <b>{work.key}</b>}
+            <span className="hb-tag">{done ? msg('已处理') : msg(kinds[todo.kind].label)}</span>
+            {todo.escalationLevel > 0 && (
+              <small>
+                L{todo.escalationLevel} {msg('已升级')}
+              </small>
+            )}
+            {stamp && (
+              <time className="hb-end" dateTime={todo.createdAt}>
+                {stamp.toLocaleString('zh-CN', {
+                  month: 'numeric',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </time>
+            )}
+          </div>
+          <button type="button" className="hb-card-title" onClick={open}>
+            {msg(title)}
+          </button>
         </div>
-        <button type="button" className="hb-card-title" onClick={open}>
-          {msg(title)}
-        </button>
         {done ? (
           <div role="status">
             {msg('已处理 ·')} {todo.resolvedByName} {resolution(todo)}
@@ -307,6 +331,7 @@ export function HomeInbox({
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const [filter, setFilter] = useState<(typeof filters)[number]>('全部');
+  const [board, setBoard] = useState(false);
   const [compact, setCompact] = useState(false);
   const [includeRunning, setIncludeRunning] = useState(false);
   const [processed, setProcessed] = useState<string[]>([]);
@@ -331,7 +356,7 @@ export function HomeInbox({
         <div className="hb-row hb-filters">
           {filters.map((f) => (
             <button type="button" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {msg(f)} {pending.filter((t) => matches(t, f)).length}
+              {msg(f)} <span>{pending.filter((t) => matches(t, f)).length}</span>
             </button>
           ))}
         </div>
@@ -348,6 +373,18 @@ export function HomeInbox({
               >
                 {msg('含在跑列')} {running.length}
               </button>
+              <div className="hb-density hb-view">
+                {[msg('列表'), msg('看板')].map((label, i) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={board === Boolean(i)}
+                    onClick={() => setBoard(Boolean(i))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="hb-density">
                 {[msg('展开'), msg('紧凑')].map((label, i) => (
                   <button
@@ -361,7 +398,7 @@ export function HomeInbox({
                 ))}
               </div>
               <button type="button" className="hb-link" onClick={() => onNavigate('/todos')}>
-                {msg('查看全部待办')} <ChevronRight size={13} />
+                {msg('查看全部待办')} <ArrowRight size={13} />
               </button>
             </>
           )}
@@ -374,15 +411,18 @@ export function HomeInbox({
           {msg('事项')}
         </div>
       )}
-      <div className="hb-board" data-four={includeRunning} data-testid="home-needs-you-list">
+      <div className="hb-board" data-list={!board} data-four={includeRunning} data-testid="home-needs-you-list">
         {lanes.map(({ title, icon: Icon, hint, tone, empty, help }, idx) => {
           const items = visible.filter((t) => laneOf(t) === idx);
+          if (!board && !items.length && (filter !== '全部' || idx === 0)) return null;
           return (
             <section className="hb-lane" key={title} data-tone={tone} aria-label={msg(title)}>
               <h3>
                 <Icon size={14} />
                 {msg(title)}
+                {!board && items.length > 0 && <i aria-hidden="true">·</i>}
                 <span>{items.filter((t) => t.status === 'pending').length}</span>
+                {!board && !items.length && <small>— {msg(empty)}</small>}
                 <small className="hb-end">{msg(hint)}</small>
               </h3>
               {items.map((t) => (
@@ -399,7 +439,7 @@ export function HomeInbox({
                   submitted={() => setProcessed((ids) => [...ids, t.id])}
                 />
               ))}
-              {!items.length && (
+              {board && !items.length && (
                 <div className="hb-quiet">
                   {msg(empty)}
                   <small>{msg(help)}</small>
@@ -412,7 +452,8 @@ export function HomeInbox({
           <section className="hb-lane" aria-label={msg('在跑')}>
             <h3>
               <Play size={14} />
-              {msg('在跑')} <span>{running.length}</span>
+              {msg('在跑')} {!board && <i aria-hidden="true">·</i>}
+              <span>{running.length}</span>
               <small className="hb-end">{msg('执行中')}</small>
             </h3>
             {running.map((w) => (

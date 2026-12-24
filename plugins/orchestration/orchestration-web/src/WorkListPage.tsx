@@ -1,5 +1,5 @@
 import { WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
-import { Terminal, PenLine, Check, Select, TablePagination, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
+import { Terminal, PenLine, Check, Select, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
 import { repoLabel, specLabel, relativeTime } from './work-stages.js';
 import { StatusGlyph, repoColor, Badge, Initiator, rowData } from './work-list-row.js';
 import { DownloadIcon, Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
@@ -149,9 +149,7 @@ export function WorkListPage({
   const [onlyFailed, setOnlyFailed] = useState(false);
   const [repo, setRepo] = useState('');
   const [sort, setSort] = useState('default');
-  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
-  const [pageSize, setPageSize] = useState(10);
   const [grouped, setGrouped] = useState(!!memberId);
   const [folded, setFolded] = useState<string[]>([]);
   const [startRun, setStartRun] = useState(false);
@@ -217,9 +215,6 @@ export function WorkListPage({
     .filter((b) => b.items.length);
   const rows = grouped ? buckets.flatMap((b) => (folded.includes(b.label) ? [] : b.items)) : filtered;
   const quick = rows.find((r) => r.work.id === peek);
-  const index = Math.min(page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
-  const offset = index * pageSize;
-  const visible = rows.slice(offset, offset + pageSize);
   const failedRun = quick?.work.lastExecutionFailed
     ? state.executions
         .filter((e) => e.workId === quick.work.id && e.status === 'failed')
@@ -262,16 +257,15 @@ export function WorkListPage({
   function choose(position: number) {
     const row = rows[position];
     if (!row) return;
-    if (Math.floor(position / pageSize) !== index) setSelected([]);
-    setPage(Math.floor(position / pageSize));
     setLastOpened(row.work.id);
     setPeek(row.work.id);
   }
 
-  const checked = visible.filter((r) => selected.includes(r.work.id));
-  const all = visible.length > 0 && checked.length === visible.length;
+  const selectedIds = new Set(selected);
+  const checked = rows.filter((r) => selectedIds.has(r.work.id));
+  const all = rows.length > 0 && checked.length === rows.length;
   function reset() {
-    setPage(0);
+    if (table.current) table.current.scrollTop = 0;
     setPeek('');
     setStartFull(false);
     setFolded([]);
@@ -559,15 +553,15 @@ export function WorkListPage({
               {' '}
               <input
                 type="checkbox"
-                aria-label="全选本页"
-                disabled={!visible.length}
+                aria-label="全选当前列表"
+                disabled={!rows.length}
                 checked={all}
                 ref={(el) => {
                   if (el) el.indeterminate = checked.length > 0 && !all;
                 }}
-                onChange={() => setSelected(all ? [] : visible.map((r) => r.work.id))}
+                onChange={() => setSelected(all ? [] : rows.map((r) => r.work.id))}
               />
-              全选本页
+              全选当前列表
             </label>
             <b>已选 {checked.length} 项</b>
             {['指派负责人', '批量重试', '加入评审队列', '暂停'].map((label) => (
@@ -610,10 +604,9 @@ export function WorkListPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {(grouped ? buckets : [{ label: '', items: visible }]).map(({ label, items }) => {
-                    const shown = grouped ? items.filter((r) => visible.includes(r)) : items;
+                  {(grouped ? buckets : [{ label: '', items: rows }]).map(({ label, items }) => {
                     const collapsed = folded.includes(label);
-                    if (!shown.length && !collapsed) return null;
+                    const shown = collapsed ? [] : items;
                     return (
                       <Fragment key={label}>
                         {grouped && (
@@ -624,7 +617,6 @@ export function WorkListPage({
                                   aria-expanded={!collapsed}
                                   onClick={() => {
                                     setFolded(collapsed ? folded.filter((x) => x !== label) : [...folded, label]);
-                                    setPage(0);
                                     setSelected([]);
                                   }}
                                 >
@@ -649,7 +641,7 @@ export function WorkListPage({
                         )}
                         {shown.map(({ work, stage, shortStage, stages, cost, check, checkTone }) => {
                           const id = work.id;
-                          const picked = selected.includes(id);
+                          const picked = selectedIds.has(id);
                           return (
                             <tr
                               key={id}
@@ -798,23 +790,6 @@ export function WorkListPage({
                 </span>
               )}
             </div>
-            {rows.length > 10 && (
-              <TablePagination
-                total={rows.length}
-                page={index}
-                size={pageSize}
-                setSize={(size) => {
-                  setPageSize(size);
-                  setPage(0);
-                  setSelected([]);
-                }}
-                setPage={(n) => {
-                  setPage(n);
-                  setSelected([]);
-                  if (table.current) table.current.scrollTop = 0;
-                }}
-              />
-            )}
           </footer>
         </div>
       </div>

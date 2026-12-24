@@ -1,5 +1,10 @@
 import { createMessages } from '@fasrun/ui';
 export const repositoryMessages = createMessages({
+  全部仓库: ['All repositories', '全部儲存庫'],
+  仓库筛选: ['Repository filters', '儲存庫篩選'],
+  当前无进行中工作: ['No active work', '目前無進行中工作'],
+  ' 项进行中工作（分布在 ': [' active work items (repositories: ', ' 項進行中工作（分布在 '],
+  ' 个仓库）': [')', ' 個儲存庫）'],
   '暂无可用连接器，请先配置': ['Configure a connector first', '暫無可用連接器，請先設定'],
   请选择连接器: ['Select a connector', '請選擇連接器'],
   '所选连接器未覆盖此仓库，请检查地址或切换连接器。': [

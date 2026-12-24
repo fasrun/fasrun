@@ -1,6 +1,16 @@
 import { createMessages } from '@fasrun/ui';
 
 export const messages = createMessages({
+  列表: ['List', '列表'],
+  看板: ['Board', '看板'],
+  快速跳转: ['Quick jump', '快速跳轉'],
+  ' 节点在线': [' nodes online', ' 節點在線'],
+  显示全部: ['Show all', '顯示全部'],
+  本周完成: ['This week', '本週完成'],
+  近24小时: ['Last 24h', '近24小時'],
+  '过去 24 小时内失败的执行次数。': ['Failed executions over the last 24 hours.', '過去 24 小時內失敗的執行次數。'],
+  '本周完成的工作。': ['Work completed this week.', '本週完成的工作。'],
+
   离线: ['Offline', '離線'],
   查看详情: ['View details', '查看詳情'],
   忙碌: ['Busy', '忙碌'],

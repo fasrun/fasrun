@@ -1043,8 +1043,8 @@ export const workListStyles = `
   }
 }
 
-.fr-shell .fr-content:has(> .wl){height:100%;grid-template-rows:minmax(0,1fr)}
-.fr-content>.wl,.wl .wl-left{height:100%;min-height:0}
+.fr-shell .fr-content:has(> :is(.wl-slot,.wl)){height:100%;grid-template-rows:minmax(0,1fr)}
+.wl-slot,.wl,.wl .wl-left{height:100%;min-height:0}
 .wl .wl-left{display:flex;flex-direction:column;gap:0}
 .wl .wl-left>header,.wl-controls,.wl-left>.wl-chips,.wl-batch{flex:none}
 .wl .wl-left>header{align-items:center;gap:12px;margin-bottom:13px}
@@ -1062,8 +1062,8 @@ export const workListStyles = `
 .wl .wl-search{width:240px;min-width:0;font-size:13.5px}
 .wl .wl-search kbd{border-radius:4px;padding:0 4px;border:1px solid var(--line);font-size:11px}
 .wl .wl-view button:focus:not(:focus-visible){outline:none;box-shadow:none}
-.wl .wl-grid[data-grouped=false]:has(tbody){flex:0 1 auto}
-.wl .wl-grid[data-grouped=false] tbody tr:last-child td{border-bottom:none}
+.wl .wl-grid[data-grouped=true]>.wl-table{scroll-padding-top:38px}
+.wl .wl-grid .wl-group th{position:sticky;top:0;z-index:2;box-shadow:0 1px var(--fasrun-border-subtle)}
 .wl .wl-grid thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .wl .wl-grid .wl-group th{height:38px;padding:0 16px;background:var(--fasrun-bg-canvas)}
 .wl .wl-group button{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-weight:600;height:30px;font-size:12.5px}

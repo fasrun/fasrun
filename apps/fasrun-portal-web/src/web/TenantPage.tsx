@@ -26,6 +26,7 @@ import { PageSkeleton } from './shell/PageSkeleton.js';
 import { TenantHome } from './TenantHome.js';
 type Notify = (message: string, tone?: 'success' | 'info' | 'error') => void;
 interface Props {
+  onQuickJump?: () => void;
   notify: Notify;
   onDirtyChange: (dirty: boolean) => void;
   session: PortalAuthSession;
@@ -429,6 +430,7 @@ export function TenantPage(props: Props) {
   if (path === '/' && data)
     return (
       <TenantHome
+        onQuickJump={props.onQuickJump}
         session={session}
         data={data}
         notifications={inbox.notifications}

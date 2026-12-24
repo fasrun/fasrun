@@ -9,13 +9,17 @@ import {
   ShellIcon,
   AlertTriangle,
   Layers,
+  Book,
+  FileText,
+  Users,
+  ChartNoAxesCombined,
+  GitPullRequest,
+  FolderGit2,
   LayoutDashboard,
   X,
   Plus,
   History,
-  MessageCircleQuestion,
-  Play,
-  XCircle,
+  Search,
   SlideOverDrawer,
   WorkStatusBadge,
   formatDurationChinese,
@@ -44,7 +48,10 @@ export const OPTIONAL_WORKBENCH_CARDS: readonly OptionalWorkbenchCardConfig[] = 
   { id: 'metrics', title: '更多指标', description: '活跃工作、未读通知和在线节点' },
 ];
 type Layout = readonly { id: string; wide: boolean }[];
-const defaults: Layout = ['running', 'machines', 'completed', 'cost'].map((id) => ({ id, wide: false }));
+const mainCards = ['recent_works', 'running', 'completed', 'reviews', 'specs', 'knowledge', 'activity'];
+const sideCards = ['pending_limit', 'machines', 'connected_repos', 'metrics', 'cost'];
+const overviewLayout: Layout = [...mainCards, ...sideCards].map((id) => ({ id, wide: id === 'recent_works' }));
+const demoLayout: Layout = ['running', 'machines', 'completed', 'cost'].map((id) => ({ id, wide: false }));
 interface HomeRun {
   readonly id: string;
   readonly durationMs: number;
@@ -53,6 +60,15 @@ interface HomeRun {
   readonly open: () => void;
 }
 interface HomeCards {
+  readonly overview?: {
+    failed24h: number;
+    completedThisWeek?: number;
+    tokens?: number;
+    backlog?: { pending: number; limit: number };
+    knowledge: readonly { id: string; title: string; updatedAt: string }[];
+  } | null;
+  readonly activity?: readonly { id: string; summary: string; occurredAt: string }[] | undefined;
+  readonly online?: { online: number; total: number } | undefined;
   readonly machinesUnavailable?: boolean;
   readonly costsUnavailable?: boolean;
   readonly machines?: ReadonlyMap<string, { teams: string; running: number; expiry: string | undefined }>;
@@ -66,6 +82,7 @@ interface HomeCards {
   readonly costs: readonly { repo: string; usd: number }[] | null;
 }
 export interface WorkbenchHomePageProps {
+  readonly onQuickJump?: (() => void) | undefined;
   readonly busy?: boolean | undefined;
   readonly decisionError?: string;
   readonly cards?: HomeCards | undefined;
@@ -91,16 +108,16 @@ export interface WorkbenchHomePageProps {
   readonly saveLayout?: (layout: Layout) => void;
 }
 
-function Metrics({ state, onNavigate }: WorkbenchHomePageProps) {
+function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const [info, setInfo] = useState('');
+  const live = cards?.overview !== undefined;
   const items = [
     {
       id: 'pending-todos',
       hint: state.todos.filter((t) => t.status === 'pending' && t.kind === 'waiting_input').length + msg(' 等回复'),
       title: msg('待我处理'),
-      icon: MessageCircleQuestion,
       count: state.todos.filter((t) => t.status === 'pending').length,
       description: msg('等待你回复、评审或确认的事项。'),
       tone: 'warning',
@@ -109,39 +126,35 @@ function Metrics({ state, onNavigate }: WorkbenchHomePageProps) {
       id: 'running',
       hint: msg('正在执行'),
       title: msg('执行中'),
-      icon: Play,
       count: state.works.filter((w) => w.status === 'executing').length,
       description: msg('正在执行的工作。'),
       tone: 'accent',
     },
     {
       id: 'failed',
-      hint: msg('需要排查'),
+      hint: live ? msg('近24小时') : msg('需要排查'),
       title: msg('最近执行失败'),
-      icon: XCircle,
-      count: state.works.filter((w) => w.lastExecutionFailed).length,
-      description: msg('最近一次执行失败的工作，包含后续已转人工的工作。'),
+      count: live ? (cards?.overview?.failed24h ?? '—') : state.works.filter((w) => w.lastExecutionFailed).length,
+      description: live
+        ? msg('过去 24 小时内失败的执行次数。')
+        : msg('最近一次执行失败的工作，包含后续已转人工的工作。'),
       tone: 'danger',
     },
     {
       id: 'completed',
-      hint: msg('累计完成'),
+      hint: live ? msg('本周完成') : msg('累计完成'),
       title: msg('已完成'),
-      icon: CheckCircle2,
-      count: state.works.filter((w) => w.status === 'completed').length,
-      description: msg('已完成的全部工作。'),
+      count: live
+        ? (cards?.overview?.completedThisWeek ?? '—')
+        : state.works.filter((w) => w.status === 'completed').length,
+      description: live ? msg('本周完成的工作。') : msg('已完成的全部工作。'),
       tone: 'success',
     },
   ];
   return (
     <div className="hb-kpis">
-      {items.map(({ id, title, icon: Icon, count, description, tone, hint }) => (
-        <div
-          className="hb-kpi"
-          key={id}
-          data-testid={'kpi-' + id}
-          style={{ borderTopColor: `var(--fasrun-color-${tone})` }}
-        >
+      {items.map(({ id, title, count, description, tone, hint }) => (
+        <div className="hb-kpi" key={id} data-testid={'kpi-' + id}>
           <div className="hb-row">
             <button
               type="button"
@@ -149,7 +162,7 @@ function Metrics({ state, onNavigate }: WorkbenchHomePageProps) {
               onClick={() => onNavigate(id === 'pending-todos' ? '/todos' : '/works')}
             >
               <span className="hb-row">
-                <Icon size={14} style={{ color: `var(--fasrun-color-${tone})` }} />
+                <span className="hb-dot" style={{ backgroundColor: `var(--fasrun-color-${tone})` }} />
                 {title}
               </span>
             </button>
@@ -170,14 +183,16 @@ function Metrics({ state, onNavigate }: WorkbenchHomePageProps) {
           <div className="hb-row">
             <strong data-testid={'kpi-' + id + '-value'}>{count}</strong>
             <small className="hb-end">
-              {count
-                ? hint
-                : {
-                    'pending-todos': msg('无积压事项'),
-                    running: msg('空闲中'),
-                    failed: msg('暂无失败'),
-                    completed: msg('等待首个交付'),
-                  }[id]}
+              {count === '—'
+                ? msg('暂无数据')
+                : count
+                  ? hint
+                  : {
+                      'pending-todos': msg('无积压事项'),
+                      running: msg('空闲中'),
+                      failed: msg('暂无失败'),
+                      completed: msg('等待首个交付'),
+                    }[id]}
             </small>
           </div>
           {info === id && <span className="hb-tip">{description}</span>}
@@ -297,13 +312,27 @@ function Content({
       if (cards?.costsUnavailable) return <small>{msg('成本加载失败，请刷新重试')}</small>;
       const rows = cards?.costs;
       if (!rows) return <small>{msg('当前权限不显示团队 API 成本')}</small>;
-      if (!rows.length) return <small>{msg('本周暂无团队 API 成本记录')}</small>;
+
+      if (!rows.length && cards?.overview !== undefined)
+        return (
+          <div className="hb-empty-cost">
+            <small>{msg('本周暂无团队 API 成本记录')}</small>
+            <small>
+              $0.00
+              {cards.overview?.tokens !== undefined && ' · ' + cards.overview.tokens.toLocaleString(locale) + ' Tokens'}
+            </small>
+          </div>
+        );
       const total = rows.reduce((sum, row) => sum + row.usd, 0);
       return (
         <div className="hb-cost">
           <div>
             <strong>${total.toFixed(2)}</strong>
-            <small>{msg('本周团队 API · 按仓库')}</small>
+            <small>
+              {rows.length ? msg('本周团队 API · 按仓库') : msg('本周暂无团队 API 成本记录')}
+              {cards?.overview?.tokens !== undefined &&
+                ' · ' + cards.overview.tokens.toLocaleString(locale) + ' Tokens'}
+            </small>
           </div>
           <div className="hb-cost-bar" aria-hidden="true">
             {total > 0 && rows.map((row) => row.usd > 0 && <span key={row.repo} style={{ flex: row.usd }} />)}
@@ -344,17 +373,43 @@ function Content({
       ));
     }
     case 'activity':
-      return canNavigate && !canNavigate('/insights/activity')
-        ? link('/works', msg('查看团队工作'))
-        : link('/insights/activity', msg('查看团队动态'));
-    case 'knowledge':
-      return link('/knowledge', msg('查看知识与流程'));
-    case 'pending_limit': {
-      const pending = state.todos.filter((t) => t.status === 'pending').length;
       return (
         <>
-          {pending} / 20
-          <progress aria-label={msg('团队待决定水位')} value={pending} max={20} />
+          {cards?.activity?.map((item) => (
+            <div key={item.id} className="hb-line">
+              {item.summary}
+              <small>{new Date(item.occurredAt).toLocaleDateString(locale)}</small>
+            </div>
+          ))}
+          {canNavigate && !canNavigate('/insights/activity')
+            ? link('/works', msg('查看团队工作'))
+            : link('/insights/activity', msg('查看团队动态'))}
+        </>
+      );
+    case 'knowledge':
+      return (
+        <>
+          {cards?.overview?.knowledge.map((item) => (
+            <div key={item.id} className="hb-line">
+              {item.title}
+              <small>{new Date(item.updatedAt).toLocaleDateString(locale)}</small>
+            </div>
+          ))}
+          {link('/knowledge', msg('查看知识与流程'))}
+        </>
+      );
+    case 'pending_limit': {
+      if (!cards?.overview?.backlog) return empty;
+      const { pending, limit } = cards.overview.backlog;
+      return (
+        <>
+          <div className="hb-row">
+            <strong>
+              {pending} / {limit}
+            </strong>
+            <small className="hb-end">{Math.round((pending * 100) / limit)}%</small>
+          </div>
+          <progress aria-label={msg('团队待决定水位')} value={pending} max={limit} />
           <small>{msg('达到上限时仅暂停主动或定时工作，人工发起不受限。')}</small>
         </>
       );
@@ -363,13 +418,20 @@ function Content({
       return (
         <>
           <div data-testid="kpi-active-works">
-            {msg('活跃工作')} {state.works.filter((w) => !['completed', 'cancelled'].includes(w.status)).length}
+            {msg('活跃工作')} <b>{state.works.filter((w) => !['completed', 'cancelled'].includes(w.status)).length}</b>
           </div>
           <div data-testid="kpi-unread-notifications">
-            {msg('未读通知')} {state.notifications.filter((n) => !n.readAt).length}
+            {msg('未读通知')} <b>{state.notifications.filter((n) => !n.readAt).length}</b>
           </div>
           <div data-testid="kpi-online-nodes">
-            {msg('执行节点在线')} {state.nodes.filter((n) => n.status !== 'offline').length}/{state.nodes.length}
+            {msg('执行节点在线')}{' '}
+            <b data-online={Boolean(cards?.online?.online ?? state.nodes.some((n) => n.status !== 'offline'))}>
+              {cards?.machinesUnavailable && !cards.online
+                ? '—'
+                : (cards?.online?.online ?? state.nodes.filter((n) => n.status !== 'offline').length) +
+                  '/' +
+                  (cards?.online?.total ?? state.nodes.length)}
+            </b>
           </div>
         </>
       );
@@ -413,11 +475,11 @@ function Content({
         <>
           {state.repos.map((r) => (
             <div className="hb-line" key={r.id}>
-              {r.name}
+              <strong>{r.name}</strong>
               <small>
                 {r.integrationName} {msg('· 活跃')} {r.activeWorksCount}
               </small>
-              <span className="hb-end">
+              <span className="hb-end" data-health={r.healthStatus}>
                 {r.healthStatus === 'healthy'
                   ? msg('健康')
                   : r.healthStatus === 'degraded'
@@ -464,7 +526,7 @@ function Content({
   }
 }
 
-function readLayout(key: string, memberId: string, orgId: string): Layout {
+function readLayout(key: string, memberId: string, orgId: string, defaults: Layout): Layout {
   try {
     const storage = window.localStorage;
     let raw = storage.getItem(key);
@@ -495,6 +557,13 @@ function readLayout(key: string, memberId: string, orgId: string): Layout {
       seen.add(item.id);
       result.push({ id: item.id, wide: item.wide });
     }
+    // Recognize the old “show all” preset without overwriting custom arrangements in storage.
+    if (
+      defaults === overviewLayout &&
+      result.length === OPTIONAL_WORKBENCH_CARDS.length &&
+      result.every((item, i) => !item.wide && item.id === OPTIONAL_WORKBENCH_CARDS[i]?.id)
+    )
+      return defaults;
     return result;
   } catch {
     return defaults;
@@ -510,8 +579,11 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const { state, memberName, onDirtyChange, initialLayout, saveLayout, onNavigate } = props;
+  const defaults = props.cards?.overview !== undefined ? overviewLayout : demoLayout;
   const [saved, setSaved] = useState(
-    () => initialLayout ?? (props.memberId ? readLayout(props.storageKey, props.memberId, state.orgId) : defaults),
+    () =>
+      initialLayout ??
+      (props.memberId ? readLayout(props.storageKey, props.memberId, state.orgId, defaults) : defaults),
   );
   const { storageKey } = props;
   useEffect(() => {
@@ -523,7 +595,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
     } catch {
       // Keep the loaded layout usable. Explicit saves report storage failures below.
     }
-  }, [storageKey, saved, initialLayout, saveLayout]);
+  }, [storageKey, saved, initialLayout, saveLayout, defaults]);
   const [saveError, setSaveError] = useState(false);
   const [draft, setDraft] = useState<Layout | null>(null);
   const [catalog, setCatalog] = useState(false);
@@ -562,6 +634,11 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
     update(next);
   };
   const now = new Date();
+  const split =
+    !editing &&
+    layout.length === overviewLayout.length &&
+    layout.every((item, i) => item.id === overviewLayout[i]?.id && item.wide === overviewLayout[i]?.wide);
+  const columns = split ? [layout.slice(0, mainCards.length), layout.slice(mainCards.length)] : [layout];
   const greeting = now.getHours() < 12 ? msg('上午好') : now.getHours() < 18 ? msg('下午好') : msg('晚上好');
   return (
     <div className="hb-home" data-testid="page-workbench-home">
@@ -569,6 +646,9 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       <header className="hb-row hb-heading">
         <div>
           <h1 className="hb-title">
+            <span className="hb-brand" aria-hidden="true">
+              f
+            </span>
             {memberName === undefined
               ? msg('工作台')
               : memberName
@@ -577,9 +657,22 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           </h1>
           <div className="hb-row" data-testid="workbench-count-definition">
             {state.teamName} · {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })}
+            {props.cards?.online && (
+              <span className="hb-online">
+                {props.cards.online.online}/{props.cards.online.total}
+                {msg(' 节点在线')}
+              </span>
+            )}
           </div>
         </div>
         <div className="hb-end hb-row">
+          {!editing && props.onQuickJump && (
+            <button type="button" onClick={props.onQuickJump}>
+              <Search size={13} aria-hidden="true" />
+              {msg('快速跳转')}
+              <kbd>⌘K</kbd>
+            </button>
+          )}
           {editing && (
             <>
               <Button iconOnly aria-label={msg('取消')} data-shell-tip={msg('取消')} onClick={() => finish(false)}>
@@ -609,6 +702,20 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           <Button
             type="button"
             variant={editing ? 'primary' : 'secondary'}
+            style={
+              editing
+                ? undefined
+                : {
+                    height: 30,
+                    fontSize: 12,
+                    padding: '0 10px',
+                    gap: 5,
+                    borderRadius: 6,
+                    color: 'var(--fasrun-color-text-secondary)',
+                    borderColor: 'var(--hb-border)',
+                    fontWeight: 500,
+                  }
+            }
             data-testid="workbench-edit-toggle"
             onClick={() => {
               if (editing) finish(true);
@@ -631,185 +738,222 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       {saveError && <div role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</div>}
       <Metrics {...props} />
       <HomeInbox {...props} editing={editing} />
-      <div className="hb-grid">
-        {layout.map(({ id, wide }, index) => {
-          const more = moreLinks[id];
-          const Icon = ({ machines: Server, completed: CheckCircle2 } as Record<string, typeof Play>)[id] ?? Layers;
-          const count =
-            id === 'machines'
-              ? props.cards?.machinesUnavailable
-                ? undefined
-                : state.nodes.length
-              : id === 'running' || id === 'completed'
-                ? state.works.filter((w) => w.status === (id === 'running' ? 'executing' : 'completed')).length
-                : undefined;
-          const title = msg(OPTIONAL_WORKBENCH_CARDS.find((c) => c.id === id)?.title ?? '');
-          return (
-            <section
-              key={id}
-              className="hb-card"
-              data-testid={'workbench-card-' + id}
-              data-wide={wide}
-              data-editing={editing}
-              data-card={id}
-              draggable={editing}
-              data-dragging={drag?.source === id}
-              data-drag-over={drag?.target === id}
-              onDragStart={(event) => {
-                if (!editing) {
-                  event.preventDefault();
-                  return;
-                }
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData('text/plain', id);
-                setDrag({ source: id, target: '' });
-              }}
-              onDragOver={(event) => {
-                if (!drag || drag.source === id) return;
-                event.preventDefault();
-                event.dataTransfer.dropEffect = 'move';
-                if (drag.target !== id) setDrag({ ...drag, target: id });
-              }}
-              onDragLeave={(event) => {
-                if (drag?.target !== id) return;
-                if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-                setDrag({ ...drag, target: '' });
-              }}
-              onDrop={(event) => {
-                if (!drag) return;
-                event.preventDefault();
-                move(
-                  layout.findIndex((c) => c.id === drag.source),
-                  index,
-                );
-                setDrag(null);
-              }}
-              onDragEnd={() => setDrag(null)}
-            >
-              <div className="hb-row hb-card-head">
-                {editing && (
-                  <button
-                    type="button"
-                    className="hb-grip"
-                    data-shell-tip={msg('拖动调整顺序')}
-                    aria-label={msg('移动') + title}
-                    aria-keyshortcuts="ArrowLeft ArrowRight"
-                    onKeyDown={(e) => {
-                      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                        e.preventDefault();
-                        move(index, index + (e.key === 'ArrowLeft' ? -1 : 1));
-                      }
-                    }}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-                      {[5, 12, 19].map((y) => (
-                        <g key={y}>
-                          <circle cx="9" cy={y} r="2" />
-                          <circle cx="15" cy={y} r="2" />
-                        </g>
-                      ))}
-                    </svg>
-                  </button>
-                )}
-                {id === 'cost' ? (
-                  <ShellIcon name="coin" />
-                ) : id === 'running' ? (
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinejoin="round"
-                  >
-                    <circle cx="12" cy="12" r="9.5" />
-                    <path d="M10 8l6 4-6 4z" />
-                  </svg>
-                ) : (
-                  <Icon size={16} />
-                )}
-                <strong>{title}</strong>
-                {count !== undefined && <small>{count}</small>}
-                {editing ? (
-                  <div className="hb-end hb-row hb-controls">
-                    <button
-                      type="button"
-                      aria-label={wide ? msg('单列') : msg('全宽')}
-                      data-shell-tip={wide ? msg('切换为单列') : msg('切换为全宽')}
-                      onClick={() => update(layout.map((c) => (c.id === id ? { id, wide: !wide } : c)))}
-                    >
+      <div className={split ? 'hb-dashboard' : 'hb-grid'}>
+        {columns.map((column, i) => (
+          <div key={i} className={split ? (i ? 'hb-side' : 'hb-main') : 'hb-flat'}>
+            {column.map((item) => {
+              const { id, wide } = item;
+              const index = layout.indexOf(item);
+              const more = moreLinks[id];
+              const Icon =
+                (
+                  {
+                    machines: Server,
+                    completed: CheckCircle2,
+                    knowledge: Book,
+                    specs: FileText,
+                    activity: Users,
+                    metrics: ChartNoAxesCombined,
+                    reviews: GitPullRequest,
+                    connected_repos: FolderGit2,
+                  } as Record<string, typeof Layers>
+                )[id] ?? Layers;
+              const count =
+                id === 'recent_works'
+                  ? state.works.length
+                  : id === 'machines'
+                    ? props.cards?.machinesUnavailable
+                      ? undefined
+                      : state.nodes.length
+                    : id === 'running' || id === 'completed'
+                      ? state.works.filter((w) => w.status === (id === 'running' ? 'executing' : 'completed')).length
+                      : undefined;
+              const title = msg(OPTIONAL_WORKBENCH_CARDS.find((c) => c.id === id)?.title ?? '');
+              return (
+                <section
+                  key={id}
+                  className="hb-card"
+                  data-testid={'workbench-card-' + id}
+                  data-wide={wide}
+                  data-editing={editing}
+                  data-card={id}
+                  draggable={editing}
+                  data-dragging={drag?.source === id}
+                  data-drag-over={drag?.target === id}
+                  onDragStart={(event) => {
+                    if (!editing) {
+                      event.preventDefault();
+                      return;
+                    }
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', id);
+                    setDrag({ source: id, target: '' });
+                  }}
+                  onDragOver={(event) => {
+                    if (!drag || drag.source === id) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    if (drag.target !== id) setDrag({ ...drag, target: id });
+                  }}
+                  onDragLeave={(event) => {
+                    if (drag?.target !== id) return;
+                    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
+                      return;
+                    setDrag({ ...drag, target: '' });
+                  }}
+                  onDrop={(event) => {
+                    if (!drag) return;
+                    event.preventDefault();
+                    move(
+                      layout.findIndex((c) => c.id === drag.source),
+                      index,
+                    );
+                    setDrag(null);
+                  }}
+                  onDragEnd={() => setDrag(null)}
+                >
+                  <div className="hb-row hb-card-head">
+                    {editing && (
+                      <button
+                        type="button"
+                        className="hb-grip"
+                        data-shell-tip={msg('拖动调整顺序')}
+                        aria-label={msg('移动') + title}
+                        aria-keyshortcuts="ArrowLeft ArrowRight"
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                            e.preventDefault();
+                            move(index, index + (e.key === 'ArrowLeft' ? -1 : 1));
+                          }
+                        }}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+                          {[5, 12, 19].map((y) => (
+                            <g key={y}>
+                              <circle cx="9" cy={y} r="2" />
+                              <circle cx="15" cy={y} r="2" />
+                            </g>
+                          ))}
+                        </svg>
+                      </button>
+                    )}
+                    {id === 'pending_limit' ? (
                       <svg
-                        width="13"
-                        height="13"
+                        width="15"
+                        height="15"
                         viewBox="0 0 24 24"
+                        aria-hidden="true"
                         fill="none"
                         stroke="currentColor"
                         strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
                       >
-                        <path
-                          d={wide ? 'M4 14h6v6m10-10h-6V4m0 6 7-7M3 21l7-7' : 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'}
-                        />
+                        <path d="M12 2C9 6 4 10 4 14a8 8 0 0 0 16 0c0-4-5-8-8-12Z" />
                       </svg>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={msg('移除')}
-                      data-shell-tip={msg('移除卡片')}
-                      onClick={() => toggle(id)}
-                    >
+                    ) : id === 'cost' ? (
+                      <ShellIcon name="coin" />
+                    ) : id === 'running' ? (
                       <svg
-                        width="13"
-                        height="13"
+                        width="16"
+                        height="16"
                         viewBox="0 0 24 24"
+                        aria-hidden="true"
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
+                        strokeWidth="1.7"
                         strokeLinejoin="round"
-                        aria-hidden="true"
                       >
-                        <path d="M3 6h18M5 6v14q0 2 2 2h10q2 0 2-2V6M8 6V4q0-2 2-2h4q2 0 2 2v2" />
+                        <circle cx="12" cy="12" r="9.5" />
+                        <path d="M10 8l6 4-6 4z" />
                       </svg>
-                    </button>
+                    ) : (
+                      <Icon size={16} />
+                    )}
+                    <strong>{title}</strong>
+                    {count !== undefined && <small>{count}</small>}
+                    {editing ? (
+                      <div className="hb-end hb-row hb-controls">
+                        <button
+                          type="button"
+                          aria-label={wide ? msg('单列') : msg('全宽')}
+                          data-shell-tip={wide ? msg('切换为单列') : msg('切换为全宽')}
+                          onClick={() => update(layout.map((c) => (c.id === id ? { id, wide: !wide } : c)))}
+                        >
+                          <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d={
+                                wide
+                                  ? 'M4 14h6v6m10-10h-6V4m0 6 7-7M3 21l7-7'
+                                  : 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'
+                              }
+                            />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={msg('移除')}
+                          data-shell-tip={msg('移除卡片')}
+                          onClick={() => toggle(id)}
+                        >
+                          <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M3 6h18M5 6v14q0 2 2 2h10q2 0 2-2V6M8 6V4q0-2 2-2h4q2 0 2 2v2" />
+                          </svg>
+                        </button>
+                      </div>
+                    ) : (
+                      more &&
+                      (!props.canNavigate || props.canNavigate(more.path)) && (
+                        <button
+                          type="button"
+                          className="hb-end hb-more"
+                          aria-label={msg(more.label)}
+                          data-shell-tip={msg('查看更多')}
+                          onClick={() => onNavigate(more.path)}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <circle cx="3.5" cy="8" r="1.2" />
+                            <circle cx="8" cy="8" r="1.2" />
+                            <circle cx="12.5" cy="8" r="1.2" />
+                          </svg>
+                        </button>
+                      )
+                    )}
                   </div>
-                ) : (
-                  more &&
-                  (!props.canNavigate || props.canNavigate(more.path)) && (
-                    <button
-                      type="button"
-                      className="hb-end hb-more"
-                      aria-label={msg(more.label)}
-                      data-shell-tip={msg('查看更多')}
-                      onClick={() => onNavigate(more.path)}
-                    >
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                        <circle cx="3.5" cy="8" r="1.2" />
-                        <circle cx="8" cy="8" r="1.2" />
-                        <circle cx="12.5" cy="8" r="1.2" />
-                      </svg>
-                    </button>
-                  )
-                )}
-              </div>
-              <div className="hb-card-body">
-                <Content
-                  id={id}
-                  state={state}
-                  onNavigate={onNavigate}
-                  getRun={props.getRun}
-                  cards={props.cards}
-                  onOpenWork={props.onOpenWork}
-                  canNavigate={props.canNavigate}
-                />
-              </div>
-            </section>
-          );
-        })}
+                  <div className="hb-card-body" tabIndex={id === 'machines' ? 0 : undefined}>
+                    <Content
+                      id={id}
+                      state={state}
+                      onNavigate={onNavigate}
+                      getRun={props.getRun}
+                      cards={props.cards}
+                      onOpenWork={props.onOpenWork}
+                      canNavigate={props.canNavigate}
+                    />
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        ))}
       </div>
       {catalog && (
         <SlideOverDrawer title={msg('编辑卡片')} onClose={() => setCatalog(false)} testId="home-card-editor">
@@ -859,6 +1003,9 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
               })}
             </div>
             <div className="hb-row hb-submit-bar">
+              <Button variant="secondary" onClick={() => update(overviewLayout)}>
+                {msg('显示全部')}
+              </Button>
               <Button variant="secondary" onClick={() => update(defaults)}>
                 {msg('恢复默认布局')}
               </Button>
