@@ -146,6 +146,7 @@ export function PersonalSettingsPage({
   return (
     <div data-testid="page-personal-settings" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
       <header
+        data-fasrun-page-actions=""
         style={{
           display: 'flex',
           justifyContent: 'space-between',

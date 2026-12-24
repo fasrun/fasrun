@@ -200,7 +200,7 @@ export function KnowledgeAndProcessesPage({
               </p>
             </div>
           </div>
-          <div className="page-header-right">
+          <div className="page-header-right" data-fasrun-page-actions="">
             {proposals.length > 0 && (
               <button className="btn btn-secondary" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
                 <Sparkles size={14} />

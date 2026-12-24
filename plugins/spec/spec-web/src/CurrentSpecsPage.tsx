@@ -253,7 +253,9 @@ function Heading({ children }: { children?: React.ReactNode }) {
           </p>
         </div>
       </div>
-      <div className="page-header-right">{children}</div>
+      <div className="page-header-right" data-fasrun-page-actions="">
+        {children}
+      </div>
     </header>
   );
 }

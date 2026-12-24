@@ -507,7 +507,7 @@ export function WorkListPage({
               项）
             </div>
           </div>
-          <span className="wl-end wl-flex">
+          <span className="wl-end wl-flex" data-fasrun-page-actions="">
             {scope}
             <button
               className="wl-btn wl-export-trigger"
@@ -517,9 +517,9 @@ export function WorkListPage({
               <DownloadIcon />
               导出
             </button>
-            <span className="wl-create">
+            <span className="wl-create" data-fasrun-page-actions="">
               {onCreateWork ? (
-                <button className="wl-btn wl-new" onClick={() => onCreateWork('')}>
+                <button className="wl-btn wl-new" data-fasrun-button-variant="primary" onClick={() => onCreateWork('')}>
                   <Plus size={14} />
                   新建工作
                 </button>

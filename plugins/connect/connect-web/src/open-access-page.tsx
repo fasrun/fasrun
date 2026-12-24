@@ -48,7 +48,7 @@ function AccessWorkspace(props: OpenAccessProps) {
             </p>
           </div>
         </div>
-        <div className="page-actions">
+        <div className="page-actions" data-fasrun-page-actions="">
           {' '}
           <button
             className="btn btn-primary"

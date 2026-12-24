@@ -93,7 +93,9 @@ export function Surface({
             <div className="ip-sub">{subtitle}</div>
           </div>
         </div>
-        <div className="ip-line">{controls}</div>
+        <div className="ip-line" data-fasrun-page-actions="">
+          {controls}
+        </div>
       </header>
       {error && <div role="alert">{error}</div>}
       {children}

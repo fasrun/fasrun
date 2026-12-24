@@ -265,7 +265,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                 </p>
               </div>
             </div>
-            <div className="page-header-right">
+            <div className="page-header-right" data-fasrun-page-actions="">
               {alertsList.length > 0 && (
                 <button className="btn btn-secondary" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
                   <ShieldAlert size={14} />

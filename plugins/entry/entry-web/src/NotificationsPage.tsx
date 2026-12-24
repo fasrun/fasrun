@@ -68,7 +68,7 @@ export function NotificationsPage({ state, actions, onNavigate, busy, onRefresh,
           </p>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+        <div data-fasrun-page-actions="" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {onRefresh && (
             <Button onClick={onRefresh} disabled={busy}>
               {msg('刷新')}
