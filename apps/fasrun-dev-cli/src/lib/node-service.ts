@@ -6,6 +6,8 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { redactNodeText } from '@fasrun/plugin-environment-backend';
+import { servicePath } from './node-capabilities.js';
 import { CliError, CliErrorCodes } from '../errors.js';
 import { serveNode } from './node-connection.js';
 
@@ -17,6 +19,7 @@ export interface Report {
   pid?: number;
   version?: string;
   nodeId?: string;
+  detail?: string;
 }
 const description = {
   online: '节点已上线',
@@ -27,7 +30,10 @@ const description = {
   absent: '未安装节点服务',
 };
 export function describeService(report: Report) {
-  return [description[report.state], report.nodeId, report.pid && 'PID ' + report.pid].filter(Boolean).join(' · ');
+  const detail = report.state === 'invalid' || report.state === 'rejected' ? report.detail : undefined;
+  return [detail || description[report.state], report.nodeId, report.pid && 'PID ' + report.pid]
+    .filter(Boolean)
+    .join(' · ');
 }
 function xml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -39,6 +45,7 @@ export function launchAgent(dir: string, entry: string) {
 <plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
 <key>ProgramArguments</key><array>${args.map((arg) => '<string>' + xml(arg) + '</string>').join('')}</array>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(servicePath())}</string></dict>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ThrottleInterval</key><integer>15</integer>
@@ -52,17 +59,21 @@ function save(path: string, value: string) {
   renameSync(temp, path);
 }
 async function worker(dir: string, statusFile: string) {
-  const report = (state: Report['state'], nodeId?: string) =>
-    save(statusFile, JSON.stringify({ state, nodeId, pid: process.pid, version: installedVersion() }));
+  const report = (state: Report['state'], nodeId?: string, detail?: string) =>
+    save(statusFile, JSON.stringify({ state, nodeId, detail, pid: process.pid, version: installedVersion() }));
   report('connecting');
   try {
     await serveNode(join(dir, 'node-config.json'), (id) => report(id ? 'online' : 'connecting', id));
     report('stopped');
   } catch (error) {
     // A permanent credentials failure should not start a launchd crash loop.
-    if (error instanceof CliError && error.code === CliErrorCodes.AUTH_DENIED) report('rejected');
-    else if (
-      error instanceof CliError ||
+    if (error instanceof CliError) {
+      report(
+        error.code === CliErrorCodes.AUTH_DENIED ? 'rejected' : 'invalid',
+        undefined,
+        redactNodeText(error.message),
+      );
+    } else if (
       error instanceof SyntaxError ||
       ['ENOENT', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')
     )
@@ -91,6 +102,7 @@ Description=Fasrun execution node
 
 [Service]
 Type=simple
+Environment=${JSON.stringify('PATH=' + servicePath().replaceAll('%', '%%'))}
 ExecStart=${command}
 Restart=on-failure
 RestartSec=15
@@ -114,7 +126,8 @@ function readStatus(statusFile: string, pid: number): Report {
   if (existsSync(statusFile)) {
     const report = JSON.parse(readFileSync(statusFile, 'utf8')) as Report;
     if (pid && pid === report.pid) return report;
-    if (!pid && (report.state === 'rejected' || report.state === 'invalid')) return { state: report.state };
+    if (!pid && (report.state === 'rejected' || report.state === 'invalid'))
+      return { state: report.state, ...(report.detail ? { detail: report.detail } : {}) };
   }
   return pid ? { state: 'connecting', pid } : { state: 'stopped' };
 }
