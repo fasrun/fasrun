@@ -1,3 +1,5 @@
+import { formatProposalCode } from '@fasrun/contracts-core';
+import { nextProposalSequence } from '@fasrun/backend-defaults';
 // PostgreSQL RLS repository for M5 knowledge tables: repo_code_map, context_source, context_cache, retrospective, change_proposal (SF-9 T006, D-6).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
@@ -96,6 +98,7 @@ function toRetrospective(row: typeof retrospective.$inferSelect): RetrospectiveR
 
 function toChangeProposal(row: typeof changeProposal.$inferSelect): KnowledgeChangeProposalRecord {
   return {
+    proposalCode: row.proposalCode,
     id: row.id,
     orgId: row.orgId,
     retrospectiveId: row.retrospectiveId,
@@ -468,9 +471,12 @@ export function createM5KnowledgeRepository(db: OrgScopedDatabaseService): M5Kno
     insertChangeProposal(input) {
       const id = newId('kcp');
       return db.withOrg(input.orgId, async (tx) => {
+        const proposalSeq = await nextProposalSequence(tx, input.orgId);
         const rows = await tx
           .insert(changeProposal)
           .values({
+            proposalSeq,
+            proposalCode: formatProposalCode(proposalSeq),
             id,
             orgId: input.orgId,
             retrospectiveId: input.retrospectiveId,

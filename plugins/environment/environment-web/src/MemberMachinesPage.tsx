@@ -21,6 +21,8 @@ import { MachineDrawer, Join, type Selection } from './MachineDrawer.js';
 export interface MachineRun {
   id: string;
   workId: string;
+  executionCode?: string;
+  workKey?: string;
   attemptNumber?: number;
   startedAt?: string | null;
   title?: string;
@@ -46,6 +48,7 @@ export interface MemberMachineItem {
   readonly deviceType?: string;
   readonly paused?: boolean;
   readonly tasks?: string[];
+  readonly nodeCode?: string;
   readonly hostname: string;
   readonly ownerName: string;
   readonly upgradeHint?: string;
@@ -154,7 +157,10 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
     [q, query] = useState(''),
     [sort, order] = useState('load'),
     [alerts, toggle] = useState(true);
-  const [drawer, open] = useState<Selection | 'join'>();
+  const [drawer, open] = useState<Selection | 'join' | undefined>(() => {
+    const node = props.machines.find((n) => n.nodeId === new URLSearchParams(window.location.search).get('node'));
+    return node ? { node } : undefined;
+  });
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     function focus(e: KeyboardEvent) {
@@ -229,7 +235,17 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
   const matches = groups[group]!.filter(
     (n) =>
       (!team || inTeam(n, team)) &&
-      [n.hostname, n.ownerName, n.osArch, systemName(n.osArch), n.version, ...n.servedTeams, ...(n.tasks ?? [])]
+      [
+        n.nodeId,
+        n.nodeCode ?? '',
+        n.hostname,
+        n.ownerName,
+        n.osArch,
+        systemName(n.osArch),
+        n.version,
+        ...n.servedTeams,
+        ...(n.tasks ?? []),
+      ]
         .join(' ')
         .toLowerCase()
         .includes(q.trim().toLowerCase()),
@@ -478,7 +494,7 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
                           <div className="node-main-text">
                             <div className="node-line-1">
                               <strong className="node-name mono" title={n.hostname}>
-                                {n.hostname}
+                                {n.hostname} <code title={n.nodeId}>{n.nodeCode}</code>
                               </strong>
                               <span className="node-arch mono">{systemName(n.osArch)}</span>
                             </div>

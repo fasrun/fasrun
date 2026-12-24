@@ -57,6 +57,13 @@
       "when": 1798070401000,
       "tag": "0007_spec_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798070401001,
+      "tag": "0008_display_codes",
+      "breakpoints": true
     }
   ]
 }

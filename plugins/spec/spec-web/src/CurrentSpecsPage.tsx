@@ -133,7 +133,9 @@ function DriftDetails({
           >
             <div className="drift-item-left">
               <span className="pill pill-muted">{DRIFT_SOURCE_LABELS[d.sourceKind]}</span>
-              <span className="drift-item-msg">{d.title}</span>
+              <span className="drift-item-msg">
+                <code title={d.id}>{d.driftCode}</code> {d.title}
+              </span>
               {target ? (
                 <button className="locate-link" onClick={() => locate(specKey(target))}>
                   定位至 {target.id} ↓
@@ -160,7 +162,7 @@ function DriftDetails({
                   )
                 ) : (
                   <span data-testid={'drift-fixed-badge-' + d.id} className="pill pill-info">
-                    {driftLabels[d.status]} {d.fixWorkId}
+                    {driftLabels[d.status]} {d.fixWorkKey}
                   </span>
                 )}
               </div>
@@ -362,9 +364,9 @@ function SpecsContent({
       const linked = source ?? change;
       const repair = item.related.find((d) => d.status === 'work_created' && d.fixWorkId);
       const origin = linked
-        ? linked.workId + ' · ' + changeStatus[linked.status]
+        ? (linked.workKey ?? '—') + ' · ' + changeStatus[linked.status]
         : repair
-          ? repair.fixWorkId + ' · 已发起修正'
+          ? (repair.fixWorkKey ?? '') + ' · 已发起修正'
           : '暂无关联工作';
       const issueCount = failed + item.issueCount;
       const issue = issueCount > 0;
@@ -385,7 +387,9 @@ function SpecsContent({
         ...item,
         origin,
         workTitle: linked?.title,
-        text: [item.text, origin, linked?.title, change?.workId, change?.title].join(' ').toLowerCase(),
+        text: [item.text, origin, linked?.title, change?.workId, change?.workKey, change?.title]
+          .join(' ')
+          .toLowerCase(),
         archive: source,
         status,
         icon,
@@ -469,6 +473,14 @@ function SpecsContent({
     );
     if (match) locate(specKey(match));
   }, [target, requirements]);
+  const initialDrift = useRef(new URLSearchParams(window.location.search).get('drift'));
+  useEffect(() => {
+    const item = drifts.find((d) => d.id === initialDrift.current);
+    if (item) {
+      initialDrift.current = null;
+      drift(item);
+    }
+  }, [drifts]);
   function drift(d?: SpecDriftFindingView) {
     setView(0);
     setExpanded(true);
@@ -870,7 +882,7 @@ function SpecsContent({
                                         open('changes');
                                       }}
                                     >
-                                      {change.workId} {operations[change.request.operation]}
+                                      {change.workKey ?? '—'} {operations[change.request.operation]}
                                     </button>
                                   )}
                                   <span
@@ -939,7 +951,7 @@ function SpecsContent({
                                       open('changes');
                                     }}
                                   >
-                                    {change.workId}
+                                    {change.workKey ?? '—'}
                                   </button>
                                 ) : (
                                   !item.fixing && '—'
@@ -1008,7 +1020,10 @@ function SpecsContent({
                 archive={selected.archive}
                 modifying={
                   selected.change?.request
-                    ? selected.change.workId + ' 正在修改 (' + operations[selected.change.request.operation] + ')'
+                    ? (selected.change.workKey ?? '—') +
+                      ' 正在修改 (' +
+                      operations[selected.change.request.operation] +
+                      ')'
                     : undefined
                 }
                 workflow={ci}

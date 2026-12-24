@@ -1,3 +1,4 @@
+import { unique } from 'drizzle-orm/pg-core';
 // M5 knowledge tables: repo_code_map, context_source, context_cache, retrospective, change_proposal (SF-9 T006, D-6, R-knowledge-002, R-knowledge-003).
 import { idCheck } from '@fasrun/backend-defaults';
 import type { RepoCodeMapDocument } from '@fasrun/plugin-knowledge-common';
@@ -194,6 +195,8 @@ export const changeProposal = knowledgeSchema.table(
   'change_proposal',
   {
     id: text('id').notNull(),
+    proposalSeq: integer('proposal_seq').notNull(),
+    proposalCode: text('proposal_code').notNull(),
     orgId: text('org_id').notNull(),
     retrospectiveId: text('retrospective_id'),
     workId: text('work_id'),
@@ -217,6 +220,7 @@ export const changeProposal = knowledgeSchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_change_proposal_org_code').on(t.orgId, t.proposalCode),
     primaryKey({ name: 'pk_knowledge_change_proposal', columns: [t.id] }),
     idCheck(t.id, 'kcp'),
     idCheck(t.orgId, 'org'),

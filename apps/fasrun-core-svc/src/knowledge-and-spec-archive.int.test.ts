@@ -633,6 +633,8 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
     const plannerCtx = await controller.buildTrustedPlannerContext({
       orgId,
       work: {
+        workKey: 'WRK-1001',
+        workSeq: 1001,
         id: newWorkId,
         orgId,
         projectId: 'prj_1',

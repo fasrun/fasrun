@@ -16,6 +16,7 @@ export interface ProactiveRuleView {
 
 export interface ProactiveObservationView {
   readonly id: string;
+  readonly observationCode?: string;
   readonly sourceEventRef: string;
   readonly repository: string;
   readonly title: string;
@@ -190,7 +191,7 @@ export function AdminProactiveWorkPage({
   };
 
   const handleConvert = (obs: ProactiveObservationView) => {
-    const createdKey = `SF-PRO-${obs.id.slice(-3)}`;
+    const createdKey = obs.convertedWorkKey ?? '';
     setObservations((prev) =>
       prev.map((o) => (o.id === obs.id ? { ...o, status: 'converted', convertedWorkKey: createdKey } : o)),
     );
@@ -408,7 +409,7 @@ export function AdminProactiveWorkPage({
             >
               <div style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <TabularNumber value={obs.sourceEventRef} />
+                  <code title={obs.id}>{obs.observationCode}</code> <TabularNumber value={obs.sourceEventRef} />
                   <strong style={{ fontSize: '14px' }}>{obs.title}</strong>
                   <span
                     data-testid={`c10-obs-status-${obs.id}`}

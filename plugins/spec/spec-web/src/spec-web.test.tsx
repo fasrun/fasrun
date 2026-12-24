@@ -389,7 +389,8 @@ describe('多仓库现行规格', () => {
     const changes = (['archived', 'in_review'] as const).map((status, i) => ({
       id: 'c' + i,
       status,
-      workId: i ? 'PY-1051' : 'SF-0987',
+      workId: i ? 'wrk_B' : 'wrk_A',
+      workKey: i ? 'WRK-1051' : 'WRK-1001',
       updatedAt: time,
       title: '登录处理',
       layers: [],
@@ -444,8 +445,8 @@ describe('多仓库现行规格', () => {
       expect(rows).toHaveLength(2);
       expect(rows[0]!.querySelector('.req-icon-circle.fail')).toBeTruthy();
       expect(rows[0]!.querySelector('.status-inline.ok')?.textContent).toBe('全部通过');
-      expect(rows[0]!.querySelector('.tag-changing')?.textContent).toBe('PY-1051 MODIFIED');
-      expect(rows[0]!.querySelector('.req-line-2')?.textContent).toBe('SF-0987 · 已归档');
+      expect(rows[0]!.querySelector('.tag-changing')?.textContent).toBe('WRK-1051 MODIFIED');
+      expect(rows[0]!.querySelector('.req-line-2')?.textContent).toBe('WRK-1001 · 已归档');
       expect(rows[1]!.querySelector('.req-line-2')?.textContent).toBe('暂无关联工作');
       expect(rows[1]!.querySelector('.req-icon-circle.warn')).toBeTruthy();
       expect(rows[1]!.querySelector('.status-inline.warn')?.textContent).toBe('缺少用例');
@@ -553,6 +554,8 @@ describe('多仓库现行规格', () => {
                     requirementId: hit.requirementId,
                     scenarioId: 'R-auth-001.S1',
                     linkedWorkId: fixed ? 'wrk_demo' : null,
+                    driftCode: 'DRF-1001',
+                    fixWorkKey: fixed ? 'WRK-1001' : null,
                     status: fixed ? ('work_created' as const) : ('open' as const),
                     evidence: { specPath: hit.specPath },
                     resolvedAt: null,
@@ -709,7 +712,8 @@ describe('多仓库现行规格', () => {
           expect(container.querySelector('.drift-strip, .header-status-pill')).toBeNull();
           expect(get('.tree-trace button').textContent).toBe('查看记录');
           await click('.tree-trace button');
-          expect(get('dialog').textContent).toContain('wrk_demo');
+          expect(get('dialog').textContent).toContain('WRK-1001');
+          expect(get('dialog').textContent).not.toContain('wrk_demo');
           await click('.fr-drawer-close');
           await click('.spec-tabs button:first-child');
           expect(get('.tree-pane-head').textContent).toContain('仓库能力树');

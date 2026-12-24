@@ -1,3 +1,5 @@
+import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
+import { createEntrySearchRepository } from '@fasrun/plugin-entry-backend';
 import { generateEphemeralMtlsCerts } from './test-mtls.js';
 import { createNodeGrpcClient } from '@fasrun/plugin-environment-backend';
 import { vi } from 'vitest';
@@ -649,6 +651,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(list.items).toHaveLength(3);
     expect(list.items).toContainEqual(
       expect.objectContaining({
+        externalTicketKey: 'owner/project#1',
+        externalTicketLabel: '#1',
+        externalTicketProvider: 'github',
         externalUrl: 'https://github.com/owner/project/issues/1',
         authorizationRecordId: expect.stringMatching(/^auth_/) as unknown,
       }),
@@ -842,7 +847,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       });
       expect((await scoped(overviewPath, undefined, other)).statusCode).toBe(403);
       expect((await scoped('entry/v1/workbench-summary', teamId)).json()).not.toHaveProperty('overview');
-      expect((await readSummary())?.latestRun).toEqual({ status: 'completed', attemptNumber: 2 });
+      expect((await readSummary())?.latestRun).toMatchObject({ status: 'completed', attemptNumber: 2 });
       expect(await request(works + '/' + work.id + '?summary=1')).toMatchObject({
         latestRun: { status: 'completed', attemptNumber: 2 },
       });
@@ -932,10 +937,30 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         latestTraceId: string;
         queueReason: string;
         availableActions: string[];
-        runs: { id: string; status: string; traceId: string }[];
+        workKey: string;
+        latestExecutionCode: string;
+        runs: { id: string; status: string; traceId: string; executionCode: string; attemptNumber: number }[];
       };
       const context = (id: string) => request<Detail>(works + '/' + id + '?context=1');
       const direct = created.work.id;
+      const owner = new pg.Pool({ connectionString: db.ownerUrl });
+      try {
+        const connector = await store.createIntegrationWithEnvelopes({
+          orgId,
+          provider: 'jira',
+          name: 'Jira test',
+          scope: ['PAY'],
+          config: {},
+          healthStatus: 'healthy',
+          envelopes: [],
+          createdBy: memberId,
+        });
+        expect(connector.connectorCode).toMatch(/^CON-\d+$/);
+        await linkJira(owner, orgId, direct, connector.id);
+      } finally {
+        await owner.end();
+      }
+
       const synced = todos.find((t) => t.workId !== direct)!.workId;
       for (const id of [direct, synced]) {
         if (id !== todos[0]!.workId) await resolveGate(id, 'waiting_input', 'confirm');
@@ -1019,7 +1044,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           });
           await resolveGate(id, 'acceptance', 'approve');
           expect(await request(works + '/' + id)).toMatchObject({ status: 'completed' });
-          const { latestExecutionId, latestTraceId, runs } = await context(id);
+          const {
+            latestExecutionId,
+            latestTraceId,
+            runs,
+            workKey,
+            latestExecutionCode: executionCode,
+          } = await context(id);
+          expect(workKey).toMatch(/^WRK-\d+$/);
+          expect(executionCode).toBe(workKey.replace('WRK-', 'EXE-') + '-' + runs[0]!.attemptNumber);
+          expect(runs[0]?.executionCode).toBe(executionCode);
+          expect(await request(works + '?q=' + executionCode.toLowerCase())).toMatchObject({
+            count: 1,
+            items: [{ id, workKey, latestRun: { executionCode } }],
+          });
           const summaries = await request<{ items: { id: string }[] }>(works + '?summary=1');
           expect(summaries.items.find((w) => w.id === id)).toMatchObject({ latestExecutionId, latestTraceId });
           expect(runs[0]).toMatchObject({ traceId: latestTraceId, id: latestExecutionId });
@@ -1028,15 +1066,61 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           );
           expect(logs.items[0]?.text).toContain('REDACTED');
           const traces = 'insight/v1/traces';
-          for (const filter of ['workId=' + id, 'executionId=' + latestExecutionId, 'traceId=' + latestTraceId])
+          const extra = await request<{
+            nodeCode: string;
+            externalTicketKey: string | null;
+            externalTicketLabel: string | null;
+            todos: { todoCode: string }[];
+          }>(works + '/' + id + '?context=1');
+          if (id === direct) expect(extra.externalTicketKey).toBe('PAY-456');
+          expect(extra.nodeCode).toMatch(/^NOD-\d+$/);
+          expect(extra.todos).toContainEqual(
+            expect.objectContaining({ todoCode: workKey.replace('WRK-', 'TDO-') + '-1' }),
+          );
+          const aliases = [extra.nodeCode, ...new Set([extra.externalTicketKey!, extra.externalTicketLabel!])];
+          for (const q of [workKey, executionCode, executionCode.replace('EXE-', 'run-'), ...aliases]) {
+            const result = await request<{ groups: { items: { code: string }[] }[] }>(
+              'entry/v1/search?q=' + encodeURIComponent(q),
+            );
+            expect(
+              result.groups.flatMap((g) => g.items.map((r) => r.code)),
+              q,
+            ).toContain(q === extra.nodeCode ? q : /^(run|exe)-/i.test(q) ? executionCode : workKey);
+          }
+
+          for (const q of [workKey, executionCode, extra.externalTicketKey!]) {
+            const url = '?q=' + encodeURIComponent(q);
+            expect((await scoped('entry/v1/search' + url, secondTeam.id)).json()).toMatchObject({ totalCount: 0 });
+            expect((await scoped(traces + url, secondTeam.id)).json()).toMatchObject({ items: [] });
+          }
+          for (const filter of [
+            'workId=' + id,
+            'executionId=' + latestExecutionId,
+            'traceId=' + latestTraceId,
+            ...aliases.map((key) => 'q=' + encodeURIComponent(key)),
+            'q=' + workKey.toLowerCase(),
+            'workId=' + workKey,
+            'executionId=' + executionCode.toLowerCase(),
+            'q=' + executionCode.replace('EXE-', 'RUN-'),
+            'q=' + id,
+            'q=' + latestExecutionId,
+            'q=' + latestTraceId,
+          ])
             expect((await request<{ items: unknown[] }>(traces + '?' + filter)).items).toContainEqual(
-              expect.objectContaining({ traceId: latestTraceId }),
+              expect.objectContaining({
+                traceId: latestTraceId,
+                workKey,
+                executionCode,
+                externalTicketKey: extra.externalTicketKey,
+              }),
             );
           const detail = await request<{
             spans: { kind: string; events: unknown[] }[];
             logs: unknown[];
             auditEvents: { payload: Record<string, unknown> }[];
           }>(traces + '/' + latestTraceId);
+          expect(detail).toMatchObject({ workKey, executionCode });
+          expect(await request(traces + '?q=WRK-999999')).toEqual({ items: [], count: 0 });
           expect(detail.spans.map((s) => s.kind)).toEqual(expect.arrayContaining(['step_run', 'gate_wait']));
           expect(detail.spans.some((s) => s.events.length)).toBe(true);
           expect(detail.logs.length).toBeGreaterThan(0);
@@ -1666,3 +1750,196 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     rmSync(storage, { recursive: true, force: true });
   }
 });
+
+it('backfills keys per organization in creation order and preserves them when migrations run again', async () => {
+  const root = fileURLToPath(new URL('../../..', import.meta.url));
+  const db = await createTestDatabase(inject('fasrunPostgres'));
+  const pool = new pg.Pool({ connectionString: db.ownerUrl });
+  const plugins = discoverPluginMigrations(root);
+  const previous = plugins.map((plugin) => {
+    const limits: Record<string, string> = {
+      orchestration: '0012',
+      environment: '0003',
+      entry: '0008',
+      connect: '0016',
+      spec: '0008',
+      knowledge: '0004',
+      governance: '0006',
+    };
+    const limit = limits[plugin.schema];
+    if (!limit) return plugin;
+    const dir = plugin.migrationsDir!;
+    const journal = JSON.parse(readFileSync(join(dir, 'meta/_journal.json'), 'utf8')) as { entries: { tag: string }[] };
+    return {
+      ...plugin,
+      migrations: journal.entries
+        .filter(({ tag }) => tag < limit)
+        .map(({ tag }) => ({ filename: tag + '.sql', sql: readFileSync(join(dir, tag + '.sql'), 'utf8') })),
+    };
+  });
+  try {
+    await runMigrations({ connectionString: db.ownerUrl, plugins: previous });
+    const org = newId('org'),
+      other = newId('org'),
+      first = newId('wrk'),
+      second = newId('wrk'),
+      foreign = newId('wrk');
+    for (const [id, tenant, time] of [
+      [second, org, '2025-02-01'],
+      [first, org, '2025-01-01'],
+      [foreign, other, '2025-01-01'],
+    ]) {
+      await pool.query(
+        `insert into orchestration.work(id,org_id,project_id,source_event_key,title,trigger_member_id,authorization_record_id,created_by,created_at) values($1,$2,'demo',$1,'demo','test',$3,'test',$4)`,
+        [id, tenant, newId('auth'), time],
+      );
+    }
+    for (const [work, attempt, time] of [
+      [first, 1, '2025-01-01'],
+      [first, 2, '2025-01-02'],
+      [foreign, 1, '2025-01-03'],
+    ]) {
+      await pool.query(
+        `insert into environment.execution_run(id,org_id,work_id,step_run_id,attempt_number,executor_key,branch_name,created_by,created_at) values($1,$2,$3,$4,$5,'codex','demo','test',$6)`,
+        [newId('run'), org, work, newId('stp'), attempt, time],
+      );
+    }
+    await linkJira(pool, org, first);
+    await pool.query(
+      `insert into entry.todo_item(id,org_id,work_id,gate_id,team_id,kind,title,decision_card,created_by) values($1,$2,$3,'spec','team','spec_review','review','{}','test')`,
+      [newId('tod'), org, first],
+    );
+    await pool.query(
+      `insert into environment.execution_node(id,org_id,owner_member_id,name,node_version,cert_fingerprint,created_by)values($1,$2,$3,'node','1.0.0','0123456789abcdef','test')`,
+      [newId('nod'), org, newId('mem')],
+    );
+    await pool.query(
+      `insert into environment.execution_env_template(id,org_id,name,created_by)values($1,$2,'template','test')`,
+      [newId('env'), org],
+    );
+    await pool.query(
+      `insert into spec.drift_finding(id,org_id,repo,capability,source_kind,title,summary,created_by)values($1,$2,'owner/app','test','missing_test_trace','drift','summary','test')`,
+      [newId('drf'), org],
+    );
+    await pool.query(
+      `insert into orchestration.proactive_observation(id,org_id,team_id,rule_id,rule_name,source_system,external_event_id,repo,title,created_by)values($1,$2,'team',$3,'test','jira','123','owner/app','demo','test')`,
+      [newId('pro'), org, newId('prr')],
+    );
+    await pool.query(
+      `insert into governance.plugin_review_request(id,org_id,plugin_name,target_version,publisher,artifact_ref,requested_by,created_by)values($1,$2,'plugin','1.0.0','author','artifact','tester','test')`,
+      [newId('plr'), org],
+    );
+    await pool.query(
+      `insert into governance.security_policy_proposal(id,org_id,category,scope_ref_id,name,proposed_by,created_by)values($1,$2,'network_egress',$2,'demo','tester','test')`,
+      [newId('prp'), org],
+    );
+    await pool.query(
+      `insert into knowledge.change_proposal(id,org_id,target_kind,target_ref,title,rationale,created_by)values($1,$2,'fasfile','file','demo','reason','test')`,
+      [newId('kcp'), org],
+    );
+    for (let pass = 0; pass < 2; pass++) {
+      await runMigrations({ connectionString: db.ownerUrl, plugins });
+      expect(
+        (await pool.query('select id,work_key,work_seq from orchestration.work order by work_seq,id')).rows,
+      ).toEqual(
+        expect.arrayContaining([
+          { id: first, work_key: 'WRK-1001', work_seq: 1001 },
+          { id: second, work_key: 'WRK-1002', work_seq: 1002 },
+          { id: foreign, work_key: 'WRK-1001', work_seq: 1001 },
+        ]),
+      );
+      expect(
+        (await pool.query('select execution_code from environment.execution_run order by created_at')).rows,
+      ).toEqual([{ execution_code: 'EXE-1001-1' }, { execution_code: 'EXE-1001-2' }, { execution_code: 'EXE-0-3' }]);
+      const codes = await pool.query<{ code: string }>('select code from entry.search_document where org_id=$1', [org]);
+      expect(codes.rows.map((row) => row.code)).toEqual(
+        expect.arrayContaining([
+          'WRK-1001',
+          'EXE-1001-1',
+          'TDO-1001-1',
+          'CON-001',
+          'ENV-001',
+          'DRF-1001',
+          'OBS-1001',
+          'PRP-1001',
+          'PRP-1002',
+          'REV-1001',
+          'NOD-001',
+        ]),
+      );
+    }
+    const appPool = new pg.Pool({ connectionString: db.appUrl });
+    try {
+      const repo = createOrchestrationRepository(createDatabaseService(appPool, 'orchestration'));
+      const search = createEntrySearchRepository(createDatabaseService(appPool, 'entry'));
+      for (const query of ['PAY-456', 'WRK-1001', 'EXE-1001-1', 'run-1001-1', 'NOD-001']) {
+        const found = await search.searchDocuments({ orgId: org, query, limit: 5 });
+        expect(found, query).toHaveLength(1);
+        if (query === 'PAY-456') expect(found[0]).toMatchObject({ code: 'WRK-1001', entityId: first });
+        const scoped = await search.searchDocuments({ orgId: other, query, limit: 5 });
+        expect(scoped.map((item) => item.entityId)).toEqual(query === 'WRK-1001' ? [foreign] : []);
+      }
+      await pool.query("update connect.work_item set external_id='PAY-457' where org_id=$1 and external_id='PAY-456'", [
+        org,
+      ]);
+      expect(await search.searchDocuments({ orgId: org, query: 'PAY-457', limit: 5 })).toHaveLength(1);
+      await pool.query("update orchestration.work_discussion_link set role='context' where org_id=$1 and work_id=$2", [
+        org,
+        first,
+      ]);
+      expect(await search.searchDocuments({ orgId: org, query: 'PAY-457', limit: 5 })).toHaveLength(0);
+      const concurrent = newId('org');
+      const created = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          repo.insertWork({
+            orgId: concurrent,
+            projectId: 'demo',
+            sourceEventKey: newId('itm'),
+            title: 'demo',
+            phase: 'front',
+            status: 'pending',
+            triggerMemberId: 'test',
+            authorizationRecordId: newId('auth'),
+            createdBy: 'test',
+          }),
+        ),
+      );
+      expect(created.map((row) => row.workKey).sort()).toEqual([
+        'WRK-1001',
+        'WRK-1002',
+        'WRK-1003',
+        'WRK-1004',
+        'WRK-1005',
+        'WRK-1006',
+      ]);
+    } finally {
+      await appPool.end();
+    }
+  } finally {
+    await pool.end();
+    await db.drop();
+  }
+});
+
+async function linkJira(pool: pg.Pool, org: string, first: string, connectorId?: string) {
+  const integration = connectorId ?? newId('int'),
+    ticket = newId('itm'),
+    discussion = newId('dsc');
+  if (!connectorId)
+    await pool.query(
+      `insert into connect.external_integration(id,org_id,provider,name,created_by) values($1,$2,'jira','Jira','test')`,
+      [integration, org],
+    );
+  await pool.query(
+    `insert into connect.work_item(id,org_id,integration_id,provider,repo,external_id,external_number,kind,title,body_data_ref,author_external_id,created_by) values($1,$2,$3,'jira','PAY','PAY-456',456,'issue','fixture','ref://test','user','test')`,
+    [ticket, org, integration],
+  );
+  await pool.query(
+    `insert into connect.discussion(id,org_id,integration_id,work_item_id,external_thread_id,topic,created_by) values($1,$2,$3,$4,'PAY-456','fixture','test')`,
+    [discussion, org, integration, ticket],
+  );
+  await pool.query(
+    `insert into orchestration.work_discussion_link(id,org_id,work_id,discussion_id,created_by)values($1,$2,$3,$4,'test')`,
+    [newId('wdl'), org, first, discussion],
+  );
+}

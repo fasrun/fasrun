@@ -8,7 +8,6 @@ import {
   Meter,
   Empty,
   Switcher,
-  shortId,
   spanLabel,
   useReport,
   useFindShortcut,
@@ -134,7 +133,12 @@ export function PersonalCostsPage({
     .filter(
       ({ w, list }) =>
         list.length &&
-        [w.id, w.title, ...list.flatMap((r) => [r.executor, ...r.calls.map((c) => c.model)])]
+        [
+          w.id,
+          w.workKey,
+          w.title,
+          ...list.flatMap((r) => [r.id, r.executionCode, r.executor, ...r.calls.map((c) => c.model)]),
+        ]
           .join(' ')
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
@@ -153,9 +157,9 @@ export function PersonalCostsPage({
       ...rows.flatMap(({ w, list }) =>
         list.flatMap((r) =>
           (r.calls.length ? r.calls : [null]).map((c) => [
-            w.id,
+            w.workKey,
             w.title,
-            r.attempt,
+            r.executionCode,
             r.executor,
             r.subscription ? '个人订阅' : '团队 API',
             c?.model,
@@ -269,7 +273,7 @@ export function PersonalCostsPage({
           </div>
           {sub.map((w) => (
             <button key={w.id} onClick={() => open(w.id)}>
-              {shortId(w.id)} · 订阅执行明细 →
+              {w.workKey ?? '—'} · 订阅执行明细 →
             </button>
           ))}
           <div data-testid="b14-team-sub-card">
@@ -450,7 +454,7 @@ export function PersonalCostsPage({
               <tr key={w.id}>
                 <td>
                   <button className="ip-bare" onClick={() => open(w.id)}>
-                    {shortId(w.id)} · {w.title}
+                    {w.workKey ?? '—'} · {w.title}
                   </button>
                 </td>
                 <td>{list.length} 次</td>
@@ -586,11 +590,11 @@ export function PersonalCostsPage({
         </Drawer>
       )}
       {target && (
-        <Drawer title={shortId(target.id) + ' · ' + target.title} close={() => open('')}>
+        <Drawer title={(target.workKey ?? '—') + ' · ' + target.title} close={() => open('')}>
           {target.runs.map((r) => (
             <div className="ip-box ip-pad ip-stack" key={r.id}>
               <h3>
-                执行 #{r.attempt} · {r.executor} · {r.subscription ? '个人订阅' : '团队 API'}
+                {r.executionCode ?? '执行 #' + r.attempt} · {r.executor} · {r.subscription ? '个人订阅' : '团队 API'}
               </h3>
               <small>
                 {r.started} · {r.status}

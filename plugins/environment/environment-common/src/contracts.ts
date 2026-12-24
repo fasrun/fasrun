@@ -88,6 +88,7 @@ export const ExecutionEnvTemplateInputSchema = z
 export type ExecutionEnvTemplateInput = z.infer<typeof ExecutionEnvTemplateInputSchema>;
 
 export interface ExecutionEnvTemplateRecord {
+  readonly templateCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly name: string;
@@ -135,6 +136,7 @@ export const ExecutionNodeDeclarationSchema = z
 export type ExecutionNodeDeclaration = z.infer<typeof ExecutionNodeDeclarationSchema>;
 
 export interface ExecutionNodeRecord {
+  readonly nodeCode?: string;
   readonly settingsRevision?: number;
   readonly id: string;
   readonly orgId: string;
@@ -167,6 +169,7 @@ export interface ExecutionUsageSummary {
 }
 
 export interface ExecutionRunRecord {
+  readonly executionCode: string;
   readonly id: string;
   readonly orgId: string;
   readonly workId: string;

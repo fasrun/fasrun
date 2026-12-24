@@ -1,17 +1,7 @@
 // B13 Personal Workbench Analytics Page: personal delivery + own-team summary, 8-channel entry habits, work types, and 5-stage conversion funnel (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
 import { Clock, RefreshCw, User, Users, Info, ChartNoAxesCombined, ShieldCheck as Shield } from '@fasrun/ui';
 import type { InsightWork } from '@fasrun/plugin-insight-common';
-import {
-  Surface,
-  Drawer,
-  Meter,
-  Picker,
-  Empty,
-  shortId,
-  spanLabel,
-  useReport,
-  type LoadReport,
-} from './personal-insight-ui.js';
+import { Surface, Drawer, Meter, Picker, Empty, spanLabel, useReport, type LoadReport } from './personal-insight-ui.js';
 import { metrics, waitHours, hours, stage, fixes, pct } from './personal-insight-metrics.js';
 import { useMemo, useState } from 'react';
 import {
@@ -106,6 +96,7 @@ export function PersonalAnalyticsPage({
 
   const state = useReport(initial, loadReport);
   const analytics = state.value;
+  const [search, setSearch] = useState('');
   const [view, choose] = useState('团队汇总');
   const [ids, select] = useState<string[]>([]);
   const [sort, order] = useState('等待时长');
@@ -686,19 +677,37 @@ export function PersonalAnalyticsPage({
       {drill && (
         <Drawer title={drill.title + ' · 工作明细'} close={() => open(null)}>
           {!drill.rows.length && <Empty />}
-          {drill.rows.map((w) => (
-            <div className="ip-box ip-pad ip-stack" key={w.id}>
-              <div className="ip-between">
-                <b>
-                  {shortId(w.id)} · {w.title}
-                </b>
-                {onOpenWorkDetail && <button onClick={() => onOpenWorkDetail(w.id)}>查看工作</button>}
+          <input
+            aria-label="搜索工作或执行编号"
+            placeholder="搜索工作或执行编号"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {drill.rows
+            .filter((w) =>
+              [w.title, w.workKey, ...w.runs.map((r) => r.executionCode)].some((x) =>
+                x?.toLowerCase().includes(search.trim().toLowerCase()),
+              ),
+            )
+            .map((w) => (
+              <div className="ip-box ip-pad ip-stack" key={w.id}>
+                <div className="ip-between">
+                  <b>
+                    {w.workKey ?? '—'} · {w.title}{' '}
+                    <code>
+                      {w.runs
+                        .map((r) => r.executionCode)
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </code>
+                  </b>
+                  {onOpenWorkDetail && <button onClick={() => onOpenWorkDetail(w.id)}>查看工作</button>}
+                </div>
+                <small>
+                  {w.actor} · {w.repo} · 等待 {waitHours(w).toFixed(1)} 小时 · 续修 {fixes(w)} 次
+                </small>
               </div>
-              <small>
-                {w.actor} · {w.repo} · 等待 {waitHours(w).toFixed(1)} 小时 · 续修 {fixes(w)} 次
-              </small>
-            </div>
-          ))}
+            ))}
         </Drawer>
       )}
     </Surface>

@@ -55,6 +55,9 @@ export interface WebhookInboxEntry {
 }
 
 export interface UnifiedWorkItem {
+  externalTicketKey?: string | null;
+  externalTicketLabel?: string | null;
+  externalTicketProvider?: 'github' | 'gitlab' | 'jira' | null;
   readonly id: string;
   readonly orgId: string;
   readonly integrationId: string;

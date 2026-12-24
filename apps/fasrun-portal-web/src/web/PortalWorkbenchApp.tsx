@@ -29,6 +29,7 @@ import { createConnectWebPlugin } from '@fasrun/plugin-connect-web';
 import type { NotificationItem, RecentSearchSummary, SearchEntityType, TodoItem } from '@fasrun/plugin-entry-common';
 import {
   CommandPaletteModal,
+  SearchResultsPage,
   ContextAssistantDrawer,
   createEntryWebPlugin,
   WorkbenchHomePage,
@@ -401,6 +402,7 @@ function Workspace({
   const [pure, setPure] = useState(previewSlot);
   const landingPath =
     authSession && rolePreset === 'platform_admin' && initialPath === '/' ? '/admin/platform/orgs' : initialPath;
+  const [destinationQuery, setDestinationQuery] = useState('');
   const [currentPath, setCurrentPath] = useState(landingPath || '/');
   const [activeSurface, setActiveSurface] = useState<FrontendSurface>(
     landingPath.startsWith('/admin') ? 'admin' : 'workbench',
@@ -666,10 +668,27 @@ function Workspace({
       notifications,
       nodes,
       repos,
+      ...(authSession && !platformOnly
+        ? {
+            searchRemote: (q: string, signal: AbortSignal) => portalApi.search(orgId, teamId, q, signal),
+            loadRecent: (signal: AbortSignal) => portalApi.recent(signal),
+          }
+        : {}),
       searchCorpus,
       recentSearch,
     };
-  }, [orgId, teamId, orgName, teamName, allPortalWorks, allTodos, allNotifications, recentSearch]);
+  }, [
+    orgId,
+    teamId,
+    orgName,
+    teamName,
+    allPortalWorks,
+    allTodos,
+    allNotifications,
+    recentSearch,
+    authSession,
+    platformOnly,
+  ]);
 
   // Scoped Orchestration snapshot (B3/B4/B5/B6/C1)
   const scopedOrchestration = useMemo<OrchestrationStateSnapshot>(
@@ -775,10 +794,17 @@ function Workspace({
 
   const navigate = useCallback(
     (nextPath: string, afterNavigation?: () => void) => {
-      const normalized = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
+      const [route = '', query] = (nextPath.startsWith('/') ? nextPath : `/${nextPath}`).split('?');
+      const normalized = route;
+      const incoming = new URLSearchParams(query);
       guard(() => {
         setPure(false);
+        setDestinationQuery(query ?? '');
         setCurrentPath(normalized);
+        if (incoming.has('work')) {
+          setSelectedWorkId(incoming.get('work'));
+          setSelectedWorkTab(incoming.has('run') ? 'executions' : 'spec');
+        }
         progress('route', 320);
         dismiss();
         setTip(null);
@@ -787,6 +813,9 @@ function Workspace({
         setDrawerOpen(false);
         if (syncBrowserUrl && typeof window !== 'undefined') {
           const params = new URLSearchParams(window.location.search);
+          for (const key of ['run', 'node', 'drift', 'connector', 'todo', 'template', 'capability', 'repo', 'q', 'tab'])
+            params.delete(key);
+          incoming.forEach((value, key) => params.set(key, value));
           const querySuffix = params.toString() ? `?${params.toString()}` : '';
           window.history.replaceState(null, '', `${normalized}${querySuffix}`);
         }
@@ -980,6 +1009,7 @@ function Workspace({
         }));
       },
       recordEntityVisit: (entityType: SearchEntityType, entityId: string, title: string) => {
+        if (authSession) void portalApi.visit(entityType, entityId, title).catch(() => undefined);
         const now = new Date().toISOString();
         setRecentSearch((prev) => ({
           ...prev,
@@ -1201,10 +1231,8 @@ function Workspace({
 
   const handleCreateDriftFixWork = useCallback(
     (drift: SpecDriftFindingView) => {
-      const fixKey = `SF-FIX-${drift.id.slice(-4)}`;
-      setAllDrifts((prev) =>
-        prev.map((d) => (d.id === drift.id ? { ...d, status: 'work_created', fixWorkId: fixKey } : d)),
-      );
+      const fixKey = drift.fixWorkKey ?? '';
+      setAllDrifts((prev) => prev.map((d) => (d.id === drift.id ? { ...d, status: 'work_created' } : d)));
       notify(`已确认发起漂移修正工作 ${fixKey}（仓库：${drift.repo}，操作人：${persona.displayName}）。`);
     },
     [persona.displayName],
@@ -1758,7 +1786,8 @@ function Workspace({
             getBudgetsProps: () => ({ canManageBudgets: false, policies: adminRef.current.data?.admin.budgets ?? [] }),
             getSecurityPoliciesProps: () => ({
               policies: adminRef.current.data?.securityPolicies ?? [],
-              proposals: [],
+              proposals: adminRef.current.data?.securityProposals ?? [],
+              canConfirm: false,
               autonomy: adminRef.current.autonomy,
             }),
           }
@@ -2727,10 +2756,18 @@ function Workspace({
                         })
                       }
                     />
+                  ) : live && currentPath === '/search' && !platformOnly ? (
+                    <SearchResultsPage
+                      key={[orgId, teamId, searchQuery].join('/')}
+                      state={scopedState}
+                      actions={actions}
+                      initialQuery={searchQuery}
+                      onNavigate={navigate}
+                    />
                   ) : live && livePaths.includes(currentPath) ? (
                     <TenantPage
                       onQuickJump={() => setCommandPaletteOpen(true)}
-                      key={[orgId, teamId, currentPath, selectedWorkId].join('/')}
+                      key={[orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')}
                       session={authSession}
                       path={currentPath}
                       workId={selectedWorkId}

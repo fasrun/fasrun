@@ -57,6 +57,7 @@ function fixtures(permissions: string[]) {
       listStepRunsByWork: vi.fn(() => []),
     },
     environmentRepository: {
+      runLabels: vi.fn(() => Promise.resolve(new Map())),
       listRunsByWork: vi.fn(() => [
         run,
         { ...run, id: 'sub', callMode: 'personal_subscription' },

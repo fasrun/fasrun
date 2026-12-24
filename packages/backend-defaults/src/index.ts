@@ -7,6 +7,8 @@ export {
 } from './auth.js';
 export { createBackend, type Backend, type CreateBackendOptions } from './backend.js';
 export {
+  nextDisplaySequence,
+  nextProposalSequence,
   createDatabaseService,
   idCheck,
   ORG_SETTING_NAME,

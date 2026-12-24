@@ -33,6 +33,7 @@ export type ResolveRepoSpecSnapshotFn = (
 }>;
 
 export interface RegisterSpecRoutesOptions {
+  fixWorkKeys?: (orgId: string, ids: string[]) => Promise<Map<string, { workKey: string; teamId?: string | null }>>;
   readonly lifecycle?: LifecyclePort;
   readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly reader?: ReturnType<typeof createCatalogReader>;
@@ -217,7 +218,19 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
         ...(sourceKind ? { sourceKind } : {}),
         ...(status ? { status } : {}),
       });
-      const items = visible ? rows.filter((r) => visible.has(r.repo)) : rows;
+      const scoped = visible ? rows.filter((r) => visible.has(r.repo)) : rows;
+      const keys = await options.fixWorkKeys?.(
+        principal.orgId,
+        scoped.flatMap((r) => (r.linkedWorkId ? [r.linkedWorkId] : [])),
+      );
+      const items = scoped.map((r) => {
+        const w = r.linkedWorkId ? keys?.get(r.linkedWorkId) : undefined;
+        return {
+          ...r,
+          fixWorkKey:
+            w && (!access.teams || (w.teamId && Array.from(access.teams).includes(w.teamId))) ? w.workKey : null,
+        };
+      });
       return reply.status(200).send({ items, count: items.length });
     },
   );

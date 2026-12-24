@@ -43,6 +43,13 @@
       "when": 1797600001000,
       "tag": "0005_plugin_governance_rls_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797600001001,
+      "tag": "0006_display_codes",
+      "breakpoints": true
     }
   ]
 }

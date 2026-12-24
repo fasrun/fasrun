@@ -106,7 +106,7 @@ export function AutonomyControls({
               {p.rulePayload.maxAutonomyLevel}
             </strong>
             <p>
-              {msg('提案人 ·')} {mine ? session.user.name : p.proposedBy} ·{' '}
+              <code title={p.id}>{p.proposalCode}</code> {msg('提案人 ·')} {mine ? session.user.name : p.proposedBy} ·{' '}
               {new Date(p.createdAt).toLocaleString(locale)}
             </p>
             {p.status === 'proposed' &&

@@ -207,6 +207,8 @@ export function createPostgresInsightTelemetryStore(database: OrgScopedDatabaseS
     async listSpans(filter: TraceSearchFilter): Promise<readonly TelemetrySpanRecord[]> {
       return database.withOrg(filter.orgId, async (tx) => {
         const conditions = [eq(traceSpan.orgId, filter.orgId)];
+        if (filter.executionIds) conditions.push(inArray(traceSpan.executionId, [...filter.executionIds]));
+        if (filter.workIds) conditions.push(inArray(traceSpan.workId, [...filter.workIds]));
         if (filter.workId) conditions.push(eq(traceSpan.workId, filter.workId));
         if (filter.traceId) conditions.push(eq(traceSpan.traceId, filter.traceId));
         if (filter.executionId) conditions.push(eq(traceSpan.executionId, filter.executionId));

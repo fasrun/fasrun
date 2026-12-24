@@ -19,6 +19,7 @@ import {
 } from './scheduler-policy.js';
 
 export interface DispatchExecutionInput extends ExecutionDispatchRequest {
+  readonly workSeq?: number;
   readonly attemptNumber: number;
   readonly branchName: string;
   readonly actorId: string;
@@ -41,6 +42,7 @@ export type DispatchExecutionOutcome =
     };
 
 export interface ExecutionSchedulerDeps {
+  readonly resolveWorkSeq?: (orgId: string, workId: string) => Promise<number | undefined>;
   readonly repository: SchedulerRepository;
   // Resolved from the authorized work, never from an executor-supplied payload.
   readonly resolvePlacement?: (
@@ -92,6 +94,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
       assertNoLocalCredentialFields(input.dispatchPayload, 'dispatchPayload');
     }
 
+    const workSeq = input.workSeq ?? (await deps.resolveWorkSeq?.(input.orgId, input.workId));
     const placement = await deps.resolvePlacement?.(input);
     const now = clock();
     const outcome = await deps.repository.withOrgDispatchLock(input.orgId, async (txRepo) => {
@@ -113,6 +116,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
           workId: input.workId,
           stepRunId: input.stepRunId,
           teamId: input.teamId,
+          workSeq,
           attemptNumber: input.attemptNumber,
           executorKey: input.executorKey,
           callMode: selection.callMode,
@@ -135,6 +139,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
         workId: input.workId,
         stepRunId: input.stepRunId,
         teamId: input.teamId,
+        workSeq,
         attemptNumber: input.attemptNumber,
         executorKey: input.executorKey,
         callMode: placement?.callMode ?? input.requestedCallMode ?? 'team_api',

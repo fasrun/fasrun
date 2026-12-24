@@ -83,6 +83,7 @@ export type SpecTestReport = z.infer<typeof SpecTestReportSchema>;
 export interface SpecChangeView {
   id: string;
   workId: string;
+  workKey?: string;
   title: string;
   changeDir: string;
   status: ChangeProposalStatus;

@@ -244,6 +244,8 @@ describe('SF-9 T005 orchestration external checks and media_attachment planner i
     });
 
     const mockWork: WorkRecord = {
+      workKey: 'WRK-1001',
+      workSeq: 1001,
       id: workId,
       orgId,
       projectId: 'prj_1',

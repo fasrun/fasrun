@@ -22,6 +22,20 @@
       "when": 1798012688076,
       "tag": "0002_node_settings_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798100000001,
+      "tag": "0003_execution_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798100000002,
+      "tag": "0004_display_codes",
+      "breakpoints": true
     }
   ]
 }

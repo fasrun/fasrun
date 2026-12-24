@@ -12,6 +12,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { orchestrationSchema } from './schema.js';
@@ -21,6 +22,8 @@ export const work = orchestrationSchema.table(
   {
     id: text('id').notNull(),
     orgId: text('org_id').notNull(),
+    workSeq: integer('work_seq').notNull(),
+    workKey: text('work_key').notNull(),
     projectId: text('project_id').notNull(),
     sourceEventKey: text('source_event_key').notNull(),
     title: text('title').notNull(),
@@ -53,6 +56,9 @@ export const work = orchestrationSchema.table(
   (t) => [
     primaryKey({ name: 'pk_work', columns: [t.id] }),
     idCheck(t.id, 'wrk'),
+    unique('uq_work_org_work_key').on(t.orgId, t.workKey),
+    unique('uq_work_org_work_seq').on(t.orgId, t.workSeq),
+    check('ck_work_key', sql`${t.workSeq} >= 1001 AND ${t.workKey} = 'WRK-' || ${t.workSeq}`),
     idCheck(t.orgId, 'org'),
     idCheck(t.authorizationRecordId, 'auth'),
     check('ck_work_project_id_length', sql`char_length(${t.projectId}) >= 1 and char_length(${t.projectId}) <= 128`),

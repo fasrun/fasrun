@@ -32,6 +32,14 @@ interface Trace {
   orgId: string;
   teamId: string | null;
   traceId: string;
+  nodeCode?: string | null;
+  externalTicketKey?: string | null;
+  externalTicketLabel?: string | null;
+  externalTicketProvider?: string | null;
+  externalUrl?: string | null;
+  workKey?: string;
+  workTitle?: string;
+  executionCode?: string;
   workId: string | null;
   executionId: string | null;
   rootSpanName: string;
@@ -73,7 +81,7 @@ function adminScope(session: PortalAuthSession, get: Get) {
 export async function searchTraces(
   session: PortalAuthSession,
   get: Get,
-  filter?: { key: 'workId' | 'executionId' | 'traceId'; value: string },
+  filter?: { key: 'workId' | 'executionId' | 'traceId' | 'q'; value: string },
 ): Promise<InsightTracesStateSnapshot['traces']> {
   if (!session.permissions.includes('observe.view')) return [];
   const { orgId, label, team, list } = adminScope(session, get);
@@ -85,10 +93,15 @@ export async function searchTraces(
     teamName: label(t.teamId ?? '—'),
     traceId: t.traceId,
     workId: t.workId ?? '',
-    workKey: t.workId ?? '—',
-    workTitle: t.rootSpanName,
+    nodeCode: t.nodeCode ?? null,
+    externalTicketKey: t.externalTicketKey,
+    externalTicketLabel: t.externalTicketLabel,
+    externalTicketProvider: t.externalTicketProvider,
+    externalUrl: t.externalUrl,
+    workKey: t.workKey ?? '—',
+    workTitle: t.workTitle ?? t.rootSpanName,
     executionId: t.executionId ?? '',
-    executionCode: t.executionId ?? '—',
+    executionCode: t.executionCode ?? '—',
     rootOperation: t.rootSpanName,
     spanCount: t.spanCount,
     status: t.status === 'unset' ? 'running' : t.status === 'error' ? 'error' : 'ok',

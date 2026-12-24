@@ -7,6 +7,8 @@ import type {
 } from './telemetry.js';
 
 export interface TraceSearchFilter {
+  readonly executionIds?: readonly string[];
+  readonly workIds?: readonly string[];
   readonly traceId?: string;
   readonly orgId: string;
   readonly workId?: string;

@@ -1,3 +1,4 @@
+import { formatTodoCode } from '@fasrun/contracts-core';
 // PostgreSQL repository for entry separated todos, notifications, preferences, coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
 // Every query runs inside `database.withOrg(orgId, ...)` so RLS is strictly enforced; Drizzle row types never escape infrastructure/.
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -31,6 +32,7 @@ import {
 
 function toTodo(row: typeof todoItem.$inferSelect): TodoItem {
   return {
+    todoCode: row.todoCode,
     id: row.id,
     orgId: row.orgId,
     workId: row.workId,
@@ -266,13 +268,22 @@ export interface EntryTodoNotificationRepository {
 
 export function createEntryTodoNotificationRepository(
   database: OrgScopedDatabaseService,
+  resolveWorkSeq?: (orgId: string, workId: string) => Promise<number | undefined>,
 ): EntryTodoNotificationRepository {
   return {
     async insertTodo(input) {
       return database.withOrg(input.orgId, async (tx) => {
+        const workSeq = await resolveWorkSeq?.(input.orgId, input.workId);
+        const prefix = formatTodoCode(workSeq, 1).replace(/1$/, '');
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.orgId + prefix},0))`);
+        const [next] = await tx
+          .select({ gate: sql<number>`coalesce(max(split_part(${todoItem.todoCode},'-',3)::integer),0)+1` })
+          .from(todoItem)
+          .where(and(eq(todoItem.orgId, input.orgId), sql`${todoItem.todoCode} LIKE ${prefix + '%'}`));
         const [inserted] = await tx
           .insert(todoItem)
           .values({
+            todoCode: formatTodoCode(workSeq, next!.gate),
             id: newId('tod'),
             orgId: input.orgId,
             workId: input.workId,

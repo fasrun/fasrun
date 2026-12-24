@@ -2,7 +2,7 @@ import { installedVersion } from './node-version.js';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,7 @@ export interface Report {
   pid?: number;
   version?: string;
   nodeId?: string;
+  nodeCode?: string;
   detail?: string;
 }
 const description = {
@@ -31,7 +32,11 @@ const description = {
 };
 export function describeService(report: Report) {
   const detail = report.state === 'invalid' || report.state === 'rejected' ? report.detail : undefined;
-  return [detail || description[report.state], report.nodeId, report.pid && 'PID ' + report.pid]
+  return [
+    detail || description[report.state],
+    report.nodeCode ?? (report.nodeId ? hostname() + ' · ' + report.nodeId : undefined),
+    report.pid && 'PID ' + report.pid,
+  ]
     .filter(Boolean)
     .join(' · ');
 }
@@ -59,11 +64,16 @@ function save(path: string, value: string) {
   renameSync(temp, path);
 }
 async function worker(dir: string, statusFile: string) {
-  const report = (state: Report['state'], nodeId?: string, detail?: string) =>
-    save(statusFile, JSON.stringify({ state, nodeId, detail, pid: process.pid, version: installedVersion() }));
+  const report = (state: Report['state'], nodeId?: string, detail?: string, nodeCode?: string) =>
+    save(
+      statusFile,
+      JSON.stringify({ state, nodeId, nodeCode, detail, pid: process.pid, version: installedVersion() }),
+    );
   report('connecting');
   try {
-    await serveNode(join(dir, 'node-config.json'), (id) => report(id ? 'online' : 'connecting', id));
+    await serveNode(join(dir, 'node-config.json'), (id, code) =>
+      report(id ? 'online' : 'connecting', id, undefined, code),
+    );
     report('stopped');
   } catch (error) {
     // A permanent credentials failure should not start a launchd crash loop.

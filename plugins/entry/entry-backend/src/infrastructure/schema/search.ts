@@ -2,7 +2,7 @@
 // Strictly stores metadata only (id, entity_type, entity_id, code, title, status, team_id, required_permission, content_excluded) — NEVER ticket body or source code.
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { jsonb, boolean, check, index, integer, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { entrySchema } from './schema.js';
 
 export const searchDocument = entrySchema.table(
@@ -13,6 +13,10 @@ export const searchDocument = entrySchema.table(
     entityType: text('entity_type').notNull(),
     entityId: text('entity_id').notNull(),
     code: text('code').notNull(),
+    links: jsonb('links')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     title: text('title').notNull(),
     status: text('status').notNull(),
     teamId: text('team_id'),
@@ -29,7 +33,7 @@ export const searchDocument = entrySchema.table(
     idCheck(t.orgId, 'org'),
     check(
       'ck_search_document_entity_type',
-      sql`${t.entityType} in ('work', 'execution', 'spec', 'repo', 'member', 'page')`,
+      sql`${t.entityType} in ('work', 'execution', 'spec', 'repo', 'member', 'page', 'node', 'connector', 'template', 'drift', 'todo', 'observation', 'proposal', 'review')`,
     ),
     check('ck_search_document_code_length', sql`char_length(${t.code}) >= 1 and char_length(${t.code}) <= 120`),
     check('ck_search_document_title_length', sql`char_length(${t.title}) >= 1 and char_length(${t.title}) <= 300`),
@@ -50,6 +54,7 @@ export const userSearchHistory = entrySchema.table(
     id: text('id').notNull(),
     orgId: text('org_id').notNull(),
     memberId: text('member_id').notNull(),
+    teamId: text('team_id'),
     kind: text('kind').notNull(),
     queryText: text('query_text'),
     entityType: text('entity_type'),
@@ -67,7 +72,7 @@ export const userSearchHistory = entrySchema.table(
     check('ck_user_search_history_kind', sql`${t.kind} in ('query', 'visit')`),
     check(
       'ck_user_search_history_entity_type',
-      sql`${t.entityType} is null or ${t.entityType} in ('work', 'execution', 'spec', 'repo', 'member', 'page')`,
+      sql`${t.entityType} is null or ${t.entityType} in ('work', 'execution', 'spec', 'repo', 'member', 'page', 'node', 'connector', 'template', 'drift', 'todo', 'observation', 'proposal', 'review')`,
     ),
     check('ck_user_search_history_version_positive', sql`${t.version} >= 1`),
     index('ix_user_search_history_org_member_created').on(t.orgId, t.memberId, t.createdAt),

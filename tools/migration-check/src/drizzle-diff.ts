@@ -64,16 +64,13 @@ function extractTableAndColumn(statement: string, defaultSchema: string): { tabl
  * Filters out drizzle-kit 0.31's known no-op pair when a single-column primary key is declared via
  * `primaryKey({ name: 'pk_...', columns: [t.id] })`: drizzle-kit introspects it on the column, then emits
  * `DROP CONSTRAINT "pk_..."` + `ADD CONSTRAINT "pk_..." PRIMARY KEY("id")` even when the DB already matches.
- * Only suppressed after verifying against `pg_catalog` that the exact PK name and columns already exist.
+ * Composite UNIQUE columns may also be introspected out of order. Only suppress pairs verified
+ * against the actual constraint kind, name and ordered columns, with default UNIQUE semantics.
  */
-async function filterNoopNamedPrimaryKeyPairs(
-  pool: pg.Pool,
-  statements: string[],
-  defaultSchema: string,
-): Promise<string[]> {
+async function filterNoopNamedKeyPairs(pool: pg.Pool, statements: string[], defaultSchema: string): Promise<string[]> {
   const dropRe = /^ALTER\s+TABLE\s+(?:"([^"]+)"\.)?"([^"]+)"\s+DROP\s+CONSTRAINT\s+"([^"]+)";?$/i;
-  const addPkRe =
-    /^ALTER\s+TABLE\s+(?:"([^"]+)"\.)?"([^"]+)"\s+ADD\s+CONSTRAINT\s+"([^"]+)"\s+PRIMARY\s+KEY\(([^)]+)\);?$/i;
+  const addKeyRe =
+    /^ALTER\s+TABLE\s+(?:"([^"]+)"\.)?"([^"]+)"\s+ADD\s+CONSTRAINT\s+"([^"]+)"\s+(PRIMARY\s+KEY|UNIQUE)\(([^)]+)\);?$/i;
 
   const toSkip = new Set<number>();
   for (let i = 0; i < statements.length; i++) {
@@ -85,14 +82,15 @@ async function filterNoopNamedPrimaryKeyPairs(
 
     for (let j = 0; j < statements.length; j++) {
       if (j === i || toSkip.has(j)) continue;
-      const addMatch = statements[j]?.match(addPkRe);
+      const addMatch = statements[j]?.match(addKeyRe);
       if (!addMatch) continue;
       const addSchema = addMatch[1] ?? defaultSchema;
       const addTable = addMatch[2]!;
       const addConName = addMatch[3]!;
       if (addSchema !== schema || addTable !== table || addConName !== conName) continue;
 
-      const expectedCols = addMatch[4]!.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+      const kind = addMatch[4]!.toUpperCase() === 'UNIQUE' ? 'u' : 'p';
+      const expectedCols = addMatch[5]!.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
 
       const { rows } = await pool.query<{ cols: string[] }>(
         `
@@ -105,10 +103,12 @@ async function filterNoopNamedPrimaryKeyPairs(
         WHERE n.nspname = $1
           AND c.relname = $2
           AND con.conname = $3
-          AND con.contype = 'p'
+          AND con.contype = $4
+          AND NOT con.condeferrable
+          AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index idx WHERE idx.indexrelid=con.conindid AND idx.indnullsnotdistinct)
         GROUP BY con.oid
         `,
-        [schema, table, conName],
+        [schema, table, conName, kind],
       );
       const actualCols = rows[0]?.cols;
       if (
@@ -150,7 +150,7 @@ export async function runDrizzleDiffCheck(options: RunDrizzleDiffOptions): Promi
     const rawPending = result.statementsToExecute
       .map((s) => s.trim())
       .filter((s) => s.length > 0 && !isIgnoredDiffStatement(s));
-    const pending = await filterNoopNamedPrimaryKeyPairs(options.pool, rawPending, target.schema);
+    const pending = await filterNoopNamedKeyPairs(options.pool, rawPending, target.schema);
 
     for (const stmt of pending) {
       const { table, column } = extractTableAndColumn(stmt, target.schema);

@@ -1,7 +1,10 @@
-import { RunIds, RunLogs } from './RunDetails.js';
+import { TicketBadge } from '@fasrun/ui';
+import { RunIds, useRunLogs } from './RunDetails.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Clock,
+  Play,
+  RefreshCw,
   GitBranch,
   MessageSquare,
   Monitor,
@@ -55,6 +58,11 @@ function summary({ work, run, canViewCost, planned, loading, failed }: Props) {
         ? run.tokens / 1000 + 'k'
         : run.tokens.toLocaleString();
   const usage = mode === 'personal_subscription' ? cost : canViewCost ? cost + ' · ' + tokens + ' tokens' : '';
+  const branchName = run ? run.branchName : (planned?.branch ?? work.launch?.branch);
+  // Only abbreviate the system-generated branch. Keep the real Git ref in the tooltip.
+  const branch = branchName?.startsWith('fasrun/' + work.id + '/attempt-')
+    ? branchName.replace('/' + work.id + '/', '/' + work.key + '/')
+    : branchName;
   return {
     agent: run?.executorKey
       ? executors[run.executorKey]
@@ -62,15 +70,16 @@ function summary({ work, run, canViewCost, planned, loading, failed }: Props) {
         ? '自动选择执行器'
         : '执行器待定',
     machine: run ? run.machine : (planned?.machine ?? (planned?.auto ? '自动调度' : '机器待定')),
-    branch: run ? run.branchName : (planned?.branch ?? work.launch?.branch),
+    branch,
+    branchName,
     mode: mode === 'team_api' ? '团队 API' : mode === 'personal_subscription' ? '个人订阅' : '—',
     usage,
     state,
     status: state ? (statuses[state] ?? state) : loading ? '加载中' : failed ? '加载失败' : '尚未执行',
-    title: '执行 #' + (run?.attemptNumber ?? '—'),
+    title: run?.executionCode ?? '执行 #' + (run?.attemptNumber ?? '—'),
   };
 }
-function RunClock({ run, loading, failed }: Pick<Props, 'run' | 'loading' | 'failed'>) {
+export function RunClock({ run, stage }: { run: Run | undefined; stage?: boolean }) {
   const [now, setNow] = useState(Date.now);
   const running = run?.status === 'running' && !run.finishedAt;
   useEffect(() => {
@@ -90,10 +99,11 @@ function RunClock({ run, loading, failed }: Pick<Props, 'run' | 'loading' | 'fai
       : !base && Number.isFinite(started) && Number.isFinite(finished) && run?.activeElapsedMs == null
         ? Math.max(0, finished - started)
         : base;
+  if (stage) return <>{formatDurationChinese(elapsed)} · 进行中</>;
   return (
     <span className="wr-clock">
       <Clock size={13} />
-      已运行 {loading || failed ? '—' : formatDurationChinese(elapsed)}
+      已运行 {run ? formatDurationChinese(elapsed) : '—'}
     </span>
   );
 }
@@ -101,19 +111,56 @@ export function RunHeading(
   props: Props & { controls: ReactNode; context: InspectorContext | undefined; back: () => void; list: () => void },
 ) {
   const { work, run } = props;
-  const { title, status, state, agent, mode, usage, machine, branch } = summary(props);
+  const [showIds, setShowIds] = useState(false);
+  const [copied, setCopied] = useState('');
+  const { title, status, state, agent, mode, usage, machine, branch, branchName } = summary(props);
   return (
     <div className="wi wi-heading wr-heading" data-full="true">
       <div className="wi-line wi-top">
-        工作 ›{' '}
-        <button className="wr-link" onClick={props.back}>
+        <span>工作</span> ›
+        <button className="wr-link wr-crumb" title={work.key + ' ' + work.title} onClick={props.back}>
           {work.key} {work.title}
         </button>{' '}
-        › <b title={run?.id ?? '尚无执行编号'}>{title}</b>
+        <TicketBadge ticket={work} /> › <b title={run?.id ?? '尚无执行编号'}>{title}</b>
+        {run && props.context && state !== 'queued' && (
+          <button
+            type="button"
+            className="wr-link wi-right wr-ids"
+            aria-expanded={showIds}
+            onClick={() => setShowIds(!showIds)}
+          >
+            执行 ID{run.traceId && ' / Trace ID'}
+          </button>
+        )}
       </div>
       <div className="wi-line wi-title">
-        <h2>{title}</h2>
+        <h2>
+          {run?.executionCode ? (
+            <button
+              type="button"
+              className="wr-copy"
+              aria-label={'复制执行编号 ' + title}
+              title="点击复制执行编号"
+              onClick={() => {
+                void navigator.clipboard.writeText(title).then(
+                  () => setCopied(title),
+                  () => setShowIds(true),
+                );
+              }}
+            >
+              {title}
+            </button>
+          ) : (
+            title
+          )}
+        </h2>
+        {run?.executionCode && (
+          <small role="status">
+            {copied === title ? '已复制 · ' : ''}第 {run.attemptNumber} 次执行
+          </small>
+        )}
         <span className="wi-status" data-state={state}>
+          {state === 'running' && <Play size={11} />}
           {state === 'waiting_input' && <MessageSquare size={12} />}
           {status}
         </span>
@@ -141,7 +188,6 @@ export function RunHeading(
           </button>
         </div>
       </div>
-      {run && props.context && <RunIds run={run} context={props.context} />}
       <div className="wi-line wr-meta">
         {machine && (
           <span>
@@ -165,25 +211,31 @@ export function RunHeading(
         {branch && (
           <span>
             <GitBranch size={13} />
-            <code>
+            <code title={branchName}>
               {!run && '目标分支 '}
               {branch}
             </code>
           </span>
         )}
-        <RunClock run={run} loading={props.loading} failed={props.failed} />
+        <RunClock run={run} />
         <span>
           <User size={13} />
           代表 {work.triggerMemberName}（触发人）
         </span>{' '}
-        · 模型调用：{mode}
+        <span>· 模型调用：{mode}</span>
       </div>
+      {run && props.context && (
+        <div hidden={!showIds && state !== 'queued'}>
+          <RunIds run={run} context={props.context} />
+        </div>
+      )}
     </div>
   );
 }
 export function RunBody(
   props: Props & {
     context: InspectorContext | undefined;
+    controls: ReactNode;
     timeline: ReactNode;
     decision: WorkDecision | undefined;
     waited: string;
@@ -192,9 +244,22 @@ export function RunBody(
   },
 ) {
   const { work, run, context, decision, waited } = props;
-  const { agent, mode, usage, status, state, machine, branch, title } = summary(props);
+  const { agent, mode, usage, status, state, machine, branch, branchName, title } = summary(props);
   const [chat, setChat] = useState(false);
   const [query, setQuery] = useState('');
+  const { logs, lines, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);
+  const canReadLogs = !!run && !!context?.loadLogs && state !== 'queued';
+  const lineCount = logs?.reduce((total, item) => total + item.text.replace(/\n$/, '').split('\n').length, 0);
+  function exportLogs() {
+    if (!logs?.length || !run) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(
+      new Blob([logs.map((item) => item.stream + '  ' + item.text).join('\n')], { type: 'text/plain;charset=utf-8' }),
+    );
+    link.download = (run.executionCode ?? 'execution-' + run.attemptNumber) + '.log';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
   const { answer, setAnswer, selected, open, submit, input, confirmation } = useWorkAnswer(decision);
   const canReply = !!decision && !decision.busy && (decision.custom || !!selected?.requireNote);
   const author = run ? agent + ' · ' + title : work.sourceChannel + ' · 澄清分级';
@@ -219,21 +284,21 @@ export function RunBody(
   const fields = [
     ['执行器', agent],
     ['机器', machine ?? '—'],
-    ['模型调用', mode],
-    [run ? '分支' : '目标分支', branch ?? '—'],
+    ['模型调用', mode === '团队 API' ? '团队 API · 经模型网关' : mode],
+    [run ? '分支' : '目标分支', branch ?? '—', branchName],
     ['规格', specLabel(work) + (specVersion ? ' · v' + specVersion : '')],
   ];
   return (
-    <div className="wi wi-content wr-body" data-full="true" data-testid="work-run-detail">
+    <div className="wi wi-content wr-body fr-drawer-panel" data-full="true" data-testid="work-run-detail">
       <div className="wi-scroll">
         <div className="wi-side">
           {props.timeline}
           <section className="wi-card">
             <h3>本次执行</h3>
-            {fields.map(([key, val]) => (
+            {fields.map(([key, val, tooltip]) => (
               <p key={key}>
                 <small>{key}</small>
-                <b>{val}</b>
+                <b title={tooltip ?? val}>{val}</b>
               </p>
             ))}
           </section>
@@ -250,20 +315,36 @@ export function RunBody(
                 终端
               </button>
             </div>
-            <label className="wi-line wi-right field-frame field-search">
-              <Search size={13} />
-              <input
-                type="search"
-                aria-label={chat ? '搜索对话' : '搜索终端输出'}
-                placeholder="搜索终端输出"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <button disabled title="当前未开放日志导出">
-              <DownloadIcon />
-              导出
-            </button>
+            {state === 'running' && (
+              <span className="wr-live">Agent 终端运行中{lineCount != null && ' · ' + lineCount + ' 行'}</span>
+            )}
+            <div className="wi-line wi-right wr-tools">
+              <div className="wi-line wr-search field-frame field-search">
+                <Search size={13} />
+                <input
+                  type="search"
+                  aria-label={chat ? '搜索对话' : '搜索终端输出'}
+                  placeholder={chat ? '搜索对话' : '搜索终端输出'}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+              {!chat && canReadLogs && (
+                <button className="wr-refresh" type="button" aria-label="刷新日志" title="刷新日志" onClick={refresh}>
+                  <RefreshCw size={13} />
+                  刷新日志
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={chat || !canReadLogs || !logs?.length}
+                onClick={exportLogs}
+                title="导出本次执行的脱敏日志"
+              >
+                <DownloadIcon />
+                导出
+              </button>
+            </div>
           </div>
           <div className={'wr-output' + (chat ? ' wr-chat' : '')}>
             {!chat && (
@@ -271,9 +352,9 @@ export function RunBody(
                 <i />
                 <i />
                 <i />
-                <code title={terminalName}>{terminalName || '终端'}</code>
+                <code title={branchName ?? terminalName}>{terminalName || '终端'}</code>
                 <span className="wi-right" data-state={state}>
-                  {status}
+                  {state === 'running' ? '实时日志' : status}
                 </span>
               </div>
             )}
@@ -311,7 +392,7 @@ export function RunBody(
                           <>
                             {' '}
                             · {run ? 'branch: ' : '目标分支 '}
-                            <code>{branch}</code>
+                            <code title={branchName}>{branch}</code>
                           </>
                         )}
                       </div>
@@ -324,7 +405,24 @@ export function RunBody(
                     {!run ? (
                       <small>尚未发起执行，暂无终端输出。</small>
                     ) : context.loadLogs ? (
-                      <RunLogs run={run} context={context} query={query} />
+                      state === 'queued' ? (
+                        <small>等待调度…</small>
+                      ) : logError ? (
+                        <span role="alert">日志读取失败</span>
+                      ) : (
+                        <section className="wr-log" aria-label="脱敏执行日志">
+                          {lines?.length ? (
+                            lines.map((line) => (
+                              <div key={line.seq} data-stream={line.stream}>
+                                <b>{line.stream}</b>
+                                <code>{line.text}</code>
+                              </div>
+                            ))
+                          ) : (
+                            <small>{empty}</small>
+                          )}
+                        </section>
+                      )
                     ) : context.auditEvents === undefined ? (
                       <small>当前无权查看执行日志。</small>
                     ) : !events.length ? (
@@ -347,7 +445,9 @@ export function RunBody(
                         <small>{waited}</small>
                       </div>
                     )}
-                    {query.trim() && !showPrompt && !filtered.length && !showQuestion && <small>没有匹配的记录</small>}
+                    {!context.loadLogs && query.trim() && !showPrompt && !filtered.length && !showQuestion && (
+                      <small>没有匹配的记录</small>
+                    )}
                   </>
                 ))}
               {decision && showQuestion && (!chat || !decision.custom || selected?.requireNote) && (
@@ -374,7 +474,7 @@ export function RunBody(
             {!chat && (
               <div className="wi-line wr-bar wr-bottom">
                 {agent} · {mode}
-                <span className="wi-right">{usage && usage + ' · '}UTF-8</span>
+                <span className="wi-right">{usage && mode !== '个人订阅' && usage + ' · '}UTF-8</span>
               </div>
             )}
           </div>
@@ -404,6 +504,7 @@ export function RunBody(
               }
             />
 
+            {props.controls}
             <button className="wi-brand" type="submit" disabled={!canReply || !showQuestion || !answer.trim()}>
               <Send size={13} />
               发送

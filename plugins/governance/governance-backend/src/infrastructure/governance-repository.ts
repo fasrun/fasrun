@@ -1,3 +1,5 @@
+import { formatProposalCode } from '@fasrun/contracts-core';
+import { nextProposalSequence } from '@fasrun/backend-defaults';
 // RLS-scoped PostgreSQL repository for governance budgets, releases, dual-control security policies, and audit queries (SF-8 T001, D-1).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
@@ -79,6 +81,7 @@ function toSecurityPolicy(row: typeof securityPolicy.$inferSelect): SecurityPoli
 
 function toSecurityPolicyProposal(row: typeof securityPolicyProposal.$inferSelect): SecurityPolicyProposalRecord {
   return {
+    proposalCode: row.proposalCode,
     id: row.id,
     orgId: row.orgId,
     targetPolicyId: row.targetPolicyId,
@@ -355,9 +358,12 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
     async createSecurityPolicyProposal(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const now = new Date();
+        const proposalSeq = await nextProposalSequence(tx, input.orgId);
         const [created] = await tx
           .insert(securityPolicyProposal)
           .values({
+            proposalSeq,
+            proposalCode: formatProposalCode(proposalSeq),
             id: newId('prp'),
             orgId: input.orgId,
             targetPolicyId: input.targetPolicyId,

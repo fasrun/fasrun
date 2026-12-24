@@ -19,6 +19,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { environmentSchema } from './schema.js';
@@ -27,6 +28,8 @@ export const executionEnvTemplate = environmentSchema.table(
   'execution_env_template',
   {
     id: text('id').notNull(),
+    templateSeq: integer('template_seq').notNull(),
+    templateCode: text('template_code').notNull(),
     orgId: text('org_id').notNull(),
     name: text('name').notNull(),
     templateVersion: text('template_version').notNull().default('1.0.0'),
@@ -68,6 +71,7 @@ export const executionEnvTemplate = environmentSchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_env_template_org_code').on(t.orgId, t.templateCode),
     primaryKey({ name: 'pk_execution_env_template', columns: [t.id] }),
     idCheck(t.id, 'env'),
     idCheck(t.orgId, 'org'),
@@ -88,6 +92,8 @@ export const executionNode = environmentSchema.table(
   'execution_node',
   {
     id: text('id').notNull(),
+    nodeSeq: integer('node_seq').notNull(),
+    nodeCode: text('node_code').notNull(),
     orgId: text('org_id').notNull(),
     settingsRevision: integer('settings_revision').notNull().default(0),
     ownerMemberId: text('owner_member_id').notNull(),
@@ -126,6 +132,7 @@ export const executionNode = environmentSchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_execution_node_org_code').on(t.orgId, t.nodeCode),
     primaryKey({ name: 'pk_execution_node', columns: [t.id] }),
     idCheck(t.id, 'nod'),
     idCheck(t.orgId, 'org'),
@@ -156,6 +163,7 @@ export const executionRun = environmentSchema.table(
     workId: text('work_id').notNull(),
     stepRunId: text('step_run_id').notNull(),
     teamId: text('team_id'),
+    executionCode: text('execution_code').notNull(),
     attemptNumber: integer('attempt_number').notNull().default(1),
     executorKey: text('executor_key').notNull(),
     callMode: text('call_mode').notNull().default('team_api'),
@@ -192,6 +200,8 @@ export const executionRun = environmentSchema.table(
       columns: [t.nodeId],
       foreignColumns: [executionNode.id],
     }),
+    unique('uq_execution_run_org_code').on(t.orgId, t.executionCode),
+    check('ck_execution_run_code', sql`${t.executionCode} ~ '^EXE-([0-9]+-)?[1-9][0-9]*$'`),
     check('ck_execution_run_attempt_positive', sql`${t.attemptNumber} >= 1`),
     check('ck_execution_run_executor_key', sql`${t.executorKey} in ('claude-code', 'codex', 'agy')`),
     check('ck_execution_run_call_mode', sql`${t.callMode} in ('personal_subscription', 'team_api')`),

@@ -649,7 +649,8 @@ export function AdminPluginsPage({
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '15px' }}>{req.displayName}</strong>
+                        <strong style={{ fontSize: '15px' }}>{req.displayName}</strong>{' '}
+                        <code title={req.id}>{req.reviewCode}</code>
                         <TabularNumber
                           value={
                             req.currentVersion

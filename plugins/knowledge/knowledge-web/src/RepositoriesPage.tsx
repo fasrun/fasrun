@@ -95,7 +95,10 @@ function RepositoryContent({
   const [level, setLevel] = useState('');
   const [sort, setSort] = useState('active');
   const [initialTab, setInitialTab] = useState<'overview' | 'config'>('overview');
-  const [editing, setEditing] = useState('');
+  const [editing, setEditing] = useState(
+    () =>
+      state.repoSettings.find((r) => r.repo === new URLSearchParams(window.location.search).get('repo'))?.repo ?? '',
+  );
   const [saved, setSaved] = useState('');
   const [explain, setExplain] = useState(false);
   const [syncing, setSyncing] = useState('');

@@ -28,7 +28,11 @@ export interface NodeGrpcClientOptions {
   readonly reconnectMaxDelayMs?: number;
   readonly autoReconnect?: boolean;
   readonly clock?: () => Date;
-  readonly onConnected?: (event: { readonly nodeId: string; readonly reconnectCount: number }) => void;
+  readonly onConnected?: (event: {
+    readonly nodeId: string;
+    readonly nodeCode?: string;
+    readonly reconnectCount: number;
+  }) => void;
   readonly onFrameReceived?: (frame: NodeStreamFrame) => void | Promise<void>;
   readonly onTerminalError?: (error: grpc.ServiceError) => void;
 }
@@ -245,7 +249,11 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
         const currentReconnect = reconnectCount;
         reconnectCount += 1;
         flushWaitersResolve(assignedNodeId);
-        options.onConnected?.({ nodeId: assignedNodeId, reconnectCount: currentReconnect });
+        options.onConnected?.({
+          nodeId: assignedNodeId,
+          ...(typeof frame.payload['nodeCode'] === 'string' ? { nodeCode: frame.payload['nodeCode'] } : {}),
+          reconnectCount: currentReconnect,
+        });
         return;
       }
 

@@ -6,6 +6,7 @@ export interface ManagedNodeItem {
   readonly orgId: string;
   readonly teamIds: readonly string[];
   readonly teamNames: readonly string[];
+  readonly nodeCode?: string;
   readonly hostname: string;
   readonly ownerName: string;
   readonly osArch: string;

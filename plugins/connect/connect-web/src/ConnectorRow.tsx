@@ -107,7 +107,7 @@ export function ConnectorRow({
             {name}
           </button>
           <div className="cx-sha">
-            <strong>{providerLabel}</strong> ·
+            <code title={i.id}>{i.connectorCode}</code> <strong>{providerLabel}</strong> ·
             <button
               disabled={!canCopy}
               aria-label={msg('复制指纹') + ' ' + i.name}

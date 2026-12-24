@@ -1,3 +1,4 @@
+import { unique } from 'drizzle-orm/pg-core';
 // Drizzle schema for orchestration.proactive_policy, orchestration.proactive_rule, and orchestration.proactive_observation
 // (SF-9 T003, D-3, R-orchestration-011).
 import { idCheck } from '@fasrun/backend-defaults';
@@ -94,6 +95,8 @@ export const proactiveObservation = orchestrationSchema.table(
   'proactive_observation',
   {
     id: text('id').notNull(),
+    observationSeq: integer('observation_seq').notNull(),
+    observationCode: text('observation_code').notNull(),
     orgId: text('org_id').notNull(),
     teamId: text('team_id').notNull(),
     ruleId: text('rule_id').notNull(),
@@ -119,6 +122,7 @@ export const proactiveObservation = orchestrationSchema.table(
     version: integer('version').notNull().default(1),
   },
   (t) => [
+    unique('uq_proactive_observation_org_code').on(t.orgId, t.observationCode),
     primaryKey({ name: 'pk_proactive_observation', columns: [t.id] }),
     idCheck(t.id, 'pro'),
     idCheck(t.orgId, 'org'),

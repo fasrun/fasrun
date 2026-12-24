@@ -1,3 +1,5 @@
+import { formatObservationCode } from '@fasrun/contracts-core';
+import { nextDisplaySequence } from '@fasrun/backend-defaults';
 // PostgreSQL repository for orchestration.proactive_policy, orchestration.proactive_rule,
 // and orchestration.proactive_observation with forced org RLS via withOrg (SF-9 T003, D-3, R-orchestration-011).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -56,6 +58,7 @@ function toRule(row: typeof proactiveRule.$inferSelect): ProactiveRuleRecord {
 
 function toObservation(row: typeof proactiveObservation.$inferSelect): ProactiveObservationRecord {
   return {
+    observationCode: row.observationCode,
     id: row.id,
     orgId: row.orgId,
     teamId: row.teamId,
@@ -360,9 +363,18 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
 
     insertObservation(input) {
       return db.withOrg(input.orgId, async (tx) => {
+        const observationSeq = await nextDisplaySequence(
+          tx,
+          input.orgId,
+          proactiveObservation,
+          proactiveObservation.observationSeq,
+          1000,
+        );
         const [inserted] = await tx
           .insert(proactiveObservation)
           .values({
+            observationSeq,
+            observationCode: formatObservationCode(observationSeq),
             id: newId('pro'),
             orgId: input.orgId,
             teamId: input.teamId,

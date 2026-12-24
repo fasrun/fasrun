@@ -59,7 +59,8 @@ export function TenantWorks({
       const context = await portalApi.workContext(id, signal);
       const machineLabel = (node: WorkContext['runs'][number] | NonNullable<WorkContext['planned']>) => {
         const owner = node.ownMachine ? data.member : personName(node.machineOwner);
-        return node.machine && owner ? node.machine + '（' + owner + '）' : node.machine;
+        const name = ['nodeCode' in node ? node.nodeCode : undefined, node.machine].filter(Boolean).join(' · ');
+        return name && owner ? name + '（' + owner + '）' : name || undefined;
       };
       return {
         ...context,
@@ -177,6 +178,7 @@ export function TenantWorks({
     );
   };
   if (path === '/works/new') return renderCreate('', () => navigate('/works'));
+  const works = data.work && !data.workList.length ? [data.work] : data.workList;
   const workModel = (w: Work): DetailedWorkModel => {
     const setting = data.repos.find((r) => r.repo === w.repo && (!w.teamId || r.teamId === w.teamId));
     const level = setting?.autonomyLevel;
@@ -196,6 +198,9 @@ export function TenantWorks({
       id: w.id,
       phase: w.phase,
       latestRun: w.latestRun,
+      latestExecutionCode: w.latestExecutionCode,
+      executionCodes: w.executionCodes,
+      executionIds: w.executionIds,
       launch: w.launch,
       updatedAt: w.updatedAt,
       priority: w.dispatchPriority,
@@ -205,11 +210,7 @@ export function TenantWorks({
       orgId: session.orgId,
       teamId,
       teamName: data.teams.find((t) => t.teamId === teamId)?.name ?? teamName,
-      key: w.externalUrl
-        ? '#' + w.externalUrl.split('/').at(-1)
-        : /^wrk_[A-Z0-9]{26}$/.test(w.id)
-          ? w.id.slice(-8)
-          : w.id,
+      key: w.workKey ?? 'WRK-—',
       title: w.title,
       summary: [
         w.repo,
@@ -224,6 +225,9 @@ export function TenantWorks({
       triggerMemberName: w.triggerMemberName ?? '—',
       authorizationRecordId: w.authorizationRecordId,
       externalUrl: w.externalUrl,
+      externalTicketKey: w.externalTicketKey,
+      externalTicketLabel: w.externalTicketLabel,
+      externalTicketProvider: w.externalTicketProvider,
       status: ['completed', 'cancelled', 'failed'].includes(w.status)
         ? statusOf(w.status)
         : (gateStatus ??
@@ -247,7 +251,7 @@ export function TenantWorks({
     orgName: session.orgName,
     teamId: session.teamId,
     teamName,
-    works: (data.work && !data.workList.length ? [data.work] : data.workList).map(workModel),
+    works: works.map(workModel),
     executions: [],
     dispatchQueue: [],
     escalations: [],
@@ -350,6 +354,7 @@ export function TenantWorks({
           close={() => navigate('/works')}
           loadContext={loadContext}
           initialTab={workTab}
+          initialRunId={new URLSearchParams(window.location.search).get('run') ?? undefined}
           canViewCost={data.permissions.has('cost.view')}
           decision={getDecision(work.id)}
           todos={pending.some((t) => t.workId === work.id) ? openTodos : undefined}
@@ -412,7 +417,7 @@ function Activity({ id, tab = '活动' }: { id: string; tab?: string }) {
       id: r.id,
       at: r.updatedAt,
       kind: '执行',
-      label: '执行 #' + r.attemptNumber + ' · ' + r.branchName,
+      label: r.executionCode ?? '第 ' + r.attemptNumber + ' 次执行',
       status: r.status,
     })),
   ]
@@ -496,7 +501,7 @@ function Activity({ id, tab = '活动' }: { id: string; tab?: string }) {
           <strong>{e.label}</strong> · {e.status}
           <br />
           <small>
-            {new Date(e.at).toLocaleString('zh-CN')} · {e.id}
+            {new Date(e.at).toLocaleString('zh-CN')} · {e.kind === '执行' ? e.label : e.id}
           </small>
         </div>
       ))}

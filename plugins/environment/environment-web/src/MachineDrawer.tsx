@@ -179,12 +179,14 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
           return (
             <div key={r.id} className="exec-row">
               <div className="exec-row-left">
-                <strong className="exec-id mono" title={r.workId}>
-                  {r.workId.startsWith('wrk_') ? r.workId.slice(-8) : r.workId}
+                <strong className="exec-id mono" title={r.id}>
+                  {r.executionCode ?? '—'}
                 </strong>
                 <span className="exec-desc">
-                  {r.attemptNumber ? '执行 #' + r.attemptNumber + ' · ' : ''}
-                  {r.title || r.executor}
+                  <span className="mono" title={r.workId}>
+                    {r.workKey ?? '—'}
+                  </span>{' '}
+                  · {r.title || r.executor}
                 </span>
                 <span className={'pill ' + (personal ? 'pill-purple' : 'pill-neutral')}>
                   {personal ? '个人订阅' : '团队 API'}
@@ -463,7 +465,9 @@ export function MachineDrawer({
             </div>
             <div className="drawer-title-row">
               {!editing && <MachineIcon node={n} />}
-              <h2 className="drawer-title mono">{n.hostname}</h2>
+              <h2 className="drawer-title mono">
+                {n.hostname} <code title={n.nodeId}>{n.nodeCode}</code>
+              </h2>
             </div>
           </div>
           <div className="k-row">

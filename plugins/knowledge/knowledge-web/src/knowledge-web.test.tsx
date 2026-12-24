@@ -577,12 +577,13 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
           <main>
             <RepositoriesPage
               state={state}
+              credentials={vi.fn()}
               actions={{}}
               management={{
                 busy: false,
                 teams: [{ teamId: 'team-a', name: 'Team A' }],
                 environments: [],
-                integrations: [],
+                integrations: [{ id: 'int_example', connectorCode: 'CON-001', name: 'GitHub', scope: [] }],
                 save,
                 sync: vi.fn(),
               }}
@@ -601,6 +602,9 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         expect(container.querySelector('.repo-title')?.textContent).not.toContain(state.orgName);
         click('.repo-heading .repo-actions button');
         expect(mode()).toBe('新增仓库');
+        click('[name=integrationId] + button, [aria-label="连接器"][role=combobox]');
+        expect(container.textContent).toContain('GitHub · CON-001');
+        click('[aria-label="连接器"][role=combobox]');
         expect(container.querySelectorAll('.repo-form-card')).toHaveLength(4);
         await checkA11y();
         click('.repo-platforms button:nth-child(2)');

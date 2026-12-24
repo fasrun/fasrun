@@ -1,3 +1,5 @@
+import { formatDriftCode } from '@fasrun/contracts-core';
+import { nextDisplaySequence } from '@fasrun/backend-defaults';
 // PostgreSQL RLS repository for spec.drift_finding (SF-8 T006, D-6, R-spec-009, TC-SPC-001).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
@@ -7,6 +9,7 @@ import { driftFinding } from './schema/index.js';
 
 function toDriftFinding(row: typeof driftFinding.$inferSelect): SpecDriftFinding {
   return {
+    driftCode: row.driftCode,
     id: row.id,
     orgId: row.orgId,
     repo: row.repo,
@@ -122,10 +125,21 @@ export function createDriftFindingRepository(database: OrgScopedDatabaseService)
                 obsolete.map((row) => row.id),
               ),
             );
+        const start = pending.length
+          ? await nextDisplaySequence(tx, orgId, driftFinding, driftFinding.driftSeq, 1000)
+          : 0;
         for (let j = 0; j < pending.length; j += 250) {
           const created = await tx
             .insert(driftFinding)
-            .values(pending.slice(j, j + 250).map((d) => ({ ...d, id: newId('drf'), status: 'open' })))
+            .values(
+              pending.slice(j, j + 250).map((d, n) => ({
+                ...d,
+                driftSeq: start + j + n,
+                driftCode: formatDriftCode(start + j + n),
+                id: newId('drf'),
+                status: 'open',
+              })),
+            )
             .returning();
           result.push(...created.map(toDriftFinding));
         }
@@ -134,9 +148,12 @@ export function createDriftFindingRepository(database: OrgScopedDatabaseService)
     },
     async insertFinding(input) {
       return database.withOrg(input.orgId, async (tx) => {
+        const driftSeq = await nextDisplaySequence(tx, input.orgId, driftFinding, driftFinding.driftSeq, 1000);
         const [inserted] = await tx
           .insert(driftFinding)
           .values({
+            driftSeq,
+            driftCode: formatDriftCode(driftSeq),
             id: newId('drf'),
             orgId: input.orgId,
             repo: input.repo,

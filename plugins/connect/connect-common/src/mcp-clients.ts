@@ -61,6 +61,7 @@ export const UpdateMcpClientInputSchema = z
 export type UpdateMcpClientInput = z.infer<typeof UpdateMcpClientInputSchema>;
 
 export interface IntegrationHealthSummary extends ConnectorDetails {
+  readonly connectorCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly provider: IntegrationProvider;

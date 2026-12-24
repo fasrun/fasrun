@@ -1,3 +1,5 @@
+import { formatConnectorCode } from '@fasrun/contracts-core';
+import { nextDisplaySequence } from '@fasrun/backend-defaults';
 import { checkHistory, matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import type { ConnectorSettings, ConnectorMappings, ConnectorDetails } from '@fasrun/plugin-connect-common';
 // PostgreSQL repository for connect.external_integration and connect.integration_secret (SF-5 T007, D-7).
@@ -29,6 +31,7 @@ function toExternalIntegration(
       (e) => e.secretKind === 'private_key' || e.secretKind === 'access_token' || e.secretKind === 'app_secret',
     ) ?? envelopes[0];
   return {
+    connectorCode: row.connectorCode,
     id: row.id,
     orgId: row.orgId,
     provider: row.provider as IntegrationProvider,
@@ -115,9 +118,18 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
     async createIntegrationWithEnvelopes(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const integrationId = newId('int');
+        const connectorSeq = await nextDisplaySequence(
+          tx,
+          input.orgId,
+          externalIntegration,
+          externalIntegration.connectorSeq,
+          0,
+        );
         const [created] = await tx
           .insert(externalIntegration)
           .values({
+            connectorSeq,
+            connectorCode: formatConnectorCode(connectorSeq),
             id: integrationId,
             orgId: input.orgId,
             provider: input.provider,

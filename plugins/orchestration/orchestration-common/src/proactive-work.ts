@@ -137,6 +137,7 @@ export interface ProactiveRuleRecord {
 }
 
 export interface ProactiveObservationRecord {
+  readonly observationCode?: string;
   readonly id: string;
   readonly orgId: string;
   readonly teamId: string;
@@ -152,6 +153,7 @@ export interface ProactiveObservationRecord {
   readonly decidedBy: string | null;
   readonly decidedAt: string | null;
   readonly decisionReason: string | null;
+  readonly convertedWorkKey?: string;
   readonly convertedWorkId: string | null;
   readonly payload: Readonly<Record<string, unknown>>;
   readonly createdAt: string;

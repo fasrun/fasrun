@@ -1,3 +1,4 @@
+import { TicketBadge } from '@fasrun/ui';
 import { WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
 import { Terminal, PenLine, Check, Select, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
 import { repoLabel, specLabel, relativeTime } from './work-stages.js';
@@ -179,7 +180,10 @@ export function WorkListPage({
       failed: w.lastExecutionFailed,
     })[t];
   const runs = new Map(state.executions.map((r) => [r.id, r]));
-  const search = query.trim().toLowerCase();
+  const search = query
+    .trim()
+    .toLowerCase()
+    .replace(/^run-(?=\d)/, 'exe-');
   const group = (w: DetailedWorkModel) =>
     matches(w, 'review')
       ? 1
@@ -198,7 +202,20 @@ export function WorkListPage({
         (!onlyFailed || w.lastExecutionFailed) &&
         (!repo || repo === w.repository) &&
         (!mode || (runs.get(w.latestExecutionId)?.callMode ?? w.callMode) === mode) &&
-        [w.id, w.key, w.title, w.repository, w.triggerMemberName].some((v) => v.toLowerCase().includes(search)),
+        [
+          w.id,
+          w.key,
+          w.externalTicketKey,
+          w.externalTicketLabel,
+          w.title,
+          w.repository,
+          w.triggerMemberName,
+          w.latestExecutionId,
+          w.latestExecutionCode,
+          w.latestRun?.executionCode,
+          ...(w.executionCodes ?? []),
+          ...(w.executionIds ?? []),
+        ].some((v) => v?.toLowerCase().includes(search)),
     )
     .map((w) => {
       const run = runs.get(w.latestExecutionId);
@@ -406,7 +423,7 @@ export function WorkListPage({
               type="search"
               aria-label="搜索工作"
               data-testid="work-list-search"
-              placeholder="搜索编号、标题、仓库"
+              placeholder="搜索工作/执行编号、标题、仓库"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -673,6 +690,7 @@ export function WorkListPage({
                                       <Highlight text={work.key} query={search} />
                                     </code>
                                   </button>
+                                  <TicketBadge ticket={work} />
                                   <div className="wl-title-box">
                                     <button
                                       className="wl-title"

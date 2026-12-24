@@ -240,7 +240,8 @@ export function AdminSecurityPoliciesPage({
                 <div style={{ display: 'grid', gap: '4px', maxWidth: '720px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span style={categoryBadgeStyle}>{CATEGORY_LABELS[proposal.category]}</span>
-                    <strong style={{ fontSize: '14px' }}>{proposal.name}</strong>
+                    <strong style={{ fontSize: '14px' }}>{proposal.name}</strong>{' '}
+                    <code title={proposal.id}>{proposal.proposalCode}</code>
                     <span style={pillStyle}>{proposal.scopeLabel}</span>
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
@@ -252,7 +253,9 @@ export function AdminSecurityPoliciesPage({
                   </div>
                 </div>
 
-                {isPending ? (
+                {isPending && autonomy ? (
+                  <span>待确认</span>
+                ) : isPending ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     {!canConfirm ? (
                       <span

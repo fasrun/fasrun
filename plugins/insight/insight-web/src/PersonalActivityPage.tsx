@@ -16,7 +16,6 @@ import {
   Picker,
   Surface,
   Switcher,
-  shortId,
   useReport,
   useFindShortcut,
   type LoadReport,
@@ -125,7 +124,7 @@ export function PersonalActivityPage({
       id: i.id,
       work: i.workId,
       title: w?.title ?? '',
-      key: keys.get(i.workId) ?? shortId(i.workId),
+      key: keys.get(i.workId) ?? '—',
       time: i.occurredAt,
       actor:
         i.actorId === memberId
@@ -139,7 +138,7 @@ export function PersonalActivityPage({
     };
   });
   for (const w of workDetails.values()) {
-    const key = keys.get(w.id) ?? shortId(w.id);
+    const key = w.workKey ?? keys.get(w.id) ?? '—';
     function add(row: Omit<EventRow, 'work' | 'key' | 'title' | 'team' | 'repo' | 'mine'>) {
       const day = row.time.slice(0, 10);
       if (day < (scope.fromDate ?? '') || day > (scope.toDate ?? '9999-12-31')) return;
@@ -158,7 +157,7 @@ export function PersonalActivityPage({
     for (const r of w.runs) {
       const representative = w.actor + '，' + (r.subscription ? '个人订阅' : '团队 API');
       const base = { attempt: r.attempt, actor: '系统', type: '执行' as const };
-      const run = key + ' 执行 #' + r.attempt;
+      const run = key + ' ' + (r.executionCode ?? '执行 #' + r.attempt);
       add({
         ...base,
         id: r.id,

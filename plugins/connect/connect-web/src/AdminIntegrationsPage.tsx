@@ -115,6 +115,14 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     counts,
     true,
   );
+  const initialConnector = useRef(new URLSearchParams(window.location.search).get('connector'));
+  useEffect(() => {
+    const id = initialConnector.current;
+    if (id && integrations.some((i) => i.id === id)) {
+      initialConnector.current = null;
+      open({ inspect: id, editing: false });
+    }
+  }, [integrations, open]);
   const rotation = typeof overlay === 'object' && 'rotate' in overlay ? overlay : undefined;
   const rotating = rotation && integrations.find((i) => i.id === rotation.rotate);
   const detail = typeof overlay === 'object' && 'inspect' in overlay ? overlay : rotation?.returnTo;
@@ -292,6 +300,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       matches(
         [
           i.name,
+          i.connectorCode ?? '',
           connectorName(i, msg(platforms[i.provider])),
           i.providerLabel,
           i.keyFingerprint,

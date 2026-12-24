@@ -37,6 +37,8 @@ function createInMemoryOrchestrationEnv() {
       seq += 1;
       const now = new Date().toISOString();
       const work: WorkRecord = {
+        workKey: 'WRK-1001',
+        workSeq: 1001,
         id: `wrk_${seq}`,
         orgId: input.orgId,
         projectId: input.projectId,

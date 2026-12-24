@@ -13,6 +13,8 @@ import { createExecutionClosureCoordinator, type NodeControlFrameDispatch } from
 function makeWork(orgId: string, triggerMemberId: string): WorkRecord {
   const now = new Date().toISOString();
   return {
+    workKey: 'WRK-1001',
+    workSeq: 1001,
     id: newId('wrk'),
     orgId,
     projectId: newId('prj'),

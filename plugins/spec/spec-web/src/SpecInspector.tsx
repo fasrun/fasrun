@@ -153,7 +153,7 @@ export function SpecInspector({
   const change = active.find((c) => c.layers.some((l) => l.prUrl));
   const changeLink = change && (
     <button className="btn btn-xs btn-secondary" onClick={() => setTab('changes')}>
-      查看 {change.workId} 变更 PR
+      查看 {change.workKey ?? '—'} 变更 PR
     </button>
   );
   const bindingLink = (id: string) =>
@@ -303,10 +303,15 @@ export function SpecInspector({
                   <div className="spec-origin">
                     <div>
                       来源工作：
-                      <strong>{archive ? archive.workId + ' ' + archive.title + '（已归档）' : '暂无关联工作'}</strong>
+                      <strong>
+                        {archive ? (archive.workKey ?? '—') + ' ' + archive.title + '（已归档）' : '暂无关联工作'}
+                      </strong>
                     </div>
                     <div>
-                      最近修改：{archive ? archive.workId + ' 归档 · ' + dateLabel(archive.updatedAt) : '暂无变更记录'}{' '}
+                      最近修改：
+                      {archive
+                        ? (archive.workKey ?? '—') + ' 归档 · ' + dateLabel(archive.updatedAt)
+                        : '暂无变更记录'}{' '}
                       · 仓库 <span className="mono">{spec.repo}</span>
                     </div>
                   </div>
