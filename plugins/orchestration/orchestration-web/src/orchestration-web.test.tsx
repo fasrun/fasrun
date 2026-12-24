@@ -5,7 +5,6 @@ import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
-import { RunLogs } from './RunDetails.js';
 import {
   AdminDispatchPage,
   CreateWorkPage,
@@ -270,6 +269,138 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       assertBadge('.wr-topbar .wi-run-status');
       act(() => container.querySelector<HTMLElement>('.wr-heading .wi-actions .wr-link')!.click());
       assertBadge('.wi-run-table tbody tr:nth-child(2) .wi-run-status');
+      expect(container.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(2);
+      expect(container.querySelector('.wi-run-table [aria-expanded], .wi-run-table [colspan]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it.each([
+    [[94000, 6000, 0], '订阅 · 100k tokens'],
+    [[0, 0], '订阅 · 0 tokens'],
+    [[undefined, 12000], '订阅 · 12k tokens*'],
+    [[undefined, undefined], '订阅 · — tokens'],
+  ] as const)('sums reported subscription tokens across attempts %j', async (counts, expected) => {
+    const { container, unmount } = renderElement(
+      <WorkInspector
+        work={{ ...buildState().works[0]!, phase: 'execution', callMode: 'personal_subscription' }}
+        initialTab="executions"
+        close={() => {}}
+        todos={undefined}
+        decision={undefined}
+        loadContext={(id) =>
+          Promise.resolve({
+            id,
+            steps: [],
+            layers: [],
+            runs: counts.map((tokens, i) => ({
+              id: 'run_' + i,
+              executionCode: 'EXE-1002-' + (5 - i),
+              attemptNumber: 5 - i,
+              updatedAt: '2026-12-24T12:40:07Z',
+              branchName: 'test',
+              status: i === 0 ? 'failed' : 'cancelled',
+              ...(tokens == null ? {} : { tokens }),
+            })),
+          })
+        }
+      />,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      act(() => container.querySelector<HTMLElement>('.wr-heading .wi-actions .wr-link')!.click());
+      const cards = container.querySelectorAll('.wi-run-stats dd');
+      expect(cards[2]?.textContent).toBe(expected);
+      expect(container.querySelector('.wi-heading dl div:last-child dd')?.textContent).toBe(expected);
+      expect(cards[3]?.textContent).toBe('EXE-1002-5 · 失败');
+      expect(container.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(counts.length);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('keeps the failure prompt in preview and uses tab-specific work details', async () => {
+    const { container, unmount } = renderElement(
+      <WorkInspector
+        work={{
+          ...buildState().works[0]!,
+          triggerMemberName: '远洋',
+          triggerMemberId: 'far',
+          phase: 'execution',
+          status: 'needs_human',
+          lastExecutionFailed: true,
+          reviewPrs: [],
+          callMode: 'personal_subscription',
+        }}
+        startFull={false}
+        close={() => {}}
+        todos={undefined}
+        decision={{
+          id: 'gate',
+          kind: 'needs_human',
+          prompt: '执行链已耗尽，请检查日志后重试。',
+          options: [{ id: 'retry', label: '重试' }],
+          recommended: undefined,
+          custom: false,
+          submit: vi.fn(),
+        }}
+        loadContext={(id) =>
+          Promise.resolve({
+            id,
+            steps: [],
+            layers: [
+              {
+                id: 'req',
+                layer: 'requirements',
+                version: 1,
+                status: 'approved',
+                prUrl: null,
+                reviewers: [{ memberId: 'far', name: '远洋', approved: true }],
+              },
+            ],
+            goal: '真实受理目标',
+            pullRequestsUrl: 'https://github.com/org/repo/pulls',
+            runs: [
+              {
+                id: 'run_1',
+                attemptNumber: 1,
+                updatedAt: '2026-12-24T12:40:07Z',
+                branchName: 'test',
+                status: 'failed',
+                tokens: 94000,
+              },
+            ],
+          })
+        }
+      />,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const click = (sel: string) => act(() => container.querySelector<HTMLElement>(sel)!.click());
+      expect(container.querySelector('.wi-question.wi-error')?.textContent).toContain('执行链已耗尽');
+      expect(container.querySelector('.wi-heading dl div:last-child dd')?.textContent).toBe('订阅 · 94k tokens');
+      click('[data-testid=open-full-work-detail-btn]');
+      expect(container.querySelector('.wi-error')).toBeNull();
+      expect(container.querySelector('.wi-goal')?.textContent).toContain('真实受理目标');
+      expect(container.querySelectorAll('.wi-person')).toHaveLength(1);
+      expect(container.querySelector('.wi-person')?.textContent).toContain('成员 · 触发人 · 需求评审人');
+      for (const tab of [2, 5]) {
+        click('[role=tab]:nth-child(' + tab + ')');
+        expect(container.querySelector('.wi-side')).toBeNull();
+      }
+      click('[role=tab]:nth-child(4)');
+      expect(container.querySelector('.wi-no-pr')?.textContent).toContain('暂无同步的 PR 记录');
+      expect(container.querySelector('.wi-review-head a')?.getAttribute('href')).toBe(
+        'https://github.com/org/repo/pulls',
+      );
+      expect(container.querySelector('.wi-conditions')?.textContent).toContain('规格已确认');
+      expect(container.querySelector('.wi-people h3')?.textContent).toBe('评审人与审批人');
+      expect(container.querySelector('.wi-progress')).toBeNull();
     } finally {
       unmount();
     }
@@ -333,13 +464,12 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       click('.wr-heading .wi-actions .wr-link');
       expect(container.querySelector('.wi-run-stats dd')?.textContent).toBe('2');
       expect(container.querySelectorAll('.wi-run-stats dd')).toHaveLength(4);
+      expect(container.querySelectorAll('.wi-run-stats dd')[2]?.textContent).toContain(' · 173k tokens');
       expect(container.querySelector('.wi-run-note')?.textContent).toContain('独立尝试');
       expect(container.querySelector('.wi-content[data-runs=true] .wi-side')).toBeNull();
       expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45k tokens');
-      expect(container.querySelector('.wi-run-table tr:nth-child(2) .wi-run-buttons')?.textContent).toContain(
-        '查看终端',
-      );
-      click('.wi-run-table tr:nth-child(2) .wi-run-link');
+      expect(container.querySelector('.wi-run-table tr:nth-child(2) td:last-child')?.textContent).toBe('查看终端');
+      click('.wi-run-table tr:nth-child(2) td:last-child button');
       expect(container.querySelector('.wr-heading h2')?.textContent).toBe('执行 #2');
       expect(container.querySelector('.wr-heading .wi-status')?.textContent).toBe('失败');
       expect(container.querySelector('.wr-body .wi-progress [data-state=failed] small')?.textContent).toBe(
@@ -852,13 +982,32 @@ it.each([
   vi.useFakeTimers();
   const run = { id: 'run_1', status, branchName: 'test', attemptNumber: 1, updatedAt: new Date().toISOString() };
   const loadLogs = vi.fn(() => Promise.resolve([]));
-  const context = { id: 'wrk_1', runs: [run], steps: [], layers: [], loadLogs };
-  const { container, unmount } = renderElement(<RunLogs run={run} context={context} query={query} />);
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={buildState().works[0]!}
+      initialRunId={run.id}
+      close={() => {}}
+      todos={undefined}
+      decision={undefined}
+      loadContext={(id) => Promise.resolve({ id, runs: [run], steps: [], layers: [], loadLogs })}
+    />,
+  );
   try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(loadLogs).toHaveBeenCalledTimes(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1499);
     });
-    expect(container.querySelector('pre')?.textContent).toBe(message);
+    if (query) {
+      const input = container.querySelector<HTMLInputElement>('.wr-search input')!;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', query, input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    expect(container.querySelector('.wr-log')?.textContent).toBe(message);
     expect(loadLogs).toHaveBeenCalledTimes(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
@@ -960,13 +1109,15 @@ it.each(['light', 'dark'] as const)(
       expect(intervene).not.toHaveBeenCalled();
       await click('确认暂停');
       expect(intervene).toHaveBeenCalledWith('pause');
-      await click('返回执行列表');
-      act(() => {
-        panel.querySelector<HTMLButtonElement>('.wi-run-buttons button[aria-expanded]')!.click();
-      });
-      expect(panel.querySelector('a[href*="/admin/traces?work="]')?.getAttribute('href')).toContain(
-        'work=WRK-1001&execution=EXE-1001-1&trace=trace1',
+      expect(panel.querySelector('.wr-intro a')?.getAttribute('href')).toBe(
+        '/admin/traces?work=WRK-1001&execution=EXE-1001-1&trace=trace1',
       );
+      await click('返回执行列表');
+      expect(panel.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(1);
+      expect(panel.querySelector('.wi-run-table [aria-expanded], .wi-run-table .wr-log')).toBeNull();
+      expect(panel.querySelector('.wi-run-table')?.textContent).not.toMatch(/原始执行 ID|Trace ID|执行日志|测试分片/);
+      await click('查看终端');
+      expect(panel.querySelector('.wr-log')?.textContent).toContain('测试分片');
 
       expect(container.isConnected).toBe(true);
     } finally {

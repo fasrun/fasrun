@@ -1,10 +1,26 @@
-import { Fragment, useState } from 'react';
 import { RunStatusBadge } from './RunStatus.js';
-import { ChevronDown, Info, Terminal, formatDurationChinese } from '@fasrun/ui';
-import { RunIds, RunLogs } from './RunDetails.js';
-import { runElapsed, runSummary } from './RunInspector.js';
+import { Info, Terminal, formatDurationChinese } from '@fasrun/ui';
+import { formatRunTokens, runElapsed, runSummary } from './RunInspector.js';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
+
+export function cumulativeCost(
+  work: DetailedWorkModel,
+  runs: InspectorContext['runs'],
+  cost: string,
+  canViewCost: boolean,
+) {
+  const visible = runs.filter((run) => canViewCost || (run.callMode ?? work.callMode) === 'personal_subscription');
+  if (!visible.length) return { text: cost, title: cost };
+  const reported = visible.flatMap(({ tokens }) => (tokens == null ? [] : [tokens]));
+  const total = reported.length ? reported.reduce((sum, tokens) => sum + tokens, 0) : undefined;
+  const partial = reported.length > 0 && reported.length < runs.length;
+  const text = cost + ' · ' + formatRunTokens(total) + (partial ? '*' : '');
+  return {
+    text,
+    title: partial ? text + '（仅统计已上报用量的 ' + reported.length + ' / ' + runs.length + ' 次执行）' : text,
+  };
+}
 
 export function WorkRuns({
   work,
@@ -17,11 +33,10 @@ export function WorkRuns({
   work: DetailedWorkModel;
   context: InspectorContext;
   stage: string;
-  cost: string;
+  cost: ReturnType<typeof cumulativeCost>;
   canViewCost: boolean;
   openRun: (id: string) => void;
 }) {
-  const [expanded, setExpanded] = useState<string>();
   const now = Date.now();
   const rows = context.runs.map((run) => ({
     run,
@@ -30,6 +45,7 @@ export function WorkRuns({
   }));
   const latest = rows[0];
   if (!latest) return <section className="wi-card wi-empty">暂无执行记录</section>;
+  const latestCode = latest.run.executionCode ?? context.latestExecutionCode ?? work.latestExecutionCode ?? '—';
   return (
     <>
       <dl className="wi-run-stats">
@@ -47,11 +63,11 @@ export function WorkRuns({
         </div>
         <div>
           <dt>累计成本</dt>
-          <dd>{cost}</dd>
+          <dd title={cost.title}>{cost.text}</dd>
         </div>
         <div>
           <dt>当前</dt>
-          <dd title={latest.title}>{'执行 #' + latest.run.attemptNumber + ' · ' + latest.status}</dd>
+          <dd title={latest.run.id}>{latestCode + ' · ' + latest.status}</dd>
         </div>
       </dl>
       <div className="wi-run-table">
@@ -67,67 +83,46 @@ export function WorkRuns({
           </thead>
           <tbody>
             {rows.map(({ run: r, agent, machine, mode, title, usage, elapsed }, index) => {
-              const show = expanded === r.id;
               const started = Date.parse(r.startedAt ?? '');
               return (
-                <Fragment key={r.id}>
-                  <tr>
-                    <td>
-                      <button className="wi-run-link" title={r.id} onClick={() => openRun(r.id)}>
-                        {title}
-                      </button>
-                    </td>
-                    <td>
-                      <RunStatusBadge state={r.status} />
-                    </td>
-                    <td>
-                      {agent}
-                      {machine && (
-                        <>
-                          {' '}
-                          · <code title={r.nodeCode ?? undefined}>{machine}</code>
-                        </>
-                      )}{' '}
-                      · {mode}
-                    </td>
-                    <td>{index === 0 && work.phase === 'execution' ? stage : '—'}</td>
-                    <td>{elapsed == null ? '—' : formatDurationChinese(elapsed)}</td>
-                    <td>{usage || '—'}</td>
-                    <td title={r.startedAt ?? undefined}>
-                      {Number.isFinite(started)
-                        ? new Date(started).toLocaleTimeString('zh-CN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            hour12: false,
-                          })
-                        : '—'}
-                    </td>
-                    <td>
-                      <div className="wi-run-buttons">
-                        <button onClick={() => openRun(r.id)}>
-                          <Terminal size={13} className="wi-terminal" />
-                          查看终端
-                        </button>
-                        <button
-                          aria-label={title + ' 编号与日志'}
-                          title="编号与日志"
-                          aria-expanded={show}
-                          onClick={() => setExpanded(show ? undefined : r.id)}
-                        >
-                          <ChevronDown size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                  {(show || r.status === 'queued') && (
-                    <tr>
-                      <td colSpan={8}>
-                        <RunIds run={r} context={context} />
-                        {show && <RunLogs run={r} context={context} />}
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
+                <tr key={r.id}>
+                  <td>
+                    <button className="wi-run-link" title={r.id} onClick={() => openRun(r.id)}>
+                      {title}
+                    </button>
+                  </td>
+                  <td>
+                    <RunStatusBadge state={r.status} />
+                  </td>
+                  <td>
+                    {agent}
+                    {machine && (
+                      <>
+                        {' '}
+                        · <code title={r.nodeCode ?? undefined}>{machine}</code>
+                      </>
+                    )}{' '}
+                    · {mode}
+                  </td>
+                  <td>{index === 0 && work.phase === 'execution' ? stage : '—'}</td>
+                  <td>{elapsed == null ? '—' : formatDurationChinese(elapsed)}</td>
+                  <td>{usage || '—'}</td>
+                  <td title={r.startedAt ?? undefined}>
+                    {Number.isFinite(started)
+                      ? new Date(started).toLocaleTimeString('zh-CN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: false,
+                        })
+                      : '—'}
+                  </td>
+                  <td>
+                    <button onClick={() => openRun(r.id)}>
+                      <Terminal size={13} className="wi-terminal" />
+                      查看终端
+                    </button>
+                  </td>
+                </tr>
               );
             })}
           </tbody>

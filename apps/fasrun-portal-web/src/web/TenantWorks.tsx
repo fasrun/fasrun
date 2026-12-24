@@ -1,3 +1,4 @@
+import { repositoryAddress } from '@fasrun/plugin-knowledge-web';
 import { personName } from './member-display.js';
 import { useCallback, useEffect, useState } from 'react';
 import { TodoInboxPage } from '@fasrun/plugin-entry-web';
@@ -70,8 +71,29 @@ export function TenantWorks({
         const owner = node.ownMachine ? data.member : personName(node.machineOwner);
         return { machine: node.machine, machineOwner: owner === '—' ? undefined : owner };
       };
+      const todos = data.todos.filter((t) => t.workId === id);
+      const goal = todos.find((t) => t.gateId === 'intake:' + id)?.decisionCard.blockingReason?.trim();
+      const repo = summary?.repo;
+      const provider = repo ? (data.providers[repo] ?? 'github') : undefined;
+      const address = repo && provider ? repositoryAddress(repo, provider) : undefined;
+      const pullRequestsUrl =
+        address?.valid && provider !== 'custom'
+          ? provider === 'github'
+            ? 'https://github.com/' + address.repo + '/pulls'
+            : 'https://' + address.repo + (provider === 'gitlab' ? '/-/merge_requests' : '/pulls')
+          : undefined;
       return {
         ...context,
+        goal: context.goal ?? (goal === '请确认工作目标与受理信息。' ? undefined : goal),
+        pullRequestsUrl,
+        approvers: todos.flatMap((t) => {
+          if (t.kind !== 'merge_approval' && t.kind !== 'code_review') return [];
+          const role = t.kind === 'merge_approval' ? '合并审批人' : '代码评审人';
+          if (t.resolvedBy && t.resolvedByName) return [{ memberId: t.resolvedBy, name: t.resolvedByName, role }];
+          return t.assigneeMemberIds.includes(session.user.memberId)
+            ? [{ memberId: session.user.memberId, name: data.member, role }]
+            : [];
+        }),
         canObserve: data.permissions.has('observe.view'),
         loadLogs: (runId: string, signal: AbortSignal) => portalApi.runLogs(id, runId, signal),
         ...(data.permissions.has('work.intervene')
@@ -96,12 +118,22 @@ export function TenantWorks({
           ...l,
           reviewers: (l.reviewers ?? []).map((r) => ({
             ...r,
+            ...(r.self ? { memberId: session.user.memberId } : {}),
             name: r.self ? data.member : (personName(r.name) ?? '—'),
           })),
         })),
       };
     },
-    [data.member, data.permissions, data.work, data.workList, refresh],
+    [
+      data.member,
+      data.permissions,
+      data.work,
+      data.workList,
+      data.todos,
+      data.providers,
+      session.user.memberId,
+      refresh,
+    ],
   );
   const [key] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<{ title: string; key: string; dirty: boolean } | null>(null);

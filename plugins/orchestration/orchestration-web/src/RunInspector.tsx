@@ -38,6 +38,11 @@ export function displayRunBranch(branch: string, id: string, key?: string) {
   const attempt = branch.slice(prefix.length);
   return key && /^WRK-\d+$/.test(key) ? 'fasrun/' + key + '/' + attempt : attempt;
 }
+export function formatRunTokens(tokens: number | undefined) {
+  if (tokens == null) return '— tokens';
+  const value = tokens >= 1000 && tokens % 1000 === 0 ? tokens / 1000 + 'k' : tokens.toLocaleString();
+  return value + ' tokens';
+}
 export function runSummary({ work, run, canViewCost, planned, loading, failed }: Props) {
   const mode = run?.callMode ?? work.callMode;
   const state = run?.status ?? (!loading && !failed && work.status === 'waiting_input' ? 'waiting_input' : undefined);
@@ -47,13 +52,9 @@ export function runSummary({ work, run, canViewCost, planned, loading, failed }:
       : run?.costCents != null
         ? formatCostDisplay({ callMode: 'team_api', costCents: run.costCents }).displayText
         : '¥—';
-  const tokens =
-    run?.tokens == null
-      ? '—'
-      : run.tokens >= 1000 && run.tokens % 1000 === 0
-        ? run.tokens / 1000 + 'k'
-        : run.tokens.toLocaleString();
-  const usage = mode === 'personal_subscription' || canViewCost ? cost + ' · ' + tokens + ' tokens' : '';
+  const canViewUsage = mode === 'personal_subscription' || canViewCost;
+  const tokens = canViewUsage ? run?.tokens : undefined;
+  const usage = canViewUsage ? cost + ' · ' + formatRunTokens(tokens) : '';
   const machineInfo = run ?? planned;
   const machine = machineInfo?.machine;
   const machineLabel =
@@ -378,7 +379,25 @@ export function RunBody(
                     <div className="wr-intro">
                       <div className="wi-line">
                         <strong>✶ {agent}</strong>
-                        <span className="wi-right">{title}</span>
+                        {run?.traceId && context.canObserve ? (
+                          <a
+                            className="wi-right"
+                            title="查看调用链路"
+                            aria-label={title + ' 查看调用链路'}
+                            href={
+                              '/admin/traces?' +
+                              new URLSearchParams({
+                                work: context.workKey ?? work.key,
+                                ...(run.executionCode ? { execution: run.executionCode } : {}),
+                                trace: run.traceId,
+                              }).toString()
+                            }
+                          >
+                            {title}
+                          </a>
+                        ) : (
+                          <span className="wi-right">{title}</span>
+                        )}
                       </div>
                       <div>
                         仓库 <span>{work.repository || '—'}</span>
