@@ -1147,7 +1147,8 @@ it.each(['light', 'dark'] as const)(
   },
 );
 
-it('TC-UI-003 shows the running stage and keeps authorized controls and the latest terminal in the preview', async () => {
+it('TC-UI-003 keeps editing in full details and authorized controls in the latest terminal', async () => {
+  const onEditWork = vi.fn();
   const intervene = vi.fn(() => Promise.resolve());
   const run = {
     id: 'run_2',
@@ -1159,6 +1160,7 @@ it('TC-UI-003 shows the running stage and keeps authorized controls and the late
   const { container, unmount } = renderElement(
     <WorkInspector
       work={{ ...buildState().works[0]!, phase: 'execution', status: 'executing', lastExecutionFailed: false }}
+      onEditWork={onEditWork}
       startFull={false}
       close={() => {}}
       todos={undefined}
@@ -1187,19 +1189,19 @@ it('TC-UI-003 shows the running stage and keeps authorized controls and the late
       });
     expect(container.querySelectorAll('.wi-progress li[data-state=running]')).toHaveLength(1);
     expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent).toBe('执行中');
-    expect(container.querySelector('.wi-foot')?.textContent).toContain('查看完整详情');
-    expect(container.querySelector('.wi-interventions')?.textContent).toBe('');
-    click('工作操作');
-    expect(container.querySelector('.wi-interventions')?.textContent).toContain('暂停');
-    click('工作操作');
+    expect(Array.from(container.querySelectorAll('.wi-foot button'), (button) => button.textContent)).toEqual([
+      '终端 #2',
+      '查看完整详情',
+    ]);
     click('查看完整详情');
     expect(container.querySelector('.wi-content.fr-drawer-panel[data-full=true]')).toBeTruthy();
-    click('工作操作');
-    expect(container.querySelector('.wi-interventions')?.textContent).toContain('暂停');
-    click('工作操作');
+    expect(container.querySelector('.wi-heading')?.textContent).not.toContain('工作操作');
+    click('编辑工作');
+    expect(onEditWork).toHaveBeenCalledWith(buildState().works[0]!.id);
     click('快捷预览');
     click('终端 #2');
     expect(container.querySelector('.wr-heading')).toBeTruthy();
+    expect(container.querySelector('.wr-heading')?.textContent).toContain('暂停');
     expect(intervene).not.toHaveBeenCalled();
   } finally {
     unmount();
