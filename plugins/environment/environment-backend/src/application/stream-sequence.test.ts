@@ -3,6 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { SequenceStreamBuffer } from './stream-sequence.js';
 
 describe('SequenceStreamBuffer (D-2, TC-ENVIRONMENT-003)', () => {
+  it('TC-ENVIRONMENT-003 resumes above a higher peer cursor without dropping locally queued frames', () => {
+    const sender = new SequenceStreamBuffer();
+    sender.nextOutbound({ kind: 'status', nodeId: 'nod_1' });
+    sender.nextOutbound({ kind: 'log', nodeId: 'nod_1' });
+    expect(sender.getReplayFrames(42)).toMatchObject([
+      { kind: 'status', seq: 43 },
+      { kind: 'log', seq: 44 },
+    ]);
+    expect(sender.getReplayFrames(43)).toMatchObject([{ kind: 'log', seq: 44 }]);
+    expect(sender.nextOutbound({ kind: 'question', nodeId: 'nod_1' }).seq).toBe(45);
+  });
+
   it('assigns monotonic outbound seq, replays unacked frames after remoteLastAckedSeq, and deduplicates inbound frames', () => {
     const sender = new SequenceStreamBuffer();
     const receiver = new SequenceStreamBuffer();

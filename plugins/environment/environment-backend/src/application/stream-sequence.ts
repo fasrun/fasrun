@@ -55,6 +55,17 @@ export class SequenceStreamBuffer {
 
   /** Returns all unacknowledged outbound frames with `seq > remoteLastAckedSeq` in ascending order. */
   getReplayFrames(remoteLastAckedSeq: number): readonly NodeStreamFrame[] {
+    // A peer may retain a higher cursor after local sequence state was lost. It
+    // cannot have acknowledged this buffer, so keep any locally queued frames.
+    if (remoteLastAckedSeq > this.outboundSeq) {
+      const pending = [...this.unacked.values()];
+      this.unacked.clear();
+      this.outboundSeq = remoteLastAckedSeq;
+      for (const frame of pending) {
+        const seq = ++this.outboundSeq;
+        this.unacked.set(seq, { ...frame, seq });
+      }
+    }
     this.ackOutbound(remoteLastAckedSeq);
     return [...this.unacked.values()].filter((frame) => frame.seq > remoteLastAckedSeq).sort((a, b) => a.seq - b.seq);
   }

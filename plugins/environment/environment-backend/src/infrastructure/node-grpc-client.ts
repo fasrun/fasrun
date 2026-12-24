@@ -1,5 +1,6 @@
 // Node-side outbound mTLS gRPC client for FASRUN-NODE-SVC (SF-6 T002, D-2, R-environment-002).
 // Strictly zero database dependency: connects outbound to FASRUN-CORE-SVC with client certificate mTLS, sequence resume, and periodic heartbeats.
+import { randomUUID } from 'node:crypto';
 import type { ExecutionNodeDeclaration, NodeStreamFrame } from '@fasrun/plugin-environment-common';
 import * as grpc from '@grpc/grpc-js';
 import { SequenceStreamBuffer, type OutboundFrameInput } from '../application/stream-sequence.js';
@@ -95,6 +96,7 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
     : {};
 
   const grpcClient = new NodeControlGrpcClientCtor(options.target, credentials, channelOptions);
+  const bootId = randomUUID();
   const buffer = new SequenceStreamBuffer();
 
   let stream: grpc.ClientDuplexStream<NodeStreamFrame, NodeStreamFrame> | undefined;
@@ -226,7 +228,7 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
       if (frame.kind === 'hello') {
         const assignedNodeId = typeof frame.payload['nodeId'] === 'string' ? frame.payload['nodeId'] : frame.nodeId;
         const serverLastAckedSeq =
-          typeof frame.payload['lastAckedSeq'] === 'number' && Number.isInteger(frame.payload['lastAckedSeq'])
+          typeof frame.payload['lastAckedSeq'] === 'number' && Number.isSafeInteger(frame.payload['lastAckedSeq'])
             ? frame.payload['lastAckedSeq']
             : 0;
         nodeId = assignedNodeId;
@@ -293,6 +295,7 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
       payload: {
         orgId: options.orgId,
         declaration,
+        bootId,
         lastAckedSeq: buffer.getState().inboundLastProcessedSeq,
       },
     };

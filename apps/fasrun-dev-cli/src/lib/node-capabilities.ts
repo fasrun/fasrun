@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, existsSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ExecutorKey } from '@fasrun/plugin-environment-common';
@@ -22,7 +22,7 @@ export function servicePath() {
   ];
   return [...new Set(dirs.filter(isAbsolute))].join(delimiter);
 }
-const env = () => ({ HOME: homedir(), PATH: servicePath() });
+const env = () => ({ HOME: homedir(), PATH: servicePath(), USER: process.env.USER ?? userInfo().username });
 const version = async (command: string, args: string[], pattern: RegExp) => {
   const commandPath = executable(command);
   if (!commandPath) return undefined;
