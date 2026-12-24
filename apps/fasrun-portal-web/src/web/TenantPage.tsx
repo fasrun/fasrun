@@ -512,13 +512,37 @@ export function TenantPage(props: Props) {
       attributionRows: [],
       feedbacks: [],
     };
-    if (data.analytics?.teamSummary) return <PersonalAnalyticsPage {...common} report={data.analytics} />;
-    if (data.costReport?.teamSummary) return <PersonalCostsPage {...common} report={data.costReport} />;
+    if (data.analytics?.teamSummary)
+      return (
+        <PersonalAnalyticsPage
+          {...common}
+          key={[session.orgId, session.teamId, session.user.memberId].join('/')}
+          report={data.analytics}
+          loadReport={portalApi.analytics}
+          onOpenWorkDetail={openWork}
+        />
+      );
+    if (data.costReport?.teamSummary)
+      return (
+        <PersonalCostsPage
+          {...common}
+          key={[session.orgId, session.teamId, session.user.memberId].join('/')}
+          report={data.costReport}
+          loadReport={portalApi.costs}
+          onSaveBudget={portalApi.saveBudget}
+          onOpenWorkDetail={openWork}
+        />
+      );
     if (data.activity)
       return (
         <PersonalActivityPage
           {...common}
+          key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.activity}
+          loadReport={portalApi.activity}
+          onDecide={async (id, opt, note) => {
+            await portalApi.resolve(id, opt?.id, opt?.value ?? 'answer', note, opt?.danger);
+          }}
           teamNames={new Map(data.teams.map((t) => [t.teamId, t.name]))}
           onOpenWorkDetail={openWork}
         />

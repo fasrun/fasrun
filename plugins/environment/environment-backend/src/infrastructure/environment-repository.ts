@@ -175,7 +175,7 @@ export interface EnvironmentRepository {
   createRun(input: CreateExecutionRunInput): Promise<ExecutionRunRecord>;
   findRunById(orgId: string, runId: string): Promise<ExecutionRunRecord | undefined>;
   listOperationalRuns(orgId: string, teamId: string | undefined, since: Date): Promise<readonly ExecutionRunRecord[]>;
-  listRunsByWork(orgId: string, workId: string): Promise<readonly ExecutionRunRecord[]>;
+  listRunsByWork(orgId: string, workId: string | readonly string[]): Promise<readonly ExecutionRunRecord[]>;
   listActiveRunsForNode(orgId: string, nodeId: string): Promise<readonly ExecutionRunRecord[]>;
   updateRunAckSeq(orgId: string, runId: string, lastSeqAcked: number, now?: Date): Promise<void>;
   updateRunEvidenceRefs(
@@ -557,7 +557,12 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
         const rows = await tx
           .select()
           .from(executionRun)
-          .where(and(eq(executionRun.orgId, orgId), eq(executionRun.workId, workId)))
+          .where(
+            and(
+              eq(executionRun.orgId, orgId),
+              typeof workId === 'string' ? eq(executionRun.workId, workId) : inArray(executionRun.workId, [...workId]),
+            ),
+          )
           .orderBy(asc(executionRun.attemptNumber), asc(executionRun.createdAt));
         return rows.map(toExecutionRunRecord);
       });

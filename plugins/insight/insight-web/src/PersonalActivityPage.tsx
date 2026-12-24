@@ -6,7 +6,20 @@ import {
   type UsageAttributionDailyRecord,
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-common';
-import { Activity, Button, Card, CheckCircle2, GitPullRequest, TabularNumber } from '@fasrun/ui';
+import { Activity, CheckCircle2, GitPullRequest, Clock, User } from '@fasrun/ui';
+import {
+  Drawer,
+  Empty,
+  Picker,
+  Surface,
+  Switcher,
+  shortId,
+  useReport,
+  useFindShortcut,
+  type LoadReport,
+} from './personal-insight-ui.js';
+import { stage } from './personal-insight-metrics.js';
+import type { InsightTask } from '@fasrun/plugin-insight-common';
 import {
   XINGHE_INITIAL_WORK_FEEDBACKS,
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
@@ -17,6 +30,12 @@ import {
 import { XINGHE_USAGE_ORG_ID, XINGHE_USAGE_TEAM_IDS } from './xinghe-usage-data.js';
 
 export interface PersonalActivityPageProps {
+  loadReport?: LoadReport<ReturnType<typeof computePersonalActivity>>;
+  onDecide?: (
+    id: string,
+    opt: NonNullable<InsightTask['action']>['options'][number] | undefined,
+    note: string,
+  ) => Promise<void>;
   readonly report?: ReturnType<typeof computePersonalActivity>;
   readonly orgId?: string;
   readonly teamNames?: ReadonlyMap<string, string>;
@@ -31,37 +50,29 @@ export interface PersonalActivityPageProps {
   readonly onOpenWorkDetail?: (workId: string) => void;
 }
 
-type ActivityFilter = 'all' | 'personal' | 'merged' | 'feedback';
-
-const KIND_BADGE: Readonly<Record<PersonalActivityItem['kind'], { label: string; bg: string; color: string }>> = {
-  pr_merged: {
-    label: 'PR 合并',
-    bg: 'var(--fasrun-color-success-bg)',
-    color: 'var(--fasrun-color-success)',
-  },
-  work_completed: {
-    label: '工作完成',
-    bg: 'var(--fasrun-color-success-bg)',
-    color: 'var(--fasrun-color-success)',
-  },
-  work_needs_human: {
-    label: '需人工处理',
-    bg: 'var(--fasrun-color-warning-bg)',
-    color: 'var(--fasrun-color-warning)',
-  },
-  work_received: {
-    label: '工作受理',
-    bg: 'var(--fasrun-color-info-bg)',
-    color: 'var(--fasrun-color-info)',
-  },
-  feedback_submitted: {
-    label: '工作反馈',
-    bg: 'var(--fasrun-color-info-bg)',
-    color: 'var(--fasrun-color-info)',
-  },
+const labels: Record<PersonalActivityItem['kind'], string> = {
+  pr_merged: 'PR 合并',
+  work_completed: '工作完成',
+  work_needs_human: '需人工处理',
+  work_received: '工作受理',
+  feedback_submitted: '工作反馈',
 };
-
+interface EventRow {
+  id: string;
+  work: string;
+  key: string;
+  time: string;
+  actor: string;
+  repo: string;
+  mine: boolean;
+  summary: string;
+  type: string;
+  team: string;
+  task?: InsightTask;
+}
 export function PersonalActivityPage({
+  loadReport,
+  onDecide,
   report,
   teamNames,
   orgId = XINGHE_USAGE_ORG_ID,
@@ -75,9 +86,7 @@ export function PersonalActivityPage({
   feedbacks = XINGHE_INITIAL_WORK_FEEDBACKS,
   onOpenWorkDetail,
 }: PersonalActivityPageProps) {
-  const [filter, setFilter] = useState<ActivityFilter>('all');
-
-  const activity = useMemo(() => {
+  const initial = useMemo(() => {
     if (report) return report;
     const teamRows = attributionRows.filter(
       (r) => r.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(r.teamId)),
@@ -100,160 +109,378 @@ export function PersonalActivityPage({
     });
   }, [report, orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks]);
 
-  const filteredItems = useMemo(() => {
-    return activity.items.filter((item) => {
-      if (filter === 'personal') return item.isPersonal;
-      if (filter === 'merged') return item.kind === 'pr_merged';
-      if (filter === 'feedback') return item.kind === 'feedback_submitted';
-      return true;
+  const state = useReport(initial, loadReport, true);
+  const { items, details, scope } = state.value;
+  const [view, setView] = useState('团队'),
+    [layout, group] = useState('时间线'),
+    [query, find] = useState(''),
+    [selected, open] = useState('');
+  const [types, filter] = useState<string[]>([]),
+    [works, pickWork] = useState<string[]>([]),
+    [repos, pickRepo] = useState<string[]>([]);
+  const [message, notice] = useState('');
+  const ref = useFindShortcut();
+  const team = (id: string) =>
+    details?.teams.find((t) => t.id === id)?.name ??
+    teamNames?.get(id) ??
+    (!report ? XINGHE_TEAM_DISPLAY_NAMES[id] : undefined) ??
+    scopeLabel;
+  const events: EventRow[] = items.map((i) => ({
+    id: i.id,
+    work: i.workId,
+    key: i.workKey ?? shortId(i.workId),
+    time: i.occurredAt,
+    actor:
+      i.actorId === memberId
+        ? memberDisplayName
+        : ((!report ? XINGHE_MEMBER_DISPLAY_NAMES[i.actorId] : undefined) ??
+          details?.works.find((w) => w.id === i.workId)?.actor ??
+          '团队成员'),
+    repo: i.repository ?? '',
+    mine: i.isPersonal,
+    summary: i.summary,
+    type: labels[i.kind],
+    team: team(i.teamId),
+  }));
+  for (const w of details?.works ?? []) {
+    const add = (id: string, time: string, type: string, summary: string, actor: string, task?: InsightTask) => {
+      const day = time.slice(0, 10);
+      if (day < (scope.fromDate ?? '') || day > (scope.toDate ?? '9999-12-31')) return;
+      if (events.some((e) => e.work === w.id && e.type === type && (e.time === time || type === '工作受理'))) return;
+      events.push({
+        id,
+        work: w.id,
+        key: shortId(w.id),
+        actor,
+        time,
+        type,
+        summary,
+        team: team(w.team),
+        repo: w.repo,
+        mine: w.mine || !!task?.action,
+        ...(task ? { task } : {}),
+      });
+    };
+    add('new-' + w.id, w.created, '工作受理', w.title, w.actor);
+    for (const r of w.runs)
+      add(
+        r.id,
+        r.started,
+        '执行',
+        '执行 #' +
+          r.attempt +
+          ' · ' +
+          w.title +
+          '（' +
+          r.executor +
+          '，' +
+          (r.subscription ? '个人订阅' : '团队 API') +
+          '）',
+        '系统',
+      );
+    w.steps.forEach((s, i) => {
+      if (['completed', 'failed'].includes(s.status))
+        add(
+          w.id + '-' + i,
+          s.end,
+          stage(s.key),
+          w.title + ' · ' + s.key + (s.status === 'completed' ? ' 已完成' : ' 失败'),
+          '系统',
+        );
     });
-  }, [activity.items, filter]);
-
+    for (const t of w.tasks)
+      add(t.id, t.time, /deploy|accept/.test(t.kind) ? '部署' : '评审', t.title || w.title, '系统', t);
+  }
+  events.sort((a, b) => b.time.localeCompare(a.time));
+  const tabs = [
+    { label: '团队', id: 'all', rows: events },
+    { label: '我的', id: 'personal', rows: events.filter((e) => e.mine) },
+    { label: '待我响应', id: 'pending', rows: events.filter((e) => e.task?.action) },
+  ];
+  const current = tabs.find((t) => t.label === view)!;
+  const filtered = current.rows.filter(
+    (e) =>
+      (!types.length || types.includes(e.type)) &&
+      (!repos.length || repos.includes(e.repo)) &&
+      (!works.length || works.includes(e.work)) &&
+      [e.actor, e.key, e.summary, e.repo, e.team, e.type].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const grouped = layout === '按工作聚合';
+  const groups = Map.groupBy(filtered, (e) => (grouped ? e.work : e.time.slice(0, 10)));
+  const chosen = events.find((e) => e.id === selected);
+  const options = (list: string[]) => [...new Set(list.filter(Boolean))].map((id) => ({ id, name: id }));
+  const days = state.period || 2;
+  function reset() {
+    filter([]);
+    pickRepo([]);
+    pickWork([]);
+    find('');
+  }
   return (
-    <div data-testid="page-personal-activity" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '20px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
+    <Surface
+      page="activity"
+      title="活动"
+      subtitle="我与我团队的工作动态，点击任意一条在抽屉查看详情或直接处理"
+      icon={<Activity size={19} />}
+      controls={
+        <>
+          {loadReport && <small className="ip-live">{state.error ? '同步失败' : '● 实时同步'}</small>}
+          <select
+            aria-label="活动时间范围"
+            disabled={!loadReport || state.busy}
+            value={days}
+            onChange={(e) => {
+              reset();
+              void state.refresh(Number(e.target.value));
             }}
           >
-            <Activity size={20} aria-hidden="true" />
-            <span>活动</span>
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            {memberDisplayName} 与 {orgName} / {scopeLabel} 近期动态时间线（共{' '}
-            <TabularNumber value={activity.totalCount} /> 条）
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="活动筛选">
-          {(
-            [
-              { key: 'all', label: '全部动态' },
-              { key: 'personal', label: '仅看本人' },
-              { key: 'merged', label: 'PR 合并' },
-              { key: 'feedback', label: '工作反馈' },
-            ] as const
-          ).map((btn) => (
-            <Button
-              key={btn.key}
-              variant={filter === btn.key ? 'primary' : 'secondary'}
-              data-testid={`b15-filter-${btn.key}`}
-              onClick={() => setFilter(btn.key)}
+            {[2, 7, 30].map((v) => (
+              <option key={v} value={v}>
+                最近 {v} 天
+              </option>
+            ))}
+          </select>
+          {state.button}
+        </>
+      }
+      error={state.error}
+    >
+      <div className="ip-between ip-tabs">
+        <div className="ip-line">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              aria-pressed={view === t.label}
+              data-testid={'b15-filter-' + t.id}
+              onClick={() => setView(t.label)}
             >
-              {btn.label}
-            </Button>
+              {t.label} <span className="ip-tag">{t.rows.length}</span>
+            </button>
           ))}
         </div>
-      </header>
-
-      <Card title={`近期活动记录（${filteredItems.length}）`} testId="b15-timeline-card">
-        {filteredItems.length === 0 ? (
-          <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-            当前筛选条件下暂无活动记录。
-          </p>
-        ) : (
-          <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '10px' }}>
-            {filteredItems.map((item) => {
-              const badge = KIND_BADGE[item.kind];
-              const actorName = report
-                ? item.actorId === memberId
-                  ? memberDisplayName
-                  : item.actorId
-                : (XINGHE_MEMBER_DISPLAY_NAMES[item.actorId] ?? item.actorId);
-              const teamName = report
-                ? (teamNames?.get(item.teamId) ?? item.teamId)
-                : (XINGHE_TEAM_DISPLAY_NAMES[item.teamId] ?? item.teamId);
+        <small>
+          {scopeLabel} · 最近 {days} 天 · {tabs[2]!.rows.length} 项待处理
+        </small>
+      </div>
+      {message && <div role="status">{message}</div>}
+      <section aria-label={orgName + '工作动态'} className="ip-box">
+        <div className="ip-between ip-tools">
+          <div className="ip-line">
+            <input
+              ref={ref}
+              type="search"
+              aria-label="搜索活动"
+              placeholder="搜索工作、人员、仓库… ⌘K"
+              value={query}
+              onChange={(e) => find(e.target.value)}
+            />
+            <Picker
+              label={'工作 · ' + (works.length || '全部')}
+              options={[
+                ...new Map(events.map((e) => [e.work, { id: e.work, name: e.key + ' ' + e.summary }])).values(),
+              ]}
+              selected={works}
+              change={pickWork}
+            />
+            <Picker
+              label={'仓库 · ' + (repos.length || '全部')}
+              options={options(events.map((e) => e.repo))}
+              selected={repos}
+              change={pickRepo}
+            />
+            <Picker
+              label={'类型 · ' + (types.length || '全部')}
+              options={options(events.map((e) => e.type))}
+              selected={types}
+              change={filter}
+            />
+            {!!(types.length || works.length || repos.length || query) && <button onClick={reset}>重置</button>}
+          </div>
+          <Switcher label="活动视图" items={['时间线', '按工作聚合']} value={layout} change={group} />
+        </div>
+        {!filtered.length && <Empty>当前范围暂无活动</Empty>}
+        {[...groups].map(([key, rows]) => (
+          <div key={key}>
+            <div className="ip-between ip-day">
+              <b>
+                {grouped
+                  ? rows[0]!.key
+                  : new Date(key + 'T00:00:00Z').toLocaleDateString('zh-CN', {
+                      month: 'long',
+                      day: 'numeric',
+                      weekday: 'short',
+                      timeZone: 'UTC',
+                    })}
+              </b>
+              <span>{rows.length} 条</span>
+            </div>
+            {rows.map((e, i) => {
+              const Icon = e.task?.action
+                ? Clock
+                : e.type === 'PR 合并'
+                  ? GitPullRequest
+                  : e.mine
+                    ? User
+                    : CheckCircle2;
               return (
-                <li
-                  key={item.id}
-                  data-testid={`b15-item-${item.id}`}
-                  data-is-personal={String(item.isPersonal)}
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--fasrun-radius-md)',
-                    border: '1px solid var(--fasrun-color-border)',
-                    backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '10px',
-                  }}
+                <div
+                  key={e.id}
+                  className="ip-event"
+                  data-testid={'b15-item-' + e.id}
+                  data-is-personal={String(e.mine)}
+                  data-last={i === rows.length - 1}
                 >
-                  <div style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '2px 8px',
-                          borderRadius: 'var(--fasrun-radius-full)',
-                          backgroundColor: badge.bg,
-                          color: badge.color,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                        }}
-                      >
-                        {item.kind === 'pr_merged' ? (
-                          <GitPullRequest size={12} aria-hidden="true" />
-                        ) : (
-                          <CheckCircle2 size={12} aria-hidden="true" />
-                        )}
-                        <span>{badge.label}</span>
+                  <button
+                    className="ip-bare ip-event-main"
+                    onClick={() => {
+                      notice('');
+                      open(e.id);
+                    }}
+                  >
+                    <span className="ip-dot">
+                      <Icon size={15} />
+                    </span>
+                    <span className="ip-description">
+                      <span>
+                        <b>{e.actor}</b> {e.summary}
                       </span>
-                      {item.isPersonal ? (
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            padding: '2px 7px',
-                            borderRadius: 'var(--fasrun-radius-full)',
-                            backgroundColor: 'var(--fasrun-color-accent)',
-                            color: 'var(--fasrun-color-accent-contrast)',
-                          }}
-                        >
-                          本人
-                        </span>
-                      ) : null}
-                      <strong style={{ fontSize: '13px' }}>{item.summary}</strong>
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-                      {actorName} · {teamName}
-                      {item.repository ? ` · ${item.repository}` : ''} ·{' '}
-                      <TabularNumber value={item.occurredAt.replace('T', ' ').slice(0, 16)} />
-                    </div>
-                  </div>
-                  {onOpenWorkDetail ? (
-                    <Button
-                      variant="ghost"
-                      data-testid={`b15-open-work-${item.id}`}
-                      onClick={() => onOpenWorkDetail(item.workId)}
-                    >
-                      查看工作
-                    </Button>
-                  ) : null}
-                </li>
+                      <small className="ip-line">
+                        <span className="ip-tag">{e.type}</span>
+                        {e.key} {e.repo}
+                      </small>
+                    </span>
+                  </button>
+                  {e.task?.action && (
+                    <button className="ip-answer" onClick={() => open(e.id)}>
+                      {e.type === '部署' ? '待验收' : '待回答'} →
+                    </button>
+                  )}
+                  <small>
+                    {grouped && e.time.slice(5, 10) + ' '}
+                    {e.time.slice(11, 16)}
+                  </small>
+                </div>
               );
             })}
-          </ol>
+          </div>
+        ))}
+        <details className="ip-pad">
+          <summary>快速筛选</summary>
+          <div className="ip-line">
+            <button data-testid="b15-filter-feedback" onClick={() => filter(['工作反馈'])}>
+              工作反馈
+            </button>
+            <button data-testid="b15-filter-merged" onClick={() => filter(['PR 合并'])}>
+              PR 合并
+            </button>
+          </div>
+        </details>
+      </section>
+      {selected && (
+        <Drawer title="活动详情" close={() => open('')}>
+          {chosen ? (
+            <>
+              <div className="ip-stack ip-box ip-pad">
+                <h3>
+                  {chosen.key} · {chosen.type}
+                </h3>
+                {chosen.summary}
+                <small>
+                  {chosen.actor} · {chosen.team} · {chosen.repo} · {chosen.time}
+                </small>
+                {onOpenWorkDetail && (
+                  <button data-testid={'b15-open-work-' + chosen.id} onClick={() => onOpenWorkDetail(chosen.work)}>
+                    查看工作
+                  </button>
+                )}
+              </div>
+              {chosen.task?.action && onDecide ? (
+                <Action
+                  key={chosen.id}
+                  task={chosen.task}
+                  decide={onDecide}
+                  refresh={state.refresh}
+                  done={() => {
+                    notice('已提交处理结果');
+                    open('');
+                  }}
+                />
+              ) : (
+                chosen.task && <div role="status">当前状态 {chosen.task.status}</div>
+              )}
+              <h3>同一工作动态</h3>
+              {events
+                .filter((e) => e.work === chosen.work)
+                .map((e) => (
+                  <button key={e.id} className="ip-bare" onClick={() => open(e.id)}>
+                    {e.time.slice(5, 16)} · {e.summary}
+                  </button>
+                ))}
+            </>
+          ) : (
+            <Empty>该活动已更新，请刷新列表。</Empty>
+          )}
+        </Drawer>
+      )}
+    </Surface>
+  );
+}
+function Action({
+  task,
+  decide,
+  refresh,
+  done,
+}: {
+  task: InsightTask;
+  decide: NonNullable<PersonalActivityPageProps['onDecide']>;
+  refresh: () => Promise<void>;
+  done: () => void;
+}) {
+  const [note, write] = useState(''),
+    [risk, confirm] = useState(false),
+    [pending, lock] = useState(false),
+    [error, fail] = useState('');
+  const action = task.action!;
+  async function send(opt?: (typeof action.options)[number]) {
+    if (pending) return;
+    lock(true);
+    try {
+      await decide(task.id, opt, note.trim());
+      done();
+    } catch {
+      fail('提交失败，正在同步最新状态，请检查是否已在其他渠道处理。');
+    } finally {
+      await refresh();
+      lock(false);
+    }
+  }
+  return (
+    <div className="ip-stack ip-box ip-pad">
+      <h3>待我响应</h3>
+      {action.reason}
+      <textarea aria-label="回复或处理意见" value={note} onChange={(e) => write(e.target.value)} disabled={pending} />
+      {action.options.some((o) => o.danger) && (
+        <label>
+          <input type="checkbox" checked={risk} onChange={(e) => confirm(e.target.checked)} /> 我已了解并确认操作风险
+        </label>
+      )}
+      <div className="ip-line">
+        {action.options.map((o) => (
+          <button
+            key={o.id}
+            disabled={pending || (o.requireNote && !note.trim()) || (o.danger && !risk)}
+            onClick={() => void send(o)}
+          >
+            {o.label}
+          </button>
+        ))}
+        {action.freeText && (
+          <button disabled={pending || !note.trim()} onClick={() => void send()}>
+            发送回复
+          </button>
         )}
-      </Card>
+      </div>
+      {error && <div role="alert">{error}</div>}
     </div>
   );
 }

@@ -2,6 +2,8 @@
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type {
   PersonalInsightQuery,
+  PersonalDetails,
+  PersonalInsightScopeSummary,
   SubmitWorkFeedbackInput,
   TelemetrySpanStatus,
   UpdateTelemetryConfigInput,
@@ -42,6 +44,11 @@ export interface RegisterInsightRoutesOptions {
   readonly resolveUsageScope?: ResolveUsageInsightScopeFn;
   readonly productTelemetryService?: ProductTelemetryService;
   readonly m5InsightService?: M5InsightService;
+  readonly personalDetails?: (
+    request: FastifyRequest,
+    page: 'analytics' | 'costs' | 'activity',
+    scope: PersonalInsightScopeSummary,
+  ) => Promise<PersonalDetails>;
   readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly resolvePersonalScope?: ResolvePersonalInsightScopeFn;
 }
@@ -677,6 +684,10 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
             scope,
             query: parsePersonalQueryParams((request.query ?? {}) as Record<string, unknown>),
           });
+          if (options.personalDetails && (request.query as { details?: string })?.details === '1') {
+            const details = await options.personalDetails(request, 'analytics', result.scope);
+            return reply.status(200).send({ ...result, details });
+          }
           return reply.status(200).send(result);
         } catch (err) {
           return sendInsightError(reply, err);
@@ -707,6 +718,10 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
             scope,
             query: parsePersonalQueryParams((request.query ?? {}) as Record<string, unknown>),
           });
+          if (options.personalDetails && (request.query as { details?: string })?.details === '1') {
+            const details = await options.personalDetails(request, 'costs', result.scope);
+            return reply.status(200).send({ ...result, details });
+          }
           return reply.status(200).send(result);
         } catch (err) {
           return sendInsightError(reply, err);
@@ -736,6 +751,10 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
             scope,
             query: parsePersonalQueryParams((request.query ?? {}) as Record<string, unknown>),
           });
+          if (options.personalDetails && (request.query as { details?: string })?.details === '1') {
+            const details = await options.personalDetails(request, 'activity', result.scope);
+            return reply.status(200).send({ ...result, details });
+          }
           return reply.status(200).send(result);
         } catch (err) {
           return sendInsightError(reply, err);

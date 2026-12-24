@@ -1,0 +1,213 @@
+import type { AuthService } from '@fasrun/backend-plugin-api';
+import type { createModelCallRepository } from '@fasrun/plugin-connect-backend';
+import type { createIdentityDirectoryRepository } from '@fasrun/plugin-identity-backend';
+import type { PersonalDetails, PersonalInsightScopeSummary, InsightWork } from '@fasrun/plugin-insight-common';
+import type { FastifyRequest } from 'fastify';
+import type { CoreHost } from './host.js';
+
+type Sources = Pick<
+  CoreHost,
+  'orchestrationRepository' | 'environmentRepository' | 'todoNotificationService' | 'governanceBudgetService'
+> & {
+  auth: AuthService | undefined;
+  identityDirectoryRepo: ReturnType<typeof createIdentityDirectoryRepository>;
+  modelCallRepo: ReturnType<typeof createModelCallRepository>;
+};
+
+// The report scope has already been intersected with the active team by the insight service.
+// Recheck each permission before projecting identifiable rows. Never return raw task payloads.
+export async function personalDetails(
+  request: FastifyRequest,
+  page: 'analytics' | 'costs' | 'activity',
+  scope: PersonalInsightScopeSummary,
+  src: Sources,
+): Promise<PersonalDetails> {
+  const principal = request.fasrunPrincipal!;
+  const { orgId } = principal;
+  const { memberId } = scope;
+  const cost = page === 'costs',
+    activity = page === 'activity';
+  const allowed = async (team: string, permission: string) =>
+    (await src.auth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: team }))?.allowed === true;
+  const teams = (await src.identityDirectoryRepo.listTeams(orgId))
+    .filter((t) => scope.teamIds === null || scope.teamIds.includes(t.id))
+    .map(({ id, name }) => ({ id, name }));
+  const access = new Map(
+    await Promise.all(
+      teams.map(async (t) => {
+        const [read, answer, spend, manage] = await Promise.all([
+          allowed(t.id, 'work.view'),
+          activity && allowed(t.id, 'work.answer'),
+          cost && allowed(t.id, 'cost.view'),
+          cost && allowed(t.id, 'budget.manage'),
+        ]);
+        return [t.id, { read, answer, spend, manage }] as const;
+      }),
+    ),
+  );
+  const details: PersonalDetails = { teams, works: [], budgets: [] };
+  const hasCost = [...access.values()].some((a) => a.spend);
+  if (hasCost) {
+    for (const { policy, teamApiSpendUsd } of await src.governanceBudgetService.listBudgetUsageSummaries(orgId)) {
+      const {
+        scopeType,
+        scopeRefId,
+        currency,
+        monthlyLimit,
+        mode,
+        warnThresholdPct,
+        hardThresholdPct,
+        parentPolicyId,
+        downgradeModelProfile,
+      } = policy;
+      if (scopeType !== 'team' && scopeType !== 'member') continue;
+      if (scopeType === 'team' ? !access.get(scopeRefId)?.spend : scopeRefId !== memberId) continue;
+      const editable =
+        scopeType === 'team'
+          ? !!access.get(scopeRefId)?.manage
+          : !!(
+              await src.auth?.authorize?.({
+                principal,
+                permission: 'budget.manage',
+                scopeType: 'organization',
+                scopeId: orgId,
+              })
+            )?.allowed;
+      details.budgets.push({
+        policy: {
+          scopeType,
+          scopeRefId,
+          currency,
+          monthlyLimit,
+          mode,
+          warnThresholdPct,
+          hardThresholdPct,
+          parentPolicyId,
+          downgradeModelProfile,
+        },
+        spend: teamApiSpendUsd,
+        editable,
+      });
+    }
+  }
+  const from = scope.fromDate ?? '',
+    to = scope.toDate ?? '9999-12-31';
+  const inPeriod = (date: string) => date.slice(0, 10) >= from && date.slice(0, 10) <= to;
+  const works = (await src.orchestrationRepository.listWorks(orgId)).filter(
+    (w) =>
+      w.teamId &&
+      access.get(w.teamId)?.read &&
+      (!cost || access.get(w.teamId)?.spend) &&
+      w.createdAt.slice(0, 10) <= to,
+  );
+  if (!works.length) return details;
+  const ids = works.map((w) => w.id);
+  const [people, steps, runs, todos, calls] = await Promise.all([
+    src.identityDirectoryRepo.listMembers(orgId),
+    cost ? [] : src.orchestrationRepository.listStepRunsByWork(orgId, ids),
+    src.environmentRepository.listRunsByWork(orgId, ids),
+    cost ? [] : src.todoNotificationService.listTodos({ orgId }),
+    hasCost ? src.modelCallRepo.listRecords(orgId) : [],
+  ]);
+  const names = new Map(people.map((m) => [m.id, m.name]));
+  const byWork = new Map<string, InsightWork>();
+  for (const w of works) {
+    byWork.set(w.id, {
+      id: w.id,
+      title: w.title,
+      repo: w.repo ?? '',
+      team: w.teamId!,
+      actor: names.get(w.triggerMemberId) ?? '—',
+      mine: w.triggerMemberId === memberId,
+      status: w.status,
+      created: w.createdAt,
+      updated: w.updatedAt,
+      steps: [],
+      runs: [],
+      tasks: [],
+    });
+  }
+  for (const s of steps)
+    byWork.get(s.workId)?.steps.push({ key: s.catalogKey, status: s.status, start: s.createdAt, end: s.updatedAt });
+  for (const t of todos) {
+    const w = byWork.get(t.workId);
+    if (!w || w.team !== t.teamId) continue;
+    const assigned = t.assigneeMemberIds.includes(memberId);
+    const card = t.decisionCard;
+    w.tasks.push({
+      id: t.id,
+      time: t.createdAt,
+      end: t.resolvedAt,
+      kind: t.kind,
+      status: t.status,
+      title: assigned ? t.title : '',
+      ...(assigned && t.status === 'pending' && access.get(t.teamId)?.answer
+        ? {
+            action: {
+              reason: card.blockingReason,
+              freeText: !!card.allowFreeTextAnswer,
+              options: card.options.map(({ id, value, label, danger, requireNote }) => ({
+                id,
+                value,
+                label,
+                danger: !!danger,
+                requireNote: !!requireNote,
+              })),
+            },
+          }
+        : {}),
+    });
+  }
+  const byRun = new Map<string, (typeof calls)[number][]>();
+  for (const c of calls) {
+    if (c.callMode !== 'team_api' || !['completed', 'revoked'].includes(c.status)) continue;
+    const list = byRun.get(c.executionRunId) ?? [];
+    list.push(c);
+    byRun.set(c.executionRunId, list);
+  }
+  for (const r of runs) {
+    const w = byWork.get(r.workId);
+    if (!w || w.team !== r.teamId) continue;
+    const started = r.startedAt ?? r.createdAt;
+    const subscription = r.callMode === 'personal_subscription';
+    const usage = cost && !subscription ? (byRun.get(r.id) ?? []).filter((c) => c.workId === w.id) : [];
+    const billed: InsightWork['runs'][number]['calls'] = usage
+      .filter((c) => inPeriod(c.createdAt))
+      .map((c) => ({
+        model: c.model,
+        date: c.createdAt,
+        input: c.promptTokens,
+        output: c.completionTokens,
+        usd: c.estimatedCostCents / 100,
+      }));
+    const u = r.usageSummary;
+    if (cost && !usage.length && u && inPeriod(started))
+      billed.push({
+        model: '未上报模型',
+        date: started,
+        input: u.promptTokens,
+        output: u.completionTokens,
+        usd: subscription || u.estimatedCostCents === undefined ? null : u.estimatedCostCents / 100,
+      });
+    if (!inPeriod(started) && !billed.length && page !== 'analytics') continue;
+    w.runs.push({
+      id: r.id,
+      attempt: r.attemptNumber,
+      status: r.status,
+      executor: r.executorKey,
+      subscription,
+      started,
+      calls: billed,
+    });
+  }
+  details.works = [...byWork.values()].filter((w) =>
+    cost
+      ? w.runs.length > 0
+      : inPeriod(w.created) ||
+        inPeriod(w.updated) ||
+        w.tasks.some((t) => inPeriod(t.time) || !!t.action) ||
+        w.steps.some((s) => inPeriod(s.end)) ||
+        w.runs.some((r) => inPeriod(r.started)),
+  );
+  return details;
+}

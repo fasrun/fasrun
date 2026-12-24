@@ -165,3 +165,4 @@ export {
   type WorkFeedbackSummary,
   type WorkRetrospectiveFeedbackContext,
 } from './m5-insights.js';
+export type { PersonalDetails, InsightWork, InsightBudget, InsightTask, InsightRun } from './personal-details.js';

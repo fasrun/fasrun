@@ -197,6 +197,7 @@ import {
   type WorkCreateOptions,
   type CreateWorkbenchWorkPayload,
 } from '@fasrun/plugin-orchestration-common';
+import { personalDetails } from './personal-details.js';
 import type { FastifyRequest } from 'fastify';
 import {
   processSpecLevels,
@@ -1391,6 +1392,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return { mode: 'forbidden', isOrgAdmin: false, isPurePlatformAdmin: true };
     },
     teamScope: (request) => request.fasrunScope?.teamId,
+    personalDetails: (request, page, scope) =>
+      personalDetails(request, page, scope, {
+        auth: wrappedHostAuth,
+        identityDirectoryRepo,
+        orchestrationRepository,
+        environmentRepository,
+        todoNotificationService,
+        modelCallRepo,
+        governanceBudgetService,
+      }),
     resolvePersonalScope: async ({ orgId, principalId }) => {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
       const hasOrgAdmin = assignments.some((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin');

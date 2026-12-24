@@ -15,7 +15,7 @@ import {
   TablePagination,
   usePagedRows,
 } from '@fasrun/ui';
-import { MachineIcon, systemName, machineStatus, heartbeat } from './MachinePresentation.js';
+import { MachineIcon, systemName, machineStatus, Heartbeat, HeartbeatClock } from './MachinePresentation.js';
 import { machineStyles } from './machine-styles.js';
 import { MachineDrawer, Join, type Selection } from './MachineDrawer.js';
 export interface MachineRun {
@@ -167,7 +167,49 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
     return () => window.removeEventListener('keydown', focus, true);
   }, []);
   // Legacy consumers pass an unscoped directory. Only show peers explicitly marked as visible by the server.
-  const nodes = props.machines
+  const { machines, pollMachines } = props;
+  const joining = drawer === 'join';
+  const [snapshot, setSnapshot] = useState<{ source: typeof machines; byId: Map<string, MemberMachineItem> }>();
+  useEffect(() => {
+    if (!pollMachines || !machines.length || joining) return;
+    const controller = new AbortController();
+    let pending = false;
+    async function refresh() {
+      if (document.hidden || pending || !pollMachines) return;
+      pending = true;
+      try {
+        const rows = await pollMachines(controller.signal);
+        if (!controller.signal.aborted)
+          setSnapshot({ source: machines, byId: new Map(rows.map((row) => [row.nodeId, row])) });
+      } catch {
+        // Keep the last actual timestamps on network failures. The clock will keep showing their age.
+      } finally {
+        pending = false;
+      }
+    }
+    const update = () => void refresh();
+    const timer = setInterval(update, 10000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [machines, pollMachines, joining]);
+  // Keep the portal's team filter and edit revisions. Polling only updates live telemetry.
+  const latest = snapshot?.source === machines ? snapshot.byId : undefined;
+  const nodes = machines
+    .map((n) => {
+      const fresh = latest?.get(n.nodeId);
+      if (!fresh || !fresh.lastSeenAt) return n;
+      return {
+        ...n,
+        status: fresh.status,
+        lastSeenAt: fresh.lastSeenAt,
+        activeRuns: fresh.activeRuns ?? 0,
+        version: fresh.version,
+      };
+    })
     .map((m) => (m.owned ? { ...m, ownerName: props.memberDisplayName } : m))
     .filter((m) => m.status !== 'revoked' && (m.owned !== undefined || m.ownerName === props.memberDisplayName));
   const groups = [nodes, nodes.filter((m) => m.owned !== false), nodes.filter((m) => m.owned === false)];
@@ -207,367 +249,371 @@ export function MemberMachinesPage(props: MemberMachinesPageProps) {
   const { rows, offset, scroll, reset, pagination } = usePagedRows(visible);
   const canEdit = (n: MemberMachineItem) => n.owned !== false && !!(props.onSave || props.onUpdateMachine);
   return (
-    <div className="machines-page" data-testid="page-member-machines">
-      <style>{machineStyles}</style>
-      <div className="page-head-block">
-        <header className="page-header">
-          <div className="page-header-left">
-            <span className="page-icon-badge">
-              <Server size={19} />
-            </span>
-            <div>
-              <h1 className="page-title">执行节点</h1>
-              <p className="page-subtitle">
-                账号下的机器节点，以及团队共享的执行节点。机器归属成员，可同时服务多个团队。
-              </p>
-            </div>
-          </div>
-          <div className="page-header-right">
-            {alertsList.length > 0 && (
-              <button className="btn btn-secondary" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
-                <ShieldAlert size={14} />
-                版本到期提醒 {alertsList.length} 条
-              </button>
-            )}
-            <button className="btn btn-primary" onClick={() => open('join')}>
-              <Plus size={14} />
-              接入节点
-            </button>
-          </div>
-        </header>
-        <div className="page-tabs-bar">
-          <div className="page-tabs-nav">
-            {names.map((name, i) => (
-              <button
-                key={name}
-                aria-pressed={group === i}
-                className={'page-tab-btn' + (group === i ? ' active' : '')}
-                onClick={() => select(i)}
-              >
-                {name}
-                <span className="page-tab-count">{groups[i]!.length}</span>
-              </button>
-            ))}
-          </div>
-          <div className="page-tabs-meta">
-            共 {groups[1]!.length} 台个人、{groups[2]!.length} 台团队共享
-            <span className="meta-divider" />
-            {['在线', '执行中', '离线/预警'].map((v, i) => (
-              <span key={v} className="status-inline">
-                <i className={'st-dot ' + ['online', 'run', 'paused'][i]} />
-                {v} {nodes.filter([online, running, (m: MemberMachineItem) => !online(m) || warning(m)][i]!).length}
+    <HeartbeatClock>
+      <div className="machines-page" data-testid="page-member-machines">
+        <style>{machineStyles}</style>
+        <div className="page-head-block">
+          <header className="page-header">
+            <div className="page-header-left">
+              <span className="page-icon-badge">
+                <Server size={19} />
               </span>
-            ))}
-          </div>
-        </div>
-      </div>
-      {alertsList.length > 0 && (
-        <section className="alert-strip">
-          <div className="alert-strip-head">
-            <strong className="alert-strip-title">
-              <AlertTriangle size={14} />
-              节点版本到期提醒 {alertsList.length} 条
-            </strong>
-            <span className="alert-strip-note">旧版本节点到期后将不再接收新的执行任务，请及时在本机升级节点版本</span>
-            <button className="btn btn-ghost btn-xs" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
-              {alerts ? '收起' : '展开'}
-              <ChevronDown size={12} style={{ transform: alerts ? 'rotate(180deg)' : undefined }} />
-            </button>
-          </div>
-          {alerts && (
-            <div className="alert-strip-body">
-              {alertsList.map((n) => (
-                <div className="alert-item-row" key={n.nodeId}>
-                  <div className="alert-item-left">
-                    <span className="pill pill-amber mono">节点 {n.version}</span>
-                    <b className="alert-item-msg">
-                      {n.hostname} · {versionWarning(n, target)}
-                    </b>
-                    <span className="alert-item-meta">
-                      {systemName(n.osArch)} · {target && '最新版本 ' + target + ' · '}
-                      {n.lastSeenAt ? '心跳 ' + heartbeat(n.lastSeenAt) : '未采集心跳'}
-                    </span>
-                  </div>
-                  <div className="upgrade-actions">
-                    <button className="btn btn-xs btn-secondary" onClick={() => open({ node: n, tab: 2 })}>
-                      查看升级指引
-                    </button>
-                    <VerifyUpgrade node={n} options={props} />
-                  </div>
-                </div>
-              ))}
+              <div>
+                <h1 className="page-title">执行节点</h1>
+                <p className="page-subtitle">
+                  账号下的机器节点，以及团队共享的执行节点。机器归属成员，可同时服务多个团队。
+                </p>
+              </div>
             </div>
-          )}
-        </section>
-      )}
-      <section className="main-card">
-        <aside className="tree-pane">
-          <div className="tree-pane-head">
-            归属 → 服务团队
-            <span className="tree-total">{nodes.length} 台机器</span>
-          </div>
-          <div className="tree-pane-body">
-            <button
-              className={'tree-nav-btn top-level' + (group === 0 ? ' active' : '')}
-              aria-pressed={group === 0}
-              onClick={() => select(0)}
-            >
-              <span className="tree-nav-left">
-                <Layers size={13} />
-                全部执行机器
-              </span>
-              {nodes.length}
-            </button>
-            {[1, 2].map((i) => {
-              const groupRows = groups[i]!;
-              return (
-                <div className="tree-group" key={i}>
-                  <button className="tree-group-head" onClick={() => select(i)}>
-                    <span className="tree-group-left">
-                      {i === 1 ? <User size={13} /> : <Users size={13} />}
-                      {names[i]}
-                      {i === 1 ? '（' + props.memberDisplayName + '）' : <span className="tag-readonly">只读</span>}
-                    </span>
-                    <span className="tree-count">{groupRows.length}</span>
-                  </button>
-                  {i === 1 && (
-                    <button
-                      className={'tree-nav-btn' + (group === i && !team ? ' active' : '')}
-                      aria-pressed={group === i && !team}
-                      onClick={() => select(i)}
-                    >
-                      全部<span>{groupRows.length}</span>
-                    </button>
-                  )}
-                  {teamList.map((t) => {
-                    const count = groupRows.filter((n) => inTeam(n, t.teamId)).length;
-                    const active = group === i && team === t.teamId;
-                    return count > 0 ? (
-                      <button
-                        className={'tree-nav-btn' + (active ? ' active' : '')}
-                        key={t.teamId}
-                        aria-pressed={active}
-                        onClick={() => select(i, t.teamId)}
-                      >
-                        <span className="tree-nav-left truncate">{t.name}</span>
-                        <span>{count}</span>
-                      </button>
-                    ) : null;
-                  })}
-                </div>
-              );
-            })}
-          </div>
-          <div className="tree-pane-foot">机器归属成员，可同时服务多个团队。团队共享节点仅支持只读查看。</div>
-        </aside>
-        <div className="table-pane">
-          <div className="table-toolbar">
-            <div className="filter-pill-bar">
-              {['全部', '在线', '执行中', '离线 / 预警'].map((v, i) => (
+            <div className="page-header-right">
+              {alertsList.length > 0 && (
+                <button className="btn btn-secondary" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
+                  <ShieldAlert size={14} />
+                  版本到期提醒 {alertsList.length} 条
+                </button>
+              )}
+              <button className="btn btn-primary" onClick={() => open('join')}>
+                <Plus size={14} />
+                接入节点
+              </button>
+            </div>
+          </header>
+          <div className="page-tabs-bar">
+            <div className="page-tabs-nav">
+              {names.map((name, i) => (
                 <button
-                  key={v}
-                  className={'filter-pill-btn' + (filter === i ? ' active' : '')}
-                  aria-pressed={i === filter}
-                  onClick={() => {
-                    setFilter(i);
-                    reset();
-                  }}
+                  key={name}
+                  aria-pressed={group === i}
+                  className={'page-tab-btn' + (group === i ? ' active' : '')}
+                  onClick={() => select(i)}
                 >
-                  {v}
-                  <span className="pill-cnt">{filters[i]!.length}</span>
+                  {name}
+                  <span className="page-tab-count">{groups[i]!.length}</span>
                 </button>
               ))}
             </div>
-            <div className="toolbar-right">
-              <label className="search-wrap field-search">
-                <Search size={14} />
-                <input
-                  ref={search}
-                  type="search"
-                  className="input field-input"
-                  aria-label="搜索节点"
-                  placeholder="搜索节点名、系统、团队或任务"
-                  value={q}
-                  onChange={(e) => {
-                    query(e.target.value);
-                    reset();
-                  }}
-                />
-                <span className="kbd">⌘K</span>
-              </label>
-              <Select
-                aria-label="排序方式"
-                className="select toolbar-select"
-                value={sort}
-                onValueChange={(value) => {
-                  order(value);
-                  reset();
-                }}
-              >
-                <option value="load">按负载活跃优先</option>
-                <option value="warn">按离线预警优先</option>
-                <option value="name">按节点名称</option>
-              </Select>
+            <div className="page-tabs-meta">
+              共 {groups[1]!.length} 台个人、{groups[2]!.length} 台团队共享
+              <span className="meta-divider" />
+              {['在线', '执行中', '离线/预警'].map((v, i) => (
+                <span key={v} className="status-inline">
+                  <i className={'st-dot ' + ['online', 'run', 'paused'][i]} />
+                  {v} {nodes.filter([online, running, (m: MemberMachineItem) => !online(m) || warning(m)][i]!).length}
+                </span>
+              ))}
             </div>
           </div>
-          <div className="table-scroll" ref={scroll}>
-            <table className="node-table">
-              <thead>
-                <tr>
-                  {['节点与归属', '服务的团队', '版本与心跳', '状态', '调用方式与当前负载', '操作'].map((name, i) => (
-                    <th key={name} style={{ width: [27, 17, 18, 10, 17, 11][i] + '%' }}>
-                      {name}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((n) => (
-                  <tr key={n.nodeId} className={warning(n) ? 'has-warn' : ''} onClick={() => open({ node: n })}>
-                    <td>
-                      <div className="node-cell">
-                        <span
-                          className={'node-icon-circle ' + (warning(n) ? 'warn' : online(n) ? 'online' : 'offline')}
+        </div>
+        {alertsList.length > 0 && (
+          <section className="alert-strip">
+            <div className="alert-strip-head">
+              <strong className="alert-strip-title">
+                <AlertTriangle size={14} />
+                节点版本到期提醒 {alertsList.length} 条
+              </strong>
+              <span className="alert-strip-note">旧版本节点到期后将不再接收新的执行任务，请及时在本机升级节点版本</span>
+              <button className="btn btn-ghost btn-xs" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
+                {alerts ? '收起' : '展开'}
+                <ChevronDown size={12} style={{ transform: alerts ? 'rotate(180deg)' : undefined }} />
+              </button>
+            </div>
+            {alerts && (
+              <div className="alert-strip-body">
+                {alertsList.map((n) => (
+                  <div className="alert-item-row" key={n.nodeId}>
+                    <div className="alert-item-left">
+                      <span className="pill pill-amber mono">节点 {n.version}</span>
+                      <b className="alert-item-msg">
+                        {n.hostname} · {versionWarning(n, target)}
+                      </b>
+                      <span className="alert-item-meta">
+                        {systemName(n.osArch)} · {target && '最新版本 ' + target + ' · '}
+                        <Heartbeat value={n.lastSeenAt} prefix="心跳 " />
+                      </span>
+                    </div>
+                    <div className="upgrade-actions">
+                      <button className="btn btn-xs btn-secondary" onClick={() => open({ node: n, tab: 2 })}>
+                        查看升级指引
+                      </button>
+                      <VerifyUpgrade node={n} options={props} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+        <section className="main-card">
+          <aside className="tree-pane">
+            <div className="tree-pane-head">
+              归属 → 服务团队
+              <span className="tree-total">{nodes.length} 台机器</span>
+            </div>
+            <div className="tree-pane-body">
+              <button
+                className={'tree-nav-btn top-level' + (group === 0 ? ' active' : '')}
+                aria-pressed={group === 0}
+                onClick={() => select(0)}
+              >
+                <span className="tree-nav-left">
+                  <Layers size={13} />
+                  全部执行机器
+                </span>
+                {nodes.length}
+              </button>
+              {[1, 2].map((i) => {
+                const groupRows = groups[i]!;
+                return (
+                  <div className="tree-group" key={i}>
+                    <button className="tree-group-head" onClick={() => select(i)}>
+                      <span className="tree-group-left">
+                        {i === 1 ? <User size={13} /> : <Users size={13} />}
+                        {names[i]}
+                        {i === 1 ? '（' + props.memberDisplayName + '）' : <span className="tag-readonly">只读</span>}
+                      </span>
+                      <span className="tree-count">{groupRows.length}</span>
+                    </button>
+                    {i === 1 && (
+                      <button
+                        className={'tree-nav-btn' + (group === i && !team ? ' active' : '')}
+                        aria-pressed={group === i && !team}
+                        onClick={() => select(i)}
+                      >
+                        全部<span>{groupRows.length}</span>
+                      </button>
+                    )}
+                    {teamList.map((t) => {
+                      const count = groupRows.filter((n) => inTeam(n, t.teamId)).length;
+                      const active = group === i && team === t.teamId;
+                      return count > 0 ? (
+                        <button
+                          className={'tree-nav-btn' + (active ? ' active' : '')}
+                          key={t.teamId}
+                          aria-pressed={active}
+                          onClick={() => select(i, t.teamId)}
                         >
-                          <MachineIcon node={n} />
-                        </span>
-                        <div className="node-main-text">
-                          <div className="node-line-1">
-                            <strong className="node-name mono" title={n.hostname}>
-                              {n.hostname}
-                            </strong>
-                            <span className="node-arch mono">{systemName(n.osArch)}</span>
-                          </div>
-                          <div className="node-line-2">
-                            {n.owned === false ? (
-                              <span className="tag-readonly">团队共享 · 只读</span>
-                            ) : (
-                              '机器签发：' + n.ownerName
-                            )}
+                          <span className="tree-nav-left truncate">{t.name}</span>
+                          <span>{count}</span>
+                        </button>
+                      ) : null;
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="tree-pane-foot">机器归属成员，可同时服务多个团队。团队共享节点仅支持只读查看。</div>
+          </aside>
+          <div className="table-pane">
+            <div className="table-toolbar">
+              <div className="filter-pill-bar">
+                {['全部', '在线', '执行中', '离线 / 预警'].map((v, i) => (
+                  <button
+                    key={v}
+                    className={'filter-pill-btn' + (filter === i ? ' active' : '')}
+                    aria-pressed={i === filter}
+                    onClick={() => {
+                      setFilter(i);
+                      reset();
+                    }}
+                  >
+                    {v}
+                    <span className="pill-cnt">{filters[i]!.length}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="toolbar-right">
+                <label className="search-wrap field-search">
+                  <Search size={14} />
+                  <input
+                    ref={search}
+                    type="search"
+                    className="input field-input"
+                    aria-label="搜索节点"
+                    placeholder="搜索节点名、系统、团队或任务"
+                    value={q}
+                    onChange={(e) => {
+                      query(e.target.value);
+                      reset();
+                    }}
+                  />
+                  <span className="kbd">⌘K</span>
+                </label>
+                <Select
+                  aria-label="排序方式"
+                  className="select toolbar-select"
+                  value={sort}
+                  onValueChange={(value) => {
+                    order(value);
+                    reset();
+                  }}
+                >
+                  <option value="load">按负载活跃优先</option>
+                  <option value="warn">按离线预警优先</option>
+                  <option value="name">按节点名称</option>
+                </Select>
+              </div>
+            </div>
+            <div className="table-scroll" ref={scroll}>
+              <table className="node-table">
+                <thead>
+                  <tr>
+                    {['节点与归属', '服务的团队', '版本与心跳', '状态', '调用方式与当前负载', '操作'].map((name, i) => (
+                      <th key={name} style={{ width: [27, 17, 18, 10, 17, 11][i] + '%' }}>
+                        {name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((n) => (
+                    <tr key={n.nodeId} className={warning(n) ? 'has-warn' : ''} onClick={() => open({ node: n })}>
+                      <td>
+                        <div className="node-cell">
+                          <span
+                            className={'node-icon-circle ' + (warning(n) ? 'warn' : online(n) ? 'online' : 'offline')}
+                          >
+                            <MachineIcon node={n} />
+                          </span>
+                          <div className="node-main-text">
+                            <div className="node-line-1">
+                              <strong className="node-name mono" title={n.hostname}>
+                                {n.hostname}
+                              </strong>
+                              <span className="node-arch mono">{systemName(n.osArch)}</span>
+                            </div>
+                            <div className="node-line-2">
+                              {n.owned === false ? (
+                                <span className="tag-readonly">团队共享 · 只读</span>
+                              ) : (
+                                '机器签发：' + n.ownerName
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="team-chips-cell">
-                        {n.orgShared
-                          ? '组织共享'
-                          : n.servedTeams.length
-                            ? n.servedTeams.map((t, i) => (
-                                <span className="team-badge" key={i}>
-                                  {t}
-                                </span>
-                              ))
-                            : '—'}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="ver-cell">
-                        <strong className={'ver-main mono' + (warning(n) ? ' warn' : '')}>
-                          节点 {n.version || '—'}
-                        </strong>
-                        <span className={'ver-sub' + (warning(n) ? ' warn' : '')} title={n.lastSeenAt}>
-                          {warning(n) ? (
-                            <>
-                              <AlertTriangle size={10} />
-                              {versionWarning(n, target)}
-                            </>
-                          ) : n.lastSeenAt ? (
-                            '心跳 ' + heartbeat(n.lastSeenAt)
-                          ) : (
-                            '未采集心跳'
-                          )}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="status-inline">
-                        <i
-                          className={'st-dot ' + (n.paused || warning(n) ? 'paused' : online(n) ? 'online' : 'offline')}
-                        />
-                        {machineStatus(n).label}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="load-cell">
-                        <span className={running(n) ? 'load-active' : 'ver-sub'}>
-                          {running(n)
-                            ? '执行中 ' + (n.activeRuns ?? '')
-                            : n.activeRuns === 0 && online(n)
-                              ? '空闲'
+                      </td>
+                      <td>
+                        <div className="team-chips-cell">
+                          {n.orgShared
+                            ? '组织共享'
+                            : n.servedTeams.length
+                              ? n.servedTeams.map((t, i) => (
+                                  <span className="team-badge" key={i}>
+                                    {t}
+                                  </span>
+                                ))
                               : '—'}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="ver-cell">
+                          <strong className={'ver-main mono' + (warning(n) ? ' warn' : '')}>
+                            节点 {n.version || '—'}
+                          </strong>
+                          <span className={'ver-sub' + (warning(n) ? ' warn' : '')} title={n.lastSeenAt}>
+                            {warning(n) ? (
+                              <>
+                                <AlertTriangle size={10} />
+                                {versionWarning(n, target)}
+                              </>
+                            ) : n.lastSeenAt ? (
+                              <Heartbeat value={n.lastSeenAt} prefix="心跳 " />
+                            ) : (
+                              '未采集心跳'
+                            )}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="status-inline">
+                          <i
+                            className={
+                              'st-dot ' + (n.paused || warning(n) ? 'paused' : online(n) ? 'online' : 'offline')
+                            }
+                          />
+                          {machineStatus(n).label}
                         </span>
-                        <span
-                          className={
-                            'pill ' +
-                            (n.enabledCallModes.includes('personal_subscription') ? 'pill-purple' : 'pill-neutral')
-                          }
-                        >
-                          {n.enabledCallModes.length === 2
-                            ? '个人订阅 + 团队 API'
-                            : n.enabledCallModes.includes('personal_subscription')
-                              ? '仅个人订阅'
-                              : n.enabledCallModes.length
-                                ? '仅团队 API'
+                      </td>
+                      <td>
+                        <div className="load-cell">
+                          <span className={running(n) ? 'load-active' : 'ver-sub'}>
+                            {running(n)
+                              ? '执行中 ' + (n.activeRuns ?? '')
+                              : n.activeRuns === 0 && online(n)
+                                ? '空闲'
                                 : '—'}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="row-actions-cell">
-                        {canEdit(n) && (
+                          </span>
+                          <span
+                            className={
+                              'pill ' +
+                              (n.enabledCallModes.includes('personal_subscription') ? 'pill-purple' : 'pill-neutral')
+                            }
+                          >
+                            {n.enabledCallModes.length === 2
+                              ? '个人订阅 + 团队 API'
+                              : n.enabledCallModes.includes('personal_subscription')
+                                ? '仅个人订阅'
+                                : n.enabledCallModes.length
+                                  ? '仅团队 API'
+                                  : '—'}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="row-actions-cell">
+                          {canEdit(n) && (
+                            <button
+                              className="text-action-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                open({ node: n, edit: true });
+                              }}
+                            >
+                              配置
+                            </button>
+                          )}
                           <button
-                            className="text-action-btn"
+                            className="btn btn-xs btn-secondary"
                             onClick={(e) => {
                               e.stopPropagation();
-                              open({ node: n, edit: true });
+                              open({ node: n });
                             }}
                           >
-                            配置
+                            详情
                           </button>
-                        )}
-                        <button
-                          className="btn btn-xs btn-secondary"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            open({ node: n });
-                          }}
-                        >
-                          详情
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!visible.length && (
-              <p className="k-empty" data-testid="member-machines-empty">
-                {nodes.length ? '没有匹配的节点' : '暂无可见节点，请接入一台新机器。'}
-              </p>
-            )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!visible.length && (
+                <p className="k-empty" data-testid="member-machines-empty">
+                  {nodes.length ? '没有匹配的节点' : '暂无可见节点，请接入一台新机器。'}
+                </p>
+              )}
+            </div>
+            <div className="table-footer">
+              <span>
+                显示 {visible.length ? offset + 1 : 0}–{offset + rows.length} / 当前范围共 {visible.length} 台机器（
+                {names[group]}）
+              </span>
+              <TablePagination {...pagination} label="执行节点分页" />
+            </div>
           </div>
-          <div className="table-footer">
-            <span>
-              显示 {visible.length ? offset + 1 : 0}–{offset + rows.length} / 当前范围共 {visible.length} 台机器（
-              {names[group]}）
-            </span>
-            <TablePagination {...pagination} label="执行节点分页" />
-          </div>
-        </div>
-      </section>
-      {drawer === 'join' ? (
-        <Join showNode={(node) => open({ node })} options={props} close={() => open(undefined)} />
-      ) : (
-        drawer && (
-          <MachineDrawer
-            selection={{ ...drawer, node: nodes.find((n) => n.nodeId === drawer.node.nodeId) ?? drawer.node }}
-            options={props}
-            editAllowed={canEdit(drawer.node)}
-            close={() => open(undefined)}
-          />
-        )
-      )}
-    </div>
+        </section>
+        {drawer === 'join' ? (
+          <Join showNode={(node) => open({ node })} options={props} close={() => open(undefined)} />
+        ) : (
+          drawer && (
+            <MachineDrawer
+              selection={{ ...drawer, node: nodes.find((n) => n.nodeId === drawer.node.nodeId) ?? drawer.node }}
+              options={props}
+              editAllowed={canEdit(drawer.node)}
+              close={() => open(undefined)}
+            />
+          )
+        )}
+      </div>
+    </HeartbeatClock>
   );
 }

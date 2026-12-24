@@ -269,7 +269,7 @@ export interface OrchestrationRepository {
   }): Promise<StepRunRecord>;
   listStepRunsByCfv(orgId: string, cfvId: string): Promise<readonly StepRunRecord[]>;
   findStepRun(orgId: string, cfvId: string, stepId: string): Promise<StepRunRecord | undefined>;
-  listStepRunsByWork(orgId: string, workId: string): Promise<readonly StepRunRecord[]>;
+  listStepRunsByWork(orgId: string, workId: string | readonly string[]): Promise<readonly StepRunRecord[]>;
   insertDataObject(input: {
     readonly orgId: string;
     readonly workId?: string | null;
@@ -719,7 +719,12 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
         const rows = await tx
           .select()
           .from(stepRun)
-          .where(and(eq(stepRun.orgId, orgId), eq(stepRun.workId, workId)))
+          .where(
+            and(
+              eq(stepRun.orgId, orgId),
+              typeof workId === 'string' ? eq(stepRun.workId, workId) : inArray(stepRun.workId, [...workId]),
+            ),
+          )
           .orderBy(asc(stepRun.createdAt), asc(stepRun.id));
         return rows.map(toStepRun);
       });
