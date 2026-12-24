@@ -1874,6 +1874,7 @@ function Workspace({
 
   const [agentState, reportAgent] = useState<AgentState>();
   const profileProps = {
+    notify,
     name: persona.displayName,
     email: persona.email,
     summary: activeScopeRoleSummary,

@@ -137,6 +137,17 @@ it.each(['light', 'dark'] as const)(
         if (path.endsWith('/assistant/gateway'))
           return respond({ orgId: active.orgId, teamId: active.teamId, status: 'unconfigured' });
         if (path.endsWith('/me/scopes')) return respond(active.scopes);
+        if (path.endsWith('/me/connections'))
+          return respond({
+            externalLinks: [],
+            authorizedClients: [],
+            personalAccessTokens: [],
+            notificationPreferences: [],
+          });
+        if (path.endsWith('/me/github/start'))
+          return Promise.resolve(
+            Response.json({ detail: '请管理员配置 GitHub OAuth 应用并启用设备授权。' }, { status: 409 }),
+          );
         if (path.endsWith('/me/profile')) return respond({ member: { name: '组织管理员', orgId: active.orgId } });
         if (path.endsWith('/me/permissions'))
           return respond({
@@ -876,6 +887,12 @@ it.each(['light', 'dark'] as const)(
       await press(el.querySelector('[data-testid=quota-drawer] header button'));
       await press(get('user-menu-trigger-topbar'));
       await press(get('open-profile'));
+      await press(el.querySelector('.pc-accounts .pc-entry'));
+      expect(get('toast-stack')?.querySelector('[data-tone=error]')?.textContent).toContain(
+        '请管理员配置 GitHub OAuth',
+      );
+      expect(get('profile-drawer')?.textContent).not.toContain('请管理员配置');
+      expect(get('profile-drawer')?.textContent).not.toContain('重新加载个人设置');
       await press(el.querySelector('[data-language=en]'));
       await press(get('profile-theme-toggle'));
       await render('/repos');

@@ -68,6 +68,10 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       act(() => {
         (b9.container.querySelector('#tab-fasfile') as HTMLButtonElement).click();
       });
+      expect(b9.container.querySelector('.fasfile-kv-table')?.textContent).toContain('结算写操作');
+      act(() =>
+        b9.container.querySelector<HTMLButtonElement>('#panel-fasfile .process-modes button:last-child')!.click(),
+      );
       expect(b9.container.querySelector('[data-testid="fasfile-readonly-code-xinghe/trade-core"]')).not.toBeNull();
       expect(b9.container.querySelector('[data-testid="fasfile-pr-link-xinghe/trade-core"]')).not.toBeNull();
 
@@ -168,6 +172,17 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(container.querySelector('.proposal-history')?.textContent).toContain('已确认');
       click('.proposal-strip-head button');
       expect(container.querySelector('.proposal-trigger')?.getAttribute('aria-expanded')).toBe('false');
+      click('#panel-processes .row-actions-cell .btn-secondary');
+      click('dialog .process-modes button:last-child');
+      const lines = Array.from(container.querySelectorAll('.process-line code'), (n) => n.textContent);
+      expect(lines).toHaveLength(29);
+      expect(lines[0]).toBe('# fasrun/workflows/small-change.yaml');
+      expect(lines[2]).toBe('version: v1.0');
+      expect(lines[7]).toBe('  - mode: all # 全部满足');
+      expect(lines[13]).toBe('    actor: "系统" # system');
+      expect(lines[24]).toBe('defaults:');
+      expect(container.querySelector('.process-source-bar')?.textContent).toContain('29 行');
+      click('.drawer-footer .btn-secondary');
       click('#panel-processes .filter-pill-btn:nth-child(3)');
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(3);
       expect(panel.textContent).toContain('依赖安全修复');
@@ -250,6 +265,52 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     }
   });
 
+  it('creates a team process with structured rules, step identities and version notes', async () => {
+    const saveProcess = vi.fn().mockResolvedValue(undefined);
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage teamName="核心研发组" state={state} actions={{ saveProcess }} canEditKnowledge />,
+    );
+    const click = async (sel: string) =>
+      act(async () => {
+        container.querySelector<HTMLButtonElement>(sel)!.click();
+        await Promise.resolve();
+      });
+    const fill = (selector: string, value: string) =>
+      act(() => {
+        const field = container.querySelector<HTMLInputElement>(selector)!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    try {
+      await click('.page-header-right .btn-primary');
+      expect(container.querySelector('.drawer-title')?.textContent).toBe('新建团队处理流程');
+      expect(container.querySelector<HTMLInputElement>('dialog input[readonly]')?.value).toBe('核心研发组');
+      expect(container.querySelectorAll('.process-step-row')).toHaveLength(4);
+      fill('dialog input[required]', '紧急修复');
+      fill('.process-rules input', '工单类型 = 缺陷；规模 = 标准');
+      fill('[aria-label="执行人 4"]', '项目负责人');
+      fill('.process-parameters input', '需求评审 12 小时');
+      await click('.drawer-footer .btn-primary');
+      expect(saveProcess).toHaveBeenCalledOnce();
+      const draft: unknown = saveProcess.mock.calls[0]![0];
+      expect(draft).toHaveProperty('templateKey', expect.stringMatching(/^flow-/));
+      expect(draft).toMatchObject({
+        name: '紧急修复',
+        expectedVersion: 0,
+        gateTimeoutHours: 12,
+        maxReplans: 3,
+        frontPhaseDefinition: {
+          teamName: '核心研发组',
+          changeNote: '初始版本创建',
+          conditions: [{ type: 'all', rules: ['bug', 'standard'] }],
+          steps: ['system.receive', 'agent.draft_spec', 'system.check_spec', 'human.confirm'],
+        },
+      });
+      expect(draft).toHaveProperty('frontPhaseDefinition.stepDetails.3.actor', '项目负责人');
+    } finally {
+      unmount();
+    }
+  });
   it('B9 groups versions, preserves unknown fields and keeps failed drafts open', async () => {
     const saveProcess = vi.fn().mockRejectedValueOnce(Error('保存失败')).mockResolvedValue(undefined);
     const f = {
@@ -279,9 +340,26 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(1);
       expect(panel.textContent).toContain('24 次');
       expect(panel.textContent).toContain('进行中 2 项');
+      await click('#panel-processes .row-actions-cell .btn-secondary');
+      expect(container.querySelector('.drawer-sub-row')?.textContent).toContain('v2.0 · 当前');
+      expect(container.querySelector('dialog .process-preview')?.textContent).toContain('fasrun/workflows/');
+      expect(container.querySelector('dialog .process-source')).toBeNull();
+      await click('dialog .process-preview button:nth-child(2)');
+      expect(container.querySelector('dialog .process-source')?.textContent).toContain('version: v2.0');
+      await click('.process-versions button:last-child');
+      expect(container.querySelector('dialog .process-source')?.textContent).toContain('version: v1.0');
+      expect(container.querySelector('.drawer-footer .btn-primary')).toBeNull();
+      await click('.drawer-footer .btn-secondary');
       await click('.filter-pill-btn:nth-child(2)');
       await click('.text-action-btn');
+      expect(container.querySelector('.drawer-sub-row')?.textContent).toContain('v2.0 → v2.1');
+      await click('.drawer-back');
+      expect(container.querySelector('dialog .process-preview')).not.toBeNull();
+      await click('.drawer-footer .btn-primary');
       await click('dialog .chapter-chip:nth-child(2) input');
+      await click('.drawer-back');
+      expect(container.querySelector('dialog dialog')?.textContent).toContain('放弃修改');
+      await click('dialog dialog .btn-secondary');
       const block = '[data-testid="process-spec-levels"]';
       expect(container.querySelector<HTMLInputElement>(block + ' tbody tr:nth-child(2) input')!.checked).toBe(true);
       await click(block + ' tbody tr:first-child input');
@@ -295,6 +373,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
           expectedVersion: 2,
           frontPhaseDefinition: {
             ...f.frontPhaseDefinition,
+            majorVersion: 2,
             specLevels: { allowed: ['small', 'standard', 'clarify'], defaultLevel: 'small' },
           },
         }),
@@ -307,27 +386,100 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       unmount();
     }
   }, 30000);
-  it('validates headings in the edited draft even when the task identifier remains', () => {
-    const { container, unmount } = renderElement(<KnowledgeAndProcessesPage state={state} actions={{}} />);
-    try {
-      const click = (selector: string) =>
-        act(() => {
-          (container.querySelector(selector) as HTMLButtonElement).click();
+  it('protects default headings and validates missing sections even if the task ID remains', () => {
+    for (const valid of [true, false]) {
+      const specTemplates = state.specTemplates.map((t) =>
+        t.layer === 'tasks' && !valid ? { ...t, bodyMarkdown: '## 验证说明\nT001' } : t,
+      );
+      const { container, unmount } = renderElement(
+        <KnowledgeAndProcessesPage state={{ ...state, specTemplates }} actions={{}} />,
+      );
+      try {
+        const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+        click('#tab-spec_templates');
+        click('.template-item:nth-last-of-type(1)');
+        const toolbar = '#panel-spec_templates .process-preview';
+        expect(container.querySelector(toolbar)?.textContent).toContain('tasks.md');
+        click(toolbar + ' .process-modes button:last-child');
+        expect(container.querySelector('[aria-label="模板源码"]')?.textContent).toContain('T001');
+        expect(container.querySelector('.template-card')).toBeNull();
+        click('[data-testid="spec-template-validate-btn"]');
+        const result = container.querySelector('[data-testid="spec-template-validation-msg"]')?.textContent;
+        expect(result).toContain(valid ? '校验通过' : '校验失败，缺少 任务');
+        click(toolbar + ' .process-modes button:first-child');
+        expect(container.querySelector('.template-card')).not.toBeNull();
+      } finally {
+        unmount();
+      }
+    }
+  });
+  it('appends and removes a custom chapter without changing the fixed headings or nested examples', async () => {
+    const saveTemplate = vi.fn().mockResolvedValue(undefined);
+    const base = '## 目标\n## 范围\n## 用户场景\n### US-1 用户目标\nR-example-001\n## 成功标准\n## 待澄清';
+    const after = base + '\n\n## 安全目标\n\n';
+    for (const [index, bodyMarkdown] of [base, after].entries()) {
+      const item = { ...state.specTemplates[0]!, bodyMarkdown, templateVersion: index + 1 };
+      const { container, unmount } = renderElement(
+        <KnowledgeAndProcessesPage
+          state={{ ...state, specTemplates: [item] }}
+          actions={{ saveTemplate }}
+          canEditKnowledge
+        />,
+      );
+      const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+      try {
+        click('#tab-spec_templates');
+        expect(container.querySelectorAll('.chapter-list .chapter-chip')).toHaveLength(5);
+        expect(container.querySelectorAll('.custom-chapter')).toHaveLength(index);
+        if (index === 0) {
+          click('.chapter-add');
+          const field = container.querySelector<HTMLInputElement>('dialog input[required]')!;
+          act(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '安全目标');
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+        } else {
+          click('.custom-chapter button');
+        }
+        await act(async () => {
+          container.querySelector<HTMLButtonElement>('dialog button[type="submit"]')!.click();
+          await Promise.resolve();
         });
-      click('#tab-spec_templates');
-      click('.template-item:nth-last-of-type(1)');
-      const editor = container.querySelector('details textarea') as HTMLTextAreaElement;
-      const validate = '[data-testid="spec-template-validate-btn"]';
-      const feedback = '[data-testid="spec-template-validation-msg"]';
-      click(validate);
-      expect(container.querySelector(feedback)?.textContent).toContain('校验通过');
-      act(() => {
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(editor, '## 验证说明\nT001');
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      click(validate);
-      expect(container.querySelector(feedback)?.textContent).toContain('校验失败');
-      expect(container.querySelector(feedback)?.textContent).toContain('任务');
+        expect(saveTemplate).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            expectedVersion: index + 1,
+            layer: 'requirements',
+            bodyMarkdown: index === 0 ? after : base + '\n\n',
+          }),
+        );
+      } finally {
+        unmount();
+      }
+    }
+  });
+  it('switches the primary action to create a guideline and previews the selected policy', () => {
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage
+        state={state}
+        actions={{ saveProcess: vi.fn(), saveGuideline: vi.fn() }}
+        canEditKnowledge
+      />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    try {
+      click('#tab-guidelines');
+      const action = '.page-header-right .btn-primary';
+      expect(container.querySelector(action)?.textContent).toContain('新建规范');
+      click(action);
+      expect(container.querySelector('dialog .drawer-title')?.textContent).toBe('新建规范');
+      click('dialog .fr-drawer-close');
+      click('#panel-guidelines .row-actions-cell button');
+      expect(container.querySelector('dialog .drawer-sub-row')?.textContent).toContain('组织规范 · 只读');
+      click('dialog .process-modes button:last-child');
+      expect(container.querySelector('dialog .process-source-bar')?.textContent).toContain('org-policies/');
+      click('dialog .fr-drawer-close');
+      click('#tab-processes');
+      expect(container.querySelector(action)?.textContent).toContain('新建流程');
     } finally {
       unmount();
     }

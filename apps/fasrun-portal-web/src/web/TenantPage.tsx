@@ -601,8 +601,11 @@ export function TenantPage(props: Props) {
         .map((f) => ({
           ...f,
           rawYaml: f.rawContent,
-          reviewPrUrl:
-            (data.providers[f.repo] ?? 'github') === 'github' ? 'https://github.com/' + f.repo + '/compare' : '',
+          reviewPrUrl: f.prReviewUrl?.startsWith('https://')
+            ? f.prReviewUrl
+            : (data.providers[f.repo] ?? 'github') === 'github'
+              ? 'https://github.com/' + f.repo + '/compare'
+              : '',
         })),
       repoSettings: data.repos.map((r) => ({
         repo: r.repo,
@@ -623,6 +626,7 @@ export function TenantPage(props: Props) {
     if (path === '/knowledge')
       return (
         <KnowledgeAndProcessesPage
+          teamName={session.teamName ?? msg('全部团队')}
           key={JSON.stringify([session.orgId, session.teamId])}
           state={state}
           actions={{

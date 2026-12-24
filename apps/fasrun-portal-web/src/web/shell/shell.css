@@ -1292,14 +1292,6 @@
 .fr-shell .nav-group-title {
   order: -1;
 }
-.fr-shell[data-surface='admin'] .workspace-card {
-  padding-block: 7px;
-}
-.fr-shell[data-surface='admin'] .workspace-sub-row {
-  line-height: 1.3;
-  margin-top: 0;
-  font-size: 11.5px;
-}
 .fr-shell .nav-group::before {
   order: -2;
 }
@@ -1326,16 +1318,6 @@
   outline-offset: -2px;
 }
 
-.fr-shell[data-surface='admin'] .workspace-sub-row .role-mini-badge {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-tertiary);
-  font: inherit;
-}
-.fr-shell[data-surface='admin'] .workspace-sub::after {
-  content: ' ·';
-}
 .fr-shell .quota-card {
   line-height: 1.5;
 }
@@ -1416,9 +1398,6 @@
   top: calc(100% + 6px);
   left: 0;
   right: auto;
-  width: 268px;
-}
-.fr-shell:not([data-surface='admin']) .fr-scope {
   width: 256px;
 }
 .fr-shell .shell-pop > button {

@@ -241,8 +241,7 @@
 .pc-item button:not(.fr-btn) {
   font-size: 12px;
 }
-.pc-item button.pc-danger,
-.pc-body [role='alert'] {
+.pc-item button.pc-danger {
   color: var(--fasrun-color-danger, #c53030);
 }
 .pc-item button:not(.pc-entry):hover,

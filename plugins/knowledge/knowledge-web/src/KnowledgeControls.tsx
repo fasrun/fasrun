@@ -1,5 +1,15 @@
 import { useId, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
-import { animateDrawerExit, TablePagination, usePagedRows, Copy, Search, X } from '@fasrun/ui';
+import {
+  animateDrawerExit,
+  TablePagination,
+  usePagedRows,
+  Copy,
+  Search,
+  X,
+  ArrowLeft,
+  Eye,
+  FileText,
+} from '@fasrun/ui';
 
 export function CopyText({ value, label = '复制' }: { value: string; label?: string }) {
   const [feedback, set] = useState('');
@@ -66,6 +76,7 @@ function Layer({
   useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
+    if (!el.querySelector('[autofocus]')) el.focus({ preventScroll: true });
     return () => {
       if (el.classList.contains('fr-drawer-motion')) animateDrawerExit(el);
       el.close();
@@ -102,6 +113,8 @@ function Layer({
 export function Sheet({
   title,
   badges,
+  footerNote,
+  back,
   close,
   children,
   actions,
@@ -113,22 +126,24 @@ export function Sheet({
 }: {
   title: string;
   badges?: ReactNode;
+  footerNote?: ReactNode;
+  back?: (() => void) | undefined;
   close: () => void;
   children: ReactNode;
   actions?: ReactNode;
   save?: () => Promise<void>;
-  submit?: string;
+  submit?: ReactNode;
   small?: boolean;
   dirty?: boolean;
   tabs?: ReactNode;
 }) {
-  const [discard, setDiscard] = useState(false),
+  const [discard, setDiscard] = useState<'close' | 'back'>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const form = useId();
   function cancel() {
     if (!busy) {
-      if (dirty) setDiscard(true);
+      if (dirty) setDiscard('close');
       else close();
     }
   }
@@ -140,6 +155,17 @@ export function Sheet({
             <div className="drawer-sub-row">{badges}</div>
             <h2 className="drawer-title">{title}</h2>
           </div>
+          {back && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm drawer-back"
+              disabled={busy}
+              onClick={() => (dirty ? setDiscard('back') : back())}
+            >
+              <ArrowLeft size={13} />
+              返回详情
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-ghost fr-drawer-close"
@@ -177,8 +203,8 @@ export function Sheet({
           {error}
         </div>
       )}
-      <footer className="drawer-footer">
-        <span className="wf-sub">{save && !small ? '保存后保留历史记录' : ''}</span>
+      <footer className="drawer-footer fr-drawer-footer-compact">
+        <span className="wf-sub">{footerNote ?? (save && !small ? '保存后保留历史记录' : '')}</span>
         <div className="k-row">
           <button className="btn btn-secondary btn-sm" disabled={busy} onClick={cancel}>
             {save ? '取消' : '关闭'}
@@ -192,13 +218,13 @@ export function Sheet({
         </div>
       </footer>
       {discard && (
-        <Layer small title="放弃未保存的修改？" close={() => setDiscard(false)}>
+        <Layer small title="放弃未保存的修改？" close={() => setDiscard(undefined)}>
           <h2 className="drawer-header">放弃未保存的修改？</h2>
           <footer className="drawer-footer">
-            <button className="btn btn-secondary" onClick={() => setDiscard(false)}>
+            <button className="btn btn-secondary" onClick={() => setDiscard(undefined)}>
               继续编辑
             </button>
-            <button className="btn btn-danger-soft" onClick={close}>
+            <button className="btn btn-danger-soft" onClick={discard === 'back' ? back : close}>
               放弃修改
             </button>
           </footer>
@@ -234,4 +260,101 @@ export function useTablePage<T>(items: readonly T[], label: string) {
       </div>
     ),
   };
+}
+
+export function PreviewModes({
+  label,
+  source,
+  showSource,
+  format = 'YAML 源码',
+}: {
+  format?: string;
+  label: string;
+  source: boolean;
+  showSource: (value: boolean) => void;
+}) {
+  return (
+    <div className="process-modes" role="group" aria-label={label}>
+      <button type="button" aria-pressed={!source} onClick={() => showSource(false)}>
+        <Eye size={14} />
+        渲染视图
+      </button>
+      <button type="button" aria-pressed={source} onClick={() => showSource(true)}>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <path d="m9 6-6 6 6 6m6-12 6 6-6 6" />
+        </svg>
+        {format}
+      </button>
+    </div>
+  );
+}
+export function PreviewToolbar({
+  path,
+  label,
+  source,
+  showSource,
+  format,
+  value,
+  copyLabel,
+}: {
+  path: string;
+  label: string;
+  source: boolean;
+  showSource: (value: boolean) => void;
+  format?: string;
+  value: string;
+  copyLabel?: string;
+}) {
+  return (
+    <div className="source-preview-bar process-preview">
+      <span className="mono">
+        <FileText size={15} />
+        <span className="process-path" title={path}>
+          {path}
+        </span>
+      </span>
+      <PreviewModes label={label} format={format ?? 'YAML 源码'} source={source} showSource={showSource} />
+      <CopyText label={copyLabel ?? '复制'} value={value} />
+    </div>
+  );
+}
+
+export function NumberedSource({
+  label,
+  lines,
+  version,
+  path,
+}: {
+  label: string;
+  lines: string[];
+  version: string;
+  path: string;
+}) {
+  return (
+    <section className="process-source">
+      <div className="process-source-bar">
+        <span className="process-path" title={path}>
+          {path}
+        </span>
+        <span>· {version}</span>
+        <span>{lines.length} 行</span>
+      </div>
+      <div className="process-lines" role="region" aria-label={label} tabIndex={0}>
+        {lines.map((line, i) => (
+          <div key={i} className="process-line">
+            <span aria-hidden="true">{i + 1}</span>
+            <code>{line}</code>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
