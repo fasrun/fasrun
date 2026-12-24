@@ -228,6 +228,7 @@ export const NodeStreamFrameKindSchema = z.enum([
   'dispatch',
   'cancel',
   'input_answer',
+  'question',
   'takeover',
   'status',
   'log',

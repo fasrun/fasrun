@@ -1,6 +1,6 @@
 // Real PostgreSQL + mTLS gRPC integration tests for minimal observability set, sanitized logs, and offline telemetry disk spooling/eviction/replay (SF-7 T006, D-6, R-insight-001, TC-OBS-001, TC-OBS-002).
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { generateEphemeralMtlsCerts } from './test-mtls.js';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -13,7 +13,6 @@ import {
 } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import {
-  computePemCertFingerprint256,
   createNodeGrpcClient,
   createNodeTelemetrySpooler,
   type NodeGrpcClient,
@@ -48,102 +47,6 @@ afterEach(async () => {
   for (const db of dbs.splice(0)) await db.drop();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
-function generateEphemeralMtlsCerts() {
-  const dir = mkdtempSync(join(tmpdir(), 'fasrun-obs-mtls-'));
-  tempDirs.push(dir);
-  const openssl = (args: string[]) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
-
-  openssl([
-    'req',
-    '-x509',
-    '-newkey',
-    'rsa:2048',
-    '-nodes',
-    '-keyout',
-    'ca.key',
-    '-out',
-    'ca.crt',
-    '-days',
-    '1',
-    '-subj',
-    '/CN=fasrun-obs-test-ca',
-  ]);
-  writeFileSync(join(dir, 'server.ext'), 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n');
-  openssl([
-    'req',
-    '-newkey',
-    'rsa:2048',
-    '-nodes',
-    '-keyout',
-    'server.key',
-    '-out',
-    'server.csr',
-    '-subj',
-    '/CN=localhost',
-  ]);
-  openssl([
-    'x509',
-    '-req',
-    '-in',
-    'server.csr',
-    '-CA',
-    'ca.crt',
-    '-CAkey',
-    'ca.key',
-    '-CAcreateserial',
-    '-out',
-    'server.crt',
-    '-days',
-    '1',
-    '-extfile',
-    join(dir, 'server.ext'),
-  ]);
-  writeFileSync(join(dir, 'client.ext'), 'extendedKeyUsage=clientAuth\n');
-  openssl([
-    'req',
-    '-newkey',
-    'rsa:2048',
-    '-nodes',
-    '-keyout',
-    'client.key',
-    '-out',
-    'client.csr',
-    '-subj',
-    '/CN=obs-node-1',
-  ]);
-  openssl([
-    'x509',
-    '-req',
-    '-in',
-    'client.csr',
-    '-CA',
-    'ca.crt',
-    '-CAkey',
-    'ca.key',
-    '-CAcreateserial',
-    '-out',
-    'client.crt',
-    '-days',
-    '1',
-    '-extfile',
-    join(dir, 'client.ext'),
-  ]);
-
-  const caCertPem = readFileSync(join(dir, 'ca.crt'));
-  const serverCertPem = readFileSync(join(dir, 'server.crt'));
-  const serverKeyPem = readFileSync(join(dir, 'server.key'));
-  const clientCertPem = readFileSync(join(dir, 'client.crt'));
-  const clientKeyPem = readFileSync(join(dir, 'client.key'));
-  return {
-    caCertPem,
-    serverCertPem,
-    serverKeyPem,
-    clientCertPem,
-    clientKeyPem,
-    clientFingerprint: computePemCertFingerprint256(clientCertPem),
-  };
-}
 
 async function waitFor(predicate: () => boolean, timeoutMs = 8000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -334,7 +237,7 @@ describe('Full-chain OpenTelemetry minimal observability set & node mTLS offline
       createdBy: 'sys',
     });
 
-    const certs = generateEphemeralMtlsCerts();
+    const certs = generateEphemeralMtlsCerts(tempDirs);
     const receivedOnCore: Array<{ nodeId: string; spoolSeq: number; envelope: TelemetryEnvelope }> = [];
     const coreCollector = createInMemoryTelemetryCollector();
 

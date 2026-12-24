@@ -278,12 +278,13 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
           .select()
           .from(executionRun)
           .where(and(eq(executionRun.orgId, orgId), eq(executionRun.id, runId)));
-        if (!existing) return undefined;
+        if (!existing || ['completed', 'failed', 'cancelled', 'taken_over'].includes(existing.status)) return undefined;
 
         const [updated] = await tx
           .update(executionRun)
           .set({
             status: finalStatus,
+            queueReason: null,
             finishedAt: now,
             updatedAt: now,
             version: sql`${executionRun.version} + 1`,

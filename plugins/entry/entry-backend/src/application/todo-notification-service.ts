@@ -53,6 +53,12 @@ export interface OutboxChannelDeliveryAdapter {
 }
 
 export interface CreateTodoNotificationServiceOptions {
+  readonly onTodoResolved?: (
+    event: Pick<
+      ResolveTodoInput,
+      'orgId' | 'decision' | 'selectedOptionId' | 'answerText' | 'actorId' | 'requestId'
+    > & { todo: TodoItem },
+  ) => Promise<void>;
   readonly repository: EntryTodoNotificationRepository;
   readonly audit: AuditService;
   readonly eventHub?: EntryEventStreamHub;
@@ -246,6 +252,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       }
 
       const primary = outcome.todos[0]!;
+      // Only the winning transaction may drive a work gate.
+      await options.onTodoResolved?.({ ...input, todo: primary });
       await options.channelSync?.onGateResolved?.({
         orgId: input.orgId,
         gateId: primary.gateId,

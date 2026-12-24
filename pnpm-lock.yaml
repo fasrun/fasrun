@@ -387,6 +387,15 @@ importers:
       '@fasrun/plugin-environment-backend':
         specifier: workspace:*
         version: link:../../plugins/environment/environment-backend
+      '@fasrun/plugin-environment-backend-module-agy':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-backend-module-agy
+      '@fasrun/plugin-environment-backend-module-claude-code':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-backend-module-claude-code
+      '@fasrun/plugin-environment-backend-module-codex':
+        specifier: workspace:*
+        version: link:../../plugins/environment/environment-backend-module-codex
       '@fasrun/plugin-environment-common':
         specifier: workspace:*
         version: link:../../plugins/environment/environment-common

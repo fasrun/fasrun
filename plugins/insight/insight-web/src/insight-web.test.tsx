@@ -151,3 +151,95 @@ describe('@fasrun/plugin-insight-web C2 Observable Traces', () => {
     }
   }, 30_000);
 });
+
+it('loads a trace outside the first page and correlates the execution step, log and receipt', async () => {
+  const traceId = 'c'.repeat(32),
+    workId = 'wrk_test',
+    executionId = 'run_test',
+    teamId = 'team_test';
+  const ids = { traceId, workId, executionId, teamId, orgId: MAIN_ORG };
+  const row = {
+    ...XINGHE_OBSERVABLE_TRACES[0]!,
+    ...ids,
+    workKey: workId,
+    executionCode: executionId,
+    spans: [],
+    logs: [],
+    usageReconciliation: null,
+  };
+  const span = {
+    ...ids,
+    kind: 'step_run' as const,
+    name: 'execute',
+    status: 'ok' as const,
+    parentSpanId: null,
+    spanId: 'span_test',
+    controlFlowVersion: 'cfv_test',
+    stepId: 'execute_work',
+    startTimeMs: 1,
+    endTimeMs: 3,
+    durationMs: 2,
+    events: [],
+    attributes: { stepRunId: 'stp_test' },
+  };
+  const searchTraces = vi.fn(() => Promise.resolve([row]));
+  const loadTrace = vi.fn(() =>
+    Promise.resolve({
+      ...ids,
+      source: 'postgres' as const,
+      rootSpans: [{ span, children: [] }],
+      spans: [span],
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        personalSubscriptionCalls: 0,
+        teamApiCalls: 0,
+        byModel: [],
+      },
+      logs: [
+        {
+          ...ids,
+          spanId: span.spanId,
+          stepId: span.stepId,
+          component: 'node',
+          plugin: 'environment',
+          timestamp: '2026-01-01',
+          message: '执行日志分片',
+          level: 'info' as const,
+          attributes: { seq: 9, stream: 'stdout', length: 20 },
+        },
+      ],
+      auditEvents: [
+        {
+          id: 'evt_test',
+          actorId: 'user',
+          requestId: 'receipt_test',
+          action: 'orchestration.execution.dispatched',
+          createdAt: '2026-01-01',
+          payload: {},
+        },
+      ],
+    }),
+  );
+  const { container, unmount } = renderElement(
+    <AdminTracesPage
+      state={{ orgId: MAIN_ORG, orgName: '测试', teamId, teamName: '测试组', traces: [] }}
+      actions={{ searchTraces, loadTrace }}
+      initialWorkFilter={workId}
+      initialTraceId={traceId}
+    />,
+  );
+  try {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    expect(searchTraces).toHaveBeenCalledWith({ key: 'traceId', value: traceId }, expect.anything());
+    expect(loadTrace).toHaveBeenCalledWith(traceId, expect.anything());
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="trace-span-span_test"]')!.click());
+    for (const id of ['cfv_test', 'stp_test', '执行日志分片 #9', 'receipt_test'])
+      expect(container.textContent).toContain(id);
+  } finally {
+    unmount();
+  }
+});

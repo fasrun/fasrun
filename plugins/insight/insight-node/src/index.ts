@@ -57,7 +57,7 @@ export interface StepRunTelemetryInput {
   readonly parentSpanId?: string | null;
   readonly orgId: string;
   readonly workId: string;
-  readonly executionId: string;
+  readonly executionId: string | null;
   readonly controlFlowVersion: string;
   readonly stepId: string;
   readonly teamId: string;
@@ -117,7 +117,7 @@ export interface GateWaitTelemetryInput {
   readonly parentSpanId?: string | null;
   readonly orgId: string;
   readonly workId: string;
-  readonly executionId: string;
+  readonly executionId: string | null;
   readonly controlFlowVersion: string;
   readonly stepId: string;
   readonly teamId: string;

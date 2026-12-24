@@ -106,6 +106,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         : undefined;
 
       const query = request.query as {
+        traceId?: string;
         workId?: string;
         executionId?: string;
         teamId?: string;
@@ -122,6 +123,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
 
       const items = await options.insightQueryService.searchTraces({
         orgId: principal.orgId,
+        ...(query.traceId ? { traceId: query.traceId } : {}),
         ...(query.workId ? { workId: query.workId } : {}),
         ...(query.executionId ? { executionId: query.executionId } : {}),
         ...(query.teamId ? { teamId: query.teamId } : {}),

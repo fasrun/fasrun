@@ -1,3 +1,6 @@
+import { generateEphemeralMtlsCerts } from './test-mtls.js';
+import { createNodeGrpcClient } from '@fasrun/plugin-environment-backend';
+import { vi } from 'vitest';
 import { createSpecRepository, syncCurrentSpecs } from '@fasrun/plugin-spec-backend';
 import { defaultMappings, type IntegrationHealthOverview } from '@fasrun/plugin-connect-common';
 // TC-ONB-001 · R-orchestration-013. Stub upstream GitHub, Jira and Feishu HTTP responses.
@@ -61,6 +64,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     user: { id: user, login: 'same-login' },
     body: 'test',
   });
+  const tempDirs: string[] = [];
+  const certs = generateEphemeralMtlsCerts(tempDirs);
+  let bio = '';
+  const comments = new Set<string>();
   const server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
     if (path.startsWith('/repo.git/')) {
@@ -122,6 +129,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     }
     const currentRepo = /^\/repos\/(fasrun\/(?:app-a|special-repo|app-b))(?:\/|$)/.exec(path)?.[1] ?? repo;
     const base = '/repos/' + currentRepo;
+    if (path === '/users/same-login') {
+      res.end(JSON.stringify({ id: 42, login: 'same-login', bio }));
+      return;
+    }
+    if (path.endsWith('/comments')) {
+      if (req.method === 'POST') comments.add(String(req.headers['idempotency-key']));
+      res.end('[]');
+      return;
+    }
     const blob = (text: string) => ({ encoding: 'base64', content: Buffer.from(text).toString('base64') });
     const endpoints: Record<string, unknown> = {
       '/user': { login: 'maintainer' },
@@ -283,15 +299,6 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       ]),
     );
     expect(await createGovernanceRepository(database).listBudgetPolicies(orgId)).toHaveLength(1);
-    await createIdentityDirectoryRepository(database).upsertExternalAccountLink({
-      orgId,
-      provider: 'github',
-      externalUserId: '42',
-      externalUsername: 'same-login',
-      memberId,
-      status: 'linked',
-      createdBy: memberId,
-    });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const local = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
     const connectModule = new URL('../../fasrun-connect-svc/src/host.ts', import.meta.url);
@@ -309,7 +316,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const port = (socket.address() as AddressInfo).port;
     await new Promise<void>((resolve) => socket.close(() => resolve()));
     let hideUsage = false;
+    let budgetChecks = 0;
     core = createCoreHost({
+      nodeGrpc: {
+        host: '127.0.0.1',
+        port: 0,
+        tls: { caCertPem: certs.caCertPem, serverCertPem: certs.serverCertPem, serverKeyPem: certs.serverKeyPem },
+      },
       logger,
       env: {
         FASRUN_CORE_DATABASE_URL: db.appUrl,
@@ -319,15 +332,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       },
       auth: {
         authenticate: (id) => Promise.resolve({ orgId, principalId: id, memberId: id, kind: 'member' }),
-        authorize: ({ principal, permission }) =>
-          Promise.resolve({
+        authorize: ({ principal, permission }) => {
+          if (permission === 'budget.manage') {
+            budgetChecks++;
+            return Promise.resolve({ allowed: false });
+          }
+          return Promise.resolve({
             allowed:
               permission === 'cost.view'
                 ? !hideUsage
                 : permission === 'policy.confirm'
                   ? principal.memberId === security
                   : permission !== 'integration.manage' || principal.memberId === memberId,
-          }),
+          });
+        },
       },
     });
     await core.backend.start();
@@ -478,6 +496,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await request('knowledge/v1/repos/sync', { repo });
     expect((await request<{ readOnly: boolean }>('knowledge/v1/fasfile?repo=' + repo)).readOnly).toBe(true);
     expect(JSON.stringify(await request('spec/v1/current?repo=' + repo))).toContain('R-orders-001');
+    const challenge = await request<{ mode: string; id: string; code: string }>('identity/v1/me/github/start', {});
+    expect(challenge.mode).toBe('connector');
+    const verifyLogin = { id: challenge.id, repo, login: 'same-login' };
+    await request('identity/v1/me/github/verify', verifyLogin, memberId, 422);
+    bio = challenge.code;
+    expect(await request('identity/v1/me/github/verify', verifyLogin)).toEqual({ linked: true });
+    await request('identity/v1/me/github/verify', verifyLogin, memberId, 410);
     const created = await request<{ work: { id: string } }>(works, payload, memberId, 201);
     expect(
       (await request<{ authorizationRecordId: string }>(works + '/' + created.work.id)).authorizationRecordId,
@@ -564,6 +589,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       dispatchQueue: [],
     });
     expect((await scoped('entry/v1/admin-runtime', undefined, other)).statusCode).toBe(403);
+    expect(budgetChecks).toBe(0);
     const summaryPath = 'entry/v1/workbench-summary';
     expect((await scoped(summaryPath, secondTeam.id)).json()).toMatchObject({
       teamId: secondTeam.id,
@@ -601,8 +627,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     );
     expect(timing.intakeMs).toBeGreaterThanOrEqual(0);
     expect(timing.intakeConfirmationMs).toBeGreaterThanOrEqual(0);
-    expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).toHaveLength(2);
-    expect(await request('entry/v1/workbench-summary')).toMatchObject({ pendingTodos: 2 });
+    expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).toContainEqual(
+      expect.objectContaining({ kind: 'spec_review', workId: todos[0]!.workId }),
+    );
+    expect(await request('entry/v1/workbench-summary')).toMatchObject({ pendingTodos: 3 });
     const notices = (await request<{ items: { id: string }[] }>('entry/v1/notifications')).items;
     expect(notices).toHaveLength(3);
     await request('entry/v1/notifications/' + notices[0]!.id + '/read', {});
@@ -848,6 +876,170 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       // A spare node is idle. A pinned attempt must nevertheless wait for its selected node.
       expect(await dispatch(2)).toMatchObject({ dispatched: false, run: { nodeId: null } });
 
+      // Resolve real workbench and connector admissions through the public APIs.
+      const resolveGate = async (workId: string, kind: string, option: string) => {
+        const pending = await request<{ items: { id: string; workId: string; kind: string }[] }>(
+          'entry/v1/todos?status=pending',
+        );
+        const todo = pending.items.find((t) => t.workId === workId && t.kind === kind);
+        expect(todo, JSON.stringify(pending.items.map((t) => t.kind))).toBeDefined();
+        await request('entry/v1/todos/' + todo!.id + '/resolve', {
+          ...(option === 'continue' ? { answerText: 'continue' } : { selectedOptionId: option }),
+          decision: option === 'approve' ? 'approve' : 'answer',
+          channel: 'workbench',
+        });
+      };
+      type Detail = {
+        latestExecutionId: string;
+        latestTraceId: string;
+        queueReason: string;
+        availableActions: string[];
+        runs: { id: string; status: string; traceId: string }[];
+      };
+      const context = (id: string) => request<Detail>(works + '/' + id + '?context=1');
+      const direct = created.work.id;
+      const synced = todos.find((t) => t.workId !== direct)!.workId;
+      for (const id of [direct, synced]) {
+        if (id !== todos[0]!.workId) await resolveGate(id, 'waiting_input', 'confirm');
+        await resolveGate(id, 'spec_review', 'approve');
+        expect(await context(id)).toMatchObject({
+          queueReason: 'no_online_node',
+          runs: [{ status: 'queued' }],
+        });
+      }
+      const failedWork = todos.find((t) => t.workId !== direct && t.workId !== synced)!.workId;
+      let attempts = 0;
+      const frames: string[] = [];
+      const client = createNodeGrpcClient({
+        orgId,
+        target: '127.0.0.1:' + core.nodeGrpcServer!.getBoundPort(),
+        tls: {
+          caCertPem: certs.caCertPem,
+          clientCertPem: certs.clientCertPem,
+          clientKeyPem: certs.clientKeyPem,
+          serverNameOverride: 'localhost',
+        },
+        declaration: {
+          name: 'test-node',
+          ownerMemberId: memberId,
+          teamIds: [teamId],
+          nodeVersion: '0.5.0',
+          labels: { node: '24' },
+          cachedRepos: [repo],
+          maxConcurrency: 1,
+          certFingerprint: certs.clientFingerprint,
+          enabledCallModes: ['team_api'],
+          executors: [{ executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false }],
+        },
+        onFrameReceived(frame) {
+          if (frame.kind === 'input_answer') {
+            frames.push(String(frame.payload.answer));
+            return;
+          }
+          if (frame.kind === 'cancel') {
+            frames.push('cancel');
+            return;
+          }
+          if (frame.kind !== 'dispatch') return;
+          frames.push('dispatch');
+          const { traceId, parentSpanId, workId } = frame.payload;
+          const send = (kind: 'status' | 'log' | 'question', payload: Record<string, unknown>) =>
+            client.sendFrame({ kind, runId: frame.runId!, payload: { ...payload, traceId, parentSpanId } });
+          send('status', { status: 'running' });
+          send('log', { text: 'test log token=should-be-hidden' });
+          if (workId === failedWork) {
+            attempts++;
+            if (attempts <= 2) send('status', { status: 'failed', exitCode: 1 });
+            else send('question', { questionId: 'q1', prompt: 'continue?' });
+            return;
+          }
+          if (workId === direct && frames.length === 1) return;
+          send('status', {
+            status: 'completed',
+            summary: 'ok',
+            exitCode: 0,
+            commitSha: 'a'.repeat(40),
+            tokens: { totalTokens: 15 },
+          });
+        },
+      });
+      try {
+        await client.start();
+        await client.waitForConnected();
+        await vi.waitFor(async () => expect((await context(direct)).runs[0]?.status).toBe('running'), {
+          timeout: 5000,
+        });
+        await request(works + '/' + direct + '/pause', {});
+        await vi.waitFor(() => expect(frames).toContain('cancel'));
+        expect((await context(direct)).availableActions).toContain('resume');
+        await request(works + '/' + direct + '/resume', {});
+        for (const id of [direct, synced]) {
+          await vi.waitFor(async () => expect((await context(id)).runs[0]?.status).toBe('completed'), {
+            timeout: 5000,
+          });
+          await resolveGate(id, 'acceptance', 'approve');
+          expect(await request(works + '/' + id)).toMatchObject({ status: 'completed' });
+          const { latestExecutionId, latestTraceId, runs } = await context(id);
+          const summaries = await request<{ items: { id: string }[] }>(works + '?summary=1');
+          expect(summaries.items.find((w) => w.id === id)).toMatchObject({ latestExecutionId, latestTraceId });
+          expect(runs[0]).toMatchObject({ traceId: latestTraceId, id: latestExecutionId });
+          const logs = await request<{ items: { text: string }[] }>(
+            works + '/' + id + '/runs/' + latestExecutionId + '/logs',
+          );
+          expect(logs.items[0]?.text).toContain('REDACTED');
+          const traces = 'insight/v1/traces';
+          for (const filter of ['workId=' + id, 'executionId=' + latestExecutionId, 'traceId=' + latestTraceId])
+            expect((await request<{ items: unknown[] }>(traces + '?' + filter)).items).toContainEqual(
+              expect.objectContaining({ traceId: latestTraceId }),
+            );
+          const detail = await request<{
+            spans: { kind: string; events: unknown[] }[];
+            logs: unknown[];
+            auditEvents: { payload: Record<string, unknown> }[];
+          }>(traces + '/' + latestTraceId);
+          expect(detail.spans.map((s) => s.kind)).toEqual(expect.arrayContaining(['step_run', 'gate_wait']));
+          expect(detail.spans.some((s) => s.events.length)).toBe(true);
+          expect(detail.logs.length).toBeGreaterThan(0);
+          const receipt = detail.auditEvents.find(
+            (ev) => ev.payload.traceId === latestTraceId && ev.payload.executionId === latestExecutionId,
+          );
+          expect(receipt?.payload.workId).toBe(id);
+          expect(receipt?.payload.stepRunId).toBeTruthy();
+          expect(receipt?.payload.controlFlowVersion).toBeTruthy();
+          expect(JSON.stringify(detail)).not.toContain('should-be-hidden');
+        }
+        await vi.waitFor(() => expect(comments.has('fasrun-completed-' + synced)).toBe(true));
+        if (failedWork !== todos[0]!.workId) await resolveGate(failedWork, 'waiting_input', 'confirm');
+        await resolveGate(failedWork, 'spec_review', 'approve');
+        await vi.waitFor(async () => expect((await context(failedWork)).availableActions).toContain('retry'), {
+          timeout: 5000,
+        });
+        expect(attempts).toBe(2);
+        await request(works + '/' + failedWork + '/retry', {});
+        await vi.waitFor(async () => expect((await context(failedWork)).runs[0]?.status).toBe('waiting_input'), {
+          timeout: 5000,
+        });
+        await resolveGate(failedWork, 'waiting_input', 'continue');
+        await vi.waitFor(() => expect(frames).toContain('continue'));
+        await request(works + '/' + failedWork + '/cancel', {});
+        await vi.waitFor(() => expect(frames.filter((f) => f === 'cancel')).toHaveLength(2));
+        expect(await request(works + '/' + failedWork)).toMatchObject({ status: 'cancelled' });
+        expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).not.toContainEqual(
+          expect.objectContaining({ workId: failedWork }),
+        );
+      } finally {
+        await client.stop();
+      }
+      const specOnly = await request<{ work: { id: string } }>(
+        works,
+        { ...submission, launch: { ...launch, specLevel: 'full' } },
+        memberId,
+        201,
+      );
+      await resolveGate(specOnly.work.id, 'waiting_input', 'confirm');
+      await resolveGate(specOnly.work.id, 'spec_review', 'approve');
+      expect(await request(works + '/' + specOnly.work.id)).toMatchObject({ status: 'completed' });
+      expect((await context(specOnly.work.id)).runs).toHaveLength(0);
       // Save a new process version through Knowledge, then launch against the very same repository.
       const oldId = (await knowledge.getRepoSetting(orgId, repo))!.defaultProcessTemplateId!;
       const prior = (await knowledge.getProcessTemplateById(orgId, oldId))!;
@@ -895,6 +1087,16 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           },
         },
       });
+      const clarification = await request<{ work: { id: string } }>(
+        works,
+        { ...submission, launch: clarify },
+        memberId,
+        201,
+      );
+      await resolveGate(clarification.work.id, 'waiting_input', 'confirm');
+      await resolveGate(clarification.work.id, 'acceptance', 'approve');
+      expect(await request(works + '/' + clarification.work.id)).toMatchObject({ status: 'completed' });
+      expect((await context(clarification.work.id)).runs).toHaveLength(0);
       const triage = await request<{ work: { id: string } }>(
         works,
         { ...submission, processTemplateId: template.id, launch: clarify },
@@ -1409,6 +1611,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     server.close();
     await pool.end();
     await db.drop();
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     rmSync(storage, { recursive: true, force: true });
   }
 });

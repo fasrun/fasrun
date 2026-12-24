@@ -30,6 +30,15 @@ import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
 import { registerRiskMergeRoutes } from './risk-merge-routes.js';
 
 export interface RegisterOrchestrationRoutesOptions {
+  intervene?: (input: {
+    orgId: string;
+    workId: string;
+    teamId: string | null;
+    action: 'pause' | 'resume' | 'retry' | 'cancel';
+    actorId: string;
+    requestId: string;
+  }) => Promise<unknown>;
+  runLogs?: (orgId: string, workId: string, runId: string, teamId: string | null) => Promise<unknown>;
   workSummaries?: (request: FastifyRequest, items: readonly WorkRecord[]) => Promise<ReadonlyMap<string, object>>;
   workCreateOptions?: (request: FastifyRequest, teamId: string, repo: string) => Promise<WorkCreateOptions>;
   createManagedWork?: (
@@ -119,6 +128,64 @@ export function registerOrchestrationRoutes(
           return reply.header('Cache-Control', 'private, no-store').send(await loadOptions(request, teamId, repo));
         } catch (e) {
           return sendOrchestrationError(reply, e);
+        }
+      },
+    );
+  if (options.intervene)
+    for (const action of ['pause', 'resume', 'cancel', 'retry'] as const) {
+      server.post(
+        prefix + '/works/:id/' + action,
+        {
+          config: {
+            fasrunAuth: {
+              permission: 'work.intervene',
+              risk: { readOnly: false, destructive: action === 'cancel', idempotent: false },
+              summary: 'Work intervention ' + action,
+            },
+          },
+        },
+        async (request, reply) => {
+          const actor = request.fasrunPrincipal;
+          if (!actor) return reply.status(401).send({ status: 401 });
+          try {
+            return reply.send(
+              await options.intervene!({
+                orgId: actor.orgId,
+                teamId: options.teamScope?.(request) ?? null,
+                actorId: actor.memberId ?? actor.principalId,
+                requestId: request.id,
+                action,
+                workId: (request.params as { id: string }).id,
+              }),
+            );
+          } catch (error) {
+            return sendOrchestrationError(reply, error);
+          }
+        },
+      );
+    }
+  if (options.runLogs)
+    server.get(
+      prefix + '/works/:id/runs/:runId/logs',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'Redacted execution log fragments',
+          },
+        },
+      },
+      async (request, reply) => {
+        const actor = request.fasrunPrincipal;
+        if (!actor) return reply.status(401).send({ status: 401 });
+        const { id, runId } = request.params as { id: string; runId: string };
+        try {
+          return reply
+            .header('Cache-Control', 'private, no-store')
+            .send(await options.runLogs!(actor.orgId, id, runId, options.teamScope?.(request) ?? null));
+        } catch (error) {
+          return sendOrchestrationError(reply, error);
         }
       },
     );

@@ -47,7 +47,9 @@ export const WorkLaunchSchema = z
     placement: z.union([z.literal('auto'), z.object({ nodeId: z.string().trim().min(1).max(128) }).strict()]),
     executor: z.literal('auto'),
     permission: z.literal('policy'),
-    specLevel: z.enum(['standard', 'small', 'clarify']),
+    specLevel: z
+      .enum(['standard', 'small', 'clarify', 'full'])
+      .transform((value) => (value === 'full' ? ('standard' as const) : value)),
     endMode: z.enum(['open_pr', 'spec_only', 'clarify_only']),
   })
   .strict()

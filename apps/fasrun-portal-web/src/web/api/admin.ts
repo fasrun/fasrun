@@ -28,6 +28,7 @@ export interface Runtime extends Pick<OrchestrationStateSnapshot, 'dispatchQueue
 type Get = <T>(url: string) => Promise<T>;
 type Row<T> = NonNullable<T> extends readonly (infer U)[] ? U : never;
 interface Trace {
+  spanCount: number;
   orgId: string;
   teamId: string | null;
   traceId: string;
@@ -69,31 +70,39 @@ function adminScope(session: PortalAuthSession, get: Get) {
   return { orgId, teamId, label, team, governance, orch, list };
 }
 
+export async function searchTraces(
+  session: PortalAuthSession,
+  get: Get,
+  filter?: { key: 'workId' | 'executionId' | 'traceId'; value: string },
+): Promise<InsightTracesStateSnapshot['traces']> {
+  if (!session.permissions.includes('observe.view')) return [];
+  const { orgId, label, team, list } = adminScope(session, get);
+  const suffix = filter ? (team ? '&' : '?') + filter.key + '=' + encodeURIComponent(filter.value) : '';
+  const traces = await list<Trace>('/api/insight/v1/traces' + team + suffix);
+  return traces.map((t) => ({
+    orgId,
+    teamId: t.teamId ?? '',
+    teamName: label(t.teamId ?? '—'),
+    traceId: t.traceId,
+    workId: t.workId ?? '',
+    workKey: t.workId ?? '—',
+    workTitle: t.rootSpanName,
+    executionId: t.executionId ?? '',
+    executionCode: t.executionId ?? '—',
+    rootOperation: t.rootSpanName,
+    spanCount: t.spanCount,
+    status: t.status === 'unset' ? 'running' : t.status === 'error' ? 'error' : 'ok',
+    totalDurationMs: t.durationMs,
+    startedAt: new Date(t.startTimeMs).toISOString(),
+    spans: [],
+    logs: [],
+    usageReconciliation: null,
+  }));
+}
 // Fetch once per scope refresh. Navigation and the corresponding pages use the same records.
 export async function adminLists(session: PortalAuthSession, get: Get) {
-  const { orgId, label, team, governance, list } = adminScope(session, get);
+  const { governance, list } = adminScope(session, get);
   const permissions = new Set(session.permissions);
-  async function loadTraces(): Promise<InsightTracesStateSnapshot['traces']> {
-    const traces = await list<Trace>('/api/insight/v1/traces' + team);
-    return traces.map((t) => ({
-      orgId,
-      teamId: t.teamId ?? '',
-      teamName: label(t.teamId ?? '—'),
-      traceId: t.traceId,
-      workId: t.workId ?? '',
-      workKey: t.workId ?? '—',
-      workTitle: t.rootSpanName,
-      executionId: t.executionId ?? '',
-      executionCode: t.executionId ?? '—',
-      rootOperation: t.rootSpanName,
-      status: t.status === 'unset' ? 'running' : t.status === 'error' ? 'error' : 'ok',
-      totalDurationMs: t.durationMs,
-      startedAt: new Date(t.startTimeMs).toISOString(),
-      spans: [],
-      logs: [],
-      usageReconciliation: null,
-    }));
-  }
   async function loadReviews(): Promise<PluginReviewRequestView[]> {
     const requests = await list<
       PluginReviewRequestView & {
@@ -119,7 +128,7 @@ export async function adminLists(session: PortalAuthSession, get: Get) {
     }));
   }
   const [traces, templates, requests] = await Promise.all([
-    permissions.has('observe.view') ? loadTraces().catch(() => undefined) : undefined,
+    permissions.has('observe.view') ? searchTraces(session, get).catch(() => undefined) : undefined,
     permissions.has('env_template.manage') || permissions.has('member.manage')
       ? list<EnvTemplateAdminItem & { orgId: string }>('/api/entry/v1/admin-templates').catch(() => undefined)
       : undefined,

@@ -41,6 +41,7 @@ function fixtures(permissions: string[]) {
     },
   };
   const repo = {
+    canManageBudget: () => Promise.resolve(permissions.includes('budget.manage')),
     auth: {
       authorize: ({ permission }: { permission: string }) => ({ allowed: permissions.includes(permission) }),
     },

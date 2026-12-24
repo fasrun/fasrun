@@ -1,10 +1,9 @@
+import { RunIds, RunLogs } from './RunDetails.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Clock,
   GitBranch,
   MessageSquare,
-  Pause,
-  Hand,
   Monitor,
   Sparkles,
   ProviderLogo,
@@ -98,21 +97,9 @@ function RunClock({ run, loading, failed }: Pick<Props, 'run' | 'loading' | 'fai
     </span>
   );
 }
-function Controls() {
-  return (
-    <>
-      <button disabled title="当前执行未开放暂停">
-        <Pause size={13} />
-        暂停
-      </button>
-      <button disabled title="当前执行未开放终端接管">
-        <Hand size={13} />
-        接管
-      </button>
-    </>
-  );
-}
-export function RunHeading(props: Props & { back: () => void; list: () => void }) {
+export function RunHeading(
+  props: Props & { controls: ReactNode; context: InspectorContext | undefined; back: () => void; list: () => void },
+) {
   const { work, run } = props;
   const { title, status, state, agent, mode, usage, machine, branch } = summary(props);
   return (
@@ -148,12 +135,13 @@ export function RunHeading(props: Props & { back: () => void; list: () => void }
               {usage}
             </code>
           )}
-          <Controls />
+          {props.controls}
           <button className="wr-link" onClick={props.list}>
             返回执行列表
           </button>
         </div>
       </div>
+      {run && props.context && <RunIds run={run} context={props.context} />}
       <div className="wi-line wr-meta">
         {machine && (
           <span>
@@ -335,6 +323,8 @@ export function RunBody(
                     )}
                     {!run ? (
                       <small>尚未发起执行，暂无终端输出。</small>
+                    ) : context.loadLogs ? (
+                      <RunLogs run={run} context={context} query={query} />
                     ) : context.auditEvents === undefined ? (
                       <small>当前无权查看执行日志。</small>
                     ) : !events.length ? (
@@ -413,7 +403,7 @@ export function RunBody(
                         : '回答当前提问，例如：先跑全部单元测试再提交…'
               }
             />
-            <Controls />
+
             <button className="wi-brand" type="submit" disabled={!canReply || !showQuestion || !answer.trim()}>
               <Send size={13} />
               发送

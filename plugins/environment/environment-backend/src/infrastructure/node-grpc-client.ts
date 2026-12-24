@@ -20,6 +20,7 @@ export interface NodeGrpcClientOptions {
   readonly target: string;
   readonly orgId: string;
   readonly declaration: ExecutionNodeDeclaration;
+  readonly refreshDeclaration?: () => Promise<ExecutionNodeDeclaration>;
   readonly tls: NodeGrpcClientTlsConfig;
   readonly heartbeatIntervalMs?: number;
   readonly reconnectInitialDelayMs?: number;
@@ -181,13 +182,14 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined;
       if (!stopped && !terminalError) {
-        openStream();
+        void openStream().catch(scheduleReconnect);
       }
     }, delay);
     reconnectTimer.unref();
   };
 
-  const openStream = (): void => {
+  const openStream = async (): Promise<void> => {
+    const declaration = options.refreshDeclaration ? await options.refreshDeclaration() : options.declaration;
     if (stopped || terminalError) return;
     const metadata = new grpc.Metadata();
     metadata.set(GRPC_ORG_ID_METADATA_KEY, options.orgId);
@@ -290,7 +292,7 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
       timestamp: clock().toISOString(),
       payload: {
         orgId: options.orgId,
-        declaration: options.declaration,
+        declaration,
         lastAckedSeq: buffer.getState().inboundLastProcessedSeq,
       },
     };
@@ -301,7 +303,7 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
     async start() {
       stopped = false;
       terminalError = undefined;
-      openStream();
+      await openStream();
       await Promise.resolve();
     },
 

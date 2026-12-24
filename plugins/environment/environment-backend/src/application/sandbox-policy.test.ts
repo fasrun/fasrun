@@ -244,6 +244,15 @@ if (mode === 'write') {
       { worktreeDir, tmpDir, platform: 'darwin', seatbeltBinary: join(root, 'missing-seatbelt') },
     );
     expect(fallbackCached.mode).toBe('restricted_env');
+    expect(() =>
+      wrapCommandWithSandbox({ command: '/bin/echo', args: [], env: {} }, makeContext({ worktreeDir, tmpDir }), {
+        worktreeDir,
+        tmpDir,
+        platform: 'darwin',
+        seatbeltBinary: join(root, 'missing-seatbelt'),
+        requireIsolation: true,
+      }),
+    ).toThrow('Filesystem sandbox unavailable');
 
     // Cross-platform deterministic Seatbelt profile wrapping (exercises macos_seatbelt branch on Linux CI too)
     const fakeSeatbelt = wrapCommandWithSandbox(

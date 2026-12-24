@@ -1,3 +1,4 @@
+import type { TraceDetailResponse } from '@fasrun/plugin-insight-web';
 import type {
   MemberConnectionsResponse,
   CreatePatPayload,
@@ -8,7 +9,7 @@ import type { CreateWorkPageProps, InspectorContext } from '@fasrun/plugin-orche
 import type { MachineList, MachineRun } from '@fasrun/plugin-environment-web';
 import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
-import { adminData, adminLists, type Runtime } from './admin.js';
+import { adminData, adminLists, searchTraces, type Runtime } from './admin.js';
 import type {
   PersonalActivityPageProps,
   PersonalAnalyticsPageProps,
@@ -82,6 +83,8 @@ export interface WorkbenchSummary {
 export class TodoConflict extends Error {}
 export type WorkContext = InspectorContext;
 export interface Work {
+  latestTraceId?: string | null;
+  latestExecutionId?: string | null;
   latestRun?: { status: string; attemptNumber: number };
   launch?: { specLevel?: string; reference?: { id: string; kind: string }; branch?: string };
   callMode?: 'team_api' | 'personal_subscription';
@@ -351,12 +354,18 @@ export const profileApi = {
     request<void>(me + kind + '/' + encodeURIComponent(id), undefined, undefined, undefined, 'DELETE'),
   notify: (eventType: string, channels: string[]) =>
     request<void>(entry + 'notification-preferences', undefined, { eventType, channels }, undefined, 'PUT'),
-  github: (action: 'unlink' | 'issues', data: object) => request<void>(me + 'github/' + action, undefined, data),
-  start: () => request<{ code: string; id: string; interval: number }>(me + 'github/start', undefined, {}),
+  github: (action: 'unlink' | 'issues' | 'verify', data: object) =>
+    request<void>(me + 'github/' + action, undefined, data),
+  start: () =>
+    request<{ code: string; id: string; interval: number; mode?: 'connector' }>(me + 'github/start', undefined, {}),
   verify: (id: string, signal: AbortSignal) =>
     request<{ linked?: boolean; interval?: number }>(me + 'github/verify', signal, { id }),
 };
 export const portalApi = {
+  searchTraces: (session: PortalAuthSession, filter: Parameters<typeof searchTraces>[2], signal: AbortSignal) =>
+    searchTraces(session, <T>(url: string) => request<T>(url, signal), filter),
+  loadTrace: (id: string, signal: AbortSignal) =>
+    request<TraceDetailResponse>('/api/insight/v1/traces/' + encodeURIComponent(id), signal),
   analytics: (offset: number, signal: AbortSignal) =>
     request<NonNullable<PersonalAnalyticsPageProps['report']>>(insightQuery('analytics', offset), signal),
   activity: loadActivity,
@@ -638,7 +647,7 @@ export const portalApi = {
   sync: (repo: string) =>
     request<{ specCount: number; traceVerified: boolean }>(knowledge + 'repos/sync', undefined, { repo }),
   pull: (id: string, repo: string) =>
-    request<{ accepted: number; pending: number; duplicates: number }>(
+    request<{ accepted: number; pending: number; duplicates: number; reason?: string; profileUrl?: string }>(
       integrations + '/' + encodeURIComponent(id) + '/sync-issues',
       undefined,
       { repo },
@@ -649,6 +658,15 @@ export const portalApi = {
       signal,
     ),
   create: (input: object, key: string) => request<{ work: Work }>(works, undefined, input, key),
+  intervene: (id: string, action: string) =>
+    request<void>(works + '/' + encodeURIComponent(id) + '/' + action, undefined, {}),
+  runLogs: async (id: string, runId: string, signal: AbortSignal) =>
+    (
+      await request<{ items: { seq: number; text: string; stream: string }[] }>(
+        works + '/' + encodeURIComponent(id) + '/runs/' + encodeURIComponent(runId) + '/logs',
+        signal,
+      )
+    ).items,
   workContext: (id: string, signal: AbortSignal) =>
     request<WorkContext>(works + '/' + encodeURIComponent(id) + '?context=1', signal),
   resolve: (

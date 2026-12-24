@@ -33,14 +33,17 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
       const settingsPath = join(ctx.tmpDir, `agy-settings-${ctx.runId}.json`);
       const settingsContent = JSON.stringify(
         {
-          mcpServers: {
-            fasrun: {
-              httpUrl: ctx.mcpEndpointUrl,
-              headers: {
-                Authorization: `Bearer ${ctx.agentToken}`,
-              },
-            },
-          },
+          mcpServers:
+            ctx.mcpEndpointUrl && ctx.agentToken
+              ? {
+                  fasrun: {
+                    httpUrl: ctx.mcpEndpointUrl,
+                    headers: {
+                      Authorization: `Bearer ${ctx.agentToken}`,
+                    },
+                  },
+                }
+              : {},
           tools: {
             ...(ctx.allowedTools.length > 0 ? { allowed: [...ctx.allowedTools] } : {}),
           },

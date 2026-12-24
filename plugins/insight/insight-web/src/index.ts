@@ -32,3 +32,5 @@ export {
   XINGHE_USAGE_ORG_ID,
   XINGHE_USAGE_TEAM_IDS,
 } from './xinghe-usage-data.js';
+
+export type { TraceDetailResponse } from '@fasrun/plugin-insight-common';

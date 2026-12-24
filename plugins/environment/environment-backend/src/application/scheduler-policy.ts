@@ -28,6 +28,7 @@ export interface ActiveConcurrencySnapshot {
 }
 
 export interface ExecutionDispatchRequest {
+  readonly requestedCallMode?: CallMode;
   readonly runId?: string;
   readonly orgId: string;
   readonly workId: string;
@@ -256,7 +257,7 @@ export function selectNodeForExecution(input: {
   const callModeEligible: Array<{ readonly node: ExecutionNodeRecord; readonly callMode: CallMode }> = [];
   let quotaBlockedCount = 0;
   for (const node of matchingCapabilities) {
-    const requestedMode = input.placement?.callMode;
+    const requestedMode = input.placement?.callMode ?? request.requestedCallMode;
     const resolved = resolveCallModeForNode(
       node,
       requestedMode === 'team_api'

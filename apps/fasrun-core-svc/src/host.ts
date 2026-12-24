@@ -1,3 +1,4 @@
+import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -114,6 +115,7 @@ import {
   resolveNodeVersionPolicy,
   type EnvironmentRepository,
   type ExecutionSchedulerService,
+  type ExecutionSchedulerDeps,
   type NodeGrpcServer,
   type NodeGrpcServerOptions,
   type NodeGrpcServerTlsConfig,
@@ -925,6 +927,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: createEntryTodoNotificationRepository(entryDb),
     audit,
     eventHub: entryEventStreamHub,
+    onTodoResolved: (event) => lifecycle.resolved(event),
     ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
     ...(options.entryOutboxDelivery ? { outboxDelivery: options.entryOutboxDelivery } : {}),
     ...(options.entryClock ? { clock: options.entryClock } : {}),
@@ -1208,6 +1211,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return {
         nodeId: n.id,
         hostname: n.name,
+        runtimeLabels: Object.fromEntries(
+          Object.entries(n.labels).filter(([key]) => ['node', 'go', 'postgres', 'chrome'].includes(key)),
+        ),
         deviceType: n.labels['deviceType'],
         ownerName: names.get(n.ownerMemberId) ?? '—',
         ...(tasks.has(n.id) ? { tasks: tasks.get(n.id) } : {}),
@@ -1401,6 +1407,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     teamScope: (request) => request.fasrunScope?.teamId,
     personalDetails: (request, page, scope) =>
       personalDetails(request, page, scope, {
+        async canManageBudget(teamId) {
+          const p = request.fasrunPrincipal!;
+          if (
+            !p.memberId ||
+            p.kind !== 'member' ||
+            (p.scopes?.length && !p.scopes.some((s) => ['openid', '*', 'budget.manage'].includes(s)))
+          )
+            return false;
+          const effective = await identityAuthzService.getEffectivePermissions({
+            orgId: p.orgId,
+            principalId: p.memberId,
+            principalKind: 'member',
+            scopeType: teamId ? 'team' : 'organization',
+            scopeRefId: teamId ?? p.orgId,
+            ...(teamId ? { teamId } : {}),
+          });
+          return effective.permissions.some((entry) => entry.permission === 'budget.manage' && entry.allowed);
+        },
         auth: wrappedHostAuth,
         identityDirectoryRepo,
         orchestrationRepository,
@@ -1515,7 +1539,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       onFrameReceived: async (event) => {
         if (event.frame.kind === 'telemetry') {
           const parsed = TelemetryEnvelopeSchema.safeParse(event.frame.payload['envelope']);
-          if (parsed.success) {
+          if (parsed.success && parsed.data.data.orgId === event.orgId) {
             const spoolSeq =
               typeof event.frame.payload['spoolSeq'] === 'number' ? event.frame.payload['spoolSeq'] : event.frame.seq;
             for (const sink of telemetrySinks) {
@@ -1529,11 +1553,27 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             });
           }
         }
+        await lifecycle.receive(event);
         await nodeGrpcCfg.onFrameReceived?.(event);
       },
-      ...(nodeGrpcCfg.onNodeConnected ? { onNodeConnected: nodeGrpcCfg.onNodeConnected } : {}),
+      onNodeConnected(event) {
+        nodeGrpcCfg.onNodeConnected?.(event);
+        void lifecycle
+          .wake(event.orgId)
+          .catch(() =>
+            audit.record(
+              { orgId: event.orgId, actorId: event.nodeId, requestId: newId('evt') },
+              'environment.queue_wakeup_failed',
+              {},
+            ),
+          )
+          .catch(() => undefined);
+      },
       ...(nodeGrpcCfg.onNodeDisconnected ? { onNodeDisconnected: nodeGrpcCfg.onNodeDisconnected } : {}),
-      ...(nodeGrpcCfg.onInfraRetryScheduled ? { onInfraRetryScheduled: nodeGrpcCfg.onInfraRetryScheduled } : {}),
+      async onInfraRetryScheduled(event) {
+        await lifecycle.infra(event);
+        await nodeGrpcCfg.onInfraRetryScheduled?.(event);
+      },
     });
   }
 
@@ -1623,6 +1663,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     database: identityDb,
     audit,
     clientId: config.get('GITHUB_CLIENT_ID'),
+    async verifyConnector(orgId, memberId, repo, login, code) {
+      const link = (await connectRepo.listIntegrations(orgId)).find(
+        (i) =>
+          i.provider === 'github' &&
+          !i.disabledAt &&
+          i.healthStatus === 'healthy' &&
+          matchesIntegrationScope(i.scope, repo),
+      );
+      if (!link) throw Error('No healthy connector');
+      return github(orgId, memberId, { action: 'verifyMember', id: link.id, repo, login, code });
+    },
     fetcher: options.githubDeviceFetch ?? fetch,
   });
   const serviceAccountRepo = createServiceAccountRepository(identityDb);
@@ -1916,7 +1967,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       assigneeMemberIds: [actorId],
       decisionCard: {
         blockingReason: goal || '请确认工作目标与受理信息。',
-        options: [{ id: 'confirm', label: '确认', value: 'confirmed', recommended: true }],
+        options: [
+          { id: 'confirm', label: '确认', value: 'confirmed', recommended: true },
+          { id: 'cancel', label: '取消工作', value: 'cancel', danger: true },
+        ],
         recommendedOptionId: 'confirm',
         allowFreeTextAnswer: true,
       },
@@ -2117,7 +2171,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       items.map((w) => [
         w.id,
         {
-          latestRun: latest.get(w.id),
+          latestRun: latest.has(w.id)
+            ? { status: latest.get(w.id)!.status, attemptNumber: latest.get(w.id)!.attemptNumber }
+            : undefined,
+          latestExecutionId: latest.get(w.id)?.id ?? null,
+          latestTraceId: progress.get(w.id)?.traceId ?? null,
           progress: progress.get(w.id),
           triggerMemberName: names.get(w.triggerMemberId),
           costCents: costs.get(w.id),
@@ -2127,6 +2185,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   registerOrchestrationRoutes(assembled.server, {
     workSummaries,
+    intervene: (input) => lifecycle.intervene(input),
+    runLogs: (...args) => lifecycle.logs(...args),
     teamScope: (request) => request.fasrunScope?.teamId,
     workCreateOptions,
     async createManagedWork(input, request) {
@@ -3708,6 +3768,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return reply.send({
           id: work.id,
           auditEvents,
+          latestExecutionId: visibleRuns.slice().sort((a, b) => b.attemptNumber - a.attemptNumber)[0]?.id ?? null,
+          latestTraceId:
+            steps.find((step) => step.cfvId === work.currentCfvId && typeof step.metadata['traceId'] === 'string')
+              ?.metadata['traceId'] ?? null,
+          queueReason: visibleRuns.find((r) => r.status === 'queued')?.queueReason ?? null,
+          availableActions: (
+            await wrappedHostAuth?.authorize?.({
+              principal,
+              permission: 'work.intervene',
+              scopeType: work.teamId ? 'team' : 'organization',
+              scopeId: work.teamId ?? principal.orgId,
+            })
+          )?.allowed
+            ? availableActions(work, steps, visibleRuns)
+            : [],
+          paused: steps.some((s) => s.cfvId === work.currentCfvId && s.metadata['paused'] === true),
           planned: ownLaunch
             ? {
                 branch: ownLaunch.branch,
@@ -3755,8 +3831,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 callMode,
                 nodeId,
                 usageSummary,
+                queueReason,
+                stepRunId,
               }) => ({
                 id,
+                queueReason,
+                traceId: steps.find((s) => s.id === stepRunId)?.metadata['trace:' + id] ?? null,
+                stepRunId,
+                controlFlowVersion: steps.find((s) => s.id === stepRunId)?.cfvId,
                 startedAt,
                 finishedAt,
                 activeElapsedMs,
@@ -4123,8 +4205,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency,
   );
   const orgMaxConcurrency = Number(config.get('ORG_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.orgMaxConcurrency);
-  const executionScheduler = createExecutionScheduler({
-    repository: createSchedulerRepository(envDb),
+  const schedulerOptions: Omit<ExecutionSchedulerDeps, 'repository'> = {
     async resolvePlacement(input) {
       const work = await orchestrationRepository.findWorkById(input.orgId, input.workId);
       if (work?.source !== 'workbench') return;
@@ -4145,23 +4226,49 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     limits: { teamMaxConcurrency, orgMaxConcurrency },
     versionPolicy,
     ...(nodeGrpcCfg?.clock ? { clock: nodeGrpcCfg.clock } : {}),
-    onDispatch: ({ nodeId, run, callMode }) => {
-      if (nodeGrpcServer?.isNodeConnected(nodeId)) {
-        nodeGrpcServer.sendToNode(nodeId, {
-          kind: 'dispatch',
-          runId: run.id,
-          payload: {
-            runId: run.id,
-            workId: run.workId,
-            stepRunId: run.stepRunId,
-            attemptNumber: run.attemptNumber,
-            executorKey: run.executorKey,
-            callMode,
-            branchName: run.branchName,
-          },
-        });
-      }
+  };
+  const lifecycleStorage = createLocalFileStorage(config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-core-storage'));
+  async function githubEnabled(orgId: string, repo: string, id: unknown) {
+    if (typeof id !== 'string') return false;
+    const link = await connectRepo.findIntegrationById(orgId, id);
+    return (
+      !!link &&
+      !link.disabledAt &&
+      link.provider === 'github' &&
+      link.healthStatus === 'healthy' &&
+      matchesIntegrationScope(link.scope, repo)
+    );
+  }
+  const lifecycle = createWorkLifecycle({
+    githubEnabled,
+    telemetry: telemetryRecorder,
+    db: orchestrationDb,
+    storage: lifecycleStorage,
+    refs: createDataRefService({ fileStorage: lifecycleStorage, audit }),
+    audit,
+    scheduler: schedulerOptions,
+    transport: () => nodeGrpcServer,
+    async completed(work) {
+      const match = /^github:issue:(.+)#(\d+)$/.exec(work.sourceEventKey);
+      if (!match || match[1] !== work.repo || !work.repo) return;
+      const file = await knowledgeRepo.getLatestFasfileCache(work.orgId, work.repo);
+      const id = file?.parsedSummary.integrationId;
+      if (typeof id !== 'string') return;
+      if (!(await githubEnabled(work.orgId, work.repo, id))) return;
+      await github(work.orgId, work.triggerMemberId, {
+        action: 'completed',
+        id,
+        repo: work.repo,
+        issue: Number(match[2]),
+        workId: work.id,
+      });
     },
+  });
+  const executionScheduler = createExecutionScheduler({
+    ...schedulerOptions,
+    onRunReleased: (run) => lifecycle.wake(run.orgId),
+    repository: createSchedulerRepository(envDb),
+    onDispatch: lifecycle.onDispatch,
   });
 
   const backend: Backend = {

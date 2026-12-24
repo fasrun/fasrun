@@ -14,6 +14,7 @@ type Sources = Pick<
   CoreHost,
   'orchestrationRepository' | 'environmentRepository' | 'todoNotificationService' | 'governanceBudgetService'
 > & {
+  canManageBudget: (teamId?: string) => Promise<boolean>;
   auth: AuthService | undefined;
   identityDirectoryRepo: ReturnType<typeof createIdentityDirectoryRepository>;
   modelCallRepo: ReturnType<typeof createModelCallRepository>;
@@ -44,7 +45,7 @@ export async function personalDetails(
           allowed(t.id, 'work.view'),
           activity && allowed(t.id, 'work.answer'),
           cost && allowed(t.id, 'cost.view'),
-          cost && allowed(t.id, 'budget.manage'),
+          cost && src.canManageBudget(t.id),
         ]);
         return [t.id, { read, answer, spend, manage }] as const;
       }),
@@ -67,17 +68,7 @@ export async function personalDetails(
       } = policy;
       if (scopeType !== 'team' && scopeType !== 'member') continue;
       if (scopeType === 'team' ? !access.get(scopeRefId)?.spend : scopeRefId !== memberId) continue;
-      const editable =
-        scopeType === 'team'
-          ? !!access.get(scopeRefId)?.manage
-          : !!(
-              await src.auth?.authorize?.({
-                principal,
-                permission: 'budget.manage',
-                scopeType: 'organization',
-                scopeId: orgId,
-              })
-            )?.allowed;
+      const editable = scopeType === 'team' ? !!access.get(scopeRefId)?.manage : await src.canManageBudget();
       details.budgets.push({
         policy: {
           scopeType,

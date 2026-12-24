@@ -36,13 +36,14 @@ export interface SandboxPolicyOptions {
   readonly deniedReadPaths?: readonly string[];
   readonly platform?: NodeJS.Platform;
   readonly seatbeltBinary?: string;
+  readonly requireIsolation?: boolean;
 }
 
 export interface SandboxedCommandSpec {
   readonly command: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
-  readonly mode: 'macos_seatbelt' | 'node_permission' | 'restricted_env';
+  readonly mode: 'macos_seatbelt' | 'linux_bubblewrap' | 'node_permission' | 'restricted_env';
   readonly profilePath?: string;
   readonly sandboxHomeDir: string;
 }
@@ -157,6 +158,8 @@ export function buildSeatbeltProfile(options: {
     '(deny file-write*)',
     `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null"))`,
     denyRules,
+    // CLI attempts are nested under the otherwise private ~/.fasrun directory.
+    `(allow file-read* (subpath "${worktreeReal}") (subpath "${tmpReal}"))`,
   ]
     .filter((line) => line.length > 0)
     .join('\n');
@@ -260,6 +263,54 @@ export function wrapCommandWithSandbox(
     };
   }
 
+  // Real dispatch must never fall through to an environment-only wrapper.
+  if (options.requireIsolation) {
+    if (platform !== 'linux' || !existsSync('/usr/bin/bwrap')) throw new Error('Filesystem sandbox unavailable');
+    const tree = safeRealpath(options.worktreeDir),
+      tmp = safeRealpath(options.tmpDir);
+    // Bind the two job directories back after masking ~/.fasrun. Use a private
+    // PID namespace and /proc so the executor cannot reach host descriptors.
+    const masks = deniedReadPaths
+      .filter((p) => existsSync(p) && !deniedReadPaths.some((parent) => p.startsWith(parent + '/')))
+      .flatMap((p) => [
+        '--tmpfs',
+        p,
+        ...[tree, tmp].filter((dir) => dir.startsWith(p + '/')).flatMap((dir) => ['--dir', dir]),
+        '--remount-ro',
+        p,
+      ]);
+    return {
+      command: '/usr/bin/bwrap',
+      args: [
+        '--die-with-parent',
+        '--new-session',
+        '--unshare-pid',
+        '--ro-bind',
+        '/',
+        '/',
+        '--dev',
+        '/dev',
+        '--proc',
+        '/proc',
+        ...masks,
+        '--bind',
+        tree,
+        tree,
+        '--bind',
+        tmp,
+        tmp,
+        '--chdir',
+        tree,
+        '--',
+        adapterCmd.command,
+        ...adapterCmd.args,
+      ],
+      env,
+      mode: 'linux_bubblewrap',
+      sandboxHomeDir,
+    };
+  }
+
   return {
     command: adapterCmd.command,
     args: adapterCmd.args,
@@ -319,6 +370,7 @@ export interface SandboxedExecutionResult {
  */
 export async function executeSandboxedAdapter(input: {
   readonly adapter: ExecutorAdapter;
+  readonly requireIsolation?: boolean;
   readonly ctx: ExecutorInvocationContext;
   readonly deniedReadPaths?: readonly string[];
   readonly audit?: AuditService;
@@ -348,6 +400,7 @@ export async function executeSandboxedAdapter(input: {
     worktreeDir: ctx.worktreeDir,
     tmpDir: ctx.tmpDir,
     allowedDomains: ctx.allowedDomains,
+    requireIsolation: input.requireIsolation ?? false,
     ...(input.deniedReadPaths ? { deniedReadPaths: input.deniedReadPaths } : {}),
     ...(input.platform ? { platform: input.platform } : {}),
   });
@@ -365,6 +418,7 @@ export async function executeSandboxedAdapter(input: {
   let cancelled = false;
   let stdout = '';
   let stderr = '';
+  let stderrBuffer = '';
   let lineBuffer = '';
   let exitCode: number;
 
@@ -447,7 +501,12 @@ export async function executeSandboxedAdapter(input: {
       });
 
       child.stderr.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString('utf8');
+        const text = chunk.toString('utf8');
+        stderr += text;
+        stderrBuffer += text;
+        const lines = stderrBuffer.split('\n');
+        stderrBuffer = lines.pop() ?? '';
+        for (const line of lines) if (line) input.onEvent?.({ type: 'log', stream: 'stderr', text: line });
       });
 
       child.once('error', (err) => {
@@ -456,6 +515,7 @@ export async function executeSandboxedAdapter(input: {
       });
 
       child.once('close', (code) => {
+        if (stderrBuffer) input.onEvent?.({ type: 'log', stream: 'stderr', text: stderrBuffer });
         if (lineBuffer.trim().length > 0) {
           consumeLine(lineBuffer);
           lineBuffer = '';

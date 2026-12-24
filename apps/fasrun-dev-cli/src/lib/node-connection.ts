@@ -1,3 +1,5 @@
+import { runtimeLabels, executors } from './node-capabilities.js';
+import { createDispatchHandler, type DispatchOptions } from './node-dispatch.js';
 // A join grant authorizes a public key once. Only the local CLI ever holds the private key.
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, X509Certificate } from 'node:crypto';
@@ -14,6 +16,7 @@ import { CliError, CliErrorCodes } from '../errors.js';
 import type { NodeJoinStateFile } from './node-join-wizard.js';
 
 type Connection = Pick<NodeGrpcClientOptions, 'orgId' | 'target' | 'declaration'> & {
+  detectedLabels?: Record<string, string>;
   nodeId: string;
   serverName?: string;
 };
@@ -51,23 +54,6 @@ export function deviceType() {
   }
   return undefined;
 }
-function executors() {
-  return (['codex', 'claude-code', 'agy'] as const).flatMap((executor) => {
-    try {
-      const output = execFileSync(executor === 'claude-code' ? 'claude' : executor, ['--version'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 3500,
-        env: { ...process.env, FASRUN_JOIN_TOKEN: '' },
-      });
-      const version = output.match(/\d+\.\d+(?:\.\d+)?/)?.[0];
-      return version ? [{ executor, version, personalSubscriptionLoggedIn: false }] : [];
-    } catch {
-      return [];
-    }
-  });
-}
-
 export async function enrollNode(
   input: NodeJoinStateFile['inputs'],
   token: string,
@@ -81,7 +67,7 @@ export async function enrollNode(
   const certs = join(input.outputDir, 'certs');
   if (existsSync(certs))
     throw new CliError(CliErrorCodes.CONFIG_INVALID, '本地证书目录已存在，请使用 --resume 或选择新的 --output-dir。');
-  const installed = executors();
+  const [installed, detected] = await Promise.all([executors(), runtimeLabels()]);
   if (!installed.length)
     throw new CliError(CliErrorCodes.CONFIG_INVALID, '未检测到可用的 Codex、Claude Code 或 agy，请先安装执行器。');
   const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -96,7 +82,7 @@ export async function enrollNode(
       declaration: {
         name: input.nodeName,
         nodeVersion: input.nodeVersion,
-        labels: { os: process.platform, arch: process.arch, ...input.labels, deviceType: deviceType() },
+        labels: { os: process.platform, arch: process.arch, ...detected, deviceType: deviceType(), ...input.labels },
         enabledCallModes: [input.callMode],
         executors: installed,
       },
@@ -134,28 +120,57 @@ export async function enrollNode(
     orgId: data.orgId,
     nodeId: data.nodeId,
     declaration: data.declaration,
+    detectedLabels: Object.fromEntries(Object.entries(detected).filter(([key]) => !(key in input.labels))),
     target: address.hostname + ':' + data.port,
     ...(data.serverName ? { serverName: data.serverName } : {}),
   };
 }
 
-export async function serveNode(configFile: string, onReady: (nodeId: string | undefined) => void) {
+export async function serveNode(
+  configFile: string,
+  onReady: (nodeId: string | undefined) => void,
+  options: DispatchOptions = {},
+) {
   const config = JSON.parse(readFileSync(configFile, 'utf8')) as {
     connection?: Connection;
+    labels?: Record<string, string>;
+    repositories?: Record<string, string>;
+    personalSubscriptionLoggedIn?: Parameters<typeof executors>[0];
     tls: { certPath: string; keyPath: string; caPath: string };
   };
   const connection = config.connection;
   if (!connection) throw new CliError(CliErrorCodes.CONFIG_INVALID, '旧配置尚未登记，请重新生成令牌并在新目录接入。');
   const { orgId, declaration, target, serverName } = connection;
   const hardware = deviceType();
-  const labels = hardware ? { ...declaration.labels, deviceType: hardware } : declaration.labels;
+  const custom = Object.fromEntries(
+    Object.entries(declaration.labels).filter(([key, value]) => connection.detectedLabels?.[key] !== value),
+  );
+  const handler = createDispatchHandler(orgId, (frame) => client.sendFrame(frame), {
+    ...(config.repositories ? { repositories: config.repositories } : {}),
+    ...options,
+  });
   const stopped = Promise.withResolvers<void>();
   const stop = () => stopped.resolve();
   let online = false;
   let mismatch = false;
   const client = createNodeGrpcClient({
     orgId,
-    declaration: { ...declaration, labels },
+    declaration,
+    async refreshDeclaration() {
+      const [detected, installed] = await Promise.all([
+        runtimeLabels(),
+        executors(config.personalSubscriptionLoggedIn),
+      ]);
+      if (!installed.length) throw new CliError(CliErrorCodes.CONFIG_INVALID, '未检测到执行器');
+      return {
+        ...declaration,
+        labels: { ...detected, ...(hardware ? { deviceType: hardware } : {}), ...custom, ...config.labels },
+        executors: installed,
+      };
+    },
+    onFrameReceived: (frame) => {
+      if (online && !mismatch) return handler.receive(frame);
+    },
     target,
     tls: {
       caCertPem: readFileSync(config.tls.caPath),
@@ -192,6 +207,7 @@ export async function serveNode(configFile: string, onReady: (nodeId: string | u
     clearInterval(monitor);
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
+    await handler.stop();
     await client.stop();
   }
 }

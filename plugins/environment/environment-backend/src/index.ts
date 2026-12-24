@@ -135,3 +135,15 @@ export {
   type UpsertQueuedRunInput,
 } from './infrastructure/scheduler-repository.js';
 export { environmentPlugin as default, environmentPlugin } from './starter/plugin.js';
+export { redactNodeText } from './application/node-output.js';
+export {
+  createNodeExecutionRunner,
+  type HookExecutionResult,
+  type NodeExecutorOutcome,
+  type TakeoverMetadata,
+  type NodeExecutionRuntimeContext,
+  type NodeExecutionJob,
+  type NodeExecutionResult,
+  type NodeExecutionHandle,
+  type NodeExecutionRunner,
+} from './application/execution-runner.js';

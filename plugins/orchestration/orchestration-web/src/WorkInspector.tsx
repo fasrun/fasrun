@@ -1,12 +1,13 @@
+import { RunIds, Interventions, RunLogs, type Intervention } from './RunDetails.js';
 import { RunHeading, RunBody } from './RunInspector.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  PenLine,
   AlertTriangle,
   Bell,
   MessageSquare,
   Check,
   FileText,
-  PenLine,
   SlideOverDrawer,
   Terminal,
   X,
@@ -26,6 +27,12 @@ export interface MachineInfo {
   ownMachine?: boolean;
 }
 export interface InspectorContext {
+  queueReason?: string | null;
+  availableActions?: Intervention[];
+  paused?: boolean;
+  canObserve?: boolean;
+  intervene?: (action: Intervention) => Promise<void>;
+  loadLogs?: (id: string, signal: AbortSignal) => Promise<{ seq: number; stream: string; text: string }[]>;
   planned?: MachineInfo & { branch?: string; auto: boolean; executor: 'auto' };
   intakeMs?: number;
   intakeConfirmationMs?: number;
@@ -34,6 +41,8 @@ export interface InspectorContext {
   id: string;
   steps: { createdAt?: string; stepId: string; catalogKey: string; status: string; updatedAt: string }[];
   runs: (MachineInfo & {
+    traceId?: string | null;
+    queueReason?: string | null;
     executorKey?: 'claude-code' | 'codex' | 'agy';
     tokens?: number;
     promptTokens?: number;
@@ -82,7 +91,7 @@ const labels: Record<string, string> = {
 };
 const tabs = { spec: '规格', plan: '计划', executions: '执行', review: '评审', activity: '活动' };
 const keys = Object.keys(tabs) as WorkDetailTabKey[];
-const noEdit = '当前没有编辑此工作的权限或可用操作';
+
 export function ExpandIcon({ small = false }: { small?: boolean }) {
   return (
     <svg
@@ -283,14 +292,18 @@ function Records({
     return (
       <>
         {context.runs.map((r) => (
-          <section key={r.id} className="wi-card wi-line">
-            <b>执行 #{r.attemptNumber}</b>
-            <code>{r.branchName}</code>
-            <small>{labels[r.status] ?? r.status}</small>
-            <button className="wi-right" onClick={() => openRun(r.id)}>
-              <Terminal size={13} />
-              执行详情
-            </button>
+          <section key={r.id} className="wi-card">
+            <div className="wi-line">
+              <b>执行 #{r.attemptNumber}</b>
+              <code>{r.branchName}</code>
+              <small>{labels[r.status] ?? r.status}</small>
+              <button className="wi-right" onClick={() => openRun(r.id)}>
+                <Terminal size={13} />
+                执行详情
+              </button>
+            </div>
+            <RunIds run={r} context={context} />
+            <RunLogs run={r} context={context} />
           </section>
         ))}
       </>
@@ -403,6 +416,13 @@ export function WorkInspector({
       });
     return () => controller.abort();
   }, [work.id, work.updatedAt, loadContext, revision]);
+  useEffect(() => {
+    if (['completed', 'cancelled'].includes(work.status)) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) retry((n) => n + 1);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [work.status]);
   const row = rowData(work, undefined, canViewCost);
   const repo = repoLabel(work.repository);
   const layers = ['requirements', 'design', 'tasks'].flatMap((kind) =>
@@ -478,12 +498,7 @@ export function WorkInspector({
       <Badge work={work} showIcon />
     </div>
   );
-  const edit = (
-    <button disabled title={noEdit} className={full ? 'wi-brand' : ''}>
-      <PenLine size={13} />
-      {full ? '编辑工作' : '编辑'}
-    </button>
-  );
+  const edit = <Interventions context={context} refresh={() => retry((n) => n + 1)} />;
   const waited = useWaitLabel(decision?.createdAt);
   const timeline = <Timeline row={row} context={context} waited={waited} />;
   const attempt = work.latestRun?.attemptNumber ?? latest?.attemptNumber;
@@ -510,7 +525,13 @@ export function WorkInspector({
       onClose={close}
       heading={
         inRun ? (
-          <RunHeading {...runProps} back={() => returnTo('spec')} list={() => returnTo('executions')} />
+          <RunHeading
+            controls={edit}
+            context={context}
+            {...runProps}
+            back={() => returnTo('spec')}
+            list={() => returnTo('executions')}
+          />
         ) : (
           <div className="wi wi-heading" data-full={full}>
             <div className="wi-line wi-top">
@@ -522,14 +543,13 @@ export function WorkInspector({
                       <Bell size={13} />
                       关注
                     </button>
-                    {decision?.kind === 'waiting_input' ? (
+                    {decision?.kind === 'waiting_input' && (
                       <button className="wi-brand" onClick={reply}>
                         <MessageSquare size={13} />
                         回答提问
                       </button>
-                    ) : (
-                      edit
                     )}
+                    {edit}
                     <button className="wi-shrink" onClick={toggle} aria-label="快捷预览">
                       <ExpandIcon small />
                     </button>

@@ -49,7 +49,8 @@ function BrowserApp({
   const tabParam = params.get('tab') as WorkDetailTabKey | null;
   const initialWorkTab: WorkDetailTabKey = tabParam && VALID_TABS.has(tabParam) ? tabParam : 'spec';
   const initialExecutionId = params.get('exec') || null;
-  const initialTraceFilter = params.get('workKey') ?? '';
+  const initialTraceFilter =
+    (window.location.pathname === '/admin/traces' ? params.get('work') : null) ?? params.get('workKey') ?? '';
   const initialTraceId = params.get('trace') || null;
 
   return (

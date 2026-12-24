@@ -94,9 +94,9 @@ const effectiveRepoColumns = {
  select replacement.id from ${processTemplate} old
  join ${processTemplate} replacement on replacement.org_id=old.org_id
  where old.org_id=repo_setting.org_id and old.id=repo_setting.default_process_template_id
- and old.is_builtin_default and old.template_key in ('std-feature-flow','fast-bugfix-flow')
+ and old.is_builtin_default and old.template_key in ('std-feature-flow','fast-bugfix-flow','legacy-onboarding-flow')
  and ((replacement.template_key=old.template_key and not replacement.is_builtin_default)
- or replacement.template_key=case old.template_key when 'std-feature-flow' then 'three-layer-feature' else 'standard-bugfix' end)
+ or replacement.template_key=case old.template_key when 'std-feature-flow' then 'three-layer-feature' when 'legacy-onboarding-flow' then 'legacy-repo-onboarding' else 'standard-bugfix' end)
  order by (replacement.template_key=old.template_key) desc, replacement.template_version desc limit 1
  ),${repoSetting.defaultProcessTemplateId})`,
 };

@@ -53,6 +53,15 @@
     },
     {
       "path": "../../plugins/spec/spec-common"
+    },
+    {
+      "path": "../../plugins/environment/environment-backend-module-claude-code"
+    },
+    {
+      "path": "../../plugins/environment/environment-backend-module-codex"
+    },
+    {
+      "path": "../../plugins/environment/environment-backend-module-agy"
     }
   ]
 }

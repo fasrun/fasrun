@@ -404,6 +404,8 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
       }
 
       if (frame.runId) {
+        const owner = await options.repository.findRunById(session.orgId, frame.runId);
+        if (owner && owner.nodeId !== session.nodeId) return;
         await options.repository.updateRunAckSeq(session.orgId, frame.runId, frame.seq, now);
       }
 
