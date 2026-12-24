@@ -1,5 +1,6 @@
 import { isLiveRun, runStatus } from './RunStatus.js';
-import { WorkRuns } from './WorkRuns.js';
+import { People, MergeConditions, ReviewList, layerNames } from './WorkReview.js';
+import { cumulativeCost, WorkRuns } from './WorkRuns.js';
 import { TicketBadge } from '@fasrun/ui';
 import { useInterventions, type Intervention } from './RunDetails.js';
 import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
@@ -32,6 +33,9 @@ export interface MachineInfo {
 }
 export interface InspectorContext {
   workKey?: string;
+  goal?: string | undefined;
+  pullRequestsUrl?: string | undefined;
+  approvers?: { memberId: string; name: string; role: string }[];
   latestExecutionCode?: string | null;
   queueReason?: string | null;
   availableActions?: Intervention[];
@@ -69,7 +73,7 @@ export interface InspectorContext {
     prNumber?: number | null;
     approvedAt?: string | null;
     createdAt?: string;
-    reviewers?: { self?: boolean; name: string; approved: boolean }[];
+    reviewers?: { memberId?: string; self?: boolean; name: string; approved: boolean }[];
     id: string;
     layer: string;
     version: number;
@@ -78,7 +82,6 @@ export interface InspectorContext {
   }[];
 }
 export type LoadInspector = (id: string, signal: AbortSignal) => Promise<InspectorContext>;
-const layerNames: Record<string, string> = { requirements: '需求', design: '设计', tasks: '任务' };
 const labels: Record<string, string> = {
   draft: '草案',
   in_review: '评审中',
@@ -273,7 +276,7 @@ function Timeline({
     </section>
   );
 }
-function Layers({ layers }: { layers: InspectorContext['layers'] }) {
+function Layers({ layers, goal }: { layers: InspectorContext['layers']; goal?: string | undefined }) {
   return (
     <>
       {layers.map((l) => (
@@ -287,24 +290,23 @@ function Layers({ layers }: { layers: InspectorContext['layers'] }) {
               {l.status === 'in_review' ? '待确认' : (labels[l.status] ?? runStatus(l.status)?.label ?? l.status)}
             </span>
           </div>
+          {goal && l.layer === 'requirements' && <div className="wi-goal">工作目标 · {goal}</div>}
           {((l.reviewers?.length ?? 0) > 0 || l.prUrl) && (
             <div className="wi-line wi-review">
               {l.reviewers?.map((r, i) => (
                 <p key={i}>
-                  <span className="wi-avatar">{r.name[0]}</span> {layerNames[l.layer]}评审人 {r.name}{' '}
-                  {r.approved
-                    ? l.approvedAt
-                      ? '确认于 ' + new Date(l.approvedAt).toLocaleString('zh-CN')
-                      : '已确认'
-                    : '待确认'}
+                  <span className="wi-avatar" data-tone={l.layer}>
+                    {r.name[0]}
+                  </span>{' '}
+                  {layerNames[l.layer]}评审人 {r.name}{' '}
+                  <span title={r.approved && l.approvedAt ? new Date(l.approvedAt).toLocaleString('zh-CN') : undefined}>
+                    {r.approved ? '已确认' : '待确认'}
+                  </span>
                 </p>
               ))}
               {l.prUrl?.startsWith('https://') && (
                 <a href={l.prUrl} target="_blank" rel="noreferrer">
-                  {l.status === 'in_review'
-                    ? '在 PR 中评审'
-                    : '来自 PR' + (l.prNumber ? ' #' + l.prNumber : '') + ' 的评审'}{' '}
-                  ↗
+                  {l.status === 'in_review' ? '在 PR 中评审' : '· 来自规格 PR 评审'} ↗
                 </a>
               )}
             </div>
@@ -343,11 +345,11 @@ function Records({ context, tab }: { context: InspectorContext; tab: WorkDetailT
   ]
     .filter((e) => tab === 'activity' || e.tab === tab)
     .sort((a, b) => (tab === 'activity' ? b.at.localeCompare(a.at) : 0));
-  const layers = context.layers.filter((l) => tab === 'spec' || tab === 'activity' || (tab === 'review' && l.prUrl));
+  const layers = tab === 'spec' || tab === 'activity' ? context.layers : [];
   if (!events.length && !layers.length) return <section className="wi-card wi-empty">暂无{tabs[tab]}记录</section>;
   return (
     <>
-      <Layers layers={layers} />
+      <Layers layers={layers} goal={tab === 'spec' ? context.goal : undefined} />
       {events.map((e) => (
         <section key={e.key} className="wi-card">
           <b>{e.title}</b>
@@ -441,6 +443,8 @@ export function WorkInspector({
 
   const row = rowData(work, undefined, canViewCost);
   const runList = full && tab === 'executions';
+  const showSide = !full || tab === 'spec' || tab === 'review';
+  const cost = cumulativeCost(work, context?.runs ?? [], row.cost, canViewCost);
   const repo = repoLabel(work.repository);
   const layers = ['requirements', 'design', 'tasks'].flatMap((kind) =>
     (context?.layers ?? [])
@@ -482,7 +486,7 @@ export function WorkInspector({
     spec: layers.length,
     plan: undefined,
     executions: context?.runs.length,
-    review: prs.length,
+    review: prs.length + work.reviewPrs.length,
     activity:
       (context?.auditEvents?.length ?? 0) + (context?.steps.length ?? 0) + (context?.runs.length ?? 0) + layers.length,
   };
@@ -502,7 +506,7 @@ export function WorkInspector({
         ]
       : []),
     ['当前阶段', row.stage],
-    ['累计成本', row.cost],
+    ['累计成本', cost.text],
   ];
   const toggle = () => {
     setEditingId(undefined);
@@ -535,25 +539,26 @@ export function WorkInspector({
       : work.lastExecutionFailed
         ? '最近一次执行失败'
         : '';
-  const action = decision ? (
-    <QuickAnswer
-      key={decision.id}
-      decision={decision}
-      heading={
-        {
-          waiting_input: subject + ' 在等你回答',
-          needs_human: failure || '需要人工干预',
-          spec_review: '规格审批',
-          acceptance: '工作验收',
-          merge_approval: '合并审批',
-          code_review: '代码评审',
-        }[decision.kind]
-      }
-      waited={waited}
-    />
-  ) : todos ? (
-    <button onClick={todos}>前往待我处理</button>
-  ) : null;
+  const action =
+    full && decision?.kind === 'needs_human' && failure ? null : decision ? (
+      <QuickAnswer
+        key={decision.id}
+        decision={decision}
+        heading={
+          {
+            waiting_input: subject + ' 在等你回答',
+            needs_human: failure || '需要人工干预',
+            spec_review: '规格审批',
+            acceptance: '工作验收',
+            merge_approval: '合并审批',
+            code_review: '代码评审',
+          }[decision.kind]
+        }
+        waited={waited}
+      />
+    ) : todos ? (
+      <button onClick={todos}>前往待我处理</button>
+    ) : null;
   return (
     <SlideOverDrawer
       title={inRun ? '执行详情' : full ? '工作详情' : '工作快览'}
@@ -632,7 +637,7 @@ export function WorkInspector({
               {meta.map(([name, value]) => (
                 <div key={name}>
                   <dt>{name}</dt>
-                  <dd title={name === '仓库' ? work.repository : value}>{value}</dd>
+                  <dd title={name === '仓库' ? work.repository : name === '累计成本' ? cost.title : value}>{value}</dd>
                 </div>
               ))}
             </dl>
@@ -700,6 +705,7 @@ export function WorkInspector({
         hidden={inRun}
         className="wi wi-content fr-drawer-panel"
         data-runs={runList}
+        data-side={showSide}
         data-full={full}
         data-testid={full ? 'page-work-detail' : undefined}
       >
@@ -718,22 +724,21 @@ export function WorkInspector({
             ) : (
               !context && <small role="status">正在读取工作记录…</small>
             )}
-            {full && !runList && (
-              <div className="wi-line">
+            {full && !runList && tab !== 'review' && (
+              <div className="wi-line wi-section">
                 <h3>{tabs[tab]}</h3>
                 {tab === 'spec' && layers.length > 0 && (
                   <>
                     <small>
-                      v{Math.max(...layers.map((l) => l.version))} ·{' '}
-                      {layers.length === 3 ? '三层' : layers.length + ' 层'} · 已确认{' '}
-                      {layers.filter((l) => l.status === 'approved').length} / {layers.length}
+                      v{Math.max(...layers.map((l) => l.version))} · {layers.length} 层 ·{' '}
+                      {layers.every((l) => l.status === 'approved')
+                        ? '已确认'
+                        : '已确认 ' + layers.filter((l) => l.status === 'approved').length + ' / ' + layers.length}
                     </small>
-                    {prs.length > 0 && (
-                      <button className="wi-right" onClick={() => setTab('review')}>
-                        <FileText size={13} />
-                        查看变更
-                      </button>
-                    )}
+                    <button className="wi-right" onClick={() => setTab(prs.length ? 'review' : 'activity')}>
+                      <FileText size={13} />
+                      查看变更
+                    </button>
                     <button disabled title="规格需通过评审流程变更">
                       <PenLine size={13} />
                       编辑规格
@@ -765,19 +770,24 @@ export function WorkInspector({
                   <WorkRuns
                     context={context}
                     work={work}
-                    cost={row.cost}
+                    cost={cost}
                     stage={row.shortStage}
                     canViewCost={canViewCost}
                     openRun={openRun}
                   />
+                ) : tab === 'review' ? (
+                  <ReviewList context={context} work={work} layers={layers} />
                 ) : (
-                  <Records context={tab === 'spec' ? { ...context, layers } : context} tab={tab} />
+                  <Records
+                    context={tab === 'spec' ? { ...context, goal: context.goal || work.title, layers } : context}
+                    tab={tab}
+                  />
                 )}
               </>
             )}
-            {(action || failure) && (
+            {(action || (!full && failure)) && (
               <div className="wi-notices" hidden={full && tab !== 'spec'}>
-                {failure && decision?.kind !== 'needs_human' && (
+                {!full && failure && decision?.kind !== 'needs_human' && (
                   <section className="wi-card wi-error">
                     <b>
                       <AlertTriangle size={14} /> {failure}
@@ -791,10 +801,10 @@ export function WorkInspector({
               </div>
             )}
           </div>
-          {!runList && (
+          {showSide && (
             <div className="wi-side">
-              {timeline}
-              {full && (
+              {full && tab === 'review' ? <MergeConditions work={work} layers={layers} /> : timeline}
+              {full && tab !== 'review' && (
                 <>
                   <section className="wi-card">
                     <h3>关联</h3>
@@ -842,20 +852,9 @@ export function WorkInspector({
                       </details>
                     )}
                   </section>
-                  <section className="wi-card">
-                    <h3>参与人</h3>
-                    <p>
-                      <span className="wi-avatar">{work.triggerMemberName[0]}</span> <b>{work.triggerMemberName}</b>{' '}
-                      触发人
-                    </p>
-                    {reviewers.map((r, i) => (
-                      <p key={i}>
-                        <span className="wi-avatar">{r.name[0]}</span> <b>{r.name}</b> {layerNames[r.layer]}评审人
-                      </p>
-                    ))}
-                  </section>
                 </>
               )}
+              {full && <People work={work} context={context} layers={layers} review={tab === 'review'} />}
             </div>
           )}
         </div>

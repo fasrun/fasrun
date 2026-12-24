@@ -57,15 +57,11 @@ export const inspectorStyles = `
 .wi-run-table table{width:100%;border-collapse:collapse;text-align:left;font-size:12.5px;line-height:1.5;white-space:nowrap}
 .wi-run-table th,.wi-run-table td{padding:13px 12px;border-bottom:1px solid var(--fasrun-border-subtle)}
 .wi-run-table th{background:var(--fasrun-bg-canvas);color:var(--muted);font-size:12px;font-weight:500;padding-block:10px}
-.wi-run-table th:last-child{text-align:right}
-.wi-run-table td:nth-child(3),.wi-run-table td[colspan]{white-space:normal}
-.wi-run-table td:nth-child(3){min-width:146px}
+.wi-run-table th:last-child,.wi-run-table td:last-child{text-align:right}
+.wi-run-table td:nth-child(3){white-space:normal;min-width:146px}
 .wi-run-table tr:last-child td{border:0}
-.wi-run-table .wi-run-buttons{display:flex;gap:4px;justify-content:flex-end}
 .wi .wi-run-table button:not(.fr-btn){font-size:11.5px;min-height:25px;padding:0 8px;line-height:1.2}
-.wi .wi-run-table button.wi-run-link,.wi .wi-run-buttons button[aria-expanded]{padding:0;border:0;box-shadow:none;color:var(--fasrun-brand-600);font-size:12.5px;font-weight:600}
-.wi .wi-run-buttons button[aria-expanded]{width:22px;color:var(--muted)}
-.wi .wi-run-buttons button[aria-expanded=true] svg{transform:rotate(180deg)}
+.wi .wi-run-table button.wi-run-link{padding:0;border:0;box-shadow:none;color:var(--fasrun-brand-600);font-size:12.5px;font-weight:600}
 .wi-run-note{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;background:var(--fasrun-brand-50);color:var(--fasrun-brand-600);border:1px solid light-dark(#bfdbfe,#1e40af);border-radius:10px;padding:10px 13px}
 .wi-run-note svg{flex:none;margin-top:2px}
 @container(max-width:720px){.wi .wi-run-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.wi-content[data-full=true] .wi-foot{padding-inline:12px}}
@@ -76,8 +72,37 @@ export const inspectorStyles = `
 .wi .wi-progress small,.wi dt{color:light-dark(#61728b,#afbed4)}
 .wi .wi-status{display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);border-radius:6px;font-size:11.5px}
 .wi .wi-layer[data-state=in_review]{background:linear-gradient(light-dark(#fffdf6,#2e2312),var(--paper));border-color:light-dark(#fbbf24,#854d0e)}
-.wi .wi-review{margin-top:12px;padding-top:11px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
-.wi .wi-review p{margin:0}
+.wi .wi-section h3{font-size:15px}
+.wi .wi-section small,.wi .wi-layer small,.wi .wi-review p,.wi .wi-person div{color:light-dark(#64748b,#afbed4);font-size:12px}
+.wi .wi-section button:not(.fr-btn),.wi .wi-question button:not(.fr-btn){font-size:12.5px;font-weight:500;line-height:1.2;min-height:30px;padding:0 10px;border-radius:8px}
+.wi .wi-layer{display:grid;gap:12px}
+.wi .wi-layer>.wi-line:first-child{gap:7px}
+.wi .wi-layer small{font-family:var(--fasrun-font-mono,monospace);font-weight:500}
+.wi .wi-layer .wi-status[data-state=approved]{gap:4px;font-weight:500;line-height:1.5;background:light-dark(#ecfdf5,#102d27);border-color:light-dark(#a7f3d0,#06694d)}
+.wi .wi-goal{font-size:13px;line-height:1.5;white-space:pre-wrap}
+.wi .wi-review{padding-top:10px;border-top:1px solid var(--fasrun-border-subtle)}
+.wi .wi-review p{margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wi .wi-review a{text-decoration:none;color:var(--brand)}
+.wi .wi-review .wi-avatar{width:20px;height:20px;font-size:10px;margin-right:2px}
+.wi .wi-people,.wi .wi-conditions{display:grid;gap:12px}
+.wi .wi-people h3,.wi .wi-conditions h3{font-size:13.5px}
+.wi .wi-people>div{display:grid;gap:10px}
+.wi .wi-person{display:flex;align-items:center;gap:9px}
+.wi .wi-person strong{font-size:12.5px;color:var(--ink)}
+.wi .wi-avatar{flex:none}
+.wi .wi-avatar[data-tone=requirements]{background:light-dark(#e0f2fe,#153349);color:light-dark(#0369a1,#7dd3fc);border-color:light-dark(#bae6fd,#075985)}
+.wi .wi-avatar[data-tone=design]{background:light-dark(#ede9fe,#342550);color:light-dark(#6d28d9,#c4b5fd);border-color:light-dark(#ddd6fe,#6d28d9)}
+.wi .wi-avatar[data-tone=merge],.wi .wi-avatar[data-tone=tasks]{background:light-dark(#d1fae5,#102d27);color:light-dark(#047857,#6ee7b7);border-color:light-dark(#a7f3d0,#06694d)}
+.wi .wi-review-head .wi-right{display:inline-flex;gap:6px;align-items:center;min-height:25px;padding:0 8px;font-size:11.5px;border-radius:6px;border:1px solid var(--line);box-shadow:var(--fasrun-shadow-xs);color:var(--ink);text-decoration:none;background:var(--paper)}
+.wi .wi-review-head a:hover{color:var(--brand)}
+.wi .wi-conditions .wi-right{font-size:12px;font-weight:600;color:light-dark(#b45309,#fdba74)}
+.wi .wi-conditions [data-met=true]{color:light-dark(#047857,#6ee7b7)}
+.wi .wi-conditions [data-state]{font-size:12.5px;line-height:1.45}
+.wi .wi-conditions [data-state]+[data-state]{margin-top:-3px}
+.wi .wi-conditions [data-state] svg{color:var(--run-color,#94a3b8)}
+.wi .wi-conditions [data-state=pending]{color:var(--fasrun-color-text-secondary)}
+.wi .wi-card.wi-no-pr{padding:30px;color:light-dark(#64748b,#afbed4)}
+.wi-heading dl>div:last-child dd{white-space:normal;overflow:visible;line-height:1.5}
 .wi .wi-layer[data-state=in_review] .wi-review a{margin-left:auto;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:4px 9px;border-radius:6px;text-decoration:none}
 .wi .wi-related{display:grid;grid-template-columns:36px minmax(0,1fr);gap:6px}
 .wi .wi-related button.wi-prs{white-space:normal;text-align:left;border:0;padding:0;box-shadow:none;justify-content:start;color:var(--muted);min-height:0}
@@ -88,7 +113,7 @@ export const inspectorStyles = `
 .wi .wi-pending svg{flex:none;margin-top:2px}
 .wi-content{display:flex;height:100%;min-height:0;flex:1 1 0%;flex-direction:column;container-type:inline-size}
 .wi-content .wi-scroll,.wl .fr-drawer .wi-content .wi-scroll.wl-preview{display:grid;align-content:start;grid-template-columns:minmax(0,1fr);flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;gap:16px;padding:var(--wi-scroll-padding,20px);background:var(--fasrun-bg-canvas);border-radius:0;margin:0}
-.wi-content[data-full=true][data-runs=false] .wi-scroll{grid-template-columns:minmax(0,1fr) 28%}
+.wi-content[data-full=true][data-side=true] .wi-scroll{grid-template-columns:minmax(0,1fr) 28%}
 .wi .wi-main,.wi .wi-side{display:grid;gap:14px;align-content:start}
 .wi .wi-main:empty{display:none}
 .wi[data-full=false] .wi-main>small[role=status]{position:absolute;clip-path:inset(50%);padding:0}
@@ -101,13 +126,13 @@ export const inspectorStyles = `
 .wi .wi-error{background:light-dark(#fef2f2,#36191d);border-color:light-dark(#fecaca,#842b35)}
 .wi .wi-error>b{color:light-dark(#b91c1c,#fca5a5)}
 .wi .wi-notices:not([hidden]){display:grid;gap:14px}
-.wi .wi-question{display:grid;gap:10px;padding:14px 16px;box-shadow:none}
+.wi .wi-question{display:grid;gap:10px;padding:14px 16px;box-shadow:none;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",Inter,system-ui,sans-serif;line-height:1.5;-webkit-font-smoothing:antialiased}
 .wi .wi-question:not(.wi-error){background:light-dark(#fff8f1,#321f14);border-color:light-dark(#fdba74,#9a4e1c)}
 .wi .wi-question>.wi-line:first-child{color:light-dark(#c2410c,#fdba74);font-size:13px;gap:7px}
-.wi .wi-error>.wi-line:first-child{color:light-dark(#b91c1c,#fca5a5)}
+.wi .wi-error>.wi-line:first-child{color:light-dark(#b91c1c,#fca5a5);font-weight:700}
 .wi .wi-question>.wi-line>span{font-weight:500}
-.wi .wi-question>p{margin:0;color:var(--ink);font-size:13.5px}
-.wi .wi-question button:not(.fr-btn){white-space:normal;font-weight:600;text-align:left;max-width:100%;overflow-wrap:anywhere}
+.wi .wi-question>p{margin:0;color:var(--ink);font-size:13.5px;line-height:1.55}
+.wi .wi-question button:not(.fr-btn){white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere}
 .wi .wi-question input{flex:1;border-radius:7px;padding:6px 10px;background:var(--paper);border:1px solid var(--line);font:inherit;color:inherit}
 .wi .wi-title .wl-badge[data-fasrun-status=waiting_input]{display:inline-flex;align-items:center;gap:5px}
 @layer fasrun-drawer{
@@ -165,7 +190,6 @@ export const inspectorStyles = `
 .wi[data-full=false] .wi-progress li{font-size:13px}
 .wi[data-full=false] .wi-progress li:not([data-state=pending],[data-state=cancelled]) b{font-weight:600}
 .wi[data-full=false] .wi-progress li>div{padding-top:1px;line-height:1.45}
-.wi[data-full=false] .wi-question button:not(.fr-btn){font-size:12.5px}
 .wi .wi-terminal{border:1px solid currentColor;border-radius:2px;padding:1px}
 .wi[data-full=false] .wi-progress h3{position:absolute;top:-36px;left:0;font-size:12.5px;font-weight:500;color:var(--muted)}
 .wi[data-full=false] .wi-progress ol{margin:0}
@@ -237,6 +261,8 @@ export const inspectorStyles = `
 .wr-body .wr-lines>*{flex:none}
 .wr-body .wr-lines small,.wr-body .wr-event time{color:#a7b6cc;font-size:11px}
 .wr-body .wr-intro{background:#151b26;border:1px solid #354054;border-radius:8px;padding:10px 13px;color:#a7b6cc}
+.wr-body .wr-intro a.wi-right{text-decoration:none}
+.wr-body .wr-intro a.wi-right:is(:hover,:focus-visible){color:#93c5fd;text-decoration:underline}
 .wr-body .wr-intro strong{color:#ffb020}
 .wr-body .wr-intro span{color:#e2e8f0}
 .wr-body .wr-intro .wi-line{margin-bottom:4px}
