@@ -2,7 +2,7 @@ import type { Runtime } from '../api/admin.js';
 import type { WorkbenchSummary } from '../api/portal-api.js';
 import { Fragment, useEffect, useState } from 'react';
 import { messages } from '../messages.js';
-import { useFasrunLocale, FASRUN_EDITION, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
+import { useFasrunLocale, FASRUN_EDITION, ArrowRight, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
 import type { WorkbenchStateSnapshot } from '@fasrun/plugin-entry-web';
 import type { OrchestrationStateSnapshot } from '@fasrun/plugin-orchestration-web';
 import type { EnvironmentNodesStateSnapshot } from '@fasrun/plugin-environment-web';
@@ -217,10 +217,17 @@ function Tabs({ titles, index, change }: { titles: string[]; index: number; chan
   );
 }
 function relativeTime(value: string, msg: (v: string) => string) {
-  const minutes = Math.floor((Date.now() - Date.parse(value)) / 60000);
+  const date = new Date(value);
+  const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
   if (!Number.isFinite(minutes)) return value;
   if (minutes < 1) return msg('刚刚');
   if (minutes < 60) return minutes + msg(' 分钟前');
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString())
+    return (
+      msg('昨天') + ' ' + String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0')
+    );
   if (minutes < 1440) return Math.floor(minutes / 60) + msg(' 小时前');
   return Math.floor(minutes / 1440) + msg(' 天前');
 }
@@ -253,6 +260,7 @@ export function NotificationDrawer({
     <SlideOverDrawer
       title={msg('通知中心')}
       size="notifications"
+      layout="panel"
       testId="notifications-drawer"
       onClose={close}
       actions={
@@ -303,7 +311,8 @@ export function NotificationDrawer({
                   else navigate('/notifications');
                 }}
               >
-                {msg('前往查看 →')}
+                {msg('前往关联页面')}
+                <ArrowRight size={12} aria-hidden />
               </button>
             </article>
           ))}

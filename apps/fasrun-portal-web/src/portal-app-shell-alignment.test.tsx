@@ -228,7 +228,10 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(item.isConnected).toBe(false);
       const unread = find('topbar-unread-badge')!.textContent;
       click('topbar-notifications-btn');
-      expect(find('notifications-drawer')?.querySelectorAll('nav button')).toHaveLength(2);
+      const drawer = find('notifications-drawer')!;
+      expect(drawer.dataset.layout).toBe('panel');
+      expect(drawer.querySelectorAll('nav button')).toHaveLength(2);
+      expect(drawer.querySelector('article button:last-of-type')?.textContent).toBe('前往关联页面');
       text('全部标为已读');
       expect(find('topbar-unread-badge')).toBeNull();
       text('撤销');
@@ -321,6 +324,19 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       text('退出登录');
       text('再次点击确认退出');
       expect(find('toast-stack')?.textContent).toContain('OIDC');
+    } finally {
+      unmount();
+    }
+  });
+  it('keeps the critical alert filter on the admin notification drawer', () => {
+    const { find, click, text, unmount } = mount({ rolePreset: 'operator', initialPath: '/admin/dispatch' });
+    try {
+      click('topbar-notifications-btn');
+      const drawer = find('notifications-drawer')!;
+      expect(drawer.dataset.size).toBe('notifications');
+      expect(drawer.querySelectorAll('nav button')).toHaveLength(3);
+      text('严重告警');
+      expect(drawer.querySelector('nav [aria-pressed=true]')?.textContent).toBe('严重告警');
     } finally {
       unmount();
     }

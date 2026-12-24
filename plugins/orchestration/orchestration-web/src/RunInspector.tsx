@@ -38,11 +38,12 @@ export function displayRunBranch(branch: string, id: string, key?: string) {
   const attempt = branch.slice(prefix.length);
   return key && /^WRK-\d+$/.test(key) ? 'fasrun/' + key + '/' + attempt : attempt;
 }
+const compactTokens = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
 export function formatRunTokens(tokens: number | undefined) {
-  if (tokens == null) return '— tokens';
-  const value = tokens >= 1000 && tokens % 1000 === 0 ? tokens / 1000 + 'k' : tokens.toLocaleString();
-  return value + ' tokens';
+  return (tokens == null ? '—' : compactTokens.format(tokens)) + ' tokens';
 }
+
 export function runSummary({ work, run, canViewCost, planned, loading, failed }: Props) {
   const mode = run?.callMode ?? work.callMode;
   const state = run?.status ?? (!loading && !failed && work.status === 'waiting_input' ? 'waiting_input' : undefined);
@@ -76,6 +77,7 @@ export function runSummary({ work, run, canViewCost, planned, loading, failed }:
     branchName,
     mode: mode === 'team_api' ? '团队 API' : mode === 'personal_subscription' ? '个人订阅' : '—',
     usage,
+    usageTitle: tokens == null ? undefined : cost + ' · ' + tokens.toLocaleString() + ' tokens',
     state,
     status: state ? (runStatus(state)?.label ?? state) : loading ? '加载中' : failed ? '加载失败' : '尚未执行',
     title: run?.executionCode ?? '执行 #' + (run?.attemptNumber ?? '—'),
@@ -136,7 +138,8 @@ export function RunHeading(
       setCopyMessage('请手动复制');
     }
   }
-  const { title, status, state, agent, mode, usage, machine, machineTitle, branch, branchName } = runSummary(props);
+  const { title, status, state, agent, mode, usage, usageTitle, machine, machineTitle, branch, branchName } =
+    runSummary(props);
   const code = run?.executionCode ? (
     <button
       type="button"
@@ -175,7 +178,7 @@ export function RunHeading(
                     ' · 输出 ' +
                     run.completionTokens.toLocaleString() +
                     ' tokens'
-                  : '本次执行费用和用量，未统计的项目显示为横线'
+                  : (usageTitle ?? '本次执行费用和用量，未统计的项目显示为横线')
               }
             >
               {usage}
@@ -239,7 +242,8 @@ export function RunBody(
   },
 ) {
   const { work, run, context, decision, waited } = props;
-  const { agent, mode, usage, status, state, machine, machineTitle, branch, branchName, title } = runSummary(props);
+  const { agent, mode, usage, usageTitle, status, state, machine, machineTitle, branch, branchName, title } =
+    runSummary(props);
   const [chat, setChat] = useState(false);
   const [query, setQuery] = useState('');
   const { logs, lines, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);
@@ -284,7 +288,7 @@ export function RunBody(
     ['规格', specLabel(work) + (specVersion ? ' · v' + specVersion : '')],
   ];
   return (
-    <div className="wi wi-content wr-body fr-drawer-panel" data-full="true" data-testid="work-run-detail">
+    <div className="wi wi-content wr-body" data-full="true" data-testid="work-run-detail">
       <div className="wi-scroll">
         <div className="wi-side">
           {props.timeline}
@@ -487,7 +491,9 @@ export function RunBody(
             {!chat && (
               <div className="wi-line wr-bar wr-bottom">
                 {agent} · {mode}
-                <span className="wi-right">{usage && usage + ' · '}UTF-8</span>
+                <span className="wi-right" title={usageTitle}>
+                  {usage && usage + ' · '}UTF-8
+                </span>
               </div>
             )}
           </div>

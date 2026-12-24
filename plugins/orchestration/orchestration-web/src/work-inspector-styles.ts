@@ -4,7 +4,6 @@ export const inspectorStyles = `
 .fr-drawer:has(.wi-heading){transition:width .28s cubic-bezier(.16,1,.3,1);max-width:100%;overflow:hidden}
 .fr-drawer:has(.wi-heading[data-full=true]){width:min(1160px,95vw)}
 .fr-drawer:has(.wi-heading[data-full=false]){width:min(500px,100vw)}
-.fr-drawer:has(.wi-heading)>.fr-overlay-content{padding:0;overflow:hidden}
 .fr-drawer>header:has(.wi-heading){position:relative;padding:0;display:block;margin:0;height:auto;border-color:var(--fasrun-border-default);max-height:53dvh;overflow:auto}
 .fr-drawer>header:has(.wi-heading) .fr-drawer-close{position:absolute;right:18px;top:14px;width:28px;height:28px;padding:0}
 .wi{--paper:var(--fasrun-color-surface);--line:var(--fasrun-border-default);--muted:var(--fasrun-color-text-muted);--ink:var(--fasrun-color-text-primary);--brand:var(--fasrun-brand-500);--wl-blue:var(--brand);font-family:inherit;font-size:13.5px;font-weight:400;line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
@@ -18,7 +17,8 @@ export const inspectorStyles = `
 .wi .wi-title h2{font-size:19px;font-weight:700;letter-spacing:-.02em;margin:0;line-height:1.3}
 .wi h3{margin:0;font-size:14px}
 .wi dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}
-.wi-heading[data-full=true] dl{grid-template-columns:repeat(8,minmax(0,1fr))}
+.wi-heading dl{grid-template-columns:repeat(3,minmax(0,1fr)) fit-content(35%)}
+.wi-heading[data-full=true] dl{grid-template-columns:repeat(7,minmax(0,1fr)) max-content}
 .wi dt,.wi small,.wi .wi-card p{font-size:11.5px;color:var(--muted)}
 .wi dd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;margin:2px 0 0}
 .wi-heading[data-full=true] dd{font-size:12.5px}
@@ -70,6 +70,7 @@ export const inspectorStyles = `
 .wi .wi-run-table button.wi-run-link{padding:0;border:0;box-shadow:none;color:var(--fasrun-brand-600);font-size:12.5px;font-weight:600}
 .wi-run-note{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;background:var(--fasrun-brand-50);color:var(--fasrun-brand-600);border:1px solid light-dark(#bfdbfe,#1e40af);border-radius:10px;padding:10px 13px}
 .wi-run-note svg{flex:none;margin-top:2px}
+@container(max-width:460px){.wi .wi-run-stats>div:nth-child(n+3){grid-column:1/-1}}
 @container(max-width:720px){.wi .wi-run-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.wi-content[data-full=true] .wi-foot{padding-inline:12px}}
 @media(max-width:760px){.wi-heading[data-full=true]:not(.wr-heading){padding-inline:12px}.wi-heading[data-full=true]:not(.wr-heading) .wi-top{flex-wrap:wrap}.wi-heading[data-full=true]:not(.wr-heading) .wi-title{flex-basis:100%}.wi-heading[data-full=true]:not(.wr-heading) .wi-actions{flex-shrink:1;margin-left:0}}
 
@@ -118,7 +119,6 @@ export const inspectorStyles = `
 .wi .wi-conditions [data-state] svg{color:var(--run-color,#94a3b8)}
 .wi .wi-conditions [data-state=pending]{color:var(--fasrun-color-text-secondary)}
 .wi .wi-card.wi-no-pr{padding:30px;color:light-dark(#64748b,#afbed4)}
-.wi-heading dl>div:last-child dd{white-space:normal;overflow:visible;line-height:1.5}
 .wi .wi-layer[data-state=in_review] .wi-review a{margin-left:auto;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:4px 9px;border-radius:6px;text-decoration:none}
 .wi .wi-related{display:grid;grid-template-columns:36px minmax(0,1fr);gap:6px}
 .wi .wi-related button.wi-prs{white-space:normal;text-align:left;border:0;padding:0;box-shadow:none;justify-content:start;color:var(--muted);min-height:0}
@@ -151,10 +151,6 @@ export const inspectorStyles = `
 .wi .wi-question button:not(.fr-btn){white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere}
 .wi .wi-question input{flex:1;border-radius:7px;padding:6px 10px;background:var(--paper);border:1px solid var(--line);font:inherit;color:inherit}
 .wi .wi-title .wl-badge[data-fasrun-status=waiting_input]{display:inline-flex;align-items:center;gap:5px}
-@layer fasrun-drawer{
-  .fr-drawer>header:has(.wi-heading){padding:0!important}
-  .fr-drawer .wi-heading .wi-title h2{font:700 19px/1.3 var(--fasrun-font-sans)!important;letter-spacing:-.02em!important}
-}
 .wi-heading[data-full=false] dl{padding-top:2px}
 .wi-heading[data-full=false] dl>div:nth-child(2) dd{font-family:var(--fasrun-font-mono,monospace)}
 .wi-heading[data-full=false] .wi-top button:not(.fr-btn){min-height:25px;padding:0 8px;font-size:11.5px;line-height:1}
@@ -209,7 +205,7 @@ export const inspectorStyles = `
 .wi[data-full=false] .wi-progress h3{position:absolute;top:-36px;left:0;font-size:12.5px;font-weight:500;color:var(--muted)}
 .wi[data-full=false] .wi-progress ol{margin:0}
 @container(max-width:720px){.wi-content[data-full=true][data-runs] .wi-scroll{grid-template-columns:1fr;padding:14px}}
-@media(max-width:950px){.wi-heading[data-full=true] dl{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:950px){.wi-heading[data-full=true] dl{grid-template-columns:repeat(3,minmax(0,1fr)) fit-content(35%)}}
 @media(max-width:600px){.fr-drawer:has(.wi-heading[data-full=true]){width:100vw}.wi-heading{padding-inline:12px}.wi .wi-top{flex-wrap:wrap}.wi .wi-actions{gap:4px}.wi-heading dl,.wi-heading[data-full=true] dl{grid-template-columns:repeat(2,minmax(0,1fr))}.wi .wi-foot{padding:10px}.wi .wi-foot button:not(.fr-btn){padding:0 6px}.wi .wi-foot small{max-width:56%}}
 .fr-drawer>header:has(.wr-heading) .fr-drawer-close{right:14px;top:14px}
 .wi.wr-heading button.wr-copy{flex:none;cursor:copy}

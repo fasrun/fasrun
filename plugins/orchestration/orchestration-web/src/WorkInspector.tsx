@@ -602,6 +602,7 @@ export function WorkInspector({
     <SlideOverDrawer
       title={inRun ? '执行详情' : full ? '工作详情' : '工作快览'}
       size={full ? 'lg' : 'sm'}
+      layout="panel"
       onClose={close}
       heading={
         inRun ? (
@@ -731,7 +732,7 @@ export function WorkInspector({
       )}
       <div
         hidden={inRun}
-        className="wi wi-content fr-drawer-panel"
+        className="wi wi-content"
         data-runs={runList}
         data-side={showSide}
         data-full={full}
