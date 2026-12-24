@@ -39,6 +39,8 @@ export interface ProcessTemplateView {
 }
 
 export interface SpecTemplateView {
+  readonly createdBy?: string;
+  readonly createdAt?: string;
   readonly id: string;
   readonly layer: SpecTemplateLayer;
   readonly templateVersion: number;

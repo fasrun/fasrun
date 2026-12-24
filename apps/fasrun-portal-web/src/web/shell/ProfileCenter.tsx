@@ -30,6 +30,7 @@ import { repositoryMessages } from '../repository-messages.js';
 const tabs = ['profile', 'pat', 'security', 'notifications'] as const;
 type Tab = (typeof tabs)[number];
 type Props = {
+  notify: (message: string, tone: 'success' | 'error') => void;
   name: string;
   email: string;
   summary: string;
@@ -54,12 +55,17 @@ const events = [
   ['todo.needs_human', '需人处理'],
   ['todo.due', '到期提醒'],
 ] as const;
+function errorMessage(error: unknown, fallback: string) {
+  return error instanceof Error && error.message && error.message !== 'An unexpected internal error occurred'
+    ? error.message
+    : fallback;
+}
 function useText() {
   const locale = useFasrunLocale();
   return (zh: string, en: string, tw: string) => (locale === 'en' ? en : locale === 'zh-TW' ? tw : zh);
 }
 export function ProfileCenter(props: Props) {
-  const { name, email, summary, theme, toggle, logout, close, live, permissions } = props;
+  const { name, email, summary, theme, toggle, logout, close, live, permissions, notify } = props;
   const [full, setFull] = useState(!!props.full);
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
@@ -69,8 +75,13 @@ export function ProfileCenter(props: Props) {
   const [tab, setTab] = useState<Tab>(initial);
   const [data, set] = useState<MemberConnectionsResponse>();
   const [busy, lock] = useState(false);
-  const [error, fail] = useState('');
-  const [status, report] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadMessage = t(
+    '暂时无法读取个人设置，请重试。',
+    'Unable to load settings. Please retry.',
+    '暫時無法讀取個人設定，請重試。',
+  );
+  const actionMessage = t('操作失败，请重试。', 'Request failed. Please retry.', '操作失敗，請重試。');
   const [confirm, ask] = useState<{ label: string; run: () => Promise<void> }>();
   const [issues, manage] = useState<ExternalAccountLink>();
   const [device, pair] = useState<{ code: string; interval: number; id: string }>();
@@ -90,11 +101,14 @@ export function ProfileCenter(props: Props) {
         .then((result) => {
           if (!ctrl.signal.aborted) {
             set(result);
-            fail('');
+            setLoadFailed(false);
           }
         })
         .catch((err: Error) => {
-          if (!ctrl.signal.aborted) fail(err.message);
+          if (!ctrl.signal.aborted) {
+            setLoadFailed(true);
+            notify(errorMessage(err, loadMessage), 'error');
+          }
         })
         .finally(() => {
           if (!ctrl.signal.aborted) loadingState(false);
@@ -104,22 +118,20 @@ export function ProfileCenter(props: Props) {
       active.current = false;
       ctrl.abort();
     };
-  }, [live, revision]);
+  }, [live, revision, notify, loadMessage]);
   const perform: Task = async (fn, success) => {
     if (!live || writing.current) return false;
     writing.current = true;
     lock(true);
-    fail('');
-    report('');
     try {
       await fn();
       if (active.current) {
-        report(success ?? t('已保存', 'Saved', '已儲存'));
+        if (success !== '') notify(success ?? t('已保存', 'Saved', '已儲存'), 'success');
         refresh();
       }
       return true;
     } catch (err) {
-      if (active.current) fail(err instanceof Error ? err.message : t('操作失败', 'Request failed', '操作失敗'));
+      if (active.current) notify(errorMessage(err, actionMessage), 'error');
       return false;
     } finally {
       writing.current = false;
@@ -144,7 +156,7 @@ export function ProfileCenter(props: Props) {
       } catch (e) {
         if (!ctrl.signal.aborted) {
           pair(undefined);
-          fail((e as Error).message);
+          notify(errorMessage(e, actionMessage), 'error');
         }
       }
     }
@@ -152,7 +164,7 @@ export function ProfileCenter(props: Props) {
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [device]);
+  }, [device, notify, actionMessage]);
   const github = data?.externalLinks?.find((l) => l.provider === 'github' && l.status === 'linked');
   const clients = data?.authorizedClients?.filter((c) => !c.revokedAt) ?? [];
   const tokens = data?.personalAccessTokens?.filter((c) => !c.revokedAt) ?? [];
@@ -207,7 +219,6 @@ export function ProfileCenter(props: Props) {
           tabIndex={tab === id ? 0 : -1}
           onClick={() => {
             setTab(id);
-            report('');
             pair(undefined);
           }}
           onKeyDown={(e) => {
@@ -282,19 +293,10 @@ export function ProfileCenter(props: Props) {
       role="tabpanel"
       aria-labelledby={'pc-tab-' + tab}
     >
-      {error && (
-        <div role="alert">
-          {error === 'An unexpected internal error occurred'
-            ? t(
-                '暂时无法读取个人设置，请重试。',
-                'Unable to load settings. Please retry.',
-                '暫時無法讀取個人設定，請重試。',
-              )
-            : error}{' '}
-          <Button size="sm" onClick={refresh}>
-            {t('重试', 'Retry', '重試')}
-          </Button>
-        </div>
+      {loadFailed && !loading && (
+        <Button size="sm" onClick={refresh}>
+          {t('重新加载个人设置', 'Reload settings', '重新載入個人設定')}
+        </Button>
       )}
       {loading && !data && <div role="status">{t('正在加载…', 'Loading…', '載入中…')}</div>}
       {tab === 'profile' && (
@@ -410,6 +412,7 @@ export function ProfileCenter(props: Props) {
       )}
       {data && tab === 'pat' && (
         <Tokens
+          notify={notify}
           permissions={permissions}
           data={data}
           perform={perform}
@@ -570,7 +573,6 @@ export function ProfileCenter(props: Props) {
           </p>
         </section>
       )}
-      {full && status && <div role="status">{status}</div>}
     </div>
   );
   const dialogs = (
@@ -624,7 +626,6 @@ export function ProfileCenter(props: Props) {
                 onChange={(e) => manage({ ...issues, issuesRepository: e.target.value })}
               />
             </label>
-            {error && <p role="alert">{error}</p>}
             <Button variant="primary" type="submit" disabled={busy}>
               {t('保存配置', 'Save', '儲存設定')}
             </Button>
@@ -696,7 +697,7 @@ export function ProfileCenter(props: Props) {
             {expand} <ArrowRight size={14} />
           </button>
           <span role="status">
-            {busy || loading ? t('同步中…', 'Saving…', '同步中…') : status || t('偏好设置', 'Preferences', '偏好設定')}
+            {busy || loading ? t('同步中…', 'Saving…', '同步中…') : t('偏好设置', 'Preferences', '偏好設定')}
           </span>
           <kbd>Esc {t('关闭', 'Close', '關閉')}</kbd>
         </footer>
@@ -707,6 +708,7 @@ export function ProfileCenter(props: Props) {
 }
 
 function Tokens({
+  notify,
   data,
   perform,
   revoke,
@@ -715,6 +717,7 @@ function Tokens({
 }: {
   data: MemberConnectionsResponse;
   perform: Task;
+  notify: Props['notify'];
   revoke: (id: string) => void;
   busy: boolean;
   permissions: ReadonlySet<string>;
@@ -727,7 +730,6 @@ function Tokens({
   const [days, change] = useState(Math.min(max, 30));
   const [scopes, choose] = useState<string[]>([]);
   const [token, show] = useState('');
-  const [copy, feedback] = useState('');
   const list = data.personalAccessTokens?.filter((p) => !p.revokedAt) ?? [];
   const add = t('新建令牌', 'New token', '新增權杖');
   const begin = (primary: boolean) => (
@@ -739,9 +741,9 @@ function Tokens({
   const copyToken = async () => {
     try {
       await navigator.clipboard.writeText(token);
-      feedback(t('已复制', 'Copied', '已複製'));
+      notify(t('已复制', 'Copied', '已複製'), 'success');
     } catch {
-      feedback(t('请手动复制', 'Copy manually', '請手動複製'));
+      notify(t('请手动复制', 'Copy manually', '請手動複製'), 'error');
     }
   };
   const expires = t('到期时间', 'Expires', '到期時間');
@@ -758,7 +760,6 @@ function Tokens({
           <div className="pc-item fr-setting-row">
             <div>
               <input readOnly autoComplete="off" aria-label="PAT" value={token} onFocus={(e) => e.target.select()} />
-              <small role="status">{copy}</small>
             </div>
             <button onClick={() => void copyToken()}>
               <Copy size={14} />
@@ -790,7 +791,6 @@ function Tokens({
               void perform(async () => {
                 const issued = await api.issue({ name: name.trim(), scopes, expiresInDays: days });
                 show(issued.plaintextToken);
-                feedback('');
                 create(false);
                 rename('');
                 choose([]);

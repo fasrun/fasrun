@@ -81,9 +81,7 @@ export function RepositoryDetails({
             </section>
             <section className="ins-sec">
               <h3 className="ins-k">{msg('默认处理流程')}</h3>
-              <strong>
-                {flow ? flow.name + ' ' + processVersion(flow.templateVersion) : item.defaultProcessTemplateKey}
-              </strong>
+              <strong>{flow ? flow.name + ' ' + processVersion(flow) : item.defaultProcessTemplateKey}</strong>
               <span className="rt-sub mono">{item.defaultProcessTemplateKey}</span>
             </section>
             <section className="ins-sec">

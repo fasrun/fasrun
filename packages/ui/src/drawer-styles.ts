@@ -63,6 +63,20 @@ export const FASRUN_DRAWER_CSS = `
       flex: none !important;
       border-top: 1px solid var(--fasrun-border-default) !important;
     }
+    :scope > footer.fr-drawer-footer-compact {
+      padding: 12px 22px calc(12px + env(safe-area-inset-bottom)) !important;
+    }
+    :scope > footer.fr-drawer-footer-compact button {
+      min-height: 30px !important;
+      font: 500 12.5px/1.2 var(--fasrun-font-sans) !important;
+    }
+    :scope > footer.fr-drawer-footer-compact .btn-primary {
+      color: white !important;
+      background: #2563eb !important;
+    }
+    :scope > footer.fr-drawer-footer-compact .btn-primary:hover:not(:disabled) {
+      background: #1d4ed8 !important;
+    }
     form, [data-fasrun-form], .drawer-body {
       font: 400 13px/1.5 var(--fasrun-font-sans) !important;
       gap: 12px !important;
@@ -155,7 +169,7 @@ export const FASRUN_DRAWER_CSS = `
     }
     @media(max-width:540px) {
       :scope > :is(header,.drawer-header,.fr-drawer-header),
-      :scope[data-fullscreen] > header, .fr-form-body, :scope > .drawer-body, .fr-form-footer, .drawer-footer {
+      :scope[data-fullscreen] > header, :scope > footer.fr-drawer-footer-compact, .fr-form-body, :scope > .drawer-body, .fr-form-footer, .drawer-footer {
         padding-inline: 14px !important;
       }
       :scope > header { gap: 6px !important; }

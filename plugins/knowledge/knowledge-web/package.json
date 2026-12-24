@@ -23,7 +23,8 @@
     "@fasrun/plugin-connect-common": "workspace:*",
     "@fasrun/plugin-knowledge-common": "workspace:*",
     "@fasrun/ui": "workspace:*",
-    "react": "19.3.1"
+    "react": "19.3.1",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

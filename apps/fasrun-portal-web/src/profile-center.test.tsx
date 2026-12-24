@@ -40,6 +40,7 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
       await Promise.resolve();
     });
   const props = {
+    notify: vi.fn(),
     name: '陈月',
     email: 'chen@example.test',
     summary: '成员',
