@@ -25,7 +25,8 @@ function Proposals({
   const [selected, open] = useState<{ item: Proposal; decision?: 'approve' | 'reject' }>(),
     [note, set] = useState('');
   const pending = items.filter((p) => p.status === 'proposed');
-  if (!items.length) return null;
+  const history = items.filter((p) => p.status !== 'proposed');
+  if (!pending.length && !expanded) return null;
   const item = selected?.item,
     decision = selected?.decision,
     fasfile = item?.targetKind === 'fasfile';
@@ -38,9 +39,9 @@ function Proposals({
       <div className="proposal-strip-head" onClick={toggle}>
         <span className="proposal-strip-title">
           <Sparkles size={14} />
-          知识变更提案 {pending.length} 条待确认
+          <span>知识变更提案 {pending.length} 条</span>
+          <span className="proposal-strip-note">来自复盘 · 处理流程的提案在这里确认，Fasfile 的提案以 PR 提交</span>
         </span>
-        <span className="proposal-strip-note">来自复盘 · 处理流程确认后生成新版本，Fasfile 提案仅生成 PR 草案</span>
         <button
           className="btn btn-ghost btn-xs"
           aria-expanded={expanded}
@@ -55,7 +56,7 @@ function Proposals({
       </div>
       {expanded && (
         <div className="proposal-strip-body">
-          {items.map((p) => (
+          {pending.map((p) => (
             <div className="proposal-row" key={p.id}>
               <div className="proposal-left">
                 <button className="proposal-title" onClick={() => open({ item: p })}>
@@ -66,7 +67,7 @@ function Proposals({
                 </div>
               </div>
               <div className="proposal-actions">
-                {p.status === 'proposed' && review ? (
+                {review ? (
                   <>
                     <button className="btn btn-ghost btn-xs" onClick={() => open({ item: p, decision: 'reject' })}>
                       驳回
@@ -76,19 +77,28 @@ function Proposals({
                     </button>
                   </>
                 ) : (
-                  <span className="pill pill-blue">
-                    {p.status === 'rejected'
-                      ? '已驳回'
-                      : p.status === 'proposed'
-                        ? '待确认'
-                        : p.appliedResult?.['appliedKind'] === 'fasfile_pending_pr_draft'
-                          ? '待提交 PR 草案'
-                          : '已确认'}
-                  </span>
+                  <span className="pill pill-blue">待确认</span>
                 )}
               </div>
             </div>
           ))}
+          {history.length > 0 && (
+            <details open={!pending.length}>
+              <summary>已处理 {history.length} 条</summary>
+              {history.map((p) => (
+                <button key={p.id} className="proposal-history" onClick={() => open({ item: p })}>
+                  <span>{p.title}</span>
+                  <span className="pill pill-neutral">
+                    {p.status === 'rejected'
+                      ? '已驳回'
+                      : p.appliedResult?.['appliedKind'] === 'fasfile_pending_pr_draft'
+                        ? '待提交 PR 草案'
+                        : '已确认'}
+                  </span>
+                </button>
+              ))}
+            </details>
+          )}
         </div>
       )}
       {item && (
@@ -129,7 +139,7 @@ export function KnowledgeAndProcessesPage({
   canEditKnowledge = false,
 }: KnowledgeAndProcessesPageProps) {
   const [active, tab] = useState('processes'),
-    [expanded, toggle] = useState(state.changeProposals?.some((p) => p.status === 'proposed') ?? false);
+    [expanded, toggle] = useState(false);
   const [drawer, open] = useState<{ mode: 'edit' | 'detail'; flow?: Flow }>();
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -202,7 +212,11 @@ export function KnowledgeAndProcessesPage({
           </div>
           <div className="page-header-right" data-fasrun-page-actions="">
             {proposals.length > 0 && (
-              <button className="btn btn-secondary" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
+              <button
+                className={'btn btn-secondary' + (pending ? ' proposal-trigger' : '')}
+                aria-expanded={expanded}
+                onClick={() => toggle(!expanded)}
+              >
                 <Sparkles size={14} />
                 变更提案 {pending} 条
               </button>

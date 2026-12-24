@@ -137,7 +137,13 @@ describe('TC-UI-008: Personal Workbench B13–B15 Insights & Work Detail M5 Risk
         ).click();
       });
       act(() => {
-        (app.container.querySelector('[data-testid="b15-filter-feedback"]') as HTMLButtonElement).click();
+        app.container.querySelector<HTMLButtonElement>('.ip-type-picker>button')!.click();
+      });
+      for (const option of app.container.querySelectorAll<HTMLInputElement>('.ip-type-picker input')) {
+        if (option.getAttribute('aria-label') !== '评审') act(() => option.click());
+      }
+      act(() => {
+        app.container.querySelector<HTMLButtonElement>('.ip-type-picker .ip-menu button:last-child')!.click();
       });
       const feedbackRows = app.container.querySelectorAll('[data-testid^="b15-item-wfb_"]');
       expect(feedbackRows.length).toBeGreaterThanOrEqual(3);

@@ -464,6 +464,7 @@ export function createM5InsightService(options: CreateM5InsightServiceOptions): 
         teamRows,
         teamFeedbacks,
         ...(q.limit !== undefined ? { limit: q.limit } : {}),
+        ...(q.offset !== undefined ? { offset: q.offset } : {}),
       });
     },
   };

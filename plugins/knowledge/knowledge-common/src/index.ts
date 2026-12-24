@@ -1,5 +1,7 @@
 // Shared contracts for knowledge governance: org guidelines, versioned process & spec templates, read-only Fasfile cache, and repo settings (SF-8 T006, D-6, R-knowledge-001, TC-SPC-002).
 import { z } from 'zod';
+import { STANDARD_PROCESS_TEMPLATES, ProcessConditionsSchema } from './process-catalog.js';
+export * from './process-catalog.js';
 
 export {
   CODE_MAP_SYMBOL_KINDS,
@@ -130,6 +132,15 @@ export const CreateProcessTemplateInputSchema = z
         (d) => d['specLevels'] === undefined || ProcessSpecLevelsSchema.safeParse(d['specLevels']).success,
         '规格层级至少选择一项，且必须包含默认层级',
       )
+      .refine(
+        (d) => d['conditions'] === undefined || ProcessConditionsSchema.safeParse(d['conditions']).success,
+        '请检查流程条件组与规则',
+      )
+      .refine(
+        (d) =>
+          d['maintainerRole'] === undefined || z.string().trim().min(1).max(40).safeParse(d['maintainerRole']).success,
+        '请检查维护人职责',
+      )
       .default({}),
     gateTimeoutHours: z.number().int().min(1).max(720).default(24),
     maxReplans: z.number().int().min(0).max(10).default(2),
@@ -201,6 +212,7 @@ export const BUILT_IN_DEFAULT_PROCESS_TEMPLATES: readonly CreateProcessTemplateI
     gateTimeoutHours: 72,
     maxReplans: 0,
   },
+  ...STANDARD_PROCESS_TEMPLATES,
 ] as const;
 
 export const SPEC_TEMPLATE_LAYERS = ['requirements', 'design', 'tasks'] as const;

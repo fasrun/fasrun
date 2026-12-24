@@ -4,6 +4,8 @@ export interface InsightRun {
   attempt: number;
   executor: string;
   started: string;
+  finished?: string;
+  queuedOnly?: boolean;
   status: string;
   subscription: boolean;
   calls: { model: string; date: string; input: number; output: number; usd: number | null }[];
@@ -11,6 +13,7 @@ export interface InsightRun {
 export interface InsightTask {
   id: string;
   kind: string;
+  activityType?: ActivityType;
   title: string;
   time: string;
   end: string | null;
@@ -31,7 +34,7 @@ export interface InsightWork {
   status: string;
   created: string;
   updated: string;
-  steps: { key: string; status: string; start: string; end: string }[];
+  steps: { activityType?: ActivityType; key: string; status: string; start: string; end: string }[];
   tasks: InsightTask[];
   runs: InsightRun[];
 }
@@ -50,4 +53,15 @@ export interface PersonalDetails {
   teams: { id: string; name: string }[];
   works: InsightWork[];
   budgets: { policy: InsightBudget; spend: number; editable: boolean }[];
+}
+
+export const ACTIVITY_TYPES = ['执行', '评审', '部署', '规格', '规则放行'] as const;
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
+export function activityTypeForKind(kind: string): ActivityType {
+  if (/policy|rule|gate/.test(kind)) return '规则放行';
+  if (/deploy|accept|release/.test(kind)) return '部署';
+  if (/spec|design|plan|clarif|triage/.test(kind)) return '规格';
+  if (/review|approval|pr_merged|feedback|merge/.test(kind)) return '评审';
+  return '执行';
 }

@@ -297,14 +297,32 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
     // PART 2 (TC-SPC-002 / R-knowledge-001.S1 & S2): Knowledge & Repo Settings
     // =========================================================================
     // 2.17 default process templates
-    const procsRes = await server.inject({
-      method: 'GET',
-      url: '/api/knowledge/v1/processes',
-      headers: { authorization: 'Bearer tok-lead' },
-    });
+    const listProcesses = () =>
+      server.inject({
+        method: 'GET',
+        url: '/api/knowledge/v1/processes',
+        headers: { authorization: 'Bearer tok-lead' },
+      });
+    const [procsRes, otherRead] = await Promise.all([listProcesses(), listProcesses()]);
     expect(procsRes.statusCode).toBe(200);
     const procs = procsRes.json<{ items: ProcessTemplateRecord[] }>().items;
-    expect(procs.length).toBeGreaterThanOrEqual(2);
+    expect(procs.map((row) => row.name)).toEqual(
+      expect.arrayContaining(['小改动', '缺陷修复（标准）', '新功能（三层规格）', '先澄清', '依赖安全修复']),
+    );
+    expect(new Set(procs.map((row) => row.templateKey)).size).toBe(procs.length);
+    expect(
+      otherRead
+        .json<{ items: ProcessTemplateRecord[] }>()
+        .items.map((row) => row.id)
+        .sort(),
+    ).toEqual(procs.map((row) => row.id).sort());
+    expect(procs.find((row) => row.templateKey === 'small-change')?.frontPhaseDefinition).toMatchObject({
+      conditions: [{ type: 'all', rules: ['small', 'singleRepo'] }],
+      specLevels: { defaultLevel: 'small' },
+    });
+    expect(procs.find((row) => row.templateKey === 'clarify-first')?.frontPhaseDefinition).toMatchObject({
+      specLevels: { defaultLevel: 'clarify' },
+    });
     expect(procs[0]).not.toHaveProperty('usage30d');
     const owner = new pg.Pool({ connectionString: db.ownerUrl });
     pools.push(owner);

@@ -746,10 +746,14 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         try {
           const memberId = principal.memberId ?? principal.principalId;
           const scope = await selectedScope(request, principal.orgId, memberId);
+          const params = (request.query ?? {}) as Record<string, unknown>;
           const result = await m5Service.getPersonalActivity({
             orgId: principal.orgId,
             scope,
-            query: parsePersonalQueryParams((request.query ?? {}) as Record<string, unknown>),
+            query: {
+              ...parsePersonalQueryParams(params),
+              ...(params['offset'] === undefined ? {} : { offset: Number(params['offset']) }),
+            },
           });
           if (options.personalDetails && (request.query as { details?: string })?.details === '1') {
             const details = await options.personalDetails(request, 'activity', result.scope);

@@ -499,3 +499,39 @@ describe('KnowledgeGovernanceService & routes (TC-SPC-002)', () => {
     await server.close();
   });
 });
+
+it('TC-SPC-002 backfills missing built-ins without replacing an organization process and validates rule groups', async () => {
+  const { repo } = createMemoryKnowledgeRepo();
+  const { audit } = createMemoryAudit();
+  const service = createKnowledgeGovernanceService({ repository: repo, audit });
+  const orgId = 'org-previous';
+  const input = {
+    orgId,
+    actorId: 'owner',
+    requestId: 'req',
+    payload: {
+      templateKey: 'small-change',
+      name: '保留旧流程',
+      applicableWorkTypes: ['maintenance' as const],
+      gateTimeoutHours: 12,
+      maxReplans: 1,
+      frontPhaseDefinition: { steps: ['human.confirm'] },
+    },
+  };
+  const custom = await service.createProcessTemplate(input);
+  const templates = await service.listProcessTemplates(orgId);
+  expect(templates.filter((t) => t.templateKey === custom.templateKey)).toEqual([custom]);
+  expect(templates.find((t) => t.name === '依赖安全修复')?.frontPhaseDefinition['conditions']).toEqual([
+    { type: 'all', rules: ['scan', 'highSeverity'] },
+    { type: 'none', rules: ['bot'] },
+  ]);
+  expect(await service.listProcessTemplates(orgId)).toEqual(templates);
+  for (const rules of [[], ['unknown'], ['standard', 'standard']]) {
+    await expect(
+      service.createProcessTemplate({
+        ...input,
+        payload: { ...input.payload, frontPhaseDefinition: { conditions: [{ type: 'all', rules }] } },
+      }),
+    ).rejects.toThrow();
+  }
+});
