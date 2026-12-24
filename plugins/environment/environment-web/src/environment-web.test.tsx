@@ -631,3 +631,37 @@ it('TC-UI-004 keeps upgrade reminders until a new version is reported and opens 
     unmount();
   }
 });
+
+it('keeps independent machine heartbeat clocks, refreshes by node id and stops on unmount', async () => {
+  vi.useFakeTimers();
+  const now = Date.parse('2026-12-24T04:10:30Z');
+  vi.setSystemTime(now);
+  const machines = XINGHE_MEMBER_OWNED_MACHINES.slice(0, 2).map((n, i) => ({
+    ...n,
+    owned: true,
+    lastSeenAt: new Date(now - (i + 1) * 4000).toISOString(),
+  }));
+  const pollMachines = vi
+    .fn<(signal: AbortSignal) => Promise<typeof machines>>()
+    .mockResolvedValue([machines[1]!, { ...machines[0]!, lastSeenAt: new Date(now + 9000).toISOString() }]);
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      orgName="org"
+      memberDisplayName="成员"
+      availableTeams={[]}
+      machines={machines}
+      pollMachines={pollMachines}
+    />,
+  );
+  const ages = () => [...container.querySelectorAll('time')].map((e) => e.textContent);
+  try {
+    expect(ages()).toEqual(['心跳 4 秒前', '心跳 8 秒前']);
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(ages()).toEqual(['心跳 1 秒前', '心跳 18 秒前']);
+    expect(pollMachines).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+  expect(pollMachines.mock.calls[0]?.[0].aborted).toBe(true);
+});

@@ -541,6 +541,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const report = await scoped('insight/v1/me/' + page + '?fromDate=2026-12-13&toDate=2026-12-15', secondTeam.id);
       expect(report.statusCode).toBe(200);
       expect(report.json()).toMatchObject({ orgId, scope: { teamIds: [secondTeam.id] } });
+      expect(report.json()).not.toHaveProperty('details');
+      const path = 'insight/v1/me/' + page + '?details=1&fromDate=2026-12-13&toDate=2026-12-15';
+      const detail = await scoped(path, secondTeam.id);
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json<{ details: { teams: unknown[] } }>().details.teams).toEqual([
+        { id: secondTeam.id, name: secondTeam.name },
+      ]);
+      expect((await scoped(path, undefined, other)).statusCode).toBe(403);
     }
     expect((await scoped('entry/v1/admin-runtime', secondTeam.id)).json()).toMatchObject({
       orgId,

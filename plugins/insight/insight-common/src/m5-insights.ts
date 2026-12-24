@@ -1,3 +1,4 @@
+import type { PersonalDetails } from './personal-details.js';
 // M5 customer-side usage habits & adoption, multi-dimensional attribution, lightweight work feedback, and personal workbench B13-B15 contracts (SF-9 T007, D-7, R-insight-005, TC-INS-003, TC-INS-004).
 // Strictly separated from OpenTelemetry operational observability (telemetry.ts).
 import { z } from 'zod';
@@ -314,6 +315,7 @@ export interface PersonalInsightScopeSummary {
 
 /** B13 Personal Workbench Analytics response (personal + caller's own team summary). */
 export interface PersonalAnalyticsResponse {
+  readonly details?: PersonalDetails;
   readonly orgId: string;
   readonly scope: PersonalInsightScopeSummary;
   readonly personal: {
@@ -347,6 +349,7 @@ export interface PersonalAnalyticsResponse {
 
 /** B14 Personal Workbench Costs response (personal + caller's own team costs; personal subscription NEVER priced). */
 export interface PersonalCostsResponse {
+  readonly details?: PersonalDetails;
   readonly orgId: string;
   readonly scope: PersonalInsightScopeSummary;
   readonly personal: {
@@ -394,6 +397,7 @@ export interface PersonalActivityItem {
 
 /** B15 Personal Workbench Activity timeline (personal + caller's own team activity). */
 export interface PersonalActivityResponse {
+  readonly details?: PersonalDetails;
   readonly orgId: string;
   readonly scope: PersonalInsightScopeSummary;
   readonly items: readonly PersonalActivityItem[];
