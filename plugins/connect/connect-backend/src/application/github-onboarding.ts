@@ -48,6 +48,20 @@ const command = z.discriminatedUnion('action', [
     replacement: rotationSchema.optional(),
     candidate: z.array(z.string()).optional(),
   }),
+  z.object({
+    action: z.literal('completed'),
+    id: z.string(),
+    repo: githubRepo,
+    issue: z.number().int().positive(),
+    workId: z.string().regex(/^[\w-]+$/),
+  }),
+  z.object({
+    action: z.literal('verifyMember'),
+    id: z.string(),
+    repo: githubRepo,
+    login: z.string().regex(/^[a-z0-9-]{1,39}$/i),
+    code: z.string().regex(/^fasrun-[0-9a-f-]{36}$/),
+  }),
   z.object({ action: z.literal('snapshot'), id: z.string(), repo: z.union([githubRepo, gitRepo]) }),
   z.object({
     action: z.literal('issues'),
@@ -123,13 +137,20 @@ export function registerGithubOnboarding(
       summary: 'Authenticated GitHub gateway',
     },
   } as const;
-  async function api<T>(path: string, token: string, method = 'GET'): Promise<T> {
+  async function api<T>(
+    path: string,
+    token: string,
+    method = 'GET',
+    comment?: { body: string; key: string },
+  ): Promise<T> {
     const res = await (options.fetchFn ?? fetch)('https://api.github.com' + path, {
       method,
+      ...(comment ? { body: JSON.stringify({ body: comment.body }) } : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
       headers: {
         accept: 'application/vnd.github+json',
+        ...(comment ? { 'content-type': 'application/json', 'Idempotency-Key': comment.key } : {}),
         ...(token ? { authorization: 'Bearer ' + token } : {}),
         'user-agent': 'Fasrun-Connect',
       },
@@ -189,7 +210,13 @@ export function registerGithubOnboarding(
       const replacement = op.action === 'verify' ? op.replacement : undefined;
       const candidate = op.action === 'verify' ? op.candidate : undefined;
       if (op.action === 'registerGit' || (integration && integration.provider !== 'github')) {
-        if (op.action === 'register' || op.action === 'issues' || (integration?.disabledAt && !candidate))
+        if (
+          op.action === 'completed' ||
+          op.action === 'verifyMember' ||
+          op.action === 'register' ||
+          op.action === 'issues' ||
+          (integration?.disabledAt && !candidate)
+        )
           invalid('无效接入');
         const provider = op.action === 'registerGit' ? op.payload.provider : integration?.provider;
         if (provider !== 'gitlab' && provider !== 'gitee' && provider !== 'custom') invalid('无效平台');
@@ -256,7 +283,13 @@ export function registerGithubOnboarding(
         invalid('无效接入');
       const scope = op.action === 'register' ? op.payload.scope : (candidate ?? integration!.scope);
       const repo = op.action === 'register' || op.action === 'verify' ? scope[0]! : githubRepo.parse(op.repo);
-      if ((op.action === 'issues' || op.action === 'snapshot') && !matchesIntegrationScope(scope, repo))
+      if (
+        (op.action === 'issues' ||
+          op.action === 'snapshot' ||
+          op.action === 'completed' ||
+          op.action === 'verifyMember') &&
+        !matchesIntegrationScope(scope, repo)
+      )
         invalid('仓库超出授权范围');
       let token =
         op.action === 'register'
@@ -330,6 +363,27 @@ export function registerGithubOnboarding(
       if (op.action === 'verify') return { id: op.id, repo, healthStatus: 'healthy' };
       const base = '/repos/' + repo;
       const metadata = await metadataFor(repo);
+      if (op.action === 'completed' || op.action === 'verifyMember') {
+        if (integration?.healthStatus !== 'healthy' || metadata.full_name.toLowerCase() !== repo.toLowerCase())
+          invalid('仓库验证失败');
+        if (op.action === 'verifyMember') {
+          const user = z
+            .object({ id: z.number().int().positive(), login: z.string(), bio: z.string() })
+            .parse(await api('/users/' + op.login, token));
+          if (user.login.toLowerCase() !== op.login.toLowerCase() || !user.bio.includes(op.code)) invalid('未验证身份');
+          return { id: user.id, login: user.login };
+        }
+        const path = base + '/issues/' + op.issue + '/comments';
+        const key = 'fasrun-completed-' + op.workId;
+        const marker = '<!-- ' + key + ' -->';
+        for (let page = 1; ; page++) {
+          const comments = await api<{ body: string }[]>(path + '?per_page=100&page=' + page, token);
+          if (comments.some((c) => c.body.includes(marker))) return { posted: false };
+          if (comments.length < 100) break;
+        }
+        await api(path, token, 'POST', { body: 'Fasrun 工作 ' + op.workId + ' 已完成。\n' + marker, key });
+        return { posted: true };
+      }
       if (op.action === 'snapshot') {
         const branch = metadata.default_branch;
         const commit = await api<{ sha: string }>(base + '/commits/' + encodeURIComponent(branch), token);
@@ -410,7 +464,13 @@ export function registerGithubOnboarding(
         }
         if (issues.length < 100) break;
       }
-      return stats;
+      return stats.pending
+        ? {
+            ...stats,
+            reason: '提交者尚未关联 GitHub 账号或缺少工作受理权限。请完成关联或联系团队负责人后重新同步。',
+            profileUrl: '/settings',
+          }
+        : stats;
     } catch {
       return reply.code(422).send({ code: 'connect.github_failed' });
     }

@@ -208,6 +208,7 @@ export function createPostgresInsightTelemetryStore(database: OrgScopedDatabaseS
       return database.withOrg(filter.orgId, async (tx) => {
         const conditions = [eq(traceSpan.orgId, filter.orgId)];
         if (filter.workId) conditions.push(eq(traceSpan.workId, filter.workId));
+        if (filter.traceId) conditions.push(eq(traceSpan.traceId, filter.traceId));
         if (filter.executionId) conditions.push(eq(traceSpan.executionId, filter.executionId));
         if (filter.teamId) conditions.push(eq(traceSpan.teamId, filter.teamId));
         if (filter.allowedTeamIds) {

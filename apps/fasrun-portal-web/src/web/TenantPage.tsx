@@ -57,33 +57,52 @@ const titles: Record<string, string> = {
   '/insights/activity': '近期活动',
 };
 type Run = (task: () => Promise<string | void>) => void;
+const PullIssues = ({
+  locale,
+  msg,
+  id,
+  repo,
+  run,
+}: {
+  locale: ReturnType<typeof useFasrunLocale>;
+  msg: (s: string) => string;
+  id: string;
+  repo: string;
+  run: Run;
+}) => {
+  const [pending, show] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          run(async () => {
+            const stats = await portalApi.pull(id, repo);
+            show(stats.pending > 0);
+            return (
+              (locale === 'en'
+                ? `Created ${stats.accepted}, skipped ${stats.duplicates}, pending ${stats.pending}. `
+                : locale === 'zh-TW'
+                  ? `新增 ${stats.accepted} 項工作，跳過 ${stats.duplicates} 項，${stats.pending} 項待確認。`
+                  : `新增 ${stats.accepted} 项工作，跳过 ${stats.duplicates} 项，${stats.pending} 项待确认。`) +
+              (stats.pending ? (stats.reason ?? msg('请检查提交者的 GitHub 账号关联及工作权限。')) : '')
+            );
+          })
+        }
+      >
+        {msg('同步仓库 Issue')}
+      </button>
+      {pending && <a href="/settings">{msg('前往个人信息中心关联 GitHub')}</a>}
+    </>
+  );
+};
 const pull = (
   locale: ReturnType<typeof useFasrunLocale>,
   msg: (s: string) => string,
   id: string,
   repo: string,
   run: Run,
-) => (
-  <button
-    type="button"
-    onClick={() =>
-      run(async () => {
-        const stats = await portalApi.pull(id, repo);
-        return (
-          (locale === 'en'
-            ? `Created ${stats.accepted}, skipped ${stats.duplicates}, pending ${stats.pending}. `
-            : locale === 'zh-TW'
-              ? `新增 ${stats.accepted} 項工作，跳過 ${stats.duplicates} 項，${stats.pending} 項待確認。`
-              : `新增 ${stats.accepted} 项工作，跳过 ${stats.duplicates} 项，${stats.pending} 项待确认。`) +
-          (stats.pending ? msg('请检查提交者的 GitHub 账号关联及工作权限。') : '')
-        );
-      })
-    }
-  >
-    {msg('同步仓库 Issue')}
-  </button>
-);
-
+) => <PullIssues {...{ locale, msg, id, repo, run }} />;
 // One recipient-scoped list drives the bell, drawer, home metrics and B17.
 export function useTenantNotifications(
   session: PortalAuthSession | undefined,
@@ -196,13 +215,15 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
       !session ||
       !data ||
       busy ||
-      (path !== '/' && (path !== '/admin/integrations' || !data.permissions.has('integration.manage')))
+      (!['/works', '/works/detail', '/todos'].includes(path) &&
+        path !== '/' &&
+        (path !== '/admin/integrations' || !data.permissions.has('integration.manage')))
     )
       return;
     const update = () => {
       if (!document.hidden) setRevision((n) => n + 1);
     };
-    const timer = setInterval(update, 60000);
+    const timer = setInterval(update, ['/works', '/works/detail', '/todos'].includes(path) ? 6000 : 60000);
     document.addEventListener('visibilitychange', update);
     return () => {
       clearInterval(timer);
@@ -544,7 +565,7 @@ export function TenantPage(props: Props) {
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.costReport}
           loadReport={portalApi.costs}
-          onSaveBudget={portalApi.saveBudget}
+          {...(data.permissions.has('budget.manage') ? { onSaveBudget: portalApi.saveBudget } : {})}
           onOpenWorkDetail={openWork}
         />
       );

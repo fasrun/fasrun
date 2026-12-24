@@ -2,7 +2,7 @@ import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import { BUILT_IN_DEFAULT_PROCESS_TEMPLATES, REQUIRED_SPEC_TEMPLATE_SECTIONS } from '@fasrun/plugin-knowledge-common';
 import { sql } from 'drizzle-orm';
-import { processTemplate, specTemplate, orgGuideline } from '../infrastructure/schema/index.js';
+import { repoSetting, processTemplate, specTemplate, orgGuideline } from '../infrastructure/schema/index.js';
 
 const createdBy = 'system:org-defaults';
 const templates = {
@@ -33,7 +33,7 @@ function sandbox(orgId: string, env: (typeof environments)[number]) {
       name: env.name,
       templateVersion: '1.0.0',
       executorChain: [{ executor: 'codex' as const, maxAttempts: 2 }],
-      callModePreference: 'api_only' as const,
+      callModePreference: 'personal_first' as const,
       allowApiFallback: false,
       requiredLabels: env.labels,
       allowedDomains: [],
@@ -135,6 +135,31 @@ export async function bootstrapOrganizationDefaults(
           })
           .onConflictDoNothing();
       }
+      // Only installations with an older onboarding workflow need its canonical equivalent.
+      await tx.execute(sql`insert into ${processTemplate}
+        (id,org_id,template_key,name,description,applicable_work_types,front_phase_definition,
+         gate_timeout_hours,max_replans,is_builtin_default,created_by)
+        select ${newId('prc')},org_id,'legacy-repo-onboarding',name,description,applicable_work_types,
+         front_phase_definition,gate_timeout_hours,max_replans,true,created_by
+        from ${processTemplate} where org_id=${orgId} and template_key='legacy-onboarding-flow'
+        and is_builtin_default and not exists (select 1 from ${processTemplate}
+          where org_id=${orgId} and template_key='legacy-repo-onboarding')
+        order by template_version desc limit 1 on conflict do nothing`);
+      // Retain immutable IDs referenced by historical work. Only migrate repository defaults
+      // when a replacement exists and there is no organization override of the old key.
+      await tx.execute(sql`with replacements as (
+ select distinct on (old.id) old.id as prior, canonical.id as target
+ from ${processTemplate} old join ${processTemplate} canonical
+ on canonical.org_id=old.org_id and canonical.template_key=case old.template_key
+ when 'std-feature-flow' then 'three-layer-feature'
+ when 'fast-bugfix-flow' then 'standard-bugfix'
+ when 'legacy-onboarding-flow' then 'legacy-repo-onboarding' end
+ where old.org_id=${orgId} and old.is_builtin_default and not exists (
+ select 1 from ${processTemplate} custom where custom.org_id=old.org_id
+ and custom.template_key=old.template_key and not custom.is_builtin_default)
+ order by old.id, canonical.template_version desc
+) update ${repoSetting} r set default_process_template_id=replacements.target,updated_at=now(),version=r.version+1
+from replacements where r.org_id=${orgId} and r.default_process_template_id=replacements.prior`);
       for (const layer of Object.keys(templates) as (keyof typeof templates)[]) {
         const [name, section, text] = templates[layer];
         const sections = [...REQUIRED_SPEC_TEMPLATE_SECTIONS[layer]];

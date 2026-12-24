@@ -273,6 +273,12 @@ function Version({ node: n, policy, address }: { node: Node; policy: Options['po
     ['最近心跳', <Heartbeat value={n.lastSeenAt} />],
     ['最大并发任务数', n.maxConcurrency],
     ['凭据隔离策略', 'API key 仅网关持有，执行器只拿短时令'],
+    [
+      '运行时能力',
+      Object.entries(n.runtimeLabels ?? {})
+        .map(([key, value]) => key + ' · ' + value)
+        .join('，') || '未上报',
+    ],
     ['本机执行器', <InstalledExecutors entries={n.executors} />],
     ['证书到期', expiryText || '—'],
   ];

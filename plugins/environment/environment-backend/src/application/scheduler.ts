@@ -50,7 +50,10 @@ export interface ExecutionSchedulerDeps {
   readonly limits?: ConcurrencyLimits;
   readonly versionPolicy?: NodeVersionPolicy;
   readonly clock?: () => Date;
+  readonly isNodeReady?: (nodeId: string) => boolean;
+  readonly onRunReleased?: (run: ExecutionRunRecord) => Promise<void>;
   readonly onDispatch?: (event: {
+    readonly template: ExecutionDispatchRequest['template'];
     readonly orgId: string;
     readonly nodeId: string;
     readonly run: ExecutionRunRecord;
@@ -96,7 +99,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
       const selection = selectNodeForExecution({
         request: input,
         ...(placement ? { placement } : {}),
-        nodes,
+        nodes: deps.isNodeReady ? nodes.filter((n) => deps.isNodeReady!(n.id)) : nodes,
         concurrency,
         limits,
         versionPolicy,
@@ -134,7 +137,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
         teamId: input.teamId,
         attemptNumber: input.attemptNumber,
         executorKey: input.executorKey,
-        callMode: placement?.callMode ?? 'team_api',
+        callMode: placement?.callMode ?? input.requestedCallMode ?? 'team_api',
         branchName: input.branchName,
         queueReason: selection.queueReason,
         createdBy: input.actorId,
@@ -151,6 +154,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
     if (outcome.dispatched) {
       if (deps.onDispatch) {
         await deps.onDispatch({
+          template: input.template,
           orgId: input.orgId,
           nodeId: outcome.node.id,
           run: outcome.run,
@@ -243,6 +247,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
           },
         );
       }
+      if (updated) await deps.onRunReleased?.(updated);
       return updated;
     },
   };

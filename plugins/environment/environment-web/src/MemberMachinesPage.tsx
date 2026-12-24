@@ -59,6 +59,7 @@ export interface MemberMachineItem {
   readonly activeRuns?: number;
   readonly maxConcurrency?: number;
   readonly lastSeenAt?: string;
+  readonly runtimeLabels?: Readonly<Record<string, string>>;
   readonly executors?: readonly string[];
   readonly teamIds?: readonly string[];
   readonly revision?: number;

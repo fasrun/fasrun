@@ -34,10 +34,14 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
         'workspace-write',
         '-C',
         ctx.worktreeDir,
-        '-c',
-        `mcp_servers.fasrun.url=${JSON.stringify(ctx.mcpEndpointUrl)}`,
-        '-c',
-        'mcp_servers.fasrun.bearer_token_env_var="FASRUN_AGENT_TOKEN"',
+        ...(ctx.mcpEndpointUrl && ctx.agentToken
+          ? [
+              '-c',
+              `mcp_servers.fasrun.url=${JSON.stringify(ctx.mcpEndpointUrl)}`,
+              '-c',
+              'mcp_servers.fasrun.bearer_token_env_var="FASRUN_AGENT_TOKEN"',
+            ]
+          : []),
       ];
 
       if (ctx.model) {
@@ -47,7 +51,7 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
         args.push('-c', `sandbox_workspace_write.network_access=true`);
       }
 
-      args.push(composePrompt(ctx));
+      args.push('--', composePrompt(ctx));
 
       return {
         command: executable,

@@ -1,5 +1,5 @@
 // C2 Observable Execution Traces Page: Search, Span Tree Waterfall, Correlated Logs & Audit Usage Reconciliation (SF-7 T009, D-7, D-8, 1.6 Figma 可观测执行链路, TC-UI-004).
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Button,
@@ -40,25 +40,150 @@ export function AdminTracesPage({
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(initialTraceId);
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
 
+  const [matches, setMatches] = useState<InsightTracesStateSnapshot['traces']>([]);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const search = actions?.searchTraces;
+  useEffect(() => {
+    setMatches([]);
+    setSearchFailed(false);
+    if (!search) return;
+    const value = query.trim();
+    const key = value.startsWith('wrk_')
+      ? 'workId'
+      : value.startsWith('run_')
+        ? 'executionId'
+        : /^[a-f0-9]{32}$/i.test(value)
+          ? 'traceId'
+          : null;
+    const target =
+      initialTraceId && value === initialWorkFilter && !state.traces.some((t) => t.traceId === initialTraceId)
+        ? initialTraceId
+        : null;
+    if (!target && !key) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const requests = [];
+      if (key) requests.push(search({ key, value }, controller.signal));
+      if (target) requests.push(search({ key: 'traceId', value: target }, controller.signal));
+      void Promise.all(requests)
+        .then((results) => {
+          if (!controller.signal.aborted) setMatches(results.flat());
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setSearchFailed(true);
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, search, initialTraceId, initialWorkFilter, state.traces]);
+  const traces = useMemo(
+    () => [...new Map([...state.traces, ...matches].map((t) => [t.traceId, t])).values()],
+    [matches, state.traces],
+  );
+
   const filteredTraces = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return state.traces.filter((trace) => {
+    return traces.filter((trace) => {
       if (statusFilter !== 'all' && trace.status !== statusFilter) return false;
       if (!q) return true;
       return (
+        trace.workId.toLowerCase().includes(q) ||
+        trace.executionId.toLowerCase().includes(q) ||
         trace.workKey.toLowerCase().includes(q) ||
         trace.workTitle.toLowerCase().includes(q) ||
         trace.traceId.toLowerCase().includes(q) ||
         trace.executionCode.toLowerCase().includes(q)
       );
     });
-  }, [state.traces, query, statusFilter]);
+  }, [traces, query, statusFilter]);
 
-  const activeTrace: ObservableTraceModel | null = useMemo(() => {
+  const current: ObservableTraceModel | null = useMemo(() => {
     if (filteredTraces.length === 0) return null;
     return filteredTraces.find((t) => t.traceId === selectedTraceId) ?? filteredTraces[0] ?? null;
   }, [filteredTraces, selectedTraceId]);
 
+  const [detail, show] = useState<ObservableTraceModel>();
+  const [error, fail] = useState(false);
+  const fetchDetail = actions?.loadTrace;
+  useEffect(() => {
+    if (!current || !fetchDetail) return;
+    const ctrl = new AbortController();
+    fail(false);
+    show(undefined);
+    setSelectedSpanId(null);
+    void fetchDetail(current.traceId, ctrl.signal)
+      .then((data) => {
+        if (ctrl.signal.aborted) return;
+        if (
+          data.traceId !== current.traceId ||
+          data.orgId !== current.orgId ||
+          data.teamId !== (current.teamId || null)
+        )
+          throw Error();
+        const spans: ObservableTraceModel['spans'][number][] = [];
+        const start = Math.min(...data.spans.map((s) => s.startTimeMs));
+        const total = Math.max(1, ...data.spans.map((s) => s.endTimeMs - start));
+        function walk(nodes: typeof data.rootSpans, depth: number) {
+          for (const { span: s, children } of nodes) {
+            spans.push({
+              spanId: s.spanId,
+              parentSpanId: s.parentSpanId ?? null,
+              depth,
+              name: s.name,
+              serviceName: s.kind,
+              status: s.status === 'unset' ? 'waiting' : s.status,
+              durationMs: s.durationMs,
+              offsetPct: (100 * (s.startTimeMs - start)) / total,
+              widthPct: Math.max(0.5, (100 * s.durationMs) / total),
+              attributes: {
+                工作: s.workId ?? '',
+                执行: s.executionId ?? '',
+                控制流: s.controlFlowVersion ?? '',
+                步骤: s.stepId ?? '',
+                步骤实例: typeof s.attributes['stepRunId'] === 'string' ? s.attributes['stepRunId'] : '',
+              },
+              events: s.events.map((e) => ({
+                name: e.name,
+                timestamp: e.timestamp,
+                detail: Object.values(e.attributes).map(String).join(' · '),
+              })),
+            });
+            walk(children, depth + 1);
+          }
+        }
+        walk(data.rootSpans, 0);
+        show({
+          ...current,
+          spans,
+          logs: data.logs.map((l, index) => ({
+            id: l.timestamp + index,
+            level: l.level === 'warn' ? 'warn' : l.level === 'info' || l.level === 'debug' ? 'info' : 'error',
+            spanId: l.spanId,
+            timestamp: l.timestamp,
+            message:
+              l.message +
+              (typeof l.attributes['seq'] === 'number'
+                ? ' #' +
+                  String(l.attributes['seq']) +
+                  ' · ' +
+                  String(l.attributes['stream']) +
+                  ' · ' +
+                  String(l.attributes['length']) +
+                  ' 字符'
+                : ''),
+          })),
+          auditEvents: data.auditEvents,
+        });
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) fail(true);
+      });
+    return () => ctrl.abort();
+  }, [current, fetchDetail]);
+  const activeTrace =
+    detail && detail.orgId === current?.orgId && detail.traceId === current.traceId ? detail : current;
   const correlatedLogs = useMemo(() => {
     if (!activeTrace) return [];
     if (!selectedSpanId) return activeTrace.logs;
@@ -66,10 +191,10 @@ export function AdminTracesPage({
   }, [activeTrace, selectedSpanId]);
 
   const statusChips: ReadonlyArray<{ readonly key: TraceStatusFilter; readonly label: string }> = [
-    { key: 'all', label: `全部 (${state.traces.length})` },
-    { key: 'error', label: `异常 (${state.traces.filter((t) => t.status === 'error').length})` },
-    { key: 'running', label: `进行中 (${state.traces.filter((t) => t.status === 'running').length})` },
-    { key: 'ok', label: `正常 (${state.traces.filter((t) => t.status === 'ok').length})` },
+    { key: 'all', label: `全部 (${traces.length})` },
+    { key: 'error', label: `异常 (${traces.filter((t) => t.status === 'error').length})` },
+    { key: 'running', label: `进行中 (${traces.filter((t) => t.status === 'running').length})` },
+    { key: 'ok', label: `正常 (${traces.filter((t) => t.status === 'ok').length})` },
   ];
 
   return (
@@ -150,6 +275,7 @@ export function AdminTracesPage({
       </div>
 
       {/* Trace List */}
+      {searchFailed && <p role="alert">查询链路失败，当前仅显示已加载的记录。</p>}
       <Card title={`调用链路列表（${filteredTraces.length}）`} testId="traces-list-card">
         {filteredTraces.length === 0 ? (
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
@@ -211,7 +337,7 @@ export function AdminTracesPage({
                       <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
                         执行 <TabularNumber value={trace.executionCode} /> · Trace{' '}
                         <TabularNumber value={trace.traceId} /> · {trace.teamName} ·{' '}
-                        <TabularNumber value={trace.spans.length} /> 个跨度 · 总耗时{' '}
+                        <TabularNumber value={trace.spanCount ?? trace.spans.length} /> 个跨度 · 总耗时{' '}
                         {formatDurationChinese(trace.totalDurationMs)}
                       </div>
                     </div>
@@ -259,6 +385,8 @@ export function AdminTracesPage({
             }
           >
             <div style={{ display: 'grid', gap: '8px' }}>
+              {error && <p role="alert">读取链路详情失败</p>}
+              {fetchDetail && !error && !detail && <p role="status">正在读取跨度和日志…</p>}
               {activeTrace.spans.map((span) => {
                 const isSpanSelected = selectedSpanId === span.spanId;
                 const barColor =
@@ -335,6 +463,19 @@ export function AdminTracesPage({
                       />
                     </div>
 
+                    {isSpanSelected && (
+                      <span style={{ overflowWrap: 'anywhere', fontSize: 12 }}>
+                        Span ID <code>{span.spanId}</code>
+                        {Object.entries(span.attributes)
+                          .filter(([, v]) => v)
+                          .map(([k, v]) => (
+                            <span key={k}>
+                              {' '}
+                              · {k} <code>{String(v)}</code>
+                            </span>
+                          ))}
+                      </span>
+                    )}
                     {/* Span Events */}
                     {span.events.length > 0 ? (
                       <div
@@ -414,6 +555,15 @@ export function AdminTracesPage({
               </div>
             </Card>
 
+            {activeTrace.auditEvents && (
+              <Card title={'关联审计事件（' + activeTrace.auditEvents.length + '）'}>
+                {activeTrace.auditEvents.map((e) => (
+                  <p key={e.id} style={{ overflowWrap: 'anywhere' }}>
+                    <time>{e.createdAt}</time> · {e.action} · {e.actorId} · <code>{e.requestId}</code>
+                  </p>
+                ))}
+              </Card>
+            )}
             {/* Governance Audit Usage Reconciliation */}
             {activeTrace.usageReconciliation && (
               <Card

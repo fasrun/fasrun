@@ -53,8 +53,7 @@ export function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions = {}):
         '--output-format',
         'stream-json',
         '--verbose',
-        '--mcp-config',
-        mcpConfigPath,
+        ...(ctx.mcpEndpointUrl && ctx.agentToken ? ['--mcp-config', mcpConfigPath] : []),
       ];
 
       if (ctx.model) {
@@ -71,7 +70,7 @@ export function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions = {}):
         command: executable,
         args,
         env: {},
-        tempFiles: [{ path: mcpConfigPath, content: mcpContent }],
+        tempFiles: ctx.mcpEndpointUrl && ctx.agentToken ? [{ path: mcpConfigPath, content: mcpContent }] : [],
       };
     },
 

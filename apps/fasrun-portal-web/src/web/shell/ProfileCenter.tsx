@@ -84,7 +84,7 @@ export function ProfileCenter(props: Props) {
   const actionMessage = t('操作失败，请重试。', 'Request failed. Please retry.', '操作失敗，請重試。');
   const [confirm, ask] = useState<{ label: string; run: () => Promise<void> }>();
   const [issues, manage] = useState<ExternalAccountLink>();
-  const [device, pair] = useState<{ code: string; interval: number; id: string }>();
+  const [device, pair] = useState<{ code: string; interval: number; id: string; mode?: 'connector' }>();
   const [roles, show] = useState(false);
   const [revision, reload] = useState(0);
   const active = useRef(false);
@@ -139,11 +139,11 @@ export function ProfileCenter(props: Props) {
     }
   };
   useEffect(() => {
-    if (!device) return;
+    if (!device || device.mode === 'connector') return;
     const ctrl = new AbortController();
     let timer = setTimeout(() => void check(), device.interval * 1000);
     async function check() {
-      if (!device) return;
+      if (!device || device.mode === 'connector') return;
       try {
         const result = await api.verify(device.id, ctrl.signal);
         if (ctrl.signal.aborted) return;
@@ -632,7 +632,39 @@ export function ProfileCenter(props: Props) {
           </form>
         </Dialog>
       )}
-      {device && (
+      {device?.mode === 'connector' && (
+        <Dialog title="关联 GitHub" onClose={() => pair(undefined)}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              void perform(async () => {
+                await api.github('verify', { id: device.id, repo: data.get('repo'), login: data.get('login') });
+                pair(undefined);
+                refresh();
+              }, '已关联 GitHub');
+            }}
+          >
+            <p>在 10 分钟内将下方一次性验证码临时添加到你的 GitHub 公开简介。验证成功后即可删除。</p>
+            <input readOnly aria-label="验证码" value={device.code} />
+            <a href="https://github.com/settings/profile" target="_blank" rel="noreferrer">
+              编辑 GitHub 简介 ↗
+            </a>
+            <label>
+              组织已接入的仓库
+              <input name="repo" required placeholder="owner/repo" />
+            </label>
+            <label>
+              GitHub 用户名
+              <input name="login" required />
+            </label>
+            <button type="submit" disabled={busy}>
+              验证并关联
+            </button>
+          </form>
+        </Dialog>
+      )}
+      {device && device.mode !== 'connector' && (
         <Dialog title="GitHub" onClose={() => pair(undefined)}>
           <p>{t('在 GitHub 输入设备码完成授权', 'Enter the code on GitHub', '在 GitHub 輸入裝置碼完成授權')}</p>
           <input readOnly autoComplete="off" aria-label="GitHub" value={device.code} />{' '}

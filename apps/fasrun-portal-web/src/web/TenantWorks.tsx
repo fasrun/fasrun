@@ -63,6 +63,16 @@ export function TenantWorks({
       };
       return {
         ...context,
+        canObserve: data.permissions.has('observe.view'),
+        loadLogs: (runId: string, signal: AbortSignal) => portalApi.runLogs(id, runId, signal),
+        ...(data.permissions.has('work.intervene')
+          ? {
+              intervene: async (action: string) => {
+                await portalApi.intervene(id, action);
+                refresh();
+              },
+            }
+          : {}),
         ...(context.planned ? { planned: { ...context.planned, machine: machineLabel(context.planned) } } : {}),
         runs: context.runs.map((r) => ({ ...r, machine: machineLabel(r) })),
         layers: context.layers.map((l) => ({
@@ -74,7 +84,7 @@ export function TenantWorks({
         })),
       };
     },
-    [data.member],
+    [data.member, data.permissions, refresh],
   );
   const [key] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<{ title: string; key: string; dirty: boolean } | null>(null);
@@ -225,8 +235,8 @@ export function TenantWorks({
       autonomyLevel: level === 'L1' || level === 'L2' || level === 'L3' ? level : null,
       lastExecutionFailed: w.latestRun?.status === 'failed',
       activeDurationMs: 0,
-      latestExecutionId: '',
-      latestTraceId: '',
+      latestExecutionId: w.latestExecutionId ?? '',
+      latestTraceId: w.latestTraceId ?? '',
       specPrs: [],
       planSteps: [],
       reviewPrs: [],

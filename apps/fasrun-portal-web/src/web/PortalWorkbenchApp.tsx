@@ -1611,6 +1611,12 @@ function Workspace({
         ...(authSession ? { traces: operationalRef.current.snapshot?.lists.traces ?? [] } : {}),
       }),
       actions: {
+        ...(authSession
+          ? {
+              loadTrace: portalApi.loadTrace,
+              searchTraces: (filter, signal) => portalApi.searchTraces(authSession, filter, signal),
+            }
+          : {}),
         onOpenWorkDetail: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'review'),
         onOpenExecutionDetail: (executionId) => orchActionsRef.current.onOpenExecutionDetail(executionId),
       },

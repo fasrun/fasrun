@@ -354,6 +354,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       {
         specLevel: string | null;
         endMode: string | null;
+        traceId: string | null;
         activeKey: string | null;
         total: number;
         completed: number;
@@ -420,6 +421,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             workId: work.id,
             specLevel: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'specLevel')`,
             endMode: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'endMode')`,
+            traceId: sql<string | null>`max(${stepRun.metadata}->>'traceId')`,
             activeKey: sql<
               string | null
             >`(array_agg(${stepRun.catalogKey} order by ${stepRun.updatedAt} desc,${stepRun.id} desc) filter(where ${stepRun.status} in ('failed','waiting_gate','running','blocked')))[1]`,

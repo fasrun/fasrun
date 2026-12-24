@@ -10,6 +10,7 @@ import { externalAccountLink as links, member } from '../infrastructure/schema/i
 type Options = {
   database: OrgScopedDatabaseService;
   audit: AuditService;
+  verifyConnector?: (orgId: string, memberId: string, repo: string, login: string, code: string) => Promise<unknown>;
   clientId: string | undefined;
   fetcher?: typeof fetch;
 };
@@ -26,7 +27,7 @@ const issueFilter = z
 type Challenge = { id: string; device: string; expires: number; interval: number; next: number; checking: boolean };
 export function registerPersonalGithubRoutes(
   server: FastifyInstance,
-  { database, audit, clientId, fetcher = fetch }: Options,
+  { database, audit, clientId, verifyConnector, fetcher = fetch }: Options,
 ) {
   const challenges = new Map<string, Challenge>();
   const base = '/api/identity/v1/me/github';
@@ -93,11 +94,17 @@ export function registerPersonalGithubRoutes(
           await record(action, id);
           return reply.code(204).send();
         }
-        if (!clientId) return reply.code(409).send({ detail: '请管理员配置 GitHub OAuth 应用并启用设备授权。' });
+
         const now = Date.now();
         for (const [k, v] of challenges) if (v.expires <= now) challenges.delete(k);
         if (action === 'start') {
           if (challenges.size >= 1000 || challenges.get(key)?.checking) return reply.code(429).send();
+          if (!clientId) {
+            const id = randomUUID(),
+              code = 'fasrun-' + randomUUID();
+            challenges.set(key, { id, device: code, expires: now + 600000, next: now, interval: 0, checking: false });
+            return reply.send({ id, mode: 'connector', code, interval: 0 });
+          }
           try {
             const result = z
               .object({
@@ -128,30 +135,56 @@ export function registerPersonalGithubRoutes(
         current.checking = true;
         let profile: { id: number; login: string };
         try {
-          const token = await oauth('oauth/access_token', {
-            client_id: clientId,
-            device_code: current.device,
-            grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          });
-          if (token.error === 'slow_down' || token.error === 'authorization_pending') {
-            if (token.error === 'slow_down') current.interval += 5;
-            current.next = Date.now() + current.interval * 1000;
-            return reply.code(202).send({ interval: current.interval });
+          if (!clientId) {
+            const { login, repo } = z
+              .object({
+                login: z
+                  .string()
+                  .trim()
+                  .regex(/^[a-z0-9-]{1,39}$/i),
+                repo: z
+                  .string()
+                  .trim()
+                  .max(180)
+                  .regex(/^[\w-]+\/[\w.-]+$/),
+              })
+              .parse(req.body);
+            profile = z
+              .object({
+                id: z.number().int().positive(),
+                login: z.string().refine((v) => v.toLowerCase() === login.toLowerCase()),
+              })
+              .parse(await verifyConnector?.(orgId, memberId, repo, login, current.device));
+          } else {
+            const token = await oauth('oauth/access_token', {
+              client_id: clientId,
+              device_code: current.device,
+              grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+            });
+            if (token.error === 'slow_down' || token.error === 'authorization_pending') {
+              if (token.error === 'slow_down') current.interval += 5;
+              current.next = Date.now() + current.interval * 1000;
+              return reply.code(202).send({ interval: current.interval });
+            }
+            if (typeof token.access_token !== 'string') {
+              challenges.delete(key);
+              return reply.code(409).send({ detail: 'GitHub 授权未完成，请重新关联。' });
+            }
+            const response = await fetcher('https://api.github.com/user', {
+              headers: { Authorization: 'Bearer ' + token.access_token, 'User-Agent': 'Fasrun' },
+              redirect: 'error',
+              signal: AbortSignal.timeout(10000),
+            });
+            if (!response.ok) throw Error('GitHub unavailable');
+            profile = z
+              .object({ id: z.number().int().positive(), login: z.string().min(1) })
+              .parse(await response.json());
           }
-          if (typeof token.access_token !== 'string') {
-            challenges.delete(key);
-            return reply.code(409).send({ detail: 'GitHub 授权未完成，请重新关联。' });
-          }
-          const response = await fetcher('https://api.github.com/user', {
-            headers: { Authorization: 'Bearer ' + token.access_token, 'User-Agent': 'Fasrun' },
-            redirect: 'error',
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!response.ok) throw Error('GitHub unavailable');
-          profile = z
-            .object({ id: z.number().int().positive(), login: z.string().min(1) })
-            .parse(await response.json());
         } catch {
+          if (!clientId)
+            return reply
+              .code(422)
+              .send({ detail: '请检查仓库是否有健康的 GitHub 连接器、用户名及公开简介中的验证码。' });
           return reply.code(502).send({ detail: '无法验证 GitHub 身份，请重试。' });
         } finally {
           current.checking = false;

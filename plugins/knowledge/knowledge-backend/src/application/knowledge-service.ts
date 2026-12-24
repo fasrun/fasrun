@@ -108,10 +108,15 @@ export function createKnowledgeGovernanceService(
         'std-feature-flow',
         'fast-bugfix-flow',
         'legacy-onboarding-flow',
-        'legacy-repo-onboarding',
         'weekly-retrospective',
       ]);
-      const catalog = existing.filter((item) => !item.isBuiltinDefault || !retired.has(item.templateKey));
+      // Some older releases also left an empty onboarding placeholder without a plan.
+      const catalog = existing.filter(
+        (item) =>
+          !item.isBuiltinDefault ||
+          (!retired.has(item.templateKey) &&
+            (item.templateKey !== 'legacy-repo-onboarding' || Object.keys(item.frontPhaseDefinition).length > 0)),
+      );
 
       // Backfill only missing keys, preserving custom versions and repository bindings.
       const seeded: ProcessTemplateRecord[] = [];

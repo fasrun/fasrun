@@ -134,6 +134,7 @@ export function createInsightQueryService(options: CreateInsightQueryServiceOpti
 
       // Apply in-memory defense-in-depth filters for external Jaeger responses as well as local store.
       const filtered = spans.filter((s) => {
+        if (filter.traceId && s.traceId !== filter.traceId) return false;
         if (s.orgId !== filter.orgId) return false;
         if (filter.workId && s.workId !== filter.workId) return false;
         if (filter.executionId && s.executionId !== filter.executionId) return false;

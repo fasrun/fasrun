@@ -769,3 +769,72 @@ it('uses the latest process level and does not submit a PR for clarification', a
     unmount();
   }
 });
+
+it.each(['light', 'dark'] as const)(
+  'intervenes and shows accessible execution logs and trace links in %s mode',
+  async (theme) => {
+    const intervene = vi.fn(() => Promise.resolve());
+    const loadLogs = vi.fn(() => Promise.resolve([{ seq: 1, stream: 'stdout', text: '测试分片' }]));
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme={theme}>
+        <main>
+          <WorkInspector
+            work={{ ...buildState().works[0]!, phase: 'execution', status: 'executing' }}
+            startFull
+            initialTab="executions"
+            close={() => {}}
+            todos={undefined}
+            decision={undefined}
+            loadContext={(id) =>
+              Promise.resolve({
+                id,
+                steps: [],
+                layers: [],
+                runs: [
+                  {
+                    id: 'run_1',
+                    traceId: 'trace1',
+                    attemptNumber: 1,
+                    updatedAt: new Date().toISOString(),
+                    status: 'running',
+                    branchName: 'test',
+                  },
+                ],
+                availableActions: ['pause', 'cancel'],
+                intervene,
+                loadLogs,
+                canObserve: true,
+              })
+            }
+          />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const panel = document.querySelector<HTMLElement>('[role=dialog]')!;
+      expect(panel.textContent).toContain('测试分片');
+      expect(panel.querySelector('a[href*="/admin/traces?work="]')?.getAttribute('href')).toContain('trace=trace1');
+      const click = async (label: string) =>
+        act(async () => {
+          Array.from(document.querySelectorAll('button'))
+            .find((b) => b.textContent === label)!
+            .click();
+          await Promise.resolve();
+        });
+      await click('刷新日志');
+      expect(loadLogs.mock.calls.length).toBeGreaterThan(1);
+      const result = await axe.run(panel);
+      expect(result.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+      await click('暂停');
+      expect(intervene).not.toHaveBeenCalled();
+      await click('确认暂停');
+      expect(intervene).toHaveBeenCalledWith('pause');
+      expect(container.isConnected).toBe(true);
+    } finally {
+      unmount();
+    }
+  },
+);

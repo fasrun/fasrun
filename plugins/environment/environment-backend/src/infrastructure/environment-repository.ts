@@ -26,7 +26,11 @@ function toEnvTemplateRecord(row: typeof executionEnvTemplate.$inferSelect): Exe
     name: row.name,
     templateVersion: row.templateVersion,
     executorChain: [...row.executorChain],
-    callModePreference: row.callModePreference as CallModePreference,
+    // Compatibility for the original, unedited system sandboxes only.
+    callModePreference:
+      /^system:org-defaults(?::|$)/.test(row.createdBy) && row.version === 1 && row.templateVersion === '1.0.0'
+        ? 'personal_first'
+        : (row.callModePreference as CallModePreference),
     allowApiFallback: row.allowApiFallback,
     requiredLabels: { ...row.requiredLabels },
     allowedDomains: [...row.allowedDomains],
@@ -130,6 +134,17 @@ export interface CreateExecutionRunInput {
 }
 
 export interface EnvironmentRepository {
+  recordRunProgress(
+    orgId: string,
+    runId: string,
+    nodeId: string,
+    progress: {
+      status?: 'running' | 'waiting_input';
+      activeElapsedMs?: number;
+      usageSummary?: ExecutionRunRecord['usageSummary'];
+      outputDataRef?: string;
+    },
+  ): Promise<boolean>;
   createEnvTemplate(input: {
     readonly insertOnly?: boolean;
     readonly orgId: string;
@@ -577,7 +592,7 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
             and(
               eq(executionRun.orgId, orgId),
               eq(executionRun.nodeId, nodeId),
-              inArray(executionRun.status, ['preparing', 'running']),
+              inArray(executionRun.status, ['preparing', 'running', 'waiting_input']),
             ),
           )
           .orderBy(asc(executionRun.createdAt), asc(executionRun.id));
@@ -585,6 +600,29 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
       });
     },
 
+    async recordRunProgress(orgId, runId, nodeId, progress) {
+      return database.withOrg(orgId, async (tx) => {
+        const now = new Date();
+        const updated = await tx
+          .update(executionRun)
+          .set({
+            ...progress,
+            startedAt: sql`coalesce(${executionRun.startedAt},now())`,
+            updatedAt: now,
+            version: sql`${executionRun.version}+1`,
+          })
+          .where(
+            and(
+              eq(executionRun.orgId, orgId),
+              eq(executionRun.id, runId),
+              eq(executionRun.nodeId, nodeId),
+              inArray(executionRun.status, ['preparing', 'running', 'waiting_input']),
+            ),
+          )
+          .returning({ id: executionRun.id });
+        return updated.length === 1;
+      });
+    },
     async updateRunAckSeq(orgId, runId, lastSeqAcked, now = new Date()) {
       await database.withOrg(orgId, async (tx) => {
         await tx
@@ -619,8 +657,9 @@ export function createEnvironmentRepository(database: OrgScopedDatabaseService):
         const [existing] = await tx
           .select()
           .from(executionRun)
-          .where(and(eq(executionRun.orgId, input.orgId), eq(executionRun.id, input.runId)));
-        if (!existing) return undefined;
+          .where(and(eq(executionRun.orgId, input.orgId), eq(executionRun.id, input.runId)))
+          .for('update');
+        if (!existing || !['preparing', 'running', 'waiting_input'].includes(existing.status)) return undefined;
 
         const nextInfraRetryCount = existing.infraRetryCount + 1;
         const exhausted = nextInfraRetryCount > maxInfraRetries;
@@ -739,10 +778,11 @@ export async function latestWorkRuns(
   orgId: string,
   items: readonly { id: string; teamId?: string | null }[],
 ) {
-  if (!items.length) return new Map<string, { status: string; attemptNumber: number }>();
+  if (!items.length) return new Map<string, { id: string; status: string; attemptNumber: number }>();
   return db.withOrg(orgId, async (tx) => {
     const rows = await tx
       .selectDistinctOn([executionRun.workId, executionRun.teamId], {
+        id: executionRun.id,
         workId: executionRun.workId,
         teamId: executionRun.teamId,
         status: executionRun.status,
@@ -769,7 +809,7 @@ export async function latestWorkRuns(
     return new Map(
       rows
         .filter((r) => teams.get(r.workId) === r.teamId)
-        .map(({ workId, status, attemptNumber }) => [workId, { status, attemptNumber }]),
+        .map(({ id, workId, status, attemptNumber }) => [workId, { id, status, attemptNumber }]),
     );
   });
 }
