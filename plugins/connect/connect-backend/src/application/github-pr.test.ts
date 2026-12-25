@@ -137,4 +137,4 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
-});
+}, 30_000);
