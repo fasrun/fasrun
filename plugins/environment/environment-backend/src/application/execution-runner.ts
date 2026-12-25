@@ -1,6 +1,6 @@
 // Node-side isolated git worktree, attempt branch, pre/post hooks, active-elapsed timeout, zero-commit check, cancel & takeover lifecycle manager (SF-6 T004, D-4, R-environment-004).
 import { execFile as execFileCb, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { ActiveExecutionTimer, formatAttemptBranchName, type ExecutionFailureKind } from './execution-chain.js';
@@ -57,6 +57,15 @@ export interface NodeExecutionRuntimeContext {
 }
 
 export interface NodeExecutionJob {
+  readonly reviewCommit?: (
+    artifact: CommitArtifact & {
+      commitSha: string;
+      baseCommitSha: string;
+      newCommitCount: number;
+      checksPassed: boolean;
+    },
+  ) => Promise<void>;
+
   readonly runId: string;
   readonly workId: string;
   readonly orgId: string;
@@ -97,7 +106,49 @@ export interface NodeExecutionJob {
   readonly clock?: () => number;
 }
 
-export interface NodeExecutionResult {
+interface CommitArtifact {
+  linesChanged: number;
+  changedFiles: string[];
+  diffStat: string;
+  commitSubject: string;
+  bundleBase64?: string;
+  bundleTruncated?: boolean;
+}
+async function collectArtifact(cwd: string, tmp: string, base: string, head: string): Promise<CommitArtifact> {
+  if (![base, head].every((s) => /^[0-9a-f]{40}$/.test(s)) || base === head) throw Error('Invalid commit range');
+  await git(cwd, ['merge-base', '--is-ancestor', base, head]);
+  const range = base + '..HEAD';
+  const paths = await git(
+    cwd,
+    ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '-z', range],
+    false,
+  );
+  if (Buffer.byteLength(paths) > 128 * 1024) throw Error('File list too large');
+  const changedFiles = paths.split('\0').filter(Boolean);
+  const diffStat = (await git(cwd, ['diff', '--no-ext-diff', '--no-textconv', '--stat', range])).slice(-16384);
+  const commitSubject = (await git(cwd, ['log', '-1', '--pretty=%s'])).slice(0, 512);
+  const counts = await git(
+    cwd,
+    ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat', '-z', range],
+    false,
+  );
+  const linesChanged = counts.split('\0').reduce((total, row) => {
+    const match = /^(\d+)\t(\d+)\t/.exec(row);
+    return total + (match ? Number(match[1]) + Number(match[2]) : 0);
+  }, 0);
+  const meta = { linesChanged, changedFiles, diffStat, commitSubject };
+  const dir = mkdtempSync(join(tmp, 'delivery-'));
+  try {
+    const output = join(dir, 'attempt.bundle');
+    await git(cwd, ['bundle', 'create', '--version=2', output, range]);
+    if ((await git(cwd, ['rev-parse', 'HEAD'])) !== head) throw Error('HEAD changed');
+    if (statSync(output).size > 8 * 1024 * 1024) return { ...meta, bundleTruncated: true };
+    return { ...meta, bundleBase64: readFileSync(output).toString('base64') };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+export interface NodeExecutionResult extends Partial<CommitArtifact> {
   readonly runId: string;
   readonly workId: string;
   readonly attemptNumber: number;
@@ -132,15 +183,24 @@ export interface NodeExecutionRunner {
   getActiveRunIds(): readonly string[];
 }
 
-async function git(cwd: string, args: readonly string[]): Promise<string> {
-  const { stdout } = await execFile('git', [...args], {
-    cwd,
-    env: {
-      PATH: process.env['PATH'] ?? '/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin',
-      GIT_TERMINAL_PROMPT: '0',
+async function git(cwd: string, args: readonly string[], trim = true): Promise<string> {
+  const { stdout } = await execFile(
+    'git',
+    ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'credential.helper=', ...args],
+    {
+      timeout: 90000,
+      cwd,
+      env: {
+        PATH: process.env['PATH'] ?? '/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin',
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_NO_REPLACE_OBJECTS: '1',
+        GIT_ALLOW_PROTOCOL: 'file',
+      },
     },
-  });
-  return stdout.trim();
+  );
+  return trim ? stdout.trim() : stdout;
 }
 
 async function terminateProcessTree(child: ChildProcess, graceMs: number): Promise<void> {
@@ -335,6 +395,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
         let finalStatus: 'completed' | 'failed' | 'cancelled' | 'taken_over' = 'failed';
         let failureKind: ExecutionFailureKind | undefined;
         let failureDetail: string | undefined;
+        let artifact: CommitArtifact | undefined;
         let headCommitSha: string | undefined;
         let newCommitCount = 0;
         let outputDataRef: string | undefined;
@@ -438,7 +499,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
               };
             }
 
-            timer.stop();
+            if (!job.reviewCommit) timer.stop();
             headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
             newCommitCount = Number(await git(worktreeDir, ['rev-list', '--count', `${baseCommitSha}..HEAD`]));
             executorSummary = outcome.summary ?? {};
@@ -532,6 +593,21 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             };
           }
 
+          if (finalStatus === 'completed' && newCommitCount > 0 && headCommitSha) {
+            artifact = await collectArtifact(worktreeDir, tmpDir, baseCommitSha, headCommitSha);
+            if (job.reviewCommit) {
+              await job.reviewCommit({
+                ...artifact,
+                commitSha: headCommitSha,
+                baseCommitSha,
+                newCommitCount,
+                checksPassed: hookResults.every((h) => h.exitCode === 0),
+              });
+              timer.stop();
+              if (abortController.signal.aborted || (await git(worktreeDir, ['rev-parse', 'HEAD'])) !== headCommitSha)
+                throw Error('Review cancelled or commit changed');
+            }
+          }
           if (job.useAttemptDirectory && finalStatus === 'completed') {
             // Export only the resulting commit to a local attempt ref.
             await git(job.repoDir, [
@@ -600,6 +676,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
           attemptNumber: job.attemptNumber,
           branchName,
           baseCommitSha,
+          ...artifact,
           headCommitSha: headCommitSha ?? baseCommitSha,
           newCommitCount,
           status: finalStatus,

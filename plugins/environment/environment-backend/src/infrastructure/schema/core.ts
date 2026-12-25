@@ -5,6 +5,8 @@ import type {
   E2eVerificationConfig,
   ExecutionHookConfig,
   ExecutionUsageSummary,
+  ExecutionEnvTemplateRecord,
+  ExecutionModelFields,
   ExecutorChainEntry,
   InstalledExecutor,
 } from '@fasrun/plugin-environment-common';
@@ -33,6 +35,7 @@ export const executionEnvTemplate = environmentSchema.table(
     orgId: text('org_id').notNull(),
     name: text('name').notNull(),
     templateVersion: text('template_version').notNull().default('1.0.0'),
+    modelRouting: jsonb('model_routing').$type<ExecutionEnvTemplateRecord['modelRouting']>(),
     executorChain: jsonb('executor_chain')
       .$type<ExecutorChainEntry[]>()
       .notNull()
@@ -176,6 +179,12 @@ export const executionRun = environmentSchema.table(
     lastSeqAcked: integer('last_seq_acked').notNull().default(0),
     agentIdentityId: text('agent_identity_id'),
     modelKeyId: text('model_key_id'),
+    requestedModel: text('requested_model').$type<NonNullable<ExecutionModelFields['requestedModel']>>(),
+    resolvedModel: text('resolved_model').$type<NonNullable<ExecutionModelFields['resolvedModel']>>(),
+    actualModel: text('actual_model').$type<NonNullable<ExecutionModelFields['actualModel']>>(),
+    reasoningEffort: text('reasoning_effort').$type<NonNullable<ExecutionModelFields['reasoningEffort']>>(),
+    modelTier: text('model_tier').$type<NonNullable<ExecutionModelFields['modelTier']>>(),
+    modelRoutingReason: text('model_routing_reason').$type<NonNullable<ExecutionModelFields['modelRoutingReason']>>(),
     usageSummary: jsonb('usage_summary').$type<ExecutionUsageSummary | null>(),
     outputDataRef: text('output_data_ref'),
     evidenceRefs: jsonb('evidence_refs')

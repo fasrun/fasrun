@@ -78,6 +78,7 @@ export function registerConnectStoreInternalRoutes(
   server: FastifyInstance,
   options: {
     readonly repository: ConnectStoreRepository;
+    onPullRequest?: (body: InternalInboxSubmitRequest) => Promise<void>;
     onIssue?: (
       body: InternalInboxSubmitRequest,
       discussionId: string,
@@ -405,6 +406,7 @@ export function registerConnectStoreInternalRoutes(
       }
     }
 
+    if (body.provider === 'github' && body.workItem?.kind === 'pull_request') await options.onPullRequest?.(body);
     let intake: InternalInboxSubmitResult['intake'];
     if (issue && body.workItem && workItemId && options.onIssue) {
       discussionId = (

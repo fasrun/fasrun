@@ -1,4 +1,6 @@
+import { flowContext, reviewContext, evidenceFiles } from './work-context.js';
 import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
+
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
@@ -121,6 +123,7 @@ import {
   type NodeGrpcServer,
   type NodeGrpcServerOptions,
   type NodeGrpcServerTlsConfig,
+  redactNodeText,
 } from '@fasrun/plugin-environment-backend';
 import {
   createGovernanceAuditQueryService,
@@ -272,7 +275,7 @@ import {
 import pg from 'pg';
 import { pino, type Logger } from 'pino';
 import { registerCliDistribution } from './cli-distribution.js';
-import { isPrivateIPv4 } from '@fasrun/plugin-environment-common';
+import { ExecutionEnvTemplateInputSchema, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
 import { nodeLanListener } from './node-lan.js';
 import { createNodeEnrollment } from './node-enrollment.js';
 import { registerHostRoutes, withTimeout } from './http.js';
@@ -768,6 +771,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     registerConnectStoreInternalRoutes(assembled.server, {
       repository: connectRepo,
       inboxRepository: inboxRepo,
+      async onPullRequest({ orgId, integrationId, workItem }) {
+        if (!workItem) return;
+        const key = /^fasrun\/(WRK-\d+)(?:-attempt-\d+)?$/.exec(workItem.headBranch ?? '')?.[1];
+        const work = key ? await orchestrationRepository.findWorkByKey(orgId, key) : undefined;
+        if (!work || work.repo !== workItem.repo) return;
+        const row = (await orchestrationRepository.listStepRunsByWork(orgId, work.id)).find(
+          (s) => s.cfvId === work.currentCfvId && s.stepId === 'open_code_pr',
+        );
+        if (
+          row?.metadata['integrationId'] !== integrationId ||
+          (row?.metadata['pr'] as { prNumber?: number } | undefined)?.prNumber !== workItem.externalNumber
+        )
+          return;
+        await lifecycle.syncPr(orgId, work.id, 'github-webhook');
+      },
       async onIssue(body, discussionId) {
         const { orgId, workItem } = body;
         const repo = githubRepo.safeParse(workItem?.repo);
@@ -932,6 +950,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: createEntryTodoNotificationRepository(entryDb, resolveWorkSeq),
     audit,
     eventHub: entryEventStreamHub,
+    beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
     onTodoResolved: (event) => lifecycle.resolved(event),
     ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
     ...(options.entryOutboxDelivery ? { outboxDelivery: options.entryOutboxDelivery } : {}),
@@ -2183,8 +2202,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           repo,
         });
     }
+    const environmentId = settings.find((s) => s.repo === repo && s.teamId === teamId)?.defaultEnvTemplateId;
+    const template = environmentId
+      ? await environmentRepository.findEnvTemplateById(orgId, environmentId)
+      : (await environmentRepository.listEnvTemplates(orgId))[0];
+    const first = template?.executorChain[0];
     return {
       branch: snapshot?.branch || null,
+      allowedModels: template?.allowedModels ?? [],
+      ...(first ? { executorKey: first.executor, ...(first.model ? { fixedModel: first.model } : {}) } : {}),
       processes: {
         defaultId: bound ? latest.get(bound.templateKey)!.id : null,
         items: Array.from(latest.values(), (p) => ({
@@ -2244,6 +2270,34 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (setting.autonomyLevel > (await resolveOrgMaxAutonomyLevel(setting.orgId)))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
         const choices = await workCreateOptions(request, teamId, repo);
+        const selection = launch.modelSelection;
+        if (selection?.mode === 'explicit') {
+          const model = selection.model;
+          const provider =
+            choices.executorKey === 'agy' ? 'google' : choices.executorKey === 'claude-code' ? 'anthropic' : 'openai';
+          if (
+            model === 'unknown' ||
+            (choices.allowedModels?.length && !choices.allowedModels.includes(model)) ||
+            !(
+              await securityPolicyService.evaluateCheck({
+                category: 'model_provider',
+                provider,
+                model,
+                orgId: setting.orgId,
+                projectId,
+                teamId,
+                actorId: request.fasrunPrincipal!.memberId ?? request.fasrunPrincipal!.principalId,
+                requestId: request.id,
+              })
+            ).allowed
+          )
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '指定模型不符合环境或组织白名单。');
+        }
+        if (
+          selection?.mode === 'cli_default' &&
+          (callMode !== 'personal_subscription' || choices.allowedModels?.length || choices.fixedModel)
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '当前策略不允许跟随本机 CLI 默认。');
         if ((launch.branch ?? null) !== choices.branch)
           throw new FasrunError(ErrorCodes.CONFLICT, '仓库分支已更新，请重新加载');
         if (
@@ -3515,6 +3569,71 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     };
   };
 
+  assembled.server.put(
+    '/api/environment/v1/templates/:id/models',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'env_template.manage',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: '更新执行环境模型配置',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal!;
+      const { orgId } = principal;
+      const id = (request.params as { id: string }).id;
+      const current = await environmentRepository.findEnvTemplateById(orgId, id);
+      if (!current) return reply.status(404).send({ status: 404 });
+      const roles = await rbacRepo.listActiveRoleAssignments(orgId, principal.memberId ?? principal.principalId);
+      if (
+        !roles.some((r) => r.scopeType === 'organization' && ['org_admin', 'env_template_admin'].includes(r.roleCode))
+      )
+        return reply.status(403).send({ status: 403 });
+      const body = request.body as Record<string, unknown> | undefined;
+      if (body?.['version'] !== current.version) return reply.status(409).send({ status: 409 });
+      const parsed = ExecutionEnvTemplateInputSchema.pick({
+        executorChain: true,
+        allowedModels: true,
+        modelRouting: true,
+      }).safeParse({
+        executorChain: body['executorChain'],
+        allowedModels: body['allowedModels'],
+        modelRouting: body['modelRouting'],
+      });
+      if (!parsed.success || !parsed.data.modelRouting || !Array.isArray(body['allowedModels']))
+        return reply.status(400).send({ status: 400 });
+      const { executorChain, allowedModels, modelRouting } = parsed.data;
+      if (
+        allowedModels.some((m) => !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(m) || m === 'unknown') ||
+        executorChain.length !== current.executorChain.length ||
+        executorChain.some(
+          (c, index) =>
+            c.executor !== current.executorChain[index]?.executor ||
+            c.maxAttempts !== current.executorChain[index]?.maxAttempts ||
+            (modelRouting.mode === 'fixed' && !c.model) ||
+            (c.model && (c.model === 'unknown' || (allowedModels.length && !allowedModels.includes(c.model)))),
+        )
+      )
+        return reply.status(400).send({ status: 400 });
+      if (
+        !(await environmentRepository.updateTemplateModels(orgId, id, current.version, {
+          executorChain,
+          allowedModels,
+          modelRouting,
+          callModePreference: current.callModePreference,
+        }))
+      )
+        return reply.status(409).send({ status: 409 });
+      await audit.record(
+        { orgId, actorId: principal.memberId ?? principal.principalId, requestId: request.id },
+        'environment.template.models_updated',
+        { id, version: current.version + 1 },
+      );
+      return { version: current.version + 1 };
+    },
+  );
   for (const templatePath of ['/api/entry/v1/admin-templates', '/api/environment/v1/templates'])
     assembled.server.get(
       templatePath,
@@ -3553,6 +3672,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             name: t.name,
             version: t.version,
             executorChain: t.executorChain.map((x) => x.executor),
+            modelConfig: {
+              executorChain: t.executorChain,
+              allowedModels: t.allowedModels,
+              modelRouting: t.modelRouting ?? { mode: 'auto' },
+            },
             allowedCallModes:
               t.callModePreference === 'api_only'
                 ? ['team_api']
@@ -3839,6 +3963,106 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   );
 
   assembled.server.get(
+    '/api/orchestration/v1/works/:id/evidence/:hash',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: '查看本次执行的端到端证据',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal!;
+      const { id, hash } = request.params as { id: string; hash: string };
+      const work = await orchestrationRepository.findWorkById(principal.orgId, id);
+      if (
+        !work?.teamId ||
+        !(await machineScope(request)).visibleIds.includes(work.teamId) ||
+        (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)
+      )
+        return reply.status(404).send();
+      const run = (await environmentRepository.listRunsByWork(principal.orgId, id))
+        .filter((r) => r.teamId === work.teamId)
+        .sort((a, b) => b.attemptNumber - a.attemptNumber)[0];
+      const file = run && evidenceFiles(run).find((f) => f.hash === hash);
+      if (!file) return reply.status(404).send();
+      const bytes = await lifecycleStorage.get('objects/' + hash.slice(0, 2) + '/' + hash.slice(2, 4) + '/' + hash);
+      if (!bytes) return reply.status(404).send();
+      await audit.record(
+        { orgId: principal.orgId, actorId: principal.memberId ?? principal.principalId, requestId: request.id },
+        'environment.evidence.viewed',
+        { workId: id, runId: run.id, ref: file.ref },
+      );
+      return reply
+        .header('cache-control', 'private, no-store')
+        .header('X-Content-Type-Options', 'nosniff')
+        .type((file.video ? 'video/' : 'image/') + file.type)
+        .send(Buffer.from(bytes));
+    },
+  );
+  assembled.server.post(
+    '/api/orchestration/v1/works/:id/return-for-repair',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: '需求评审人根据端到端证据打回重修',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal!;
+      const { id } = request.params as { id: string };
+      const { reason, runId } = (request.body as { reason?: unknown; runId?: unknown }) ?? {};
+      const work = await orchestrationRepository.findWorkById(principal.orgId, id);
+      if (
+        !work?.teamId ||
+        !(await machineScope(request)).visibleIds.includes(work.teamId) ||
+        (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)
+      )
+        return reply.status(404).send();
+      if (
+        typeof runId !== 'string' ||
+        typeof reason !== 'string' ||
+        !reason.trim() ||
+        reason.length > 1000 ||
+        !principal.memberId
+      )
+        return reply.status(400).send();
+      return lifecycle.returnForRepair(principal.orgId, id, principal.memberId, request.id, runId, reason);
+    },
+  );
+  assembled.server.post(
+    '/api/orchestration/v1/works/:id/sync-pr',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Synchronize work pull request',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401 });
+      const work = await orchestrationRepository.findWorkById(principal.orgId, (request.params as { id: string }).id);
+      if (
+        !work ||
+        (work.teamId &&
+          (!(await machineScope(request)).visibleIds.includes(work.teamId) ||
+            (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)))
+      )
+        return reply.status(404).send({ status: 404 });
+      return {
+        reviewPrs: await lifecycle.syncPr(principal.orgId, work.id, principal.memberId ?? principal.principalId),
+      };
+    },
+  );
+  assembled.server.get(
     '/api/orchestration/v1/works/:id',
     {
       config: {
@@ -3893,6 +4117,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ...(work.teamId ? { teamId: work.teamId } : {}),
           }),
         ]);
+        const plan = versions.find((v) => v.id === work.currentCfvId && v.phase === 'execution');
         const firstFront = versions.find((v) => v.phase === 'front' && v.versionNumber === 1);
         const intake = todos.find((t) => t.gateId === 'intake:' + work.id && t.kind === 'waiting_input');
         const receivedAt = firstFront?.createdAt ?? intake?.createdAt;
@@ -3967,13 +4192,68 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                   runId: [details['runId'], details['executionId']].find((v) => typeof v === 'string' && runIds.has(v)),
                 }))
             : undefined;
+        const specItems =
+          layers.some((l) => l.prNumber && l.prUrl) && work.repo
+            ? (await createConnectInboxRepository(connectDb).listWorkItems(principal.orgId)).filter(
+                (item) =>
+                  item.kind === 'pull_request' &&
+                  item.repo === work.repo &&
+                  item.integrationId === plan?.planDocument.metadata?.['integrationId'],
+              )
+            : [];
+        const processId =
+          work.processTemplateId ??
+          (work.repo
+            ? (await knowledgeRepo.getRepoSetting(principal.orgId, work.repo))?.defaultProcessTemplateId
+            : null);
+        const process = processId ? await knowledgeRepo.getProcessTemplateById(principal.orgId, processId) : undefined;
+        const processTeam = process
+          ? (await identityDirectoryRepo.listTeams(principal.orgId)).find((t) => t.id === work.teamId)
+          : undefined;
         const latest = visibleRuns.slice().sort((a, b) => b.attemptNumber - a.attemptNumber)[0];
+        const manifest = latest?.evidenceRefs.length
+          ? await lifecycleStorage.get('evidence/' + principal.orgId + '/' + latest.id + '/manifest.json')
+          : null;
+        const canReturn =
+          !!latest &&
+          !!principal.memberId &&
+          layers.some((l) => l.layer === 'requirements' && l.requiredApprovers.includes(principal.memberId!)) &&
+          steps.some(
+            (s) => s.cfvId === work.currentCfvId && s.stepId === 'merge_review_gate' && s.status === 'waiting_gate',
+          );
+
         return reply.send({
           id: work.id,
           goal: work.description,
           workKey: work.workKey,
           ...workTicket(work.sourceEventKey, (await tickets(principal.orgId, [work.id])).get(work.id)),
           nodeCode: latest?.nodeId ? (machines.get(latest.nodeId)?.nodeCode ?? null) : null,
+          conversations: todos
+            .flatMap((t) => {
+              if (
+                t.kind !== 'waiting_input' ||
+                t.status !== 'completed' ||
+                !principal.memberId ||
+                principal.memberId !== t.resolvedBy ||
+                !t.gateId.startsWith('waiting_input:' + work.id + ':')
+              )
+                return [];
+              const runId = t.gateId.split(':')[2];
+              const answer = redactNodeText(t.resolutionPayload?.['answerText']);
+              return runId && runIds.has(runId) && answer
+                ? [
+                    {
+                      id: t.id,
+                      runId,
+                      question: redactNodeText(t.decisionCard.blockingReason),
+                      answer,
+                      createdAt: t.createdAt,
+                      resolvedAt: t.resolvedAt,
+                    },
+                  ]
+                : [];
+            })
+            .sort((x, y) => x.createdAt.localeCompare(y.createdAt)),
           todos: todos.map((t) => ({
             id: t.id,
             kind: t.kind,
@@ -4021,6 +4301,34 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             intake?.status === 'completed' && intake.resolvedAt
               ? Math.max(0, Date.parse(intake.resolvedAt) - Date.parse(intake.createdAt))
               : undefined,
+          controlFlow: versions.length
+            ? {
+                ...flowContext(versions, steps, layers, latest),
+                processTemplate: process
+                  ? { name: process.name, version: process.templateVersion, teamName: processTeam?.name ?? null }
+                  : null,
+              }
+            : null,
+          approvers: [
+            ...new Set(
+              todos
+                .filter((t) => t.kind === 'merge_approval' && t.status === 'pending')
+                .flatMap((t) => t.assigneeMemberIds),
+            ),
+          ].map((memberId) => ({ memberId, name: names.get(memberId) ?? memberId, role: '合并审批人' })),
+          canReturn,
+          ...reviewContext(
+            steps.filter((s) => s.cfvId === work.currentCfvId),
+            layers,
+            latest,
+            names,
+            manifest
+              ? (JSON.parse(Buffer.from(manifest).toString()) as Parameters<typeof reviewContext>[4])
+              : undefined,
+            specItems,
+          ),
+          planTasks: plan?.planDocument.metadata?.['planTasks'] ?? [],
+          planVersion: plan?.versionNumber,
           frontSteps:
             work.phase === 'execution' && lastFront
               ? steps
@@ -4029,8 +4337,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               : [],
           steps: steps
             .filter((s) => s.cfvId === work.currentCfvId)
-            .map(({ stepId, catalogKey, status, createdAt, updatedAt }) => ({
+            .sort((a, b) => Number(a.metadata['order']) - Number(b.metadata['order']))
+            .map(({ stepId, stepKind, metadata, catalogKey, status, createdAt, updatedAt }) => ({
               stepId,
+              stepKind,
+              title: metadata['title'],
+              summary: metadata['summary'],
+              startedAt: metadata['startedAt'],
+              gateKind: metadata['gateKind'],
               catalogKey,
               status,
               createdAt,
@@ -4058,8 +4372,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 usageSummary,
                 queueReason,
                 stepRunId,
+                requestedModel,
+                resolvedModel,
+                actualModel,
+                reasoningEffort,
+                modelTier,
+                modelRoutingReason,
               }) => ({
                 id,
+                requestedModel,
+                resolvedModel,
+                actualModel: actualModel ?? usageByRun.get(id)?.model,
+                reasoningEffort,
+                modelTier,
+                modelRoutingReason,
                 executionCode,
                 queueReason,
                 traceId: steps.find((s) => s.id === stepRunId)?.metadata['trace:' + id] ?? null,
@@ -4475,7 +4801,71 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
   }
   const lifecycle = createWorkLifecycle({
+    github,
     gateway: createExecutionKeyClient(connectGatewayUrl, internalToken),
+    risk: riskGradedMergeService,
+    async mergeApprovers(work) {
+      const roles = await rbacRepo.listAllActiveRoleAssignments(work.orgId);
+      return [
+        ...new Set(
+          roles
+            .filter(
+              (r) =>
+                r.roleCode === 'merge_approver' &&
+                r.memberId !== work.triggerMemberId &&
+                ((r.scopeType === 'organization' && r.scopeRefId === work.orgId) ||
+                  (r.scopeType === 'team' && r.scopeRefId === work.teamId) ||
+                  (r.scopeType === 'project' && r.scopeRefId === work.projectId)),
+            )
+            .map((r) => r.memberId),
+        ),
+      ];
+    },
+    async triggerAccounts(work) {
+      const links = await identityDirectoryRepo.listExternalAccountLinksForMember(work.orgId, work.triggerMemberId);
+      return [
+        work.triggerMemberId,
+        ...links
+          .filter((l) => l.provider === 'github' && l.status === 'linked')
+          .flatMap((l) => [l.externalUserId, l.externalUsername?.toLowerCase() ?? ''].filter(Boolean)),
+      ];
+    },
+    async planLimits(work) {
+      const [auth, revoked, budgets] = await Promise.all([
+        identityAuthorizationRepo.findAuthorizationRecordById(work.orgId, work.authorizationRecordId),
+        identityAuthorizationRepo.findRevocationByRecordId(work.orgId, work.authorizationRecordId),
+        governanceBudgetService.listBudgetUsageSummaries(work.orgId),
+      ]);
+      const limits = budgets
+        .filter(
+          (b) =>
+            b.policy.mode === 'hard_limit' &&
+            [work.orgId, work.teamId, work.projectId, work.triggerMemberId].includes(b.policy.scopeRefId),
+        )
+        .map((b) => Math.floor(b.policy.monthlyLimit * b.policy.hardThresholdPct - b.teamApiSpendUsd * 100));
+      return {
+        permissions: revoked ? [] : (auth?.grantedPermissions ?? []),
+        remaining: work.callMode !== 'personal_subscription' && limits.length ? Math.min(...limits) : undefined,
+      };
+    },
+    async allowedModels(work) {
+      const policies = await securityPolicyService.listActivePolicies(work.orgId);
+      let intersection: string[] | undefined;
+      for (const rule of policies) {
+        if (
+          rule.category !== 'model_provider' ||
+          rule.scopeRefId !==
+            (rule.scopeType === 'organization' ? work.orgId : rule.scopeType === 'team' ? work.teamId : work.projectId)
+        )
+          continue;
+        const models = rule.rulePayload['allowedModels'];
+        if (!Array.isArray(models) || !models.length) continue;
+        intersection = intersection
+          ? intersection.filter((m) => models.includes(m))
+          : models.filter((m): m is string => typeof m === 'string');
+      }
+      return intersection;
+    },
     async modelAllowed(work, provider, model) {
       const scope = {
         orgId: work.orgId,

@@ -134,7 +134,7 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
   const maxInfraRetries = options.maxInfraRetries ?? DEFAULT_MAX_INFRA_RETRIES;
   const clock = options.clock ?? (() => new Date());
 
-  const server = new grpc.Server();
+  const server = new grpc.Server({ 'grpc.max_receive_message_length': 12 * 1024 * 1024 });
   const sessions = new Map<string, NodeSession>();
   const activeCalls = new Set<grpc.ServerDuplexStream<NodeStreamFrame, NodeStreamFrame>>();
   let boundPort: number | undefined;

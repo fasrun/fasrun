@@ -1,7 +1,8 @@
+import { createLocalFileStorage } from '@fasrun/backend-defaults';
 import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
 import { createEntrySearchRepository } from '@fasrun/plugin-entry-backend';
 import { generateEphemeralMtlsCerts } from './test-mtls.js';
-import { createNodeGrpcClient } from '@fasrun/plugin-environment-backend';
+import { createNodeGrpcClient, collectE2eVisualEvidence } from '@fasrun/plugin-environment-backend';
 import { vi } from 'vitest';
 import { createSpecRepository, syncCurrentSpecs } from '@fasrun/plugin-spec-backend';
 import { defaultMappings, type IntegrationHealthOverview } from '@fasrun/plugin-connect-common';
@@ -75,6 +76,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     unconfigured = false;
   const revoked = new Set<string>();
   const receivedKeys = new Set<string>();
+  let commitSha = '',
+    readonlyWork = '',
+    ciReady = false;
+  const publishRepo = join(storage, 'publish.git');
+  let pull: Record<string, unknown> | undefined;
+  const aiComments: string[] = [];
   const server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
     if (path.startsWith('/admin/v1/keys')) {
@@ -93,14 +100,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         );
       } else {
         const keyId = 'key-' + ++issued;
-        res.end(
-          JSON.stringify({
-            keyId,
-            apiKey: 'fixture-' + keyId,
-            allowedModels: ['gpt-5-codex'],
-            expiresAt: new Date(Date.now() + 60000).toISOString(),
-          }),
-        );
+        let requestBody = '';
+        req.on('data', (chunk) => {
+          requestBody += chunk;
+        });
+        req.on('end', () => {
+          res.end(
+            JSON.stringify({
+              keyId,
+              apiKey: 'fixture-' + keyId,
+              allowedModels: (JSON.parse(requestBody) as { allowedModels: string[] }).allowedModels,
+              expiresAt: new Date(Date.now() + 60000).toISOString(),
+            }),
+          );
+        });
       }
       return;
     }
@@ -165,6 +178,84 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const base = '/repos/' + currentRepo;
     if (path === '/users/same-login') {
       res.end(JSON.stringify({ id: 42, login: 'same-login', bio }));
+      return;
+    }
+    const send = (value: unknown) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(value));
+    };
+    if (path === base + '/pulls' && req.method === 'GET' && req.url?.includes('head=')) {
+      if (decodeURIComponent(req.url).includes(':' + 'fasrun/' + readonlyWork + '&')) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      send(pull ? [pull] : []);
+      return;
+    }
+    if (path === base + '/pulls' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (data) => {
+        body += data;
+      });
+      req.on('end', () => {
+        const data = JSON.parse(body) as { title: string; head: string; base: string };
+        pull = {
+          id: 123215,
+          number: 215,
+          user: { login: 'writer' },
+          title: data.title,
+          head: { ref: data.head, sha: commitSha, repo: { full_name: currentRepo } },
+          base: { ref: data.base },
+          state: 'open',
+          merged: false,
+          updated_at: new Date().toISOString(),
+        };
+        send(pull);
+      });
+      return;
+    }
+    if (path === base + '/pulls/215') {
+      send(pull);
+      return;
+    }
+    if (path === base + '/issues/215/comments') {
+      if (req.method === 'POST') {
+        let body = '';
+        req.on('data', (chunk) => {
+          body += chunk;
+        });
+        req.on('end', () => {
+          aiComments.push((JSON.parse(body) as { body: string }).body);
+          send({ id: 999 });
+        });
+      } else send(aiComments.map((body) => ({ body })));
+      return;
+    }
+    if (path === base + '/pulls/215/reviews') {
+      send(
+        ['writer', 'independent'].map((login) => ({
+          user: { type: 'User', login },
+          state: 'APPROVED',
+          commit_id: commitSha,
+        })),
+      );
+      return;
+    }
+    if (path === base + '/commits/' + commitSha + '/statuses') {
+      send([]);
+      return;
+    }
+    if (path === base + '/commits/' + commitSha + '/check-runs') {
+      const check_runs =
+        'typecheck lint format commitlint test changesets spec-first gitleaks license-check dco migration-check spec-validate trivy'
+          .split(' ')
+          .map((name) => ({
+            name,
+            status: ciReady ? 'completed' : 'in_progress',
+            conclusion: ciReady ? 'success' : null,
+          }));
+      send({ check_runs, total_count: check_runs.length });
       return;
     }
     if (path.endsWith('/comments')) {
@@ -272,6 +363,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     git('add', '.');
     git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'repository');
     git('clone', '--bare', '-q', '.', join(storage, 'repo.git'));
+    git('branch', 'trunk');
+    git('branch', 'main');
+    git('clone', '--bare', '-q', '.', publishRepo);
+    const baseCommitSha = git('rev-parse', 'HEAD').toString().trim();
+    writeFileSync(join(fixture, 'README.md'), 'local delivery');
+    git('add', 'README.md');
+    git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'local delivery');
+    commitSha = git('rev-parse', 'HEAD').toString().trim();
+    git('bundle', 'create', 'attempt.bundle', baseCommitSha + '..HEAD');
+    const bundleBase64 = readFileSync(join(fixture, 'attempt.bundle')).toString('base64');
+
     const database = createDatabaseService(pool, 'identity');
     const owners = { createEnvironmentRepository, createGovernanceRepository };
     const setup = () =>
@@ -343,6 +445,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         collaborationFetch: typeof fetch;
         githubFetch: typeof fetch;
         gitReader: GitReader;
+        localPublishRepo: string;
       }) => { backend: Backend };
     };
     const socket = createServer();
@@ -396,6 +499,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         FASRUN_CONNECT_MASTER_KEY: randomBytes(32).toString('base64'),
       },
       logger,
+      localPublishRepo: 'file://' + publishRepo,
       gitReader: (remote, basic, snapshot) => {
         if (!remote.startsWith('https://') || !remote.endsWith('.git')) throw new Error('Invalid Git URL');
         if (remote === 'https://github.com/fasrun/app-a.git') {
@@ -936,6 +1040,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         });
       };
       type Detail = {
+        steps: { status: string; stepId: string; summary: string }[];
+        reviewPrs: { prNumber: number; ready: boolean }[];
+        deliverySummary: { prSkippedReason?: string };
         latestExecutionId: string;
         latestTraceId: string;
         queueReason: string;
@@ -979,6 +1086,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       }
 
       const synced = todos.find((t) => t.workId !== direct)!.workId;
+      readonlyWork = (await context(synced)).workKey;
       for (const id of [direct, synced]) {
         if (id !== todos[0]!.workId) await resolveGate(id, 'waiting_input', 'confirm');
         await resolveGate(id, 'spec_review', 'approve');
@@ -987,9 +1095,34 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           runs: [{ status: 'queued' }],
         });
       }
+      const fixtureDb = new pg.Pool({ connectionString: db.ownerUrl });
+      try {
+        await fixtureDb.query(
+          "update spec.spec_layer set pr_url='https://github.com/example/local/pull/214', pr_number=214 where work_id=$1 and org_id=$2 and layer='requirements'",
+          [direct, orgId],
+        );
+      } finally {
+        await fixtureDb.end();
+      }
       const failedWork = todos.find((t) => t.workId !== direct && t.workId !== synced)!.workId;
       let attempts = 0;
       const frames: string[] = [];
+      const deliver = {
+        linesChanged: 1,
+        commitSha,
+        baseCommitSha,
+        bundleBase64,
+        changedFiles: ['README.md'],
+        diffStat: 'README.md | 1 +',
+        commitSubject: 'local delivery',
+        checksPassed: true,
+        newCommitCount: 1,
+        reviewFindings: [
+          { file: 'README.md', line: 1, severity: 'warning', message: '请补充使用示例', suggestion: '增加示例' },
+        ],
+        actualModel: 'gpt-5-codex-actual',
+        reviewModel: 'gpt-review',
+      };
       const client = createNodeGrpcClient({
         orgId,
         target: '127.0.0.1:' + core.nodeGrpcServer!.getBoundPort(),
@@ -1013,6 +1146,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         },
         onFrameReceived(frame) {
           if (frame.kind === 'input_answer') {
+            if (frame.payload.answer === 'review:' + commitSha) {
+              client.sendFrame({
+                kind: 'status',
+                runId: frame.runId!,
+                payload: { ...deliver, status: 'completed', exitCode: 0, tokens: { totalTokens: 15 } },
+              });
+              return;
+            }
             frames.push(String(frame.payload.answer));
             return;
           }
@@ -1039,13 +1180,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             send('telemetry', { tokens: { promptTokens: 11, completionTokens: 4, totalTokens: 15 } });
             return;
           }
-          send('status', {
-            status: 'completed',
-            summary: 'ok',
-            exitCode: 0,
-            commitSha: 'a'.repeat(40),
-            tokens: { totalTokens: 15 },
-          });
+          send('status', { ...deliver, status: 'review_scope' });
         },
       });
       try {
@@ -1068,7 +1203,148 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           await vi.waitFor(async () => expect((await context(id)).runs[0]?.status).toBe('completed'), {
             timeout: 5000,
           });
-          await resolveGate(id, 'acceptance', 'approve');
+          await vi.waitFor(
+            async () => expect((await context(id)).steps.map((s) => s.status)).toContain('waiting_gate'),
+            { timeout: 8000 },
+          );
+          const deliveryInfo = await context(id);
+          expect(deliveryInfo.steps).toHaveLength(6);
+          expect(deliveryInfo).toMatchObject({
+            controlFlow: {
+              source: 'planner',
+              cacheSummary: '未复用缓存的控制流',
+              validation: {
+                ok: true,
+                checks: ['structure', 'permission', 'budget', 'spec_coverage', 'gate'].map((key) => ({
+                  key,
+                  passed: true,
+                })),
+              },
+              history: expect.arrayContaining([
+                expect.objectContaining({ phase: 'front' }),
+                expect.objectContaining({ phase: 'execution', stepCount: 6 }),
+              ]) as unknown,
+              steps: expect.arrayContaining([
+                expect.objectContaining({ phase: 'front' }),
+                expect.objectContaining({
+                  stepId: 'execute_work',
+                  dataScope: expect.stringContaining('工作分支') as unknown,
+                  outputRefs: expect.arrayContaining([expect.stringMatching(/^ref:\/\//)]) as unknown,
+                }),
+                expect.objectContaining({ stepId: 'merge_review_gate', status: 'waiting_gate' }),
+              ]) as unknown,
+            },
+            aiReview: {
+              countsAsHumanApproval: false,
+              reviewModel: 'gpt-review',
+              counts: { blocking: 0, warning: 1 },
+              findings: [{ file: 'README.md', line: 1, severity: 'warning' }],
+            },
+            executionChecks: {
+              items: expect.arrayContaining([
+                expect.objectContaining({ kind: 'scope_check', status: 'passed' }),
+              ]) as unknown,
+            },
+            e2eEvidence: null,
+          });
+
+          expect(deliveryInfo.deliverySummary).toMatchObject({
+            commitSha,
+            changedFiles: ['README.md'],
+            scopePassed: true,
+            aiBlockingIssuesCount: 0,
+          });
+          expect(deliveryInfo.runs[0]).toMatchObject({
+            actualModel: 'gpt-5-codex-actual',
+            resolvedModel: expect.any(String) as unknown,
+            modelRoutingReason: expect.any(String) as unknown,
+          });
+          if (id === direct) {
+            expect(deliveryInfo.reviewPrs, JSON.stringify(deliveryInfo.steps)).toMatchObject([
+              { prNumber: 215, ready: false, independentReviewers: ['independent'] },
+            ]);
+            expect(deliveryInfo).toMatchObject({
+              prChain: [
+                { kind: 'spec', prNumber: 214 },
+                { kind: 'code', prNumber: 215, dependsOnPrNumber: 214 },
+              ],
+              riskAssessment: {
+                riskScore: expect.any(Number) as unknown,
+                signals: expect.any(Array) as unknown,
+                autoMerged: false,
+              },
+              mergeConditions: expect.arrayContaining([
+                expect.objectContaining({ text: expect.stringContaining('职责分离') as unknown, met: true }),
+              ]) as unknown,
+            });
+            await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow();
+            expect(aiComments).toHaveLength(1);
+            expect(
+              git('--git-dir=' + publishRepo, 'rev-parse', 'main')
+                .toString()
+                .trim(),
+            ).toBe(baseCommitSha);
+            expect(
+              git('--git-dir=' + publishRepo, 'rev-parse', 'fasrun/' + deliveryInfo.workKey + '-attempt-2')
+                .toString()
+                .trim(),
+            ).toBe(commitSha);
+            const evidenceDir = join(storage, 'screenshots');
+            mkdirSync(evidenceDir);
+            writeFileSync(
+              join(evidenceDir, 'home.png'),
+              Buffer.from(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+                'base64',
+              ),
+            );
+            const fileStorage = createLocalFileStorage(storage);
+            const runId = deliveryInfo.latestExecutionId;
+            const [artifact] = await collectE2eVisualEvidence({
+              orgId,
+              runId,
+              workId: id,
+              stepId: 'execute_work',
+              attemptNumber: 2,
+              evidenceDir,
+              fileStorage,
+            });
+            await fileStorage.put(
+              'evidence/' + orgId + '/' + runId + '/manifest.json',
+              Buffer.from(
+                JSON.stringify({
+                  status: 'passed',
+                  testAccountMask: '••••',
+                  captured: { [artifact!.ref]: artifact!.capturedAt },
+                }),
+              ),
+            );
+            const evidenceDb = new pg.Pool({ connectionString: db.ownerUrl });
+            try {
+              await evidenceDb.query(
+                'update environment.execution_run set evidence_refs=$1::jsonb where org_id=$2 and id=$3',
+                [JSON.stringify([artifact!.ref]), orgId, runId],
+              );
+            } finally {
+              await evidenceDb.end();
+            }
+            expect(await context(id)).toMatchObject({
+              e2eEvidence: {
+                prNumber: 215,
+                status: 'passed',
+                stepCount: 1,
+                testAccountMask: '••••',
+                steps: [{ index: 1, screenshotRef: artifact!.ref }],
+              },
+            });
+            ciReady = true;
+            expect(await request(works + '/' + id + '/sync-pr', {})).toMatchObject({ reviewPrs: [{ ready: true }] });
+            await resolveGate(id, 'merge_approval', 'approve');
+          } else {
+            expect(deliveryInfo.deliverySummary.prSkippedReason).toContain('验收');
+            await resolveGate(id, 'acceptance', 'approve');
+          }
+          expect((await context(id)).steps.slice(-2).map((s) => s.status)).toEqual(['completed', 'completed']);
           expect(await request(works + '/' + id)).toMatchObject({ status: 'completed' });
           const {
             latestExecutionId,
@@ -1146,6 +1422,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             auditEvents: { payload: Record<string, unknown> }[];
           }>(traces + '/' + latestTraceId);
           expect(detail).toMatchObject({ workKey, executionCode });
+          expect(detail.spans).toContainEqual(
+            expect.objectContaining({
+              kind: 'model_call',
+              attributes: expect.objectContaining({
+                'gen_ai.response.model': 'gpt-5-codex-actual',
+                'gen_ai.request.model': expect.stringMatching(/^gpt-/) as unknown,
+                'fasrun.model.tier': expect.any(String) as unknown,
+                'fasrun.model.routing_reason': expect.any(String) as unknown,
+              }) as unknown,
+            }),
+          );
           expect(await request(traces + '?q=WRK-999999')).toEqual({ items: [], count: 0 });
           expect(detail.spans.map((s) => s.kind)).toEqual(expect.arrayContaining(['step_run', 'gate_wait']));
           expect(detail.spans.some((s) => s.events.length)).toBe(true);
@@ -1178,6 +1465,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           timeout: 5000,
         });
         await resolveGate(failedWork, 'waiting_input', 'continue');
+        expect(await context(failedWork)).toMatchObject({ conversations: [{ answer: 'continue' }] });
         await vi.waitFor(() => expect(frames).toContain('continue'));
         await request(works + '/' + failedWork + '/cancel', {});
         await vi.waitFor(() => expect(frames.filter((f) => f === 'cancel')).toHaveLength(2));

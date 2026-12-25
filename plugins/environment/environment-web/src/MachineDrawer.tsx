@@ -187,6 +187,7 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
                     {r.workKey ?? '—'}
                   </span>{' '}
                   · {r.title || r.executor}
+                  {r.model && ' · ' + r.model}
                 </span>
                 <span className={'pill ' + (personal ? 'pill-purple' : 'pill-neutral')}>
                   {personal ? '个人订阅' : '团队 API'}

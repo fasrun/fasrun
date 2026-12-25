@@ -115,16 +115,27 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
+        syncPr: () => portalApi.syncPr(id),
+        ...(context.canReturn && context.runs[0]
+          ? {
+              returnForRepair: async (reason: string) => {
+                await portalApi.returnForRepair(id, context.runs[0]!.id, reason);
+              },
+            }
+          : {}),
         goal: context.goal ?? summary?.description ?? intakeGoal(data.todos, id),
         pullRequestsUrl,
-        approvers: todos.flatMap((t) => {
-          if (t.kind !== 'merge_approval' && t.kind !== 'code_review') return [];
-          const role = t.kind === 'merge_approval' ? '合并审批人' : '代码评审人';
-          if (t.resolvedBy && t.resolvedByName) return [{ memberId: t.resolvedBy, name: t.resolvedByName, role }];
-          return t.assigneeMemberIds.includes(session.user.memberId)
-            ? [{ memberId: session.user.memberId, name: data.member, role }]
-            : [];
-        }),
+        approvers: [
+          ...(context.approvers ?? []),
+          ...todos.flatMap((t) => {
+            if (t.kind !== 'merge_approval' && t.kind !== 'code_review') return [];
+            const role = t.kind === 'merge_approval' ? '合并审批人' : '代码评审人';
+            if (t.resolvedBy && t.resolvedByName) return [{ memberId: t.resolvedBy, name: t.resolvedByName, role }];
+            return t.assigneeMemberIds.includes(session.user.memberId)
+              ? [{ memberId: session.user.memberId, name: data.member, role }]
+              : [];
+          }),
+        ],
         canObserve: data.permissions.has('observe.view'),
         loadLogs: (runId: string, signal: AbortSignal) => portalApi.runLogs(id, runId, signal),
         ...(data.permissions.has('work.intervene')
@@ -381,7 +392,7 @@ export function TenantWorks({
       latestTraceId: w.latestTraceId ?? '',
       specPrs: [],
       planSteps: [],
-      reviewPrs: [],
+      reviewPrs: w.reviewPrs ?? [],
     };
   };
   const state = {

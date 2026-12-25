@@ -27,6 +27,7 @@ export interface ExecutorInvocationContext {
   readonly fasfileConstraintsSummary: string;
   readonly mcpEndpointUrl: string;
   readonly agentToken: string;
+  readonly reasoningEffort?: 'low' | 'medium' | 'high';
   readonly model?: string;
   readonly modelGatewayUrl?: string;
   readonly modelScopedApiKey?: string;
@@ -36,6 +37,7 @@ export interface ExecutorInvocationContext {
 }
 
 export type ExecutorStreamEvent =
+  | { type: 'model'; model: string }
   | { readonly type: 'status'; readonly status: string; readonly message?: string }
   | { readonly type: 'log'; readonly stream: 'stdout' | 'stderr'; readonly text: string }
   | { readonly type: 'question'; readonly questionId: string; readonly prompt: string }

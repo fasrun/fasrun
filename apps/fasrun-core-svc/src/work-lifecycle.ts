@@ -1,3 +1,25 @@
+import { createConnectInboxRepository, type githubClient, type GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
+import { assertHumanApprovalActor } from '@fasrun/plugin-orchestration-backend';
+import { resolveExecutionModel } from '@fasrun/plugin-environment-backend';
+import { EvaluateMergeRiskInputSchema } from '@fasrun/plugin-orchestration-common';
+import type { RiskGradedMergeService } from '@fasrun/plugin-orchestration-backend';
+import {
+  riskSignals,
+  riskInputs,
+  validateControlFlowPlan,
+  executionPlan,
+  planTasks,
+  collectDelivery,
+  cleanFindings,
+  policyFor,
+  checkScope,
+  reviewDelivery,
+  prView,
+  deliveryContext,
+  type Delivery,
+  type Review,
+  type ReviewPr,
+} from './work-delivery.js';
 import type { createExecutionKeyClient } from '@fasrun/plugin-connect-backend';
 import type { FasrunTelemetryRecorder } from '@fasrun/plugin-insight-node';
 import { createHash } from 'node:crypto';
@@ -35,8 +57,14 @@ type Dispatch = Parameters<NonNullable<ExecutionSchedulerDeps['onDispatch']>>[0]
 type Resolution = Parameters<NonNullable<CreateTodoNotificationServiceOptions['onTodoResolved']>>[0];
 type Action = 'pause' | 'resume' | 'retry' | 'cancel';
 type Deps = {
+  github: ReturnType<typeof githubClient>;
   telemetry: FasrunTelemetryRecorder;
   gateway: ReturnType<typeof createExecutionKeyClient>;
+  risk: RiskGradedMergeService;
+  triggerAccounts: (work: WorkRecord) => Promise<string[]>;
+  mergeApprovers: (work: WorkRecord) => Promise<string[]>;
+  planLimits: (work: WorkRecord) => Promise<{ permissions: readonly string[]; remaining: number | undefined }>;
+  allowedModels: (work: WorkRecord) => Promise<string[] | undefined>;
   modelAllowed: (work: WorkRecord, provider: string, model: string) => Promise<boolean>;
   db: OrgScopedDatabaseService;
   audit: AuditService;
@@ -53,6 +81,10 @@ const active = (r: ExecutionRunRecord) => ['preparing', 'running', 'waiting_inpu
 const ended = (work: WorkRecord) => ['completed', 'cancelled'].includes(work.status);
 const count = (v: unknown) =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? Math.min(v, 2147483647) : 0;
+const reportedModel = (value: unknown) =>
+  typeof value === 'string' && value !== 'unknown' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value)
+    ? value
+    : undefined;
 function reportedUsage(payload: Record<string, unknown>, previous: ExecutionRunRecord['usageSummary']) {
   const tokens = payload['tokens'];
   const usage = typeof tokens === 'object' && tokens ? (tokens as Record<string, unknown>) : payload;
@@ -162,7 +194,8 @@ export function createWorkLifecycle(deps: Deps) {
     const repo = work.repo ?? '';
     const cache = repo ? await createKnowledgeRepository(deps.db).getLatestFasfileCache(orgId, repo) : undefined;
     const github = await deps.githubEnabled(orgId, repo, cache?.parsedSummary.integrationId);
-    const key = callMode === 'team_api' ? await issue(event, work, configuredModel) : undefined;
+    if (callMode === 'team_api' && run.modelTier === 'cli_default') return '团队调用必须指定可审计的模型';
+    const key = callMode === 'team_api' ? await issue(event, work, run.resolvedModel ?? configuredModel) : undefined;
     if (typeof key === 'string') return key;
     return (traceId: string, parentSpanId: string, answer = '') => {
       const grpc = deps.transport();
@@ -177,6 +210,9 @@ export function createWorkLifecycle(deps: Deps) {
           traceId,
           parentSpanId,
           ...key,
+          ...(run.resolvedModel ? { model: run.resolvedModel } : {}),
+          reasoningEffort: run.reasoningEffort,
+
           github,
           runId: run.id,
           workId: work.id,
@@ -190,6 +226,7 @@ export function createWorkLifecycle(deps: Deps) {
           goal: redactNodeText(goal),
           baseBranch: branch ?? cache?.branch ?? 'main',
           fasfileSummary: redactNodeText(cache?.rawContent, 8192),
+          reviewRequested: true,
           timeoutMs: template.timeoutSeconds * 1000,
           allowedDomains: template.allowedDomains,
           allowedTools: template.allowedTools,
@@ -272,6 +309,9 @@ export function createWorkLifecycle(deps: Deps) {
     actorId: string,
     requestId: string,
     event:
+      | { advance: string }
+      | { returnRun: string; reason: string }
+      | { sync: true; gate?: string }
       | { todo: Resolution }
       | { frame: NodeFrameEvent }
       | { action: Action; teamId: string | null }
@@ -280,6 +320,7 @@ export function createWorkLifecycle(deps: Deps) {
   ) {
     const after: Array<() => void> = [];
     let released = false;
+    let advance: string | undefined;
     let issued: ExecutionRunRecord | undefined;
     await withOrganizationLock(deps.db, orgId, 'lifecycle:' + workId, async (db) => {
       const orch = createOrchestrationRepository(db('orchestration'));
@@ -301,7 +342,8 @@ export function createWorkLifecycle(deps: Deps) {
       const current = steps.find((s) => s.cfvId === work.currentCfvId && s.stepId === stepKey);
       if ('action' in event && !availableActions(work, steps, runs).includes(event.action))
         throw new FasrunError(ErrorCodes.CONFLICT, '当前状态不支持此操作');
-      if (ended(work)) return;
+      if (ended(work) && 'returnRun' in event) throw new FasrunError(ErrorCodes.CONFLICT, '工作已结束');
+      if (ended(work) && !('sync' in event)) return;
       const recorder = deps.telemetry;
       const meta = current?.metadata ?? steps.find((s) => s.cfvId === work.currentCfvId)?.metadata;
       let traceId = typeof meta?.['traceId'] === 'string' ? meta['traceId'] : recorder.generateTraceId();
@@ -358,12 +400,14 @@ export function createWorkLifecycle(deps: Deps) {
           await entry.invalidateGateTodos(orgId, t.gateId, new Date());
       };
       const gate = async (
-        kind: 'spec_review' | 'acceptance' | 'waiting_input' | 'needs_human',
+        kind: 'spec_review' | 'merge_approval' | 'acceptance' | 'waiting_input' | 'needs_human',
         reason: string,
         ref: string,
       ) => {
         const question = kind === 'waiting_input';
         const choice = kind === 'needs_human' ? 'retry' : 'approve';
+        const approvers = kind === 'merge_approval' ? await deps.mergeApprovers(work) : [];
+
         await todos.createTodo({
           ...actor,
           workId,
@@ -371,12 +415,16 @@ export function createWorkLifecycle(deps: Deps) {
           kind,
           gateId: kind + ':' + workId + ':' + ref,
           title:
-            { spec_review: '规格确认', acceptance: '验收确认', needs_human: '需人处理', waiting_input: '执行提问' }[
-              kind
-            ] +
+            {
+              merge_approval: '合并确认',
+              spec_review: '规格确认',
+              acceptance: '验收确认',
+              needs_human: '需人处理',
+              waiting_input: '执行提问',
+            }[kind] +
             ' · ' +
             work.title,
-          assigneeMemberIds: [member],
+          assigneeMemberIds: approvers.length ? approvers : [member],
           decisionCard: {
             blockingReason: redactNodeText(reason),
             allowFreeTextAnswer: question,
@@ -390,6 +438,22 @@ export function createWorkLifecycle(deps: Deps) {
           },
         });
       };
+      const scopeData = async (result: ReturnType<typeof checkScope>, data: Delivery) => ({
+        scope: result,
+        scopeRef: (
+          await deps.refs.write!({
+            orgId,
+            plugin: 'orchestration',
+            kind: 'check',
+            content: JSON.stringify(result),
+            createdBy: actorId,
+            labels: { source: 'node', trust: 'untrusted' },
+          })
+        ).ref,
+        changedFiles: data.changedFiles,
+        diffStat: data.diffStat,
+        summary: result.summary,
+      });
       const setStep = (s: StepRunRecord, status: StepRunRecord['status'], metadata: Record<string, unknown> = {}) =>
         orch.upsertStepRun({
           orgId,
@@ -402,7 +466,8 @@ export function createWorkLifecycle(deps: Deps) {
           definitionHash: s.definitionHash,
           idempotencyKey: s.idempotencyKey,
           status,
-          metadata,
+          ...(status === 'waiting_gate' ? { deadlineAt: new Date(Date.now() + 86400000) } : {}),
+          metadata: { ...(status === 'running' ? { startedAt: new Date().toISOString() } : {}), ...metadata },
           createdBy: actorId,
         });
       const step = (
@@ -422,7 +487,10 @@ export function createWorkLifecycle(deps: Deps) {
           definitionHash: digest(JSON.stringify(definition)),
           idempotencyKey: digest(cfvId + '/' + definition.id),
           status,
-          metadata: { traceId, rootSpanId, ...metadata },
+          metadata: {
+            ...(definition.id === stepKey || metadata['order'] === undefined ? { traceId, rootSpanId } : {}),
+            ...metadata,
+          },
           createdBy: actorId,
         });
       const versions = await orch.listControlFlowVersions(orgId, workId);
@@ -460,6 +528,8 @@ export function createWorkLifecycle(deps: Deps) {
         await gate('needs_human', reason, newId('evt'));
       };
       async function dispatch(s: StepRunRecord, index: number, queued?: ExecutionRunRecord) {
+        if (versions.some((v) => v.id === s.cfvId && !v.validationOk)) return begin();
+
         const setting = await knowledge.getRepoSetting(orgId, repo);
         const template = setting?.defaultEnvTemplateId
           ? await env.findEnvTemplateById(orgId, setting.defaultEnvTemplateId)
@@ -476,7 +546,55 @@ export function createWorkLifecycle(deps: Deps) {
           );
         }
         const attemptNumber = queued?.attemptNumber ?? Math.max(0, ...runs.map((r) => r.attemptNumber)) + 1;
+        const policy = policyFor((await knowledge.getLatestFasfileCache(orgId, repo))?.rawContent ?? '');
+        const paths = goal.match(/[\w.-]+(?:\/[\w.-]+)+/g) ?? [];
+        let routing;
+        try {
+          const orgAllowedModels = await deps.allowedModels(work!);
+          routing = resolveExecutionModel({
+            ...(orgAllowedModels ? { orgAllowedModels } : {}),
+            executorKey: executor,
+            callMode: work!.callMode ?? 'team_api',
+            workType: work!.workType ?? 'feature',
+            specLevel: launch?.specLevel ?? 'standard',
+            attemptNumber,
+            template,
+            chainEntry,
+            workSelection: launch?.modelSelection,
+            isHighRiskPath: paths.some(policy.highRisk),
+            documentationOnly: /^(?:docs?[:：]|仅(?:文档|配置))|(?:只|仅)修改?\s*\S+\.md/i.test(goal),
+          });
+        } catch (error) {
+          if (queued) await release(queued, 'cancelled');
+          return needHuman(s, error instanceof Error ? error.message : '模型路由失败');
+        }
+        const vendor = { codex: 'openai', 'claude-code': 'anthropic', agy: 'google' }[executor];
+        if (!(await deps.modelAllowed(work!, vendor, routing.resolvedModel ?? 'cli-default'))) {
+          if (queued) await release(queued, 'cancelled');
+          return needHuman(s, '当前模型不符合组织安全策略，请检查模型白名单。');
+        }
+        if (!queued && s.metadata['runId']) {
+          for (const old of steps.filter((row) => row.cfvId === s.cfvId && row.stepId !== stepKey))
+            await setStep(old, 'pending', {
+              summary: null,
+              pr: null,
+              review: null,
+              scope: null,
+              reviewRef: null,
+              scopeRef: null,
+              prRef: null,
+              riskAssessment: null,
+              prSkippedReason: null,
+              startedAt: null,
+              approvalRef: null,
+              approvedBy: null,
+              archiveDataRef: null,
+              archiveRef: null,
+              gateId: null,
+            });
+        }
         const result = await scheduler.dispatchExecutionRun({
+          routing,
           ...actor,
           workId,
           workSeq: work!.workSeq,
@@ -537,6 +655,8 @@ export function createWorkLifecycle(deps: Deps) {
           rootSpanId,
           ['trace:' + run.id]: traceId,
           chainIndex: index,
+          delivery: null,
+          summary: null,
           paused: false,
           runId: result.run.id,
           queueReason: result.dispatched ? null : result.queueReason,
@@ -544,40 +664,56 @@ export function createWorkLifecycle(deps: Deps) {
         if (work!.status !== 'executing' || work!.currentCfvId !== s.cfvId)
           await update({ phase: 'execution', currentCfvId: s.cfvId, status: 'executing' });
       }
-      const begin = async () => {
+      const begin = async (): Promise<void> => {
         if (launch?.endMode === 'spec_only' || launch?.specLevel === 'clarify') return complete();
-        const plan: PlanDocument = {
-          schemaVersion: 1,
-          phase: 'execution',
-          workflowVersion: front?.planDocument.workflowVersion ?? '1.0.0',
-          initialInputs: {},
-          steps: [
-            {
-              id: stepKey,
-              kind: 'agent',
-              catalogKey: 'execution.run',
-              catalogVersion: '1.0.0',
-              inputs: {},
-              outputs: {},
-              dependsOn: [],
-              requiredPermissions: ['work.view'],
-              estimatedCostCents: 0,
-            },
-          ],
-        };
+        const cache = await knowledge.getLatestFasfileCache(orgId, repo);
+        const integrationId = cache?.parsedSummary.integrationId;
+        const connected = await deps.githubEnabled(orgId, repo, integrationId);
+        const approved = (await specs.listSpecLayersByWork(orgId, workId)).filter((l) => l.status === 'approved');
+        async function content(kind: string) {
+          const layer = approved.find((l) => l.layer === kind);
+          if (!layer) return '';
+          try {
+            return Buffer.from((await deps.refs.read(layer.contentDataRef, actor)) as Uint8Array).toString();
+          } catch {
+            const key =
+              front &&
+              (steps.find((s) => s.cfvId === front.id)?.metadata['specKeys'] as Record<string, string> | undefined);
+            const path = key?.[layer.contentDataRef];
+            return path ? Buffer.from((await deps.storage.get(path)) ?? []).toString() : '';
+          }
+        }
+        const tasks = planTasks(await content('tasks'), await content('requirements'), goal);
+        const plan = executionPlan(
+          front?.planDocument.workflowVersion ?? '1.0.0',
+          tasks,
+          connected,
+          cache?.rawContent ?? '',
+        );
+        const titles = plan.metadata!['titles'] as Record<string, string>;
+        plan.metadata!['integrationId'] = connected ? integrationId : null;
+        if (launch) plan.metadata!['launch'] = launch;
+        plan.metadata!['baseBranch'] = launch?.branch ?? cache?.branch ?? 'main';
+        const limits = await deps.planLimits(work);
+        const validation = validateControlFlowPlan(plan, tasks, limits.permissions, limits.remaining, connected);
         const version = await orch.appendControlFlowVersion({
           orgId,
           workId,
           phase: 'execution',
           source: 'planner',
           planDocument: plan,
-          validationOk: true,
-          validationIssues: [],
+          ...validation,
           structureSignature: digest(JSON.stringify(plan)),
           changeReason: '受理与规格门禁已通过',
           createdBy: actorId,
         });
-        await dispatch(await step(version.id, plan.steps[0]!, 'pending'), 0);
+        const created = [];
+        for (const [order, definition] of plan.steps.entries())
+          created.push(
+            await step(version.id, definition, 'pending', { order, title: titles[definition.id], planTasks: tasks }),
+          );
+        if (!validation.validationOk) return needHuman(created[0]!, '控制流校验未通过，请检查计划。');
+        await dispatch(created[0]!, 0);
       };
       const complete = async () => {
         await stopGates();
@@ -590,6 +726,380 @@ export function createWorkLifecycle(deps: Deps) {
               .catch(() => undefined);
           });
       };
+      const cfv = versions.find((v) => v.id === work.currentCfvId);
+      const activeSteps = steps.filter((s) => s.cfvId === work.currentCfvId);
+      const byId = (id: string) => activeSteps.find((s) => s.stepId === id);
+      const merge = byId('merge_review_gate');
+      const publish = byId('open_code_pr');
+      const scope = byId('check_execution_scope');
+      const ai = byId('ai_review');
+      const delivery = current?.metadata['delivery'] as Delivery | undefined;
+      const review = ai?.metadata['review'] as Review | undefined;
+      const previous = publish?.metadata['pr'] as ReviewPr | undefined;
+      const conflict = (message: string): never => {
+        throw new FasrunError(ErrorCodes.CONFLICT, message);
+      };
+      const finishDelivery = async (pr: ReviewPr | undefined, approvedBy: string, decision: string | undefined) => {
+        const archive = byId('archive_spec');
+        if (!archive || !merge || !review || review.aiBlockingIssuesCount || !delivery || scope?.status !== 'completed')
+          return conflict('交付证据不完整');
+        const approval = await deps.refs.write!({
+          orgId,
+          plugin: 'orchestration',
+          kind: 'approval',
+          content: JSON.stringify({ actorId: approvedBy, gateId: merge.metadata['gateId'], decision }),
+          createdBy: actorId,
+          labels: { source: 'work', trust: 'untrusted' },
+        });
+        await setStep(merge, 'completed', {
+          approvalRef: approval.ref,
+          approvedBy,
+          summary: decision === 'rule' ? '平台规则放行，远端已合并' : pr ? '人工合并确认通过' : '人工验收通过',
+        });
+        await setStep(archive, 'running');
+        const layers = await specs.listSpecLayersByWork(orgId, workId);
+        const archiveRef = await deps.storage.putImmutable!(
+          Buffer.from(
+            JSON.stringify({
+              orgId,
+              workId,
+              approvedBy,
+              approvedAt: new Date(),
+              layers,
+              plan: cfv?.planDocument,
+              delivery,
+              review,
+              pr,
+            }),
+          ),
+        );
+        await setStep(archive, 'completed', {
+          archiveDataRef: (
+            await deps.refs.write!({
+              orgId,
+              plugin: 'orchestration',
+              kind: 'archive',
+              content: JSON.stringify({ key: archiveRef.key }),
+              createdBy: actorId,
+              labels: { source: 'work', trust: 'untrusted' },
+            })
+          ).ref,
+          archiveRef: archiveRef.key,
+          summary: '已归档规格与交付记录',
+        });
+        await complete();
+      };
+      if ('returnRun' in event) {
+        const layers = await specs.listSpecLayersByWork(orgId, workId);
+        if (!layers.some((l) => l.layer === 'requirements' && l.requiredApprovers.includes(actorId)))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仅需求评审人可打回');
+        const run = runs.find((r) => r.id === event.returnRun && r.teamId === work.teamId);
+        if (
+          !current ||
+          !run?.evidenceRefs.length ||
+          current.metadata['runId'] !== run.id ||
+          merge?.status !== 'waiting_gate' ||
+          work.status !== 'waiting_human_gate' ||
+          previous?.merged
+        )
+          return conflict('当前执行不可打回');
+        answer = redactNodeText(event.reason, 1000);
+        await deps.audit.record(actor, 'orchestration.review.returned', { workId, runId: run.id, reason: answer });
+        await stopGates();
+        await dispatch(current, 0);
+        return;
+      }
+      if ('advance' in event || 'sync' in event) {
+        if (!cfv || !current || !scope || !ai || !merge || !publish || !delivery) {
+          if ('sync' in event && event.gate) conflict('交付记录不完整');
+          return;
+        }
+        const run = runs.find((r) => r.id === current.metadata['runId']);
+        if (!run || run.status !== 'completed') return conflict('未找到对应提交的执行记录');
+        const meta = cfv.planDocument.metadata;
+        const integrationId = meta?.['integrationId'];
+        const cache = await knowledge.getLatestFasfileCache(orgId, repo);
+        const raw = cache?.rawContent ?? '';
+        const linked =
+          typeof integrationId === 'string' &&
+          integrationId === cache?.parsedSummary.integrationId &&
+          (await deps.githubEnabled(orgId, repo, integrationId));
+        const required = (meta?.['requiredChecks'] ?? []) as string[];
+        const baseBranch = String(meta?.['baseBranch']);
+        const headBranch = 'fasrun/' + work.workKey + (run.attemptNumber > 1 ? '-attempt-' + run.attemptNumber : '');
+        const checked = scope.metadata['scope'] as ReturnType<typeof checkScope> | undefined;
+        const persist = async (snapshot: GithubPrSnapshot) => {
+          if (
+            !linked ||
+            !review ||
+            !checked ||
+            snapshot.headBranch !== headBranch ||
+            snapshot.baseBranch !== baseBranch ||
+            snapshot.commitSha !== delivery.commitSha
+          )
+            return conflict('PR 分支或提交已改变，必须重新检查');
+          const view = prView(snapshot, repo, delivery, review, checked, required, await deps.triggerAccounts(work));
+          const policy = policyFor(raw);
+          const setting = await knowledge.getRepoSetting(orgId, repo);
+          const specLayers = await specs.listSpecLayersByWork(orgId, workId);
+          const taskConfirmed = specLayers.some(
+            (l) => l.layer === 'tasks' && l.status === 'approved' && l.approvedBy.length > 0,
+          );
+          const checkPassed =
+            view.externalChecks.length > 0 && view.externalChecks.every((c) => c.status === 'passed') && checked.passed;
+          const previousRisk = publish.metadata['riskAssessment'] as Record<string, unknown> | undefined;
+          const eligible =
+            checkPassed &&
+            view.status !== 'changes_requested' &&
+            view.status !== 'closed' &&
+            specLayers.every((l) => l.status === 'approved');
+          const evaluationKey = digest(
+            JSON.stringify([
+              view.commitSha,
+              eligible,
+              setting?.autonomyLevel,
+              taskConfirmed,
+              policy.risk,
+              await deps.risk.listRules(orgId),
+            ]),
+          );
+          let riskAssessment = previousRisk;
+          if (
+            delivery.linesChanged !== undefined &&
+            (!previousRisk || previousRisk['evaluationKey'] !== evaluationKey)
+          ) {
+            const { assessment: r, threshold } = await deps.risk.evaluatePullRequest({
+              ...actor,
+              payload: EvaluateMergeRiskInputSchema.parse({
+                teamId: work.teamId ?? work.projectId,
+                workId,
+                repo,
+                pullNumber: view.prNumber,
+                prKind: 'code',
+                repoAutonomyLevel: setting?.autonomyLevel ?? 'L1',
+                isUpstreamFork: false,
+                taskSpecConfirmedByHuman: taskConfirmed,
+                allChecksPassed: eligible,
+                ...riskInputs(delivery),
+                fasfileHighRiskPaths: policy.risk,
+                fasfileReviewRules: policy.rules,
+                aiReview: { findings: review.findings },
+              }),
+            });
+            riskAssessment = {
+              assessmentId: r.id,
+              evaluationKey,
+              threshold,
+              riskScore: r.finalScore,
+              riskLevel: r.finalScore >= 60 ? 'high' : r.finalScore >= (threshold ?? 25) ? 'medium' : 'low',
+              deterministicFloor: r.deterministicFloor,
+              aiReviewDelta: r.aiDelta,
+              decision: r.decision,
+              reasons: r.mandatoryManualReasons,
+              ruleReleased: r.decision === 'auto_approved' && r.enqueuedMergeQueue,
+              autoMergeRule: r.ruleId ? { name: r.ruleName, version: r.ruleVersion } : null,
+              signals: riskSignals(r.signals, r.aiDelta),
+            };
+          }
+          const released = eligible && riskAssessment?.['ruleReleased'] === true;
+          const pr = {
+            ...view,
+            ready: view.ready || released,
+            generatedByExecutionCode: run.executionCode,
+            ruleReleased: released,
+            ...(released && !snapshot.merged ? { status: 'auto_released' } : {}),
+            ...(riskAssessment
+              ? {
+                  riskScore: Number(riskAssessment['riskScore']),
+                  riskLevel: String(riskAssessment['riskLevel']),
+                  riskSignals: riskAssessment['signals'] as ReviewPr['riskSignals'],
+                }
+              : {}),
+          };
+
+          const inbox = createConnectInboxRepository(db('connect'));
+          const body = await deps.refs.write!({
+            orgId,
+            plugin: 'connect',
+            kind: 'pull_request',
+            content: JSON.stringify(pr),
+            createdBy: actorId,
+            labels: { source: 'github', trust: 'untrusted' },
+          });
+          const item = await inbox.upsertWorkItem({
+            orgId,
+            integrationId,
+            provider: 'github',
+            repo,
+            externalId: snapshot.externalId,
+            externalNumber: pr.prNumber,
+            kind: 'pull_request',
+            title: pr.title,
+            bodyDataRef: body.ref,
+            authorExternalId: pr.author,
+            state: pr.merged ? 'merged' : pr.state === 'closed' ? 'closed' : 'open',
+            headBranch,
+            baseBranch,
+            assignees: [],
+            labels: [],
+            createdBy: actorId,
+          });
+          const discussion = await inbox.upsertDiscussion({
+            orgId,
+            integrationId,
+            workItemId: item.id,
+            externalThreadId: repo + '!' + snapshot.prNumber,
+            topic: pr.title,
+            createdBy: actorId,
+          });
+          await orch.linkDiscussion({
+            orgId,
+            workId,
+            discussionId: discussion.id,
+            role: 'context',
+            createdBy: actorId,
+          });
+          await setStep(publish, 'completed', {
+            pr,
+            prRef: body.ref,
+            riskAssessment: riskAssessment
+              ? { ...riskAssessment, ruleReleased: released, autoMerged: released && snapshot.merged }
+              : null,
+            integrationId,
+            summary: '代码 PR #' + pr.prNumber,
+          });
+          return pr;
+        };
+        if ('sync' in event) {
+          if (
+            event.gate &&
+            (merge.status !== 'waiting_gate' ||
+              event.gate !== merge.metadata['gateId'] ||
+              ai.status !== 'completed' ||
+              scope.status !== 'completed' ||
+              !review ||
+              review.aiBlockingIssuesCount)
+          )
+            return conflict('验收门禁已变化或检查尚未通过');
+          if (!previous) {
+            if (event.gate && publish.status !== 'skipped') return conflict('尚未完成 PR 检查');
+            return;
+          }
+          if (!linked) return conflict('仓库连接器已变化，请重新核验');
+          const snapshot = await deps.github<GithubPrSnapshot>(orgId, actorId, {
+            action: 'syncPr',
+            repo,
+            id: integrationId,
+            prNumber: previous.prNumber,
+          });
+          if (snapshot.prNumber !== previous.prNumber) return conflict('PR 编号不一致');
+          const pr = await persist(snapshot);
+          if (
+            !event.gate &&
+            pr.ruleReleased &&
+            snapshot.merged &&
+            merge.status === 'waiting_gate' &&
+            work.status === 'waiting_human_gate'
+          )
+            return finishDelivery(pr, 'platform', 'rule');
+          if (event.gate && !pr.ready) return conflict('需等待所有 CI 通过及独立人工评审批准');
+          return;
+        }
+        if (run.id !== event.advance || current.status !== 'completed' || work.status !== 'executing') return;
+        const fail = async (s: StepRunRecord, reason: string) => {
+          await setStep(s, 'failed', { summary: reason });
+          answer = reason;
+          await dispatch(current, count(current.metadata['chainIndex']) + 1);
+        };
+        if (scope.status === 'running') {
+          const result = checkScope(delivery, raw);
+          await setStep(scope, result.passed ? 'completed' : 'failed', await scopeData(result, delivery));
+          if (!result.passed) return fail(scope, result.summary);
+          await setStep(ai, 'running');
+          advance = run.id;
+          return;
+        }
+        if (ai.status === 'running' && checked?.passed) {
+          const result = {
+            reviewModel: reportedModel(current.metadata['reviewModel']),
+            ...(await reviewDelivery(delivery, raw, current.metadata['reviewFindings'], {
+              ...actor,
+              workId,
+              repo,
+            })),
+          };
+          await setStep(ai, result.aiBlockingIssuesCount ? 'failed' : 'completed', {
+            review: result,
+            reviewRef: (
+              await deps.refs.write!({
+                orgId,
+                plugin: 'orchestration',
+                kind: 'review',
+                content: JSON.stringify(result),
+                createdBy: actorId,
+                labels: { source: 'node', trust: 'untrusted' },
+              })
+            ).ref,
+            summary: result.aiReviewSummary,
+          });
+          await deps.audit.record(actor, 'orchestration.ai_review', {
+            workId,
+            runId: run.id,
+            reviewKind: 'ai_review',
+            event: 'COMMENT',
+            countsAsHumanApproval: false,
+            blockingCount: result.aiBlockingIssuesCount,
+          });
+          if (result.aiBlockingIssuesCount)
+            return fail(ai, result.aiReviewSummary + ' ' + JSON.stringify(result.findings).slice(0, 1200));
+          await setStep(publish, 'running');
+          advance = run.id;
+          return;
+        }
+        if (publish.status !== 'running' || !review || review.aiBlockingIssuesCount || !checked?.passed) return;
+        let skipped = delivery.bundleTruncated
+          ? '提交包超过 8 MB，已保留提交元信息，转站内人工验收'
+          : '未绑定可写远端连接器，已保留本次提交与补丁，转站内人工验收';
+        let snapshot: GithubPrSnapshot | undefined;
+        if (linked && delivery.bundleRef) {
+          const bytes = await deps.storage.get(delivery.bundleRef);
+          if (!bytes) return fail(publish, '找不到不可变提交包');
+          try {
+            snapshot = await deps.github<GithubPrSnapshot>(orgId, actorId, {
+              action: 'publishPr',
+              repo,
+              id: integrationId,
+              baseBranch,
+              headBranch,
+              commitSha: delivery.commitSha,
+              baseCommitSha: delivery.baseCommitSha,
+              changedFiles: delivery.changedFiles,
+              bundleBase64: Buffer.from(bytes).toString('base64'),
+              title: work.workKey + ' ' + redactNodeText(work.title, 230),
+              body: [work.workKey, run.executionCode, delivery.commitSubject, delivery.commitSha].join('\n'),
+              aiReviewComment: review.comment,
+              idempotencyKey: work.workKey + ':' + run.id,
+            });
+          } catch {
+            skipped = '连接器凭据缺少推送/建 PR 权限或远端不可用，已保留本次提交与补丁，转站内人工验收';
+          }
+        }
+        if (snapshot) {
+          const pr = await persist(snapshot);
+          if (pr.ruleReleased && snapshot.merged) return finishDelivery(pr, 'platform', 'rule');
+        } else await setStep(publish, 'skipped', { prSkippedReason: skipped, summary: skipped });
+        const kind = snapshot ? 'merge_approval' : 'acceptance';
+        const reason = snapshot ? '代码 PR #' + snapshot.prNumber + ' · 等待 CI 和独立评审通过后确认合并' : skipped;
+        await setStep(merge, 'waiting_gate', {
+          gateId: kind + ':' + workId + ':' + run.id,
+          gateKind: kind,
+          title: snapshot ? 'CI 与人工合并确认' : '人工验收',
+          summary: reason,
+        });
+        await gate(kind, [work.title, delivery.commitSha, review.aiReviewSummary, reason].join('\n'), run.id);
+        await update({ status: 'waiting_human_gate' });
+        return;
+      }
       if ('queued' in event) {
         const run = runs.find((r) => r.id === event.queued && r.status === 'queued');
         if (
@@ -662,13 +1172,39 @@ export function createWorkLifecycle(deps: Deps) {
           return;
         }
         const usageSummary = reportedUsage(payload, run.usageSummary);
+        const actualModel = reportedModel(payload['actualModel']) ?? run.actualModel;
         if (frame.kind === 'telemetry') {
-          if (usageSummary && usageSummary !== run.usageSummary)
-            await env.recordRunProgress(orgId, run.id, nodeId, { usageSummary });
+          if (actualModel || (usageSummary && usageSummary !== run.usageSummary))
+            await env.recordRunProgress(orgId, run.id, nodeId, {
+              ...(actualModel ? { actualModel } : {}),
+              ...(usageSummary ? { usageSummary } : {}),
+            });
           return;
         }
         if (frame.kind !== 'status' && frame.kind !== 'question') return;
         const status = frame.kind === 'question' ? 'waiting_input' : payload['status'];
+        if (status === 'review_scope' && run.status === 'running' && current.status === 'running') {
+          const draft = await collectDelivery(payload, deps.storage, run.branchName);
+          const scope = steps.find((s) => s.cfvId === current.cfvId && s.stepId === 'check_execution_scope');
+          const ai = steps.find((s) => s.cfvId === current.cfvId && s.stepId === 'ai_review');
+          const result = checkScope(draft, (await knowledge.getLatestFasfileCache(orgId, repo))?.rawContent ?? '');
+          if (scope && ai && result.passed) {
+            await setStep(current, 'completed', {
+              delivery: draft,
+              summary: '变更 ' + draft.changedFiles.length + ' 个文件 · commit ' + draft.commitSha.slice(0, 8),
+            });
+            await setStep(scope, 'completed', await scopeData(result, draft));
+            await setStep(ai, 'running');
+          }
+          after.push(() => {
+            deps.transport()?.sendToNode(nodeId, {
+              kind: 'input_answer',
+              runId: run.id,
+              payload: { answer: scope && ai && result.passed ? 'review:' + draft.commitSha : 'skip' },
+            });
+          });
+          return;
+        }
         if (status === 'waiting_input') {
           if (run.status === 'waiting_input') return;
           await env.recordRunProgress(orgId, run.id, nodeId, { status: 'waiting_input' });
@@ -697,17 +1233,20 @@ export function createWorkLifecycle(deps: Deps) {
           typeof payload['commitSha'] === 'string' && /^[a-f0-9]{7,64}$/i.test(payload['commitSha'])
             ? payload['commitSha']
             : undefined;
+        const delivery =
+          finalStatus === 'completed' ? await collectDelivery(payload, deps.storage, run.branchName) : undefined;
         const output = await deps.refs.write!({
           orgId,
           plugin: 'environment',
           kind: 'result',
           labels: { trust: 'untrusted', source: 'node' },
-          content: JSON.stringify({ exitCode, summary, commitSha }),
+          content: JSON.stringify({ exitCode, summary, commitSha, ...delivery }),
           createdBy: nodeId,
         });
         if (
           !(await env.recordRunProgress(orgId, run.id, nodeId, {
             outputDataRef: output.ref,
+            ...(actualModel ? { actualModel } : {}),
             activeElapsedMs:
               count(payload['activeElapsedMs']) || count(Date.now() - Date.parse(run.startedAt ?? run.createdAt)),
             usageSummary,
@@ -724,16 +1263,22 @@ export function createWorkLifecycle(deps: Deps) {
           version: 'v1',
           labels: ['untrusted', 'node'],
         });
-        if (promptTokens || completionTokens)
+        if (promptTokens || completionTokens || actualModel || run.resolvedModel)
           await recorder.recordStepRun({
             ...chain(current, run),
             spanId: recorder.generateSpanId(),
             parentSpanId: rootSpanId,
             name: 'executor.usage',
             startTimeMs: Date.parse(run.startedAt ?? run.createdAt),
+            attributes: {
+              'gen_ai.response.model': actualModel ?? run.resolvedModel ?? 'cli-default',
+              'fasrun.model.tier': run.modelTier ?? 'cli_default',
+              'fasrun.model.routing_reason': run.modelRoutingReason ?? '跟随本机 CLI 默认',
+            },
             genAi: {
               system: run.executorKey,
-              model: 'unknown',
+              model: actualModel ?? run.resolvedModel ?? 'cli-default',
+              requestedModel: run.resolvedModel ?? 'cli-default',
               inputTokens: promptTokens,
               outputTokens: completionTokens,
               callMode: run.callMode,
@@ -743,9 +1288,29 @@ export function createWorkLifecycle(deps: Deps) {
         await release(run, finalStatus);
         await stopGates();
         if (finalStatus === 'completed') {
-          await setStep(current, 'completed', { summary, exitCode, commitSha });
-          await gate('acceptance', [work.title, repo, summary, commitSha].filter(Boolean).join('\n'), run.id);
-          await update({ status: 'waiting_human_gate' });
+          const scope = steps.find((s) => s.cfvId === current.cfvId && s.stepId === 'check_execution_scope');
+          if (!scope) {
+            await needHuman(current, '旧执行计划缺少交付检查，请重新发起工作。');
+            return;
+          }
+          await setStep(current, 'completed', {
+            ...delivery,
+            delivery,
+            exitCode,
+            summary: '变更 ' + delivery!.changedFiles.length + ' 个文件 · commit ' + commitSha?.slice(0, 8),
+            reviewFindings: cleanFindings(payload['reviewFindings']),
+            reviewModel: reportedModel(payload['reviewModel']) ?? actualModel ?? run.resolvedModel,
+          });
+          const draft = current.metadata['delivery'] as Delivery | undefined;
+          if (
+            !draft ||
+            draft.bundleRef !== delivery?.bundleRef ||
+            draft.commitSha !== delivery?.commitSha ||
+            JSON.stringify(draft.changedFiles) !== JSON.stringify(delivery?.changedFiles) ||
+            !delivery?.checksPassed
+          )
+            await setStep(scope, 'running');
+          advance = run.id;
         } else if (finalStatus === 'cancelled') await needHuman(current, '节点已停止执行，请重试或取消工作。');
         else await dispatch(current, count(current.metadata['chainIndex']) + 1);
         return;
@@ -770,7 +1335,10 @@ export function createWorkLifecycle(deps: Deps) {
       const isIntake = todo.gateId === 'intake:' + workId;
       if (!isIntake && !todo.gateId.startsWith(todo.kind + ':' + workId + ':')) return;
       if (isIntake && work.phase !== 'front') return;
-      const gateStep = current ?? steps.find((s) => s.cfvId === work.currentCfvId && s.status === 'waiting_gate');
+      const gateStep =
+        activeSteps.find((s) => s.status === 'waiting_gate' && s.metadata['gateId'] === todo.gateId) ??
+        current ??
+        activeSteps.find((s) => s.status === 'waiting_gate');
       const gateRun = runs.find((r) => r.id === current?.metadata['runId']);
       const start = Date.parse(todo.createdAt),
         end = Date.parse(todo.resolvedAt ?? new Date().toISOString());
@@ -803,6 +1371,7 @@ export function createWorkLifecycle(deps: Deps) {
               ? (['requirements'] as const)
               : (['requirements', 'design', 'tasks'] as const);
         const refs: string[] = [];
+        const specKeys: Record<string, string> = {};
         for (const layer of layers) {
           const content =
             layer === 'requirements'
@@ -831,6 +1400,7 @@ export function createWorkLifecycle(deps: Deps) {
             labels: { source: 'work', trust: 'untrusted' },
           });
           refs.push(data.ref);
+          specKeys[data.ref] = data.storageKey;
           const draft = await specs.insertSpecLayer({
             orgId,
             workId,
@@ -846,7 +1416,7 @@ export function createWorkLifecycle(deps: Deps) {
           const spanId = recorder.generateSpanId();
           const created = await step(front.id, s, pending ? 'waiting_gate' : 'completed', {
             spanId,
-            ...(clarify ? { clarification: summary } : { specRefs: refs }),
+            ...(clarify ? { clarification: summary } : { specRefs: refs, specKeys }),
           });
           await recorder.recordStepRun({
             ...chain(created),
@@ -919,12 +1489,30 @@ export function createWorkLifecycle(deps: Deps) {
             });
 
         await begin();
-      } else if (['acceptance', 'merge_approval', 'code_review'].includes(todo.kind)) await complete();
+      } else if (['acceptance', 'merge_approval'].includes(todo.kind)) {
+        if (work.phase === 'front' && launch?.specLevel === 'clarify') return complete();
+        const archive = byId('archive_spec');
+        if (
+          !merge ||
+          !archive ||
+          merge.status !== 'waiting_gate' ||
+          merge.metadata['gateId'] !== todo.gateId ||
+          !delivery ||
+          !review ||
+          review.aiBlockingIssuesCount ||
+          scope?.status !== 'completed' ||
+          (todo.kind === 'merge_approval' && !previous?.ready)
+        )
+          return;
+        assertHumanApprovalActor({ actorId, reviewKind: 'human_review' });
+        await finishDelivery(previous, actorId, decision);
+      }
     }).catch(async (error: unknown) => {
       if (issued) await revoke(issued);
       throw error;
     });
     for (const send of after) send();
+    if (advance) await change(orgId, workId, actorId, requestId, { advance });
     if (released && !('queued' in event)) await wake(orgId);
   }
   async function disconnected(orgId: string, runId: string, nodeId: string) {
@@ -947,6 +1535,39 @@ export function createWorkLifecycle(deps: Deps) {
     wake,
     revoke,
     onDispatch,
+    async beforeResolve(
+      input: {
+        orgId: string;
+        actorId: string;
+        requestId: string;
+        decision?: string | undefined;
+        selectedOptionId?: string | undefined;
+      },
+      gateId: string,
+    ) {
+      const [kind, id] = gateId.split(':');
+      if (!id || !['merge_approval', 'acceptance'].includes(kind!)) return;
+      const work = await createOrchestrationRepository(deps.db).findWorkById(input.orgId, id);
+      if (!work || work.phase !== 'execution') return;
+      const action = input.selectedOptionId ?? input.decision;
+      if (action === 'cancel' || action === 'reject') return;
+      assertHumanApprovalActor({ actorId: input.actorId, reviewKind: 'human_review' });
+      if (kind === 'merge_approval') {
+        const approvers = await deps.mergeApprovers(work);
+        if (approvers.length && !approvers.includes(input.actorId))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仅此工作范围内的合并审批人可确认');
+      }
+      if (action !== 'approve' && action !== 'adopt_recommendation')
+        throw new FasrunError(ErrorCodes.CONFLICT, '请明确选择验收结果');
+      await change(input.orgId, id, input.actorId, input.requestId, { sync: true, gate: gateId });
+    },
+    async syncPr(orgId: string, id: string, actorId: string) {
+      await change(orgId, id, actorId, newId('req'), { sync: true });
+      const orch = createOrchestrationRepository(deps.db);
+      const item = await orch.findWorkById(orgId, id);
+      return deliveryContext((await orch.listStepRunsByWork(orgId, id)).filter((s) => s.cfvId === item?.currentCfvId))
+        .reviewPrs;
+    },
     async resolved(todo: Resolution) {
       const t = todo.todo;
       if (t.gateId !== 'intake:' + t.workId && !t.gateId.startsWith(t.kind + ':' + t.workId + ':')) return;
@@ -956,7 +1577,10 @@ export function createWorkLifecycle(deps: Deps) {
       if (
         !frame.frame.runId ||
         (!['status', 'question', 'log'].includes(frame.frame.kind) &&
-          !(frame.frame.kind === 'telemetry' && frame.frame.payload['tokens'] != null))
+          !(
+            frame.frame.kind === 'telemetry' &&
+            (frame.frame.payload['tokens'] != null || frame.frame.payload['actualModel'] != null)
+          ))
       )
         return;
       const r = await createEnvironmentRepository(deps.db).findRunById(frame.orgId, frame.frame.runId);
@@ -965,6 +1589,17 @@ export function createWorkLifecycle(deps: Deps) {
     async infra(infra: InfraRetryEvent) {
       await change(infra.orgId, infra.run.workId, infra.nodeId, newId('evt'), { infra });
       await wake(infra.orgId);
+    },
+    async returnForRepair(
+      orgId: string,
+      id: string,
+      member: string,
+      request: string,
+      returnRun: string,
+      reason: string,
+    ) {
+      await change(orgId, id, member, request, { returnRun, reason });
+      return { ok: true };
     },
     async intervene(input: {
       action: Action;

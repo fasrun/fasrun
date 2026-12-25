@@ -218,7 +218,7 @@ export function createRiskGradedMergeService(options: CreateRiskGradedMergeServi
           });
           enqueuedMergeQueue = enqueueRes.enqueued;
         } else {
-          enqueuedMergeQueue = true;
+          enqueuedMergeQueue = false;
         }
       }
 
@@ -266,6 +266,7 @@ export function createRiskGradedMergeService(options: CreateRiskGradedMergeServi
       );
 
       return {
+        threshold: effectiveThreshold,
         assessment,
         requiresRepair,
         ...(repairFeedback ? { repairFeedback } : {}),

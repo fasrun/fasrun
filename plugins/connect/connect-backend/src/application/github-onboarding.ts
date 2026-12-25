@@ -1,3 +1,4 @@
+import { githubPr, prCommands } from './github-pr.js';
 import { registrationOptions, registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
@@ -40,6 +41,7 @@ const registration = z
     d.token ? !d.privateKey && !d.appId && !d.installationId : !!(d.privateKey && d.appId && d.installationId),
   );
 const command = z.discriminatedUnion('action', [
+  ...prCommands(githubRepo),
   z.object({ action: z.literal('registerGit'), payload: gitRegistration }),
   z.object({ action: z.literal('register'), payload: registration }),
   z.object({
@@ -127,6 +129,7 @@ export function registerGithubOnboarding(
     fetchFn?: typeof fetch;
     gitHosts?: string;
     gitReader?: GitReader;
+    localPublishRepo?: string;
   },
 ) {
   const { gateway, store, internalToken, adapter } = options;
@@ -141,11 +144,11 @@ export function registerGithubOnboarding(
     path: string,
     token: string,
     method = 'GET',
-    comment?: { body: string; key: string },
+    comment?: { body: string; key: string; fields?: Record<string, string> },
   ): Promise<T> {
     const res = await (options.fetchFn ?? fetch)('https://api.github.com' + path, {
       method,
-      ...(comment ? { body: JSON.stringify({ body: comment.body }) } : {}),
+      ...(comment ? { body: JSON.stringify({ ...comment.fields, body: comment.body }) } : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
       headers: {
@@ -201,7 +204,7 @@ export function registerGithubOnboarding(
     if (status !== 'success' && status !== 'failure' && status !== 'running') return;
     return { status, runAt: run.updated_at, revision: sha, runId: run.id };
   }
-  server.post(endpoint, { config }, async (request, reply) => {
+  server.post(endpoint, { config, bodyLimit: 12 * 1024 * 1024 }, async (request, reply) => {
     verifyInternalToken(internalToken, request.headers[CONNECT_INTERNAL_TOKEN_HEADER] as string);
     try {
       const { orgId, actorId } = z.object({ orgId: z.string(), actorId: z.string() }).parse(request.body);
@@ -211,6 +214,8 @@ export function registerGithubOnboarding(
       const candidate = op.action === 'verify' ? op.candidate : undefined;
       if (op.action === 'registerGit' || (integration && integration.provider !== 'github')) {
         if (
+          op.action === 'publishPr' ||
+          op.action === 'syncPr' ||
           op.action === 'completed' ||
           op.action === 'verifyMember' ||
           op.action === 'register' ||
@@ -284,7 +289,9 @@ export function registerGithubOnboarding(
       const scope = op.action === 'register' ? op.payload.scope : (candidate ?? integration!.scope);
       const repo = op.action === 'register' || op.action === 'verify' ? scope[0]! : githubRepo.parse(op.repo);
       if (
-        (op.action === 'issues' ||
+        (op.action === 'publishPr' ||
+          op.action === 'syncPr' ||
+          op.action === 'issues' ||
           op.action === 'snapshot' ||
           op.action === 'completed' ||
           op.action === 'verifyMember') &&
@@ -363,6 +370,13 @@ export function registerGithubOnboarding(
       if (op.action === 'verify') return { id: op.id, repo, healthStatus: 'healthy' };
       const base = '/repos/' + repo;
       const metadata = await metadataFor(repo);
+      if (op.action === 'publishPr' || op.action === 'syncPr') {
+        if (integration?.healthStatus !== 'healthy') invalid('接入不可用');
+        if (op.action === 'publishPr' && options.fetchFn && !options.localPublishRepo)
+          invalid('模拟接入只能推送本地测试仓库');
+        return await githubPr(api, token, op, metadata.default_branch, options.localPublishRepo);
+      }
+
       if (op.action === 'completed' || op.action === 'verifyMember') {
         if (integration?.healthStatus !== 'healthy' || metadata.full_name.toLowerCase() !== repo.toLowerCase())
           invalid('仓库验证失败');

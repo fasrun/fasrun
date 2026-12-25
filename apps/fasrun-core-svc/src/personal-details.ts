@@ -184,7 +184,7 @@ export async function personalDetails(
     const billed: InsightWork['runs'][number]['calls'] = usage
       .filter((c) => inPeriod(c.createdAt))
       .map((c) => ({
-        model: c.model,
+        model: r.actualModel ?? (c.model === 'unknown' ? (r.resolvedModel ?? 'cli-default') : c.model),
         date: c.createdAt,
         input: c.promptTokens,
         output: c.completionTokens,
@@ -193,7 +193,7 @@ export async function personalDetails(
     const u = r.usageSummary;
     if (cost && !usage.length && u && inPeriod(started))
       billed.push({
-        model: '未上报模型',
+        model: r.actualModel ?? r.resolvedModel ?? 'cli-default',
         date: started,
         input: u.promptTokens,
         output: u.completionTokens,

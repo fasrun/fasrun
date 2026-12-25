@@ -40,6 +40,12 @@ export interface ControlFlowStep {
 }
 
 export interface ReviewPrItem {
+  readonly headBranch?: string;
+  readonly baseBranch?: string;
+  readonly ready?: boolean;
+  readonly aiReviewSummary?: string;
+  readonly commitSha?: string;
+  readonly reviewers?: { login: string; state: string }[];
   readonly id: string;
   readonly order: number;
   readonly prNumber: number;
@@ -47,7 +53,7 @@ export interface ReviewPrItem {
   readonly repository: string;
   readonly prUrl: string;
   readonly dependsOnPrNumber?: number;
-  readonly status: 'merged' | 'approved' | 'pending_review' | 'changes_requested';
+  readonly status: 'merged' | 'approved' | 'pending_review' | 'changes_requested' | 'closed' | 'auto_released';
   readonly triggerMemberName: string;
   readonly independentReviewers: readonly string[];
   readonly mergeApprover: string;

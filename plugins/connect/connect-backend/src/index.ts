@@ -133,3 +133,4 @@ export {
   createExecutionKeyClient,
   type ExecutionKey,
 } from './application/execution-keys.js';
+export type { GithubPrSnapshot } from './application/github-pr.js';

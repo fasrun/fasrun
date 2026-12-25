@@ -1,0 +1,306 @@
+import type { UnifiedWorkItem } from '@fasrun/plugin-connect-common';
+import type { ExecutionRunRecord } from '@fasrun/plugin-environment-common';
+import type { ControlFlowVersion, StepRunRecord } from '@fasrun/plugin-orchestration-common';
+import type { SpecLayerRecord } from '@fasrun/plugin-spec-common';
+import { deliveryContext, type Review, type Delivery } from './work-delivery.js';
+
+const layerLabels: Record<string, string> = { requirements: '需求', design: '设计', tasks: '任务' };
+const titles: Record<string, string> = {
+  'orchestration.triage_confidence': '澄清与分级',
+  'spec.draft': '起草规格',
+  'spec.validate': '校验规格',
+  'gate.spec_review': '人工确认规格',
+  'execution.run': '实现工作并提交',
+};
+const roles: Record<string, string> = {
+  requirement_reviewer: '需求评审人',
+  design_reviewer: '设计评审人',
+  independent_reviewer: '独立评审人',
+  merge_approver: '合并审批人',
+  trigger: '触发人',
+  member: '成员',
+};
+const refs = (...items: unknown[]) => [
+  ...new Set(items.flat().filter((x): x is string => typeof x === 'string' && /^ref:\/\/[^\s]+$/.test(x))),
+];
+export function flowContext(
+  versions: readonly ControlFlowVersion[],
+  rows: readonly StepRunRecord[],
+  layers: readonly SpecLayerRecord[],
+  run: ExecutionRunRecord | undefined,
+) {
+  const history = [...versions].sort((a, b) => a.versionNumber - b.versionNumber);
+  const current = history.at(-1);
+  if (!current) return null;
+  const latestFront = history.findLast((v) => v.phase === 'front');
+  const selected = latestFront && current.phase === 'execution' ? [latestFront, current] : [current];
+  const layerRefs = layers.map((l) => l.contentDataRef);
+  const outputs = new Map<string, string[]>();
+  const steps = selected.flatMap((v) =>
+    v.planDocument.steps.map((s) => {
+      const row = rows.find((r) => r.cfvId === v.id && r.stepId === s.id);
+      const meta = row?.metadata ?? {};
+      const pr = meta['pr'] as { prNumber: number; prUrl: string } | undefined;
+      const outputRefs = refs(
+        Object.values(row?.outputRefs ?? {}),
+        meta['specRefs'],
+        meta['scopeRef'],
+        meta['reviewRef'],
+        meta['prRef'],
+        meta['archiveDataRef'],
+        meta['approvalRef'],
+        s.id === 'execute_work' ? run?.outputDataRef : null,
+      );
+      outputs.set(s.id, outputRefs);
+      const gateRoles =
+        meta['gateKind'] === 'acceptance' ? ['触发人'] : s.gate?.requiredRoles.map((role) => roles[role] ?? role);
+      const branch = run?.branchName;
+      const scope = layers
+        .filter((l) => l.status === 'approved')
+        .map((l) => (layerLabels[l.layer] ?? l.layer) + '规格 v' + l.layerVersion + '（只读）');
+      if (branch && v.phase === 'execution')
+        scope.push('工作分支 ' + branch + (s.id === 'execute_work' ? '（读写）' : '（只读）'));
+      return {
+        stepId: s.id,
+        phase: v.phase,
+        title: meta['title'] ?? titles[s.catalogKey] ?? s.catalogKey,
+        kind: s.kind,
+        catalogKey: s.catalogKey,
+        status: row?.status ?? null,
+        dependsOn: s.dependsOn,
+        gateRoleLabel: s.kind === 'human_gate' && gateRoles?.length ? '等待' + gateRoles.join('、') : undefined,
+        inputRefs: refs(
+          Object.values(row?.inputRefs ?? {}),
+          s.id === 'execute_work' || s.id === 'ai_review' || s.catalogKey === 'gate.spec_review' ? layerRefs : [],
+          s.id === 'ai_review' ? run?.outputDataRef : null,
+        ),
+        outputRefs,
+        dataScope: s.kind === 'agent' ? scope.join('；') : undefined,
+        artifacts: [
+          ...(run && s.id === 'execute_work' ? [{ kind: 'execution', code: run.executionCode }] : []),
+          ...(pr ? [{ kind: 'pr', number: pr.prNumber, url: pr.prUrl }] : []),
+        ],
+        startedAt: meta['startedAt'],
+        updatedAt: row?.updatedAt,
+        summary: v.phase === 'execution' ? meta['summary'] : undefined,
+      };
+    }),
+  );
+  for (const step of steps)
+    step.inputRefs = refs(
+      step.inputRefs,
+      step.dependsOn.flatMap((id) => outputs.get(id) ?? []),
+    );
+  const metadata = current.planDocument.metadata;
+  return {
+    versionNumber: current.versionNumber,
+    createdAt: current.createdAt,
+    changeReason: current.changeReason,
+    source: current.source,
+    cacheSummary: current.source === 'cache' ? (metadata?.['cacheName'] ?? '已复用缓存控制流') : '未复用缓存的控制流',
+    history: history.map((v) => ({
+      versionNumber: v.versionNumber,
+      phase: v.phase,
+      createdAt: v.createdAt,
+      stepCount: v.planDocument.steps.length,
+      changeReason: v.changeReason,
+      source: v.source,
+    })),
+    validation: {
+      ok: current.validationOk,
+      issues: current.validationIssues,
+      checks: metadata?.['validationChecks'] ?? [],
+    },
+    steps,
+  };
+}
+
+export function evidenceFiles(run: ExecutionRunRecord) {
+  return run.evidenceRefs.flatMap((ref) => {
+    const prefix = 'ref://environment/evidence/' + run.id + '-';
+    if (!ref.startsWith(prefix)) return [];
+    const m = /^([^/\\]+\.(png|webp|webm|mp4))@sha256:([a-f0-9]{64})$/i.exec(ref.slice(prefix.length));
+    if (!m) return [];
+    const hash = m[3]!;
+    return [{ ref, name: m[1]!, hash, type: m[2]!.toLowerCase(), video: /^(mp4|webm)$/i.test(m[2]!) }];
+  });
+}
+const checkKind = (name: string) =>
+  /scorecard|评分卡/i.test(name)
+    ? 'external_scorecard'
+    : /lint/i.test(name)
+      ? 'lint'
+      : /^(unit[-_ ]?)?tests?$|单元测试/i.test(name)
+        ? 'unit_test'
+        : 'ci';
+export function reviewContext(
+  rows: readonly StepRunRecord[],
+  layers: readonly SpecLayerRecord[],
+  run: ExecutionRunRecord | undefined,
+  names: Map<string, string>,
+  manifest?: { status: string; testAccountMask: string | null; captured: Record<string, string> },
+  specItems: readonly UnifiedWorkItem[] = [],
+) {
+  const context = deliveryContext(rows);
+  const by = (id: string) => rows.find((s) => s.stepId === id);
+  const delivery = by('execute_work')?.metadata['delivery'] as Delivery | undefined;
+  const ai = by('ai_review')?.metadata['review'] as (Review & { reviewModel?: string }) | undefined;
+  const code = context.reviewPrs[0];
+  const approver = by('merge_review_gate')?.metadata['approvedBy'];
+  if (code && typeof approver === 'string')
+    code.mergeApprover = approver === 'platform' ? '平台账号' : (names.get(approver) ?? approver);
+
+  const sorted = [...layers].sort(
+    (a, b) => Object.keys(layerLabels).indexOf(a.layer) - Object.keys(layerLabels).indexOf(b.layer),
+  );
+  const specPrs = sorted
+    .filter((l) => l.prNumber && l.prUrl)
+    .map((l) => {
+      const synced = specItems.find((item) => item.externalNumber === l.prNumber);
+      return {
+        kind: 'spec',
+        layerLabel: layerLabels[l.layer],
+        prNumber: l.prNumber,
+        prUrl: l.prUrl,
+        title: synced?.title ?? layerLabels[l.layer] + '规格 v' + l.layerVersion,
+        status:
+          synced?.state === 'merged'
+            ? 'merged'
+            : synced?.state === 'closed'
+              ? 'closed'
+              : l.status === 'approved'
+                ? 'approved'
+                : l.status === 'changes_requested'
+                  ? 'changes_requested'
+                  : 'pending_review',
+        ciSummary: null,
+        headBranch: synced?.headBranch ?? null,
+        baseBranch: synced?.baseBranch ?? null,
+        mergedAt: null,
+        generatedByExecutionCode: null,
+        reviewers: [...new Set([...l.requiredApprovers, ...l.approvedBy])].map((id) => ({
+          name: names.get(id) ?? id,
+          role: layerLabels[l.layer] + '评审人',
+          status: l.approvedBy.includes(id) ? '已批准' : l.status === 'changes_requested' ? '待修改' : '待评审',
+        })),
+      };
+    });
+  const risk = by('open_code_pr')?.metadata['riskAssessment'] as Record<string, unknown> | undefined;
+  const released = risk?.['ruleReleased'] === true;
+  const chain = [
+    ...specPrs,
+    ...context.reviewPrs.map((pr) => ({
+      ...pr,
+      layerLabel: '代码',
+      reviewers: [
+        ...pr.reviewers.map((r) => ({
+          name: r.login,
+          role: pr.independentReviewers.includes(r.login) ? '独立评审人' : '评审人',
+          status: r.state === 'APPROVED' ? '已批准' : r.state === 'CHANGES_REQUESTED' ? '待修改' : '待评审',
+        })),
+        ...(released ? [{ name: '平台账号', role: '自动合并规则', status: '规则放行' }] : []),
+      ],
+    })),
+  ];
+  const prChain = chain.map((p, i) => ({ ...p, order: i + 1, dependsOnPrNumber: chain[i - 1]?.prNumber ?? undefined }));
+  const scope = by('check_execution_scope');
+  const items = [
+    ...(delivery?.checks ?? []).map((c) => ({
+      ...c,
+      kind: checkKind(c.name),
+      summary: c.status === 'passed' ? '通过' : '失败',
+    })),
+    ...(scope
+      ? [
+          {
+            name: '执行范围核对',
+            kind: 'scope_check',
+            status: scope.status === 'completed' ? 'passed' : scope.status === 'failed' ? 'failed' : 'pending',
+            summary: scope.metadata['summary'] ?? '等待检查',
+          },
+        ]
+      : []),
+    ...(code?.externalChecks ?? []).map((c) => ({
+      name: c.name,
+      kind: checkKind(c.name),
+      status: c.status === 'running' ? 'pending' : c.status,
+      summary: c.status === 'passed' ? '通过' : c.status === 'failed' ? '未通过' : '等待检查',
+      url: 'detailsUrl' in c ? c.detailsUrl : undefined,
+    })),
+  ];
+  const files = run ? evidenceFiles(run) : [];
+  const screenshots = files.filter((f) => !f.video);
+  const independent = !!code?.independentReviewers.length;
+  const conditions = [
+    ...sorted.map((l) => ({
+      text: layerLabels[l.layer] + '规格 v' + l.layerVersion + ' 已确认',
+      met: l.status === 'approved',
+      failed: l.status === 'changes_requested',
+    })),
+    {
+      text: '代码执行与范围核对通过',
+      met: run?.status === 'completed' && scope?.status === 'completed',
+      failed: scope?.status === 'failed' || run?.status === 'failed',
+    },
+    {
+      text: 'AI 评审无严重问题（不计为批准）',
+      met: ai?.aiBlockingIssuesCount === 0,
+      failed: !!ai?.aiBlockingIssuesCount,
+    },
+    ...(code
+      ? [
+          { text: '职责分离 · 触发人不能单独批准', met: independent || released },
+          {
+            text: '代码 PR 的 CI 全部通过',
+            met: code.ciSummary.total > 0 && code.ciSummary.total === code.ciSummary.passed,
+            failed: code.ciSummary.failed > 0,
+          },
+          {
+            text: released ? 'L3 规则放行（平台账号批准，不来自 agent）' : '人工评审/合并确认',
+            met: released || !!(code.ready && context.deliverySummary?.accepted),
+          },
+        ]
+      : [{ text: '人工验收确认', met: context.deliverySummary?.accepted === true }]),
+  ];
+  return {
+    ...context,
+    prChain,
+    riskAssessment: risk ?? null,
+    mergeConditions: conditions,
+    aiReview: ai
+      ? {
+          counts: ai.counts,
+          reviewModel: ai.reviewModel ?? run?.actualModel ?? run?.resolvedModel ?? null,
+          prNumber: code?.prNumber,
+          matchedRules: ai.fasfileReviewRulesApplied,
+          unmatchedRuleHint: ai.fasfileReviewRulesApplied.length ? undefined : '未命中 Fasfile 专项评审规则',
+          findings: ai.findings,
+          countsAsHumanApproval: false,
+        }
+      : null,
+    executionChecks: run
+      ? {
+          executionCode: run.executionCode,
+          total: items.length,
+          passed: items.filter((c) => c.status === 'passed').length,
+          failed: items.filter((c) => c.status === 'failed').length,
+          items,
+        }
+      : null,
+    e2eEvidence: files.length
+      ? {
+          status: manifest?.status ?? '未记录',
+          stepCount: screenshots.length,
+          testAccountMask: manifest?.testAccountMask ?? null,
+          steps: screenshots.map((f, i) => ({
+            index: i + 1,
+            title: f.name,
+            timestamp: manifest?.captured[f.ref] ?? null,
+            screenshotRef: f.ref,
+          })),
+          videoRef: files.find((f) => f.video)?.ref,
+          prNumber: code?.prNumber,
+        }
+      : null,
+  };
+}

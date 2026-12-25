@@ -45,6 +45,18 @@ export const WorkLaunchSchema = z
       .optional(),
     branch: z.string().min(1).max(256).optional(),
     placement: z.union([z.literal('auto'), z.object({ nodeId: z.string().trim().min(1).max(128) }).strict()]),
+    modelSelection: z
+      .discriminatedUnion('mode', [
+        z.object({ mode: z.literal('auto') }),
+        z.object({ mode: z.literal('cli_default') }),
+        z.object({
+          mode: z.literal('explicit'),
+          model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/),
+          reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
+        }),
+      ])
+      .optional()
+      .default({ mode: 'auto' }),
     executor: z.literal('auto'),
     permission: z.literal('policy'),
     specLevel: z
@@ -54,8 +66,13 @@ export const WorkLaunchSchema = z
   })
   .strict()
   .refine((l) => (l.specLevel === 'clarify') === (l.endMode === 'clarify_only'), '先澄清只能在澄清分级后结束');
-export type WorkLaunch = z.infer<typeof WorkLaunchSchema>;
+export type WorkLaunch = z.input<typeof WorkLaunchSchema> & {
+  specLevel: z.output<typeof WorkLaunchSchema>['specLevel'];
+};
 export interface WorkCreateOptions {
+  allowedModels?: readonly string[];
+  executorKey?: string;
+  fixedModel?: string;
   processes?: {
     defaultId: string | null;
     items: {

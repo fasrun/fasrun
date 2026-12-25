@@ -426,6 +426,24 @@ function NewWorkForm({
   const submitting = useRef(false);
 
   const personal = callMode === 'personal_subscription';
+  const [modelMode, setModelMode] = useState('auto');
+  const [model, setModel] = useState('');
+  const [effort, setEffort] = useState<'low' | 'medium' | 'high'>('medium');
+  const localAllowed = personal && !data?.allowedModels?.length && !data?.fixedModel;
+  const selection = modelMode === 'cli_default' && !localAllowed ? 'auto' : modelMode;
+  const modelOptions =
+    data?.executorKey === 'agy'
+      ? ['gemini-2.5-pro', 'gemini-2.5-flash']
+      : data?.executorKey === 'claude-code'
+        ? ['claude-sonnet-4-5', 'claude-opus-4-5', 'claude-haiku-4-5']
+        : ['gpt-5-codex', 'gpt-5-codex-mini', 'gpt-5.2-codex'];
+  const estimate =
+    workType === 'exploration'
+      ? '高阶档（frontier）'
+      : workType === 'maintenance' && ['small', 'clarify'].includes(level)
+        ? '轻量档（fast）'
+        : '均衡档（balanced）';
+
   const [nodeId, setNodeId] = useState<string | null>(null);
   const machine = data?.nodes.find((n) => n.id === nodeId);
   const machineName = machine?.name ?? '自动调度';
@@ -466,6 +484,7 @@ function NewWorkForm({
     goal ||
     kind !== 'ticket' ||
     repoKey(initial) !== repoKey(target) ||
+    selection !== 'auto' ||
     workType !== 'feature' ||
     processId !== defaultProcessId ||
     level !== defaultLevel ||
@@ -583,6 +602,15 @@ function NewWorkForm({
       return;
     }
     setError('');
+    if (
+      selection === 'explicit' &&
+      (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(model) ||
+        model === 'unknown' ||
+        (data?.allowedModels?.length && !data.allowedModels.includes(model)))
+    ) {
+      setError('请输入符合环境白名单的模型 ID。');
+      return;
+    }
     // Coalesce synchronous submissions. The host owns the in-flight lock and
     // may batch its busy updates if the request fails immediately.
     submitting.current = true;
@@ -603,6 +631,12 @@ function NewWorkForm({
       ...(data
         ? {
             launch: {
+              modelSelection:
+                selection === 'explicit'
+                  ? { mode: 'explicit', model, reasoningEffort: effort }
+                  : selection === 'cli_default'
+                    ? { mode: 'cli_default' }
+                    : { mode: 'auto' },
               ...(reference ? { reference: { kind, id: reference.id } } : {}),
               ...(data.branch ? { branch: data.branch } : {}),
               placement: nodeId ? { nodeId } : 'auto',
@@ -857,9 +891,56 @@ function NewWorkForm({
                   经模型网关调用，计入团队预算。执行器只拿短时令牌。
                 </Choice>
               </div>
-              <p className="policy-note">
-                执行器、模型和权限由团队策略决定，不能在工作中单独指定。共享节点只能使用团队 API。
-              </p>
+              {data && (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <label>
+                    模型策略{' '}
+                    <select aria-label="模型策略" value={selection} onChange={(e) => setModelMode(e.target.value)}>
+                      <option value="auto">自动按复杂度选择（推荐）</option>
+                      <option value="explicit">指定模型</option>
+                      {localAllowed && <option value="cli_default">跟随本机 CLI 默认</option>}
+                    </select>
+                  </label>
+                  {selection === 'explicit' ? (
+                    <>
+                      <label>
+                        {data.executorKey} 模型 ID{' '}
+                        <input
+                          aria-label="模型 ID"
+                          list="work-models"
+                          value={model}
+                          onChange={(e) => setModel(e.target.value.trim())}
+                        />
+                      </label>
+                      <datalist id="work-models">
+                        {(data.allowedModels?.length ? data.allowedModels : modelOptions).map((m) => (
+                          <option key={m} value={m} />
+                        ))}
+                      </datalist>
+                      <label>
+                        推理强度{' '}
+                        <select
+                          aria-label="推理强度"
+                          value={effort}
+                          onChange={(e) => setEffort(e.target.value as typeof effort)}
+                        >
+                          <option value="low">低</option>
+                          <option value="medium">中</option>
+                          <option value="high">高</option>
+                        </select>
+                      </label>
+                    </>
+                  ) : (
+                    <p className="policy-note">
+                      {selection === 'cli_default'
+                        ? '按节点 CLI 配置执行'
+                        : data.fixedModel
+                          ? '模板固定模型 · ' + data.fixedModel
+                          : '预计：' + estimate + ' · 失败自动升档'}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </Step>
           <Step step={4} title="做什么" hint="标题、描述与规格层级" summary={levelSummary}>

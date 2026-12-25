@@ -64,3 +64,16 @@ describe('Agy adapter (TC-DSP-006)', () => {
     ]);
   });
 });
+
+it('passes model options and reports the effective stream model', () => {
+  const adapter = createAgyAdapter();
+  expect(adapter.buildCommand({ ...CTX, reasoningEffort: 'high' }).args).toEqual(
+    expect.arrayContaining(['--model', CTX.model]),
+  );
+  const model = 'reported-model';
+  for (const frame of [
+    { type: 'init', model },
+    { type: 'result', model },
+  ])
+    expect(adapter.parseStreamLine(JSON.stringify(frame))).toContainEqual({ type: 'model', model });
+});

@@ -56,6 +56,7 @@ export function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions = {}):
         ...(ctx.mcpEndpointUrl && ctx.agentToken ? ['--mcp-config', mcpConfigPath] : []),
       ];
 
+      if (ctx.reasoningEffort) args.push('--effort', ctx.reasoningEffort);
       if (ctx.model) {
         args.push('--model', ctx.model);
       }
@@ -88,6 +89,11 @@ export function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions = {}):
 
       const type = typeof parsed['type'] === 'string' ? parsed['type'] : '';
       const events: ExecutorStreamEvent[] = [];
+      if (['system', 'assistant'].includes(type) && (type !== 'system' || parsed['subtype'] === 'init')) {
+        const model = parsed['model'] ?? (parsed['message'] as Record<string, unknown> | undefined)?.['model'];
+        if (typeof model === 'string' && model !== 'unknown' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(model))
+          events.push({ type: 'model', model });
+      }
 
       if (type === 'system') {
         const subtype = typeof parsed['subtype'] === 'string' ? parsed['subtype'] : 'init';
@@ -176,7 +182,7 @@ export function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions = {}):
         return events;
       }
 
-      return [{ type: 'log', stream: 'stdout', text: line }];
+      return [...events, { type: 'log', stream: 'stdout', text: line }];
     },
   };
 }

@@ -3,7 +3,7 @@ import { registrationOptions } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
 // Shared read-only Git smart HTTPS transport. No checkout, hooks, credential helpers or user Git config.
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -153,3 +153,126 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot) => {
     await rm(cwd, { recursive: true, force: true });
   }
 };
+
+export const deliveryBranch = z
+  .string()
+  .max(96)
+  .regex(/^fasrun\/WRK-\d+(?:-attempt-\d+)?$/);
+export const bundleLimit = 8 * 1024 * 1024;
+export async function pushDelivery(
+  remote: string,
+  token: string,
+  input: {
+    baseBranch: string;
+    headBranch: string;
+    baseCommitSha: string;
+    commitSha: string;
+    bundleBase64: string;
+    changedFiles?: string[] | undefined;
+  },
+) {
+  const { baseBranch, headBranch, baseCommitSha, commitSha, bundleBase64 } = input;
+  const local = remote.startsWith('file:///') && !token;
+  if (!local && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(remote)) throw Error('Invalid remote');
+  deliveryBranch.parse(headBranch);
+  if (
+    headBranch === baseBranch ||
+    ![commitSha, baseCommitSha].every((s) => /^[a-f0-9]{40}$/.test(s)) ||
+    commitSha === baseCommitSha ||
+    bundleBase64.length > 4 * Math.ceil(bundleLimit / 3)
+  )
+    throw Error('Invalid delivery');
+  const bytes = Buffer.from(bundleBase64, 'base64');
+  const sep = bytes.indexOf('\n\n');
+  const lines = bytes.subarray(0, sep).toString().split('\n');
+  if (
+    bytes.length > bundleLimit ||
+    bytes.toString('base64') !== bundleBase64 ||
+    sep < 0 ||
+    lines.length !== 3 ||
+    lines[0] !== '# v2 git bundle' ||
+    lines[1]?.split(' ')[0] !== '-' + baseCommitSha ||
+    lines[2] !== commitSha + ' HEAD'
+  )
+    throw Error('Invalid bundle');
+  const cwd = await mkdtemp(join(tmpdir(), 'fasrun-publish-'));
+  async function git(args: string[], network = false) {
+    const { stdout } = await execute(
+      'git',
+      [
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'credential.helper=',
+        '-c',
+        'http.followRedirects=false',
+        '-c',
+        'fetch.fsckObjects=true',
+        ...args,
+      ],
+      {
+        cwd,
+        timeout: 30000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 256000,
+        env: {
+          PATH: process.env.PATH,
+          HOME: cwd,
+          LANG: 'C',
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_TERMINAL_PROMPT: '0',
+          GIT_ALLOW_PROTOCOL: local ? 'file' : 'https',
+          GIT_NO_REPLACE_OBJECTS: '1',
+          ...(network && !local
+            ? {
+                GIT_CONFIG_COUNT: '1',
+                GIT_CONFIG_KEY_0: 'http.extraHeader',
+                GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + token).toString('base64'),
+              }
+            : {}),
+        },
+      },
+    );
+    return args.includes('-z') ? stdout : stdout.trim();
+  }
+  try {
+    await git(['init', '--bare', '--quiet', '--template=', '.']);
+    await git(['check-ref-format', 'refs/heads/' + baseBranch]);
+    const sym = await git(['ls-remote', '--symref', '--', remote, 'HEAD'], true);
+    const defaultBranch = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(sym)?.[1];
+    if (!defaultBranch || headBranch === defaultBranch) throw Error();
+    await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', remote, 'refs/heads/' + baseBranch], true);
+    await git(['merge-base', '--is-ancestor', baseCommitSha, 'FETCH_HEAD']);
+    await writeFile(join(cwd, 'attempt.bundle'), bytes, { mode: 0o600, flag: 'wx' });
+    await git(['bundle', 'verify', 'attempt.bundle']);
+    await git(['bundle', 'unbundle', 'attempt.bundle']);
+    if ((await git(['cat-file', '-t', commitSha])) !== 'commit') throw Error();
+    await git(['merge-base', '--is-ancestor', baseCommitSha, commitSha]);
+    if (await git(['rev-list', '--merges', baseCommitSha + '..' + commitSha])) throw Error();
+    const names = await git(['diff', '--no-renames', '--name-only', '-z', baseCommitSha, commitSha]);
+    if (
+      !names ||
+      (input.changedFiles && JSON.stringify(names.split('\0').filter(Boolean)) !== JSON.stringify(input.changedFiles))
+    )
+      throw Error('Unexpected changes');
+    await git(['fsck', '--no-dangling', '--strict', commitSha]);
+
+    await git(
+      [
+        'push',
+        '--no-verify',
+        '--no-follow-tags',
+        '--recurse-submodules=no',
+        '--',
+        remote,
+        commitSha + ':refs/heads/' + headBranch,
+      ],
+      true,
+    );
+  } catch {
+    throw Error('Delivery push failed');
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}

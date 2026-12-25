@@ -1,0 +1,63 @@
+import { it, expect } from 'vitest';
+import { resolveExecutionModel as resolve } from './model-router.js';
+const input = {
+  executorKey: 'codex',
+  callMode: 'team_api',
+  workType: 'feature',
+  specLevel: 'standard',
+  attemptNumber: 1,
+  template: { allowedModels: [] },
+  chainEntry: {},
+} as const;
+it('uses work overrides before template settings and checks both allowlists', () => {
+  const fixed = { ...input, chainEntry: { model: 'gpt-fixed' } };
+  const explicit = {
+    ...fixed,
+    workSelection: { mode: 'explicit', model: 'gpt-manual', reasoningEffort: 'low' },
+  } as const;
+  expect(resolve(fixed)).toMatchObject({ requestedModel: null, resolvedModel: 'gpt-fixed', modelTier: 'explicit' });
+  expect(resolve(explicit)).toMatchObject({
+    requestedModel: 'gpt-manual',
+    resolvedModel: 'gpt-manual',
+    reasoningEffort: 'low',
+  });
+  expect(() => resolve({ ...explicit, orgAllowedModels: ['gpt-fixed'] })).toThrow(/白名单/);
+  expect(() => resolve({ ...fixed, template: { allowedModels: ['gpt-manual'] } })).toThrow(/白名单/);
+  expect(() => resolve({ ...explicit, template: { allowedModels: ['gpt-fixed'] } })).toThrow(/白名单/);
+});
+it('routes deterministically by risk, intent, size and retry', () => {
+  expect(resolve(input)).toMatchObject({ modelTier: 'balanced', reasoningEffort: 'medium' });
+  const small = { ...input, specLevel: 'small', workType: 'maintenance' };
+  expect(resolve(small)).toMatchObject({ modelTier: 'fast', reasoningEffort: 'low' });
+  for (const patch of [
+    { isHighRiskPath: true },
+    { workType: 'exploration' },
+    { specLevel: 'large' },
+    { attemptNumber: 2 },
+  ])
+    expect(resolve({ ...small, ...patch })).toMatchObject({ modelTier: 'frontier', reasoningEffort: 'high' });
+  expect(resolve({ ...small, attemptNumber: 3 }).modelRoutingReason).toContain('第 3 次');
+  expect(
+    resolve({
+      ...input,
+      template: {
+        allowedModels: [],
+        modelRouting: {
+          mode: 'auto',
+          tiers: { balanced: { codex: { model: 'gpt-special', reasoningEffort: 'high' } } },
+        },
+      },
+    }),
+  ).toMatchObject({ resolvedModel: 'gpt-special', reasoningEffort: 'high' });
+  expect(
+    resolve({ ...input, orgAllowedModels: ['gpt-local'], template: { allowedModels: ['claude-x', 'gpt-local'] } })
+      .resolvedModel,
+  ).toBe('gpt-local');
+  expect(() => resolve({ ...input, template: { allowedModels: ['claude-x'] } })).toThrow(/白名单/);
+});
+it('allows local defaults only for unrestricted subscriptions', () => {
+  const cli = { ...input, workSelection: { mode: 'cli_default' }, callMode: 'personal_subscription' } as const;
+  expect(resolve(cli)).toMatchObject({ resolvedModel: null, modelTier: 'cli_default' });
+  expect(() => resolve({ ...cli, callMode: 'team_api' })).toThrow();
+  expect(() => resolve({ ...cli, orgAllowedModels: ['gpt-x'] })).toThrow();
+});
