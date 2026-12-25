@@ -233,7 +233,7 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
 }
 const executorNames = { codex: 'Codex', 'claude-code': 'Claude Code', agy: 'Google Antigravity' };
 
-function InstalledExecutors({ entries }: { entries: Node['executors'] }) {
+function InstalledExecutors({ entries, counts }: { entries: Node['executors']; counts: Node['executorModelCounts'] }) {
   if (!entries?.length) return '—';
   return (
     <span className="machine-executors" role="list" aria-label="本机执行器">
@@ -247,6 +247,7 @@ function InstalledExecutors({ entries }: { entries: Node['executors'] }) {
               {product ? executorNames[product] : id}
             </span>
             {parts.length > 0 && <span className="pill pill-neutral mono">{parts.join(' ')}</span>}
+            {product && counts?.[product] != null && <small>{counts[product]} 个模型</small>}
           </span>
         );
       })}
@@ -282,7 +283,7 @@ function Version({ node: n, policy, address }: { node: Node; policy: Options['po
         .map(([key, value]) => key + ' · ' + value)
         .join('，') || '未上报',
     ],
-    ['本机执行器', <InstalledExecutors entries={n.executors} />],
+    ['本机执行器', <InstalledExecutors entries={n.executors} counts={n.executorModelCounts} />],
     ['证书到期', expiryText || '—'],
   ];
   return (

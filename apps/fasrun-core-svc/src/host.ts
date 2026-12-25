@@ -204,6 +204,8 @@ import {
   WorkLaunchSchema,
   executorUnavailable,
   modelMatchesExecutor,
+  eligibleModels,
+  workExecutorNames,
   type WorkRecord,
   type WorkCreateOptions,
   type CreateWorkbenchWorkPayload,
@@ -1329,6 +1331,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ? {
                 revision: n.settingsRevision ?? 0,
                 executors: n.executors.map((x) => x.executor + ' ' + x.version),
+                executorModelCounts: Object.fromEntries(
+                  n.executors.filter((x) => x.models).map((x) => [x.executor, x.models!.length]),
+                ),
                 mtlsCertExpiresAt: n.labels['fasrun.certExpiresAt'],
                 canConfigure: teamIds.length === n.teamIds.length,
               }
@@ -2228,9 +2233,60 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ? await environmentRepository.findEnvTemplateById(orgId, environmentId)
       : (await environmentRepository.listEnvTemplates(orgId))[0];
     const orgModels = await allowedWorkModels({ orgId, teamId, projectId: binding.id });
+    const modelOptions = launchModelOptions(template, orgModels);
+    const visibleNodes = nodes
+      .filter(
+        (n) =>
+          !n.certRevokedAt &&
+          n.status !== 'revoked' &&
+          (n.teamIds.includes(teamId) ||
+            (!n.teamIds.length &&
+              n.enabledCallModes.includes('team_api') &&
+              !n.enabledCallModes.includes('personal_subscription'))) &&
+          (n.ownerMemberId === memberId || n.enabledCallModes.includes('team_api')),
+      )
+      .map((n) => {
+        const owned = n.ownerMemberId === memberId;
+        const online =
+          n.status === 'online' &&
+          n.labels['fasrun.paused'] !== 'true' &&
+          evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy).compatible;
+        return {
+          id: n.id,
+          name: n.name,
+          owned,
+          online,
+          teamApi: n.enabledCallModes.includes('team_api'),
+          executors: n.executors.map((e) => ({
+            executorKey: e.executor,
+            personalSubscriptionLoggedIn: owned && e.personalSubscriptionLoggedIn,
+            ...(e.models?.length
+              ? {
+                  catalogReported: true,
+                  models: e.models.filter(
+                    (m) => !modelOptions.modelRestricted || modelOptions.allowedModels.includes(m.id),
+                  ),
+                }
+              : {}),
+          })),
+          personal:
+            owned &&
+            template?.callModePreference !== 'api_only' &&
+            online &&
+            n.enabledCallModes.includes('personal_subscription') &&
+            n.executors.some((e) => e.personalSubscriptionLoggedIn) &&
+            (!n.personalQuotaCooldownUntil || Date.parse(n.personalQuotaCooldownUntil) <= Date.now()),
+          active: n.activeRuns,
+          capacity: n.maxConcurrency,
+        };
+      });
+    for (const key of Object.keys(workExecutorNames) as (keyof typeof workExecutorNames)[]) {
+      const models = eligibleModels(visibleNodes, key, null);
+      if (models) modelOptions.modelsByExecutor[key] = models;
+    }
     return {
       branch: snapshot?.branch || null,
-      ...launchModelOptions(template, orgModels),
+      ...modelOptions,
       processes: {
         defaultId: bound ? latest.get(bound.templateKey)!.id : null,
         items: Array.from(latest.values(), (p) => ({
@@ -2242,44 +2298,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
       references,
       knowledge: guidelines.filter((g) => !g.teamId || g.teamId === teamId).map(({ id, title }) => ({ id, title })),
-      nodes: nodes
-        .filter(
-          (n) =>
-            !n.certRevokedAt &&
-            n.status !== 'revoked' &&
-            (n.teamIds.includes(teamId) ||
-              (!n.teamIds.length &&
-                n.enabledCallModes.includes('team_api') &&
-                !n.enabledCallModes.includes('personal_subscription'))) &&
-            (n.ownerMemberId === memberId || n.enabledCallModes.includes('team_api')),
-        )
-        .map((n) => {
-          const owned = n.ownerMemberId === memberId;
-          const online =
-            n.status === 'online' &&
-            n.labels['fasrun.paused'] !== 'true' &&
-            evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy).compatible;
-          return {
-            id: n.id,
-            name: n.name,
-            owned,
-            online,
-            teamApi: n.enabledCallModes.includes('team_api'),
-            executors: n.executors.map((e) => ({
-              executorKey: e.executor,
-              personalSubscriptionLoggedIn: owned && e.personalSubscriptionLoggedIn,
-            })),
-            personal:
-              owned &&
-              template?.callModePreference !== 'api_only' &&
-              online &&
-              n.enabledCallModes.includes('personal_subscription') &&
-              n.executors.some((e) => e.personalSubscriptionLoggedIn) &&
-              (!n.personalQuotaCooldownUntil || Date.parse(n.personalQuotaCooldownUntil) <= Date.now()),
-            active: n.activeRuns,
-            capacity: n.maxConcurrency,
-          };
-        }),
+      nodes: visibleNodes,
     };
   }
 
@@ -2308,7 +2327,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }
         if (selection?.mode === 'explicit') {
           const model = selection.model;
-          if (executor && !modelMatchesExecutor(executor, model))
+          if (
+            executor &&
+            !modelMatchesExecutor(executor, model) &&
+            !eligibleModels(
+              choices.nodes,
+              executor,
+              launch.placement === 'auto' ? null : launch.placement.nodeId,
+              callMode === 'personal_subscription',
+            )?.some((m) => m.id === model)
+          )
             throw new FasrunError(ErrorCodes.FORBIDDEN, '指定模型与所选执行器不匹配。');
           const provider = executor === 'agy' ? 'google' : executor === 'claude-code' ? 'anthropic' : 'openai';
           if (

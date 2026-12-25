@@ -73,6 +73,7 @@ function TemplateModels({
             <option value="low">低</option>
             <option value="medium">中</option>
             <option value="high">高</option>
+            <option value="xhigh">超高</option>
           </select>
         </label>
       ))}

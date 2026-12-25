@@ -8,7 +8,9 @@ export function runModel(r: InspectorContext['runs'][number]) {
     actual && requested && actual !== requested
       ? '实际 ' + actual + '（请求 ' + requested + '）'
       : (id ?? (r.modelTier === 'cli_default' ? '本机 CLI 默认' : '模型未上报'));
-  const effort = ({ low: '低', medium: '中', high: '高' } as Record<string, string>)[r.reasoningEffort ?? ''];
+  const effort = ({ low: '低', medium: '中', high: '高', xhigh: '超高' } as Record<string, string>)[
+    r.reasoningEffort ?? ''
+  ];
   return {
     label,
     id,

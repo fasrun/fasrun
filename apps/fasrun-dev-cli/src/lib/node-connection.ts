@@ -67,7 +67,7 @@ export async function enrollNode(
   const certs = join(input.outputDir, 'certs');
   if (existsSync(certs))
     throw new CliError(CliErrorCodes.CONFIG_INVALID, '本地证书目录已存在，请使用 --resume 或选择新的 --output-dir。');
-  const [installed, detected] = await Promise.all([executors(), runtimeLabels()]);
+  const [installed, detected] = await Promise.all([executors({}, { startupBudgetMs: 500 }), runtimeLabels()]);
   if (!installed.length)
     throw new CliError(CliErrorCodes.CONFIG_INVALID, '未检测到可用的 Codex、Claude Code 或 agy，请先安装执行器。');
   const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -152,15 +152,30 @@ export async function serveNode(
   const stopped = Promise.withResolvers<void>();
   const stop = () => stopped.resolve();
   let online = false;
+  let generation = 0;
+  let nextProbe = 0;
+  let pending: Connection['declaration']['executors'] | undefined;
   let mismatch = false;
   const client = createNodeGrpcClient({
     orgId,
     declaration,
     async refreshDeclaration() {
+      const current = ++generation;
+      pending = undefined;
       const [detected, installed] = await Promise.all([
         runtimeLabels(),
-        executors(config.personalSubscriptionLoggedIn),
+        executors(config.personalSubscriptionLoggedIn, {
+          startupBudgetMs: 500,
+          onDiscovery(entries) {
+            if (generation === current) {
+              pending = entries;
+              if (entries.every((e) => e.models?.length)) nextProbe = Date.now() + 300_000;
+            }
+          },
+        }),
       ]);
+      // Retry once soon after a slow/failed startup probe, then use the normal five-minute interval.
+      nextProbe = Date.now() + (installed.some((e) => !e.models.length) ? 30_000 : 300_000);
       if (!installed.length) throw new CliError(CliErrorCodes.CONFIG_INVALID, '未检测到执行器');
       return {
         ...declaration,
@@ -196,6 +211,22 @@ export async function serveNode(
     if (online && !client.isConnected()) {
       online = false;
       onReady(undefined);
+    }
+    if (!online || mismatch) return;
+    if (Date.now() >= nextProbe) {
+      nextProbe = Date.now() + 300_000;
+      const current = generation;
+      void executors(config.personalSubscriptionLoggedIn)
+        .then((entries) => {
+          if (current === generation && entries.length) pending = entries;
+        })
+        .catch(() => {
+          /* Retry at the next interval. */
+        });
+    }
+    if (pending?.length) {
+      client.sendFrame({ kind: 'heartbeat', payload: { ts: new Date().toISOString(), executors: pending } });
+      pending = undefined;
     }
   }, 1000);
   try {

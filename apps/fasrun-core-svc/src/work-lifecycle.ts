@@ -1,7 +1,7 @@
 import { createConnectInboxRepository, type githubClient, type GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
 import { assertHumanApprovalActor } from '@fasrun/plugin-orchestration-backend';
 import { pinnedExecutorIssue } from './work-executors.js';
-import { resolveExecutionModel } from '@fasrun/plugin-environment-backend';
+import { resolveExecutionModel, ModelRoutingError } from '@fasrun/plugin-environment-backend';
 import { EvaluateMergeRiskInputSchema } from '@fasrun/plugin-orchestration-common';
 import type { RiskGradedMergeService } from '@fasrun/plugin-orchestration-backend';
 import {
@@ -199,6 +199,11 @@ export function createWorkLifecycle(deps: Deps) {
     const cache = repo ? await createKnowledgeRepository(deps.db).getLatestFasfileCache(orgId, repo) : undefined;
     const github = await deps.githubEnabled(orgId, repo, cache?.parsedSummary.integrationId);
     if (callMode === 'team_api' && run.modelTier === 'cli_default') return '团队调用必须指定可审计的模型';
+    if (callMode === 'personal_subscription') {
+      const provider = { codex: 'openai', 'claude-code': 'anthropic', agy: 'google' }[run.executorKey];
+      if (!(await deps.modelAllowed(work, provider, run.resolvedModel ?? 'cli-default')))
+        return '当前模型不符合组织安全策略，请检查模型白名单。';
+    }
     const key = callMode === 'team_api' ? await issue(event, work, run.resolvedModel ?? configuredModel) : undefined;
     if (typeof key === 'string') return key;
     return (traceId: string, parentSpanId: string, answer = '') => {
@@ -573,34 +578,19 @@ export function createWorkLifecycle(deps: Deps) {
         const attemptNumber = queued?.attemptNumber ?? Math.max(0, ...runs.map((r) => r.attemptNumber)) + 1;
         const policy = policyFor((await knowledge.getLatestFasfileCache(orgId, repo))?.rawContent ?? '');
         const paths = goal.match(/[\w.-]+(?:\/[\w.-]+)+/g) ?? [];
-        let routing;
-        try {
-          const orgAllowedModels = await deps.allowedModels(work!);
-          routing = resolveExecutionModel({
-            ...(orgAllowedModels ? { orgAllowedModels } : {}),
-            executorKey: executor,
-            callMode: work!.callMode ?? 'team_api',
-            workType: work!.workType ?? 'feature',
-            specLevel: launch?.specLevel ?? 'standard',
-            attemptNumber,
-            template,
-            chainEntry,
-            workSelection: launch?.modelSelection,
-            isHighRiskPath: paths.some(policy.highRisk),
-            documentationOnly: isDocumentationGoal(goal),
-          });
-          if (routing.resolvedModel && !modelMatchesExecutor(executor, routing.resolvedModel))
-            throw new Error('模型与执行器 ' + workExecutorNames[executor] + ' 不匹配，请检查模型配置。');
-          if (executor === 'agy') routing = { ...routing, reasoningEffort: null };
-        } catch (error) {
-          if (queued) await release(queued, 'cancelled');
-          return needHuman(s, error instanceof Error ? error.message : '模型路由失败');
-        }
-        const vendor = { codex: 'openai', 'claude-code': 'anthropic', agy: 'google' }[executor];
-        if (!(await deps.modelAllowed(work!, vendor, routing.resolvedModel ?? 'cli-default'))) {
-          if (queued) await release(queued, 'cancelled');
-          return needHuman(s, '当前模型不符合组织安全策略，请检查模型白名单。');
-        }
+        const orgAllowedModels = await deps.allowedModels(work!);
+        const route = {
+          ...(orgAllowedModels ? { orgAllowedModels } : {}),
+          executorKey: executor,
+          workType: work!.workType ?? 'feature',
+          specLevel: launch?.specLevel ?? 'standard',
+          attemptNumber,
+          template,
+          chainEntry,
+          workSelection: launch?.modelSelection,
+          isHighRiskPath: paths.some(policy.highRisk),
+          documentationOnly: isDocumentationGoal(goal),
+        };
         if (!queued && s.metadata['runId']) {
           for (const old of steps.filter((row) => row.cfvId === s.cfvId && row.stepId !== stepKey))
             await setStep(old, 'pending', {
@@ -621,22 +611,65 @@ export function createWorkLifecycle(deps: Deps) {
               gateId: null,
             });
         }
-        const result = await scheduler.dispatchExecutionRun({
-          routing,
-          ...actor,
-          workId,
-          workSeq: work!.workSeq,
-          stepRunId: s.id,
-          teamId: work!.teamId ?? null,
-          triggerMemberId: member,
-          ...(work!.source === 'workbench' && work!.callMode ? { requestedCallMode: work!.callMode } : {}),
-          executorKey: executor,
-          template,
-          repoFullName: repo,
-          attemptNumber,
-          branchName: formatAttemptBranchName(workId, attemptNumber),
-          ...(queued ? { runId: queued.id } : {}),
-        });
+        let result;
+        try {
+          result = await scheduler.dispatchExecutionRun({
+            // Resolve against the same locked node snapshot used to reserve capacity.
+            routeCandidates(candidates) {
+              let rejected: ModelRoutingError | undefined;
+              const reported = candidates.filter(
+                (c) => c.node.executors.find((entry) => entry.executor === executor)?.models?.length,
+              );
+              const fixed = route.workSelection?.mode === 'explicit' ? route.workSelection.model : chainEntry.model;
+              const matching = fixed
+                ? reported.filter((c) =>
+                    c.node.executors.some(
+                      (entry) => entry.executor === executor && entry.models?.some((m) => m.id === fixed),
+                    ),
+                  )
+                : [];
+              const pool = matching.length ? matching : reported.length ? reported : candidates;
+              const eligible = pool.flatMap((candidate) => {
+                const models = candidate.node.executors.find((entry) => entry.executor === executor)?.models ?? [];
+                try {
+                  const routing = resolveExecutionModel({ ...route, models, callMode: candidate.callMode });
+                  if (
+                    routing.resolvedModel &&
+                    !models.some((m) => m.id === routing.resolvedModel) &&
+                    !modelMatchesExecutor(executor, routing.resolvedModel)
+                  )
+                    throw new ModelRoutingError(
+                      '模型与执行器 ' + workExecutorNames[executor] + ' 不匹配，请检查模型配置。',
+                    );
+                  return [{ ...candidate, routing }];
+                } catch (error) {
+                  if (!(error instanceof ModelRoutingError)) throw error;
+                  rejected = error;
+                  return [];
+                }
+              });
+              if (!eligible.length && rejected) throw rejected;
+              return eligible;
+            },
+            ...actor,
+            workId,
+            workSeq: work!.workSeq,
+            stepRunId: s.id,
+            teamId: work!.teamId ?? null,
+            triggerMemberId: member,
+            ...(work!.source === 'workbench' && work!.callMode ? { requestedCallMode: work!.callMode } : {}),
+            executorKey: executor,
+            template,
+            repoFullName: repo,
+            attemptNumber,
+            branchName: formatAttemptBranchName(workId, attemptNumber),
+            ...(queued ? { runId: queued.id } : {}),
+          });
+        } catch (error) {
+          if (!(error instanceof ModelRoutingError)) throw error;
+          if (queued) await release(queued, 'cancelled');
+          return needHuman(s, error.message);
+        }
         if (!queued) {
           traceId = recorder.generateTraceId();
           rootSpanId = recorder.generateSpanId();
