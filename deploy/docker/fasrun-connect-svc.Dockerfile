@@ -21,10 +21,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
     mkdir -p /runtime/usr/bin /runtime/usr/lib/git-core && \
     cp /usr/bin/git /runtime/usr/bin/ && \
     cp -L /usr/lib/git-core/git-remote-https /runtime/usr/lib/git-core/ && \
-    ldd /usr/bin/git /usr/lib/git-core/git-remote-https | awk '/=> \// {print $3}' | sort -u | xargs cp -L --parents -t /runtime
+    for p in $(ldd /usr/bin/git /usr/lib/git-core/git-remote-https | awk '/=> \// {print $3}' | sort -u); do \
+      dir="$(realpath "$(dirname "$p")")"; \
+      case "$dir" in /usr/*) mkdir -p "/runtime${dir}" && cp -L "$p" "/runtime${dir}/$(basename "$p")" ;; esac; \
+    done
 
 FROM gcr.io/distroless/nodejs24-debian13:nonroot
-COPY --from=git-runtime /runtime/ /
+COPY --from=git-runtime /runtime/usr/ /usr/
 ENV GIT_EXEC_PATH=/usr/lib/git-core
 
 WORKDIR /app
