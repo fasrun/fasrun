@@ -112,6 +112,8 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
           dir = ctx.tmpDir;
           log('token=should-never-appear');
           const answer = await ask('approval', '继续执行？');
+          writeFileSync(join(ctx.worktreeDir, 'delivery.txt'), 'delivery');
+          git(ctx.worktreeDir, 'add', 'delivery.txt');
           git(ctx.worktreeDir, 'commit', '--allow-empty', '-qm', answer);
           return { exitCode: 0, summary: answer };
         },
@@ -124,6 +126,13 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
     await done;
     expect(out.map((x) => x.kind)).toEqual(['status', 'log', 'question', 'telemetry', 'status']);
     expect(out.at(-1)?.payload).toMatchObject({ status: 'completed', summary: 'approved' });
+    expect(out.at(-1)?.payload).toMatchObject({
+      commitSubject: 'approved',
+      changedFiles: ['delivery.txt'],
+      baseCommitSha: expect.stringMatching(/^[a-f0-9]{40}$/) as unknown,
+      bundleBase64: expect.any(String) as unknown,
+      diffStat: expect.stringContaining('delivery.txt') as unknown,
+    });
     expect(JSON.stringify(out)).not.toContain('should-never-appear');
     for (const frame of out) expect(frame.payload).toMatchObject({ traceId: 'trace', parentSpanId: 'span' });
     expect(existsSync(dir)).toBe(false);
@@ -203,10 +212,14 @@ it.runIf(process.platform === 'darwin')(
           'test "$CODEX_HOME" = "$HOME/.codex"',
           'echo "$OPENAI_API_KEY" >&2',
           'if cat "$PWD/../../../../private-test" >/dev/null 2>&1; then exit 12; fi',
+          'case "$*" in *FASRUN_REVIEW_JSON*)',
+          '  echo \'{"type":"item.completed","item":{"type":"agent_message","text":"FASRUN_REVIEW_JSON: []"}}\'',
+          '  exit 0;; esac',
+          'echo \'{"type":"thread.started","model":"gpt-effective"}\'',
           'echo test > "$TMPDIR/probe"',
           'echo "log started"',
           'echo "token=never-send-this" >&2',
-          'git commit -qm result --allow-empty',
+          'echo hello > result.txt && git add result.txt && git commit -qm result',
         ].join('\n'),
         { mode: 0o700 },
       );
@@ -241,7 +254,16 @@ it.runIf(process.platform === 'darwin')(
         },
         { root },
       );
-      await client.receive(dispatch);
+      const running = client.receive({ ...dispatch, payload: { ...dispatch.payload, reviewRequested: true } });
+      await vi.waitFor(() => expect(frames.at(-1)?.payload.status).toBe('review_scope'), { timeout: 5000 });
+      const sha = String(frames.at(-1)!.payload.commitSha);
+      await client.receive({ ...dispatch, kind: 'input_answer', payload: { answer: 'review:' + sha } });
+      await running;
+      expect(frames.at(-1)?.payload).toMatchObject({
+        actualModel: 'gpt-effective',
+        reviewFindings: [],
+        changedFiles: ['result.txt'],
+      });
       expect(frames.at(-1)?.payload, JSON.stringify(frames)).toMatchObject({ status: 'completed', exitCode: 0 });
       expect(frames.some((f) => f.kind === 'log' && f.payload.stream === 'stderr')).toBe(true);
       expect(JSON.stringify(frames)).not.toContain('never-send-this');

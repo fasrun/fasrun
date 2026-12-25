@@ -66,6 +66,7 @@ export interface StepRunTelemetryInput {
   readonly startTimeMs?: number;
   readonly endTimeMs?: number;
   readonly genAi?: {
+    readonly requestedModel?: string;
     readonly system: string;
     readonly model: string;
     readonly inputTokens: number;
@@ -250,7 +251,7 @@ export function createFasrunTelemetryRecorder(
       };
       if (input.genAi) {
         attributes[GEN_AI_OTEL_ATTRS.SYSTEM] = input.genAi.system;
-        attributes[GEN_AI_OTEL_ATTRS.REQUEST_MODEL] = input.genAi.model;
+        attributes[GEN_AI_OTEL_ATTRS.REQUEST_MODEL] = input.genAi.requestedModel ?? input.genAi.model;
         attributes[GEN_AI_OTEL_ATTRS.USAGE_INPUT_TOKENS] = input.genAi.inputTokens;
         attributes[GEN_AI_OTEL_ATTRS.USAGE_OUTPUT_TOKENS] = input.genAi.outputTokens;
         if (input.genAi.callMode) {

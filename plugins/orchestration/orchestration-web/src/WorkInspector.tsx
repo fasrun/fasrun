@@ -1,6 +1,8 @@
+import { ControlFlow, PlanSide, type Flow } from './WorkControlFlow.js';
+import { runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
 import { isLiveRun, runStatus } from './RunStatus.js';
-import { People, MergeConditions, ReviewList, layerNames } from './WorkReview.js';
+import { People, MergeConditions, ReviewList, ExecutionChecks, layerNames } from './WorkReview.js';
 import { cumulativeCost, WorkRuns } from './WorkRuns.js';
 import { TicketBadge } from '@fasrun/ui';
 import { useInterventions, type Intervention } from './RunDetails.js';
@@ -33,6 +35,91 @@ export interface MachineInfo {
   ownMachine?: boolean;
 }
 export interface InspectorContext {
+  conversations?: {
+    id: string;
+    runId: string;
+    question: string;
+    answer: string;
+    createdAt: string;
+    resolvedAt: string | null;
+  }[];
+  controlFlow?: Flow | null;
+  canReturn?: boolean;
+  returnForRepair?: (reason: string) => Promise<void>;
+  prChain?: {
+    kind: string;
+    layerLabel: string;
+    order: number;
+    prUrl: string;
+    prNumber: number;
+    title: string;
+    headBranch?: string;
+    baseBranch?: string;
+    dependsOnPrNumber?: number;
+    status: string;
+    ciSummary?: { passed: number; total: number; failed: number };
+    mergedAt?: string;
+    generatedByExecutionCode?: string;
+    reviewers: { name: string; role: string; status: string }[];
+  }[];
+  riskAssessment?: {
+    riskScore: number;
+    riskLevel: string;
+    autoMerged: boolean;
+    ruleReleased: boolean;
+    threshold: number;
+    deterministicFloor: number;
+    aiReviewDelta: number;
+    autoMergeRule?: { name: string; version: string };
+    signals: { name: string; value: string; delta: number; level: string }[];
+  } | null;
+  aiReview?: {
+    reviewModel?: string;
+    counts: { blocking: number; warning: number; info: number };
+    matchedRules: string[];
+    unmatchedRuleHint?: string;
+    countsAsHumanApproval: false;
+    findings: {
+      file: string;
+      line?: number;
+      message: string;
+      ruleId?: string;
+      severity: string;
+      suggestion?: string;
+    }[];
+  } | null;
+  executionChecks?: {
+    executionCode: string;
+    total: number;
+    passed: number;
+    failed: number;
+    items: { name: string; status: string; summary: string; kind: string; url?: string }[];
+  } | null;
+  e2eEvidence?: {
+    status: string;
+    stepCount: number;
+    testAccountMask?: string;
+    videoRef?: string;
+    steps: { title: string; timestamp?: string; index: number; screenshotRef?: string }[];
+  } | null;
+  mergeConditions?: { text: string; met: boolean; failed?: boolean }[];
+
+  planVersion?: number;
+  planTasks?: string[];
+  reviewPrs?: DetailedWorkModel['reviewPrs'];
+  syncPr?: () => Promise<Pick<InspectorContext, 'reviewPrs'>>;
+  deliverySummary?: {
+    commitSha: string;
+    branchName: string;
+    changedFiles: string[];
+    diffStat: string;
+    prSkippedReason?: string;
+    aiReviewSummary?: string;
+    aiBlockingIssuesCount?: number;
+    scopePassed: boolean;
+    accepted: boolean;
+  };
+
   workKey?: string;
   goal?: string | undefined;
   pullRequestsUrl?: string | undefined;
@@ -50,11 +137,27 @@ export interface InspectorContext {
   frontSteps?: { catalogKey: string; createdAt: string; updatedAt: string }[];
   auditEvents?: { runId?: string; id: string; action: string; createdAt: string }[];
   id: string;
-  steps: { createdAt?: string; stepId: string; catalogKey: string; status: string; updatedAt: string }[];
+  steps: {
+    createdAt?: string;
+    startedAt?: string;
+    title?: string;
+    summary?: string;
+    stepKind?: string;
+    stepId: string;
+    catalogKey: string;
+    status: string;
+    updatedAt: string;
+  }[];
   runs: (MachineInfo & {
     traceId?: string | null;
     queueReason?: string | null;
     model?: string;
+    requestedModel?: string | null;
+    resolvedModel?: string | null;
+    actualModel?: string | null;
+    modelTier?: string | null;
+    modelRoutingReason?: string | null;
+    reasoningEffort?: string | null;
     executorVersion?: string;
     installedVersion?: string;
     executorKey?: 'claude-code' | 'codex' | 'agy';
@@ -327,11 +430,13 @@ const planTitles = new Map([
   ['spec.draft', '起草规格'],
   ['spec.validate', '校验规格'],
 ]);
-function WorkPlan({ work, context }: { work: DetailedWorkModel; context: InspectorContext }) {
+export function WorkPlan({ work, context }: { work: DetailedWorkModel; context: InspectorContext }) {
+  if (context.controlFlow) return <ControlFlow flow={context.controlFlow} context={context} />;
   const steps = context.steps.length
     ? context.steps.map((step) => ({
         ...step,
         name:
+          step.title ??
           work.planSteps.find((item) => item.stepId === step.stepId)?.name ??
           planTitles.get(step.catalogKey) ??
           step.catalogKey,
@@ -345,7 +450,15 @@ function WorkPlan({ work, context }: { work: DetailedWorkModel; context: Inspect
   };
   return (
     <section className="wi-card wi-plan">
-      <h3>实施计划与拆解</h3>
+      <h3>{context.planVersion ? '执行计划 v' + context.planVersion : '实施计划与拆解'}</h3>
+      {context.planTasks?.length ? (
+        <div>
+          <strong>规格任务</strong>
+          {context.planTasks.map((t) => (
+            <p key={t}>{t}</p>
+          ))}
+        </div>
+      ) : null}
       <p>{context.goal?.trim() || work.title}</p>
       {steps.length ? (
         <ol>
@@ -353,6 +466,31 @@ function WorkPlan({ work, context }: { work: DetailedWorkModel; context: Inspect
             <li key={stepId}>
               <span>
                 {index + 1}. {name}
+                {context.steps[index]?.stepKind && (
+                  <small className="wi-status">
+                    {{ system: '系统', agent: 'Agent', human_gate: '人工关卡' }[context.steps[index].stepKind]}
+                  </small>
+                )}
+                {context.steps[index]?.startedAt && (
+                  <small>
+                    {' '}
+                    ·{' '}
+                    {Math.max(
+                      0,
+                      Math.round(
+                        ((status === 'running' ? Date.now() : Date.parse(context.steps[index].updatedAt)) -
+                          Date.parse(context.steps[index].startedAt)) /
+                          1000,
+                      ),
+                    )}{' '}
+                    秒
+                  </small>
+                )}
+                {context.steps[index]?.summary && (
+                  <div>
+                    <small>{context.steps[index].summary}</small>
+                  </div>
+                )}
               </span>
               <span className="wi-run-status" data-state={status}>
                 {stateLabels[status] ?? labels[status] ?? runStatus(status)?.label ?? status}
@@ -434,7 +572,11 @@ export function WorkInspector({
 }) {
   const [loaded, setContext] = useState<InspectorContext>();
   const context = loaded?.id === inputWork.id ? loaded : undefined;
-  const work = context?.workKey ? { ...inputWork, key: context.workKey } : inputWork;
+  const work = {
+    ...inputWork,
+    key: context?.workKey ?? inputWork.key,
+    reviewPrs: context?.reviewPrs ?? inputWork.reviewPrs,
+  };
   const [full, setFull] = useState(startFull || !!initialRunId);
   const [runId, setRunId] = useState(initialRunId ?? (initialTab === 'executions' ? 'latest' : ''));
   const openRun = (id: string) => {
@@ -488,7 +630,7 @@ export function WorkInspector({
 
   const row = rowData(work, undefined, canViewCost);
   const runList = full && tab === 'executions';
-  const showSide = !full || tab === 'spec' || tab === 'review';
+  const showSide = !full || (tab === 'plan' && !!context?.controlFlow) || tab === 'spec' || tab === 'review';
   const cost = cumulativeCost(work, context?.runs ?? [], row.cost, canViewCost);
   const repo = repoLabel(work.repository);
   const layers = ['requirements', 'design', 'tasks'].flatMap((kind) =>
@@ -505,10 +647,13 @@ export function WorkInspector({
   const run = runId === 'latest' ? latest : context?.runs.find((r) => r.id === runId);
   const runProps = { run, work, canViewCost, planned: context?.planned, loading: !context && !failed, failed };
   const inRun = !!runId;
-  const answeringRun = run && run === latest && work.phase === 'execution' && run.status === 'waiting_input';
+  const answeringRun = run && run === latest && run.status === 'waiting_input';
   const awaitingIntake = !latest && work.phase === 'front' && work.status === 'waiting_input';
   const runDecision =
-    context && (answeringRun || awaitingIntake) && decision?.kind === 'waiting_input' ? decision : undefined;
+    (context && (answeringRun || awaitingIntake) && decision?.kind === 'waiting_input') ||
+    (run && run === latest && work.phase === 'execution' && decision?.kind === 'needs_human')
+      ? decision
+      : undefined;
   const reply = () => {
     returnTo('spec');
     requestAnimationFrame(() => {
@@ -574,7 +719,8 @@ export function WorkInspector({
   const timeline = <Timeline run={run} row={row} context={context} waited={waited} />;
   const lastAttempt = latest ?? work.latestRun;
   const attempt = lastAttempt?.attemptNumber;
-  const subject = work.phase === 'execution' && attempt ? '执行 #' + attempt : row.stage.split(' · ')[0];
+  const subject =
+    work.phase === 'execution' && attempt ? (latest?.executionCode ?? '执行 #' + attempt) : row.stage.split(' · ')[0];
   const failure = work.progress?.failedChecks
     ? '检查阶段 ' + row.check.replace('× ', '')
     : lastAttempt?.status === 'cancelled'
@@ -583,7 +729,10 @@ export function WorkInspector({
         ? '最近一次执行失败'
         : '';
   const action =
-    full && decision?.kind === 'needs_human' && failure ? null : decision ? (
+    full &&
+    ((work.phase === 'execution' &&
+      (decision?.kind === 'waiting_input' || decision?.kind === 'needs_human' || latest?.status === 'waiting_input')) ||
+      (decision?.kind === 'needs_human' && failure)) ? null : decision ? (
       <QuickAnswer
         key={decision.id}
         decision={decision}
@@ -636,7 +785,7 @@ export function WorkInspector({
                       <Bell size={13} />
                       关注
                     </button>
-                    {decision?.kind === 'waiting_input' && (
+                    {awaitingIntake && decision?.kind === 'waiting_input' && (
                       <button className="wi-brand" onClick={reply}>
                         <MessageSquare size={13} />
                         回答提问
@@ -724,8 +873,7 @@ export function WorkInspector({
           controls={run && run === latest && isLiveRun(run.status) ? buttons : null}
           timeline={timeline}
           decision={runDecision}
-          waited={waited}
-          fallback={answeringRun && !runDecision ? action : null}
+          fallback={answeringRun && !runDecision ? <small>等待有权限的成员回答</small> : null}
           error={
             failed ? (
               <div role="alert">
@@ -812,7 +960,7 @@ export function WorkInspector({
                 ) : tab === 'plan' ? (
                   <WorkPlan work={work} context={context} />
                 ) : tab === 'review' ? (
-                  <ReviewList context={context} work={work} layers={layers} />
+                  <ReviewList onRefresh={() => retry((n) => n + 1)} context={context} work={work} layers={layers} />
                 ) : tab === 'activity' ? (
                   <ActivityRecords context={context} />
                 ) : layers.length ? (
@@ -829,6 +977,12 @@ export function WorkInspector({
                     <b>
                       <AlertTriangle size={14} /> {failure}
                     </b>
+                    {latest?.status === 'failed' && (
+                      <p>
+                        {runModel(latest).description}
+                        {latest.modelTier && ['fast', 'balanced'].includes(latest.modelTier) ? ' · 重试自动升档' : ''}
+                      </p>
+                    )}
                     {latest?.branchName && (
                       <p title={latest.branchName}>{displayRunBranch(latest.branchName, work.id, work.key)}</p>
                     )}
@@ -840,8 +994,14 @@ export function WorkInspector({
           </div>
           {showSide && (
             <div className="wi-side">
-              {full && tab === 'review' ? <MergeConditions work={work} layers={layers} /> : timeline}
-              {full && tab !== 'review' && (
+              {full && tab === 'plan' && context?.controlFlow ? (
+                <PlanSide flow={context.controlFlow} />
+              ) : full && tab === 'review' ? (
+                <MergeConditions context={context} work={work} layers={layers} />
+              ) : (
+                timeline
+              )}
+              {full && tab !== 'review' && tab !== 'plan' && (
                 <>
                   <section className="wi-card">
                     <h3>关联</h3>
@@ -891,7 +1051,10 @@ export function WorkInspector({
                   </section>
                 </>
               )}
-              {full && <People work={work} context={context} layers={layers} review={tab === 'review'} />}
+              {full && tab !== 'plan' && (
+                <People work={work} context={context} layers={layers} review={tab === 'review'} />
+              )}
+              {full && tab === 'review' && context && <ExecutionChecks context={context} />}
             </div>
           )}
         </div>
@@ -903,7 +1066,7 @@ export function WorkInspector({
           ) : attempt != null ? (
             <button type="button" onClick={() => openRun('latest')}>
               <Terminal size={13} className="wi-terminal" />
-              终端 #{attempt}
+              执行器 #{attempt}
             </button>
           ) : null}
           <button className={'wi-right ' + (full ? '' : 'wi-brand')} onClick={toggle}>

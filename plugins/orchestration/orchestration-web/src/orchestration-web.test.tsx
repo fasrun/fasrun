@@ -1,3 +1,7 @@
+import { WorkPlan, type InspectorContext } from './WorkInspector.js';
+import { WorkRuns } from './WorkRuns.js';
+import { PlanSide } from './WorkControlFlow.js';
+import { ReviewList, MergeConditions, ExecutionChecks } from './WorkReview.js';
 // @vitest-environment happy-dom
 // Unit, DOM & accessibility tests for @fasrun/plugin-orchestration-web B3/B4/B5/C1 (SF-7 T009, D-8, TC-UI-003, TC-UI-004).
 import axe from 'axe-core';
@@ -484,6 +488,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
       click('.wr-toolbar button:nth-child(2)');
+      expect(container.querySelector('.wr-compose')).toBeNull();
+      click('.wr-toolbar button:first-child');
       click('.wr-compose .wi-brand');
       expect(submit).toHaveBeenCalledWith({ freeTextAnswer: '按渠道计数' });
       click('.wr-heading .wi-actions .wr-link');
@@ -493,7 +499,13 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(container.querySelector('.wi-run-note')?.textContent).toContain('独立尝试');
       expect(container.querySelector('.wi-content[data-runs=true] .wi-side')).toBeNull();
       expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45K tokens');
-      expect(container.querySelector('.wi-run-table tr:nth-child(2) td:last-child')?.textContent).toBe('终端');
+      expect(container.querySelector('.wi-run-table tbody tr:first-child td:last-child')?.textContent).toBe('去回答');
+      click('.wi-run-table tbody tr:first-child td:last-child button');
+      expect(container.querySelector('.wr-chat')).toBeTruthy();
+      click('.wr-heading .wi-actions .wr-link');
+      expect(
+        container.querySelector('.wi-run-table tr:nth-child(2) td:last-child button')?.getAttribute('aria-label'),
+      ).toBe('执行器');
       click('.wi-run-table tr:nth-child(2) td:last-child button');
       expect(container.querySelector('.wr-heading h2')?.textContent).toBe('执行 #2');
       expect(container.querySelector('.wr-heading .wi-status')?.textContent).toBe('失败');
@@ -503,8 +515,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(container.querySelector('.wr-heading .wi-status[data-state=failed] svg')).toBeTruthy();
       expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45K tokens');
       expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45K tokens');
-      expect(container.querySelector<HTMLInputElement>('.wr-compose input')?.value).toBe('');
-      expect(container.querySelector<HTMLInputElement>('.wr-compose input')?.disabled).toBe(true);
+      expect(container.querySelector('.wr-compose')).toBeNull();
       expect(submit).toHaveBeenCalledTimes(1);
     } finally {
       unmount();
@@ -867,6 +878,17 @@ it('creates a scoped launch only after a ticket is selected and retains the lega
     expect(load.mock.calls.at(-1)?.slice(0, 2)).toEqual(['a', 'org/ledger']);
     click('.knowledge-ref-btn');
     click('.knowledge-ref-btn');
+    const mode = container.querySelector<HTMLSelectElement>('[aria-label="模型策略"]')!;
+    expect(mode.value).toBe('auto');
+    act(() => {
+      mode.value = 'explicit';
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const model = container.querySelector<HTMLInputElement>('[aria-label="模型 ID"]')!;
+    act(() => {
+      Reflect.set(HTMLInputElement.prototype, 'value', 'gpt-test', model);
+      model.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     click('.step-card:last-child .choice-card:last-child');
     act(() => {
       for (let i = 0; i < 2; i++)
@@ -881,7 +903,13 @@ it('creates a scoped launch only after a ticket is selected and retains the lega
       callMode: 'team_api',
       maxReplans: 2,
       processTemplateKey: 'org/ledger-flow',
-      launch: { placement: 'auto', reference: { kind: 'ticket', id: 'issue' }, branch: 'stable', endMode: 'spec_only' },
+      launch: {
+        modelSelection: { mode: 'explicit', model: 'gpt-test', reasoningEffort: 'medium' },
+        placement: 'auto',
+        reference: { kind: 'ticket', id: 'issue' },
+        branch: 'stable',
+        endMode: 'spec_only',
+      },
     });
   } finally {
     unmount();
@@ -1005,7 +1033,17 @@ it.each([
   ['failed', 'missing', '暂无匹配日志', 1],
 ] as const)('shows the empty log state and respects polling for %s', async (status, query, message, calls) => {
   vi.useFakeTimers();
-  const run = { id: 'run_1', status, branchName: 'test', attemptNumber: 1, updatedAt: new Date().toISOString() };
+  const run = {
+    id: 'run_1',
+    status,
+    branchName: 'test',
+    actualModel: 'gpt-real',
+    resolvedModel: 'gpt-requested',
+    modelRoutingReason: '手动指定',
+    reasoningEffort: 'high',
+    attemptNumber: 1,
+    updatedAt: new Date().toISOString(),
+  };
   const loadLogs = vi.fn(() => Promise.resolve([]));
   const { container, unmount } = renderElement(
     <WorkInspector
@@ -1032,6 +1070,10 @@ it.each([
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
     }
+    expect(container.textContent).toContain('实际 gpt-real（请求 gpt-requested）');
+    expect(container.textContent).toContain('手动指定');
+    if (container.querySelector('.wr-chat'))
+      act(() => container.querySelector<HTMLButtonElement>('.wr-toolbar button:nth-child(2)')!.click());
     expect(container.querySelector('.wr-log')?.textContent).toBe(message);
     expect(loadLogs).toHaveBeenCalledTimes(1);
     await act(async () => {
@@ -1151,7 +1193,10 @@ it.each(['light', 'dark'] as const)(
       expect(machine?.getAttribute('title')).toBe('lin-mbp（林夏） · NOD-001');
       expect(panel.querySelector('.wi-run-machine')?.textContent).toContain('个人订阅');
       expect(panel.querySelector('.wi-run-table')?.textContent).not.toMatch(/原始执行 ID|Trace ID|执行日志|测试分片/);
-      await click('终端');
+      await act(async () => {
+        panel.querySelector<HTMLButtonElement>('.wi-run-table [aria-label="执行器"]')!.click();
+        await Promise.resolve();
+      });
       expect(panel.querySelector('.wr-log')?.textContent).toContain('测试分片');
 
       expect(container.isConnected).toBe(true);
@@ -1208,7 +1253,7 @@ it('TC-UI-003 keeps editing in full details and authorized controls in the lates
     ).toBeTruthy();
     expect(container.querySelector('.wi-title .wl-badge')).toBeNull();
     expect(Array.from(container.querySelectorAll('.wi-foot button'), (button) => button.textContent)).toEqual([
-      '终端 #2',
+      '执行器 #2',
       '查看完整详情',
     ]);
     click('查看完整详情');
@@ -1218,7 +1263,7 @@ it('TC-UI-003 keeps editing in full details and authorized controls in the lates
     click('编辑工作');
     expect(onEditWork).toHaveBeenCalledWith(buildState().works[0]!.id);
     click('快捷预览');
-    click('终端 #2');
+    click('执行器 #2');
     expect(container.querySelector('.wr-heading')).toBeTruthy();
     expect(container.querySelector('.wr-heading')?.textContent).toContain('暂停');
     expect(intervene).not.toHaveBeenCalled();
@@ -1261,5 +1306,249 @@ it('finds the work by key, earlier attempts, latest code or raw run ID', () => {
     }
   } finally {
     unmount();
+  }
+});
+
+it('renders the planner, actual model, local acceptance and synchronized PR gates', async () => {
+  const work = { ...buildState().works[0]!, reviewPrs: [] };
+  const layers = [{ id: 'spec', layer: 'requirements', version: 1, status: 'approved', prUrl: null }];
+  const syncPr = vi.fn(() => Promise.resolve({ reviewPrs: [] }));
+  const deliverySummary = {
+    commitSha: 'abcde123',
+    branchName: 'fasrun/WRK-1',
+    changedFiles: ['README.md'],
+    diffStat: '1 file',
+    prSkippedReason: '只读连接器',
+    aiReviewSummary: 'AI 评审通过',
+    scopePassed: true,
+    aiBlockingIssuesCount: 0,
+    accepted: true,
+  };
+  const context: InspectorContext = {
+    id: work.id,
+    deliverySummary,
+    layers,
+    syncPr,
+    planVersion: 2,
+    planTasks: ['T001 修复'],
+    runs: [
+      {
+        id: 'a',
+        branchName: 'test',
+        status: 'completed',
+        attemptNumber: 1,
+        updatedAt: '',
+        actualModel: 'gpt-effective',
+        reasoningEffort: 'high',
+        modelRoutingReason: '重试升档',
+      },
+    ],
+    steps: Array.from({ length: 6 }, (_, i) => ({
+      stepId: '' + i,
+      title: '阶段' + i,
+      catalogKey: 'step',
+      stepKind: i === 4 ? 'human_gate' : 'system',
+      status: 'completed',
+      updatedAt: '',
+      summary: i === 2 ? 'AI 评审通过' : '',
+    })),
+  };
+  const props = { context, layers, work };
+  const local = renderElement(
+    <>
+      <WorkPlan {...props} />
+      <ReviewList {...props} />
+      <MergeConditions {...props} />
+      <WorkRuns {...props} stage="执行" cost={{ text: '', title: '' }} canViewCost openRun={() => {}} />
+    </>,
+  );
+  try {
+    for (const text of [
+      '执行计划 v2',
+      '阶段5',
+      'T001 修复',
+      '人工关卡',
+      '只读连接器',
+      'README.md',
+      '已满足 3 / 3',
+      'gpt-effective',
+      '推理强度 高',
+      '重试升档',
+    ])
+      expect(local.container.textContent).toContain(text);
+  } finally {
+    local.unmount();
+  }
+  const pr = {
+    ...deliverySummary,
+    id: 'pr',
+    order: 1,
+    repository: 'repo',
+    prNumber: 215,
+    title: '交付',
+    prUrl: 'https://example.test/215',
+    status: 'approved' as const,
+    triggerMemberName: 'A',
+    independentReviewers: ['B'],
+    mergeApprover: 'B',
+    riskScore: 1,
+    riskLevel: 'low' as const,
+    riskSignals: [],
+    ready: true,
+    executionScopeCheck: { passed: true, changedFilesCount: 1, outOfScopeFilesCount: 0, summary: 'scope' },
+    externalChecks: [{ name: 'unit-test', status: 'passed' as const }],
+  };
+  const remote = { ...props, work: { ...work, reviewPrs: [pr] } };
+  const view = renderElement(
+    <>
+      <ReviewList {...remote} />
+      <MergeConditions {...remote} />
+    </>,
+  );
+  try {
+    for (const text of ['#215', 'unit-test', '独立评审人 B', '已满足 4 / 4'])
+      expect(view.container.textContent).toContain(text);
+    await act(async () => {
+      Array.from(view.container.querySelectorAll('button'))
+        .find((x) => x.textContent === '同步 PR 状态')!
+        .click();
+      await Promise.resolve();
+    });
+    expect(syncPr).toHaveBeenCalledOnce();
+  } finally {
+    view.unmount();
+  }
+  const expanded: InspectorContext = {
+    ...context,
+    controlFlow: {
+      versionNumber: 2,
+      source: 'planner',
+      cacheSummary: '未复用缓存的控制流',
+      createdAt: '2026-12-25',
+      changeReason: '已确认',
+      history: [
+        {
+          versionNumber: 1,
+          source: 'workflow',
+          stepCount: 1,
+          phase: 'front',
+          changeReason: '初始',
+          createdAt: '2026-12-24',
+        },
+      ],
+      validation: {
+        ok: true,
+        checks: ['结构', '权限', '预算', '规格覆盖', '关卡'].map((label) => ({
+          label,
+          key: label,
+          detail: '通过',
+          passed: true,
+        })),
+      },
+      steps: [
+        {
+          stepId: 'execute_work',
+          title: '实现工作',
+          catalogKey: 'execution.run',
+          phase: 'execution',
+          kind: 'agent',
+          status: 'completed',
+          inputRefs: ['ref://spec/req'],
+          outputRefs: ['ref://run/diff'],
+          dependsOn: [],
+          dataScope: '工作分支（读写）',
+          artifacts: [{ kind: 'execution', code: 'EXE-1001-1' }],
+        },
+      ],
+    },
+    mergeConditions: [
+      { met: true, text: 'AI 评审无严重问题' },
+      { met: false, text: '触发人不能单独批准' },
+    ],
+    prChain: [
+      {
+        kind: 'spec',
+        layerLabel: '需求',
+        order: 1,
+        prUrl: 'https://example.test/1',
+        prNumber: 1,
+        title: '规格',
+        status: 'approved',
+        reviewers: [],
+      },
+      {
+        kind: 'code',
+        layerLabel: '代码',
+        order: 2,
+        prUrl: pr.prUrl,
+        prNumber: 215,
+        title: pr.title,
+        status: 'pending_review',
+        reviewers: [{ name: 'B', role: '独立评审人', status: '已批准' }],
+      },
+    ],
+    aiReview: {
+      reviewModel: 'gpt-real',
+      countsAsHumanApproval: false,
+      counts: { blocking: 0, warning: 1, info: 0 },
+      matchedRules: ['CONVENTION'],
+      findings: [{ file: 'README.md', line: 1, severity: 'warning', message: '增加示例' }],
+    },
+    riskAssessment: {
+      riskScore: 24,
+      riskLevel: 'low',
+      threshold: 25,
+      autoMerged: false,
+      ruleReleased: false,
+      deterministicFloor: 20,
+      aiReviewDelta: 4,
+      signals: [{ name: '变更行数', value: '25', delta: 4, level: 'low' }],
+    },
+    executionChecks: {
+      executionCode: 'EXE-1001-1',
+      total: 1,
+      passed: 1,
+      failed: 0,
+      items: [{ name: '范围核对', kind: 'scope_check', status: 'passed', summary: '已通过' }],
+    },
+    e2eEvidence: {
+      status: 'passed',
+      stepCount: 1,
+      testAccountMask: '••••',
+      steps: [
+        { index: 1, title: '首页', screenshotRef: 'ref://environment/evidence/test.png@sha256:' + 'a'.repeat(64) },
+      ],
+    },
+  };
+  const full = renderElement(
+    <>
+      <WorkPlan {...props} context={expanded} />
+      <PlanSide flow={expanded.controlFlow!} />
+      <ReviewList {...remote} context={expanded} />
+      <MergeConditions {...remote} context={expanded} />
+      <ExecutionChecks context={expanded} />
+    </>,
+  );
+  try {
+    for (const text of [
+      '本工作的控制流 v2',
+      '5 / 5 通过',
+      '未复用缓存',
+      '工作分支（读写）',
+      'ref://run/diff',
+      'T001 修复',
+      '合并后解锁',
+      'AI 评审不计为批准',
+      'README.md:1',
+      'CONVENTION',
+      '变更行数',
+      '已满足 1 / 2',
+      '触发人不能单独批准',
+      '范围核对',
+      '查看截图',
+    ])
+      expect(full.container.textContent).toContain(text);
+  } finally {
+    full.unmount();
   }
 });

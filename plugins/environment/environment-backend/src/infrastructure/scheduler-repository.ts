@@ -1,3 +1,4 @@
+import type { ExecutionModelFields } from '@fasrun/plugin-environment-common';
 // Transactional PostgreSQL repository for 3-tier concurrency scheduling, node slot claims, and quota cooldowns (SF-6 T003, D-3, R-environment-003).
 import { executionCodeFor } from './environment-repository.js';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -61,6 +62,12 @@ function toRunRecord(row: typeof executionRun.$inferSelect): ExecutionRunRecord 
     lastSeqAcked: row.lastSeqAcked,
     agentIdentityId: row.agentIdentityId,
     modelKeyId: row.modelKeyId,
+    requestedModel: row.requestedModel,
+    resolvedModel: row.resolvedModel,
+    actualModel: row.actualModel,
+    reasoningEffort: row.reasoningEffort,
+    modelTier: row.modelTier,
+    modelRoutingReason: row.modelRoutingReason,
     usageSummary: row.usageSummary ? { ...row.usageSummary } : null,
     outputDataRef: row.outputDataRef,
     evidenceRefs: [...row.evidenceRefs],
@@ -84,6 +91,7 @@ export interface ClaimAndUpsertRunInput {
   readonly executorKey: ExecutorKey;
   readonly callMode: CallMode;
   readonly nodeId: string;
+  readonly routing?: ExecutionModelFields | undefined;
   readonly branchName: string;
   readonly createdBy: string;
   readonly now: Date;
@@ -99,6 +107,7 @@ export interface UpsertQueuedRunInput {
   readonly attemptNumber: number;
   readonly executorKey: ExecutorKey;
   readonly callMode: CallMode;
+  readonly routing?: ExecutionModelFields | undefined;
   readonly branchName: string;
   readonly queueReason: QueueReason;
   readonly createdBy: string;
@@ -179,6 +188,7 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
               const [updated] = await tx
                 .update(executionRun)
                 .set({
+                  ...input.routing,
                   nodeId: input.nodeId,
                   callMode: input.callMode,
                   status: 'preparing',
@@ -206,6 +216,7 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
                 callMode: input.callMode,
                 nodeId: input.nodeId,
                 branchName: input.branchName,
+                ...input.routing,
                 status: 'preparing',
                 queueReason: null,
                 startedAt: input.now,
@@ -222,6 +233,7 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
               const [updated] = await tx
                 .update(executionRun)
                 .set({
+                  ...input.routing,
                   nodeId: null,
                   status: 'queued',
                   queueReason: input.queueReason,
@@ -247,6 +259,7 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
                 callMode: input.callMode,
                 nodeId: null,
                 branchName: input.branchName,
+                ...input.routing,
                 status: 'queued',
                 queueReason: input.queueReason,
                 createdAt: input.now,

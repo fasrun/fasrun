@@ -1,3 +1,4 @@
+import type { ExecutionModelFields } from '@fasrun/plugin-environment-common';
 // Transactional 3-tier concurrency execution scheduler service (SF-6 T003, D-3, R-environment-003).
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import {
@@ -21,6 +22,7 @@ import {
 export interface DispatchExecutionInput extends ExecutionDispatchRequest {
   readonly workSeq?: number;
   readonly attemptNumber: number;
+  readonly routing?: ExecutionModelFields | undefined;
   readonly branchName: string;
   readonly actorId: string;
   readonly requestId: string;
@@ -122,6 +124,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
           callMode: selection.callMode,
           nodeId: selection.node.id,
           branchName: input.branchName,
+          routing: input.routing,
           createdBy: input.actorId,
           now,
         });
@@ -144,6 +147,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
         executorKey: input.executorKey,
         callMode: placement?.callMode ?? input.requestedCallMode ?? 'team_api',
         branchName: input.branchName,
+        routing: input.routing,
         queueReason: selection.queueReason,
         createdBy: input.actorId,
         now,

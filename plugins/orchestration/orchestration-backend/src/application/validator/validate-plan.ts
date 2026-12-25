@@ -18,7 +18,7 @@ export interface PlanValidationIssue {
 }
 
 export interface StepCatalogLookup {
-  getStep(key: string, version?: string): StepCatalogEntry | undefined;
+  getStep(key: string, version?: string): Pick<StepCatalogEntry, 'kind' | 'requiredPermissions'> | undefined;
 }
 
 export interface ConditionCatalogLookup {
@@ -242,7 +242,7 @@ export function validatePlan(rawPlan: unknown, ctx: PlanValidationContext): Plan
 
   const plan: PlanDocument = parsed.data;
   const stepById = new Map<string, PlanStep>();
-  const catalogEntries = new Map<string, StepCatalogEntry>();
+  const catalogEntries = new Map<string, Pick<StepCatalogEntry, 'kind' | 'requiredPermissions'>>();
 
   // -------------------------------------------------------------------------
   // 1. Structure check
@@ -482,18 +482,20 @@ export function validatePlan(rawPlan: unknown, ctx: PlanValidationContext): Plan
     const coveredTasks = new Set<string>();
 
     for (const step of uniqueSteps) {
-      if (step.taskRef !== undefined) {
-        if (!expectedTasks.has(step.taskRef)) {
+      const refs = [...(step.taskRefs ?? []), ...(step.taskRef ? [step.taskRef] : [])];
+      for (const taskRef of refs) {
+        if (!expectedTasks.has(taskRef)) {
           issues.push({
             category: 'spec_coverage',
             code: 'spec_coverage.unknown_task_ref',
             stepId: step.id,
-            message: `Step "${step.id}" references unknown spec task "${step.taskRef}"`,
+            message: `Step "${step.id}" references unknown spec task "${taskRef}"`,
           });
         } else {
-          coveredTasks.add(step.taskRef);
+          coveredTasks.add(taskRef);
         }
-      } else if (step.kind === 'agent') {
+      }
+      if (!refs.length && step.kind === 'agent') {
         issues.push({
           category: 'spec_coverage',
           code: 'spec_coverage.missing_task_ref',

@@ -77,3 +77,16 @@ describe('Claude Code adapter (TC-DSP-006)', () => {
     ]);
   });
 });
+
+it('passes model options and reports the effective stream model', () => {
+  const adapter = createClaudeCodeAdapter();
+  expect(adapter.buildCommand({ ...CTX, reasoningEffort: 'high' }).args).toEqual(
+    expect.arrayContaining(['--effort', 'high', '--model', CTX.model]),
+  );
+  const model = 'reported-model';
+  for (const frame of [
+    { type: 'system', subtype: 'init', model },
+    { type: 'assistant', message: { model, content: [] } },
+  ])
+    expect(adapter.parseStreamLine(JSON.stringify(frame))).toContainEqual({ type: 'model', model });
+});

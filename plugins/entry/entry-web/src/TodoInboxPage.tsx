@@ -185,6 +185,13 @@ export function TodoInboxPage({
     ...new Set(['全部', '待评审', '待验收', '等待输入', '需人处理', ...pending.map((t) => labels[t.kind])]),
   ];
   const works = new Map(state.works.map((w) => [w.id, w]));
+  const inExecutor = (item: TodoItem) =>
+    !!onOpenWork &&
+    item.status === 'pending' &&
+    (item.kind === 'waiting_input' || item.kind === 'needs_human') &&
+    !item.gateId?.startsWith('intake:') &&
+    !!(works.get(item.workId)?.latestRun || item.executionCode || item.gateId?.startsWith('waiting_input:'));
+
   const keyword = query
     .trim()
     .toLowerCase()
@@ -263,6 +270,7 @@ export function TodoInboxPage({
   const activeList = isPending ? visible : visibleHistory;
   const todo = activeList[index];
   const work = todo && works.get(todo.workId);
+  const routeToChat = todo && inExecutor(todo);
   const ticket = todo?.externalCardRefs?.find((ref) => ref.channel === 'github');
   const chat = todo?.externalCardRefs?.some((ref) => ref.channel === 'feishu');
   const issueLink =
@@ -375,7 +383,7 @@ export function TodoInboxPage({
               <strong className="ib-clip" data-testid={todo?.id === t.id ? undefined : 'todo-card-' + t.id}>
                 {w?.title || t.title}
               </strong>
-              <span className="ib-clip">{t.decisionCard.blockingReason}</span>
+              <span className="ib-clip">{inExecutor(t) ? '在执行器对话中处理' : t.decisionCard.blockingReason}</span>
               <span className="ib-line">
                 <Tag kind={t.kind} />
                 {t.escalationLevel > 0 && <b>L{t.escalationLevel} 升级待办</b>}
@@ -606,24 +614,32 @@ export function TodoInboxPage({
                 ) : (
                   <Resolution todo={todo} />
                 )}
-                <section className="ib-block">
-                  <div className="ib-line">
-                    <small>卡在哪里</small>
-                    <small>{sourceName(todo, work)}</small>
-                  </div>
-                  <strong>{todo.decisionCard.blockingReason || todo.title}</strong>
-                  {!!todo.changeSummarySinceLastView.length && (
-                    <details>
-                      <summary>自上次查看以来的变化摘要（{todo.changeSummarySinceLastView.length}）</summary>
-                      {todo.changeSummarySinceLastView.map((item, n) => (
-                        <p key={n}>
-                          {item.actor} {item.summary}
-                        </p>
-                      ))}
-                    </details>
-                  )}
-                </section>
-                {isPending && rec && (
+                {routeToChat ? (
+                  <section className="ib-block">
+                    <Button onClick={() => onOpenWork?.(todo.workId, 'executions')}>
+                      {todo.kind === 'waiting_input' ? '去回答' : '打开执行器对话'}
+                    </Button>
+                  </section>
+                ) : (
+                  <section className="ib-block">
+                    <div className="ib-line">
+                      <small>卡在哪里</small>
+                      <small>{sourceName(todo, work)}</small>
+                    </div>
+                    <strong>{todo.decisionCard.blockingReason || todo.title}</strong>
+                    {!!todo.changeSummarySinceLastView.length && (
+                      <details>
+                        <summary>自上次查看以来的变化摘要（{todo.changeSummarySinceLastView.length}）</summary>
+                        {todo.changeSummarySinceLastView.map((item, n) => (
+                          <p key={n}>
+                            {item.actor} {item.summary}
+                          </p>
+                        ))}
+                      </details>
+                    )}
+                  </section>
+                )}
+                {isPending && !routeToChat && rec && (
                   <section className="ib-rec ib-line">
                     <span className="ib-star">
                       <Sparkles size={14} />
@@ -647,7 +663,7 @@ export function TodoInboxPage({
                     )}
                   </section>
                 )}
-                {isPending && (
+                {isPending && !routeToChat && (
                   <section className="ib-choice">
                     <div className="ib-line">
                       <strong>你的决定</strong>

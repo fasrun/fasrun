@@ -94,6 +94,11 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
 
       const type = typeof parsed['type'] === 'string' ? parsed['type'] : '';
       const events: ExecutorStreamEvent[] = [];
+      if (['init', 'result'].includes(type) && (type !== 'system' || parsed['subtype'] === 'init')) {
+        const model = parsed['model'] ?? (parsed['payload'] as Record<string, unknown> | undefined)?.['model'];
+        if (typeof model === 'string' && model !== 'unknown' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(model))
+          events.push({ type: 'model', model });
+      }
 
       if (type === 'init' || type === 'status') {
         const status = typeof parsed['status'] === 'string' ? parsed['status'] : type;
@@ -201,7 +206,7 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         return events;
       }
 
-      return [{ type: 'log', stream: 'stdout', text: line }];
+      return [...events, { type: 'log', stream: 'stdout', text: line }];
     },
   };
 }

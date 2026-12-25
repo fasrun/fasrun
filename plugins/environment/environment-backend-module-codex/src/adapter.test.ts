@@ -59,3 +59,18 @@ describe('Codex adapter (TC-DSP-006)', () => {
     ).toEqual([{ type: 'quota_exhausted', message: 'quota exceeded' }]);
   });
 });
+
+it('passes model options and reports the effective stream model', () => {
+  const adapter = createCodexAdapter();
+  expect(adapter.buildCommand({ ...CTX, reasoningEffort: 'high' }).args).toEqual(
+    expect.arrayContaining(['-c', 'model_reasoning_effort="high"', '-m', CTX.model]),
+  );
+  const model = 'reported-model';
+  for (const frame of [
+    { type: 'session_meta', payload: { model } },
+    { type: 'thread.started', model },
+    { type: 'turn.started', model },
+    { type: 'turn.completed', model },
+  ])
+    expect(adapter.parseStreamLine(JSON.stringify(frame))).toContainEqual({ type: 'model', model });
+});

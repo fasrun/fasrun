@@ -1,0 +1,130 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { it, expect } from 'vitest';
+import { githubPr } from './github-pr.js';
+import { pushDelivery } from './git-remote.js';
+
+it('publishes only a verified attempt, updates an open PR and never posts an approval', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'publish-test-'));
+  try {
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'core.hooksPath=/dev/null',
+          '-c',
+          'commit.gpgsign=false',
+          '-c',
+          'user.email=test@example.test',
+          '-c',
+          'user.name=Test',
+          ...args,
+        ],
+        {
+          cwd,
+          encoding: 'utf8',
+          env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: 'file' },
+        },
+      ).trim();
+    git('init', '-qb', 'main');
+    git('commit', '-qm', 'base', '--allow-empty');
+    const baseCommitSha = git('rev-parse', 'HEAD');
+    git('clone', '-q', '--bare', '.', 'local.git');
+    const local = pathToFileURL(join(cwd, 'local.git')).href;
+    writeFileSync(join(cwd, 'a.txt'), 'content');
+    git('add', 'a.txt');
+    git('commit', '-qm', 'update');
+    const commitSha = git('rev-parse', 'HEAD');
+    git('bundle', 'create', '--version=2', 'delivery.bundle', baseCommitSha + '..HEAD');
+    const op = {
+      action: 'publishPr' as const,
+      id: 'local',
+      repo: 'example/local',
+      headBranch: 'fasrun/WRK-123',
+      baseBranch: 'main',
+      baseCommitSha,
+      commitSha,
+      changedFiles: ['a.txt'],
+      bundleBase64: readFileSync(join(cwd, 'delivery.bundle')).toString('base64'),
+      title: 'WRK-123',
+      body: 'EXE-123-1',
+      aiReviewComment: 'AI review',
+      idempotencyKey: 'WRK-123:1',
+    };
+    for (const invalid of [
+      { headBranch: 'main' },
+      { headBranch: 'fasrun/WRK-123/x' },
+      { commitSha: 'a'.repeat(40) },
+      { baseCommitSha: '1'.repeat(40) },
+      { changedFiles: ['b.txt'] },
+    ]) {
+      await expect(pushDelivery(local, '', { ...op, ...invalid })).rejects.toThrow();
+    }
+    const pr = {
+      number: 215,
+      id: 105,
+      user: { login: 'author' },
+      head: { ref: op.headBranch, repo: { full_name: op.repo }, sha: commitSha },
+      base: { ref: 'main' },
+      title: op.title,
+      state: 'open',
+      merged: false,
+      updated_at: new Date().toISOString(),
+    };
+    const calls: string[] = [],
+      comments: { body: string }[] = [];
+    const api: Parameters<typeof githubPr>[0] = async <T>(
+      path: string,
+      _token: string,
+      method = 'GET',
+      data?: { body: string },
+    ) => {
+      await Promise.resolve();
+      if (method !== 'GET') calls.push(method + ' ' + path);
+      if (path.includes('/pulls?')) return (calls.length ? [pr] : []) as T;
+      if (path.includes('/comments')) {
+        if (data) comments.push({ body: data.body });
+        return comments as T;
+      }
+      if (path.includes('/reviews?'))
+        return ['author', 'independent', 'bot', 'outdated'].map((login) => ({
+          user: { login, type: login === 'bot' ? 'Bot' : 'User' },
+          commit_id: login === 'outdated' ? baseCommitSha : commitSha,
+          state: 'APPROVED',
+        })) as T;
+      if (path.includes('/check-runs?'))
+        return { total_count: 1, check_runs: [{ name: 'unit', status: 'completed', conclusion: 'success' }] } as T;
+      if (path.includes('/statuses?')) return [{ context: 'lint', state: 'success' }] as T;
+      if (data) expect(data.body).toContain('EXE-123-1');
+      return pr as T;
+    };
+    for (let i = 0; i < 2; i++)
+      expect(await githubPr(api, '', op, 'main', local)).toMatchObject({
+        prNumber: 215,
+        reviewers: [
+          { login: 'independent', state: 'APPROVED' },
+          { login: 'outdated', state: 'STALE' },
+        ],
+        checks: [
+          { name: 'unit', status: 'passed' },
+          { name: 'lint', status: 'passed' },
+        ],
+      });
+    expect(calls).toEqual([
+      'POST /repos/example/local/pulls',
+      'POST /repos/example/local/issues/215/comments',
+      'PATCH /repos/example/local/pulls/215',
+    ]);
+    expect(comments).toHaveLength(1);
+    expect(git('--git-dir=local.git', 'rev-parse', 'main')).toBe(baseCommitSha);
+    expect(git('--git-dir=local.git', 'rev-parse', op.headBranch)).toBe(commitSha);
+    git('--git-dir=local.git', 'symbolic-ref', 'HEAD', 'refs/heads/' + op.headBranch);
+    await expect(pushDelivery(local, '', op)).rejects.toThrow();
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

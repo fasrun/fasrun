@@ -1,6 +1,23 @@
 import { terminalStyles } from './terminal-styles.js';
 export const inspectorStyles = `
 ${terminalStyles}
+.wi .wi-flow{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.6}
+.wi .wi-flow summary{cursor:pointer;font-weight:600}
+.wi .wi-flow .wi-line{flex-wrap:wrap}
+.wi .wi-number{display:inline-grid;place-items:center;min-width:23px;height:23px;border-radius:50%;color:light-dark(#1d4ed8,#bfdbfe);background:light-dark(#eff6ff,#172554)}
+.wi .wi-kind,.wi .wi-refs code{font-size:11.5px;line-height:1.6;padding:2px 7px;background:var(--fasrun-bg-canvas);border:1px solid var(--line);border-radius:6px}
+.wi .wi-flow-info,.wi .wi-flow-scope{display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:12px;border-radius:8px}
+.wi .wi-flow-info,.wi .wi-kind[data-kind=system]{background:light-dark(#eff6ff,#172554);color:light-dark(#1d4ed8,#bfdbfe)}
+.wi .wi-flow-scope,.wi .wi-kind[data-kind=agent]{background:light-dark(#f5f3ff,#2e2050);color:light-dark(#6d28d9,#ddd6fe)}
+.wi .wi-kind[data-kind=human_gate]{background:light-dark(#fffbeb,#442309);color:light-dark(#b45309,#fde68a)}
+.wi .wi-refs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
+.wi .wi-refs code{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.wi .wi-flow table{width:100%;table-layout:fixed;text-align:left;border-collapse:collapse}
+.wi .wi-flow td,.wi .wi-flow th{padding:8px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.wi .wi-flow [data-level=blocking],.wi .wi-flow [data-level=failed]{color:light-dark(#b91c1c,#fca5a5)}
+.wi .wi-flow [data-level=warning]{color:light-dark(#b45309,#fcd34d)}
+.wi .wi-flow [data-level=passed]{color:light-dark(#047857,#6ee7b7)}
+
 .wl-slot[data-editing=true] .fr-backdrop:has(.wi-heading){display:none}
 .fr-backdrop[data-drawer=true]:has(.wi-heading){overflow:clip;grid-template-columns:minmax(0,1fr)}
 .fr-drawer:has(.wi-heading){transition:width .28s cubic-bezier(.16,1,.3,1);max-width:100%;overflow:hidden}
@@ -311,4 +328,11 @@ ${terminalStyles}
   .wi-content[data-full=false] .wi-foot{padding-inline:14px}
 }
 @media(prefers-reduced-motion:reduce){.fr-drawer:has(.wi-heading){transition:none}}
+
+.wi-unlock{color:#64748b;margin:-6px 0 8px 28px;font-size:12px}
+.wi-risk-score{font-size:30px}
+.wi-findings{width:100%;text-align:left;border-collapse:collapse;margin:12px 0;overflow-wrap:anywhere}
+.wi-findings :is(th,td){vertical-align:top;padding:9px;border-bottom:1px solid #e2e8f0}
+.wi-findings td:first-child{white-space:nowrap}
+.wi-card details>summary{cursor:pointer}
 `;

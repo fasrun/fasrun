@@ -92,6 +92,7 @@ export class TodoConflict extends Error {}
 export class WorkEditConflict extends Error {}
 export type WorkContext = InspectorContext;
 export interface Work extends TicketReference {
+  reviewPrs?: WorkContext['reviewPrs'];
   version?: number;
   description?: string;
   nodeCode?: string | null;
@@ -823,6 +824,18 @@ export const portalApi = {
         signal,
       )
     ).items,
+  saveTemplateModels: (id: string, version: number, config: object) =>
+    request(
+      '/api/environment/v1/templates/' + encodeURIComponent(id) + '/models',
+      undefined,
+      { ...config, version },
+      undefined,
+      'PUT',
+    ),
+  returnForRepair: (id: string, runId: string, reason: string) =>
+    request(works + '/' + encodeURIComponent(id) + '/return-for-repair', undefined, { runId, reason }),
+  syncPr: (id: string) =>
+    request<Pick<WorkContext, 'reviewPrs'>>(works + '/' + encodeURIComponent(id) + '/sync-pr', undefined, {}),
   workContext: (id: string, signal: AbortSignal) =>
     request<WorkContext>(works + '/' + encodeURIComponent(id) + '?context=1', signal),
   resolve: (

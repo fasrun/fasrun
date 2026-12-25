@@ -100,7 +100,11 @@ export function WorkDetailPage({
   };
 
   const latest = workExecutions.find((e) => e.id === work.latestExecutionId);
-  const decision = getDecision?.(work.id);
+  const pendingDecision = getDecision?.(work.id);
+  const decision =
+    work.phase === 'execution' && ['waiting_input', 'needs_human'].includes(pendingDecision?.kind ?? '')
+      ? undefined
+      : pendingDecision;
   const pendingPr = work.status === 'pending_review' && work.reviewPrs.find((pr) => pr.status === 'pending_review');
   const activity = [
     ...workExecutions.map((e) => ({
@@ -423,6 +427,8 @@ export function WorkDetailPage({
                           approved: '已批准',
                           merged: '已合并',
                           pending_review: '待评审',
+                          auto_released: '规则放行',
+                          closed: '已关闭',
                           changes_requested: '要求修改',
                         }[pr.status]
                       }

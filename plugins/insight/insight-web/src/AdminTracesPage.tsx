@@ -15,6 +15,7 @@ import {
 } from '@fasrun/ui';
 import type { InsightTracesActions, InsightTracesStateSnapshot, ObservableTraceModel } from './types.js';
 
+const textAttribute = (value: unknown) => (typeof value === 'string' ? value : '');
 type TraceStatusFilter = 'all' | 'error' | 'running' | 'ok';
 
 export interface AdminTracesPageProps {
@@ -152,6 +153,8 @@ export function AdminTracesPage({
                 执行: s.executionId === current?.executionId ? current.executionCode : '',
                 控制流: s.controlFlowVersion ?? '',
                 步骤: s.stepId ?? '',
+                模型: textAttribute(s.attributes['gen_ai.response.model'] ?? s.attributes['gen_ai.request.model']),
+                路由依据: textAttribute(s.attributes['fasrun.model.routing_reason']),
                 步骤实例: typeof s.attributes['stepRunId'] === 'string' ? s.attributes['stepRunId'] : '',
               },
               events: s.events.map((e) => ({

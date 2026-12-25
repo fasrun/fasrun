@@ -29,6 +29,7 @@ function toEnvTemplateRecord(row: typeof executionEnvTemplate.$inferSelect): Exe
     orgId: row.orgId,
     name: row.name,
     templateVersion: row.templateVersion,
+    ...(row.modelRouting ? { modelRouting: row.modelRouting } : {}),
     executorChain: [...row.executorChain],
     // Compatibility for the original, unedited system sandboxes only.
     callModePreference:
@@ -99,6 +100,12 @@ function toExecutionRunRecord(row: typeof executionRun.$inferSelect): ExecutionR
     lastSeqAcked: row.lastSeqAcked,
     agentIdentityId: row.agentIdentityId,
     modelKeyId: row.modelKeyId,
+    requestedModel: row.requestedModel,
+    resolvedModel: row.resolvedModel,
+    actualModel: row.actualModel,
+    reasoningEffort: row.reasoningEffort,
+    modelTier: row.modelTier,
+    modelRoutingReason: row.modelRoutingReason,
     usageSummary: row.usageSummary ? { ...row.usageSummary } : null,
     outputDataRef: row.outputDataRef,
     evidenceRefs: [...row.evidenceRefs],
@@ -162,6 +169,7 @@ export interface EnvironmentRepository {
     progress: {
       status?: 'running' | 'waiting_input';
       activeElapsedMs?: number;
+      actualModel?: string;
       usageSummary?: ExecutionRunRecord['usageSummary'];
       outputDataRef?: string;
     },
@@ -172,6 +180,12 @@ export interface EnvironmentRepository {
     readonly template: ExecutionEnvTemplateInput;
     readonly createdBy: string;
   }): Promise<ExecutionEnvTemplateRecord>;
+  updateTemplateModels(
+    orgId: string,
+    id: string,
+    version: number,
+    config: Pick<ExecutionEnvTemplateInput, 'modelRouting' | 'executorChain' | 'allowedModels' | 'callModePreference'>,
+  ): Promise<boolean>;
   findEnvTemplateById(orgId: string, templateId: string): Promise<ExecutionEnvTemplateRecord | undefined>;
   listEnvTemplates(orgId: string): Promise<readonly ExecutionEnvTemplateRecord[]>;
 
@@ -258,6 +272,7 @@ export function createEnvironmentRepository(
           orgId: input.orgId,
           name: input.template.name,
           templateVersion: input.template.templateVersion,
+          modelRouting: input.template.modelRouting ?? null,
           executorChain: [...input.template.executorChain],
           callModePreference: input.template.callModePreference,
           allowApiFallback: input.template.allowApiFallback,
@@ -288,6 +303,22 @@ export function createEnvironmentRepository(
       });
     },
 
+    async updateTemplateModels(orgId, id, version, config) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .update(executionEnvTemplate)
+          .set({ ...config, version: version + 1, updatedAt: new Date() })
+          .where(
+            and(
+              eq(executionEnvTemplate.id, id),
+              eq(executionEnvTemplate.orgId, orgId),
+              eq(executionEnvTemplate.version, version),
+            ),
+          )
+          .returning({ id: executionEnvTemplate.id });
+        return rows.length === 1;
+      });
+    },
     async findEnvTemplateById(orgId, templateId) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
@@ -856,6 +887,7 @@ export async function memberNodeRuns(db: OrgScopedDatabaseService, orgId: string
         attemptNumber: executionRun.attemptNumber,
         startedAt: executionRun.startedAt,
         executor: executionRun.executorKey,
+        model: sql<string | null>`coalesce(${executionRun.actualModel},${executionRun.resolvedModel})`,
         callMode: executionRun.callMode,
         createdAt: executionRun.createdAt,
         finishedAt: executionRun.finishedAt,

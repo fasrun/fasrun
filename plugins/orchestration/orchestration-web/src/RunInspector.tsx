@@ -1,3 +1,4 @@
+import { runModel } from './run-model.js';
 import { terminalIdentity } from './terminal-stream.js';
 import { RunTerminal } from './RunTerminal.js';
 import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
@@ -212,6 +213,7 @@ export function RunHeading(
             </span>
           )
         )}
+        {run && <span>{runModel(run).description}</span>}
         {branch && (
           <span>
             <GitBranch size={13} />
@@ -238,20 +240,19 @@ export function RunBody(
     controls: ReactNode;
     timeline: ReactNode;
     decision: WorkDecision | undefined;
-    waited: string;
     fallback: ReactNode;
     error: ReactNode;
   },
 ) {
-  const { work, run, context, decision, waited } = props;
+  const { work, run, context, decision } = props;
   const { agent, mode, usage, usageTitle, status, state, machine, machineTitle, branch, branchName, title } =
     runSummary(props);
-  const [chat, setChat] = useState(false);
+  const [chat, setChat] = useState(!!decision || (run?.status === 'waiting_input' && !!props.fallback));
   const [query, setQuery] = useState('');
   const { logs, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);
   const reported = useMemo(() => terminalIdentity(logs), [logs]);
   const version = reported.version || run?.executorVersion || run?.installedVersion;
-  const model = reported.model || (run?.model === 'unknown' ? undefined : run?.model);
+  const model = (run ? runModel(run).id : undefined) ?? reported.model;
   const canReadLogs = !!run && !!context?.loadLogs && state !== 'queued';
   const showStream = !chat && canReadLogs && !!logs?.length;
   const lineCount = logs?.reduce((total, item) => total + item.text.replace(/\n$/, '').split('\n').length, 0);
@@ -279,6 +280,8 @@ export function RunBody(
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)) ?? [];
   const match = (s: string) => s.toLowerCase().includes(query.trim().toLowerCase());
   const filtered = events.filter((e) => match(e.action));
+  const history = context?.conversations?.filter((c) => c.runId === run?.id) ?? [];
+  const messages = history.filter((c) => match(c.question + ' ' + c.answer));
   const showQuestion =
     decision && match([decision.prompt, author, time, ...decision.options.map((o) => o.label)].join(' '));
   const showPrompt = match(work.key + ' ' + work.title);
@@ -288,6 +291,13 @@ export function RunBody(
   const specVersion = Math.max(0, ...(context?.layers ?? []).map((l) => l.version));
   const fields = [
     ['执行器', agent],
+    ...(run
+      ? [
+          ['模型', runModel(run).label],
+          ['推理强度', runModel(run).effort ?? '默认'],
+          ['路由依据', run.modelRoutingReason ?? '未记录'],
+        ]
+      : []),
     ['机器', machine, machineTitle || machine],
     ['模型调用', mode === '团队 API' ? '团队 API · 经模型网关' : mode],
     [run ? '分支' : '目标分支', branch ?? '—', branchName],
@@ -371,22 +381,38 @@ export function RunBody(
                 (!context ? (
                   '正在读取执行记录…'
                 ) : chat ? (
-                  showQuestion ? (
-                    <article className="wr-message">
-                      <header>
-                        {author}
-                        {time && (
-                          <>
-                            {' '}
-                            · <time dateTime={decision.createdAt}>{time}</time>
-                          </>
-                        )}
-                      </header>
-                      {run ? decision.prompt : decision.prompt.replace(/\s*\r?\n\s*/g, ' ')}
-                    </article>
-                  ) : (
-                    <div className="wr-empty">{decision ? '没有匹配的消息' : '暂无对话消息。'}</div>
-                  )
+                  <>
+                    {messages.map((m) => (
+                      <article className="wr-message" key={m.id}>
+                        <header>
+                          {author} · {new Date(m.createdAt).toLocaleString()}
+                        </header>
+                        {m.question}
+                        <header>我 {m.resolvedAt && new Date(m.resolvedAt).toLocaleString()}</header>
+                        {m.answer}
+                      </article>
+                    ))}
+                    {showQuestion ? (
+                      <article className="wr-message">
+                        <header>
+                          {author}
+                          {time && (
+                            <>
+                              {' '}
+                              · <time dateTime={decision.createdAt}>{time}</time>
+                            </>
+                          )}
+                        </header>
+                        {run ? decision.prompt : decision.prompt.replace(/\s*\r?\n\s*/g, ' ')}
+                      </article>
+                    ) : (
+                      !messages.length && (
+                        <div className="wr-empty">
+                          {decision || history.length ? '没有匹配的消息' : '暂无对话消息。'}
+                        </div>
+                      )
+                    )}
+                  </>
                 ) : (
                   <>
                     <div className="wr-intro">
@@ -469,38 +495,28 @@ export function RunBody(
                         </div>
                       ))
                     )}
-                    {showQuestion && (
-                      <div className="wr-event wr-ask">
-                        <strong>{run ? '执行提问' : '澄清提问'}</strong>
-                        <code>（等待输入）</code>
-                        <small>{waited}</small>
-                      </div>
-                    )}
                     {!context.loadLogs && query.trim() && !showPrompt && !filtered.length && !showQuestion && (
                       <small>没有匹配的记录</small>
                     )}
                   </>
                 ))}
-              {decision && showQuestion && (!chat || !decision.custom || selected?.requireNote) && (
+              {chat && decision && showQuestion && decision.options.length > 0 && (
                 <div className="wr-question">
-                  {!chat && <div>{decision.prompt}</div>}
-                  {decision.options.length > 0 && (
-                    <div className="wi-line">
-                      {decision.options.map((option, index) => (
-                        <button
-                          key={option.id}
-                          disabled={decision.busy}
-                          aria-pressed={option.requireNote ? selected === option : undefined}
-                          onClick={() => (option.requireNote ? open(option.id) : submit(option))}
-                        >
-                          <span>[{index + 1}]</span> {option.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <div className="wi-line">
+                    {decision.options.map((option, index) => (
+                      <button
+                        key={option.id}
+                        disabled={decision.busy}
+                        aria-pressed={option.requireNote ? selected === option : undefined}
+                        onClick={() => (option.requireNote ? open(option.id) : submit(option))}
+                      >
+                        <span>[{index + 1}]</span> {option.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
-              {props.fallback}
+              {chat && props.fallback}
             </div>
             {!chat && (
               <div className="wi-line wr-bar wr-bottom">
@@ -511,39 +527,41 @@ export function RunBody(
               </div>
             )}
           </div>
-          <form
-            className="wi-line wr-compose"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (canReply && showQuestion) submit(selected?.requireNote ? selected : undefined);
-            }}
-          >
-            <input
-              ref={input}
-              aria-label="回答当前提问"
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              disabled={!canReply || !showQuestion}
-              placeholder={
-                selected?.requireNote
-                  ? selected.label + ' · 请补充说明'
-                  : !decision
-                    ? '暂无可回答的提问'
-                    : !decision.custom
-                      ? '请在上方选择回答'
-                      : !run
-                        ? '输入澄清回答…'
-                        : '回答当前提问，例如：先跑全部单元测试再提交…'
-              }
-            />
+          {chat && decision && (decision.custom || selected?.requireNote) && (
+            <form
+              className="wi-line wr-compose"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (canReply && showQuestion) submit(selected?.requireNote ? selected : undefined);
+              }}
+            >
+              <input
+                ref={input}
+                aria-label="回答当前提问"
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+                disabled={!canReply || !showQuestion}
+                placeholder={
+                  selected?.requireNote
+                    ? selected.label + ' · 请补充说明'
+                    : !decision
+                      ? '暂无可回答的提问'
+                      : !decision.custom
+                        ? '请在上方选择回答'
+                        : !run
+                          ? '输入澄清回答…'
+                          : '回答当前提问，例如：先跑全部单元测试再提交…'
+                }
+              />
 
-            {props.controls}
-            <button className="wi-brand" type="submit" disabled={!canReply || !showQuestion || !answer.trim()}>
-              <Send size={13} />
-              发送
-            </button>
-          </form>
-          {confirmation}
+              <button className="wi-brand" type="submit" disabled={!canReply || !showQuestion || !answer.trim()}>
+                <Send size={13} />
+                发送
+              </button>
+            </form>
+          )}
+          {props.controls && <div className="wi-line wr-controls">{props.controls}</div>}
+          {chat && confirmation}
         </section>
       </div>
     </div>

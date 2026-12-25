@@ -147,3 +147,4 @@ export {
   type NodeExecutionHandle,
   type NodeExecutionRunner,
 } from './application/execution-runner.js';
+export { resolveExecutionModel } from './application/model-router.js';

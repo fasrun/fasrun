@@ -35,6 +35,7 @@ export {
   type ExecutionHookConfig,
   type ExecutionNodeDeclaration,
   type ExecutionNodeRecord,
+  type ExecutionModelFields,
   type ExecutionRunRecord,
   type ExecutionRunStatus,
   type ExecutionUsageSummary,

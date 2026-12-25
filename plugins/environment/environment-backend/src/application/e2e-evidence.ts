@@ -542,6 +542,18 @@ export async function runE2eVerificationStep(input: RunE2eVerificationInput): Pr
     attemptNumber: input.attemptNumber,
   });
 
+  if (evidenceRefs.length) {
+    // Only retain the non-secret capture metadata. Object authorization stays with execution_run.evidence_refs.
+    const manifest = {
+      status: exitCode === 0 && !timedOut ? 'passed' : 'failed',
+      testAccountMask: issuedSessionId ? '••••' : null,
+      captured: Object.fromEntries(artifacts.map((a) => [a.ref, a.capturedAt])),
+    };
+    await input.fileStorage.put(
+      'evidence/' + input.orgId + '/' + input.runId + '/manifest.json',
+      Buffer.from(JSON.stringify(manifest)),
+    );
+  }
   if (evidenceRefs.length > 0 && input.onEvidencePersisted) {
     await input.onEvidencePersisted(evidenceRefs);
   }

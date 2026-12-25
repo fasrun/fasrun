@@ -1,0 +1,436 @@
+import type { FileStorageService } from '@fasrun/backend-plugin-api';
+import type { GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
+import { redactNodeText } from '@fasrun/plugin-environment-backend';
+import {
+  computeDeterministicRiskFloor,
+  evaluateAiReviewRiskAdjustment,
+  validatePlan,
+  createAiReviewStepEntry,
+} from '@fasrun/plugin-orchestration-backend';
+import type { AiReviewFinding, PlanDocument, StepRunRecord } from '@fasrun/plugin-orchestration-common';
+import { matchesFasfilePathPattern, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
+
+export function planTasks(tasks: string, requirements: string, goal: string) {
+  const matches = (value: string, re: RegExp) =>
+    [...value.matchAll(re)].map((m) => redactNodeText(m[1], 500)).filter(Boolean);
+  const list = matches(tasks, /^\s*[-*]\s+\[ \]\s+(T\d+\b[^\n]*)/gm);
+  const req = matches(requirements, /^\s*(?:#+\s+|[-*]\s+)?(R-[\w-]+\s+[^\n]+)/gm);
+  return [
+    ...new Set(list.length ? list : req.length ? req : matches(goal, /^\s*(?:[-*]\s+|\d+[.、]\s*)?(.+)$/gm)),
+  ].slice(0, 100);
+}
+export function executionPlan(workflowVersion: string, tasks: string[], connected: boolean, raw: string): PlanDocument {
+  const parsed = parseAndValidateFasfile(raw);
+  const policy = parsed.ok ? parsed.document : undefined;
+  const defs = [
+    ['execute_work', 'agent', 'execution.run', '编码实现并提交至隔离分支'],
+    ['check_execution_scope', 'system', 'spec.check_execution_scope', '核对变更范围与仓库检查'],
+    ['ai_review', 'agent', 'review.ai_review', 'AI 代码评审'],
+    ['open_code_pr', 'system', 'connect.open_code_pr', '推送分支并创建或更新代码 PR'],
+    [
+      'merge_review_gate',
+      'human_gate',
+      connected ? 'gate.merge_approval' : 'gate.acceptance',
+      connected ? '等待 CI 与人工评审确认' : '人工验收',
+    ],
+    ['archive_spec', 'system', 'spec.archive', '归档规格与交付记录'],
+  ] as const;
+  const required = policy?.quality_gates?.['required_checks'];
+  return {
+    schemaVersion: 1,
+    phase: 'execution',
+    workflowVersion,
+    initialInputs: {},
+    metadata: {
+      planTasks: tasks,
+      titles: Object.fromEntries(defs.map(([id, , , title]) => [id, title])),
+      connected,
+      requiredChecks: Array.isArray(required) ? required.filter((x) => typeof x === 'string') : [],
+      reviewRuleCount: policy?.review_rules.length ?? 0,
+    },
+    steps: defs.map(([id, kind, catalogKey], index) => ({
+      id,
+      kind,
+      catalogKey,
+      catalogVersion: '1.0.0',
+      inputs: {},
+      outputs: {},
+      dependsOn: index ? [defs[index - 1]![0]] : [],
+      requiredPermissions: [id === 'execute_work' || id === 'open_code_pr' ? 'work.create' : 'work.view'],
+      ...(kind === 'agent' && tasks.length ? { taskRefs: taskKeys(tasks) } : {}),
+      ...(kind === 'human_gate'
+        ? { gate: { requiredRoles: [connected ? 'independent_reviewer' : 'member'], timeoutSeconds: 86400 } }
+        : {}),
+    })),
+  };
+}
+function taskKeys(tasks: string[]) {
+  return tasks.map((t, i) => /^(T\d+|R-[\w-]+)/.exec(t)?.[0] ?? 'goal-' + (i + 1));
+}
+const catalog = new Map<string, 'agent' | 'system' | 'human_gate'>([
+  ['execution.run', 'agent'],
+  ['review.ai_review', 'agent'],
+  ['spec.check_execution_scope', 'system'],
+  ['connect.open_code_pr', 'system'],
+  ['spec.archive', 'system'],
+  ['gate.acceptance', 'human_gate'],
+  ['gate.merge_approval', 'human_gate'],
+]);
+export function validateControlFlowPlan(
+  plan: PlanDocument,
+  tasks: string[],
+  permissions: readonly string[],
+  remaining: number | undefined,
+  connected: boolean,
+) {
+  const result = validatePlan(plan, {
+    grantedPermissions: permissions,
+    stepCatalog: {
+      getStep(key, version) {
+        const kind = catalog.get(key);
+        return kind && version === '1.0.0'
+          ? {
+              kind,
+              requiredPermissions: [
+                key === 'execution.run' || key === 'connect.open_code_pr' ? 'work.create' : 'work.view',
+              ],
+            }
+          : undefined;
+      },
+    },
+    specTasks: taskKeys(tasks),
+    requiredGateRoles: [connected ? 'independent_reviewer' : 'member'],
+    budget: {
+      remainingCents: remaining ?? Number.MAX_SAFE_INTEGER,
+      hardCapCents: remaining ?? Number.MAX_SAFE_INTEGER,
+    },
+  });
+  const issues = [...result.issues];
+  if (remaining !== undefined && remaining <= 0)
+    issues.push({ category: 'budget', code: 'budget.exhausted', message: '团队 API 硬性预算已耗尽' });
+  const details = {
+    structure: ['结构', plan.steps.length + ' 步，已核对目录、依赖及无环性'],
+    permission: ['权限', '已核对工作授权与 Agent 审批限制'],
+    budget: [
+      '预算',
+      remaining === undefined
+        ? '无适用硬限额，按执行时策略复核'
+        : '剩余硬限额 ' + (remaining / 100).toFixed(2) + ' USD，派工时复核',
+    ],
+    spec_coverage: ['规格覆盖', tasks.length + ' 项已确认任务'],
+    gate: ['关卡', connected ? '独立评审关卡及超时配置' : '人工验收关卡及超时配置'],
+  };
+  plan.metadata!['validationChecks'] = Object.entries(details).map(([key, [label, description]]) => {
+    const errors = issues.filter((i) => i.category === key);
+    return {
+      key,
+      label,
+      passed: errors.length === 0,
+      detail: errors.length ? errors.map((i) => i.message).join(' · ') : description,
+    };
+  });
+  return { validationOk: !issues.length, validationIssues: issues.map((i) => ({ ...i })) };
+}
+export function policyFor(raw: string) {
+  const parsed = parseAndValidateFasfile(raw);
+  const doc = parsed.ok ? parsed.document : undefined;
+  const excluded = [...(doc?.forbidden_paths ?? []), ...(doc?.security_overrides?.excluded_paths ?? [])];
+  const risk = [...(doc?.high_risk_paths ?? []), ...(doc?.protected_paths ?? [])];
+  return {
+    risk,
+    rules: doc?.review_rules ?? [],
+    invalid: !!raw && !parsed.ok,
+    forbidden: (path: string) => excluded.some((p) => matchesFasfilePathPattern(path, p)),
+    highRisk: (path: string) => risk.some((p) => matchesFasfilePathPattern(path, p)),
+  };
+}
+const sha = (value: unknown) => (typeof value === 'string' && /^[a-f0-9]{40}$/.test(value) ? value : '');
+export async function collectDelivery(
+  payload: Record<string, unknown>,
+  storage: FileStorageService,
+  branchName: string,
+) {
+  const baseCommitSha = sha(payload['baseCommitSha']),
+    commitSha = sha(payload['commitSha']);
+  const files = payload['changedFiles'];
+  const valid =
+    Array.isArray(files) &&
+    files.length <= 2000 &&
+    files.every(
+      (s): s is string =>
+        typeof s === 'string' &&
+        s.length <= 1024 &&
+        !/[\\\r\n]/.test(s) &&
+        s.split('/').every((p) => p && p !== '.' && p !== '..' && p !== '.git'),
+    );
+  const changedFiles = valid ? files : [];
+  const bundle = payload['bundleBase64'];
+  let bundleRef: string | undefined;
+  if (typeof bundle === 'string' && bundle.length <= 11184812 && baseCommitSha && commitSha) {
+    const bytes = Buffer.from(bundle, 'base64');
+    const header = bytes.subarray(0, bytes.indexOf('\n\n')).toString().split('\n');
+    if (
+      bytes.length <= 8388608 &&
+      bytes.toString('base64') === bundle &&
+      header.length === 3 &&
+      header[0] === '# v2 git bundle' &&
+      header[1]?.split(' ')[0] === '-' + baseCommitSha &&
+      header[2] === commitSha + ' HEAD'
+    ) {
+      bundleRef = (await storage.putImmutable!(bytes)).key;
+    }
+  }
+  const checks = Array.isArray(payload['checks'])
+    ? payload['checks'].slice(0, 100).map((item: { name?: unknown; status?: unknown } | null) => ({
+        name: redactNodeText(item?.name, 128),
+        status: item?.status === 'passed' ? 'passed' : 'failed',
+      }))
+    : [];
+  const lines = payload['linesChanged'];
+  const linesChanged = typeof lines === 'number' && Number.isSafeInteger(lines) && lines >= 0 ? lines : undefined;
+  return {
+    checks,
+    linesChanged,
+    baseCommitSha,
+    commitSha,
+    branchName,
+    changedFiles,
+    diffStat: redactNodeText(payload['diffStat'], 16384),
+    commitSubject: redactNodeText(payload['commitSubject'], 512),
+    bundleRef,
+    bundleTruncated: payload['bundleTruncated'] === true,
+    checksPassed: payload['checksPassed'] === true,
+    commitCount: Number.isSafeInteger(payload['newCommitCount']) ? Number(payload['newCommitCount']) : 0,
+  };
+}
+export type Delivery = Awaited<ReturnType<typeof collectDelivery>>;
+export function checkScope(data: Delivery, raw: string) {
+  const policy = policyFor(raw);
+  const outside = data.changedFiles.filter(policy.forbidden);
+  const passed =
+    !policy.invalid &&
+    !!data.baseCommitSha &&
+    !!data.commitSha &&
+    data.baseCommitSha !== data.commitSha &&
+    data.commitCount > 0 &&
+    data.changedFiles.length > 0 &&
+    !outside.length &&
+    data.checksPassed &&
+    data.checks.every((c) => c.status === 'passed') &&
+    !!(data.bundleRef || data.bundleTruncated);
+  return {
+    passed,
+    changedFilesCount: data.changedFiles.length,
+    outOfScopeFilesCount: outside.length,
+    summary: passed ? '提交、变更范围与仓库检查通过' : '提交证据缺失、变更超出范围或仓库检查未通过',
+  };
+}
+export function cleanFindings(input: unknown) {
+  const invalid = [
+    {
+      file: '仓库',
+      severity: 'blocking',
+      message: '未收到有效的 AI 评审报告，请检查执行器版本和输出后重试。',
+      line: 0,
+      suggestion: '',
+      ruleId: '',
+    },
+  ];
+  if (!Array.isArray(input) || input.length > 100) return invalid;
+  const result: typeof invalid = [];
+  for (const item of input as unknown[]) {
+    if (!item || typeof item !== 'object') return invalid;
+    const x = item as Record<string, unknown>;
+    const severity = x['severity'],
+      file = x['file'],
+      message = x['message'],
+      line = x['line'];
+    if (
+      typeof file !== 'string' ||
+      typeof message !== 'string' ||
+      !message.trim() ||
+      typeof severity !== 'string' ||
+      !['blocking', 'critical', 'info', 'warning'].includes(severity)
+    )
+      return invalid;
+    result.push({
+      file: redactNodeText(file, 1024),
+      line: typeof line === 'number' && Number.isSafeInteger(line) && line > 0 ? line : 0,
+      suggestion: redactNodeText(x['suggestion'], 512),
+      severity,
+      ruleId: redactNodeText(x['ruleId'], 100),
+      message: redactNodeText(message, 256),
+    });
+  }
+  return result;
+}
+export async function reviewDelivery(
+  data: Delivery,
+  raw: string,
+  report: unknown,
+  ctx: { orgId: string; actorId: string; workId: string; requestId: string; repo: string },
+) {
+  const policy = policyFor(raw);
+  const reviewer = createAiReviewStepEntry({
+    getReviewer: () => ({
+      review({ matchedReviewRules }) {
+        const findings: AiReviewFinding[] = [];
+        for (const item of cleanFindings(report)) {
+          const rule = matchedReviewRules.find((r) => r.id === item.ruleId);
+          findings.push({
+            ...(Number.isSafeInteger(item.line) && item.line > 0 ? { line: item.line } : {}),
+            ...(item.suggestion ? { suggestion: item.suggestion } : {}),
+            file: data.changedFiles.includes(item.file) ? item.file : '仓库',
+            ...(rule ? { ruleId: rule.id, domain: rule.domain } : {}),
+            severity:
+              rule?.severity === 'blocking' || ['blocking', 'critical'].includes(item.severity)
+                ? 'blocking'
+                : item.severity === 'info'
+                  ? 'info'
+                  : 'warning',
+            message: redactNodeText(item.message, 256),
+          });
+        }
+        return Promise.resolve({ findings });
+      },
+    }),
+  });
+  const { outputs, metadata } = await reviewer.execute({
+    ...ctx,
+    stepId: 'ai_review',
+    inputs: { repo: ctx.repo, changedFiles: data.changedFiles, reviewRules: policy.rules, diff: data.diffStat },
+    inputLabels: {},
+  });
+  const count = Number(outputs['blockingCount']);
+  const findings = outputs['findings'] as AiReviewFinding[];
+  const signals = computeDeterministicRiskFloor({ ...riskInputs(data), highRiskPatterns: policy.risk });
+  const adjustment = evaluateAiReviewRiskAdjustment(signals.deterministicFloor, { findings });
+  const score = adjustment.finalScore;
+  return {
+    ...metadata,
+    reviewKind: 'ai_review',
+    countsAsHumanApproval: false,
+    event: 'COMMENT',
+    findings,
+    counts: { blocking: count, warning: adjustment.warningCount, info: adjustment.infoCount },
+    comment: String(outputs['markdownBody']),
+    aiBlockingIssuesCount: count,
+    fasfileReviewRulesApplied: outputs['matchedRuleIds'] as string[],
+    aiReviewSummary:
+      'AI 评审' +
+      (count ? '未通过' : '通过') +
+      '（' +
+      count +
+      ' 阻塞 · ' +
+      adjustment.warningCount +
+      ' 警告 · ' +
+      adjustment.infoCount +
+      ' 提示）',
+    riskScore: score,
+    riskLevel: score >= 60 ? 'high' : score >= 20 ? 'medium' : 'low',
+    riskSignals: riskSignals(signals, adjustment.aiDelta),
+  };
+}
+export function riskInputs(data: Delivery) {
+  return {
+    changedFiles: data.changedFiles,
+    linesChanged: data.linesChanged ?? 0,
+    coverageDeltaPercent: 0,
+    testsAddedOrModified: data.changedFiles.some((f) => /(?:^|[._/])(?:tests?|spec|__tests__)(?:[._/]|$)/i.test(f)),
+  };
+}
+export function riskSignals(s: ReturnType<typeof computeDeterministicRiskFloor>, delta: number) {
+  return [
+    { name: '变更文件', value: String(s.fileCount), delta: s.fileScore },
+    { name: '增删行数', value: String(s.linesChanged), delta: s.lineScore },
+    { name: '高风险路径', value: s.matchedHighRiskPaths.join('、') || '未命中', delta: s.highRiskPathScore },
+    { name: '测试变更', value: s.missingTestScore ? '未发现' : '已发现', delta: s.missingTestScore },
+    { name: 'AI 补充分', value: String(delta), delta },
+  ].map((v) => ({ ...v, level: v.delta >= 20 ? 'risk' : v.delta ? 'warn' : 'ok' }));
+}
+export type Review = Awaited<ReturnType<typeof reviewDelivery>>;
+export function prView(
+  pr: GithubPrSnapshot,
+  repo: string,
+  delivery: Delivery,
+  review: Review,
+  scope: ReturnType<typeof checkScope>,
+  requiredChecks: string[],
+  triggerAccounts: string[],
+) {
+  const independentReviewers = pr.reviewers
+    .filter(
+      (r) =>
+        r.state === 'APPROVED' &&
+        !triggerAccounts.includes(r.login.toLowerCase()) &&
+        !triggerAccounts.includes(r.externalId ?? ''),
+    )
+    .map((r) => r.login);
+  const changes = pr.reviewers.some((r) => r.state === 'CHANGES_REQUESTED');
+  const checks = [
+    ...pr.checks,
+    ...requiredChecks.filter((n) => !pr.checks.some((c) => c.name === n)).map((name) => ({ name, status: 'running' })),
+  ];
+  const { comment, ...assessment } = review;
+  void comment;
+  return {
+    ...pr,
+    ...assessment,
+    id: 'pr-' + pr.prNumber,
+    kind: 'code',
+    order: 1,
+    ciSummary: {
+      passed: checks.filter((c) => c.status === 'passed').length,
+      total: checks.length,
+      failed: checks.filter((c) => c.status === 'failed').length,
+    },
+    repository: repo,
+    triggerMemberName: pr.author,
+    mergeApprover: '',
+    changedFiles: delivery.changedFiles,
+    independentReviewers,
+    externalChecks: checks,
+    executionScopeCheck: scope,
+    status: pr.merged
+      ? 'merged'
+      : pr.state !== 'open'
+        ? 'closed'
+        : changes
+          ? 'changes_requested'
+          : independentReviewers.length
+            ? 'approved'
+            : 'pending_review',
+    ready:
+      (pr.merged || pr.state === 'open') &&
+      !changes &&
+      independentReviewers.length > 0 &&
+      checks.length > 0 &&
+      checks.every((c) => c.status === 'passed') &&
+      scope.passed &&
+      review.aiBlockingIssuesCount === 0,
+  };
+}
+export type ReviewPr = ReturnType<typeof prView>;
+export function deliveryContext(steps: readonly StepRunRecord[]) {
+  const by = (id: string) => steps.find((s) => s.stepId === id);
+  const data = by('execute_work')?.metadata['delivery'] as Delivery | undefined;
+  const review = by('ai_review')?.metadata['review'] as Review | undefined;
+  const pr = by('open_code_pr')?.metadata['pr'] as ReviewPr | undefined;
+  return {
+    reviewPrs: pr ? [pr] : [],
+    deliverySummary: data
+      ? {
+          branchName: data.branchName,
+          commitSha: data.commitSha,
+          commitSubject: data.commitSubject,
+          diffStat: data.diffStat,
+          changedFiles: data.changedFiles,
+          prSkippedReason: by('open_code_pr')?.metadata['prSkippedReason'],
+          aiReviewSummary: review?.aiReviewSummary,
+          aiBlockingIssuesCount: review?.aiBlockingIssuesCount,
+          scopePassed: by('check_execution_scope')?.status === 'completed',
+          accepted: by('merge_review_gate')?.status === 'completed',
+        }
+      : undefined,
+  };
+}

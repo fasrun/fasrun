@@ -53,6 +53,7 @@ export interface OutboxChannelDeliveryAdapter {
 }
 
 export interface CreateTodoNotificationServiceOptions {
+  readonly beforeResolve?: (input: ResolveTodoInput, gateId: string) => Promise<void>;
   readonly onTodoResolved?: (
     event: Pick<
       ResolveTodoInput,
@@ -224,6 +225,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         ...(input.answerText !== undefined ? { answerText: input.answerText } : {}),
       };
 
+      await options.beforeResolve?.(input, targetGateId);
       const outcome = await options.repository.resolveGateTodosAtomically({
         orgId: input.orgId,
         gateId: targetGateId,

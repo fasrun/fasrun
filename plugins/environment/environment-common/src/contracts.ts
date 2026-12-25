@@ -40,11 +40,25 @@ export const QUEUE_REASONS = [
 export const QueueReasonSchema = z.enum(QUEUE_REASONS);
 export type QueueReason = z.infer<typeof QueueReasonSchema>;
 
+const modelId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/);
+const effort = z.enum(['low', 'medium', 'high']);
+const modelRouting = z
+  .object({
+    mode: z.enum(['auto', 'fixed']),
+    tiers: z
+      .partialRecord(
+        z.enum(['fast', 'balanced', 'frontier']),
+        z.partialRecord(ExecutorKeySchema, z.object({ model: modelId, reasoningEffort: effort.optional() }).strict()),
+      )
+      .optional(),
+  })
+  .strict();
 export const ExecutorChainEntrySchema = z
   .object({
     executor: ExecutorKeySchema,
     maxAttempts: z.number().int().min(1).max(10).default(2),
-    model: z.string().min(1).optional(),
+    model: modelId.optional(),
+    reasoningEffort: effort.optional(),
   })
   .strict();
 export type ExecutorChainEntry = z.infer<typeof ExecutorChainEntrySchema>;
@@ -72,6 +86,7 @@ export const ExecutionEnvTemplateInputSchema = z
   .object({
     name: z.string().min(1).max(120),
     templateVersion: z.string().min(1).max(40).default('1.0.0'),
+    modelRouting: modelRouting.optional(),
     executorChain: z.array(ExecutorChainEntrySchema).min(1),
     callModePreference: CallModePreferenceSchema.default('personal_first'),
     allowApiFallback: z.boolean().default(true),
@@ -93,6 +108,7 @@ export interface ExecutionEnvTemplateRecord {
   readonly orgId: string;
   readonly name: string;
   readonly templateVersion: string;
+  readonly modelRouting?: z.infer<typeof modelRouting>;
   readonly executorChain: readonly ExecutorChainEntry[];
   readonly callModePreference: CallModePreference;
   readonly allowApiFallback: boolean;
@@ -168,7 +184,15 @@ export interface ExecutionUsageSummary {
   readonly estimatedCostCents?: number;
 }
 
-export interface ExecutionRunRecord {
+export interface ExecutionModelFields {
+  requestedModel?: string | null;
+  resolvedModel?: string | null;
+  actualModel?: string | null;
+  reasoningEffort?: 'low' | 'medium' | 'high' | null;
+  modelTier?: 'fast' | 'balanced' | 'frontier' | 'explicit' | 'cli_default' | null;
+  modelRoutingReason?: string | null;
+}
+export interface ExecutionRunRecord extends ExecutionModelFields {
   readonly executionCode: string;
   readonly id: string;
   readonly orgId: string;

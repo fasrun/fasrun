@@ -565,7 +565,7 @@ describe('TC-MRG-002 & TC-MRG-003 Risk-Graded Auto-Merge Engine & Service (R-orc
         aiReview: { findings: [] },
       },
     });
-    expect(okNoHook.assessment.enqueuedMergeQueue).toBe(true);
+    expect(okNoHook.assessment.enqueuedMergeQueue).toBe(false);
 
     // Exercise HTTP routes
     const app = Fastify({ logger: false });

@@ -46,6 +46,7 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
           : []),
       ];
 
+      if (ctx.reasoningEffort) args.push('-c', 'model_reasoning_effort=' + JSON.stringify(ctx.reasoningEffort));
       if (ctx.model) {
         args.push('-m', ctx.model);
       }
@@ -76,6 +77,14 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
 
       const type = typeof parsed['type'] === 'string' ? parsed['type'] : '';
       const events: ExecutorStreamEvent[] = [];
+      if (
+        ['session_meta', 'thread.started', 'turn.started', 'turn.completed'].includes(type) &&
+        (type !== 'system' || parsed['subtype'] === 'init')
+      ) {
+        const model = parsed['model'] ?? (parsed['payload'] as Record<string, unknown> | undefined)?.['model'];
+        if (typeof model === 'string' && model !== 'unknown' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(model))
+          events.push({ type: 'model', model });
+      }
 
       if (type === 'thread.started' || type === 'turn.started') {
         events.push({ type: 'status', status: type });
@@ -133,7 +142,7 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
         return events;
       }
 
-      return [{ type: 'log', stream: 'stdout', text: line }];
+      return [...events, { type: 'log', stream: 'stdout', text: line }];
     },
   };
 }

@@ -19,6 +19,7 @@ import { MachineIcon, systemName, machineStatus, Heartbeat, HeartbeatClock } fro
 import { machineStyles } from './machine-styles.js';
 import { MachineDrawer, Join, type Selection } from './MachineDrawer.js';
 export interface MachineRun {
+  model?: string | null;
   id: string;
   workId: string;
   executionCode?: string;

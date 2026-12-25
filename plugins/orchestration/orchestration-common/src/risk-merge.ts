@@ -198,6 +198,7 @@ export interface MergeRiskAssessmentRecord {
 }
 
 export interface MergeRiskEvaluationResult {
+  readonly threshold?: number;
   readonly assessment: MergeRiskAssessmentRecord;
   readonly requiresRepair: boolean;
   readonly repairFeedback?: string;

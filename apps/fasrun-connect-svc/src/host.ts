@@ -55,6 +55,7 @@ export interface ConnectHostOptions {
   collaborationFetch?: typeof fetch;
   githubFetch?: typeof fetch;
   gitReader?: GitReader;
+  localPublishRepo?: string;
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
   plugins?: readonly BackendFeature[];
@@ -252,6 +253,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       adapter: GITHUB_PROVIDER_ADAPTER,
       gitHosts: config.get('GIT_HOSTS') ?? '',
       ...(options.gitReader ? { gitReader: options.gitReader } : {}),
+      ...(options.localPublishRepo ? { localPublishRepo: options.localPublishRepo } : {}),
       internalToken,
       ...(options.githubFetch ? { fetchFn: options.githubFetch } : {}),
     });

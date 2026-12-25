@@ -731,6 +731,7 @@ it('adopts a recommendation as a draft and asks before a high-risk submission', 
 
 it('keeps the execution number and source channels scoped to the selected inbox item', () => {
   const state = buildMainOrgState();
+  const open = vi.fn();
   const todo = state.todos.find((t) => t.status === 'pending')!;
   const work = state.works.find((w) => w.id === todo.workId)!;
   const { container, unmount } = renderElement(
@@ -753,6 +754,7 @@ it('keeps the execution number and source channels scoped to the selected inbox 
           { ...todo, id: 'unlinked', externalCardRefs: [] },
         ],
       }}
+      onOpenWork={open}
       actions={buildMockActions()}
       memberId={todo.assigneeMemberIds[0]!}
       canDecide
@@ -762,6 +764,13 @@ it('keeps the execution number and source channels scoped to the selected inbox 
     act(() => container.querySelector<HTMLButtonElement>('[data-testid="todo-row-' + id + '"]')!.click());
   try {
     click(todo.id);
+    expect(container.querySelector('.ib-choice')).toBeNull();
+    act(() =>
+      Array.from(container.querySelectorAll('button'))
+        .find((el) => el.textContent === '去回答')!
+        .click(),
+    );
+    expect(open).toHaveBeenCalledWith(todo.workId, 'executions');
     for (const code of ['WRK-1001', 'TDO-1001-4', 'EXE-1001-3']) expect(container.textContent).toContain(code);
     expect(container.querySelector('.ib-crumb')?.textContent).toContain('执行 #3 提问');
     expect(container.querySelector('.ib-buttons')?.textContent).toContain('飞书工单 PAY-2231');

@@ -1686,7 +1686,15 @@ function Workspace({
       getState: () => envStateRef.current,
       getMemberMachines: () => memberMachinesRef.current,
       getEnvTemplates: () =>
-        authSession ? (operationalRef.current.snapshot?.lists.templates ?? []) : envTemplatesRef.current,
+        authSession
+          ? (operationalRef.current.snapshot?.lists.templates ?? []).map((t) => ({
+              ...t,
+              saveModels: async (config: NonNullable<EnvTemplateAdminItem['modelConfig']>) => {
+                await portalApi.saveTemplateModels(t.id, t.version, config);
+                await operationalRef.current.refresh();
+              },
+            }))
+          : envTemplatesRef.current,
       ...(!authSession
         ? {
             onBumpEnvTemplateVersion: (templateId: string) => {

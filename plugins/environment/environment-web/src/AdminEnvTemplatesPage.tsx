@@ -2,7 +2,105 @@
 import { useState } from 'react';
 import { Button, Card, CostDisplay, Layers, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
 
+type ModelConfig = {
+  executorChain: { executor: string; maxAttempts: number; model?: string; reasoningEffort?: string }[];
+  allowedModels: string[];
+  modelRouting: { mode: string; tiers?: Record<string, unknown> };
+};
+function TemplateModels({
+  config,
+  save,
+}: {
+  config: ModelConfig;
+  save?: ((config: ModelConfig) => Promise<void>) | undefined;
+}) {
+  const [mode, setMode] = useState(config.modelRouting.mode);
+  const [status, setStatus] = useState('');
+  return (
+    <form
+      style={{ display: 'grid', gap: 10 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fields = new FormData(e.currentTarget);
+        const value = (key: string) => {
+          const field = fields.get(key);
+          return typeof field === 'string' ? field.trim() : '';
+        };
+        try {
+          const executorChain = config.executorChain.map(({ executor, maxAttempts }, idx) => ({
+            executor,
+            maxAttempts,
+            ...(value('model' + idx) ? { model: value('model' + idx) } : {}),
+            ...(value('effort' + idx) ? { reasoningEffort: value('effort' + idx) } : {}),
+          }));
+          const allowedModels = value('allow')
+            .split(/[，,\s]+/)
+            .filter(Boolean);
+          const tiers = JSON.parse(value('tiers') || '{}') as Record<string, unknown>;
+          if (!tiers || typeof tiers !== 'object' || Array.isArray(tiers)) throw Error();
+          setStatus('保存中');
+          void save?.({ executorChain, modelRouting: { mode, tiers }, allowedModels })
+            .then(() => setStatus('已保存'))
+            .catch(() => setStatus('保存失败，请检查权限、模型白名单和模板版本。'));
+        } catch {
+          setStatus('档位配置需要有效的 JSON。');
+        }
+      }}
+    >
+      <label>
+        模型路由{' '}
+        <select value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="auto">按复杂度自动选择</option>
+          <option value="fixed">固定模型</option>
+        </select>
+      </label>
+      {config.executorChain.map((entry, index) => (
+        <label key={index}>
+          {entry.executor}{' '}
+          <input
+            aria-label={entry.executor + ' 模型'}
+            placeholder="留空自动选择"
+            required={mode === 'fixed'}
+            name={'model' + index}
+            defaultValue={entry.model}
+          />
+          <select
+            aria-label={entry.executor + ' 推理强度'}
+            name={'effort' + index}
+            defaultValue={entry.reasoningEffort ?? ''}
+          >
+            <option value="">默认强度</option>
+            <option value="low">低</option>
+            <option value="medium">中</option>
+            <option value="high">高</option>
+          </select>
+        </label>
+      ))}
+      <label>
+        模型白名单{' '}
+        <input name="allow" placeholder="逗号分隔，留空遵循组织策略" defaultValue={config.allowedModels.join(', ')} />
+      </label>
+      <details>
+        <summary>自定义档位（fast / balanced / frontier）</summary>
+        <small>
+          按档位和执行器填写，例如{' '}
+          {JSON.stringify({ fast: { codex: { model: 'gpt-5-codex-mini', reasoningEffort: 'low' } } })}
+        </small>
+        <textarea
+          name="tiers"
+          style={{ width: '100%' }}
+          rows={5}
+          defaultValue={JSON.stringify(config.modelRouting.tiers ?? {}, null, 2)}
+        />
+      </details>
+      <button disabled={!save || status === '保存中'}>保存模型策略</button>
+      <span role="status">{status}</span>
+    </form>
+  );
+}
 export interface EnvTemplateAdminItem {
+  modelConfig?: ModelConfig;
+  saveModels?: (config: ModelConfig) => Promise<void>;
   readonly templateCode?: string;
   readonly id: string;
   readonly name: string;
@@ -201,6 +299,13 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                 </div>
               </div>
 
+              {selected.modelConfig && (
+                <TemplateModels
+                  key={selected.id + selected.version}
+                  config={selected.modelConfig}
+                  save={selected.saveModels}
+                />
+              )}
               <div>
                 <div style={labelStyle}>允许的模型调用方式</div>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '6px' }}>

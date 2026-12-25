@@ -1,3 +1,4 @@
+import { runModel } from './run-model.js';
 import { RunStatusBadge } from './RunStatus.js';
 import { Info, Terminal, formatDurationChinese } from '@fasrun/ui';
 import { formatRunTokens, runElapsed, runSummary } from './RunInspector.js';
@@ -84,6 +85,7 @@ export function WorkRuns({
           </thead>
           <tbody>
             {rows.map(({ run: r, agent, machine, machineTitle, mode, title, usage, usageTitle, elapsed }, index) => {
+              const waiting = index === 0 && r.status === 'waiting_input';
               const started = Date.parse(r.startedAt ?? '');
               return (
                 <tr key={r.id}>
@@ -101,6 +103,12 @@ export function WorkRuns({
                       <code title={machineTitle || machine}>{machine}</code>
                       <span>· {mode}</span>
                     </div>
+                    <small
+                      style={{ display: 'block', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}
+                      title={runModel(r).description}
+                    >
+                      {runModel(r).description}
+                    </small>
                   </td>
                   <td>{index === 0 && work.phase === 'execution' ? stage : '—'}</td>
                   <td>{elapsed == null ? '—' : formatDurationChinese(elapsed)}</td>
@@ -115,9 +123,13 @@ export function WorkRuns({
                       : '—'}
                   </td>
                   <td>
-                    <button className="wi-open-terminal" title={title + ' 终端'} onClick={() => openRun(r.id)}>
-                      <Terminal size={11} className="wi-terminal" />
-                      终端
+                    <button
+                      className="wi-open-terminal"
+                      title={title + (waiting ? ' 去回答' : ' 执行器')}
+                      aria-label={waiting ? '去回答' : '执行器'}
+                      onClick={() => openRun(r.id)}
+                    >
+                      {waiting ? '去回答' : <Terminal size={14} className="wi-terminal" />}
                     </button>
                   </td>
                 </tr>
