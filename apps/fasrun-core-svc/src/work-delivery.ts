@@ -8,7 +8,12 @@ import {
   createAiReviewStepEntry,
 } from '@fasrun/plugin-orchestration-backend';
 import type { AiReviewFinding, PlanDocument, StepRunRecord } from '@fasrun/plugin-orchestration-common';
-import { matchesFasfilePathPattern, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
+import {
+  matchesFasfilePathPattern,
+  parseAndValidateFasfile,
+  specDraftDirectory,
+  sfChangeDir,
+} from '@fasrun/plugin-spec-common';
 
 export function planTasks(tasks: string, requirements: string, goal: string) {
   const matches = (value: string, re: RegExp) =>
@@ -134,11 +139,20 @@ export function validateControlFlowPlan(
 export function policyFor(raw: string) {
   const parsed = parseAndValidateFasfile(raw);
   const doc = parsed.ok ? parsed.document : undefined;
+  const required = doc?.quality_gates?.['required_checks'];
+  const checks = new Set(Array.isArray(required) ? required : []);
   const excluded = [...(doc?.forbidden_paths ?? []), ...(doc?.security_overrides?.excluded_paths ?? [])];
   const risk = [...(doc?.high_risk_paths ?? []), ...(doc?.protected_paths ?? [])];
   return {
-    specFirst: doc?.spec_first === true || doc?.agent?.['spec_first'] === true,
-    commitPolicy: doc?.commitPolicy,
+    specFirst:
+      doc?.spec_first ??
+      (typeof doc?.agent?.['spec_first'] === 'boolean' ? doc.agent['spec_first'] : checks.has('spec-first')),
+    commitPolicy: {
+      requireDco: checks.has('dco'),
+      requireConventionalCommit: checks.has('commitlint'),
+      requireChangesetForPackages: checks.has('changesets'),
+      ...doc?.commitPolicy,
+    },
     specValidate: doc?.spec_validate,
     autoRepair: doc?.autoRepairOnCiFailure === true,
     maxRepairs: doc?.maxCiRepairAttempts ?? 2,
@@ -469,4 +483,28 @@ export function repairTarget(
     taint: 'untrusted',
     diagnostics,
   };
+}
+
+export function specDraftMetadata(files: string[], workKey: string, docs?: Record<string, unknown>) {
+  const changeDir = specDraftDirectory(files, workKey);
+  if (!changeDir || typeof docs?.['requirements'] !== 'string' || !docs['requirements'].trim()) return;
+  const specChangeId = sfChangeDir.exec(changeDir)?.[1];
+  const tasks = docs['tasks'];
+  if (tasks !== undefined && typeof tasks !== 'string') return;
+  const specTaskId = tasks?.match(/^- \[ \] (T\d{3})\b/m)?.[1];
+  const prefix = 'fasrun/changes/' + changeDir + '/';
+  if (specChangeId) {
+    if (tasks !== undefined && !specTaskId) return;
+    if (files.includes(prefix + 'tasks.md') && !tasks) return;
+  } else if (!tasks?.trim() || typeof docs['design'] !== 'string' || !docs['design'].trim()) return;
+  return { specChangeDir: changeDir, specChangeId, specTaskId };
+}
+
+export function codePrTitle(workKey: string, title: string, draft?: Record<string, unknown>) {
+  const change = draft?.['specChangeId'];
+  const task = draft?.['specTaskId'];
+  const text = redactNodeText(title, 230);
+  if (typeof change !== 'string' || !/^SF-\d+$/.test(change)) return workKey + ' ' + text;
+  const prefix = typeof task === 'string' && /^T\d{3}$/.test(task) ? change + ' ' + task : change;
+  return [prefix, text.replace(/^SF-\d+(?: T\d{3})?(?:\s+|$)/, '')].filter(Boolean).join(' ') + '（' + workKey + '）';
 }

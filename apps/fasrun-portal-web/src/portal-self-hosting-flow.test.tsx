@@ -22,7 +22,7 @@ const options: ComponentProps<typeof StepAssignments>['options'] = {
       online: true,
       personal: true,
       owned: true,
-      teamApi: true,
+      teamApi: false,
       active: 0,
       capacity: 1,
       executors: [
@@ -86,10 +86,11 @@ it.each(['light', 'dark'])(
     };
     function View() {
       const [value, setValue] = useState<ComponentProps<typeof StepAssignments>['value']>({});
+      const [template, setTemplate] = useState<unknown>({});
       return (
         <>
-          <StepAssignments options={options} value={value} onChange={setValue} />
-          <TemplateAssignments options={options} value={value} change={vi.fn()} />
+          <StepAssignments personal options={options} value={value} onChange={setValue} />
+          <TemplateAssignments options={options} value={template} change={setTemplate} />
           <ReviewList work={{ reviewPrs: [] }} context={context} layers={[]} onRefresh={onRefresh} />
         </>
       );
@@ -98,14 +99,18 @@ it.each(['light', 'dark'])(
       act(() => {
         (el as HTMLElement).click();
       });
-    const select = (label: string, option: string) => {
-      click(container.querySelector('[role="combobox"][aria-label="' + label + '"]'));
+    const select = (label: string, option: string, form = 0) => {
+      click(container.querySelectorAll('[role="combobox"][aria-label="' + label + '"]')[form]);
       const list = Array.from(container.querySelectorAll('[role="option"]'));
       click(list.find((el) => el.textContent?.includes(option)));
     };
     try {
       act(() => root.render(<View />));
       click(container.querySelector('summary'));
+      click(container.querySelectorAll('summary')[1]);
+      select('评审执行器', 'Google Antigravity CLI', 1);
+      select('评审模型', 'gemini-neon', 1);
+      expect(container.querySelectorAll('[aria-label="评审模型"]')[1]?.textContent).toContain('Neon');
       select('规格执行器', 'Google Antigravity CLI');
       select('规格模型', 'gemini-neon');
       select('编码执行器', 'Codex');

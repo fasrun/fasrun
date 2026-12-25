@@ -79,6 +79,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   let commitSha = '',
     readonlyWork = '',
     ciReady = false;
+  // Wave 3 exercises manual specification approval. Wave 4 opts in through stepExecutors.
+  const fixturePolicy = readFileSync(join(root, 'Fasfile'), 'utf8') + '\nspec_first: false\n';
   const publishRepo = join(storage, 'publish.git');
   let pull: Record<string, unknown> | undefined;
   let wave4 = false,
@@ -408,7 +410,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           { type: 'blob', path: 'fasrun/specs/orders/spec.md', sha: specSha, size: 500 },
         ],
       },
-      [base + '/git/blobs/' + sha]: blob(readFileSync(join(root, 'Fasfile'), 'utf8')),
+      [base + '/git/blobs/' + sha]: blob(fixturePolicy),
       [base + '/git/blobs/' + 'c'.repeat(40)]:
         currentRepo === 'fasrun/special-repo' && !testReadable
           ? null
@@ -435,7 +437,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(root) });
     const fixture = join(storage, 'source');
     mkdirSync(join(fixture, 'fasrun/specs/sample'), { recursive: true });
-    writeFileSync(join(fixture, 'Fasfile'), readFileSync(join(root, 'Fasfile')));
+    writeFileSync(join(fixture, 'Fasfile'), fixturePolicy);
     writeFileSync(
       join(fixture, 'fasrun/specs/sample/spec.md'),
       '## Requirements\n### Requirement: R-sample-001 同步\n必须同步。\n#### Scenario: R-sample-001.S1 同步成功\n- WHEN 有变更\n- THEN 同步\n',
@@ -596,7 +598,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             repo: 'fasrun/app-a',
             branch: 'trunk',
             sha,
-            fasfile: readFileSync(join(root, 'Fasfile'), 'utf8'),
+            fasfile: fixturePolicy,
             specFiles: { 'fasrun/specs/orders/spec.md': ordersMarkdown },
             testTraces: [
               {
@@ -1724,7 +1726,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           const base = git('rev-parse', 'HEAD').toString().trim();
           for (const file of files) {
             mkdirSync(join(fixture, file, '..'), { recursive: true });
-            writeFileSync(join(fixture, file), '# TC-SELF-' + stages.length);
+            writeFileSync(join(fixture, file), '# TC-SELF-' + stages.length + ' ' + base);
           }
           git('add', '--', ...files);
           git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qsm', 'feat: self');
@@ -1745,13 +1747,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         const draft = await stage(0, 'spec_draft', 'agy');
         const specResult = commit(
           ['requirements.md', 'tasks.md', 'design.md', 'meta.yaml', 'specs/sample/spec.md'].map(
-            (file) => 'fasrun/changes/' + key + '-spec/' + file,
+            (file) => 'fasrun/changes/SF-12-self-hosting/' + file,
           ),
         );
         draft.complete({
           ...specResult,
           specValidated: true,
-          specDocuments: { requirements: '仅更新 README.md', design: '文档', tasks: '- [ ] T001 更新 README.md' },
+          specDocuments: {
+            requirements: '仅更新 README.md',
+            design: '文档',
+            tasks: '- [x] T001 检查\n- [ ] T005 更新 README.md',
+          },
         });
         const waitPr = async (number: number) =>
           vi.waitFor(
@@ -1768,14 +1774,22 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           );
         await waitPr(216);
         expect(await context(self)).toMatchObject({ deliveryStage: 'awaiting_spec_pr_merge' });
+        const revise = (file: string) => {
+          const next = commit(['fasrun/changes/SF-12-self-hosting/' + file]);
+          git('push', '-q', publishRepo, 'HEAD:refs/heads/fasrun/' + key + '-spec');
+          return next;
+        };
+        const revision = revise('requirements.md');
         await request(path + '/sync-pr', {});
+        expect(JSON.stringify(await context(self))).toContain('规格 PR 已更新至 ' + revision.commitSha.slice(0, 8));
         expect(stages).toHaveLength(1);
+        const mergedRevision = revise('design.md');
         const spec = prs.get('fasrun/' + key + '-spec')!;
         git(
           '--git-dir=' + publishRepo,
           'update-ref',
           'refs/heads/' + spec.base.ref,
-          specResult.commitSha,
+          mergedRevision.commitSha,
           baseCommitSha,
         );
         await expect(resolveGate(self, 'spec_review', 'approve')).rejects.toThrow();
@@ -1808,6 +1822,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         expect(review.payload.reviewBundle).toBeDefined();
         review.complete({ reviewModel: 'gemini-4-neon-medium', reviewFindings: [] });
         await waitPr(217);
+        expect(prs.get('fasrun/' + key)?.title).toMatch(/^SF-12 T005 /);
+        expect(code.payload.goal).toContain('fasrun/changes/SF-12-self-hosting/');
         expect(await context(self)).toMatchObject({
           prChain: [{ status: 'merged' }, { dependsOnPrNumber: 216 }],
           runs: ['ai_review', 'code_execute', 'spec_draft'].map((stageRole) => ({

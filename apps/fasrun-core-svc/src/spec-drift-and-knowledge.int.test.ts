@@ -313,6 +313,7 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
       '新功能（三层规格）',
       '先澄清',
       '依赖安全修复',
+      '自举研发（双执行器）',
     ]);
     expect(new Set(procs.map((row) => row.templateKey)).size).toBe(procs.length);
     expect(
@@ -513,7 +514,7 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
     ]);
     await owner.query('update orchestration.work set process_template_id=$1 where id=$2', [legacy, fixed.workId]);
     const upgraded = (await listProcesses()).json<{ items: ProcessTemplateRecord[] }>().items;
-    expect(upgraded.filter((p) => p.isBuiltinDefault)).toHaveLength(5);
+    expect(upgraded.filter((p) => p.isBuiltinDefault)).toHaveLength(procs.length);
     expect(upgraded.some((p) => p.name === '新版流程')).toBe(true);
     expect((await knowledge.getRepoSetting(orgA.id, savedSetting.repo))?.defaultProcessTemplateId).toEqual(
       procs.find((p) => p.templateKey === 'three-layer-feature')!.id,

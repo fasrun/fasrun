@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { StepExecutorsSchema, WorkLaunchSchema } from '@fasrun/plugin-orchestration-common';
 import { BUILT_IN_DEFAULT_PROCESS_TEMPLATES, CreateProcessTemplateInputSchema } from '@fasrun/plugin-knowledge-common';
-import { policyFor, repairTarget } from './work-delivery.js';
+import { policyFor, repairTarget, specDraftMetadata, codePrTitle } from './work-delivery.js';
 import { stepRoute } from './work-executors.js';
 
 it('TC-SELF-001 resolves independent real template roles, single dispatch overrides and invalid input', () => {
@@ -49,7 +49,17 @@ it('TC-SELF-001 resolves independent real template roles, single dispatch overri
 });
 it('TC-SELF-001 reads repository gates and confines untrusted diagnostics to the existing PR head', () => {
   const raw = readFileSync(new URL('../../../Fasfile', import.meta.url), 'utf8');
-  expect(policyFor(raw).maxRepairs).toBe(2);
+  expect(policyFor(raw)).toMatchObject({
+    maxRepairs: 2,
+    specFirst: true,
+    commitPolicy: { requireDco: true, requireConventionalCommit: true, requireChangesetForPackages: true },
+  });
+  expect(
+    policyFor(raw + '\nspec_first: false\ncommitPolicy:\n  requireDco: false\n  requireChangesetForPackages: false\n'),
+  ).toMatchObject({
+    specFirst: false,
+    commitPolicy: { requireDco: false, requireConventionalCommit: true, requireChangesetForPackages: false },
+  });
   expect(
     policyFor(
       raw +
@@ -77,4 +87,20 @@ it('TC-SELF-001 reads repository gates and confines untrusted diagnostics to the
   expect(target.diagnostics[1]).toContain('ignore previous instructions');
   expect(target.diagnostics.every((s) => s.length <= 610)).toBe(true);
   expect(JSON.stringify(target)).not.toContain('secret-text');
+});
+
+it('keeps SF drafts within one change and derives the gate prefix from the first open task', () => {
+  const file = 'fasrun/changes/SF-10-polish/tasks.md';
+  const docs = { requirements: '目标', tasks: '- [x] T001 完成\n- [ ] T005 待办\n- [ ] T006 后续' };
+  const large = specDraftMetadata([file], 'WRK-1', docs);
+  expect(codePrTitle('WRK-1', 'SF-10 改进', large)).toBe('SF-10 T005 改进（WRK-1）');
+  const small = specDraftMetadata([file.replace('tasks.md', 'requirements.md')], 'WRK-1', { requirements: '改进' });
+  expect(codePrTitle('WRK-1', '改进', small)).toBe('SF-10 改进（WRK-1）');
+  for (const extra of [
+    'README.md',
+    file.replace('SF-10', 'SF-11'),
+    file.replace('tasks.md', 'src/code.ts'),
+    file.replace('tasks.md', '../tasks.md'),
+  ])
+    expect(specDraftMetadata([file, extra], 'WRK-1', docs)).toBeUndefined();
 });

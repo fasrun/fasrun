@@ -1,10 +1,11 @@
+import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { it, expect, vi } from 'vitest';
 import type { NodeStreamFrame } from '@fasrun/plugin-environment-common';
-import { createDispatchHandler } from './node-dispatch.js';
+import { createDispatchHandler, prepareRepository } from './node-dispatch.js';
 import { discoverModels, executors, runtimeLabels } from './node-capabilities.js';
 
 it('detects version labels and checks only local login state with silent CLI probes', { timeout: 20000 }, async () => {
@@ -341,17 +342,24 @@ it('discovers bounded model catalogs without forwarding instructions or diagnost
   }
 });
 
-it.runIf(process.platform === 'darwin')(
-  'TC-SELF-001 runs spec validate inside Seatbelt and rejects invalid revisions before packaging',
+it(
+  'TC-SELF-001 validates specs in memory inside a private node home and still supports a custom validator',
   { timeout: 30000 },
   async () => {
-    const root = mkdtempSync(join(tmpdir(), 'self-spec-'));
+    const home = mkdtempSync(join(tmpdir(), 'self-spec-'));
+    vi.stubEnv('HOME', home);
+    const root = join(home, '.fasrun');
+    mkdirSync(root);
     try {
       const repo = join(root, 'repo');
       mkdirSync(repo);
       const git = (cwd: string, ...args: string[]) =>
         execFileSync('git', args, { cwd, env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1' } });
       git(repo, 'init', '-q', '-b', 'main');
+      const existing = join(repo, 'fasrun/changes/SF-10-polish');
+      mkdirSync(existing, { recursive: true });
+      writeFileSync(join(existing, 'requirements.md'), '# Requirements');
+      git(repo, 'add', 'fasrun');
       git(
         repo,
         '-c',
@@ -387,11 +395,12 @@ it.runIf(process.platform === 'darwin')(
             signOffName: 'Fixture Bot',
             signOffEmail: 'bot@example.test',
           },
-          specValidate: 'node "' + cli + '" spec validate fasrun/',
+          title: 'SF-10 修订需求',
         },
       };
       const out: NodeStreamFrame[] = [];
       let invalid = true;
+      let revision = false;
       const handler = createDispatchHandler(
         'org',
         (data) => {
@@ -403,9 +412,10 @@ it.runIf(process.platform === 'darwin')(
           root,
           repositories: { 'org/example': repo },
           async execute({ worktreeDir: cwd }) {
-            const dir = join(cwd, 'fasrun/changes/WRK-12-spec');
+            const dir = join(cwd, revision ? 'fasrun/changes/SF-10-polish' : 'fasrun/changes/WRK-12-spec');
             mkdirSync(dir, { recursive: true });
-            for (const name of ['design', 'tasks', 'requirements']) writeFileSync(join(dir, name + '.md'), '# ' + name);
+            for (const name of revision ? ['requirements'] : ['design', 'tasks', 'requirements'])
+              writeFileSync(join(dir, name + '.md'), '# ' + name);
             if (invalid) {
               const bad = join(cwd, 'fasrun/specs/demo');
               mkdirSync(bad, { recursive: true });
@@ -432,8 +442,57 @@ it.runIf(process.platform === 'darwin')(
         specDocuments: { tasks: '# tasks' },
       });
       expect(out.at(-1)?.payload.bundleBase64).toBeTypeOf('string');
+      revision = true;
+      await handler.receive({ ...frame, runId: 'run_3', payload: { ...frame.payload, attemptNumber: 3 } });
+      expect(out.at(-1)?.payload).toMatchObject({
+        status: 'completed',
+        specDocuments: { requirements: '# requirements' },
+        changedFiles: ['fasrun/changes/SF-10-polish/requirements.md'],
+      });
+      if (process.platform === 'darwin') {
+        await handler.receive({
+          ...frame,
+          runId: 'run_4',
+          payload: { ...frame.payload, attemptNumber: 4, specValidate: 'node "' + cli + '" spec validate fasrun/' },
+        });
+        expect(out.at(-1)?.payload.status).toBe('completed');
+      }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
     }
   },
 );
+
+it('uses only a matching mapped ref after a private remote authentication failure', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mapped-'));
+  const server = createServer((_req, res) => {
+    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="fixture"' });
+    res.end();
+  });
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw Error('missing fixture port');
+    const git = (...args: string[]) =>
+      execFileSync('git', args, {
+        cwd: root,
+        env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1' },
+        encoding: 'utf8',
+      }).trim();
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.name=fixture', '-c', 'user.email=node@example.test', 'commit', '--allow-empty', '-qm', 'base');
+    git('remote', 'add', 'origin', 'http://127.0.0.1:' + addr.port + '/org/test.git');
+    const sha = git('rev-parse', 'HEAD');
+    const log = vi.fn();
+    const args = [root, 'org/test', 'main', false, new AbortController().signal, true] as const;
+    await expect(prepareRepository(...args)).rejects.toThrow('远端分支刷新失败');
+    await expect(prepareRepository(...args, { log })).resolves.toBe('refs/heads/main');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('远端鉴权失败'));
+    await expect(prepareRepository(...args, { expected: sha, log })).resolves.toBe('refs/heads/main');
+    await expect(prepareRepository(...args, { expected: 'a'.repeat(40), log })).rejects.toThrow('请先执行 git pull');
+  } finally {
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
