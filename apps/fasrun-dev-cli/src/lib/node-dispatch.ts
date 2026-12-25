@@ -21,6 +21,8 @@ import {
   type NodeStreamFrame,
   type ExecutionUsageSummary,
 } from '@fasrun/plugin-environment-common';
+import { specDraftDirectory, sfChangeDir } from '@fasrun/plugin-spec-common';
+import { runSpecValidate, formatSpecErrors } from './spec-validate.js';
 import { executable } from './node-capabilities.js';
 
 type Execute = (
@@ -40,14 +42,21 @@ class DispatchError extends Error {}
 const mappingError = '仓库不可用。私有仓库请在 ~/.fasrun/node/node-config.json 的 repositories 中映射本地路径。';
 const branchError = '目标分支不存在，请检查仓库的基础分支并同步本地仓库。';
 const executorError = '执行器不可用，请检查安装状态、执行权限和节点 PATH。';
-async function prepareRepository(
+const staleMapping = '本地映射仓库未同步最新远端提交，请先执行 git pull';
+export async function prepareRepository(
   repoDir: string,
   repo: string,
   branch: string,
   clone: boolean,
   signal: AbortSignal,
   fresh = false,
+  mapping?: { expected?: string | undefined; log: (text: string) => void },
 ) {
+  const checkedRef = async (ref: string) => {
+    const result = await git('git', ['rev-parse', '--verify', ref + '^{commit}'], { ...opts, cwd: repoDir });
+    return !mapping?.expected || result.stdout.trim() === mapping.expected;
+  };
+  let fallback = false;
   const opts = {
     signal,
     timeout: 15000,
@@ -85,22 +94,33 @@ async function prepareRepository(
         ...opts,
         cwd: repoDir,
       });
+      if (mapping?.expected && !(await checkedRef(remote))) throw new DispatchError(staleMapping);
       return remote;
     } catch (error) {
+      if (error instanceof DispatchError) throw error;
       if (signal.aborted) throw error;
-      if (fresh) throw new DispatchError('远端分支刷新失败，请同步节点本地仓库后重试。');
+      if (fresh) {
+        const authFailed =
+          /authentication failed|could not read (?:Username|Password)|terminal prompts disabled|HTTP (?:401|403)|returned error: (?:401|403)|permission denied \(publickey\)|repository .*not found/i.test(
+            String((error as { stderr?: string }).stderr),
+          );
+        if (!mapping || !authFailed) throw new DispatchError('远端分支刷新失败，请同步节点本地仓库后重试。');
+        fallback = true;
+      }
       if (/couldn't find remote ref/i.test(String(error))) throw new DispatchError(branchError);
     }
   }
   for (const ref of [head, remote]) {
     try {
-      await git('git', ['rev-parse', '--verify', ref + '^{commit}'], { ...opts, cwd: repoDir });
+      if (!(await checkedRef(ref))) continue;
+      if (fallback)
+        mapping?.log('远端鉴权失败，改用本地映射仓库的 ' + ref + '。请确认已通过 git pull 同步最新远端提交。');
       return ref;
     } catch {
       if (signal.aborted) throw new DispatchError('已取消');
     }
   }
-  throw new DispatchError(branchError);
+  throw new DispatchError(fallback || mapping?.expected ? staleMapping : branchError);
 }
 const modelId = (s: unknown): s is string =>
   typeof s === 'string' && s !== 'unknown' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(s);
@@ -187,6 +207,10 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         throw new DispatchError('团队模型网关未提供有效短时凭据，请检查连接器配置。');
       const clean = (value: unknown) =>
         redactNodeText(key && typeof value === 'string' ? value.replaceAll(key, '[REDACTED]') : value);
+      const log = (text: string, stream = 'stdout') => emit('log', { text: clean(text), stream });
+      const expected = resume ? p['headSha'] : p['expectedBase'];
+      if (expected !== undefined && (typeof expected !== 'string' || !/^[0-9a-f]{40}$/.test(expected)))
+        throw new DispatchError('无效的预期提交');
       const startRef = await prepareRepository(
         repoDir,
         repo,
@@ -194,6 +218,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         p['github'] === true && !options.repositories?.[repo],
         abort.signal,
         !!resume || p['fetchBaseBeforeAttempt'] === true,
+        options.repositories?.[repo] ? { expected, log } : undefined,
       );
       if (!options.execute && process.platform === 'linux' && !existsSync('/usr/bin/bwrap'))
         throw new DispatchError('Linux 缺少 /usr/bin/bwrap，请安装 bubblewrap 后重试。');
@@ -213,7 +238,10 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         join(homedir(), '.local/share/pnpm/store'),
       ].find((v) => v && statSync(v, { throwIfNoEntry: false })?.isDirectory());
       const pnpmStoreDir = store ? realpathSync(store) : undefined;
-      const check = async (tree: string, tmp: string, signal: AbortSignal, script: string) => {
+      const check = async (tree: string, tmp: string, signal: AbortSignal, script: string, prewarm = false) => {
+        const installed = join(homedir(), '.fasrun', 'cli');
+        const cliReleaseDir =
+          !prewarm && existsSync(join(installed, 'bin/run.js')) ? realpathSync(installed) : undefined;
         const wrapped = wrapCommandWithSandbox(
           { command: '/bin/sh', args: ['-c', script], env: {} },
           {
@@ -232,14 +260,14 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
             mcpEndpointUrl: '',
             agentToken: '',
           },
-          { worktreeDir: tree, tmpDir: tmp, pnpmStoreDir, requireIsolation: true },
+          { worktreeDir: tree, tmpDir: tmp, pnpmStoreDir, cliReleaseDir, requireIsolation: true },
         );
         try {
           await git(wrapped.command, [...wrapped.args], {
             cwd: tree,
             env: { ...wrapped.env },
             signal,
-            timeout: 120000,
+            timeout: prewarm ? 180000 : 120000,
             maxBuffer: 1024 * 1024,
           });
           return '';
@@ -265,18 +293,48 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
               diagnostics: diagnostic.diagnostics.slice(0, 12).map((item) => redactNodeText(item, 600)),
             })
           : '';
-      const index = spec
-        ? (
-            await git('git', ['ls-tree', '-r', '--name-only', startRef, '--', 'fasrun/specs/'], {
-              cwd: repoDir,
-              signal: abort.signal,
-              env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
-            })
-          ).stdout
-            .split('\n')
-            .filter((file) => /^fasrun\/specs\/[A-Za-z0-9_-]+\/spec\.md$/.test(file))
-            .slice(0, 120)
-        : [];
+      const treeNames = async (flags: string, path: string) =>
+        (
+          await git('git', ['ls-tree', flags, '--name-only', startRef, '--', path], {
+            cwd: repoDir,
+            signal: abort.signal,
+            env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+          })
+        ).stdout
+          .trimEnd()
+          .split('\n');
+      let draftGuide = '';
+      if (spec) {
+        const index = (await treeNames('-r', 'fasrun/specs/'))
+          .filter((file) => /^fasrun\/specs\/[A-Za-z0-9_-]+\/spec\.md$/.test(file))
+          .slice(0, 120);
+        const changes = (await treeNames('-d', 'fasrun/changes/'))
+          .map((file) => file.slice('fasrun/changes/'.length))
+          .filter((dir) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(dir) && dir !== 'archive');
+        const mentioned = [p['title'], p['goal']]
+          .map((v) => redactNodeText(v))
+          .join('\n')
+          .match(/\bSF-\d+(?!\d)/)?.[0];
+        const active = changes.filter((dir) => sfChangeDir.test(dir));
+        const existing = active.find((dir) => dir.startsWith(mentioned + '-'));
+        const target =
+          typeof p['specChangeDir'] === 'string'
+            ? p['specChangeDir']
+            : (existing ??
+              (mentioned
+                ? mentioned + '-<slug>'
+                : active.length
+                  ? 'SF-<n>-<slug>'
+                  : (typeof p['workKey'] === 'string' ? p['workKey'] : 'WRK-<n>') + '-spec'));
+        draftGuide = [
+          '仅可修改一个变更目录 fasrun/changes/' +
+            target +
+            '/。沿用对应 SF 编号及已有目录，新增时使用唯一编号和简短英文 slug。',
+          '新建变更需有 meta.yaml、requirements.md、specs/<domain>/spec.md。大型变更另含 design.md、tasks.md，任务格式为 - [ ] T001 …。修订已有变更时只修改必要的规格文件。',
+          '现有变更目录：' + JSON.stringify(changes.slice(0, 120)),
+          '既有规格索引：' + JSON.stringify(index),
+        ].join('\n');
+      }
       const prompt =
         standalone && reviewBundle
           ? '只读评审 git diff ' +
@@ -288,7 +346,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
               requirements,
               p['title'],
               p['goal'],
-              spec ? '既有规格索引：' + JSON.stringify(index) : p['answer'],
+              spec ? draftGuide : p['answer'],
               untrusted,
               '在当前隔离分支完成变更、运行检查并提交，禁止推送。',
             ]
@@ -298,7 +356,6 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
       const fasfileConstraintsSummary = redactNodeText(p['fasfileSummary'], 8192);
       const domains = p['allowedDomains'];
       const tools = p['allowedTools'];
-      const log = (text: string, stream = 'stdout') => emit('log', { text: clean(text), stream });
       let tokens: ExecutionUsageSummary | undefined,
         summary = '',
         exitCode = 1;
@@ -315,17 +372,19 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         repoDir,
         baseBranch: startRef,
         commitPolicy: policy,
-        ...(resume && !standalone ? { expectedBase: String(p['headSha']) } : {}),
+        ...(expected && !standalone ? { expectedBase: expected } : {}),
         ...(standalone && reviewBundle ? { requireCommits: false, reviewBundle } : {}),
         ...(pnpmStoreDir && options.prewarmDependencies
           ? {
               prepare: async (tree: string, tmp: string, signal: AbortSignal) => {
                 if (existsSync(join(tree, 'pnpm-lock.yaml'))) {
+                  log('命中只读 pnpm store，开始离线预热依赖（超时 180 秒）。');
                   const error = await check(
                     tree,
                     tmp,
                     signal,
                     'pnpm install --offline --prefer-offline --ignore-scripts --frozen-lockfile --package-import-method=copy',
+                    true,
                   );
                   if (error) throw new DispatchError(error);
                 }
@@ -348,14 +407,17 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                     )
                   ).stdout;
                 if (!(await cleanTree())) return '规格存在未提交内容';
-                const result = await check(
-                  tree,
-                  tmp,
-                  signal,
-                  typeof p['specValidate'] === 'string'
-                    ? p['specValidate']
-                    : 'if test -f apps/fasrun-dev-cli/dist/index.mjs; then node apps/fasrun-dev-cli/bin/run.js spec validate fasrun/; else fasrun spec validate fasrun/; fi',
-                );
+                let result = '';
+                if (typeof p['specValidate'] === 'string') {
+                  result = await check(tree, tmp, signal, p['specValidate']);
+                } else {
+                  try {
+                    const validation = runSpecValidate(join(tree, 'fasrun'), { isolated: true });
+                    if (!validation.ok) result = '隔离校验失败：' + redactNodeText(formatSpecErrors(validation), 600);
+                  } catch {
+                    result = '隔离校验失败：规格目录不可读、包含链接或超过安全大小。';
+                  }
+                }
                 return result || (!(await cleanTree()) ? '规格校验后工作树发生变化' : '');
               },
             }
@@ -369,9 +431,38 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
           emit('question', { questionId: clean(questionId).slice(0, 100), prompt: clean(prompt) }),
         async reviewCommit(artifact) {
           if (spec) {
-            const prefix = artifact.changedFiles[0]?.split('/').slice(0, 3).join('/');
-            if (!prefix || !/^fasrun\/changes\/WRK-\d+-spec$/.test(prefix)) throw new DispatchError('规格目录不正确');
+            const changeDir = specDraftDirectory(
+              artifact.changedFiles,
+              typeof p['workKey'] === 'string' ? p['workKey'] : undefined,
+            );
+            if (!changeDir || (p['specChangeDir'] && p['specChangeDir'] !== changeDir))
+              throw new DispatchError('规格修改必须限定在同一个合规变更目录');
+            const prefix = 'fasrun/changes/' + changeDir;
+            const list = async (ref: string) =>
+              (
+                await git('git', ['ls-tree', '--name-only', ref, '--', prefix + '/'], {
+                  cwd: specTree,
+                  signal: abort.signal,
+                  env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+                })
+              ).stdout
+                .trimEnd()
+                .split('\n')
+                .filter(Boolean);
+            const entries = await list(artifact.commitSha);
+            if (sfChangeDir.test(changeDir)) {
+              const revision = (await list(artifact.baseCommitSha)).length > 0;
+              if (revision && artifact.changedFiles.includes(prefix + '/meta.yaml'))
+                throw new DispatchError('修订已有规格仅允许修改需求、设计、任务和增量规格');
+              if (
+                !revision &&
+                (!entries.includes(prefix + '/meta.yaml') ||
+                  !artifact.changedFiles.some((file) => file.startsWith(prefix + '/specs/')))
+              )
+                throw new DispatchError('新增规格缺少 meta.yaml 或增量规格');
+            }
             for (const name of ['requirements', 'design', 'tasks']) {
+              if (name !== 'requirements' && !entries.includes(prefix + '/' + name + '.md')) continue;
               const { stdout } = await git(
                 'git',
                 [

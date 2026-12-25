@@ -18,7 +18,7 @@ export function StepAssignments({
   onChange,
   defaults = {},
   options,
-  personal = false,
+  personal,
 }: {
   value: StepExecutors;
   onChange: (v: StepExecutors) => void;

@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -45,6 +46,7 @@ export interface SandboxPolicyOptions {
   readonly platform?: NodeJS.Platform;
   readonly seatbeltBinary?: string;
   readonly pnpmStoreDir?: string | undefined;
+  readonly cliReleaseDir?: string | undefined;
   readonly requireIsolation?: boolean;
 }
 
@@ -162,15 +164,30 @@ export function buildSeatbeltProfile(options: {
   readonly worktreeDir: string;
   readonly tmpDir: string;
   readonly pnpmStoreDir?: string | undefined;
+  readonly cliReleaseDir?: string | undefined;
   readonly deniedReadPaths: readonly string[];
 }): string {
   const roots = [safeRealpath(options.worktreeDir), safeRealpath(options.tmpDir)];
   const [worktreeReal, tmpReal] = roots.map(escapeSeatbeltString);
   const denied = options.deniedReadPaths.map(safeRealpath);
+  const readOnly = options.pnpmStoreDir ? [safeRealpath(options.pnpmStoreDir)] : [];
+  if (options.cliReleaseDir) {
+    const cli = safeRealpath(options.cliReleaseDir);
+    const base = safeRealpath(join(homedir(), '.fasrun'));
+    const relative = cli.slice(base.length + 1);
+    // Installer-managed release roots only. Never broaden access to .fasrun, bin or node.
+    if (
+      !cli.startsWith(base + sep) ||
+      !/^\.release-[A-Za-z0-9_-]+\/(?:package|node_modules\/@fasrun\/fasrun-dev-cli)$/.test(relative) ||
+      roots.some((dir) => cli === dir || cli.startsWith(dir + sep) || dir.startsWith(cli + sep))
+    )
+      throw Error('Unsafe CLI release path');
+    readOnly.push(cli);
+  }
   const ancestors = new Set<string>();
   // realpath walks from the filesystem root. Grant stat on each denied
   // component, never enumeration or file contents outside the job roots.
-  for (const root of options.pnpmStoreDir ? [...roots, safeRealpath(options.pnpmStoreDir)] : roots) {
+  for (const root of [...roots, ...readOnly]) {
     for (const path of denied) {
       if (!root.startsWith(path.endsWith(sep) ? path : path + sep)) continue;
       for (let parent = dirname(root); ; parent = dirname(parent)) {
@@ -187,9 +204,7 @@ export function buildSeatbeltProfile(options: {
     `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null"))`,
     ...denied.map((path) => `(deny file-read* (subpath "${escapeSeatbeltString(path)}"))`),
     ...Array.from(ancestors, (path) => `(allow file-read-metadata (literal "${escapeSeatbeltString(path)}"))`),
-    ...(options.pnpmStoreDir
-      ? ['(allow file-read* (subpath "' + escapeSeatbeltString(safeRealpath(options.pnpmStoreDir)) + '"))']
-      : []),
+    ...readOnly.map((dir) => '(allow file-read* (subpath "' + escapeSeatbeltString(dir) + '"))'),
     // CLI attempts are nested under the otherwise private ~/.fasrun directory.
     `(allow file-read* (subpath "${worktreeReal}") (subpath "${tmpReal}"))`,
   ]
@@ -271,7 +286,7 @@ function prepareCommand(
   }
 
   const store = options.pnpmStoreDir && safeRealpath(options.pnpmStoreDir);
-  const env = {
+  const env: Record<string, string> = {
     ...buildSandboxedEnv(ctx, {
       sandboxHomeDir,
       basePath: process.env['PATH'] ?? '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
@@ -313,7 +328,15 @@ function prepareCommand(
       tmpDir: options.tmpDir,
       deniedReadPaths,
       pnpmStoreDir: store,
+      cliReleaseDir: options.cliReleaseDir,
     });
+    if (options.cliReleaseDir) {
+      const bin = join(sandboxHomeDir, 'bin');
+      mkdirSync(bin, { mode: 0o700 });
+      for (const name of ['fasrun', 'fas'])
+        symlinkSync(join(realpathSync(options.cliReleaseDir), 'bin/run.js'), join(bin, name));
+      env['PATH'] = bin + ':' + env['PATH'];
+    }
     writeFileSync(profilePath, profileContent, 'utf8');
     return {
       command: seatbeltBin,
@@ -465,6 +488,7 @@ export interface SandboxedExecutionResult {
 export async function executeSandboxedAdapter(input: {
   readonly adapter: ExecutorAdapter;
   readonly pnpmStoreDir?: string | undefined;
+  readonly cliReleaseDir?: string | undefined;
   readonly requireIsolation?: boolean;
   readonly ctx: ExecutorInvocationContext;
   readonly deniedReadPaths?: readonly string[];

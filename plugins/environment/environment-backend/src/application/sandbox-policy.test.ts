@@ -656,3 +656,47 @@ it('TC-SELF-001 keeps the dependency store read-only and rejects overlapping roo
     }),
   ).toThrow(/Unsafe/);
 });
+
+it.runIf(process.platform === 'darwin')(
+  'permits only the installed CLI package for custom validation under the denied node home',
+  () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'cli-read-')));
+    vi.stubEnv('HOME', home);
+    try {
+      const base = join(home, '.fasrun');
+      const cliReleaseDir = join(base, '.release-test', 'package');
+      const worktreeDir = join(base, 'worktrees', 'work');
+      const tmpDir = join(base, 'worktrees', 'tmp');
+      const certs = join(base, 'node', 'certs');
+      for (const dir of [join(cliReleaseDir, 'bin'), worktreeDir, tmpDir, certs]) mkdirSync(dir, { recursive: true });
+      const entry = join(cliReleaseDir, 'bin', 'run.js');
+      writeFileSync(entry, '#!/bin/sh\necho ready\n', { mode: 0o700 });
+      const config = join(base, 'node', 'node-config.json');
+      writeFileSync(config, 'private');
+      const ctx = makeContext({ worktreeDir, tmpDir });
+      const wrapped = wrapCommandWithSandbox(
+        { command: '/bin/sh', args: ['-c', 'fasrun spec validate fasrun/'], env: {} },
+        ctx,
+        { worktreeDir, tmpDir, cliReleaseDir },
+      );
+      expect(wrapped.mode).toBe('macos_seatbelt');
+      expect(execFileSync(wrapped.command, [...wrapped.args], { env: wrapped.env, encoding: 'utf8' })).toContain(
+        'ready',
+      );
+      for (const script of ['cat "$1"', 'ls "$2"', 'echo bad > "$3"'])
+        expect(() =>
+          execFileSync(
+            '/usr/bin/sandbox-exec',
+            ['-f', wrapped.profilePath!, '/bin/sh', '-c', script, 'sh', config, certs, entry],
+            { stdio: 'pipe' },
+          ),
+        ).toThrow(/Operation not permitted/);
+      expect(() =>
+        buildSeatbeltProfile({ worktreeDir, tmpDir, deniedReadPaths: [base], cliReleaseDir: certs }),
+      ).toThrow('Unsafe CLI');
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);

@@ -120,3 +120,5 @@ export {
 } from './models.js';
 export { validateSpecs } from './validate.js';
 export * from './lifecycle.js';
+
+export { specDraftDirectory, sfChangeDir } from './draft-directory.js';
