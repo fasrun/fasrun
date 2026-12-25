@@ -1,4 +1,4 @@
-import { runModel } from './run-model.js';
+import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { RunStatusBadge } from './RunStatus.js';
 import { Info, Terminal, formatDurationChinese } from '@fasrun/ui';
 import { formatRunTokens, runElapsed, runSummary } from './RunInspector.js';
@@ -107,6 +107,7 @@ export function WorkRuns({
                       style={{ display: 'block', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}
                       title={runModel(r).description}
                     >
+                      {r.stageRole && <span title={sourceLabel(r.modelSource)}>{stageLabel(r.stageRole)} · </span>}
                       {runModel(r).description}
                     </small>
                   </td>

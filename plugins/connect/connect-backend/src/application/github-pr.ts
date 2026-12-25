@@ -1,3 +1,4 @@
+import { redactSecretString } from '@fasrun/contracts-core';
 import { z } from 'zod';
 import { deliveryBranch, bundleLimit, pushDelivery } from './git-remote.js';
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
@@ -11,6 +12,7 @@ export const prCommands = (repo: z.ZodType<string>) =>
       baseBranch: z.string().min(1).max(255),
       commitSha: sha,
       baseCommitSha: sha,
+      repairPrNumber: z.number().int().positive().optional(),
       changedFiles: z.array(z.string().max(1024)).max(2000).optional(),
       bundleBase64: z
         .string()
@@ -42,8 +44,29 @@ type Pull = {
   merged_at?: string | null;
   updated_at: string;
 };
-type Review = { user: { login: string; type: string; id?: number }; state: string; commit_id: string };
-type Check = { name: string; status: string; conclusion?: string; html_url?: string };
+function diagnostic(text: unknown, limit = 1200) {
+  return typeof text === 'string'
+    ? redactSecretString(text.slice(0, 8192))
+        .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
+        .replace(
+          /\b(password|passwd|api[_-]?key|secret|(?:access[_-]?|refresh[_-]?)?token|authorization|cookie)\b["']?\s*[:=]\s*[^\r\n]+/gi,
+          '$1=[REDACTED]',
+        )
+        .replace(/\b(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{8,}/g, '[REDACTED]')
+        .replace(/(https?:\/\/)[^/\s]+@/gi, '$1[REDACTED]@')
+        .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*/g, '[REDACTED]')
+        .slice(0, limit)
+    : '';
+}
+type Review = { body?: string; user: { login: string; type: string; id?: number }; state: string; commit_id: string };
+type Check = {
+  output?: { title?: string; summary?: string };
+  details_url?: string;
+  name: string;
+  status: string;
+  conclusion?: string;
+  html_url?: string;
+};
 type Status = { context: string; state: string; target_url?: string };
 export type GithubPrSnapshot = Awaited<ReturnType<typeof snapshot>>;
 async function snapshot(api: Api, token: string, repo: string, num: number) {
@@ -59,6 +82,13 @@ async function snapshot(api: Api, token: string, repo: string, num: number) {
     api<{ check_runs: Check[]; total_count: number }>(commit + '/check-runs?per_page=100', token),
     api<Status[]>(commit + '/statuses?per_page=100', token),
   ]);
+  const comments = await api<{ body?: string; commit_id?: string }[]>(path + '/comments?per_page=100', token).catch(
+    () => [],
+  );
+  const reviewComments = [...reviews, ...(Array.isArray(comments) ? comments : [])]
+    .filter((c) => c.commit_id === pr.head.sha && c.body)
+    .slice(-10)
+    .map((c) => ({ taint: 'untrusted' as const, summary: diagnostic(c.body) }));
   const humans = new Map<string, string>();
   for (const r of reviews) {
     const name = r.user?.login;
@@ -77,25 +107,34 @@ async function snapshot(api: Api, token: string, repo: string, num: number) {
     state,
     externalId: reviews.find((r) => r.user?.login === login)?.user.id?.toString(),
   }));
-  const link = (url?: string) => (url?.startsWith('https://') ? { detailsUrl: url } : {});
+  const link = (url?: string) =>
+    url?.startsWith('https://') && !url.includes('@') ? { detailsUrl: url.split(/[?#]/)[0]!.slice(0, 1024) } : {};
   const checks = runs.check_runs.map((c) => ({
-    name: c.name,
+    name: diagnostic(c.name, 160),
+    ...(c.status === 'completed' && c.conclusion !== 'success'
+      ? {
+          taint: 'untrusted' as const,
+          conclusion: diagnostic(c.conclusion, 40),
+          title: diagnostic(c.output?.title, 200),
+          summary: diagnostic(c.output?.summary),
+        }
+      : {}),
     status: c.status !== 'completed' ? 'running' : c.conclusion === 'success' ? 'passed' : 'failed',
-    ...link(c.html_url),
+    ...link(c.details_url ?? c.html_url),
   }));
   const seen = new Set<string>();
   for (const s of statuses)
     if (!seen.has(s.context)) {
       seen.add(s.context);
       checks.push({
-        name: s.context,
+        name: diagnostic(s.context, 160),
         status: s.state === 'success' ? 'passed' : s.state === 'pending' ? 'running' : 'failed',
         ...link(s.target_url),
       });
     }
   if (reviews.length >= 100 || statuses.length >= 100 || runs.total_count > runs.check_runs.length)
     checks.push({ name: '检查或评审记录不完整', status: 'running' });
-  return { ...pullInfo(pr, repo), reviewers, checks };
+  return { ...pullInfo(pr, repo), reviewers, checks, reviewComments };
 }
 function pullInfo(pr: Pull, repo: string) {
   return {
@@ -133,7 +172,22 @@ export async function githubPr(api: Api, token: string, op: Op, defaultBranch: s
       existing.base.ref !== op.baseBranch)
   )
     throw Error();
+  if (op.repairPrNumber) {
+    if (!existing || existing.number !== op.repairPrNumber || existing.state !== 'open' || existing.merged)
+      throw Error('Repair requires the original open PR');
+    if (existing.head.sha === op.commitSha) return snapshot(api, token, repo, existing.number);
+    if (existing.head.sha !== op.baseCommitSha) throw Error('Repair head changed');
+  }
   await pushDelivery(localRepo ?? 'https://github.com/' + repo + '.git', localRepo ? '' : token, op);
+  if (op.repairPrNumber) {
+    const result = await snapshot(api, token, repo, op.repairPrNumber);
+    if (result.commitSha !== op.commitSha) throw Error('PR head not updated');
+    await api(base + '/issues/' + op.repairPrNumber + '/comments', token, 'POST', {
+      body: '原分支续修 ' + op.commitSha + '\n' + (op.aiReviewComment ?? '') + '\n' + marker,
+      key: key + '-repair',
+    });
+    return result;
+  }
   const body = op.body + '\n\n' + op.headBranch.slice(7) + '\n' + marker;
   const payload = {
     body,

@@ -834,6 +834,7 @@ export const portalApi = {
     ),
   returnForRepair: (id: string, runId: string, reason: string) =>
     request(works + '/' + encodeURIComponent(id) + '/return-for-repair', undefined, { runId, reason }),
+  repairPr: (id: string) => request(works + '/' + encodeURIComponent(id) + '/repair-pr', undefined, {}),
   syncPr: (id: string) =>
     request<Pick<WorkContext, 'reviewPrs'>>(works + '/' + encodeURIComponent(id) + '/sync-pr', undefined, {}),
   workContext: (id: string, signal: AbortSignal) =>

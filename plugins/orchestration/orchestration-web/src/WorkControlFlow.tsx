@@ -1,3 +1,4 @@
+import { stageLabel, sourceLabel } from './run-model.js';
 import { CheckCircle2, XCircle, ShieldCheck, formatDurationChinese } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 
@@ -19,6 +20,10 @@ export interface Flow {
   }[];
   validation: { ok: boolean; checks: { key: string; label: string; passed: boolean; detail: string }[] };
   steps: {
+    stageRole?: string;
+    executor?: string;
+    modelId?: string;
+    modelSource?: string;
     stepId: string;
     title: string;
     kind: Kind;
@@ -79,6 +84,11 @@ export function ControlFlow({ flow, context }: { flow: Flow; context: InspectorC
           <div className="wi-line">
             <b className="wi-number">{i + 1}</b>
             <h3>{s.title}</h3>
+            {s.executor && (
+              <span className="wi-status" title={sourceLabel(s.modelSource)}>
+                {[stageLabel(s.stageRole), s.executor, s.modelId].filter(Boolean).join(' · ')}
+              </span>
+            )}
             <KindBadge kind={s.kind} />
             <span className="wi-right wi-run-status" data-state={s.status}>
               {s.status ? (states[s.status] ?? s.status) : '未调度'}

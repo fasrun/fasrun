@@ -20,6 +20,7 @@ import {
 } from './scheduler-policy.js';
 
 export interface DispatchExecutionInput extends ExecutionDispatchRequest {
+  readonly independentPlacement?: boolean;
   readonly workSeq?: number;
   readonly attemptNumber: number;
   readonly routing?: ExecutionModelFields | undefined;

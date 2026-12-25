@@ -115,11 +115,18 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
+        ...(data.permissions.has('work.create') || data.permissions.has('work.operate')
+          ? {
+              repairPr: async () => {
+                await portalApi.repairPr(id);
+              },
+            }
+          : {}),
         syncPr: () => portalApi.syncPr(id),
         ...(context.canReturn && context.runs[0]
           ? {
               returnForRepair: async (reason: string) => {
-                await portalApi.returnForRepair(id, context.runs[0]!.id, reason);
+                await portalApi.returnForRepair(id, context.evidenceRunId ?? context.runs[0]!.id, reason);
               },
             }
           : {}),

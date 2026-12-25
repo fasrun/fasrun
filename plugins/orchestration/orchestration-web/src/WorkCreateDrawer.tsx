@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
+  type StepExecutors,
   executorUnavailable,
   eligibleModels,
   type WorkModel,
@@ -440,6 +441,7 @@ function NewWorkForm({
   const personal = callMode === 'personal_subscription';
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [executor, setExecutor] = useState<WorkExecutor | 'auto'>('auto');
+  const [steps, setSteps] = useState<StepExecutors>({});
   const [choice, setChoice] = useState('auto');
   const [customId, setCustomId] = useState('');
   const [chosenEffort, setEffort] = useState<WorkEffort>();
@@ -728,6 +730,7 @@ function NewWorkForm({
               ...(data.branch ? { branch: data.branch } : {}),
               placement: nodeId ? { nodeId } : 'auto',
               executor,
+              ...(Object.keys(steps).length ? { stepExecutors: steps } : {}),
               permission: 'policy',
               specLevel: level,
               endMode: clarify ? 'clarify_only' : end,
@@ -1011,6 +1014,13 @@ function NewWorkForm({
                 预计：{executorName} · {strategy}
               </p>
             )}
+            <StepAssignments
+              value={steps}
+              onChange={setSteps}
+              defaults={activeFlow?.stepExecutors}
+              options={data ?? undefined}
+              personal={personal}
+            />
             <div className="field-block">
               <span className="field-label">模型调用方式</span>
               <div className="option-grid-2">
@@ -1238,3 +1248,4 @@ function NewWorkForm({
     </>
   );
 }
+import { StepAssignments } from './StepAssignments.js';

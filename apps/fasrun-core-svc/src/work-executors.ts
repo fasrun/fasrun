@@ -1,6 +1,10 @@
 import { resolveExecutionModel } from '@fasrun/plugin-environment-backend';
 import type { ExecutionEnvTemplateRecord, ExecutionNodeRecord } from '@fasrun/plugin-environment-common';
 import {
+  type StepExecutor,
+  type StepExecutors,
+  type StepExecutorRole,
+  type WorkLaunch,
   modelMatchesExecutor,
   workExecutorNames,
   workExecutorModels,
@@ -84,4 +88,29 @@ export function launchModelOptions(template: ExecutionEnvTemplateRecord | undefi
     modelPreviews,
     ...(first ? { executorKey: first.executor, ...(first.model ? { fixedModel: first.model } : {}) } : {}),
   };
+}
+
+export function stepRoute(
+  role: StepExecutorRole,
+  launch: WorkLaunch | undefined,
+  defaults: StepExecutors,
+  override?: StepExecutor,
+) {
+  const step = override ?? launch?.stepExecutors?.[role] ?? defaults[role];
+  const executor = step?.executor ?? launch?.executor;
+  const selection = step
+    ? step.modelId
+      ? { mode: 'explicit' as const, model: step.modelId, reasoningEffort: step.reasoningEffort }
+      : { mode: step.modelPolicy === 'cli_default' ? ('cli_default' as const) : ('auto' as const) }
+    : launch?.modelSelection;
+  const modelSource = override
+    ? 'override'
+    : launch?.stepExecutors?.[role]
+      ? 'launch.stepExecutors'
+      : defaults[role]
+        ? 'process.stepExecutors'
+        : launch && (launch.executor !== 'auto' || launch.modelSelection?.mode !== 'auto')
+          ? 'launch'
+          : 'organization';
+  return { executor: executor === 'auto' ? undefined : executor, selection, modelSource, step };
 }

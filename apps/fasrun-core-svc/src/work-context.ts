@@ -1,3 +1,4 @@
+import type { GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
 import type { UnifiedWorkItem } from '@fasrun/plugin-connect-common';
 import type { ExecutionRunRecord } from '@fasrun/plugin-environment-common';
 import type { ControlFlowVersion, StepRunRecord } from '@fasrun/plugin-orchestration-common';
@@ -27,11 +28,13 @@ export function flowContext(
   versions: readonly ControlFlowVersion[],
   rows: readonly StepRunRecord[],
   layers: readonly SpecLayerRecord[],
-  run: ExecutionRunRecord | undefined,
+  runs: readonly ExecutionRunRecord[],
 ) {
   const history = [...versions].sort((a, b) => a.versionNumber - b.versionNumber);
   const current = history.at(-1);
   if (!current) return null;
+  const codeId = rows.find((s) => s.stepId === 'execute_work' && s.cfvId === current.id)?.metadata['runId'];
+  const code = runs.find((r) => r.id === codeId);
   const latestFront = history.findLast((v) => v.phase === 'front');
   const selected = latestFront && current.phase === 'execution' ? [latestFront, current] : [current];
   const layerRefs = layers.map((l) => l.contentDataRef);
@@ -40,6 +43,7 @@ export function flowContext(
     v.planDocument.steps.map((s) => {
       const row = rows.find((r) => r.cfvId === v.id && r.stepId === s.id);
       const meta = row?.metadata ?? {};
+      const run = runs.find((r) => r.id === meta['runId']);
       const pr = meta['pr'] as { prNumber: number; prUrl: string } | undefined;
       const outputRefs = refs(
         Object.values(row?.outputRefs ?? {}),
@@ -49,18 +53,22 @@ export function flowContext(
         meta['prRef'],
         meta['archiveDataRef'],
         meta['approvalRef'],
-        s.id === 'execute_work' ? run?.outputDataRef : null,
+        run?.outputDataRef,
       );
       outputs.set(s.id, outputRefs);
       const gateRoles =
         meta['gateKind'] === 'acceptance' ? ['触发人'] : s.gate?.requiredRoles.map((role) => roles[role] ?? role);
-      const branch = run?.branchName;
+      const branch = code?.branchName ?? run?.branchName;
       const scope = layers
         .filter((l) => l.status === 'approved')
         .map((l) => (layerLabels[l.layer] ?? l.layer) + '规格 v' + l.layerVersion + '（只读）');
       if (branch && v.phase === 'execution')
         scope.push('工作分支 ' + branch + (s.id === 'execute_work' ? '（读写）' : '（只读）'));
       return {
+        stageRole: meta['stageRole'],
+        executor: meta['executor'],
+        modelId: meta['modelId'],
+        modelSource: meta['modelSource'],
         stepId: s.id,
         phase: v.phase,
         title: meta['title'] ?? titles[s.catalogKey] ?? s.catalogKey,
@@ -72,17 +80,17 @@ export function flowContext(
         inputRefs: refs(
           Object.values(row?.inputRefs ?? {}),
           s.id === 'execute_work' || s.id === 'ai_review' || s.catalogKey === 'gate.spec_review' ? layerRefs : [],
-          s.id === 'ai_review' ? run?.outputDataRef : null,
+          s.id === 'ai_review' ? code?.outputDataRef : null,
         ),
         outputRefs,
         dataScope: s.kind === 'agent' ? scope.join('；') : undefined,
         artifacts: [
-          ...(run && s.id === 'execute_work' ? [{ kind: 'execution', code: run.executionCode }] : []),
+          ...(run ? [{ kind: 'execution', code: run.executionCode }] : []),
           ...(pr ? [{ kind: 'pr', number: pr.prNumber, url: pr.prUrl }] : []),
         ],
         startedAt: meta['startedAt'],
         updatedAt: row?.updatedAt,
-        summary: v.phase === 'execution' ? meta['summary'] : undefined,
+        summary: meta['summary'],
       };
     }),
   );
@@ -187,10 +195,39 @@ export function reviewContext(
     });
   const risk = by('open_code_pr')?.metadata['riskAssessment'] as Record<string, unknown> | undefined;
   const released = risk?.['ruleReleased'] === true;
+  const draft = by('front_draft_spec');
+  const spec = draft?.metadata['pr'] as GithubPrSnapshot | undefined;
   const chain = [
-    ...specPrs,
+    ...(spec
+      ? [
+          {
+            ...spec,
+            ...(draft?.metadata['assignment'] as object),
+            kind: 'spec',
+            layerLabel: '规格',
+            status: spec.merged
+              ? 'merged'
+              : spec.state === 'closed'
+                ? 'closed'
+                : spec.reviewers.some((r) => r.state === 'CHANGES_REQUESTED')
+                  ? 'changes_requested'
+                  : 'pending_review',
+            reviewers: spec.reviewers.map((r) => ({
+              name: r.login,
+              role: '规格评审人',
+              status: r.state === 'APPROVED' ? '已批准' : r.state === 'CHANGES_REQUESTED' ? '待修改' : '待评审',
+            })),
+            ciSummary: {
+              passed: spec.checks.filter((c) => c.status === 'passed').length,
+              failed: spec.checks.filter((c) => c.status === 'failed').length,
+              total: spec.checks.length,
+            },
+          },
+        ]
+      : specPrs),
     ...context.reviewPrs.map((pr) => ({
       ...pr,
+      ...(by('execute_work')?.metadata['assignment'] as object),
       layerLabel: '代码',
       reviewers: [
         ...pr.reviewers.map((r) => ({
@@ -265,6 +302,19 @@ export function reviewContext(
   return {
     ...context,
     prChain,
+    delivery: {
+      prs: prChain.map((pr) => ({
+        ...pr,
+        branch: pr.headBranch,
+        state: pr.status === 'merged' ? 'merged' : pr.status === 'closed' ? 'closed' : 'open',
+      })),
+    },
+    deliveryStage:
+      spec && !spec.merged && by('front_spec_review_gate')?.status === 'waiting_gate'
+        ? 'awaiting_spec_pr_merge'
+        : undefined,
+    repairAttempts: (spec && !spec.merged ? draft : by('execute_work'))?.metadata['repairAttempts'] ?? 0,
+    repairing: rows.some((s) => s.metadata['stageRole'] === 'ci_repair' && ['pending', 'running'].includes(s.status)),
     riskAssessment: risk ?? null,
     mergeConditions: conditions,
     aiReview: ai

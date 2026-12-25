@@ -256,7 +256,9 @@ export function registerConnectStoreInternalRoutes(
     let mediaAttachmentRefs: MediaAttachmentDataRef[] = [];
     let eventsEmitted = 0;
 
-    if (body.workItem) {
+    // check_run contains only a branch/number stub. Refresh the linked PR below
+    // without overwriting its author, title or body with placeholder fields.
+    if (body.workItem && !(body.provider === 'github' && body.eventType === 'check_run')) {
       // Extract and isolate rich-media attachments (images/videos) into immutable `media_attachment` DataRefs (R-connect-009.S1).
       const isolatedBody = await persistRichMediaAttachments({
         orgId: body.orgId,

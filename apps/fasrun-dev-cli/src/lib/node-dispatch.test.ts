@@ -340,3 +340,100 @@ it('discovers bounded model catalogs without forwarding instructions or diagnost
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it.runIf(process.platform === 'darwin')(
+  'TC-SELF-001 runs spec validate inside Seatbelt and rejects invalid revisions before packaging',
+  { timeout: 30000 },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'self-spec-'));
+    try {
+      const repo = join(root, 'repo');
+      mkdirSync(repo);
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync('git', args, { cwd, env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1' } });
+      git(repo, 'init', '-q', '-b', 'main');
+      git(
+        repo,
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=node@example.test',
+        'commit',
+        '--allow-empty',
+        '-qm',
+        'initial',
+      );
+      const cli = join(process.cwd(), 'bin/run.js');
+      const frame: NodeStreamFrame = {
+        kind: 'dispatch',
+        nodeId: 'node',
+        runId: 'run_1',
+        seq: 1,
+        timestamp: new Date().toISOString(),
+        payload: {
+          workId: 'wrk_1',
+          repo: 'org/example',
+          baseBranch: 'main',
+          stageRole: 'spec_draft',
+          specDraft: true,
+          executorKey: 'agy',
+          attemptNumber: 1,
+          callMode: 'team_api',
+          modelScopedApiKey: 'fixture',
+          modelGatewayUrl: 'http://127.0.0.1',
+          commitPolicy: {
+            requireDco: true,
+            requireConventionalCommit: true,
+            signOffName: 'Fixture Bot',
+            signOffEmail: 'bot@example.test',
+          },
+          specValidate: 'node "' + cli + '" spec validate fasrun/',
+        },
+      };
+      const out: NodeStreamFrame[] = [];
+      let invalid = true;
+      const handler = createDispatchHandler(
+        'org',
+        (data) => {
+          const sent = { ...frame, ...data };
+          out.push(sent);
+          return sent;
+        },
+        {
+          root,
+          repositories: { 'org/example': repo },
+          async execute({ worktreeDir: cwd }) {
+            const dir = join(cwd, 'fasrun/changes/WRK-12-spec');
+            mkdirSync(dir, { recursive: true });
+            for (const name of ['design', 'tasks', 'requirements']) writeFileSync(join(dir, name + '.md'), '# ' + name);
+            if (invalid) {
+              const bad = join(cwd, 'fasrun/specs/demo');
+              mkdirSync(bad, { recursive: true });
+              writeFileSync(
+                join(bad, 'spec.md'),
+                '# demo\n## Requirements\n### Requirement: R-demo-1 Bad\nMissing scenario.\n',
+              );
+            }
+            git(cwd, 'add', 'fasrun');
+            git(cwd, 'commit', '-qsm', 'docs: draft');
+            return Promise.resolve({ exitCode: 0, summary: 'drafted' });
+          },
+        },
+      );
+      await handler.receive(frame);
+      expect(out.at(-1)?.payload.status).toBe('failed');
+      expect(out.at(-1)?.payload.summary).toContain('隔离校验失败');
+      expect(out.at(-1)?.payload.bundleBase64).toBeUndefined();
+      invalid = false;
+      await handler.receive({ ...frame, runId: 'run_2', payload: { ...frame.payload, attemptNumber: 2 } });
+      expect(out.at(-1)?.payload).toMatchObject({
+        status: 'completed',
+        specValidated: true,
+        specDocuments: { tasks: '# tasks' },
+      });
+      expect(out.at(-1)?.payload.bundleBase64).toBeTypeOf('string');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

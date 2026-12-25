@@ -157,7 +157,7 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot) => {
 export const deliveryBranch = z
   .string()
   .max(96)
-  .regex(/^fasrun\/WRK-\d+(?:-attempt-\d+)?$/);
+  .regex(/^fasrun\/WRK-\d+(?:-spec|-attempt-\d+)?$/);
 export const bundleLimit = 8 * 1024 * 1024;
 export async function pushDelivery(
   remote: string,
@@ -168,6 +168,7 @@ export async function pushDelivery(
     baseCommitSha: string;
     commitSha: string;
     bundleBase64: string;
+    repairPrNumber?: number | undefined;
     changedFiles?: string[] | undefined;
   },
 ) {
@@ -242,7 +243,19 @@ export async function pushDelivery(
     const sym = await git(['ls-remote', '--symref', '--', remote, 'HEAD'], true);
     const defaultBranch = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(sym)?.[1];
     if (!defaultBranch || headBranch === defaultBranch) throw Error();
-    await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', remote, 'refs/heads/' + baseBranch], true);
+    await git(
+      [
+        'fetch',
+        '--no-tags',
+        '--no-recurse-submodules',
+        '--',
+        remote,
+        'refs/heads/' + (input.repairPrNumber ? headBranch : baseBranch),
+      ],
+      true,
+    );
+    if (input.repairPrNumber && (await git(['rev-parse', 'FETCH_HEAD'])) !== baseCommitSha)
+      throw Error('PR head changed');
     await git(['merge-base', '--is-ancestor', baseCommitSha, 'FETCH_HEAD']);
     await writeFile(join(cwd, 'attempt.bundle'), bytes, { mode: 0o600, flag: 'wx' });
     await git(['bundle', 'verify', 'attempt.bundle']);
@@ -262,6 +275,7 @@ export async function pushDelivery(
       [
         'push',
         '--no-verify',
+        ...(input.repairPrNumber ? ['--force-with-lease=refs/heads/' + headBranch + ':' + baseCommitSha] : []),
         '--no-follow-tags',
         '--recurse-submodules=no',
         '--',

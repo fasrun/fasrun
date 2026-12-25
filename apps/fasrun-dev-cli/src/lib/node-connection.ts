@@ -134,6 +134,8 @@ export async function serveNode(
   const config = JSON.parse(readFileSync(configFile, 'utf8')) as {
     connection?: Connection;
     labels?: Record<string, string>;
+    pnpmStoreDir?: string;
+    prewarmDependencies?: boolean;
     repositories?: Record<string, string>;
     personalSubscriptionLoggedIn?: Parameters<typeof executors>[0];
     tls: { certPath: string; keyPath: string; caPath: string };
@@ -146,6 +148,8 @@ export async function serveNode(
     Object.entries(declaration.labels).filter(([key, value]) => connection.detectedLabels?.[key] !== value),
   );
   const handler = createDispatchHandler(orgId, (frame) => client.sendFrame(frame), {
+    ...(config.pnpmStoreDir ? { pnpmStoreDir: config.pnpmStoreDir } : {}),
+    ...(config.prewarmDependencies ? { prewarmDependencies: true } : {}),
     ...(config.repositories ? { repositories: config.repositories } : {}),
     ...options,
   });

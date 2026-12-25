@@ -1,6 +1,8 @@
 // Permission-annotated HTTP routes for B6 workbench work creation, scheduled task rules, offboarding work transfer, and C1 dispatch controls (SF-8 T004, D-4, R-orchestration-010).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
+  StepExecutorSchema,
+  type StepExecutor,
   CreateScheduleRuleInputSchema,
   CreateWorkbenchWorkInputSchema,
   DispatchBudgetReleaseInputSchema,
@@ -44,6 +46,7 @@ export interface RegisterOrchestrationRoutesOptions {
     workId: string;
     teamId: string | null;
     action: 'pause' | 'resume' | 'retry' | 'cancel';
+    override?: StepExecutor;
     actorId: string;
     requestId: string;
   }) => Promise<unknown>;
@@ -200,6 +203,9 @@ export function registerOrchestrationRoutes(
           try {
             return reply.send(
               await options.intervene!({
+                ...(action === 'retry' && (request.body as { override?: unknown } | undefined)?.override !== undefined
+                  ? { override: StepExecutorSchema.parse((request.body as { override: unknown }).override) }
+                  : {}),
                 orgId: actor.orgId,
                 teamId: options.teamScope?.(request) ?? null,
                 actorId: actor.memberId ?? actor.principalId,

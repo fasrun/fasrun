@@ -1,3 +1,4 @@
+import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { useState } from 'react';
 import { CheckCircle2, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
 import { ExternalLinkIcon } from './WorkListPanels.js';
@@ -109,7 +110,24 @@ const prStatus: Record<string, string> = {
   pending_review: '待评审',
   changes_requested: '待修改',
 };
-export function ReviewList({ work, layers, context, onRefresh }: Props & { onRefresh?: () => void }) {
+export function ReviewList({
+  work,
+  layers,
+  context,
+  onRefresh,
+}: Omit<Props, 'work'> & { work: Pick<DetailedWorkModel, 'reviewPrs'>; onRefresh?: () => void }) {
+  const [repair, setRepair] = useState<'busy' | 'idle' | 'error'>('idle');
+  async function requestRepair() {
+    if (!context?.repairPr) return;
+    setRepair('busy');
+    try {
+      await context.repairPr();
+      onRefresh?.();
+      setRepair('idle');
+    } catch {
+      setRepair('error');
+    }
+  }
   const [sync, setSync] = useState<'idle' | 'busy' | 'error'>('idle');
   const delivery = context?.deliverySummary;
   async function refresh() {
@@ -147,6 +165,26 @@ export function ReviewList({ work, layers, context, onRefresh }: Props & { onRef
           </button>
         )}
       </div>
+      {context?.runs?.some((r) => r.stageRole) && (
+        <details className="wi-card">
+          <summary>各阶段执行器与模型</summary>
+          {context.runs
+            .filter((r) => r.stageRole)
+            .map((r) => (
+              <p key={r.id}>
+                {[
+                  r.executionCode,
+                  stageLabel(r.stageRole),
+                  r.executorKey,
+                  runModel(r).label,
+                  sourceLabel(r.modelSource),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            ))}
+        </details>
+      )}
       {!prs.length && delivery && (
         <section className="wi-card">
           <h3>本次交付</h3>
@@ -164,7 +202,7 @@ export function ReviewList({ work, layers, context, onRefresh }: Props & { onRef
           <pre style={{ whiteSpace: 'pre-wrap' }}>{delivery.diffStat}</pre>
         </section>
       )}
-      {!delivery && !specs.length && !prs.length && (
+      {!context?.prChain?.length && !delivery && !specs.length && !prs.length && (
         <section className="wi-card wi-empty wi-no-pr">暂无同步的 PR 记录。</section>
       )}
       {!context?.prChain &&
@@ -267,6 +305,49 @@ export function ReviewList({ work, layers, context, onRefresh }: Props & { onRef
               )}
               {pr.mergedAt && <small>合并于 {new Date(pr.mergedAt).toLocaleString()}</small>}
             </p>
+            {pr.executor && (
+              <p>
+                {[stageLabel(pr.stageRole), pr.executor, pr.modelId, sourceLabel(pr.modelSource)]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
+            {pr.checks
+              ?.filter((c) => c.status === 'failed')
+              .map((c, i) => (
+                <div key={i} data-level="blocking">
+                  <strong>
+                    {c.name} · {c.conclusion ?? '失败'}
+                  </strong>
+                  <p>
+                    {c.title} {c.summary}
+                  </p>
+                  {c.detailsUrl?.startsWith('https://') && (
+                    <a href={c.detailsUrl} target="_blank" rel="noreferrer">
+                      检查详情 ↗
+                    </a>
+                  )}
+                </div>
+              ))}
+            {pr.reviewComments?.map((c, i) => (
+              <p key={i}>外部评审意见 · {c.summary}</p>
+            ))}
+            {index === context.prChain!.length - 1 && !['merged', 'closed', 'auto_released'].includes(pr.status) && (
+              <div className="wi-line">
+                {!!context.repairAttempts && <span>已续修 {context.repairAttempts} 次</span>}
+                {context.repairing ? (
+                  <span role="status">原分支续修中…</span>
+                ) : (
+                  context.repairPr &&
+                  (!!pr.ciSummary?.failed || pr.status === 'changes_requested') && (
+                    <button type="button" disabled={repair === 'busy'} onClick={() => void requestRepair()}>
+                      原分支续修
+                    </button>
+                  )
+                )}
+                {repair === 'error' && <small role="alert">无法续修，请确认权限和 PR 最新状态。</small>}
+              </div>
+            )}
             {pr.reviewers.map((r, i) => (
               <div key={i} className="wi-line">
                 <strong>{r.name}</strong>
@@ -277,7 +358,7 @@ export function ReviewList({ work, layers, context, onRefresh }: Props & { onRef
           </section>
         </div>
       ))}
-      {!!prs.length && context?.syncPr && (
+      {!!(prs.length || context?.prChain?.length) && context?.syncPr && (
         <button disabled={sync === 'busy'} onClick={() => void refresh()}>
           {sync === 'busy' ? '同步中…' : '同步 PR 状态'}
         </button>

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { RepositoryProvider } from './repository-address.js';
 // View models for B9 Knowledge & Processes and B10 Repository Settings (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
 import type {
@@ -85,6 +86,7 @@ export interface KnowledgeWebStateSnapshot {
 }
 
 export interface KnowledgeWebActions {
+  readonly editSteps?: (value: unknown, change: (next: unknown) => void) => ReactNode;
   readonly saveProcess?: (input: CreateProcessTemplateInput) => Promise<void>;
   readonly saveTemplate?: (input: CreateSpecTemplateInput) => Promise<void>;
   readonly reviewProposal?: (id: string, decision: 'approve' | 'reject', reviewNote: string) => Promise<void>;

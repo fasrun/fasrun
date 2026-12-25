@@ -51,6 +51,27 @@ export type FasfileReviewRule = z.infer<typeof FasfileReviewRuleSchema>;
 export const FasfileSchema = z
   .object({
     version: z.literal(1),
+    spec_first: z.boolean().optional(),
+    spec_validate: z.string().trim().min(1).max(512).optional(),
+    autoRepairOnCiFailure: z.boolean().optional(),
+    maxCiRepairAttempts: z.number().int().min(0).max(10).optional(),
+    commitPolicy: z
+      .object({
+        requireDco: z.boolean().optional(),
+        requireConventionalCommit: z.boolean().optional(),
+        requireChangesetForPackages: z.union([z.boolean(), z.array(z.string().min(1))]).optional(),
+        signOffName: z
+          .string()
+          .regex(/^[^<>\r\n]{1,120}$/)
+          .optional(),
+        signOffEmail: z.string().email().optional(),
+        coAuthor: z
+          .string()
+          .regex(/^[^<>\r\n]+ <[^<>\s]+@[^<>\s]+>$/)
+          .optional(),
+      })
+      .strict()
+      .optional(),
     principles: z.array(z.string()).optional(),
     stack: z.record(z.string(), z.unknown()).optional(),
     quality_gates: z.record(z.string(), z.unknown()).optional(),

@@ -173,6 +173,23 @@ export function normalizeGitHubWebhookPayload(
     };
   }
 
+  if (eventType === 'check_run' && action === 'completed') {
+    const check = asRecord(rawPayload.check_run);
+    if (
+      ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(
+        asString(check.conclusion),
+      ) &&
+      Array.isArray(check.pull_requests)
+    ) {
+      const pr = check.pull_requests
+        .map(asRecord)
+        .find((item) => /^fasrun\/WRK-\d+(?:-spec|-attempt-\d+)?$/.test(asString(asRecord(item.head).ref)));
+      if (pr && pr.number && pr.id) {
+        const normalized = normalizeGitHubWebhookPayload('pull_request', { ...rawPayload, pull_request: pr }, config);
+        return { ...normalized, eventType };
+      }
+    }
+  }
   if (eventType === 'pull_request') {
     const pr = asRecord(rawPayload.pull_request);
     const number = asNumber(pr.number, 1);
