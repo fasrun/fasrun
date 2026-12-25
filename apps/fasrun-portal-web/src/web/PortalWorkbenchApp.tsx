@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
 import { LoginRedirect, redirectToLogin } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
-import { TenantPage, useTenantNotifications, useAdminBindings } from './TenantPage.js';
+import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from './TenantPage.js';
 import { GettingStarted, firstVisit, useGettingStarted } from './shell/GettingStarted.js';
 import { portalApi, createAssistantClient, livePaths, type WorkbenchSummary } from './api/portal-api.js';
 import { useShell } from './shell/use-shell.js';
@@ -805,7 +805,7 @@ function Workspace({
           setSelectedWorkId(incoming.get('work'));
           setSelectedWorkTab(incoming.has('run') ? 'executions' : 'spec');
         }
-        progress('route', 320);
+        if (!isWorkPage(currentPath) || !isWorkPage(normalized)) progress('route', 320);
         dismiss();
         setTip(null);
         setCommandPaletteOpen(false);
@@ -815,6 +815,7 @@ function Workspace({
           const params = new URLSearchParams(window.location.search);
           for (const key of ['run', 'node', 'drift', 'connector', 'todo', 'template', 'capability', 'repo', 'q', 'tab'])
             params.delete(key);
+          if (normalized === '/works' || normalized === '/works/new') params.delete('work');
           incoming.forEach((value, key) => params.set(key, value));
           const querySuffix = params.toString() ? `?${params.toString()}` : '';
           window.history.replaceState(null, '', `${normalized}${querySuffix}`);
@@ -822,7 +823,7 @@ function Workspace({
         afterNavigation?.();
       });
     },
-    [syncBrowserUrl, guard, progress, dismiss],
+    [syncBrowserUrl, guard, progress, dismiss, currentPath],
   );
 
   const settingsReturn = useRef('/');
@@ -2767,7 +2768,11 @@ function Workspace({
                   ) : live && livePaths.includes(currentPath) ? (
                     <TenantPage
                       onQuickJump={() => setCommandPaletteOpen(true)}
-                      key={[orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')}
+                      key={
+                        isWorkPage(currentPath)
+                          ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
+                          : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
+                      }
                       session={authSession}
                       path={currentPath}
                       workId={selectedWorkId}

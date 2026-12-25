@@ -115,9 +115,9 @@ export function WorkRuns({
                       : '—'}
                   </td>
                   <td>
-                    <button onClick={() => openRun(r.id)}>
-                      <Terminal size={13} className="wi-terminal" />
-                      查看终端
+                    <button className="wi-open-terminal" title={title + ' 终端'} onClick={() => openRun(r.id)}>
+                      <Terminal size={11} className="wi-terminal" />
+                      终端
                     </button>
                   </td>
                 </tr>
