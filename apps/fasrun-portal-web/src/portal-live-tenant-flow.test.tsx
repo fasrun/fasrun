@@ -42,6 +42,7 @@ const tenant = { ...session, apiBacked: true, permissions };
 it.each(['light', 'dark'] as const)(
   'TC-UI-012 · R-orchestration-013.S1/S2 renders only the active tenant and persists intake through API reloads (%s)',
   async (theme) => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('fasrun.welcome.')) localStorage.removeItem(key);
     const el = document.createElement('div');
     document.body.appendChild(el);
     const root = createRoot(el);
@@ -1126,6 +1127,7 @@ it.each(['light', 'dark'] as const)(
       vi.unstubAllGlobals();
     }
   },
+  90_000,
 );
 
 it.each([

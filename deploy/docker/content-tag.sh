@@ -43,6 +43,7 @@ collect_inputs() {
   local dirs=(tools packages "apps/${SERVICE}")
   case "$SERVICE" in
     fasrun-core-svc)
+      [ -f JOIN.md ] && printf '%s\n' JOIN.md
       dirs+=(plugins)
       ;;
     fasrun-dev-cli)
