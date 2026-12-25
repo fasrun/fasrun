@@ -4,7 +4,7 @@ FROM node:24-bookworm-slim AS builder
 WORKDIR /workspace
 RUN npm install -g pnpm@12.16.1
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.json .npmrc ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.json .npmrc JOIN.md ./
 COPY tools ./tools
 COPY packages ./packages
 COPY plugins ./plugins
