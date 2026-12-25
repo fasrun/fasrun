@@ -529,12 +529,14 @@ export function createWorkLifecycle(deps: Deps) {
       const versions = await orch.listControlFlowVersions(orgId, workId);
       const front = versions.find((v) => v.phase === 'front' && v.versionNumber === 1);
       const launch = WorkLaunchSchema.safeParse(front?.planDocument.metadata?.['launch']).data;
+      const routedLevel = front?.planDocument.metadata?.['specLevel'];
+      const specLevel =
+        launch?.specLevel ?? (routedLevel === 'small' || routedLevel === 'clarify' ? routedLevel : 'standard');
       const intake = (await entry.listTodos({ orgId, workId })).find((t) => t.gateId === 'intake:' + workId);
       const goal = redactNodeText(intake?.decisionCard.blockingReason || work.title);
       const config = await knowledge.getLatestFasfileCache(orgId, repo);
       const policy = policyFor(config?.rawContent ?? '');
-      const processId =
-        work.processTemplateId ?? (await knowledge.getRepoSetting(orgId, repo))?.defaultProcessTemplateId;
+      const processId = work.processTemplateId;
       const definition = processId
         ? (await knowledge.getProcessTemplateById(orgId, processId))?.frontPhaseDefinition
         : undefined;
@@ -655,7 +657,7 @@ export function createWorkLifecycle(deps: Deps) {
           ...(orgAllowedModels ? { orgAllowedModels } : {}),
           executorKey: executor,
           workType: work!.workType ?? 'feature',
-          specLevel: launch?.specLevel ?? 'standard',
+          specLevel,
           attemptNumber: strict ? index + 1 : attemptNumber,
           template,
           chainEntry,
@@ -871,7 +873,7 @@ export function createWorkLifecycle(deps: Deps) {
           await update({ phase: spec ? 'front' : 'execution', currentCfvId: s.cfvId, status: 'executing' });
       }
       const begin = async (): Promise<void> => {
-        if (launch?.endMode === 'spec_only' || launch?.specLevel === 'clarify') return complete();
+        if (launch?.endMode === 'spec_only' || specLevel === 'clarify') return complete();
         const cache = await knowledge.getLatestFasfileCache(orgId, repo);
         const integrationId = cache?.parsedSummary.integrationId;
         const connected = await deps.githubEnabled(orgId, repo, integrationId);
@@ -1843,7 +1845,7 @@ export function createWorkLifecycle(deps: Deps) {
       }
       if (isIntake) {
         if (!front) return;
-        const clarify = launch?.specLevel === 'clarify';
+        const clarify = specLevel === 'clarify';
         const needsSpec =
           front.planDocument.steps.some((s) => s.catalogKey === 'gate.spec_review') || launch?.endMode === 'spec_only';
         const summary = [work.title, repo, goal, redactNodeText(answerText)].filter(Boolean).join('\n');
@@ -1860,13 +1862,13 @@ export function createWorkLifecycle(deps: Deps) {
             const row = await step(front.id, item, 'pending');
             if (item.id === 'front_draft_spec') draft = row;
           }
-          if (!draft) return conflict('流程缺少规格起草步骤');
+          if (!draft) return conflict('工作流缺少规格起草步骤');
           return dispatch(draft, 0);
         }
         const layers =
           clarify || !needsSpec
             ? []
-            : launch?.specLevel === 'small'
+            : specLevel === 'small'
               ? (['requirements'] as const)
               : (['requirements', 'design', 'tasks'] as const);
         const refs: string[] = [];
@@ -1990,7 +1992,7 @@ export function createWorkLifecycle(deps: Deps) {
 
         await begin();
       } else if (['acceptance', 'merge_approval'].includes(todo.kind)) {
-        if (work.phase === 'front' && launch?.specLevel === 'clarify') return complete();
+        if (work.phase === 'front' && specLevel === 'clarify') return complete();
         const archive = byId('archive_spec');
         if (
           !merge ||

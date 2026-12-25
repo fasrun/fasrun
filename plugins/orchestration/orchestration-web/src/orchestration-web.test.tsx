@@ -797,7 +797,7 @@ it('rejects a repeated form submission while a work creation request is pending'
       teams={[{ teamId: 'team', teamName: '团队' }]}
       repos={[{ teamId: 'team', repo: 'org/orders', defaultProcessKey: '', defaultAutonomyLevel: 'L1' }]}
       initialTitle="修复结算"
-      processOptions={[{ key: '', label: '仓库默认流程' }]}
+      processOptions={[{ key: '', label: '自动匹配工作流' }]}
       busy
       onSubmit={submit}
       onCancel={vi.fn()}
@@ -1781,5 +1781,70 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
       expect(full.container.textContent).toContain(text);
   } finally {
     full.unmount();
+  }
+});
+
+it('TC-UI-014 switches workflow versions manually then returns to rule matching without changing the repository', async () => {
+  const { container, unmount } = renderElement(
+    <CreateWorkPage
+      inDrawer
+      orgName="组织"
+      initialTitle="新工作"
+      teams={[{ teamId: 'a', teamName: '团队' }]}
+      repos={[{ teamId: 'a', repo: 'org/orders', defaultProcessKey: 'alt', defaultAutonomyLevel: 'L2' }]}
+      onCancel={vi.fn()}
+      onSubmit={vi.fn()}
+      loadOptions={() =>
+        Promise.resolve({
+          branch: 'main',
+          references: [],
+          knowledge: [],
+          nodes: [],
+          processes: {
+            defaultId: 'alt',
+            repoFallbackWorkflowId: 'alt',
+            items: [
+              {
+                id: 'regular',
+                name: '需求交付',
+                version: 1,
+                conditions: [{ type: 'all' as const, rules: ['feature'] }],
+                allowed: ['standard' as const],
+                defaultLevel: 'standard' as const,
+              },
+              {
+                id: 'alt',
+                name: '团队交付',
+                version: 2,
+                conditions: [],
+                allowed: ['standard' as const],
+                defaultLevel: 'standard' as const,
+                stepExecutors: { code_execute: { executor: 'codex' as const } },
+              },
+            ],
+          },
+        })
+      }
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const select = (text: string) => {
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid=create-work-process]')!.click());
+      const item = Array.from(container.querySelectorAll<HTMLElement>('[role=option]')).find((option) =>
+        option.textContent?.includes(text),
+      );
+      act(() => item!.click());
+    };
+    expect(container.textContent).toContain('自动匹配工作流：需求交付');
+    select('团队交付');
+    expect(container.textContent).toContain('按工作流「团队交付」阶段分工执行');
+    select('自动匹配');
+    expect(container.textContent).toContain('自动匹配工作流：需求交付');
+    expect(container.querySelector('[data-testid=workflow-stages]')).toBeNull();
+  } finally {
+    unmount();
   }
 });

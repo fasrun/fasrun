@@ -313,7 +313,6 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
       '新功能（三层规格）',
       '先澄清',
       '依赖安全修复',
-      '自举研发（双执行器）',
     ]);
     expect(new Set(procs.map((row) => row.templateKey)).size).toBe(procs.length);
     expect(

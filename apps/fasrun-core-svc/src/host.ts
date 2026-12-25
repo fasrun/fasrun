@@ -216,6 +216,9 @@ import { personalDetails } from './personal-details.js';
 import type { FastifyRequest } from 'fastify';
 import {
   processSpecLevels,
+  processConditions,
+  matchWorkflowTemplate,
+  type WorkflowMatchContext,
   type KnowledgeChangeProposalRecord,
   type KnowledgeAutonomyLevel,
 } from '@fasrun/plugin-knowledge-common';
@@ -833,6 +836,31 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const teamId = setting.teamId;
         return withOrganizationLock(orchestrationDb, orgId, sourceEventKey, async (db) => {
           const member = await identityDirectoryRepo.getMemberById(orgId, memberId);
+          const labels = workItem.labels.map((label) => label.toLowerCase());
+          const has = (...keys: string[]) => keys.some((key) => labels.includes(key));
+          const workType = has('bug', '缺陷', 'type:bug')
+            ? 'bug'
+            : has('maintenance', '维护', 'dependencies')
+              ? 'maintenance'
+              : has('exploration', '探索')
+                ? 'exploration'
+                : 'feature';
+          const workflowMatch = await resolveWorkflow(
+            orgId,
+            { repo: repo.data, teamId, workType },
+            {
+              source: has('security_scan', 'code_scan') ? 'scan' : 'github',
+              specLevel: has('small', '小改动', 'size:small')
+                ? 'small'
+                : has('clarify', '待澄清')
+                  ? 'clarify'
+                  : has('standard', '标准', 'feature', 'enhancement', '需求') || workType === 'bug'
+                    ? 'standard'
+                    : '',
+              severity: has('critical', 'high') ? 'high' : '',
+              isBot: has('bot'),
+            },
+          );
           const result = await createWorkIntakeService({ ...intakeServices(db), authz: identityAuthzService }).intake({
             orgId,
             source: 'github',
@@ -846,7 +874,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             projectId: setting.id,
             teamId,
             repo: repo.data,
-            processTemplateId: setting.defaultProcessTemplateId,
+            workType,
+            ...(workflowMatch ? { workflowMatch, processTemplateId: workflowMatch.id } : {}),
             discussionId,
             triggerMemberId: memberId,
             memberActive: member?.deactivatedAt === null,
@@ -2002,6 +2031,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
 
   const teamOrchestrationService = createTeamOrchestrationService({
+    resolveWorkflow,
     repository: orchestrationRepository,
     authzService: identityAuthzService,
     authorizationService: identityAuthorizationService,
@@ -2171,6 +2201,70 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   // The same catalog is rebuilt before authorization is issued. Nothing from a
   // private conversation, gateway secret or node environment enters the planner.
+  async function workflowCatalog(
+    orgId: string,
+    fallback: string | null,
+    processes: Awaited<ReturnType<typeof knowledgeService.listProcessTemplates>>,
+  ) {
+    // Repository defaults point to immutable versions. Follow the same template key for new launches only.
+    const latest = new Map<string, (typeof processes)[number]>();
+    for (const p of processes) {
+      if ((latest.get(p.templateKey)?.templateVersion ?? -1) < p.templateVersion) latest.set(p.templateKey, p);
+    }
+    // Keep a retired specialty template available only to its already-bound repository.
+    const bound =
+      processes.find((p) => p.id === fallback) ??
+      (fallback ? await knowledgeRepo.getProcessTemplateById(orgId, fallback) : undefined);
+    if (bound && !latest.has(bound.templateKey)) latest.set(bound.templateKey, bound);
+
+    const defaultId = bound ? latest.get(bound.templateKey)!.id : null;
+    return {
+      defaultId,
+      repoFallbackWorkflowId: defaultId,
+      items: Array.from(latest.values(), (p) => ({
+        id: p.id,
+        templateKey: p.templateKey,
+        isBuiltinDefault: p.isBuiltinDefault,
+        applicableWorkTypes: [...p.applicableWorkTypes],
+        conditions: processConditions(p.frontPhaseDefinition),
+        specLevels: processSpecLevels(p.frontPhaseDefinition),
+        specFirst: p.frontPhaseDefinition['specFirst'] === true,
+        name: p.name,
+        version: p.templateVersion,
+        stepExecutors: StepExecutorsSchema.parse(p.frontPhaseDefinition['stepExecutors'] ?? {}),
+        ...processSpecLevels(p.frontPhaseDefinition),
+      })),
+    };
+  }
+  function workflowDecision(catalog: WorkCreateOptions['processes'], ctx: WorkflowMatchContext) {
+    const { matched, reason, matchedRules, fallbackUsed } = matchWorkflowTemplate(catalog?.items ?? [], {
+      ...ctx,
+      repoFallbackWorkflowId: catalog?.repoFallbackWorkflowId ?? null,
+    });
+    return matched
+      ? {
+          id: matched.id,
+          reason,
+          matchedRules,
+          fallbackUsed,
+          specLevel: matched.allowed.find((level) => level === ctx.specLevel) ?? matched.defaultLevel,
+        }
+      : undefined;
+  }
+  async function resolveWorkflow(
+    orgId: string,
+    payload: Pick<CreateWorkbenchWorkPayload, 'repo' | 'teamId' | 'workType'>,
+    context: Omit<WorkflowMatchContext, 'workType'> = {},
+  ) {
+    const setting = await knowledgeRepo.getRepoSetting(orgId, payload.repo);
+    const catalog = await workflowCatalog(
+      orgId,
+      setting?.teamId === payload.teamId ? setting.defaultProcessTemplateId : null,
+      await knowledgeService.listProcessTemplates(orgId),
+    );
+    return workflowDecision(catalog, { workType: payload.workType, ...context });
+  }
+
   async function workCreateOptions(request: FastifyRequest, teamId: string, repo: string): Promise<WorkCreateOptions> {
     const principal = request.fasrunPrincipal!;
     if (principal.kind === 'service') throw new FasrunError(ErrorCodes.FORBIDDEN, '仅成员可读取发起选项');
@@ -2196,24 +2290,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       environmentRepository.listNodes(orgId),
       knowledgeService.listProcessTemplates(orgId),
     ]);
-    // Repository defaults point to immutable versions. Follow the same template key for new launches only.
-    const latest = new Map<string, (typeof processes)[number]>();
-    for (const p of processes) {
-      if ((latest.get(p.templateKey)?.templateVersion ?? -1) < p.templateVersion) latest.set(p.templateKey, p);
-    }
     const binding = settings.find((r) => r.id === bindings.get(repo))!;
-    // Keep a retired specialty template available only to its already-bound repository.
-    const bound =
-      processes.find((p) => p.id === binding.defaultProcessTemplateId) ??
-      (binding.defaultProcessTemplateId
-        ? await knowledgeRepo.getProcessTemplateById(orgId, binding.defaultProcessTemplateId)
-        : undefined);
-    if (bound && !latest.has(bound.templateKey)) latest.set(bound.templateKey, bound);
     const references: WorkCreateOptions['references'] = [];
     for (const w of works) {
       if (!w.repo || bindings.get(w.repo) !== w.projectId || !githubIssueUrl(w.sourceEventKey)) continue;
       const label = w.sourceEventKey.slice('github:issue:'.length);
-      references.push({ kind: 'ticket', id: w.id, label, title: w.title, repo: w.repo });
+      references.push({
+        kind: 'ticket',
+        id: w.id,
+        label,
+        title: w.title,
+        ...(w.workType ? { workType: w.workType } : {}),
+        ...(w.specLevel === 'small' || w.specLevel === 'standard' || w.specLevel === 'clarify'
+          ? { specLevel: w.specLevel }
+          : {}),
+        repo: w.repo,
+      });
       // Only already accepted GitHub issue deliveries have a verified inbound source.
       if (w.webhook && w.repo === repo)
         references.push({ kind: 'webhook', id: w.id, label: 'github.issues · ' + label, title: w.title, repo });
@@ -2291,16 +2383,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return {
       branch: snapshot?.branch || null,
       ...modelOptions,
-      processes: {
-        defaultId: bound ? latest.get(bound.templateKey)!.id : null,
-        items: Array.from(latest.values(), (p) => ({
-          id: p.id,
-          name: p.name,
-          version: p.templateVersion,
-          stepExecutors: StepExecutorsSchema.parse(p.frontPhaseDefinition['stepExecutors'] ?? {}),
-          ...processSpecLevels(p.frontPhaseDefinition),
-        })),
-      },
+      processes: await workflowCatalog(orgId, binding.defaultProcessTemplateId, processes),
       references,
       knowledge: guidelines.filter((g) => !g.teamId || g.teamId === teamId).map(({ id, title }) => ({ id, title })),
       nodes: visibleNodes,
@@ -2309,6 +2392,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   function workIntake(db: (schema: string) => OrgScopedDatabaseService, request?: FastifyRequest) {
     return createTeamOrchestrationService({
+      resolveWorkflow,
       ...intakeServices(db),
       async validateLaunch(payload: CreateWorkbenchWorkPayload) {
         if (!request) throw new FasrunError(ErrorCodes.FORBIDDEN, '不支持的发起入口');
@@ -2319,10 +2403,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (setting.autonomyLevel > (await resolveOrgMaxAutonomyLevel(setting.orgId)))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
         const choices = await workCreateOptions(request, teamId, repo);
-        const inherited = choices.processes?.items.find(
-          (p) => p.id === (processTemplateId ?? choices.processes?.defaultId),
-        )?.stepExecutors;
-        for (const step of Object.values({ ...inherited, ...launch.stepExecutors })) {
+        const decision = workflowDecision(choices.processes, {
+          workType: payload.workType,
+          specLevel: launch.specLevel,
+          source: launch.reference?.kind ?? 'workbench',
+        });
+        const id = processTemplateId ?? decision?.id;
+        const process = choices.processes?.items.find((p) => p.id === id);
+        const inherited = process?.stepExecutors;
+        for (const step of Object.values(
+          launch.overrideWorkflowExecutors ? {} : { ...inherited, ...launch.stepExecutors },
+        )) {
           if (!step) continue;
           if (step.modelPolicy === 'cli_default' && (callMode !== 'personal_subscription' || choices.modelRestricted))
             throw new FasrunError(ErrorCodes.CONFLICT, '当前策略下不可使用本机默认模型');
@@ -2413,13 +2504,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }
         if (callMode === 'personal_subscription' && !choices.nodes.some((n) => n.personal))
           throw new FasrunError(ErrorCodes.CONFLICT, '没有可用的个人订阅节点');
-        const id = processTemplateId ?? choices.processes?.defaultId;
-        const process = choices.processes?.items.find((p) => p.id === id);
-        if ((id || setting.defaultProcessTemplateId) && !process)
-          throw new FasrunError(ErrorCodes.CONFLICT, '处理流程已更新，请重新加载后选择');
+        if (id && !process) throw new FasrunError(ErrorCodes.CONFLICT, '工作流已更新，请重新加载后选择');
         if (!(process?.allowed ?? ['standard']).includes(launch.specLevel))
-          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '所选规格层级未在处理流程中启用');
-        return process?.id;
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '所选规格层级未在工作流中启用');
+        return processTemplateId ?? decision;
       },
       authzService: identityAuthzService,
       isMemberActive: async (org, id) => (await identityDirectoryRepo.getMemberById(org, id))?.deactivatedAt === null,
@@ -2537,9 +2625,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             payload: {
               ...payload,
               repo,
-              processTemplateId: payload.launch
-                ? (payload.processTemplateId ?? null)
-                : (payload.processTemplateId ?? setting.defaultProcessTemplateId),
             },
           });
           if (!result.deduplicated) {
@@ -2680,7 +2765,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               goal: goal.slice(0, 4000),
               callMode: 'team_api',
               maxReplans: 2,
-              processTemplateId: binding.defaultProcessTemplateId,
             },
           });
           const workId = created.work.id;
@@ -2886,11 +2970,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const defaultEnvTemplateId = input.defaultEnvTemplateId ?? previous?.defaultEnvTemplateId ?? environments[0]?.id;
       if (!defaultEnvTemplateId || !environments.some((e) => e.id === defaultEnvTemplateId))
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '环境模板无效');
-      const processes = await knowledgeService.listProcessTemplates(orgId);
-      const defaultProcessTemplateId =
-        input.defaultProcessTemplateId ??
-        previous?.defaultProcessTemplateId ??
-        processes.find((p) => p.templateKey === 'three-layer-feature')?.id;
+      const defaultProcessTemplateId = input.defaultProcessTemplateId ?? null;
       const autonomyLevel = input.autonomyLevel ?? previous?.autonomyLevel ?? 'L1';
       const snapshot = await github<GithubSnapshot>(orgId, actorId, { action: 'snapshot', id: integration.id, repo });
       return withOrganizationLock(knowledgeDb, orgId, 'repo:' + repo, async (db) => {
@@ -3391,14 +3471,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             : (memberTeams[0]?.id ?? actionInput.orgId);
         const title =
           typeof actionInput.parameters['title'] === 'string' ? actionInput.parameters['title'] : '助手发起的新工作';
+        const target = githubRepo.safeParse(actionInput.targetObject);
+        const binding = target.success ? await knowledgeRepo.getRepoSetting(actionInput.orgId, target.data) : undefined;
+        if (target.success && (!binding || binding.teamId !== teamId))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库与团队不匹配');
         const created = await teamOrchestrationService.createWorkFromWorkbench({
           orgId: actionInput.orgId,
           triggerMemberId: actionInput.actorId,
           requestId: actionInput.requestId,
           payload: {
             teamId,
-            projectId: 'prj_assistant',
-            repo: 'org/assistant-work',
+            projectId: binding?.id ?? 'prj_assistant',
+            repo: binding?.repo ?? 'org/assistant-work',
             workType: 'feature',
             title,
             goal: title,
@@ -4336,11 +4420,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                   item.integrationId === plan?.planDocument.metadata?.['integrationId'],
               )
             : [];
-        const processId =
-          work.processTemplateId ??
-          (work.repo
-            ? (await knowledgeRepo.getRepoSetting(principal.orgId, work.repo))?.defaultProcessTemplateId
-            : null);
+        const processId = work.processTemplateId;
         const process = processId ? await knowledgeRepo.getProcessTemplateById(principal.orgId, processId) : undefined;
         const processTeam = process
           ? (await identityDirectoryRepo.listTeams(principal.orgId)).find((t) => t.id === work.teamId)

@@ -71,7 +71,19 @@ export const repositoryMessages = createMessages({
       'GitLab, Gitee and self-hosted Git use an HTTPS username and a read-only token. The gateway administrator must allow self-hosted hosts. Issue sync is available for GitHub only.',
       'GitLab、Gitee 和自建 Git 使用 HTTPS 使用者名稱和唯讀權杖。自建實例需先由閘道管理員允許其主機名稱。僅 GitHub 支援同步 Issue。',
     ],
-  处理流程: ['Workflow', '處理流程'],
+  工作流: ['Workflow', '工作流'],
+  '按组织/团队工作流规则自动匹配': [
+    'Match organization or team workflow rules automatically',
+    '按組織/團隊工作流規則自動匹配',
+  ],
+  '兜底工作流（仅未命中规则时生效）': [
+    'Fallback workflow (only when no rules match)',
+    '兜底工作流（僅未命中規則時生效）',
+  ],
+  已配置兜底工作流: ['Fallback configured', '已配置兜底工作流'],
+  兜底工作流: ['Fallback workflow', '兜底工作流'],
+  自动匹配: ['Automatic', '自動匹配'],
+  高级设置: ['Advanced settings', '進階設定'],
   执行环境: ['Environment', '執行環境'],
   '暂无可用凭据，请先登记': ['Register credentials first', '暫無可用憑據，請先登記'],
   由系统按仓库地址匹配: ['Matched by repository address', '由系統依儲存庫位址匹配'],
@@ -90,10 +102,10 @@ export const repositoryMessages = createMessages({
       '無公網地址時，在儲存庫詳情中點選「同步儲存庫 Issue」。需要自動推送時，在連接器登記 Webhook 密鑰，按登記後的提示配置 GitHub。',
     ],
   '同步 Issue（可选）': ['Sync issues (optional)', '同步 Issue（可選）'],
-  '回到「仓库 → 添加仓库」，填写相同的 owner/repo，选择默认团队、流程、环境和自主等级。保存后自动同步默认分支的 Fasfile 和现行规格。':
+  '回到「仓库 → 添加仓库」，填写相同的 owner/repo，选择默认团队、环境和自主等级。保存后自动同步默认分支的 Fasfile 和现行规格。':
     [
-      'In Repositories → Add repository, enter the same owner/repo and choose a team, workflow, environment and autonomy level. Saving syncs the default branch Fasfile and current specs.',
-      '回到「儲存庫 → 添加儲存庫」，填寫相同的 owner/repo，選擇預設團隊、流程、環境和自主等級。保存後自動同步預設分支的 Fasfile 和現行規格。',
+      'In Repositories → Add repository, enter the same owner/repo and choose a team, environment and autonomy level. Saving syncs the default branch Fasfile and current specs.',
+      '回到「儲存庫 → 添加儲存庫」，填寫相同的 owner/repo，選擇預設團隊、環境和自主等級。保存後自動同步預設分支的 Fasfile 和現行規格。',
     ],
   添加仓库: ['Add repository', '添加儲存庫'],
   '请有连接器管理权限的管理员进入「管理控制台 → 连接器」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。':
@@ -137,7 +149,7 @@ export const repositoryMessages = createMessages({
   进行中工作: ['Active work', '進行中工作'],
   'CI 状态': ['CI status', 'CI 狀態'],
   自主等级: ['Autonomy', '自主等級'],
-  处理流程与执行环境: ['Workflow and environment', '處理流程與執行環境'],
+  工作流与执行环境: ['Workflow and environment', '工作流與執行環境'],
   默认团队: ['Default team', '預設團隊'],
   仓库与规格: ['Repository and specs', '儲存庫與規格'],
   仓库列表: ['Repository list', '儲存庫列表'],
@@ -160,9 +172,9 @@ export const repositoryMessages = createMessages({
     ' first. Fasrun syncs the ',
     '登記憑據。接入後，Fasrun 將從預設分支同步 ',
   ],
-  ' 与现行规格，并按配置的流程、环境及自主等级推进工作。': [
+  ' 与现行规格，并按配置的工作流、环境及自主等级推进工作。': [
     ' and current specs from the default branch and uses your workflow, environment and autonomy level.',
-    ' 與現行規格，並按設定的流程、環境及自主等級推進工作。',
+    ' 與現行規格，並按設定的工作流、環境及自主等級推進工作。',
   ],
   接入首个仓库: ['Connect first repository', '接入首個儲存庫'],
   暂无已接入的代码仓库: ['No repositories connected', '暫無已接入的程式碼儲存庫'],
@@ -178,9 +190,9 @@ export const repositoryMessages = createMessages({
   全部平台: ['All platforms', '全部平台'],
   代码平台: ['Hosting platform', '程式碼平台'],
   清除搜索: ['Clear search', '清除搜索'],
-  '搜索仓库、平台、团队、流程或环境...': [
+  '搜索仓库、平台、团队、工作流或环境...': [
     'Search repositories, platforms, teams, workflows or environments…',
-    '搜尋儲存庫、平台、團隊、流程或環境...',
+    '搜尋儲存庫、平台、團隊、工作流或環境...',
   ],
   搜索仓库: ['Search repositories', '搜索儲存庫'],
   'CI 异常': ['CI failures', 'CI 異常'],
@@ -205,9 +217,9 @@ export const repositoryMessages = createMessages({
   仓库自主等级不能超过组织上限: ['Repository autonomy cannot exceed', '儲存庫自主等級不能超過組織上限'],
   查看组织自主等级说明: ['About the organization limit', '查看組織自主等級說明'],
   组织自主等级上限: ['Organization limit', '組織自主等級上限'],
-  '查看仓库的默认流程、执行环境和自主等级': [
-    'View default workflows, execution environments and autonomy levels',
-    '查看儲存庫的預設流程、執行環境和自主等級',
+  '查看仓库的工作流匹配方式、执行环境和自主等级': [
+    'View workflow routing, execution environments and autonomy levels',
+    '查看儲存庫的工作流匹配方式、執行環境和自主等級',
   ],
   仓库: ['Repositories', '儲存庫'],
   ' 个仓库': [' repositories', ' 個儲存庫'],
@@ -224,7 +236,7 @@ export const repositoryMessages = createMessages({
   暂无同步数据: ['No sync data', '暫無同步資料'],
   '主分支 Fasfile': ['Default branch Fasfile', '主分支 Fasfile'],
   执行环境模板: ['Environment template', '執行環境模板'],
-  默认处理流程: ['Default workflow', '預設處理流程'],
+  默认工作流: ['Default workflow', '預設工作流'],
   自主等级与风险分级合并: ['Autonomy and merge policy', '自主等級與風險分級合併'],
   'GitHub App 连通性': ['GitHub App connection', 'GitHub App 連通性'],
   '最近 CI 状态': ['Latest CI status', '最近 CI 狀態'],
@@ -261,7 +273,7 @@ export const repositoryMessages = createMessages({
   选择自主等级: ['Select autonomy level', '選擇自主等級'],
   默认环境: ['Default environment', '預設環境'],
   默认执行环境模板: ['Default environment template', '預設執行環境模板'],
-  仓库默认流程: ['Repository default', '儲存庫預設流程'],
+  仓库默认工作流: ['Repository default', '儲存庫預設工作流'],
   自动读取: ['Detected automatically', '自動讀取'],
   默认分支: ['Default branch', '預設分支'],
   'GitHub 凭据': ['GitHub credentials', 'GitHub 憑據'],
@@ -271,13 +283,13 @@ export const repositoryMessages = createMessages({
     'Ask an administrator to register credentials under Connectors. Sync reads only the default branch’s',
     '請先由管理員在「連接器」登記該儲存庫憑據。同步僅從預設分支讀取',
   ],
-  '配置仓库的默认团队、处理流程与自主执行等级': [
+  '配置仓库的默认团队、工作流与自主执行等级': [
     'Set the default team, workflow and autonomy level',
-    '配置儲存庫的預設團隊、處理流程與自主執行等級',
+    '配置儲存庫的預設團隊、工作流與自主執行等級',
   ],
-  '调整仓库的默认团队、流程与自主等级': [
+  '调整仓库的默认团队、工作流与自主等级': [
     'Change the default team, workflow and autonomy level',
-    '調整儲存庫的預設團隊、流程與自主等級',
+    '調整儲存庫的預設團隊、工作流與自主等級',
   ],
   '接入 GitHub 仓库': ['Connect GitHub repository', '接入 GitHub 儲存庫'],
   配置仓库: ['Configure repository', '配置儲存庫'],

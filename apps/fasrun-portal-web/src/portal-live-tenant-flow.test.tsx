@@ -875,7 +875,7 @@ it.each(['light', 'dark'] as const)(
       expect(get('create-work-submit')?.textContent).toBe('发起工作');
       expect(get('create-work-title')?.hasAttribute('required')).toBe(true);
       expect(get('create-work-repo')?.getAttribute('role')).toBe('combobox');
-      expect(get('create-work-process')).toBeFalsy();
+      expect(get('create-work-process')?.getAttribute('aria-label')).toBe('工作流');
       await press(el.querySelector<HTMLElement>('.fr-form-toggle'));
       expect(get('create-work-process')?.getAttribute('role')).toBe('combobox');
       expect(el.querySelector('.wl-grid')).toBe(list);

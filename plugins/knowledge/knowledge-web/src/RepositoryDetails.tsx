@@ -80,9 +80,13 @@ export function RepositoryDetails({
               </div>
             </section>
             <section className="ins-sec">
-              <h3 className="ins-k">{msg('默认处理流程')}</h3>
-              <strong>{flow ? flow.name + ' ' + processVersion(flow) : item.defaultProcessTemplateKey}</strong>
-              <span className="rt-sub mono">{item.defaultProcessTemplateKey}</span>
+              <h3 className="ins-k">{msg('工作流')}</h3>
+              <strong>{msg('按组织/团队工作流规则自动匹配')}</strong>
+              {item.defaultProcessTemplateKey && (
+                <span className="rt-sub">
+                  {msg('兜底工作流')} · {flow ? flow.name + ' ' + processVersion(flow) : item.defaultProcessTemplateKey}
+                </span>
+              )}
             </section>
             <section className="ins-sec">
               <h3 className="ins-k">{msg('执行环境模板')}</h3>

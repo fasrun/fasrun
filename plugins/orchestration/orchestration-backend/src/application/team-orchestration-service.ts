@@ -10,8 +10,6 @@ import {
   DispatchReorderInputSchema,
   TransferWorkInputSchema,
   type CreateWorkbenchWorkResult,
-  type WorkLaunch,
-  type PlanDocument,
   type CreateWorkbenchWorkPayload,
   type DispatchBudgetReleaseResult,
   type DispatchReorderResult,
@@ -20,7 +18,7 @@ import {
 } from '@fasrun/plugin-orchestration-common';
 import type { TeamOrchestrationService } from '@fasrun/plugin-orchestration-node';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
-import { buildDefaultFrontPhasePlan } from './intake-service.js';
+import { buildDefaultFrontPhasePlan, routedFrontPlan, type WorkflowDecision } from './intake-service.js';
 
 export type BudgetReleaseDeciderHook = (input: {
   readonly orgId: string;
@@ -51,7 +49,11 @@ export interface CreateTeamOrchestrationServiceOptions {
     readonly actorId: string;
     readonly requestId: string;
   }) => Promise<void>;
-  readonly validateLaunch?: (payload: CreateWorkbenchWorkPayload) => Promise<string | undefined>;
+  readonly resolveWorkflow?: (
+    orgId: string,
+    payload: CreateWorkbenchWorkPayload,
+  ) => Promise<WorkflowDecision | undefined>;
+  readonly validateLaunch?: (payload: CreateWorkbenchWorkPayload) => Promise<string | WorkflowDecision | undefined>;
   readonly decideBudgetRelease?: BudgetReleaseDeciderHook;
   readonly onBudgetReleaseApproved?: (input: {
     readonly orgId: string;
@@ -64,38 +66,6 @@ export interface CreateTeamOrchestrationServiceOptions {
 }
 
 const TERMINAL_WORK_STATUSES = new Set(['completed', 'failed', 'cancelled']);
-
-function workbenchPlan(version: string, launch?: WorkLaunch): PlanDocument {
-  const plan = buildDefaultFrontPhasePlan(version);
-  if (!launch) return plan;
-  const specLayers =
-    launch.specLevel === 'clarify'
-      ? []
-      : launch.specLevel === 'small'
-        ? ['requirements']
-        : ['requirements', 'design', 'tasks'];
-  plan.metadata = { launch, specLayers };
-  if (launch.specLevel === 'clarify') {
-    // This front phase ends at the existing triage-confidence command. It has no drafting or PR gate.
-    plan.steps = [
-      {
-        id: 'front_triage',
-        kind: 'system',
-        catalogKey: 'orchestration.triage_confidence',
-        catalogVersion: '1.0.0',
-        dependsOn: [],
-        inputs: { work: { from: 'initial', key: 'workRef', type: 'data_ref' } },
-        outputs: { confidence: 'string' },
-        requiredPermissions: ['work.create'],
-        estimatedCostCents: 0,
-      },
-    ];
-  } else if (launch.specLevel === 'small') {
-    // Keep validation and the requirement reviewer gate.
-    plan.steps[0]!.taskRef = 'requirements';
-  }
-  return plan;
-}
 
 export function createTeamOrchestrationService(
   options: CreateTeamOrchestrationServiceOptions,
@@ -312,11 +282,20 @@ export function createTeamOrchestrationService(
         }
       }
 
+      let workflowMatch: WorkflowDecision | undefined;
       let processTemplateId = parsed.processTemplateId ?? null;
       if (parsed.launch) {
         if (principalKind !== 'member' || !options.validateLaunch)
           throw new FasrunError(ErrorCodes.FORBIDDEN, '当前入口不支持指定发起配置');
-        processTemplateId = (await options.validateLaunch(parsed)) ?? null;
+        const chosen = await options.validateLaunch(parsed);
+        if (typeof chosen === 'string') processTemplateId = chosen;
+        else {
+          workflowMatch = chosen;
+          processTemplateId = chosen?.id ?? null;
+        }
+      } else if (!processTemplateId) {
+        workflowMatch = await options.resolveWorkflow?.(input.orgId, parsed);
+        processTemplateId = workflowMatch?.id ?? null;
       }
       const authRecord = await options.authorizationService.createRecord({
         orgId: input.orgId,
@@ -370,13 +349,17 @@ export function createTeamOrchestrationService(
         throw err;
       }
 
-      const frontPlan = workbenchPlan(processTemplateId ?? 'wf-front-1.0.0', parsed.launch);
+      const frontPlan = routedFrontPlan(
+        processTemplateId ?? 'wf-front-1.0.0',
+        parsed.launch?.specLevel ?? workflowMatch?.specLevel,
+        parsed.launch,
+      );
       const frontCfv = await options.repository.appendControlFlowVersion({
         orgId: input.orgId,
         workId: createdWork.id,
         phase: 'front',
         source: 'workflow',
-        planDocument: frontPlan,
+        planDocument: workflowMatch ? { ...frontPlan, metadata: { ...frontPlan.metadata, workflowMatch } } : frontPlan,
         validationOk: true,
         validationIssues: [],
         structureSignature: computeStructureSignature(frontPlan),

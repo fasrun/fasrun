@@ -17,7 +17,7 @@ export interface CreateKnowledgeWebPluginOptions {
 export function createKnowledgeWebPlugin(options: CreateKnowledgeWebPluginOptions): FrontendPluginManifest {
   return createFrontendPlugin({
     id: 'fasrun.plugin.knowledge',
-    displayName: '知识、流程与仓库参数',
+    displayName: '知识、工作流与仓库参数',
     version: '0.1.0',
     isBuiltIn: true,
     extensions: [
@@ -25,7 +25,7 @@ export function createKnowledgeWebPlugin(options: CreateKnowledgeWebPluginOption
         id: 'knowledge.nav.library',
         surface: 'workbench',
         group: 'library',
-        label: '知识与流程',
+        label: '知识与工作流',
         path: '/knowledge',
         order: 20,
         requiredPermissions: ['work.view'],
@@ -44,7 +44,7 @@ export function createKnowledgeWebPlugin(options: CreateKnowledgeWebPluginOption
         id: 'knowledge.page.library',
         surface: 'workbench',
         path: '/knowledge',
-        title: '知识与流程',
+        title: '知识与工作流',
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <KnowledgeAndProcessesPage

@@ -196,7 +196,7 @@ describe('Cross-domain unified metadata search with pg_trgm, RBAC, content exclu
       entityType: 'work',
       entityId: newId('wrk'),
       code: 'SF-702',
-      title: '跨境支付对账异常处理流程',
+      title: '跨境支付对账异常工作流',
       status: 'open',
       teamId: teamPay.id,
       requiredPermission: 'work.view',

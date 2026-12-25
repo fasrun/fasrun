@@ -60,7 +60,7 @@ function KindBadge({ kind }: { kind: Kind }) {
   );
 }
 const source = (value: string) =>
-  (({ planner: '规划器', workflow: '处理流程', cache: '缓存' }) as Record<string, string>)[value] ?? value;
+  (({ planner: '规划器', workflow: '工作流', cache: '缓存' }) as Record<string, string>)[value] ?? value;
 export function ControlFlow({ flow, context }: { flow: Flow; context: InspectorContext }) {
   const steps = flow.steps;
   const count = (kind: Kind) => steps.filter((s) => s.kind === kind).length;
@@ -181,7 +181,7 @@ export function PlanSide({ flow }: { flow: Flow }) {
         <div>{flow.changeReason}</div>
         {template && (
           <div>
-            处理流程 · {template.name} v{template.version} {template.teamName}
+            工作流 · {template.name} v{template.version} {template.teamName}
           </div>
         )}
         <small>{flow.cacheSummary}</small>

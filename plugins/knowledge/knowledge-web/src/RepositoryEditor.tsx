@@ -132,9 +132,9 @@ export function RepositoryEditor({
   const requestClose = () => requestLeave('close');
   const blocked = (l: KnowledgeAutonomyLevel) => compareAutonomyLevels(l, limit) > 0;
   const processId =
-    item?.defaultProcessTemplateId ??
-    state.processTemplates.find((p) => p.templateKey === (item?.defaultProcessTemplateKey ?? 'three-layer-feature'))
-      ?.id;
+    item?.defaultProcessTemplateId === undefined
+      ? state.processTemplates.find((p) => p.templateKey === item?.defaultProcessTemplateKey)?.id
+      : item.defaultProcessTemplateId;
   const environments =
     management?.environments ??
     [
@@ -200,7 +200,7 @@ export function RepositoryEditor({
           ...(!item ? { provider } : {}),
           teamId,
           autonomyLevel: level,
-          ...(process ? { defaultProcessTemplateId: process } : {}),
+          defaultProcessTemplateId: process || null,
           ...(env ? { defaultEnvTemplateId: env } : {}),
           ...(id && !item ? { integrationId: id } : {}),
         },
@@ -210,8 +210,7 @@ export function RepositoryEditor({
     } else if (item && save) {
       save({
         repo: item.repo,
-        defaultProcessTemplateKey:
-          state.processTemplates.find((p) => p.id === process)?.templateKey ?? item.defaultProcessTemplateKey,
+        defaultProcessTemplateKey: state.processTemplates.find((p) => p.id === process)?.templateKey ?? '',
         defaultEnvTemplateName: env,
         autonomyLevel: level,
       });
@@ -501,27 +500,35 @@ export function RepositoryEditor({
                         />
                       </label>
                     )}
-                    <label className="field-group">
-                      <span className="field-label">{msg('处理流程')}</span>
-                      <Select
-                        onValueChange={remember('process')}
-                        name="defaultProcessTemplateId"
-                        className="field-select"
-                        value={draft.process ?? processId ?? ''}
-                      >
-                        {!processId && (
-                          <option value="">{item?.defaultProcessTemplateKey ?? msg('仓库默认流程')}</option>
-                        )}
-                        {processId && !state.processTemplates.some((p) => p.id === processId) && (
-                          <option value={processId}>{item?.defaultProcessTemplateKey ?? processId}</option>
-                        )}
-                        {state.processTemplates.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
+                    <div className="field-group">
+                      <span className="field-label">{msg('工作流')}</span>
+                      <span>{msg('按组织/团队工作流规则自动匹配')}</span>
+                      <details>
+                        <summary>
+                          {msg('高级设置')}
+                          {(draft.process ?? processId) ? ' · ' + msg('已配置兜底工作流') : ''}
+                        </summary>
+                        <label className="field-group">
+                          <span className="field-label">{msg('兜底工作流（仅未命中规则时生效）')}</span>
+                          <Select
+                            onValueChange={remember('process')}
+                            name="defaultProcessTemplateId"
+                            className="field-select"
+                            value={draft.process ?? processId ?? ''}
+                          >
+                            <option value="">{msg('按组织/团队工作流规则自动匹配')}</option>
+                            {processId && !state.processTemplates.some((p) => p.id === processId) && (
+                              <option value={processId}>{item?.defaultProcessTemplateKey ?? processId}</option>
+                            )}
+                            {state.processTemplates.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </Select>
+                        </label>
+                      </details>
+                    </div>
                     <label className="field-group">
                       <span className="field-label">{msg('执行环境')}</span>
                       <Select

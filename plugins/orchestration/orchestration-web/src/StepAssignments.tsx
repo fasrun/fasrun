@@ -29,7 +29,7 @@ export function StepAssignments({
   return (
     <details className="field-block">
       <summary>按阶段分工（规格 / 编码 / 评审 / 续修）</summary>
-      <p className="policy-note">各阶段按在线节点的执行器和模型独立派工。未设置的阶段沿用流程与工作配置。</p>
+      <p className="policy-note">各阶段按在线节点的执行器和模型独立派工。未设置的阶段沿用工作与组织默认配置。</p>
       {stepRoles.map((role) => {
         const label = stageLabels[role];
         const step = value[role];

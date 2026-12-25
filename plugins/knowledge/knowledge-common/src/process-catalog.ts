@@ -122,13 +122,13 @@ export const STANDARD_PROCESS_TEMPLATES = [
     key: 'three-layer-feature',
     name: '新功能（三层规格）',
     role: '架构负责人',
-    description: '跨仓库或预计至少三天的新需求，按需求、设计和任务三层规格联合评审。',
+    description: '标准规模、跨仓库或预计至少三天的新需求，按需求、设计和任务三层规格联合评审。',
     work: ['feature'],
     level: 'standard',
     hours: 24,
     conditions: [
       { type: 'all', rules: ['feature'] },
-      { type: 'any', rules: ['multipleRepos', 'threeDays'] },
+      { type: 'any', rules: ['standard', 'multipleRepos', 'threeDays'] },
     ],
     steps: [
       'system.receive',

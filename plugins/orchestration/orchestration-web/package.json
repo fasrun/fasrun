@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@fasrun/frontend-plugin-api": "workspace:*",
+    "@fasrun/plugin-knowledge-common": "workspace:*",
     "@fasrun/plugin-orchestration-common": "workspace:*",
     "@fasrun/ui": "workspace:*",
     "react": "19.3.1"

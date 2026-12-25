@@ -440,7 +440,7 @@ export function AdminProactiveWorkPage({
                   </span>
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-                  仓库：{obs.repository} · 命中规则：{obs.matchedRuleName} · 预计流程：{obs.estimatedProcess} ·
+                  仓库：{obs.repository} · 命中规则：{obs.matchedRuleName} · 预计工作流：{obs.estimatedProcess} ·
                   初步置信度：{obs.confidence} · {obs.observedAt}
                 </div>
               </div>
@@ -493,7 +493,7 @@ export function AdminProactiveWorkPage({
                 <div style={{ display: 'grid', gap: '2px' }}>
                   <strong style={{ fontSize: '13px' }}>{r.name}</strong>
                   <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                    来源：{r.sourcePattern} · 条件：<code>{r.conditionExpr}</code> · 流程：{r.targetProcessTemplate}
+                    来源：{r.sourcePattern} · 条件：<code>{r.conditionExpr}</code> · 工作流：{r.targetProcessTemplate}
                   </span>
                 </div>
                 <Button

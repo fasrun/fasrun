@@ -7,6 +7,8 @@ import {
   PROCESS_STEPS,
   PROCESS_GROUPS,
   processSpecLevels,
+  workflowSummary,
+  workflowStages,
   type ProcessSpecLevel,
   type KnowledgeWorkType,
 } from '@fasrun/plugin-knowledge-common';
@@ -160,12 +162,12 @@ export function Processes({
         ? (b.flow.createdAt ?? '').localeCompare(a.flow.createdAt ?? '')
         : (b.usage ?? -1) - (a.usage ?? -1),
   );
-  const pager = useTablePage(shown, '流程');
+  const pager = useTablePage(shown, '工作流');
   return (
     <section className="main-card" data-testid="knowledge-processes-panel">
       <div className="table-toolbar">
         <div className="filter-pill-bar">
-          {['全部流程', '高频使用（≥20次）', '含任一/排除规则'].map((v, i) => (
+          {['全部工作流', '高频使用（≥20次）', '含任一/排除规则'].map((v, i) => (
             <button
               key={v}
               aria-pressed={which === i}
@@ -184,7 +186,7 @@ export function Processes({
         </div>
         <div className="toolbar-right">
           <Find
-            placeholder="搜索流程名称、适用条件或步骤..."
+            placeholder="搜索工作流名称、适用条件或步骤..."
             value={q}
             change={(value) => {
               query(value);
@@ -210,7 +212,7 @@ export function Processes({
         <table className="data-table">
           <thead>
             <tr>
-              {['处理流程与版本', '适用条件', '前段可信控制流', '近 30 天使用', '操作'].map((h, i) => (
+              {['工作流与版本', '适用条件', '前段可信控制流', '近 30 天使用', '操作'].map((h, i) => (
                 <th key={h} style={{ width: [24, 31, 23, 10, 12][i] + '%' }}>
                   {h}
                 </th>
@@ -241,6 +243,12 @@ export function Processes({
                 </td>
                 <td>
                   <Chain flow={f} mini />
+                  <div className="wf-sub">
+                    阶段分工{' '}
+                    <span className="pill pill-neutral" style={{ whiteSpace: 'normal' }}>
+                      {workflowSummary(f.frontPhaseDefinition?.['stepExecutors'])}
+                    </span>
+                  </div>
                 </td>
                 <td>
                   <strong>{usage === undefined ? '—' : usage + ' 次'}</strong>
@@ -273,7 +281,7 @@ export function Processes({
             ))}
           </tbody>
         </table>
-        {!shown.length && <p className="k-empty">{flows.length ? '没有匹配的流程' : '暂无处理流程'}</p>}
+        {!shown.length && <p className="k-empty">{flows.length ? '没有匹配的工作流' : '暂无工作流'}</p>}
       </div>
       {pager.footer}
     </section>
@@ -351,7 +359,7 @@ export function FlowDetail({
         current && (
           <button className="btn btn-primary btn-sm" onClick={edit}>
             <PenLine size={13} />
-            编辑流程
+            编辑工作流
           </button>
         )
       }
@@ -359,17 +367,26 @@ export function FlowDetail({
       <PreviewToolbar
         key={f.id}
         path={path}
-        label="流程预览"
+        label="工作流预览"
         source={source}
         showSource={showSource}
         copyLabel="复制预览"
         value={lines.join('\n')}
       />
       {source ? (
-        <NumberedSource key={f.id} label="流程 YAML 源码" lines={lines} version={version} path={path} />
+        <NumberedSource key={f.id} label="工作流 YAML 源码" lines={lines} version={version} path={path} />
       ) : (
         <>
           {f.description && <p className="process-summary">{f.description}</p>}
+          <section className="d-card">
+            <h3 className="d-card-title">阶段分工</h3>
+            {workflowStages(f.frontPhaseDefinition?.['stepExecutors']).map((stage) => (
+              <p key={stage.label}>
+                <b className="pill pill-neutral">{stage.label}</b> · {stage.executor} · 模型 {stage.model} · 推理强度{' '}
+                {stage.effort}
+              </p>
+            ))}
+          </section>
           <section className="d-card">
             <h3 className="d-card-title">自动匹配适用条件</h3>
             <Conditions flow={f} />
@@ -426,7 +443,7 @@ export function FlowDetail({
       <div className="process-note">
         <Info size={15} />
         修改生成新版本，进行中的工作继续使用原版本。
-        {edit ? '你可以编辑当前版本或新建流程。' : '你可以查看流程和版本历史。'}
+        {edit ? '你可以编辑当前版本或新建工作流。' : '你可以查看工作流和版本历史。'}
       </div>
     </Sheet>
   );
@@ -449,11 +466,12 @@ export function FlowEditor({
 
   close: () => void;
 }) {
+  const [specFirst, setSpecFirst] = useState(flow?.frontPhaseDefinition?.['specFirst'] === true);
   const [roles, setRoles] = useState<unknown>(flow?.frontPhaseDefinition?.['stepExecutors'] ?? {});
   const [key] = useState(() => flow?.templateKey ?? 'flow-' + crypto.randomUUID());
   const [name, setName] = useState(flow?.name ?? '');
   const [description, describe] = useState(
-    flow?.description ?? '前段由本流程直接给出可信控制流，执行段由规划 agent 按本流程的指导生成。',
+    flow?.description ?? '前段由本工作流直接给出可信控制流，执行段由规划 agent 按本工作流的指导生成。',
   );
   const [types, setTypes] = useState<readonly KnowledgeWorkType[]>(flow?.applicableWorkTypes ?? ['feature']);
   const [list, setList] = useState(() =>
@@ -496,18 +514,18 @@ export function FlowEditor({
   const locked = raw !== undefined && (!Array.isArray(raw) || !raw.every((v) => typeof v === 'string'));
   return (
     <Sheet
-      title={flow?.name ?? '新建团队处理流程'}
+      title={flow?.name ?? '新建团队工作流'}
       back={back}
       badges={
         flow ? (
           <>
-            <span className="pill pill-orange">编辑流程（将生成新版本）</span>
+            <span className="pill pill-orange">编辑工作流（将生成新版本）</span>
             <span className="pill pill-neutral mono">
               {processVersion(flow)} → {processVersion(flow, true)}
             </span>
           </>
         ) : (
-          <span className="pill pill-blue">新建处理流程</span>
+          <span className="pill pill-blue">新建工作流</span>
         )
       }
       close={close}
@@ -516,13 +534,13 @@ export function FlowEditor({
       submit={
         <>
           <Check size={14} />
-          {flow ? '发布新版本' : '创建流程'}
+          {flow ? '发布新版本' : '创建工作流'}
         </>
       }
       save={async () => {
-        if (!flow && keys.includes(key.trim())) throw Error('流程标识已存在，请更换标识或编辑已有流程');
+        if (!flow && keys.includes(key.trim())) throw Error('工作流标识已存在，请更换标识或编辑已有工作流');
         if (!types.length) throw Error('请至少选择一种工单类型');
-        if (!name.trim()) throw Error('请填写流程名称');
+        if (!name.trim()) throw Error('请填写工作流名称');
         const rules = parseRules(conditions);
         const hours = Number(params.gateNote.trim().match(/^[^0-9.-]*(\d+)\s*(?:小时|$)/)?.[1]);
         const max = Number(params.replanNote.trim().match(/^(\d+)\s*(?:次|$)/)?.[1]);
@@ -530,6 +548,7 @@ export function FlowEditor({
         if (!Number.isInteger(max) || max < 0 || max > 10) throw Error('重新规划上限请填写 0 至 10 次');
         const definition = { ...flow?.frontPhaseDefinition };
         if (editSteps) definition['stepExecutors'] = roles;
+        if (specFirst || 'specFirst' in definition) definition['specFirst'] = specFirst;
         if (rules.length) definition['conditions'] = rules;
         else delete definition['conditions'];
         if (!flow) definition['teamName'] = teamName;
@@ -566,11 +585,15 @@ export function FlowEditor({
     >
       <div className="d-card" onChange={() => mark(true)}>
         {editSteps?.(roles, setRoles)}
+        <label>
+          <input type="checkbox" checked={specFirst} onChange={(event) => setSpecFirst(event.currentTarget.checked)} />{' '}
+          规格优先（先合入规格 PR，再编码）
+        </label>
         <h3 className="d-card-title">基础信息</h3>
         <div className="form-grid">
           <label className="form-field">
             <span>
-              流程名称<span className="process-required">*</span>
+              工作流名称<span className="process-required">*</span>
             </span>
             <input
               className="input field-input"
@@ -587,7 +610,7 @@ export function FlowEditor({
           </label>
         </div>
         <label className="form-field">
-          流程说明
+          工作流说明
           <textarea
             className="textarea field-input"
             maxLength={500}
@@ -719,7 +742,7 @@ export function FlowEditor({
               placeholder="例如团队负责人"
             />
           </label>
-          <small className="wf-sub">重试和单次执行上限作为流程说明保存。实际执行受步骤重试设置和预算策略约束。</small>
+          <small className="wf-sub">重试和单次执行上限作为工作流说明保存。实际执行受步骤重试设置和预算策略约束。</small>
         </div>
         <section className="d-card" onChange={() => mark(true)}>
           <h3 className="d-card-title">工单类型（任一满足）</h3>
@@ -738,7 +761,7 @@ export function FlowEditor({
         </section>
         <section className="d-card" data-testid="process-spec-levels">
           <h3 className="d-card-title">规格层级</h3>
-          <div className="wf-sub">勾选新建工作时可用的层级，至少保留一项。保存后，新工作使用此流程的最新版本。</div>
+          <div className="wf-sub">勾选新建工作时可用的层级，至少保留一项。保存后，新工作使用此工作流的最新版本。</div>
           <table className="param-table level-options">
             <thead>
               <tr>

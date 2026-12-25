@@ -898,7 +898,7 @@ export function WorkListPage({
                 <PenLine size={13} />
                 编辑工作
               </button>
-              <button disabled title="工作由流程完成后自动更新状态">
+              <button disabled title="工作流完成后自动更新工作状态">
                 <Check size={13} />
                 标记已完成
               </button>

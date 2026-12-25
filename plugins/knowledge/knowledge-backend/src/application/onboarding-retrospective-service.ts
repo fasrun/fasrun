@@ -618,7 +618,7 @@ export function createOnboardingAndRetrospectiveService(
         );
       }
       if (adoptionRecommendations.length === 0) {
-        adoptionRecommendations.push('本周期内工作交付平稳，保持当前处理流程与代码地图增量同步。');
+        adoptionRecommendations.push('本周期内工作交付平稳，保持当前工作流与代码地图增量同步。');
       }
 
       const periodStart = startDate.toISOString();

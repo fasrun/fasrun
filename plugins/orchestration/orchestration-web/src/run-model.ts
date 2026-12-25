@@ -23,7 +23,7 @@ export const stageLabels = { spec_draft: '规格', code_execute: '编码', ai_re
 const sources = {
   override: '单次指定',
   'launch.stepExecutors': '工作阶段配置',
-  'process.stepExecutors': '流程模板',
+  'process.stepExecutors': '工作流',
   launch: '发起工作时指定',
   organization: '组织策略',
 };

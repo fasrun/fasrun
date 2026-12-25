@@ -2047,6 +2047,9 @@ importers:
       '@fasrun/frontend-plugin-api':
         specifier: workspace:*
         version: link:../../../packages/frontend-plugin-api
+      '@fasrun/plugin-knowledge-common':
+        specifier: workspace:*
+        version: link:../../knowledge/knowledge-common
       '@fasrun/plugin-orchestration-common':
         specifier: workspace:*
         version: link:../orchestration-common

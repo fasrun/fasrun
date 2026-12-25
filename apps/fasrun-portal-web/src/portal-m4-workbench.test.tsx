@@ -110,7 +110,7 @@ describe('TC-UI-005 M4 Personal Workbench (B6, B7, B8-B11, B19) on Xinghe Tech d
       const libraryNav = container.querySelector('[data-testid="sidebar-library-nav"]');
       expect(libraryNav).not.toBeNull();
       expect(libraryNav?.textContent).toContain('现行规格');
-      expect(libraryNav?.textContent).toContain('知识与流程');
+      expect(libraryNav?.textContent).toContain('知识与工作流');
       expect(libraryNav?.textContent).toContain('仓库');
       expect(libraryNav?.textContent).toContain('执行节点');
 

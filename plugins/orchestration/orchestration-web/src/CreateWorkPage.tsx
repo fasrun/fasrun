@@ -70,9 +70,9 @@ const WORK_TYPE_OPTIONS: readonly {
 ];
 
 const PROCESS_TEMPLATES: readonly { readonly key: string; readonly label: string }[] = [
-  { key: 'std-feature-flow', label: '标准功能交付流程（2.17 默认）' },
-  { key: 'fast-bugfix-flow', label: '快速缺陷修复流程' },
-  { key: 'tech-exploration-flow', label: '只读技术调研流程' },
+  { key: 'std-feature-flow', label: '标准功能交付工作流（2.17 默认）' },
+  { key: 'fast-bugfix-flow', label: '快速缺陷修复工作流' },
+  { key: 'tech-exploration-flow', label: '只读技术调研工作流' },
 ];
 
 const AUTONOMY_RANK: Readonly<Record<CreateWorkAutonomyLevel, number>> = { L1: 1, L2: 2, L3: 3 };
@@ -190,10 +190,10 @@ function StandaloneWorkPage({
     <>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
         <label className="field-group field-label" style={labelStyle}>
-          <span>处理流程模板</span>
+          <span>工作流</span>
           <Select
             className="field-select"
-            aria-label="处理流程模板"
+            aria-label="工作流"
             data-testid="create-work-process"
             value={processTemplateKey}
             onValueChange={(selectedValue) => {
@@ -443,7 +443,7 @@ function StandaloneWorkPage({
           </div>
         </Card>
 
-        <Card title="2. 执行流程、自主等级与模型调用方式" subtitle="自动继承仓库默认参数，自主等级受组织安全上限约束">
+        <Card title="2. 工作流、自主等级与模型调用方式" subtitle="自动继承仓库默认参数，自主等级受组织安全上限约束">
           <div style={{ display: 'grid', gap: '14px' }}>
             {settings}
 

@@ -34,7 +34,7 @@ export const messages = createMessages({
   规格待确认: ['Specs to review', '規格待確認'],
   等待评审的规格: ['Specs awaiting review', '等待評審的規格'],
   知识库更新: ['Knowledge updates', '知識庫更新'],
-  查看知识与流程: ['View knowledge and workflows', '查看知識與流程'],
+  查看知识与工作流: ['View knowledge and workflows', '查看知識與工作流'],
   团队动态: ['Team activity', '團隊動態'],
   查看近期活动: ['See recent activity', '查看近期活動'],
   近期工作进展: ['Recent work', '近期工作進展'],

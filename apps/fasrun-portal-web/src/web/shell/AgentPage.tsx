@@ -11,10 +11,10 @@ import { LoginRedirect } from '../api/login.js';
 
 const labels = createMessages({
   最近更新的工作: ['Recently updated work', '最近更新的工作'],
-  处理流程: ['Workflows', '處理流程'],
+  工作流: ['Workflows', '工作流'],
   暂无工作: ['No work yet', '暫無工作'],
-  暂无流程: ['No workflows yet', '暫無流程'],
-  '未能加载最近的工作与流程。': ['Could not load recent work and workflows.', '無法載入最近的工作與流程。'],
+  暂无工作流: ['No workflows yet', '暫無工作流'],
+  '未能加载最近的工作与工作流。': ['Could not load recent work and workflows.', '無法載入最近的工作與工作流。'],
   在线: ['Online', '線上'],
   离线: ['Offline', '離線'],
   运行中: ['Running', '執行中'],
@@ -127,7 +127,7 @@ export function AgentPage({
         });
       })
       .catch((error: unknown) => {
-        if (!signal.aborted && !(error instanceof LoginRedirect)) notify(msg('未能加载最近的工作与流程。'), 'error');
+        if (!signal.aborted && !(error instanceof LoginRedirect)) notify(msg('未能加载最近的工作与工作流。'), 'error');
       });
     return () => controller.abort();
   }, [session, active, onSummary, notify, msg]);
@@ -430,8 +430,8 @@ export function AgentPage({
                 ))}
               </section>
               <section>
-                <h2>{msg('处理流程')}</h2>
-                {!context.processes.length && <small>{msg('暂无流程')}</small>}
+                <h2>{msg('工作流')}</h2>
+                {!context.processes.length && <small>{msg('暂无工作流')}</small>}
                 {context.processes.map((flow) => (
                   <button type="button" className="agent-thread" key={flow.id} onClick={() => go('/knowledge')}>
                     {flow.name}

@@ -62,7 +62,7 @@ export interface FasfileCacheView {
 export interface RepoSettingView {
   readonly provider?: RepositoryProvider;
   readonly teamId?: string;
-  readonly defaultProcessTemplateId?: string;
+  readonly defaultProcessTemplateId?: string | null;
   readonly defaultEnvTemplateId?: string;
   readonly repo: string;
   readonly teamName: string;
@@ -110,7 +110,7 @@ export interface RepositoryConfiguration {
   provider?: RepositoryProvider;
   repo: string;
   teamId: string;
-  defaultProcessTemplateId?: string;
+  defaultProcessTemplateId?: string | null;
   defaultEnvTemplateId?: string;
   integrationId?: string;
   autonomyLevel: KnowledgeAutonomyLevel;

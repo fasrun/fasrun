@@ -7,9 +7,46 @@ import {
   computeStructureSignature,
   type ControlFlowVersion,
   type PlanDocument,
+  type WorkLaunch,
   type WorkRecord,
 } from '@fasrun/plugin-orchestration-common';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
+
+export interface WorkflowDecision {
+  id: string;
+  specLevel: WorkLaunch['specLevel'];
+  reason: string;
+  matchedRules: string[];
+  fallbackUsed: boolean;
+}
+
+export function routedFrontPlan(version: string, level?: WorkLaunch['specLevel'], launch?: WorkLaunch): PlanDocument {
+  const plan = buildDefaultFrontPhasePlan(version);
+  if (!level) return plan;
+  const specLayers =
+    level === 'clarify' ? [] : level === 'small' ? ['requirements'] : ['requirements', 'design', 'tasks'];
+  plan.metadata = { ...(launch ? { launch } : {}), specLevel: level, specLayers };
+  if (level === 'clarify') {
+    // This front phase ends at the existing triage-confidence command. It has no drafting or PR gate.
+    plan.steps = [
+      {
+        id: 'front_triage',
+        kind: 'system',
+        catalogKey: 'orchestration.triage_confidence',
+        catalogVersion: '1.0.0',
+        dependsOn: [],
+        inputs: { work: { from: 'initial', key: 'workRef', type: 'data_ref' } },
+        outputs: { confidence: 'string' },
+        requiredPermissions: ['work.create'],
+        estimatedCostCents: 0,
+      },
+    ];
+  } else if (level === 'small') {
+    // Keep validation and the requirement reviewer gate.
+    plan.steps[0]!.taskRef = 'requirements';
+  }
+  return plan;
+}
 
 export interface WorkIntakeRequest {
   readonly orgId: string;
@@ -21,6 +58,8 @@ export interface WorkIntakeRequest {
   readonly teamId?: string;
   readonly repo?: string;
   readonly processTemplateId?: string | null;
+  readonly workType?: 'feature' | 'bug' | 'maintenance' | 'exploration';
+  readonly workflowMatch?: WorkflowDecision;
   readonly discussionId: string;
   readonly triggerMemberId: string;
   readonly memberActive: boolean;
@@ -112,7 +151,9 @@ export function createWorkIntakeService(options: {
   readonly audit: AuditService;
   readonly buildFrontPlan?: (request: WorkIntakeRequest) => PlanDocument;
 }): WorkIntakeService {
-  const buildFrontPlan = options.buildFrontPlan ?? (() => buildDefaultFrontPhasePlan());
+  const buildFrontPlan =
+    options.buildFrontPlan ??
+    ((request) => routedFrontPlan(request.processTemplateId ?? 'wf-front-1.0.0', request.workflowMatch?.specLevel));
 
   return {
     async intake(request): Promise<WorkIntakeResult> {
@@ -237,6 +278,7 @@ export function createWorkIntakeService(options: {
           ? {
               source: 'external_ticket',
               repo: request.repo,
+              workType: request.workType ?? 'feature',
               teamId: request.teamId ?? null,
               processTemplateId: request.processTemplateId ?? null,
             }
@@ -270,7 +312,9 @@ export function createWorkIntakeService(options: {
         workId: createdWork.id,
         phase: 'front',
         source: 'workflow',
-        planDocument: frontPlan,
+        planDocument: request.workflowMatch
+          ? { ...frontPlan, metadata: { ...frontPlan.metadata, workflowMatch: request.workflowMatch } }
+          : frontPlan,
         validationOk: true,
         validationIssues: [],
         structureSignature: computeStructureSignature(frontPlan),

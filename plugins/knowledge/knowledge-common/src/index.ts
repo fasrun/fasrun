@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { STANDARD_PROCESS_TEMPLATES, ProcessConditionsSchema } from './process-catalog.js';
 export * from './process-catalog.js';
+export * from './workflow-routing.js';
 
 export {
   CODE_MAP_SYMBOL_KINDS,
@@ -144,6 +145,7 @@ export const CreateProcessTemplateInputSchema = z
     applicableWorkTypes: z.array(z.enum(KNOWLEDGE_WORK_TYPES)).min(1),
     frontPhaseDefinition: z
       .record(z.string(), z.unknown())
+      .refine((d) => d['specFirst'] === undefined || typeof d['specFirst'] === 'boolean', '规格优先开关必须为布尔值')
       .refine(
         (d) => d['stepExecutors'] === undefined || ProcessStages.safeParse(d['stepExecutors']).success,
         '阶段执行器或模型配置不合法',
@@ -170,25 +172,7 @@ export const CreateProcessTemplateInputSchema = z
 export type CreateProcessTemplateInput = z.infer<typeof CreateProcessTemplateInputSchema>;
 
 /** The organization bootstrap and lazy backfill share one ordered catalog. */
-export const BUILT_IN_DEFAULT_PROCESS_TEMPLATES: readonly CreateProcessTemplateInput[] = [
-  ...STANDARD_PROCESS_TEMPLATES,
-  {
-    ...STANDARD_PROCESS_TEMPLATES.find((t) => t.templateKey === 'three-layer-feature')!,
-    templateKey: 'spec-first-dual-agent',
-    name: '自举研发（双执行器）',
-    description: '先合入规格 PR，再编码、独立评审和原分支续修。',
-    frontPhaseDefinition: {
-      ...STANDARD_PROCESS_TEMPLATES.find((t) => t.templateKey === 'three-layer-feature')!.frontPhaseDefinition,
-      specFirst: true,
-      stepExecutors: {
-        spec_draft: { executor: 'agy' },
-        code_execute: { executor: 'codex' },
-        ai_review: { executor: 'agy' },
-        ci_repair: { executor: 'codex' },
-      },
-    },
-  },
-];
+export const BUILT_IN_DEFAULT_PROCESS_TEMPLATES: readonly CreateProcessTemplateInput[] = STANDARD_PROCESS_TEMPLATES;
 
 export const SPEC_TEMPLATE_LAYERS = ['requirements', 'design', 'tasks'] as const;
 export type SpecTemplateLayer = (typeof SPEC_TEMPLATE_LAYERS)[number];

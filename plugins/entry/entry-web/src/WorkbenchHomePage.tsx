@@ -40,7 +40,7 @@ export const OPTIONAL_WORKBENCH_CARDS: readonly OptionalWorkbenchCardConfig[] = 
   { id: 'cost', title: '本周成本', description: '前往成本页查看授权范围内的用量' },
   { id: 'reviews', title: '评审队列', description: '待评审工作' },
   { id: 'specs', title: '规格待确认', description: '等待评审的规格' },
-  { id: 'knowledge', title: '知识库更新', description: '查看知识与流程' },
+  { id: 'knowledge', title: '知识库更新', description: '查看知识与工作流' },
   { id: 'activity', title: '团队动态', description: '查看近期活动' },
   { id: 'recent_works', title: '近期工作进展', description: '工作状态和耗时' },
   { id: 'connected_repos', title: '关联代码仓健康度', description: '托管仓库和活跃工作' },
@@ -396,7 +396,7 @@ function Content({
               <small>{new Date(item.updatedAt).toLocaleDateString(locale)}</small>
             </div>
           ))}
-          {link('/knowledge', msg('查看知识与流程'))}
+          {link('/knowledge', msg('查看知识与工作流'))}
         </>
       );
     case 'pending_limit': {

@@ -300,7 +300,7 @@ export function TenantWorks({
             defaultAutonomyLevel: r.autonomyLevel === 'L3' || r.autonomyLevel === 'L2' ? r.autonomyLevel : 'L1',
           }))}
           processOptions={[
-            { key: '', label: '仓库默认流程' },
+            { key: '', label: '自动匹配工作流' },
             ...data.processes.map((p) => ({ key: p.id, label: p.name })),
           ]}
           onCancel={close}
@@ -371,7 +371,7 @@ export function TenantWorks({
       summary: [
         w.repo,
         sourceChannel,
-        w.phase === 'front' ? '前置流程' : w.phase === 'execution' ? '执行阶段' : w.phase,
+        w.phase === 'front' ? '前置阶段' : w.phase === 'execution' ? '执行阶段' : w.phase,
       ]
         .filter(Boolean)
         .join(' · '),

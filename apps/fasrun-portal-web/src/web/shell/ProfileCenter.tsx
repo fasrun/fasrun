@@ -566,9 +566,9 @@ export function ProfileCenter(props: Props) {
           )}
           <p className="pc-note">
             {t(
-              '工作台通知不能关闭，到期提醒会按处理流程的关卡时限发送',
+              '工作台通知不能关闭，到期提醒会按工作流的关卡时限发送',
               'Inbox delivery is always on. Reminders follow workflow deadlines.',
-              '工作台通知無法關閉，到期提醒依流程時限傳送。',
+              '工作台通知無法關閉，到期提醒依工作流時限傳送。',
             )}
           </p>
         </section>

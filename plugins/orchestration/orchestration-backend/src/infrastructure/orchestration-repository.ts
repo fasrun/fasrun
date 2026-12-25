@@ -357,7 +357,10 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
     orgId: string,
     teamId: string,
   ): Promise<
-    readonly (Pick<WorkRecord, 'id' | 'projectId' | 'repo' | 'sourceEventKey' | 'title'> & { webhook: boolean })[]
+    readonly (Pick<WorkRecord, 'id' | 'projectId' | 'repo' | 'sourceEventKey' | 'title' | 'workType'> & {
+      webhook: boolean;
+      specLevel: string | null;
+    })[]
   >;
   listProgress(
     orgId: string,
@@ -392,6 +395,8 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             repo: work.repo,
             sourceEventKey: work.sourceEventKey,
             title: work.title,
+            specLevel: sql<string | null>`${controlFlowVersion.planDocument}->'metadata'->>'specLevel'`,
+            workType: sql<WorkType>`${work.workType}`,
             webhook: sql<boolean>`coalesce(${controlFlowVersion.planDocument}->'metadata'->>'intakeChannel' = 'github_webhook',false)`,
           })
           .from(work)

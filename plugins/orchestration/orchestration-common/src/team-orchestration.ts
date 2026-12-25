@@ -76,6 +76,7 @@ export const WorkLaunchSchema = z
       .optional()
       .default({ mode: 'auto' }),
     stepExecutors: StepExecutorsSchema.optional(),
+    overrideWorkflowExecutors: z.boolean().optional(),
     executor: z.enum(['auto', 'claude-code', 'codex', 'agy']).default('auto'),
     permission: z.literal('policy'),
     specLevel: z
@@ -182,11 +183,18 @@ export interface WorkCreateOptions {
   fixedModel?: string;
   processes?: {
     defaultId: string | null;
+    repoFallbackWorkflowId?: string | null;
     items: {
       id: string;
       name: string;
       version: number;
       stepExecutors?: StepExecutors;
+      templateKey?: string;
+      isBuiltinDefault?: boolean;
+      applicableWorkTypes?: WorkType[];
+      conditions?: { type: 'all' | 'any' | 'none'; rules: string[] }[];
+      specLevels?: { allowed: WorkLaunch['specLevel'][]; defaultLevel: WorkLaunch['specLevel'] };
+      specFirst?: boolean;
       allowed: WorkLaunch['specLevel'][];
       defaultLevel: WorkLaunch['specLevel'];
     }[];
@@ -194,6 +202,8 @@ export interface WorkCreateOptions {
   branch: string | null;
   references: {
     kind: NonNullable<WorkLaunch['reference']>['kind'];
+    workType?: WorkType;
+    specLevel?: WorkLaunch['specLevel'];
     id: string;
     label: string;
     title: string;

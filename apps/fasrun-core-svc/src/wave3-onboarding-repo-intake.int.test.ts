@@ -491,13 +491,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     ).id;
     const knowledge = createKnowledgeRepository(createDatabaseService(pool, 'knowledge'));
     const templates = await knowledge.listProcessTemplates(orgId);
-    expect(templates).toHaveLength(6);
+    expect(templates).toHaveLength(5);
     expect(templates.map((t) => t.templateKey)).toEqual(
       expect.arrayContaining([
         'small-change',
         'standard-bugfix',
         'three-layer-feature',
-        'spec-first-dual-agent',
         'clarify-first',
         'dependency-security-fix',
       ]),
@@ -650,7 +649,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await connect.server.listen({ host: '127.0.0.1', port });
     async function request<T = unknown>(path: string, payload?: object, actor = memberId, status = 200) {
       const response = await api.inject({
-        method: path.endsWith('/mappings') || path.endsWith('/settings') ? 'PUT' : payload ? 'POST' : 'GET',
+        method:
+          path.endsWith('/mappings') || path.endsWith('/settings') || (payload && path.endsWith('/repo-settings'))
+            ? 'PUT'
+            : payload
+              ? 'POST'
+              : 'GET',
         url: '/api/' + path,
         headers: { authorization: 'Bearer ' + actor },
         ...(payload ? { payload } : {}),
@@ -1911,8 +1915,30 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       expect(await request(works + '/' + specOnly.work.id)).toMatchObject({ status: 'completed' });
       expect((await context(specOnly.work.id)).runs).toHaveLength(0);
       // Save a new process version through Knowledge, then launch against the very same repository.
-      const oldId = (await knowledge.getRepoSetting(orgId, repo))!.defaultProcessTemplateId!;
+      expect((await knowledge.getRepoSetting(orgId, repo))!.defaultProcessTemplateId).toBeNull();
+      const oldId = templates.find((t) => t.templateKey === 'three-layer-feature')!.id;
+      expect((await core.orchestrationRepository.findWorkById(orgId, ticket.id))?.processTemplateId).toBe(oldId);
       const prior = (await knowledge.getProcessTemplateById(orgId, oldId))!;
+      const setting = (await knowledge.getRepoSetting(orgId, repo))!;
+      const saveFallback = (defaultProcessTemplateId: string | null) =>
+        request('knowledge/v1/repo-settings', {
+          teamId,
+          repo,
+          defaultProcessTemplateId,
+          defaultEnvTemplateId: setting.defaultEnvTemplateId,
+          autonomyLevel: setting.autonomyLevel,
+        });
+      const fallback = templates.find((t) => t.templateKey === 'dependency-security-fix')!.id;
+      await saveFallback(fallback);
+      expect(await request(catalogPath)).toMatchObject({
+        processes: { defaultId: fallback, repoFallbackWorkflowId: fallback },
+      });
+      expect(await request(works, { ...submission, workType: 'maintenance' }, memberId, 201)).toMatchObject({
+        work: { processTemplateId: fallback },
+        frontControlFlow: { planDocument: { metadata: { workflowMatch: { fallbackUsed: true } } } },
+      });
+      expect(await request(works, submission, memberId, 201)).toMatchObject({ work: { processTemplateId: oldId } });
+      await saveFallback(null);
       const route = 'knowledge/v1/processes';
       const edit = (allowed: string[], defaultLevel: string) => ({
         expectedVersion: prior.templateVersion,
@@ -1923,7 +1949,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       });
       const small = { ...launch, specLevel: 'small', endMode: 'open_pr' };
       const clarify = { ...launch, specLevel: 'clarify', endMode: 'clarify_only' };
-      await request(works, { ...submission, launch: small }, memberId, 422);
+      await request(works, { ...submission, processTemplateId: oldId, launch: small }, memberId, 422);
+      for (const [workType, specLevel, key] of [
+        ['feature', 'small', 'small-change'],
+        ['bug', 'standard', 'standard-bugfix'],
+        ['feature', 'standard', 'three-layer-feature'],
+      ] as const) {
+        const id = templates.find((t) => t.templateKey === key)!.id;
+        expect(
+          await request(works, { ...submission, workType, launch: { ...launch, specLevel } }, memberId, 201),
+        ).toMatchObject({
+          work: { processTemplateId: id },
+          frontControlFlow: { planDocument: { metadata: { workflowMatch: { id, fallbackUsed: false } } } },
+        });
+      }
       await request(route, edit([], 'standard'), memberId, 422);
       await request(route, edit(['small'], 'standard'), memberId, 422);
       await request(route, edit(['small', 'small'], 'small'), memberId, 422);
@@ -1934,7 +1973,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         201,
       );
       const refreshed = await request<{ processes: { defaultId: string; items: { id: string }[] } }>(catalogPath);
-      expect(refreshed.processes.defaultId).toBe(template.id);
+      expect(refreshed.processes.defaultId).toBeNull();
       expect(refreshed.processes.items.find((p) => p.id === template.id)).toMatchObject({
         defaultLevel: 'small',
         allowed: ['small', 'clarify'],
@@ -1944,7 +1983,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       await request(works, { ...submission, processTemplateId: oldId }, memberId, 409);
       await request(works, submission, memberId, 422);
       await request(works, { ...submission, launch: { ...clarify, endMode: 'open_pr' } }, memberId, 422);
-      expect(await request(works, { ...submission, launch: small }, memberId, 201)).toMatchObject({
+      expect(
+        await request(works, { ...submission, processTemplateId: template.id, launch: small }, memberId, 201),
+      ).toMatchObject({
         work: { processTemplateId: template.id },
         frontControlFlow: {
           planDocument: {

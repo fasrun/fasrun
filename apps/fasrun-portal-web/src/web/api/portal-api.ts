@@ -137,7 +137,7 @@ export interface Repository {
   id: string;
   repo: string;
   teamId: string;
-  defaultProcessTemplateId: string;
+  defaultProcessTemplateId: string | null;
   defaultEnvTemplateId: string;
   updatedAt: string;
   autonomyLevel: KnowledgeWebStateSnapshot['orgMaxAutonomyLevel'];

@@ -12,6 +12,7 @@
   "references": [
     { "path": "../../../packages/frontend-plugin-api" },
     { "path": "../../../packages/ui" },
+    { "path": "../../knowledge/knowledge-common" },
     { "path": "../orchestration-common" }
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx"]

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import {
   StepAssignments,
+  CreateWorkPage,
   TemplateAssignments,
   ReviewList,
   type InspectorContext,
@@ -117,7 +118,7 @@ it.each(['light', 'dark'])(
       select('编码模型', 'gpt-test');
       select('编码推理强度', '极高');
       expect(container.textContent).toContain('Neon');
-      expect(container.textContent).toContain('EXE-1002-3 · 评审 · agy · gemini-neon · 流程模板');
+      expect(container.textContent).toContain('EXE-1002-3 · 评审 · agy · gemini-neon · 工作流');
       expect(container.textContent).toContain('依赖 PR #216');
       expect(container.textContent).toContain('代码 PR #217');
       expect(container.textContent).toContain('格式错误');
@@ -133,6 +134,98 @@ it.each(['light', 'dark'])(
       expect(
         (await axe.run(container)).violations.filter((v) => ['critical', 'serious'].includes(v.impact ?? '')),
       ).toEqual([]);
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  },
+);
+
+it.each(['light', 'dark'])(
+  'TC-UI-014 %s previews the workflow and only exposes a one-off executor switch',
+  async (theme) => {
+    const container = document.createElement('main');
+    container.dataset.theme = theme;
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const submit = vi.fn<ComponentProps<typeof CreateWorkPage>['onSubmit']>();
+    const click = (selector: string) =>
+      act(() => {
+        container.querySelector<HTMLElement>(selector)!.click();
+      });
+    try {
+      await act(async () => {
+        root.render(
+          <CreateWorkPage
+            inDrawer
+            orgName="组织"
+            initialTitle="新增报表"
+            teams={[{ teamId: 'a', teamName: '团队' }]}
+            repos={[{ teamId: 'a', repo: 'org/orders', defaultProcessKey: '', defaultAutonomyLevel: 'L2' }]}
+            onCancel={vi.fn()}
+            onSubmit={submit}
+            loadOptions={() =>
+              Promise.resolve({
+                ...options,
+                nodes: options.nodes.map((node) => ({ ...node, teamApi: true })),
+                processes: {
+                  defaultId: null,
+                  items: [
+                    {
+                      id: 'regular',
+                      name: '新功能（三层规格）',
+                      version: 1,
+                      conditions: [{ type: 'all', rules: ['feature', 'standard'] }],
+                      allowed: ['standard'],
+                      defaultLevel: 'standard',
+                      stepExecutors: {
+                        spec_draft: { executor: 'agy' },
+                        code_execute: { executor: 'codex' },
+                        ai_review: { executor: 'agy' },
+                        ci_repair: { executor: 'codex' },
+                      },
+                    },
+                    {
+                      id: 'small',
+                      name: '小改动',
+                      version: 1,
+                      conditions: [{ type: 'all', rules: ['small', 'singleRepo'] }],
+                      allowed: ['small'],
+                      defaultLevel: 'small',
+                    },
+                  ],
+                },
+              })
+            }
+          />,
+        );
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain('自动匹配工作流：新功能（三层规格） · 工单类型 = 需求');
+      expect(container.textContent).toContain('规格 AGY → 编码 Codex → 评审 AGY → 续修 Codex');
+      expect(container.querySelector('a[href="/knowledge"]')?.textContent).toBe('前往知识与工作流调整');
+      expect(
+        container.querySelector('[aria-label="规格执行器"],[aria-label="编码模型"],[aria-label="模型"]'),
+      ).toBeNull();
+      expect(
+        (await axe.run(container)).violations
+          .filter((v) => ['critical', 'serious'].includes(v.impact ?? ''))
+          .map((v) => [v.id, v.nodes.map((n) => n.target)]),
+      ).toEqual([]);
+      click('[data-testid=workflow-stages] input');
+      click('[aria-label="执行器"] .seg-tab:nth-child(2)');
+      act(() => {
+        container.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      });
+      expect(submit.mock.calls[0]?.[0]).toMatchObject({
+        processTemplateKey: '',
+        launch: { executor: 'codex', overrideWorkflowExecutors: true },
+      });
+      expect(submit.mock.calls[0]?.[0].launch).not.toHaveProperty('stepExecutors');
+      click('[data-testid=create-work-level-small]');
+      expect(container.textContent).toContain('自动匹配工作流：小改动');
+      expect(container.textContent).not.toContain('仅本次改用单一执行器');
+      expect(container.querySelector('[aria-label="模型"]')).toBeTruthy();
     } finally {
       act(() => root.unmount());
       container.remove();

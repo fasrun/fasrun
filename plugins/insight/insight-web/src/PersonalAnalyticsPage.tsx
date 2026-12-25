@@ -421,7 +421,7 @@ export function PersonalAnalyticsPage({
           })}
         </div>
         <div className="ip-box ip-pad ip-stack">
-          <h3>处理流程</h3>
+          <h3>工作流</h3>
           {['已归档', '续修', '等待处理'].map((label, i) => {
             const rows =
               i === 0

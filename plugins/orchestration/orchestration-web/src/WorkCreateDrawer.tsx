@@ -1,6 +1,6 @@
+import { matchWorkflowTemplate, workflowSummary } from '@fasrun/plugin-knowledge-common';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  type StepExecutors,
   executorUnavailable,
   eligibleModels,
   type WorkModel,
@@ -54,7 +54,7 @@ const specLevels = [
     icon: ListChecks,
     title: '标准',
     summary: '标准 · 需求 + 设计 + 任务',
-    description: '按流程澄清、分级并起草规格，评审通过后继续。',
+    description: '按工作流澄清、分级并起草规格，评审通过后继续。',
   },
   {
     id: 'clarify',
@@ -411,23 +411,51 @@ function NewWorkForm({
   const [process, setProcess] = useState('');
   const [levelOverride, setLevelOverride] = useState<WorkLaunch['specLevel']>();
   const catalog = data?.processes;
-  const defaultProcessId = catalog ? (catalog.defaultId ?? '') : target.defaultProcessKey;
+  const [override, setOverride] = useState(false);
+  const routed = catalog?.items.some((item) => item.conditions !== undefined);
+  const routeAt = (specLevel: WorkLaunch['specLevel']) =>
+    matchWorkflowTemplate(catalog?.items ?? [], {
+      workType,
+      specLevel,
+      source: reference?.kind ?? 'workbench',
+      repoFallbackWorkflowId: catalog?.repoFallbackWorkflowId ?? catalog?.defaultId ?? null,
+    });
+  // Preview the same level that will be sent, including a non-standard default from a fallback.
+  const initialRoute = routeAt(levelOverride ?? 'standard');
+  const automaticLevel = levelOverride ?? initialRoute.matched?.defaultLevel ?? 'standard';
+  const routing = levelOverride || automaticLevel === 'standard' ? initialRoute : routeAt(automaticLevel);
+  const defaultProcessId = routed
+    ? (routing.matched?.id ?? '')
+    : catalog
+      ? (catalog.defaultId ?? '')
+      : target.defaultProcessKey;
   const processId = process || defaultProcessId;
-  const activeFlow = catalog?.items.find((f) => f.id === processId);
-  const allowed: readonly WorkLaunch['specLevel'][] = activeFlow?.allowed ?? ['standard'];
-  const defaultLevel = activeFlow?.defaultLevel ?? 'standard';
+  const activeFlow = catalog?.items.find((item) => item.id === processId);
+  const grouped = !!activeFlow?.stepExecutors && Object.keys(activeFlow.stepExecutors).length > 0;
+  const single = !grouped || override;
+  const applicable =
+    catalog?.items.filter((item) => !item.applicableWorkTypes?.length || item.applicableWorkTypes.includes(workType)) ??
+    [];
+  const allowed: readonly WorkLaunch['specLevel'][] =
+    routed && !process
+      ? [...new Set(applicable.flatMap((item) => item.allowed))]
+      : (activeFlow?.allowed ?? ['standard']);
+  const defaultLevel = routed && !process ? automaticLevel : (activeFlow?.defaultLevel ?? 'standard');
   const level = levelOverride ?? defaultLevel;
   const levelSummary = specLevels.find((l) => l.id === level)!.summary;
   const clarify = level === 'clarify';
   const flows = catalog
     ? [
-        ...(!catalog.defaultId ? [{ key: '', label: '仓库默认流程' }] : []),
-        ...catalog.items.map((f) => ({
-          key: f.id,
-          label: f.name + ' · v' + f.version + (catalog.defaultId === f.id ? '（仓库默认）' : ''),
-        })),
+        ...(routed || !catalog.defaultId
+          ? [{ key: '', label: '自动匹配' + (routed && routing.matched ? ' · ' + routing.matched.name : '') }]
+          : []),
+        ...applicable.map((item) => ({ key: item.id, label: item.name + ' · v' + item.version })),
       ]
     : processOptions;
+  function resetWorkflow() {
+    setOverride(false);
+    setProcess('');
+  }
 
   const [replans, setReplans] = useState('2');
   const [callMode, setCallMode] = useState<ModelCallMode>('team_api');
@@ -441,7 +469,7 @@ function NewWorkForm({
   const personal = callMode === 'personal_subscription';
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [executor, setExecutor] = useState<WorkExecutor | 'auto'>('auto');
-  const [steps, setSteps] = useState<StepExecutors>({});
+
   const [choice, setChoice] = useState('auto');
   const [customId, setCustomId] = useState('');
   const [chosenEffort, setEffort] = useState<WorkEffort>();
@@ -566,8 +594,9 @@ function NewWorkForm({
     executor !== 'auto' ||
     selection !== 'auto' ||
     workType !== 'feature' ||
-    processId !== defaultProcessId ||
-    level !== defaultLevel ||
+    override ||
+    !!process ||
+    (routed ? levelOverride !== undefined : level !== defaultLevel) ||
     replans !== '2' ||
     nodeId ||
     personal ||
@@ -587,7 +616,7 @@ function NewWorkForm({
     setTitle(initialTitle.slice(0, 500));
     setGoal('');
     setWorkType('feature');
-    setProcess('');
+    resetWorkflow();
     setLevelOverride(undefined);
     setReplans('2');
     setCallMode('team_api');
@@ -606,14 +635,18 @@ function NewWorkForm({
         setExecutor('auto');
         resetModel();
         setTarget(next);
-        setProcess('');
         setLevelOverride(undefined);
         setCallMode('team_api');
       }
+      resetWorkflow();
       setReference(ref);
       setQuery(ref?.label ?? '');
       setError('');
       if (ref?.kind === 'ticket') {
+        if (ref.workType) {
+          setWorkType(ref.workType);
+          setLevelOverride(ref.specLevel);
+        }
         setTitle(ref.title.slice(0, 500));
         setGoal('关联工单 ' + ref.label + ' · ' + ref.title);
       }
@@ -657,7 +690,7 @@ function NewWorkForm({
       setError('仓库自主等级超过组织上限，请先更新仓库设置。');
       return;
     }
-    if (executor !== 'auto') {
+    if (single && executor !== 'auto') {
       const reason = executorUnavailable(data?.nodes ?? [], nodeId, executor, personal);
       if (reason) return setError(reason);
     }
@@ -677,8 +710,12 @@ function NewWorkForm({
       setError('所选执行节点已不可用，请重新选择或切换到自动调度。');
       return;
     }
-    if (!allowed.includes(level) || (catalog && processId && !activeFlow)) {
-      setError('处理流程或规格层级已更新，请重新选择。');
+    if (
+      (activeFlow && !activeFlow.allowed.includes(level)) ||
+      !allowed.includes(level) ||
+      (catalog && processId && !activeFlow)
+    ) {
+      setError('工作流或规格层级已更新，请重新选择。');
       return;
     }
     if (!data && end !== 'open_pr') {
@@ -691,6 +728,7 @@ function NewWorkForm({
     }
     setError('');
     if (
+      single &&
       selection === 'explicit' &&
       (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(model) ||
         model === 'unknown' ||
@@ -713,15 +751,16 @@ function NewWorkForm({
       title: title.trim(),
       goal: goal.trim(),
       workType,
-      processTemplateKey: processId,
+      processTemplateKey: routed ? process : processId,
       autonomyLevel,
       maxReplans: Number(replans),
       callMode,
       ...(data
         ? {
             launch: {
-              modelSelection:
-                selection === 'explicit'
+              modelSelection: !single
+                ? { mode: 'auto' }
+                : selection === 'explicit'
                   ? { mode: 'explicit', model, ...(effort ? { reasoningEffort: effort } : {}) }
                   : selection === 'cli_default'
                     ? { mode: 'cli_default' }
@@ -729,8 +768,8 @@ function NewWorkForm({
               ...(reference ? { reference: { kind, id: reference.id } } : {}),
               ...(data.branch ? { branch: data.branch } : {}),
               placement: nodeId ? { nodeId } : 'auto',
-              executor,
-              ...(Object.keys(steps).length ? { stepExecutors: steps } : {}),
+              executor: single ? executor : 'auto',
+              ...(grouped && override ? { overrideWorkflowExecutors: true } : {}),
               permission: 'policy',
               specLevel: level,
               endMode: clarify ? 'clarify_only' : end,
@@ -910,6 +949,55 @@ function NewWorkForm({
                 </Select>
               </label>
             </div>
+            <div className="two-col-fields">
+              {' '}
+              <label className="field-block">
+                <span className="field-label">工作类型</span>
+                <Select
+                  aria-label="工作类型"
+                  data-testid="create-work-type"
+                  value={workType}
+                  onValueChange={(v) => {
+                    setWorkType(v as CreateWorkTypeOption);
+                    resetWorkflow();
+                    setLevelOverride(undefined);
+                  }}
+                >
+                  {workTypes.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className="field-block">
+                <span className="field-label">工作流</span>
+                <Select
+                  aria-label="工作流"
+                  data-testid="create-work-process"
+                  value={routed ? process : processId}
+                  onValueChange={(value) => {
+                    if (value !== process || !routed) {
+                      setOverride(false);
+                      setProcess(value);
+                      setLevelOverride(undefined);
+                      setError('');
+                    }
+                  }}
+                >
+                  {flows?.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            </div>
+            {routed && !process && (
+              <p className="policy-note" role="status">
+                自动匹配工作流：{routing.matched?.name ?? '—'} · {routing.reason}
+              </p>
+            )}
             <MachineChoices
               key={repoKey(target)}
               nodes={data?.nodes ?? []}
@@ -921,106 +1009,128 @@ function NewWorkForm({
             step={3}
             title="由谁执行"
             hint="执行器与权限"
-            summary={(executor === 'auto' ? '自动' : executorName) + ' · ' + (personal ? '个人订阅' : '团队 API')}
+            summary={
+              (!single ? '按工作流分工' : executor === 'auto' ? '自动' : executorName) +
+              ' · ' +
+              (personal ? '个人订阅' : '团队 API')
+            }
           >
-            <div className="seg-bar" role="group" aria-label="执行器">
-              {(['claude-code', 'codex', 'agy', 'auto'] as const).map((key) => {
-                const reason =
-                  key === 'auto' ? undefined : executorUnavailable(data?.nodes ?? [], nodeId, key, personal);
-                return (
-                  <button
-                    type="button"
-                    key={key}
-                    className={'seg-tab' + (executor === key ? ' active' : '') + (key === 'auto' ? ' dark-text' : '')}
-                    aria-pressed={executor === key}
-                    disabled={!!reason}
-                    title={reason}
-                    onClick={() => chooseExecutor(key)}
-                  >
-                    {key === 'auto' ? (
-                      <Settings size={14} />
-                    ) : (
-                      <ProviderLogo
-                        platform={key === 'agy' ? 'google-antigravity' : key}
-                        size={{ 'claude-code': 17, codex: 15, agy: 21 }[key]}
-                      />
-                    )}
-                    {key === 'auto' ? '按团队策略自动选择' : workExecutorNames[key]}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="two-col-fields">
-              <label className="field-block">
-                <span className="field-label">模型</span>
-                <Select
-                  aria-label="模型"
-                  disabled={!data}
-                  value={choice}
-                  onValueChange={(next) => {
-                    setChoice(next);
-                    setEffort(undefined);
-                    setError('');
-                  }}
-                >
-                  <option value="auto">自动按复杂度选择（推荐）</option>
-                  {localAllowed && <option value="cli_default">跟随本机 CLI 默认</option>}
-                  {models.map((m) => (
-                    <option key={m.id} value={'id:' + m.id}>
-                      {m.label && m.label !== m.id ? m.label + ' · ' + m.id : m.id}
-                    </option>
-                  ))}
-                  <option value="custom">自定义模型 ID…</option>
-                </Select>
-              </label>
-              <label className="field-block">
-                <span className="field-label">权限</span>
-                <Select aria-label="权限" disabled>
-                  <option>按组织与仓库策略执行</option>
-                </Select>
-              </label>
-              {choice === 'custom' && (
-                <label className="field-block">
-                  <span className="field-label">模型 ID</span>
+            {grouped && (
+              <div className="field-block" data-testid="workflow-stages">
+                <div className="policy-note">
+                  按工作流「{activeFlow.name}」阶段分工执行
+                  <br />
+                  {workflowSummary(activeFlow.stepExecutors, ' → ')}
+                  <br />
+                  <a href="/knowledge">前往知识与工作流调整</a>
+                </div>
+                <label>
                   <input
-                    aria-label="模型 ID"
-                    className="field-input"
-                    placeholder={'输入 ' + executorName + ' 模型 ID'}
-                    value={customId}
-                    maxLength={128}
-                    onChange={(e) => setCustomId(e.target.value)}
-                  />
+                    type="checkbox"
+                    checked={override}
+                    onChange={(event) => setOverride(event.currentTarget.checked)}
+                  />{' '}
+                  仅本次改用单一执行器
                 </label>
-              )}
-              {selection === 'explicit' && effort && (
-                <label className="field-block">
-                  <span className="field-label">推理强度</span>
-                  <Select
-                    aria-label="推理强度"
-                    value={effort}
-                    onValueChange={(next) => setEffort(next as typeof effort)}
-                  >
-                    {efforts.map((value) => (
-                      <option key={value} value={value}>
-                        {{ low: '低', medium: '中', high: '高', xhigh: '超高' }[value]}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-              )}
-            </div>
-            {data && selection !== 'explicit' && (
-              <p className="policy-note" aria-live="polite">
-                预计：{executorName} · {strategy}
-              </p>
+              </div>
             )}
-            <StepAssignments
-              value={steps}
-              onChange={setSteps}
-              defaults={activeFlow?.stepExecutors}
-              options={data ?? undefined}
-              personal={personal}
-            />
+            {single && (
+              <>
+                <div className="seg-bar" role="group" aria-label="执行器">
+                  {(['claude-code', 'codex', 'agy', 'auto'] as const).map((key) => {
+                    const reason =
+                      key === 'auto' ? undefined : executorUnavailable(data?.nodes ?? [], nodeId, key, personal);
+                    return (
+                      <button
+                        type="button"
+                        key={key}
+                        className={
+                          'seg-tab' + (executor === key ? ' active' : '') + (key === 'auto' ? ' dark-text' : '')
+                        }
+                        aria-pressed={executor === key}
+                        disabled={!!reason}
+                        title={reason}
+                        onClick={() => chooseExecutor(key)}
+                      >
+                        {key === 'auto' ? (
+                          <Settings size={14} />
+                        ) : (
+                          <ProviderLogo
+                            platform={key === 'agy' ? 'google-antigravity' : key}
+                            size={{ 'claude-code': 17, codex: 15, agy: 21 }[key]}
+                          />
+                        )}
+                        {key === 'auto' ? '按团队策略自动选择' : workExecutorNames[key]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="two-col-fields">
+                  <label className="field-block">
+                    <span className="field-label">模型</span>
+                    <Select
+                      aria-label="模型"
+                      disabled={!data}
+                      value={choice}
+                      onValueChange={(next) => {
+                        setChoice(next);
+                        setEffort(undefined);
+                        setError('');
+                      }}
+                    >
+                      <option value="auto">自动按复杂度选择（推荐）</option>
+                      {localAllowed && <option value="cli_default">跟随本机 CLI 默认</option>}
+                      {models.map((m) => (
+                        <option key={m.id} value={'id:' + m.id}>
+                          {m.label && m.label !== m.id ? m.label + ' · ' + m.id : m.id}
+                        </option>
+                      ))}
+                      <option value="custom">自定义模型 ID…</option>
+                    </Select>
+                  </label>
+                  <label className="field-block">
+                    <span className="field-label">权限</span>
+                    <Select aria-label="权限" disabled>
+                      <option>按组织与仓库策略执行</option>
+                    </Select>
+                  </label>
+                  {choice === 'custom' && (
+                    <label className="field-block">
+                      <span className="field-label">模型 ID</span>
+                      <input
+                        aria-label="模型 ID"
+                        className="field-input"
+                        placeholder={'输入 ' + executorName + ' 模型 ID'}
+                        value={customId}
+                        maxLength={128}
+                        onChange={(e) => setCustomId(e.target.value)}
+                      />
+                    </label>
+                  )}
+                  {selection === 'explicit' && effort && (
+                    <label className="field-block">
+                      <span className="field-label">推理强度</span>
+                      <Select
+                        aria-label="推理强度"
+                        value={effort}
+                        onValueChange={(next) => setEffort(next as typeof effort)}
+                      >
+                        {efforts.map((value) => (
+                          <option key={value} value={value}>
+                            {{ low: '低', medium: '中', high: '高', xhigh: '超高' }[value]}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  )}
+                </div>
+                {data && selection !== 'explicit' && (
+                  <p className="policy-note" aria-live="polite">
+                    预计：{executorName} · {strategy}
+                  </p>
+                )}
+              </>
+            )}
             <div className="field-block">
               <span className="field-label">模型调用方式</span>
               <div className="option-grid-2">
@@ -1052,7 +1162,7 @@ function NewWorkForm({
           <Step step={4} title="做什么" hint="标题、描述与规格层级" summary={levelSummary}>
             <WorkFields title={title} goal={goal} setTitle={setTitle} setGoal={setGoal}>
               <p className="field-note">
-                {data?.knowledge.length ? '引用知识与流程：' : '暂无可引用的知识条目'}
+                {data?.knowledge.length ? '引用知识与工作流：' : '暂无可引用的知识条目'}
                 {data?.knowledge.map((g) => (
                   <button
                     key={g.id}
@@ -1075,15 +1185,22 @@ function NewWorkForm({
                     testId={'create-work-level-' + l.id}
                     title={l.title}
                     selected={level === l.id}
-                    onClick={allowed.includes(l.id) ? () => setLevelOverride(l.id) : undefined}
+                    onClick={
+                      allowed.includes(l.id)
+                        ? () => {
+                            setLevelOverride(l.id);
+                            setOverride(false);
+                          }
+                        : undefined
+                    }
                   >
-                    {allowed.includes(l.id) ? l.description : '当前流程未启用此层级。'}
+                    {allowed.includes(l.id) ? l.description : '当前工作流未启用此层级。'}
                   </Choice>
                 ))}
               </div>
               <p className="policy-note">
-                {activeFlow ? activeFlow.name + ' · v' + activeFlow.version : '仓库默认流程'} · 可在「知识与流程 →
-                处理流程」中配置规格层级。
+                {activeFlow ? activeFlow.name + ' · v' + activeFlow.version : '自动匹配工作流'} · 可在「知识与工作流 →
+                工作流」中配置规格层级。
               </p>
             </div>
             <button
@@ -1097,42 +1214,6 @@ function NewWorkForm({
             </button>
             {advanced && (
               <div className="two-col-fields">
-                <label className="field-block">
-                  <span className="field-label">工作类型</span>
-                  <Select
-                    aria-label="工作类型"
-                    data-testid="create-work-type"
-                    value={workType}
-                    onValueChange={(v) => setWorkType(v as CreateWorkTypeOption)}
-                  >
-                    {workTypes.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <label className="field-block">
-                  <span className="field-label">处理流程模板</span>
-                  <Select
-                    aria-label="处理流程模板"
-                    data-testid="create-work-process"
-                    value={processId}
-                    onValueChange={(value) => {
-                      if (value !== processId) {
-                        setProcess(value);
-                        setLevelOverride(undefined);
-                        setError('');
-                      }
-                    }}
-                  >
-                    {flows?.map((p) => (
-                      <option key={p.key} value={p.key}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
                 <label className="field-block">
                   <span className="field-label">自主等级（组织上限 {orgMaxAutonomyLevel}）</span>
                   <input className="field-input" readOnly data-testid="create-work-autonomy" value={autonomyLevel} />
@@ -1248,4 +1329,3 @@ function NewWorkForm({
     </>
   );
 }
-import { StepAssignments } from './StepAssignments.js';

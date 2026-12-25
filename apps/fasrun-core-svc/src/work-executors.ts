@@ -96,7 +96,8 @@ export function stepRoute(
   defaults: StepExecutors,
   override?: StepExecutor,
 ) {
-  const step = override ?? launch?.stepExecutors?.[role] ?? defaults[role];
+  const step =
+    override ?? (launch?.overrideWorkflowExecutors ? undefined : (launch?.stepExecutors?.[role] ?? defaults[role]));
   const executor = step?.executor ?? launch?.executor;
   const selection = step
     ? step.modelId
@@ -105,12 +106,14 @@ export function stepRoute(
     : launch?.modelSelection;
   const modelSource = override
     ? 'override'
-    : launch?.stepExecutors?.[role]
-      ? 'launch.stepExecutors'
-      : defaults[role]
-        ? 'process.stepExecutors'
-        : launch && (launch.executor !== 'auto' || launch.modelSelection?.mode !== 'auto')
-          ? 'launch'
-          : 'organization';
+    : launch?.overrideWorkflowExecutors
+      ? 'launch'
+      : launch?.stepExecutors?.[role]
+        ? 'launch.stepExecutors'
+        : defaults[role]
+          ? 'process.stepExecutors'
+          : launch && (launch.executor !== 'auto' || launch.modelSelection?.mode !== 'auto')
+            ? 'launch'
+            : 'organization';
   return { executor: executor === 'auto' ? undefined : executor, selection, modelSource, step };
 }

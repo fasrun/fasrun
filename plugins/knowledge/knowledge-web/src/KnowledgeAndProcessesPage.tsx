@@ -57,7 +57,7 @@ function Proposals({
         <span className="proposal-strip-title">
           <ProposalIcon />
           <span>知识变更提案 {pending.length} 条</span>
-          <span className="proposal-strip-note">来自复盘 · 处理流程的提案在这里确认；Fasfile 的提案以 PR 提交</span>
+          <span className="proposal-strip-note">来自复盘 · 工作流的提案在这里确认；Fasfile 的提案以 PR 提交</span>
         </span>
         <button
           className="btn btn-ghost btn-xs"
@@ -129,7 +129,7 @@ function Proposals({
                 ? '驳回提案'
                 : fasfile
                   ? '确认生成 PR 草案'
-                  : '确认生成流程新版本'
+                  : '确认生成工作流新版本'
           }
           close={close}
           {...(decision && review
@@ -187,7 +187,7 @@ export function KnowledgeAndProcessesPage({
   const tabs = [
     {
       id: 'processes',
-      name: '处理流程',
+      name: '工作流',
       count: flows.length,
       panel: <Processes flows={flows} edit={edit} detail={(flow) => open({ mode: 'detail', flow })} />,
     },
@@ -231,9 +231,9 @@ export function KnowledgeAndProcessesPage({
               <Workflow size={19} />
             </span>
             <div>
-              <h1 className="page-title">知识与流程</h1>
+              <h1 className="page-title">知识与工作流</h1>
               <p className="page-subtitle">
-                处理流程决定工作怎么走；项目约束与组织规范给 agent 作为上下文；规格模板决定规格的章节
+                工作流决定工作怎么走；项目约束与组织规范给 agent 作为上下文；规格模板决定规格的章节
               </p>
             </div>
           </div>
@@ -257,13 +257,13 @@ export function KnowledgeAndProcessesPage({
               : write.saveProcess && (
                   <button className="btn btn-primary" onClick={() => open({ mode: 'edit' })}>
                     <Plus size={15} />
-                    新建流程
+                    新建工作流
                   </button>
                 )}
           </div>
         </header>
         <div className="page-tabs-bar">
-          <div className="page-tabs-nav" role="tablist" aria-label="知识与流程">
+          <div className="page-tabs-nav" role="tablist" aria-label="知识与工作流">
             {tabs.map(({ id, name, count }, i) => (
               <button
                 key={id}
@@ -295,8 +295,8 @@ export function KnowledgeAndProcessesPage({
               {teamName ?? state.orgName} · {repos.length} 个仓库（
               {state.fasfiles.filter((f) => f.rawYaml.trim()).length} 已声明 Fasfile）
             </span>
-            <span className="meta-divider" />近 30 天流程使用 <b>{total(state.processTemplates, 'usage30d') ?? '—'}</b>{' '}
-            次
+            <span className="meta-divider" />近 30 天工作流使用{' '}
+            <b>{total(state.processTemplates, 'usage30d') ?? '—'}</b> 次
           </div>
         </div>
       </div>

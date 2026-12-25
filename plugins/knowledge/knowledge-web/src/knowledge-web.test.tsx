@@ -118,6 +118,17 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       templateVersion: 1,
       isBuiltinDefault: true,
       description: f.description ?? '',
+      frontPhaseDefinition: {
+        ...f.frontPhaseDefinition,
+        ...(index === 0
+          ? {
+              stepExecutors: {
+                spec_draft: { executor: 'agy', modelId: 'neon', reasoningEffort: 'high' },
+                code_execute: { executor: 'codex' },
+              },
+            }
+          : {}),
+      },
       usage30d: 30 - index,
       activeCount: index,
     }));
@@ -151,6 +162,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     try {
       const panel = container.querySelector('#panel-processes')!;
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(5);
+      expect(panel.textContent).toContain('规格 AGY · 编码 Codex');
+      expect(panel.textContent).toContain('沿用默认策略');
       expect(Array.from(panel.querySelectorAll('tbody tr td:first-child .pill'), (el) => el.textContent)).toEqual(
         Array(5).fill('v1.0'),
       );
@@ -173,6 +186,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       click('.proposal-strip-head button');
       expect(container.querySelector('.proposal-trigger')?.getAttribute('aria-expanded')).toBe('false');
       click('#panel-processes .row-actions-cell .btn-secondary');
+      expect(container.querySelector('dialog')?.textContent).toContain('AGY · 模型 neon · 推理强度 高');
       click('dialog .process-modes button:last-child');
       const lines = Array.from(container.querySelectorAll('.process-line code'), (n) => n.textContent);
       expect(lines).toHaveLength(29);
@@ -242,7 +256,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       click('#panel-processes [aria-label="下一页"]');
       expect(count('processes')).toBe(3);
       expect(container.querySelector('#panel-processes .table-footer')?.textContent).toContain(
-        '显示 11–13 / 共 13 条流程',
+        '显示 11–13 / 共 13 条工作流',
       );
       click('#tab-guidelines');
       expect(count('guidelines')).toBe(10);
@@ -283,7 +297,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       });
     try {
       await click('.page-header-right .btn-primary');
-      expect(container.querySelector('.drawer-title')?.textContent).toBe('新建团队处理流程');
+      expect(container.querySelector('.drawer-title')?.textContent).toBe('新建团队工作流');
       expect(container.querySelector<HTMLInputElement>('dialog input[readonly]')?.value).toBe('核心研发组');
       expect(container.querySelectorAll('.process-step-row')).toHaveLength(4);
       fill('dialog input[required]', '紧急修复');
@@ -479,7 +493,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(container.querySelector('dialog .process-source-bar')?.textContent).toContain('org-policies/');
       click('dialog .fr-drawer-close');
       click('#tab-processes');
-      expect(container.querySelector(action)?.textContent).toContain('新建流程');
+      expect(container.querySelector(action)?.textContent).toContain('新建工作流');
     } finally {
       unmount();
     }
@@ -492,7 +506,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       />,
     );
     try {
-      for (const label of ['暂无处理流程', '暂无关联仓库', '暂无组织规范', '暂无规格模板'])
+      for (const label of ['暂无工作流', '暂无关联仓库', '暂无组织规范', '暂无规格模板'])
         expect(container.textContent).toContain(label);
       expect(container.querySelector('form')).toBeNull();
     } finally {
@@ -602,6 +616,10 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         expect(container.querySelector('.repo-title')?.textContent).not.toContain(state.orgName);
         click('.repo-heading .repo-actions button');
         expect(mode()).toBe('新增仓库');
+        const advanced = container.querySelector('details:has([name=defaultProcessTemplateId])')!;
+        expect(advanced.hasAttribute('open')).toBe(false);
+        expect(advanced.textContent).toContain('兜底工作流（仅未命中规则时生效）');
+        expect(advanced.querySelector('button')?.textContent).toContain('按组织/团队工作流规则自动匹配');
         click('[name=integrationId] + button, [aria-label="连接器"][role=combobox]');
         expect(container.textContent).toContain('GitHub · CON-001');
         click('[aria-label="连接器"][role=combobox]');

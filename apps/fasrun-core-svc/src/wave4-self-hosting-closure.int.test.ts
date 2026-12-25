@@ -8,9 +8,20 @@ import { policyFor, repairTarget, specDraftMetadata, codePrTitle } from './work-
 import { stepRoute } from './work-executors.js';
 
 it('TC-SELF-001 resolves independent real template roles, single dispatch overrides and invalid input', () => {
-  const flow = CreateProcessTemplateInputSchema.parse(
-    BUILT_IN_DEFAULT_PROCESS_TEMPLATES.find((t) => t.templateKey === 'spec-first-dual-agent'),
-  );
+  const builtin = BUILT_IN_DEFAULT_PROCESS_TEMPLATES.find((t) => t.templateKey === 'three-layer-feature')!;
+  const flow = CreateProcessTemplateInputSchema.parse({
+    ...builtin,
+    frontPhaseDefinition: {
+      ...builtin.frontPhaseDefinition,
+      specFirst: true,
+      stepExecutors: {
+        spec_draft: { executor: 'agy' },
+        code_execute: { executor: 'codex' },
+        ai_review: { executor: 'agy' },
+        ci_repair: { executor: 'codex' },
+      },
+    },
+  });
   const stages = StepExecutorsSchema.parse(flow.frontPhaseDefinition['stepExecutors']);
   const launch = WorkLaunchSchema.parse({
     placement: 'auto',

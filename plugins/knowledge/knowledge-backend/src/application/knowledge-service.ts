@@ -138,9 +138,21 @@ export function createKnowledgeGovernanceService(
         );
       }
       const order = new Map(BUILT_IN_DEFAULT_PROCESS_TEMPLATES.map((item, i) => [item.templateKey, i]));
-      return [...catalog, ...seeded].sort(
-        (a, b) => (order.get(a.templateKey) ?? order.size) - (order.get(b.templateKey) ?? order.size),
-      );
+      // Normalize the original built-in rule on read, without changing pinned history or custom revisions.
+      const feature = BUILT_IN_DEFAULT_PROCESS_TEMPLATES.find((t) => t.templateKey === 'three-layer-feature')!;
+      return [...catalog, ...seeded]
+        .map((t) =>
+          t.isBuiltinDefault && t.templateKey === feature.templateKey
+            ? {
+                ...t,
+                frontPhaseDefinition: {
+                  ...t.frontPhaseDefinition,
+                  conditions: feature.frontPhaseDefinition['conditions'],
+                },
+              }
+            : t,
+        )
+        .sort((a, b) => (order.get(a.templateKey) ?? order.size) - (order.get(b.templateKey) ?? order.size));
     },
 
     async createProcessTemplate(input) {

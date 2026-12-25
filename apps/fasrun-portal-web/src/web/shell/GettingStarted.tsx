@@ -13,7 +13,7 @@ function stepsFor(msg: ReturnType<typeof messages>, canConnect: boolean, canCrea
       title: msg('接入开发仓库'),
       tag: msg('基础准备'),
       description: canConnect
-        ? msg('请管理员在「连接器」登记 GitHub 凭据，再到「仓库」选择团队、流程和执行环境。')
+        ? msg('请管理员在「连接器」登记 GitHub 凭据，再到「仓库」选择团队和执行环境，工作流将自动匹配。')
         : msg('请联系管理员接入 GitHub 仓库。你可以在「仓库」查看当前团队可用的项目。'),
       path: '/repos',
       action: msg('前往仓库'),
@@ -26,17 +26,19 @@ function stepsFor(msg: ReturnType<typeof messages>, canConnect: boolean, canCrea
       action: msg('查看现行规格'),
     },
     {
-      title: msg('了解知识与流程'),
+      title: msg('了解知识与工作流'),
       tag: msg('团队协同'),
-      description: msg('查看组织的研发规范、规格模板和处理流程，了解一项工作从提出到交付的步骤。'),
+      description: msg('查看组织的研发规范、规格模板和工作流，了解一项工作从提出到交付的步骤。'),
       path: '/knowledge',
-      action: msg('前往知识与流程'),
+      action: msg('前往知识与工作流'),
     },
     {
       title: canCreate ? msg('发起工作') : msg('查看工作'),
       tag: msg('核心流转'),
       description: canCreate
-        ? msg('点击顶栏「发起工作」，选定仓库，填写目标和验收要求，选择处理流程。提交后可在「工作」中跟踪进度。')
+        ? msg(
+            '点击顶栏「发起工作」，选定仓库，填写目标和验收要求，确认自动匹配的工作流。提交后可在「工作」中跟踪进度。',
+          )
         : msg('在「工作」中打开一项工作，查看目标、处理状态和关联仓库。'),
       path: canCreate ? '/works/new' : '/works',
       action: canCreate ? msg('前往发起工作') : msg('查看工作列表'),

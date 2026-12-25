@@ -165,9 +165,9 @@ export const messages = createMessages({
   待确认: ['Pending confirmation', '待確認'],
   接入开发仓库: ['Connect a repository', '接入開發倉庫'],
   基础准备: ['Setup', '基礎準備'],
-  '请管理员在「连接器」登记 GitHub 凭据，再到「仓库」选择团队、流程和执行环境。': [
-    'Ask your admin to register GitHub credentials in Connectors. Then choose the team, workflow and environment in Repositories.',
-    '請管理員在「連接器」登記 GitHub 憑據，再到「倉庫」選擇團隊、流程和執行環境。',
+  '请管理员在「连接器」登记 GitHub 凭据，再到「仓库」选择团队和执行环境，工作流将自动匹配。': [
+    'Ask your admin to register GitHub credentials in Connectors. Then choose a team and environment in Repositories. Workflow selection is automatic.',
+    '請管理員在「連接器」登記 GitHub 憑據，再到「倉庫」選擇團隊和執行環境，工作流將自動匹配。',
   ],
   '请联系管理员接入 GitHub 仓库。你可以在「仓库」查看当前团队可用的项目。': [
     'Ask your admin to connect a GitHub repository. Browse projects available to your team in Repositories.',
@@ -180,18 +180,18 @@ export const messages = createMessages({
     'Fasrun syncs the Fasfile and current specs from the default branch. Open Specs to review requirements and acceptance scenarios.',
     '倉庫接入後，Fasrun 會同步預設分支的 Fasfile 和現行規格。打開「規格」查看需求和驗收場景。',
   ],
-  了解知识与流程: ['Explore knowledge and workflows', '瞭解知識與流程'],
+  了解知识与工作流: ['Explore knowledge and workflows', '瞭解知識與工作流'],
   团队协同: ['Teamwork', '團隊協同'],
-  '查看组织的研发规范、规格模板和处理流程，了解一项工作从提出到交付的步骤。': [
+  '查看组织的研发规范、规格模板和工作流，了解一项工作从提出到交付的步骤。': [
     'Review team standards, templates and workflows to see how work moves from request to delivery.',
-    '查看組織的研發規範、規格模板和處理流程，瞭解一項工作從提出到交付的步驟。',
+    '查看組織的研發規範、規格模板和工作流，瞭解一項工作從提出到交付的步驟。',
   ],
-  前往知识与流程: ['Go to knowledge and workflows', '前往知識與流程'],
+  前往知识与工作流: ['Go to knowledge and workflows', '前往知識與工作流'],
   查看工作: ['View work', '查看工作'],
   核心流转: ['Workflow', '核心流轉'],
-  '点击顶栏「发起工作」，选定仓库，填写目标和验收要求，选择处理流程。提交后可在「工作」中跟踪进度。': [
-    'Select New work in the header. Choose a repository, describe your goal and acceptance criteria, and select a workflow. Track progress in Work.',
-    '點選頂欄「發起工作」，選定倉庫，填寫目標和驗收要求，選擇處理流程。提交後可在「工作」中跟蹤進度。',
+  '点击顶栏「发起工作」，选定仓库，填写目标和验收要求，确认自动匹配的工作流。提交后可在「工作」中跟踪进度。': [
+    'Select New work in the header. Choose a repository, describe your goal and acceptance criteria, and confirm the suggested workflow. Track progress in Work.',
+    '點選頂欄「發起工作」，選定倉庫，填寫目標和驗收要求，確認自動匹配的工作流。提交後可在「工作」中跟蹤進度。',
   ],
   '在「工作」中打开一项工作，查看目标、处理状态和关联仓库。': [
     'Open an item in Work to see its goal, status and repository.',
@@ -294,7 +294,7 @@ export const messages = createMessages({
   库: ['Library', '庫'],
   洞察: ['Insights', '洞察'],
   规格: ['Specs', '規格'],
-  知识与流程: ['Knowledge & workflows', '知識與流程'],
+  知识与工作流: ['Knowledge & workflows', '知識與工作流'],
   仓库: ['Repositories', '倉庫'],
   分析: ['Analytics', '分析'],
   成本: ['Costs', '成本'],

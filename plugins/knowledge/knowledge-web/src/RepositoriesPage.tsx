@@ -204,7 +204,7 @@ function RepositoryContent({
           </span>
           <div>
             <h1>{msg('仓库')}</h1>
-            <p>{msg('查看仓库的默认流程、执行环境和自主等级')}</p>
+            <p>{msg('查看仓库的工作流匹配方式、执行环境和自主等级')}</p>
           </div>
         </div>
         <div className="repo-actions" data-fasrun-page-actions="">
@@ -300,7 +300,7 @@ function RepositoryContent({
                 className="field-input"
                 ref={search}
                 aria-label={msg('搜索仓库')}
-                placeholder={msg('搜索仓库、平台、团队、流程或环境...')}
+                placeholder={msg('搜索仓库、平台、团队、工作流或环境...')}
                 value={query}
                 onChange={(e) => {
                   resetPage();
@@ -369,7 +369,7 @@ function RepositoryContent({
               </button>
               {msg('中配置仓库授权范围和凭据。接入后，Fasrun 将从默认分支同步 ')}
               <code>Fasfile</code>
-              {msg(' 与现行规格，并按配置的流程、环境及自主等级推进工作。')}
+              {msg(' 与现行规格，并按配置的工作流、环境及自主等级推进工作。')}
             </p>
             {management && canEdit ? connect(msg('接入首个仓库')) : <p>{msg('请联系仓库管理员添加仓库。')}</p>}
           </div>
@@ -389,7 +389,7 @@ function RepositoryContent({
                     {[
                       msg('仓库与规格'),
                       msg('默认团队'),
-                      msg('处理流程与执行环境'),
+                      msg('工作流与执行环境'),
                       msg('自主等级'),
                       msg('CI 状态'),
                       msg('进行中工作'),
@@ -410,7 +410,11 @@ function RepositoryContent({
                     const host = hasHost ? r.repo.slice(0, slash) : platform === 'custom' ? '' : platform + '.com';
                     const path = hasHost ? r.repo.slice(slash + 1) : r.repo;
                     const aboveLimit = compareAutonomyLevels(r.autonomyLevel, state.orgMaxAutonomyLevel) > 0;
-                    const flow = flows.get(r.defaultProcessTemplateKey) ?? r.defaultProcessTemplateKey;
+                    const flow = r.defaultProcessTemplateKey
+                      ? msg('兜底工作流') +
+                        ' · ' +
+                        (flows.get(r.defaultProcessTemplateKey) ?? r.defaultProcessTemplateKey)
+                      : msg('自动匹配');
                     return (
                       <tr
                         key={r.repo}
@@ -596,7 +600,7 @@ function RepositoryContent({
               <strong>{msg('添加仓库')}</strong>
               <p>
                 {msg(
-                  '回到「仓库 → 添加仓库」，填写相同的 owner/repo，选择默认团队、流程、环境和自主等级。保存后自动同步默认分支的 Fasfile 和现行规格。',
+                  '回到「仓库 → 添加仓库」，填写相同的 owner/repo，选择默认团队、环境和自主等级。保存后自动同步默认分支的 Fasfile 和现行规格。',
                 )}
               </p>
             </li>
