@@ -493,7 +493,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(container.querySelector('.wi-run-note')?.textContent).toContain('独立尝试');
       expect(container.querySelector('.wi-content[data-runs=true] .wi-side')).toBeNull();
       expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45K tokens');
-      expect(container.querySelector('.wi-run-table tr:nth-child(2) td:last-child')?.textContent).toBe('查看终端');
+      expect(container.querySelector('.wi-run-table tr:nth-child(2) td:last-child')?.textContent).toBe('终端');
       click('.wi-run-table tr:nth-child(2) td:last-child button');
       expect(container.querySelector('.wr-heading h2')?.textContent).toBe('执行 #2');
       expect(container.querySelector('.wr-heading .wi-status')?.textContent).toBe('失败');
@@ -1070,6 +1070,9 @@ it.each(['light', 'dark'] as const)(
                     id: 'run_1',
                     executionCode: 'EXE-1001-1',
                     traceId: 'trace1',
+                    executorKey: 'codex',
+                    executorVersion: '0.1.2',
+                    model: 'model-1',
                     callMode: 'personal_subscription',
                     tokens: 94000,
                     nodeCode: 'NOD-001',
@@ -1125,6 +1128,9 @@ it.each(['light', 'dark'] as const)(
           await Promise.resolve();
         });
       expect(panel.querySelector('.wr-body .wr-log')?.textContent).toContain('测试分片');
+      expect(panel.querySelector('.wr-intro span')?.textContent).toBe('v0.1.2');
+      expect(panel.querySelector('.wr-intro code')?.textContent).toContain('model-1');
+      expect(panel.querySelector('.wt-title strong')?.textContent).toBe('codex · model-1');
       expect(panel.querySelector('.wr-live')?.textContent).toContain('1 行');
       await click('刷新日志');
       expect(loadLogs.mock.calls.length).toBeGreaterThan(1);
@@ -1145,7 +1151,7 @@ it.each(['light', 'dark'] as const)(
       expect(machine?.getAttribute('title')).toBe('lin-mbp（林夏） · NOD-001');
       expect(panel.querySelector('.wi-run-machine')?.textContent).toContain('个人订阅');
       expect(panel.querySelector('.wi-run-table')?.textContent).not.toMatch(/原始执行 ID|Trace ID|执行日志|测试分片/);
-      await click('查看终端');
+      await click('终端');
       expect(panel.querySelector('.wr-log')?.textContent).toContain('测试分片');
 
       expect(container.isConnected).toBe(true);

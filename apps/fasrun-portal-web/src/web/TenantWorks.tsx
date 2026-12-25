@@ -1,6 +1,6 @@
 import { repositoryAddress } from '@fasrun/plugin-knowledge-web';
 import { personName } from './member-display.js';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TodoInboxPage } from '@fasrun/plugin-entry-web';
 import {
   CreateWorkPage,
@@ -21,6 +21,7 @@ interface Props {
   busy: boolean;
   onDirtyChange: (dirty: boolean) => void;
   path: string;
+  workId: string | null;
   syncBrowserUrl?: boolean;
   workTab: WorkDetailTabKey;
   openWork: OrchestrationActions['onOpenWorkDetail'];
@@ -46,6 +47,7 @@ export function TenantWorks({
   session,
   busy,
   path,
+  workId,
   workTab,
   syncBrowserUrl,
   openWork,
@@ -59,16 +61,42 @@ export function TenantWorks({
     const text = todos.find((t) => t.workId === id && t.gateId === 'intake:' + id)?.decisionCard.blockingReason?.trim();
     return text === '请确认工作目标与受理信息。' ? undefined : text;
   }
+  const detailId = path === '/works/detail' ? workId : null;
+  const listed = detailId ? data.workList.find((w) => w.id === detailId) : undefined;
+  const [lookup, setLookup] = useState<{ id: string; item?: Work }>();
+  const canView = data.permissions.has('work.view');
+  useEffect(() => {
+    if (!detailId || listed || !canView) {
+      setLookup(undefined);
+      return;
+    }
+    // Deep links can address a work outside the current list.
+    const controller = new AbortController();
+    const { signal } = controller;
+    void portalApi
+      .workSummary(session, data.member, detailId, signal)
+      .then((item) => {
+        if (!signal.aborted) setLookup({ id: detailId, item });
+      })
+      .catch(() => {
+        if (!signal.aborted) setLookup({ id: detailId });
+      });
+    return () => controller.abort();
+  }, [detailId, listed, session, data.member, canView]);
+  const detail = listed ?? (canView && lookup?.id === detailId ? lookup.item : undefined);
   const loadContext = useCallback(
     async (id: string, signal: AbortSignal) => {
       const context = await portalApi.workContext(id, signal);
       // During a rolling upgrade the work summary may already include the node code
       // while the detail endpoint still omits the machine. Match only the exact attempt.
-      const summary = data.work?.id === id ? data.work : data.workList.find((w) => w.id === id);
+      const summary = detail?.id === id ? detail : data.workList.find((w) => w.id === id);
       const latestId = summary?.latestExecutionId ?? summary?.latestRun?.id;
       const codeFor = (run: WorkContext['runs'][number]) =>
         run.nodeCode ?? (run.id === latestId ? summary?.nodeCode : undefined);
-      const machines = context.runs.some((run) => !run.machine && codeFor(run))
+      const machines = context.runs.some(
+        (run) =>
+          codeFor(run) && (!run.machine || (run.executorKey && !run.executorVersion && run.ownMachine !== false)),
+      )
         ? await portalApi.pollMachines(signal).catch(() => [])
         : [];
       const machineInfo = (node: Pick<WorkContext['runs'][number], 'machine' | 'machineOwner' | 'ownMachine'>) => {
@@ -115,7 +143,10 @@ export function TenantWorks({
             node && !r.machine
               ? { machine: node.hostname, machineOwner: node.ownerName, ownMachine: node.owned === true }
               : r;
-          return { ...r, nodeCode, ...machineInfo(info) };
+          // The current installation is a fallback, not a historical version snapshot.
+          const installedVersion =
+            node && r.executorKey && node.executors?.find((x) => x.startsWith(r.executorKey + ' '))?.split(' ')[1];
+          return { ...r, nodeCode, ...machineInfo(info), ...(installedVersion ? { installedVersion } : {}) };
         }),
         layers: context.layers.map((l) => ({
           ...l,
@@ -127,18 +158,13 @@ export function TenantWorks({
         })),
       };
     },
-    [
-      data.member,
-      data.permissions,
-      data.work,
-      data.workList,
-      data.todos,
-      data.providers,
-      session.user.memberId,
-      refresh,
-    ],
+    [data.member, data.permissions, detail, data.workList, data.todos, data.providers, session.user.memberId, refresh],
   );
-  const [key] = useState(() => crypto.randomUUID());
+  // Keep retries idempotent only for the lifetime of the route draft.
+  const routeDraftKey = useRef<string | null>(null);
+  useEffect(() => {
+    routeDraftKey.current = null;
+  }, [path]);
   const [draft, setDraft] = useState<{
     title: string;
     key: string;
@@ -147,7 +173,7 @@ export function TenantWorks({
   } | null>(null);
   const onEditWork = data.permissions.has('work.intervene')
     ? (id: string) => {
-        const item = data.work?.id === id ? data.work : data.workList.find((w) => w.id === id);
+        const item = detail?.id === id ? detail : data.workList.find((w) => w.id === id);
         if (!item || item.version == null) {
           refresh();
           return;
@@ -168,6 +194,11 @@ export function TenantWorks({
     : undefined;
   const [discard, setDiscard] = useState(false);
   function closeDraft() {
+    if (path === '/works/new') {
+      // Route drafts use the shell's unsaved-changes guard.
+      navigate('/works');
+      return;
+    }
     onDirtyChange(false);
     setDiscard(false);
     setDraft(null);
@@ -177,14 +208,18 @@ export function TenantWorks({
   const openRepos = () => navigate('/repos');
   const renderDraft = (initialTitle: string, close: () => void) => {
     const edit = draft?.edit;
-    if (!edit && !canCreate) return <p>当前账号无发起工作权限。</p>;
+    if (!edit && !canCreate)
+      return (
+        <SlideOverDrawer title="发起工作" onClose={close}>
+          <p>当前账号无发起工作权限。</p>
+        </SlideOverDrawer>
+      );
     if (!edit && !data.repos.length)
       return (
-        <section>
-          <h1>发起工作</h1>
+        <SlideOverDrawer title="发起工作" onClose={close}>
           <p>还没有接入仓库</p>
           <Button onClick={openRepos}>前往仓库</Button>
-        </section>
+        </SlideOverDrawer>
       );
     return (
       <SlideOverDrawer
@@ -212,7 +247,7 @@ export function TenantWorks({
         <CreateWorkPage
           inDrawer
           memberName={data.member}
-          key={JSON.stringify([session.orgId, session.teamId, draft?.key ?? key])}
+          key={JSON.stringify([session.orgId, session.teamId, draft?.key ?? path])}
           loadOptions={portalApi.workCreateOptions}
           onDraftChange={(dirty = true) => {
             if (draft && draft.dirty !== dirty) setDraft({ ...draft, dirty });
@@ -269,8 +304,10 @@ export function TenantWorks({
                   launch,
                   processTemplateId: processTemplateKey || null,
                 },
-                draft?.key ?? key,
+                draft?.key ?? (routeDraftKey.current ??= crypto.randomUUID()),
               );
+              onDirtyChange(false);
+              setDraft(null);
               openWork(result.work.id);
               return '工作已创建';
             });
@@ -279,8 +316,7 @@ export function TenantWorks({
       </SlideOverDrawer>
     );
   };
-  if (path === '/works/new') return renderDraft('', () => navigate('/works'));
-  const works = data.work && !data.workList.length ? [data.work] : data.workList;
+  const works = data.workList;
   const workModel = (w: Work): DetailedWorkModel => {
     const setting = data.repos.find((r) => r.repo === w.repo && (!w.teamId || r.teamId === w.teamId));
     const level = setting?.autonomyLevel;
@@ -421,11 +457,11 @@ export function TenantWorks({
         resolve({ todoId: todo.id, ...answer }),
     };
   };
-  const work = path === '/works/detail' && data.work ? workModel(data.work) : undefined;
-  if (path === '/works/detail' && !work) return <p role="alert">找不到该工作或无权查看。</p>;
+  const work = detail ? workModel(detail) : undefined;
+  const creating = path === '/works/new';
   return (
     <>
-      <div className="wl-slot" inert={!!work || !!draft} data-editing={!!draft?.edit}>
+      <div className="wl-slot" inert={!!work || !!draft || creating} data-editing={!!draft?.edit}>
         <WorkListPage
           state={state}
           memberId={session.user.memberId}
@@ -450,6 +486,15 @@ export function TenantWorks({
           actions={{ onOpenWorkDetail: openWork }}
         />
       </div>
+      {path === '/works/detail' && !work && (
+        <SlideOverDrawer title="工作详情" onClose={() => navigate('/works')}>
+          {!detailId || !canView || lookup?.id === detailId ? (
+            <p role="alert">找不到该工作或无权查看。</p>
+          ) : (
+            <p role="status">正在加载工作详情…</p>
+          )}
+        </SlideOverDrawer>
+      )}
       {work && (
         <div hidden={!!draft?.edit}>
           <WorkInspector
@@ -466,7 +511,7 @@ export function TenantWorks({
           />
         </div>
       )}
-      {draft && renderDraft(draft.title, () => (draft.dirty ? setDiscard(true) : closeDraft()))}
+      {(draft || creating) && renderDraft(draft?.title ?? '', () => (draft?.dirty ? setDiscard(true) : closeDraft()))}
       {discard && (
         <ConfirmDialog
           title="未保存草稿"

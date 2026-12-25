@@ -221,6 +221,7 @@ it.each(['light', 'dark'] as const)(
                       nodeId: 'node-1',
                       nodeCode: 'NOD-001',
                       hostname: 'runner-orders',
+                      executors: ['agy 1.2.3', 'codex 0.42.0'],
                       teamIds: ['team-a'],
                       owned: true,
                       ownerName: '本人',
@@ -439,6 +440,7 @@ it.each(['light', 'dark'] as const)(
             runs: [
               {
                 id: 'run_1',
+                executorKey: 'codex',
                 executionCode: 'EXE-1002-1',
                 branchName: 'fasrun/wrk_1/attempt-1',
                 activeElapsedMs: 0,
@@ -827,6 +829,10 @@ it.each(['light', 'dark'] as const)(
       );
       expect(get('work-list-search')?.closest('[data-fasrun-page-actions]')).toBeNull();
       expect(el.querySelector('.wl-view')?.textContent).toBe('分组平铺');
+      const originalList = el.querySelector('.wl-grid');
+      const listLoads = () => called.filter((url) => url.endsWith('/works?summary=1')).length;
+      const loadsBeforeDrawer = listLoads();
+      expect(loadsBeforeDrawer).toBeGreaterThan(0);
       await press(el.querySelector<HTMLElement>('.wl-title'));
       expect(el.querySelector('.fr-drawer .wl-preview')).toBeTruthy();
       expect(el.querySelector('.wi-top code')?.textContent).toBe('WRK-1066');
@@ -840,6 +846,22 @@ it.each(['light', 'dark'] as const)(
       await press(el.querySelector<HTMLElement>('.fr-drawer-close'));
       const list = el.querySelector('.wl-grid');
       expect(list).toBeTruthy();
+      expect(list).toBe(originalList);
+      await press(get('topbar-create-work'));
+      expect(get('page-create-work')).toBeTruthy();
+      expect(el.querySelector('.wl-grid')).toBe(list);
+      await press(el.querySelector<HTMLElement>('.fr-drawer-close'));
+      expect(get('page-create-work')).toBeFalsy();
+      expect(el.querySelector('.wl-grid')).toBe(list);
+      expect(listLoads()).toBe(loadsBeforeDrawer);
+      const beforeTick = called.length;
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await Promise.resolve();
+      });
+      expect(listLoads()).toBe(loadsBeforeDrawer + 1);
+      expect(called.slice(beforeTick).some((url) => url.endsWith('/me/scopes'))).toBe(false);
+      expect(el.querySelector('.wl-grid')).toBe(list);
       await click('新建工作');
       expect(get('page-create-work')).toBeTruthy();
       const heading = el.querySelector('.fr-drawer > header');
@@ -865,6 +887,7 @@ it.each(['light', 'dark'] as const)(
       await submit('title', '确认订单状态');
       expect(workKeys[0]).toBeTruthy();
       expect(workKeys).toEqual([workKeys[0], workKeys[0]]);
+      expect(el.querySelector('.wl-grid')).toBe(list);
       expect(get('page-work-detail')?.textContent).toContain('auth_1');
       expect(el.querySelector('.wi-heading dd')?.textContent).toBe(active.user.name + ' · 触发人');
       expect(el.querySelector('.wi-side')?.textContent).not.toContain('组织管理员');
@@ -901,6 +924,7 @@ it.each(['light', 'dark'] as const)(
       );
       expect(el.querySelector('.wr-body .wi-progress li[data-state=failed]')).toBeNull();
       expect(el.querySelector('.wr-clock')?.textContent).toBe('已历时 1 小时 6 分 39 秒');
+      expect(el.querySelector('.wr-intro')?.textContent).toContain('Codexv0.42.0· 模型未上报');
       expect(el.querySelector('.wr-meta')?.textContent).toContain('runner-orders');
       expect(el.querySelector('.wr-meta [title*="NOD-001"]')).toBeTruthy();
       expect(el.querySelector('.wr-meta')?.textContent).not.toContain('NOD-001');

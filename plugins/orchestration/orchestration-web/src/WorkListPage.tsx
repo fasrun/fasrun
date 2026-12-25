@@ -303,7 +303,9 @@ export function WorkListPage({
   function closePreview() {
     setPeek('');
     setStartFull(false);
-    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-return="true"]')?.focus());
+    requestAnimationFrame(() =>
+      root.current?.querySelector<HTMLElement>('[data-return="true"]')?.focus({ preventScroll: true }),
+    );
   }
   function toggle(trigger: HTMLButtonElement, work?: DetailedWorkModel) {
     if (trigger === popup?.trigger) {
@@ -604,8 +606,8 @@ export function WorkListPage({
                     40,
                     undefined,
                     'max(90px, 6.5cqi)',
-                    'max(158px, 11cqi)',
-                    'max(94px, 7cqi)',
+                    'max(144px, 10.5cqi)',
+                    'max(90px, 6.5cqi)',
                     'max(60px, 4.5cqi)',
                     'max(34px, 3cqi)',
                     'max(74px, 5.5cqi)',
@@ -692,8 +694,8 @@ export function WorkListPage({
                                       <Highlight text={work.key} query={search} />
                                     </code>
                                   </button>
-                                  <TicketBadge ticket={work} />
                                   <div className="wl-title-box">
+                                    <TicketBadge ticket={work} />
                                     <button
                                       className="wl-title"
                                       title={work.title}

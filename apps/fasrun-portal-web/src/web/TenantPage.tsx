@@ -220,16 +220,45 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
         (path !== '/admin/integrations' || !data.permissions.has('integration.manage')))
     )
       return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let pending = false;
     const update = () => {
-      if (!document.hidden) setRevision((n) => n + 1);
+      if (document.hidden || pending) return;
+      if (path !== '/works' || !data.permissions.has('work.view')) {
+        setRevision((n) => n + 1);
+        return;
+      }
+      // A background tick updates the rows without tearing down the page or drawer.
+      pending = true;
+      void portalApi
+        .refreshWorks(session, data, signal)
+        .then((next) => {
+          if (signal.aborted) return;
+          if (
+            JSON.stringify(next.workList) === JSON.stringify(data.workList) &&
+            JSON.stringify(next.todos) === JSON.stringify(data.todos)
+          )
+            return;
+          setResult((prev) =>
+            prev?.data === data ? { ...prev, data: { ...data, ...next }, refreshedAt: Date.now() } : prev,
+          );
+        })
+        .catch((error: unknown) => {
+          if (!signal.aborted && !(error instanceof LoginRedirect)) setRevision((n) => n + 1);
+        })
+        .finally(() => {
+          pending = false;
+        });
     };
     const timer = setInterval(update, ['/works', '/works/detail', '/todos'].includes(path) ? 6000 : 60000);
     document.addEventListener('visibilitychange', update);
     return () => {
+      controller.abort();
       clearInterval(timer);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [session, path, data, busy]);
+  }, [session, path, data, busy, revision]);
   useEffect(() => {
     if (!session) {
       setResult(undefined);
@@ -288,11 +317,12 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
       });
   };
 
-  const refresh = () => {
-    inbox.refresh();
+  const refreshInbox = inbox.refresh;
+  const refresh = useCallback(() => {
+    refreshInbox();
     setLoadFailed(false);
     setRevision((n) => n + 1);
-  };
+  }, [refreshInbox]);
 
   // Repository changes leave the mounted workspace, filters and inbox intact.
   const runRepository: Run = (task) => {
@@ -442,11 +472,17 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
     ) : null;
   return { data, loading: !!session && !data && !loadFailed, loadFailed, refresh, integration, access, autonomy };
 }
+export function isWorkPage(path: string) {
+  return ['/works', '/works/detail', '/works/new'].includes(path);
+}
+
 export function TenantPage(props: Props) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
   const { session, path, navigate, openWork, inbox } = props;
-  const { data, refreshedAt, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } = useTenantData(props);
+  const { data, refreshedAt, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } = useTenantData(
+    isWorkPage(path) ? { ...props, path: '/works', workId: null } : props,
+  );
   if (!data && !loadFailed) return <PageSkeleton path={path} />;
   if (path === '/notifications' && data && inbox.loading && !inbox.notifications.length)
     return <PageSkeleton path={path} />;
@@ -481,10 +517,10 @@ export function TenantPage(props: Props) {
         }
       />
     );
-  if (data && ['/works', '/works/detail', '/works/new', '/todos'].includes(path))
+  if (data && (isWorkPage(path) || path === '/todos'))
     return (
       <TenantWorks
-        key={JSON.stringify([session.orgId, session.teamId, session.user.memberId, path])}
+        key={JSON.stringify([session.orgId, session.teamId, session.user.memberId, isWorkPage(path) ? '/works' : path])}
         {...props}
         data={data}
         refresh={refresh}

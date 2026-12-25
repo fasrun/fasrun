@@ -3927,7 +3927,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const runIds = new Set(visibleRuns.map((r) => r.id));
         const usageByRun = new Map<
           string,
-          { tokens: number; costCents: number; promptTokens: number; completionTokens: number }
+          { tokens: number; costCents: number; promptTokens: number; completionTokens: number; model?: string }
         >();
         if (costAccess?.allowed && visibleRuns.some((run) => run.callMode === 'team_api')) {
           for (const call of await modelCallRepo.listRecords(principal.orgId, work.id)) {
@@ -3947,6 +3947,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             usage.completionTokens += call.completionTokens;
             usage.tokens = usage.promptTokens + usage.completionTokens;
             usage.costCents += call.estimatedCostCents;
+            if (call.model && call.model !== 'unknown') usage.model = call.model;
             usageByRun.set(call.executionRunId, usage);
           }
         }

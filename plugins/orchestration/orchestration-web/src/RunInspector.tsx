@@ -1,8 +1,9 @@
+import { terminalIdentity } from './terminal-stream.js';
 import { RunTerminal } from './RunTerminal.js';
 import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
 import { TicketBadge } from '@fasrun/ui';
 import { QueueReason, useRunLogs } from './RunDetails.js';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Clock,
   RefreshCw,
@@ -248,7 +249,11 @@ export function RunBody(
   const [chat, setChat] = useState(false);
   const [query, setQuery] = useState('');
   const { logs, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);
+  const reported = useMemo(() => terminalIdentity(logs), [logs]);
+  const version = reported.version || run?.executorVersion || run?.installedVersion;
+  const model = reported.model || (run?.model === 'unknown' ? undefined : run?.model);
   const canReadLogs = !!run && !!context?.loadLogs && state !== 'queued';
+  const showStream = !chat && canReadLogs && !!logs?.length;
   const lineCount = logs?.reduce((total, item) => total + item.text.replace(/\n$/, '').split('\n').length, 0);
   function exportLogs() {
     if (!logs?.length || !run) return;
@@ -321,16 +326,18 @@ export function RunBody(
               </span>
             )}
             <div className="wi-line wi-right wr-tools">
-              <div className="wi-line wr-search field-frame field-search">
-                <Search size={13} />
-                <input
-                  type="search"
-                  aria-label={chat ? '搜索对话' : '搜索终端输出'}
-                  placeholder={chat ? '搜索对话' : '搜索终端输出'}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
+              {!showStream && (
+                <div className="wi-line wr-search field-frame field-search">
+                  <Search size={13} />
+                  <input
+                    type="search"
+                    aria-label={chat ? '搜索对话' : '搜索终端输出'}
+                    placeholder={chat ? '搜索对话' : '搜索终端输出'}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </div>
+              )}
               {!chat && canReadLogs && (
                 <button className="wr-refresh" type="button" aria-label="刷新日志" title="刷新日志" onClick={refresh}>
                   <RefreshCw size={13} />
@@ -358,7 +365,7 @@ export function RunBody(
                 <RunStatusBadge className="wi-right" state={state} fallback={status} />
               </div>
             )}
-            <div className="wr-lines" data-streaming={!chat && canReadLogs && !!logs?.length}>
+            <div className="wr-lines" data-streaming={showStream}>
               {!chat && logError && !!logs?.length && <span role="alert">刷新失败，已保留上次日志</span>}
               {props.error ||
                 (!context ? (
@@ -385,7 +392,19 @@ export function RunBody(
                     <div className="wr-intro">
                       <div className="wi-line">
                         <strong>✶ {agent}</strong>
-                        {run?.traceId && context.canObserve ? (
+                        <span
+                          title={
+                            reported.version || run?.executorVersion
+                              ? '执行时版本'
+                              : run?.installedVersion
+                                ? '节点最近上报的安装版本，历史执行版本可能不同'
+                                : undefined
+                          }
+                        >
+                          {version ? 'v' + version.replace(/^v/i, '') : '版本未上报'}
+                        </span>
+                        <code>· {model || '模型未上报'}</code>
+                        {run?.traceId && context.canObserve && (
                           <a
                             className="wi-right"
                             title="查看调用链路"
@@ -399,20 +418,8 @@ export function RunBody(
                               }).toString()
                             }
                           >
-                            {title}
+                            ↗
                           </a>
-                        ) : (
-                          <span className="wi-right">{title}</span>
-                        )}
-                      </div>
-                      <div>
-                        仓库 <span>{work.repository || '—'}</span>
-                        {branch && (
-                          <>
-                            {' '}
-                            · {run ? 'branch: ' : '目标分支 '}
-                            <code title={branchName}>{branch}</code>
-                          </>
                         )}
                       </div>
                     </div>
@@ -430,9 +437,12 @@ export function RunBody(
                         <span role="alert">日志读取失败</span>
                       ) : (
                         <RunTerminal
+                          executor={run.executorKey === 'codex' ? 'codex' : agent}
+                          model={model}
                           logs={logs}
                           empty={empty}
                           query={query}
+                          onQuery={setQuery}
                           live={isLiveRun(state)}
                           running={
                             state === 'running' && (

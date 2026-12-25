@@ -54,6 +54,9 @@ export interface InspectorContext {
   runs: (MachineInfo & {
     traceId?: string | null;
     queueReason?: string | null;
+    model?: string;
+    executorVersion?: string;
+    installedVersion?: string;
     executorKey?: 'claude-code' | 'codex' | 'agy';
     tokens?: number;
     promptTokens?: number;

@@ -420,7 +420,76 @@ function destination(item: SearchItem) {
       return '/search';
   }
 }
+function effectivePermissions(session: PortalAuthSession, access: MemberPermissionsResponse) {
+  if (access.orgId !== session.orgId || access.memberId !== session.user.memberId)
+    throw Error('组织范围已更改，请刷新页面。');
+  return new Set(access.effective.permissions.filter((p) => p.allowed).map((p) => p.permission));
+}
+
+function workRows(
+  session: PortalAuthSession,
+  member: string,
+  workList: Work[],
+  todos: TodoItem[],
+  work?: Work,
+  summary?: WorkbenchSummary,
+) {
+  // Only reuse persisted keys from this tenant response. List position is not the organization sequence.
+  const workKeys = new Map<string, string>();
+  function rememberKey(id: string, key?: string) {
+    if (key && /^WRK-\d+$/.test(key)) workKeys.set(id, key);
+  }
+  for (const run of summary?.overview?.runs ?? []) rememberKey(run.workId, run.workKey);
+  for (const todo of todos) rememberKey(todo.workId, todo.workKey);
+  for (const item of work ? [...workList, work] : workList) {
+    rememberKey(item.id, item.progress?.workKey);
+    rememberKey(item.id, item.workKey);
+  }
+  const withName = (w: Work): Work => {
+    const workKey = workKeys.get(w.id);
+    return {
+      ...w,
+      ...(workKey ? { workKey } : {}),
+      ...(w.triggerMemberId || w.triggerMemberName
+        ? {
+            triggerMemberName:
+              w.triggerMemberId === session.user.memberId ? member : (personName(w.triggerMemberName) ?? '—'),
+          }
+        : {}),
+    };
+  };
+  return {
+    workList: workList.map(withName),
+    work: work ? withName(work) : undefined,
+    todos: todos.map((t) => ({
+      ...t,
+      resolvedByName: t.resolvedBy === session.user.memberId ? member : (personName(t.resolvedByName) ?? null),
+    })),
+  };
+}
+
 export const portalApi = {
+  async refreshWorks(
+    session: PortalAuthSession,
+    current: { member: string; permissions: ReadonlySet<string> },
+    signal: AbortSignal,
+  ) {
+    const team = session.teamId ? '?teamId=' + encodeURIComponent(session.teamId) : '';
+    const [access, rows, todos] = await Promise.all([
+      request<MemberPermissionsResponse>(me + 'permissions' + team, signal),
+      request<{ items: Work[] }>(works + '?summary=1', signal),
+      request<{ items: TodoItem[] }>(entry + 'todos' + team, signal),
+    ]);
+    const permissions = effectivePermissions(session, access);
+    if (permissions.size !== current.permissions.size || [...permissions].some((p) => !current.permissions.has(p)))
+      throw Error('权限已更改，请刷新页面。');
+    return workRows(session, current.member, rows.items, todos.items);
+  },
+  async workSummary(session: PortalAuthSession, member: string, id: string, signal: AbortSignal) {
+    const item = await request<Work>(works + '/' + encodeURIComponent(id) + '?summary=1', signal);
+    if (item.id !== id) throw Error('无效的工作编号');
+    return workRows(session, member, [], [], item).work!;
+  },
   async search(orgId: string, teamId: string | null, q: string, signal: AbortSignal) {
     const params = new URLSearchParams({ q });
     if (teamId) params.set('teamId', teamId);
@@ -497,13 +566,8 @@ export const portalApi = {
       get<MemberProfileResponse>(me + 'profile'),
       get<MemberPermissionsResponse>(me + 'permissions' + team),
     ]);
-    if (
-      access.orgId !== session.orgId ||
-      access.memberId !== session.user.memberId ||
-      profile.member.orgId !== session.orgId
-    )
-      throw Error('组织范围已更改，请刷新页面。');
-    const permissions = new Set(access.effective.permissions.filter((p) => p.allowed).map((p) => p.permission));
+    if (profile.member.orgId !== session.orgId) throw Error('组织范围已更改，请刷新页面。');
+    const permissions = effectivePermissions(session, access);
     const governance = path === '/admin/security-policies' && permissions.has('policy.propose');
     const view = permissions.has('work.view');
     const repoPage = ['/repos', '/knowledge'].includes(path);
@@ -603,30 +667,6 @@ export const portalApi = {
     ]);
     validateSummary(session, summary);
     const member = currentUserName(session.user, profile.member.name);
-    // Only reuse persisted keys from this tenant response. List position is not the organization sequence.
-    const workKeys = new Map<string, string>();
-    function rememberKey(id: string, key?: string) {
-      if (key && /^WRK-\d+$/.test(key)) workKeys.set(id, key);
-    }
-    for (const run of summary?.overview?.runs ?? []) rememberKey(run.workId, run.workKey);
-    for (const todo of todos) rememberKey(todo.workId, todo.workKey);
-    for (const item of work ? [...workList, work] : workList) {
-      rememberKey(item.id, item.progress?.workKey);
-      rememberKey(item.id, item.workKey);
-    }
-    const withName = (w: Work): Work => {
-      const workKey = workKeys.get(w.id);
-      return {
-        ...w,
-        ...(workKey ? { workKey } : {}),
-        ...(w.triggerMemberId || w.triggerMemberName
-          ? {
-              triggerMemberName:
-                w.triggerMemberId === session.user.memberId ? member : (personName(w.triggerMemberName) ?? '—'),
-            }
-          : {}),
-      };
-    };
     const repositories = repositoryFields(settings, caches, session.teamId);
     const { repos } = repositories;
     const specs =
@@ -682,15 +722,14 @@ export const portalApi = {
       costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
       member,
-      workList: (path === '/repos' && session.teamId
-        ? workList.filter((w) => w.teamId === session.teamId)
-        : workList
-      ).map(withName),
-      work: work ? withName(work) : undefined,
-      todos: todos.map((t) => ({
-        ...t,
-        resolvedByName: t.resolvedBy === session.user.memberId ? member : (personName(t.resolvedByName) ?? null),
-      })),
+      ...workRows(
+        session,
+        member,
+        path === '/repos' && session.teamId ? workList.filter((w) => w.teamId === session.teamId) : workList,
+        todos,
+        work,
+        summary,
+      ),
       processes,
       knowledgeProposals,
       templates,

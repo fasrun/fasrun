@@ -1070,32 +1070,32 @@ export const workListStyles = `
 .wl .wl-group button[aria-expanded]>svg:first-child{color:light-dark(#94a3b8,#a3b2c5)}
 .wl .wl-group small{color:light-dark(#64748b,#a3b2c5);font-size:12px;font-weight:500}
 .wl .wl-group .wl-end{color:var(--muted);width:24px;height:24px}
-.wl .wl-grid td{height:46px;padding:6px;font-size:12px;white-space:nowrap;color:var(--fasrun-color-text-secondary)}
+.wl .wl-grid td{height:36px;padding:4px 6px;font-size:12px;white-space:nowrap;color:var(--fasrun-color-text-secondary)}
 .wl .wl-grid td:first-child{text-align:right}
 .wl .wl-grid td:first-child input{width:15px;height:15px;vertical-align:middle;margin:0}
 .wl .wl-grid td:last-child{padding-right:16px}
 .wl .wl-grid td:nth-child(6){text-align:right;font-variant-numeric:tabular-nums}
-.wl .wl-grid .wl-no-checks,.wl .wl-grid :is(.wl-spec,td:nth-child(8),.wl-dots){color:light-dark(#60738d,#a3b2c5)}
-.wl .wl-grid .wl-work .wl-key code,.wl .wl-grid .wl-stage small{color:light-dark(#60738d,#b5c3d4)}
+.wl .wl-grid .wl-no-checks,.wl .wl-grid :is(.wl-spec,td:nth-child(8),.wl-dots){color:light-dark(#94a3b8,#a3b2c5)}
 .wl .wl-grid .wl-work .wl-key code{font-size:12px;font-weight:500}
-.wl .wl-grid :is(td:nth-child(8),.wl-dots){color:var(--fasrun-color-text-muted);font-size:11.5px;text-align:right}
+.wl .wl-grid :is(td:nth-child(8),.wl-dots){color:light-dark(#94a3b8,#a3b2c5);font-size:11.5px;text-align:right}
 .wl .wl-grid tr:is([data-picked=true],:focus-within,:hover):not(.wl-group){box-shadow:inset 2px 0 var(--fasrun-brand-500);background:color-mix(in srgb,var(--fasrun-brand-500) 5%,var(--paper))}
 @media(hover:hover){.wl tbody:not(:has(input:checked)) tr:not(:hover,:focus-within,[data-picked=true]) input{opacity:0}}
 .wl .wl-work,.wl .wl-title-box{display:flex;gap:12px;align-items:center;min-width:0}
 .wl .wl-title-box{flex:1;gap:8px}
+.wl .wl-title-box>:is(a,span:not(.wl-fail)){max-width:40%;overflow:hidden;text-overflow:ellipsis}
 .wl .wl-work :is(.wl-title,.wl-key,.wl-repository,.wl-spec){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .wl .wl-work .wl-key{min-width:58px;max-width:100px;flex-shrink:0;text-align:left}
 .wl .wl-work .wl-title{font-size:13.5px;font-weight:500;display:block;text-align:left;color:var(--ink)}
-.wl [data-done=true] .wl-work .wl-title{color:var(--muted)}
+.wl [data-done=true] .wl-work .wl-title,.wl .wl-grid .wl-work .wl-key code,.wl .wl-grid .wl-stage small{color:light-dark(#64748b,#b5c3d4)}
 .wl .wl-work .wl-fail{color:var(--wl-danger);background:var(--wl-danger-bg);border:1px solid var(--wl-danger-border);display:inline-flex;gap:3px;padding:0 6px;line-height:17px;font-size:11px;font-weight:600;border-radius:5px}
 .wl .wl-repository{margin-left:auto;background:var(--fasrun-bg-canvas);font:11.5px/17px var(--fasrun-font-mono,monospace);color:var(--fasrun-color-text-secondary);border:1px solid var(--fasrun-border-subtle);border-radius:6px;padding:1px 7px;max-width:24%}
 .wl .wl-repository i{width:6px;height:6px;border-radius:50%;display:inline-block;margin:0 5px 1px 0}
 .wl .wl-spec{flex:none;width:96px;color:var(--fasrun-color-text-muted);font-size:11.5px}
 @container (min-width:1101px){
- .wl .wl-work{display:grid;grid-template-columns:15px clamp(62px,5cqi,100px) minmax(0,1fr) 10cqi 8.75cqi}
- .wl .wl-work .wl-repository{justify-self:start;max-width:100%;margin:0}
+ .wl .wl-work{display:grid;grid-template-columns:15px clamp(58px,4.5cqi,100px) minmax(0,1fr) fit-content(10cqi) 96px}
+ .wl .wl-work .wl-repository{justify-self:end;max-width:100%;margin:0;color:light-dark(#475569,#cbd5e1)}
  .wl .wl-work .wl-spec{width:100%}
- .wl .wl-grid .wl-initiator{justify-content:center}
+ .wl .wl-grid .wl-initiator{justify-content:start}
 }
 @container (1100px < width < 1280px){
  .wl .wl-work{gap:8px}
@@ -1112,7 +1112,7 @@ export const workListStyles = `
 .wl .wl-grid .wl-stage i[data-step=failed]{background:#ef4444}
 .wl .wl-grid .wl-stage i[data-step=waiting]{background:#f97316}
 .wl .wl-grid .wl-stage small{font-size:11.5px;font-weight:400;font-variant-numeric:tabular-nums}
-.wl .wl-grid td.good{color:light-dark(#047857,#6ee7b7)}
+.wl .wl-grid td.good{color:light-dark(#059669,#6ee7b7)}
 .wl .wl-grid td.bad{color:var(--wl-danger)}
 .wl .wl-grid td:nth-child(5):not(.good,.bad){color:var(--fasrun-color-text-muted)}
 .wl .wl-grid .wl-subscription{padding:0;color:inherit;background:none;font:inherit}
@@ -1125,7 +1125,7 @@ export const workListStyles = `
 :is(.wl-grid,.wi) .wl-badge:is([data-fasrun-status=needs_human],[data-fasrun-status=waiting_input]){--tone:light-dark(#c2410c,#fdba74);background:light-dark(#fff7ed,#321f14);border-color:light-dark(#fed7aa,#9a4e1c)}
 :is(.wl-grid,.wi) .wl-badge:is([data-fasrun-status=executing],[data-fasrun-status=checking]){--tone:light-dark(#7c3aed,#c4b5fd)}
 :is(.wl-grid,.wi) .wl-badge:is([data-fasrun-status^=pending],[data-fasrun-status=spec_review]){--tone:light-dark(#b45309,#fcd34d)}
-:is(.wl-grid,.wi) .wl-badge[data-fasrun-status=completed]{--tone:light-dark(#047857,#6ee7b7)}
+:is(.wl-grid,.wi) .wl-badge[data-fasrun-status=completed]{--tone:light-dark(#047857,#6ee7b7);background:light-dark(#ecfdf5,#102e26);border-color:light-dark(#a7f3d0,#16634a)}
 @container(max-width:1100px){.wl-open-hint{display:none}.wl .wl-grid .wl-spec{display:none}}
 @container(max-width:740px){.wl .wl-grid .wl-work{display:grid;gap:2px}.wl .wl-grid .wl-work>.wl-glyph{display:none}.wl .wl-title-box{width:100%}.wl .wl-grid .wl-fail{font-size:0;gap:0;padding:2px}}
 .wl .fr-drawer:has(.wl-preview){width:min(500px,100vw)}

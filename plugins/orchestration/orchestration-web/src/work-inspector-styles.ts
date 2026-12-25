@@ -69,6 +69,8 @@ ${terminalStyles}
 .wi .wi-run-machine code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px/1.5 var(--fasrun-font-mono,monospace);color:var(--muted)}
 .wi-run-table tr:last-child td{border:0}
 .wi .wi-run-table button:not(.fr-btn){font-size:11.5px;min-height:25px;padding:0 8px;line-height:1.2}
+.wi .wi-run-table button.wi-open-terminal{border:0;box-shadow:none;background:transparent;color:light-dark(#475569,#b5c3d4);font-weight:600}
+.wi .wi-run-table button.wi-open-terminal:is(:hover,:focus-visible){color:var(--ink);background:light-dark(#f1f5f9,#263347)}
 .wi .wi-run-table button.wi-run-link{padding:0;border:0;box-shadow:none;color:var(--fasrun-brand-600);font-size:12.5px;font-weight:600}
 .wi-run-note{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;background:var(--fasrun-brand-50);color:var(--fasrun-brand-600);border:1px solid light-dark(#bfdbfe,#1e40af);border-radius:10px;padding:10px 13px}
 .wi-run-note svg{flex:none;margin-top:2px}
