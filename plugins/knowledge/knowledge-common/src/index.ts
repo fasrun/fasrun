@@ -114,6 +114,22 @@ export function processSpecLevels(
   return parsed.success ? parsed.data : { allowed: ['standard'], defaultLevel: 'standard' };
 }
 
+// Knowledge definitions are persisted JSON. Reject invalid routing before publishing a template.
+const ProcessStages = z.partialRecord(
+  z.enum(['spec_draft', 'code_execute', 'ai_review', 'ci_repair']),
+  z
+    .object({
+      executor: z.enum(['auto', 'agy', 'codex', 'claude-code']),
+      modelPolicy: z.enum(['auto', 'explicit', 'cli_default']).optional(),
+      modelId: z
+        .string()
+        .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/)
+        .optional(),
+      reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
+    })
+    .strict()
+    .refine((s) => (s.modelPolicy === 'explicit' ? !!s.modelId : !s.modelPolicy || !s.modelId)),
+);
 export const CreateProcessTemplateInputSchema = z
   .object({
     expectedVersion: z.number().int().nonnegative().optional(),
@@ -128,6 +144,10 @@ export const CreateProcessTemplateInputSchema = z
     applicableWorkTypes: z.array(z.enum(KNOWLEDGE_WORK_TYPES)).min(1),
     frontPhaseDefinition: z
       .record(z.string(), z.unknown())
+      .refine(
+        (d) => d['stepExecutors'] === undefined || ProcessStages.safeParse(d['stepExecutors']).success,
+        '阶段执行器或模型配置不合法',
+      )
       .refine(
         (d) => d['specLevels'] === undefined || ProcessSpecLevelsSchema.safeParse(d['specLevels']).success,
         '规格层级至少选择一项，且必须包含默认层级',
@@ -150,7 +170,25 @@ export const CreateProcessTemplateInputSchema = z
 export type CreateProcessTemplateInput = z.infer<typeof CreateProcessTemplateInputSchema>;
 
 /** The organization bootstrap and lazy backfill share one ordered catalog. */
-export const BUILT_IN_DEFAULT_PROCESS_TEMPLATES: readonly CreateProcessTemplateInput[] = STANDARD_PROCESS_TEMPLATES;
+export const BUILT_IN_DEFAULT_PROCESS_TEMPLATES: readonly CreateProcessTemplateInput[] = [
+  ...STANDARD_PROCESS_TEMPLATES,
+  {
+    ...STANDARD_PROCESS_TEMPLATES.find((t) => t.templateKey === 'three-layer-feature')!,
+    templateKey: 'spec-first-dual-agent',
+    name: '自举研发（双执行器）',
+    description: '先合入规格 PR，再编码、独立评审和原分支续修。',
+    frontPhaseDefinition: {
+      ...STANDARD_PROCESS_TEMPLATES.find((t) => t.templateKey === 'three-layer-feature')!.frontPhaseDefinition,
+      specFirst: true,
+      stepExecutors: {
+        spec_draft: { executor: 'agy' },
+        code_execute: { executor: 'codex' },
+        ai_review: { executor: 'agy' },
+        ci_repair: { executor: 'codex' },
+      },
+    },
+  },
+];
 
 export const SPEC_TEMPLATE_LAYERS = ['requirements', 'design', 'tasks'] as const;
 export type SpecTemplateLayer = (typeof SPEC_TEMPLATE_LAYERS)[number];

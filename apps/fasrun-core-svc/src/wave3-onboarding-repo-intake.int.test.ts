@@ -81,6 +81,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     ciReady = false;
   const publishRepo = join(storage, 'publish.git');
   let pull: Record<string, unknown> | undefined;
+  let wave4 = false,
+    reviewRequested = false,
+    mergedSpec = false;
+  const prs = new Map<
+    string,
+    { number: number; head: { ref: string; sha: string }; base: { ref: string }; title: string }
+  >();
+  const stages: { payload: Record<string, unknown>; complete: (result: object) => void }[] = [];
+
   const aiComments: string[] = [];
   const server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://127.0.0.1').pathname;
@@ -184,6 +193,84 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(value));
     };
+    if (wave4 && path.startsWith(base + '/')) {
+      const route = path.slice(base.length);
+      const shaAt = (ref: string) =>
+        execFileSync('git', ['--git-dir=' + publishRepo, 'rev-parse', ref])
+          .toString()
+          .trim();
+      const snapshot = (pr: NonNullable<ReturnType<typeof prs.get>>) => {
+        const merged = mergedSpec && pr.number === 216;
+        return {
+          ...pr,
+          id: 123000 + pr.number,
+          user: { login: 'writer' },
+          head: { ...pr.head, sha: shaAt(pr.head.ref), repo: { full_name: currentRepo } },
+          state: merged ? 'closed' : 'open',
+          merged,
+          updated_at: new Date().toISOString(),
+        };
+      };
+      if (route === '/pulls' && req.method === 'GET' && req.url?.includes('head=')) {
+        const head = new URL(req.url, 'http://127.0.0.1').searchParams.get('head')!.split(':')[1]!;
+        const pr = prs.get(head);
+        send(pr ? [snapshot(pr)] : []);
+        return;
+      }
+      if (route === '/pulls' && req.method === 'POST') {
+        let body = '';
+        req.on('data', (c) => {
+          body += c;
+        });
+        req.on('end', () => {
+          const data = JSON.parse(body) as { head: string; base: string; title: string };
+          const pr = {
+            number: 216 + prs.size,
+            head: { ref: data.head, sha: shaAt(data.head) },
+            base: { ref: data.base },
+            title: data.title,
+          };
+          prs.set(data.head, pr);
+          send(snapshot(pr));
+        });
+        return;
+      }
+      const existing = [...prs.values()].find((p) => route === '/pulls/' + p.number);
+      if (existing) {
+        send(snapshot(existing));
+        return;
+      }
+      if (reviewRequested && route === '/pulls/217/reviews') {
+        const codePr = [...prs.values()].find((item) => item.number === 217)!;
+        send([
+          {
+            user: { login: 'reviewer', type: 'User' },
+            state: 'CHANGES_REQUESTED',
+            commit_id: shaAt(codePr.head.ref),
+            body: '请修复链接。token=should-be-hidden',
+          },
+        ]);
+        return;
+      }
+      if (route.endsWith('/check-runs')) {
+        send({
+          total_count: 1,
+          check_runs: [
+            {
+              name: 'lint',
+              status: 'completed',
+              conclusion: reviewRequested ? 'success' : 'failure',
+              output: { title: 'lint failed', summary: 'token=should-be-hidden' },
+            },
+          ],
+        });
+        return;
+      }
+      if (route.endsWith('/statuses') || route.endsWith('/reviews') || route.endsWith('/comments')) {
+        send(req.method === 'POST' ? { id: 5 } : []);
+        return;
+      }
+    }
     if (path === base + '/pulls' && req.method === 'GET' && req.url?.includes('head=')) {
       if (decodeURIComponent(req.url).includes(':' + 'fasrun/' + readonlyWork + '&')) {
         res.writeHead(403);
@@ -402,12 +489,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     ).id;
     const knowledge = createKnowledgeRepository(createDatabaseService(pool, 'knowledge'));
     const templates = await knowledge.listProcessTemplates(orgId);
-    expect(templates).toHaveLength(5);
+    expect(templates).toHaveLength(6);
     expect(templates.map((t) => t.templateKey)).toEqual(
       expect.arrayContaining([
         'small-change',
         'standard-bugfix',
         'three-layer-feature',
+        'spec-first-dual-agent',
         'clarify-first',
         'dependency-security-fix',
       ]),
@@ -1206,6 +1294,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           const send = (kind: 'status' | 'log' | 'question' | 'telemetry', payload: Record<string, unknown>) =>
             client.sendFrame({ kind, runId: frame.runId!, payload: { ...payload, traceId, parentSpanId } });
           send('status', { status: 'running' });
+          if (wave4) {
+            stages.push({
+              payload: frame.payload,
+              complete: (result) => send('status', { ...result, status: 'completed', exitCode: 0 }),
+            });
+            return;
+          }
           send('log', { text: 'test log token=should-be-hidden' });
           if (frame.payload.executorKey === 'agy') {
             executorFrames.set(String(workId), { executor: frame.payload.executorKey, model: frame.payload.model });
@@ -1520,7 +1615,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           kind: 'heartbeat',
           payload: {
             executors: [
-              { executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false },
+              {
+                executor: 'codex',
+                version: '1.0.0',
+                personalSubscriptionLoggedIn: false,
+                models: [{ id: 'gpt-5-codex' }],
+              },
               {
                 executor: 'agy',
                 version: '1.5.26',
@@ -1570,6 +1670,217 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).not.toContainEqual(
           expect.objectContaining({ workId: failedWork }),
         );
+        // TC-SELF-001 · reuse the authenticated local PostgreSQL, HTTP and mTLS fixtures.
+        wave4 = true;
+        const dual = {
+          ...pinned(nodeId),
+          launch: {
+            ...pinned(nodeId).launch,
+            stepExecutors: {
+              spec_draft: { executor: 'agy' },
+              code_execute: { executor: 'codex' },
+              ai_review: { executor: 'agy' },
+              ci_repair: { executor: 'codex' },
+            },
+          },
+        };
+        await request(
+          works,
+          {
+            ...dual,
+            launch: {
+              ...dual.launch,
+              stepExecutors: { spec_draft: { executor: 'agy', modelId: 'not-in-node-catalog' } },
+            },
+          },
+          memberId,
+          409,
+        );
+        const self = (await request<{ work: { id: string } }>(works, dual, memberId, 201)).work.id;
+        const key = (await request<{ workKey: string }>(works + '/' + self)).workKey;
+        const path = works + '/' + self;
+        const stage = async (i: number, role: string, executorKey: string) => {
+          await vi.waitFor(
+            async () => {
+              if (!stages[i]) {
+                const detail = await context(self);
+                expect(
+                  stages[i],
+                  role +
+                    JSON.stringify(detail)
+                      .match(
+                        /.{0,15}(?:失败|不符合|需人工|未发布|等待|summary|queueReason|status|validation|校验).{0,65}/g,
+                      )
+                      ?.join(' '),
+                ).toBeDefined();
+              }
+            },
+            { timeout: 4000 },
+          );
+          expect(stages[i]!.payload).toMatchObject({ stageRole: role, executorKey });
+          return stages[i]!;
+        };
+        const commit = (files: string[]) => {
+          const base = git('rev-parse', 'HEAD').toString().trim();
+          for (const file of files) {
+            mkdirSync(join(fixture, file, '..'), { recursive: true });
+            writeFileSync(join(fixture, file), '# TC-SELF-' + stages.length);
+          }
+          git('add', '--', ...files);
+          git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qsm', 'feat: self');
+          const sha = git('rev-parse', 'HEAD').toString().trim();
+          const file = join(storage, sha + '.bundle');
+          git('bundle', 'create', file, base + '..HEAD');
+          return {
+            ...deliver,
+            baseCommitSha: base,
+            commitSha: sha,
+            changedFiles: files.sort(),
+            bundleBase64: readFileSync(file).toString('base64'),
+            reviewFindings: [],
+          };
+        };
+        git('checkout', '-q', '--detach', baseCommitSha);
+        await resolveGate(self, 'waiting_input', 'confirm');
+        const draft = await stage(0, 'spec_draft', 'agy');
+        const specResult = commit(
+          ['requirements.md', 'tasks.md', 'design.md', 'meta.yaml', 'specs/sample/spec.md'].map(
+            (file) => 'fasrun/changes/' + key + '-spec/' + file,
+          ),
+        );
+        draft.complete({
+          ...specResult,
+          specValidated: true,
+          specDocuments: { requirements: '仅更新 README.md', design: '文档', tasks: '- [ ] T001 更新 README.md' },
+        });
+        const waitPr = async (number: number) =>
+          vi.waitFor(
+            async () => {
+              const info = await request<{ prChain: { prNumber: number }[] }>(path + '?context=1');
+              expect(
+                info.prChain.at(-1)?.prNumber,
+                JSON.stringify(info)
+                  .match(/.{0,40}(?:失败|不符合|需人工|未发布|等待|summary).{0,85}/g)
+                  ?.join(' '),
+              ).toBe(number);
+            },
+            { timeout: 5000 },
+          );
+        await waitPr(216);
+        expect(await context(self)).toMatchObject({ deliveryStage: 'awaiting_spec_pr_merge' });
+        await request(path + '/sync-pr', {});
+        expect(stages).toHaveLength(1);
+        const spec = prs.get('fasrun/' + key + '-spec')!;
+        git(
+          '--git-dir=' + publishRepo,
+          'update-ref',
+          'refs/heads/' + spec.base.ref,
+          specResult.commitSha,
+          baseCommitSha,
+        );
+        await expect(resolveGate(self, 'spec_review', 'approve')).rejects.toThrow();
+        mergedSpec = true;
+        const sendPrEvent = async (event: string, body: object) => {
+          const payload = JSON.stringify({ repository: { full_name: repo }, ...body });
+          const response = await connect!.server.inject({
+            url: '/webhooks/github?orgId=' + orgId + '&integrationId=' + id,
+            method: 'POST',
+            payload,
+            headers: {
+              'content-type': 'application/json',
+              'x-hub-signature-256': 'sha256=' + createHmac('sha256', webhookSecret).update(payload).digest('hex'),
+              'x-github-delivery': 'wave4-' + event,
+              'x-github-event': event,
+            },
+          });
+          expect(response.statusCode, response.body).toBe(200);
+        };
+        const closed = {
+          action: 'closed',
+          pull_request: { ...spec, id: 123216, state: 'closed', merged: true, user: { login: 'writer' } },
+        };
+        await sendPrEvent('pull_request', closed);
+        await sendPrEvent('pull_request', closed);
+        const code = await stage(1, 'code_execute', 'codex');
+        expect(code.payload.fetchBaseBeforeAttempt).toBe(true);
+        code.complete(commit(['README.md']));
+        const review = await stage(2, 'ai_review', 'agy');
+        expect(review.payload.reviewBundle).toBeDefined();
+        review.complete({ reviewModel: 'gemini-4-neon-medium', reviewFindings: [] });
+        await waitPr(217);
+        expect(await context(self)).toMatchObject({
+          prChain: [{ status: 'merged' }, { dependsOnPrNumber: 216 }],
+          runs: ['ai_review', 'code_execute', 'spec_draft'].map((stageRole) => ({
+            stageRole,
+            modelSource: 'launch.stepExecutors',
+          })),
+          executionChecks: { executionCode: 'EXE-' + key.split('-')[1] + '-2' },
+        });
+        for (const index of [3, 5]) {
+          if (index === 3) {
+            const policyDb = new pg.Pool({ connectionString: db.ownerUrl });
+            try {
+              await policyDb.query(
+                'update knowledge.fasfile_cache set raw_content=raw_content || $3 where org_id=$1 and repo=$2',
+                [orgId, repo, '\nautoRepairOnCiFailure: true\n'],
+              );
+            } finally {
+              await policyDb.end();
+            }
+            const check = {
+              action: 'completed',
+              check_run: { conclusion: 'failure', pull_requests: [{ ...prs.get('fasrun/' + key), id: 123217 }] },
+            };
+            await sendPrEvent('check_run', check);
+            await sendPrEvent('check_run', check);
+          } else {
+            reviewRequested = true;
+            const rejected = {
+              action: 'submitted',
+              pull_request: { ...prs.get('fasrun/' + key), id: 123217, state: 'open', user: { login: 'writer' } },
+              review: { id: 700, user: { login: 'reviewer' }, state: 'changes_requested', body: '请修复链接。' },
+            };
+            await sendPrEvent('pull_request_review', rejected);
+            await sendPrEvent('pull_request_review', rejected);
+          }
+          const repair = await stage(index, 'ci_repair', 'codex');
+          expect(repair.payload).toMatchObject({
+            resumeBranch: 'fasrun/' + key,
+            headSha: git('rev-parse', 'HEAD').toString().trim(),
+            diagnostics: { taint: 'untrusted' },
+          });
+          expect(JSON.stringify(repair.payload)).not.toContain('should-be-hidden');
+          if (index === 5) expect(JSON.stringify(repair.payload.diagnostics)).toContain('请修复链接');
+          repair.complete(commit(['README.md']));
+          (await stage(index + 1, 'ai_review', 'agy')).complete({
+            reviewModel: 'gemini-4-neon-medium',
+            reviewFindings: [],
+          });
+          await vi.waitFor(
+            async () => {
+              expect(await context(self)).toMatchObject({
+                repairing: false,
+                repairAttempts: (index - 1) / 2,
+                prChain: [{ prNumber: 216 }, { prNumber: 217, commitSha: git('rev-parse', 'HEAD').toString().trim() }],
+              });
+            },
+            { timeout: 5000 },
+          );
+        }
+        await request(path + '/repair-pr', {});
+        expect(await request(path)).toMatchObject({ status: 'needs_human' });
+        expect(stages).toHaveLength(7);
+        expect(prs.size).toBe(2);
+        const restorePolicy = new pg.Pool({ connectionString: db.ownerUrl });
+        try {
+          await restorePolicy.query(
+            "update knowledge.fasfile_cache set raw_content=replace(raw_content,$3,'') where org_id=$1 and repo=$2",
+            [orgId, repo, '\nautoRepairOnCiFailure: true\n'],
+          );
+        } finally {
+          await restorePolicy.end();
+        }
+        wave4 = false;
       } finally {
         await client.stop();
       }

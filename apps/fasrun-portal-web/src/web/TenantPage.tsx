@@ -15,7 +15,11 @@ import { MemberMachinesPage } from '@fasrun/plugin-environment-web';
 import type { OpenAccessProps, AdminIntegrationsPageProps } from '@fasrun/plugin-connect-web';
 import { PersonalActivityPage, PersonalAnalyticsPage, PersonalCostsPage } from '@fasrun/plugin-insight-web';
 import { TenantWorks } from './TenantWorks.js';
-import type { WorkDetailTabKey, OrchestrationActions } from '@fasrun/plugin-orchestration-web';
+import {
+  TemplateAssignments,
+  type WorkDetailTabKey,
+  type OrchestrationActions,
+} from '@fasrun/plugin-orchestration-web';
 import { NotificationsPage } from '@fasrun/plugin-entry-web';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import type { PortalAuthSession } from '../auth.js';
@@ -688,6 +692,13 @@ export function TenantPage(props: Props) {
           key={JSON.stringify([session.orgId, session.teamId])}
           state={state}
           actions={{
+            editSteps: (value, change) => (
+              <TemplateRoles
+                target={data.repos.find((r) => r.teamId === session.teamId) ?? data.repos[0]}
+                value={value}
+                change={change}
+              />
+            ),
             saveProcess: (input) => saveAndRefresh(portalApi.saveProcess(input)),
             saveGuideline: (input) => saveAndRefresh(portalApi.saveGuideline(input)),
             saveTemplate: (input) => saveAndRefresh(portalApi.saveTemplate(input)),
@@ -783,4 +794,29 @@ export function TenantPage(props: Props) {
       </button>
     </section>
   );
+}
+function TemplateRoles({
+  target,
+  value,
+  change,
+}: {
+  target: { repo: string; teamId: string } | undefined;
+  value: unknown;
+  change: (next: unknown) => void;
+}) {
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof portalApi.workCreateOptions>>>();
+  useEffect(() => {
+    if (!target) return;
+    const ctrl = new AbortController();
+    void portalApi
+      .workCreateOptions(target.teamId, target.repo, ctrl.signal)
+      .then((result) => {
+        if (!ctrl.signal.aborted) setOptions(result);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setOptions(undefined);
+      });
+    return () => ctrl.abort();
+  }, [target]);
+  return <TemplateAssignments options={options} value={value} change={change} />;
 }

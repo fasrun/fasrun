@@ -56,7 +56,21 @@ export interface NodeExecutionRuntimeContext {
   readonly registerChildProcess: (child: ChildProcess) => void;
 }
 
+export interface CommitPolicy {
+  requireDco?: boolean | undefined;
+  requireConventionalCommit?: boolean | undefined;
+  requireChangesetForPackages?: boolean | string[] | undefined;
+  signOffName?: string | undefined;
+  signOffEmail?: string | undefined;
+  coAuthor?: string | undefined;
+}
 export interface NodeExecutionJob {
+  readonly commitPolicy?: CommitPolicy;
+  readonly reviewBundle?: { base: string; head: string; data: string };
+  readonly expectedBase?: string;
+  readonly prepare?: (tree: string, tmp: string, signal: AbortSignal) => Promise<void>;
+  readonly validateSpec?: (tree: string, tmp: string, signal: AbortSignal) => Promise<string>;
+
   readonly reviewCommit?: (
     artifact: CommitArtifact & {
       commitSha: string;
@@ -113,6 +127,29 @@ interface CommitArtifact {
   commitSubject: string;
   bundleBase64?: string;
   bundleTruncated?: boolean;
+}
+async function checkCommits(cwd: string, range: string, policy: CommitPolicy) {
+  const hashes = await git(cwd, ['rev-list', range]);
+  for (const id of hashes.split('\n')) {
+    const title = await git(cwd, ['log', '-1', '--pretty=%s', id]);
+    if (policy.requireConventionalCommit && !/^[a-z][a-z0-9-]*(?:\([^\r\n()]+\))?!?: \S/.test(title))
+      return '提交标题不符合 Conventional Commits 规范';
+    if (policy.requireDco) {
+      const trailers = await git(cwd, ['log', '-1', '--pretty=%(trailers:key=Signed-off-by,valueonly)', id]);
+      if (!/^[^<>\r\n]+ <[^<>\s]+@[^<>\s]+>$/m.test(trailers)) return 'DCO 校验失败，提交缺少有效 Signed-off-by';
+    }
+  }
+  const required = policy.requireChangesetForPackages;
+  if (required) {
+    const paths = (await git(cwd, ['diff', '--no-renames', '--name-only', '-z', range], false)).split('\0');
+    const roots = Array.isArray(required) ? required : ['packages/', 'plugins/'];
+    if (paths.some((file) => roots.some((root) => file.startsWith(root.replace(/\/?\*+$/, '').replace(/\/?$/, '/'))))) {
+      const added = (await git(cwd, ['diff', '--diff-filter=A', '--name-only', '-z', range], false)).split('\0');
+      if (!added.some((p) => /^\.changeset\/(?!README\.md$)[^/]+\.md$/.test(p)))
+        return '包变更必须新增 .changeset/*.md';
+    }
+  }
+  return '';
 }
 async function collectArtifact(cwd: string, tmp: string, base: string, head: string): Promise<CommitArtifact> {
   if (![base, head].every((s) => /^[0-9a-f]{40}$/.test(s)) || base === head) throw Error('Invalid commit range');
@@ -418,16 +455,35 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             mkdirSync(worktreeDir, { mode: 0o700 });
             worktreeCreated = true;
             await git(worktreeDir, ['init', '--quiet']);
-            await git(worktreeDir, ['config', 'user.name', 'Fasrun Node']);
-            await git(worktreeDir, ['config', 'user.email', 'node@example.invalid']);
+            const name = job.commitPolicy?.signOffName ?? 'fasrun-dev[bot]';
+            const email = job.commitPolicy?.signOffEmail ?? '352286648+fasrun-dev[bot]@users.noreply.github.com';
+            if (!/^[^<>\r\n]{1,120}$/.test(name) || !/^[^<>\s]+@[^<>\s]+$/.test(email))
+              throw Error('Invalid commit identity');
+            await git(worktreeDir, ['config', 'user.name', name]);
+            await git(worktreeDir, ['config', 'user.email', email]);
             await git(worktreeDir, ['fetch', '--no-tags', '--', job.repoDir, startRef]);
-            await git(worktreeDir, ['checkout', '-b', branchName, 'FETCH_HEAD']);
+            let target = 'FETCH_HEAD';
+            if (job.reviewBundle) {
+              const { base, head, data } = job.reviewBundle;
+              if (![base, head].every((v) => /^[0-9a-f]{40}$/.test(v)) || data.length > 11184812)
+                throw Error('Invalid review bundle');
+              const path = join(tmpDir, 'review.bundle');
+              writeFileSync(path, Buffer.from(data, 'base64'), { flag: 'wx', mode: 0o600 });
+              await git(worktreeDir, ['merge-base', '--is-ancestor', base, 'FETCH_HEAD']);
+              await git(worktreeDir, ['bundle', 'verify', path]);
+              await git(worktreeDir, ['bundle', 'unbundle', path]);
+              await git(worktreeDir, ['merge-base', '--is-ancestor', base, head]);
+              target = head;
+            }
+            await git(worktreeDir, ['checkout', '-b', branchName, target]);
           } else {
             await git(job.repoDir, ['worktree', 'add', '-B', branchName, worktreeDir, startRef]);
             worktreeCreated = true;
           }
           baseCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
           headCommitSha = baseCommitSha;
+          if (job.expectedBase && baseCommitSha !== job.expectedBase) throw Error('Stale delivery branch');
+          if (job.prepare) await job.prepare(worktreeDir, tmpDir, abortController.signal);
 
           // Write ephemeral context & Fasfile constraints into runTmp (never dirtying the git worktree).
           writeFileSync(
@@ -593,6 +649,21 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             };
           }
 
+          if (finalStatus === 'completed' && job.reviewBundle && headCommitSha !== job.reviewBundle.head) {
+            finalStatus = 'failed';
+            failureKind = 'hook_failed';
+            failureDetail = '评审不得修改提交';
+          }
+          if (finalStatus === 'completed' && newCommitCount > 0) {
+            const diagnostic =
+              (await checkCommits(worktreeDir, baseCommitSha + '..HEAD', job.commitPolicy ?? {})) ||
+              (await job.validateSpec?.(worktreeDir, tmpDir, abortController.signal));
+            if (diagnostic) {
+              finalStatus = 'failed';
+              failureKind = 'hook_failed';
+              failureDetail = diagnostic;
+            }
+          }
           if (finalStatus === 'completed' && newCommitCount > 0 && headCommitSha) {
             artifact = await collectArtifact(worktreeDir, tmpDir, baseCommitSha, headCommitSha);
             if (job.reviewCommit) {
@@ -608,7 +679,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
                 throw Error('Review cancelled or commit changed');
             }
           }
-          if (job.useAttemptDirectory && finalStatus === 'completed') {
+          if (job.useAttemptDirectory && finalStatus === 'completed' && !job.reviewBundle) {
             // Export only the resulting commit to a local attempt ref.
             await git(job.repoDir, [
               '-c',

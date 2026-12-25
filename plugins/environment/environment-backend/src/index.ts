@@ -142,6 +142,7 @@ export {
   type NodeExecutorOutcome,
   type TakeoverMetadata,
   type NodeExecutionRuntimeContext,
+  type CommitPolicy,
   type NodeExecutionJob,
   type NodeExecutionResult,
   type NodeExecutionHandle,

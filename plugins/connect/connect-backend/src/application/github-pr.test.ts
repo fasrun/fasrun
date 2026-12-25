@@ -56,6 +56,8 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
       idempotencyKey: 'WRK-123:1',
     };
     for (const invalid of [
+      { headBranch: 'fasrun/WRK-123-spec-other' },
+      { headBranch: 'fasrun/WRK-123-spec', baseBranch: 'fasrun/WRK-123-spec' },
       { headBranch: 'main' },
       { headBranch: 'fasrun/WRK-123/x' },
       { commitSha: 'a'.repeat(40) },
@@ -64,6 +66,8 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
     ]) {
       await expect(pushDelivery(local, '', { ...op, ...invalid })).rejects.toThrow();
     }
+    await pushDelivery(local, '', { ...op, headBranch: op.headBranch + '-spec' });
+    expect(git('--git-dir=local.git', 'rev-parse', op.headBranch + '-spec')).toBe(commitSha);
     const pr = {
       number: 215,
       id: 105,
@@ -120,6 +124,12 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
       'PATCH /repos/example/local/pulls/215',
     ]);
     expect(comments).toHaveLength(1);
+    await expect(githubPr(api, '', { ...op, repairPrNumber: 100 }, 'main', local)).rejects.toThrow();
+    await expect(
+      githubPr(api, '', { ...op, repairPrNumber: 215, commitSha: 'a'.repeat(40) }, 'main', local),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(3);
+
     expect(git('--git-dir=local.git', 'rev-parse', 'main')).toBe(baseCommitSha);
     expect(git('--git-dir=local.git', 'rev-parse', op.headBranch)).toBe(commitSha);
     git('--git-dir=local.git', 'symbolic-ref', 'HEAD', 'refs/heads/' + op.headBranch);

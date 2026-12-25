@@ -432,6 +432,7 @@ export function FlowDetail({
   );
 }
 export function FlowEditor({
+  editSteps,
   teamName,
   flow,
   back,
@@ -443,9 +444,12 @@ export function FlowEditor({
   flow: Flow | undefined;
   keys: string[];
   back: (() => void) | undefined;
+  editSteps?: KnowledgeWebActions['editSteps'];
   save: NonNullable<KnowledgeWebActions['saveProcess']>;
+
   close: () => void;
 }) {
+  const [roles, setRoles] = useState<unknown>(flow?.frontPhaseDefinition?.['stepExecutors'] ?? {});
   const [key] = useState(() => flow?.templateKey ?? 'flow-' + crypto.randomUUID());
   const [name, setName] = useState(flow?.name ?? '');
   const [description, describe] = useState(
@@ -525,6 +529,7 @@ export function FlowEditor({
         if (!Number.isInteger(hours) || hours < 1 || hours > 720) throw Error('关卡时限请填写 1 至 720 小时');
         if (!Number.isInteger(max) || max < 0 || max > 10) throw Error('重新规划上限请填写 0 至 10 次');
         const definition = { ...flow?.frontPhaseDefinition };
+        if (editSteps) definition['stepExecutors'] = roles;
         if (rules.length) definition['conditions'] = rules;
         else delete definition['conditions'];
         if (!flow) definition['teamName'] = teamName;
@@ -560,6 +565,7 @@ export function FlowEditor({
       }}
     >
       <div className="d-card" onChange={() => mark(true)}>
+        {editSteps?.(roles, setRoles)}
         <h3 className="d-card-title">基础信息</h3>
         <div className="form-grid">
           <label className="form-field">

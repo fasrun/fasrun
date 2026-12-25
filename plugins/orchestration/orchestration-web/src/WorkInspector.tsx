@@ -45,9 +45,26 @@ export interface InspectorContext {
     resolvedAt: string | null;
   }[];
   controlFlow?: Flow | null;
+  evidenceRunId?: string;
   canReturn?: boolean;
   returnForRepair?: (reason: string) => Promise<void>;
+  repairPr?: () => Promise<void>;
+  repairing?: boolean;
+  repairAttempts?: number;
   prChain?: {
+    checks?: {
+      name: string;
+      status: string;
+      summary?: string;
+      title?: string;
+      conclusion?: string;
+      detailsUrl?: string;
+    }[];
+    reviewComments?: { summary: string }[];
+    stageRole?: string;
+    executor?: string;
+    modelId?: string;
+    modelSource?: string;
     kind: string;
     layerLabel: string;
     order: number;
@@ -159,6 +176,9 @@ export interface InspectorContext {
     modelTier?: string | null;
     modelRoutingReason?: string | null;
     reasoningEffort?: string | null;
+    stageRole?: string;
+    modelSource?: string;
+    modelId?: string;
     executorVersion?: string;
     installedVersion?: string;
     executorKey?: 'claude-code' | 'codex' | 'agy';

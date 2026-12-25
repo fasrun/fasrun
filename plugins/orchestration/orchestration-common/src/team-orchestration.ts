@@ -34,6 +34,24 @@ export interface ScheduleRuleRecord {
 
 // A reference never becomes a trigger or a grant. Only modes consumed by the
 // current workflow are admitted. Reject unknown overrides instead of stripping them.
+export const stepRoles = ['spec_draft', 'code_execute', 'ai_review', 'ci_repair'] as const;
+export type StepExecutorRole = (typeof stepRoles)[number];
+export const StepExecutorSchema = z
+  .object({
+    executor: z.enum(['auto', 'claude-code', 'codex', 'agy']),
+    modelPolicy: z.enum(['auto', 'explicit', 'cli_default']).optional(),
+    modelId: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/)
+      .optional(),
+    reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
+  })
+  .strict()
+  .refine((s) => s.modelPolicy !== 'explicit' || !!s.modelId, '请选择模型')
+  .refine((s) => !s.modelId || !s.modelPolicy || s.modelPolicy === 'explicit', '模型策略不匹配');
+export const StepExecutorsSchema = z.partialRecord(z.enum(stepRoles), StepExecutorSchema);
+export type StepExecutors = z.infer<typeof StepExecutorsSchema>;
+export type StepExecutor = z.infer<typeof StepExecutorSchema>;
 export const WorkLaunchSchema = z
   .object({
     reference: z
@@ -57,6 +75,7 @@ export const WorkLaunchSchema = z
       ])
       .optional()
       .default({ mode: 'auto' }),
+    stepExecutors: StepExecutorsSchema.optional(),
     executor: z.enum(['auto', 'claude-code', 'codex', 'agy']).default('auto'),
     permission: z.literal('policy'),
     specLevel: z
@@ -167,6 +186,7 @@ export interface WorkCreateOptions {
       id: string;
       name: string;
       version: number;
+      stepExecutors?: StepExecutors;
       allowed: WorkLaunch['specLevel'][];
       defaultLevel: WorkLaunch['specLevel'];
     }[];

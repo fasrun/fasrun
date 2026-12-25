@@ -1,5 +1,6 @@
 export {
   createNodeExecutionRunner,
+  type CommitPolicy,
   type HookExecutionResult,
   type NodeExecutorOutcome,
   type TakeoverMetadata,

@@ -633,3 +633,26 @@ if (mode === 'write') {
     expect(homes()).toEqual(existingHomes);
   });
 });
+
+it('TC-SELF-001 keeps the dependency store read-only and rejects overlapping roots', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'store-')));
+  tempDirs.push(root);
+  const paths = { worktreeDir: join(root, 'tree'), tmpDir: join(root, 'tmp'), pnpmStoreDir: join(root, 'store') };
+  for (const path of Object.values(paths)) mkdirSync(path);
+  const file = join(paths.pnpmStoreDir, 'cache');
+  writeFileSync(file, 'cached');
+  const profile = buildSeatbeltProfile({ ...paths, deniedReadPaths: [] });
+  expect(profile).toContain('(allow file-read* (subpath "' + paths.pnpmStoreDir + '"))');
+  if (process.platform === 'darwin') {
+    const run = (command: string) =>
+      execFileSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', command, 'sh', file], { stdio: 'pipe' });
+    expect(run('cat "$1"').toString()).toBe('cached');
+    expect(() => run('echo changed > "$1"')).toThrow();
+  }
+  expect(() =>
+    wrapCommandWithSandbox({ command: 'pnpm', args: [], env: {} }, makeContext(), {
+      ...paths,
+      pnpmStoreDir: paths.worktreeDir,
+    }),
+  ).toThrow(/Unsafe/);
+});

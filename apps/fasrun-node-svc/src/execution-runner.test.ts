@@ -305,3 +305,47 @@ describe('NodeExecutionRunner worktree, attempt branch, hooks, timeout, zero-com
     expect(timeoutRes.failureKind).toBe('timeout');
   }, 30_000);
 });
+
+it.each([
+  ['missing signoff', 'feat: change', false, false, 'DCO'],
+  ['invalid subject', 'update', true, false, 'Conventional Commits'],
+  ['missing changeset', 'feat: change', true, false, '.changeset'],
+  ['invalid spec', 'feat: change', true, true, 'spec validate failed'],
+  ['valid', 'feat: change', true, true, ''],
+] as const)('TC-SELF-001 private commit gate %s', async (label, title, dco, changeset, diagnostic) => {
+  const { repoDir, runRootDir } = createTempGitRepo();
+  const result = await createNodeExecutionRunner().start({
+    runId: newId('run'),
+    orgId: newId('org'),
+    workId: newId('wrk'),
+    attemptNumber: 1,
+    repoDir,
+    runRootDir,
+    executorKey: 'codex',
+    useAttemptDirectory: true,
+    baseBranch: 'main',
+    prompt: 'change',
+    fasfileConstraintsSummary: '',
+    commitPolicy: {
+      requireDco: true,
+      requireConventionalCommit: true,
+      requireChangesetForPackages: true,
+      signOffName: 'Test Bot',
+      signOffEmail: 'bot@example.test',
+    },
+    validateSpec: () => Promise.resolve(label === 'invalid spec' ? 'spec validate failed' : ''),
+    execute: async ({ worktreeDir: cwd }) => {
+      expect(gitSync(cwd, ['config', '--local', 'user.name'])).toBe('Test Bot');
+      execFileSync('mkdir', ['plugins', '.changeset'], { cwd });
+      writeFileSync(join(cwd, 'plugins/file.ts'), 'export {}');
+      if (changeset) writeFileSync(join(cwd, '.changeset/change.md'), '---\n---\n');
+      gitSync(cwd, ['add', '.']);
+      gitSync(cwd, ['commit', ...(dco ? ['-s'] : []), '-m', title]);
+      return Promise.resolve({ exitCode: 0 });
+    },
+  }).result;
+  expect(result.status, result.failureDetail).toBe(diagnostic ? 'failed' : 'completed');
+  if (diagnostic) expect(result.failureDetail).toContain(diagnostic);
+  expect(!!result.bundleBase64).toBe(!diagnostic);
+  expect(gitSync(repoDir, ['config', 'user.name'])).toBe('Fasrun Test');
+});

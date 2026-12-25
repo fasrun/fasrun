@@ -320,6 +320,7 @@ export function KnowledgeAndProcessesPage({
           flow={drawer.flow}
           back={drawer.flow ? () => open({ mode: 'detail', flow: drawer.flow! }) : undefined}
           keys={[...versions.keys()]}
+          editSteps={write.editSteps}
           save={write.saveProcess}
           close={close}
         />

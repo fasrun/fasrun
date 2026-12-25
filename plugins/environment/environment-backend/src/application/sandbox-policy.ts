@@ -44,6 +44,7 @@ export interface SandboxPolicyOptions {
   readonly deniedReadPaths?: readonly string[];
   readonly platform?: NodeJS.Platform;
   readonly seatbeltBinary?: string;
+  readonly pnpmStoreDir?: string | undefined;
   readonly requireIsolation?: boolean;
 }
 
@@ -160,6 +161,7 @@ export function resolveDeniedReadPaths(extraDeniedPaths: readonly string[] = [])
 export function buildSeatbeltProfile(options: {
   readonly worktreeDir: string;
   readonly tmpDir: string;
+  readonly pnpmStoreDir?: string | undefined;
   readonly deniedReadPaths: readonly string[];
 }): string {
   const roots = [safeRealpath(options.worktreeDir), safeRealpath(options.tmpDir)];
@@ -168,7 +170,7 @@ export function buildSeatbeltProfile(options: {
   const ancestors = new Set<string>();
   // realpath walks from the filesystem root. Grant stat on each denied
   // component, never enumeration or file contents outside the job roots.
-  for (const root of roots) {
+  for (const root of options.pnpmStoreDir ? [...roots, safeRealpath(options.pnpmStoreDir)] : roots) {
     for (const path of denied) {
       if (!root.startsWith(path.endsWith(sep) ? path : path + sep)) continue;
       for (let parent = dirname(root); ; parent = dirname(parent)) {
@@ -185,6 +187,9 @@ export function buildSeatbeltProfile(options: {
     `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null"))`,
     ...denied.map((path) => `(deny file-read* (subpath "${escapeSeatbeltString(path)}"))`),
     ...Array.from(ancestors, (path) => `(allow file-read-metadata (literal "${escapeSeatbeltString(path)}"))`),
+    ...(options.pnpmStoreDir
+      ? ['(allow file-read* (subpath "' + escapeSeatbeltString(safeRealpath(options.pnpmStoreDir)) + '"))']
+      : []),
     // CLI attempts are nested under the otherwise private ~/.fasrun directory.
     `(allow file-read* (subpath "${worktreeReal}") (subpath "${tmpReal}"))`,
   ]
@@ -265,11 +270,22 @@ function prepareCommand(
     }
   }
 
-  const env = buildSandboxedEnv(ctx, {
-    sandboxHomeDir,
-    basePath: process.env['PATH'] ?? '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
-    extraAllowedEnv: adapterCmd.env,
-  });
+  const store = options.pnpmStoreDir && safeRealpath(options.pnpmStoreDir);
+  const env = {
+    ...buildSandboxedEnv(ctx, {
+      sandboxHomeDir,
+      basePath: process.env['PATH'] ?? '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
+      extraAllowedEnv: adapterCmd.env,
+    }),
+    ...(store
+      ? {
+          PNPM_STORE_DIR: store,
+          npm_config_store_dir: store,
+          COREPACK_ENABLE_STRICT: '0',
+          npm_config_package_import_method: 'copy',
+        }
+      : {}),
+  };
 
   const deniedReadPaths = resolveDeniedReadPaths([
     ...(options.deniedReadPaths ?? []),
@@ -281,12 +297,22 @@ function prepareCommand(
       .map((path) => join(homedir(), dirname(path))),
   ]);
 
+  if (
+    store &&
+    (store === sep ||
+      [options.tmpDir, options.worktreeDir, ...deniedReadPaths].some((dir) => {
+        const real = safeRealpath(dir);
+        return real === store || real.startsWith(store + sep) || store.startsWith(real + sep);
+      }))
+  )
+    throw Error('Unsafe pnpm store path');
   if (seatbelt) {
     const profilePath = join(options.tmpDir, `sandbox-${ctx.runId}.sb`);
     const profileContent = buildSeatbeltProfile({
       worktreeDir: options.worktreeDir,
       tmpDir: options.tmpDir,
       deniedReadPaths,
+      pnpmStoreDir: store,
     });
     writeFileSync(profilePath, profileContent, 'utf8');
     return {
@@ -360,6 +386,7 @@ function prepareCommand(
         '--proc',
         '/proc',
         ...masks,
+        ...(store ? ['--ro-bind', store, store] : []),
         '--bind',
         tree,
         tree,
@@ -437,6 +464,7 @@ export interface SandboxedExecutionResult {
  */
 export async function executeSandboxedAdapter(input: {
   readonly adapter: ExecutorAdapter;
+  readonly pnpmStoreDir?: string | undefined;
   readonly requireIsolation?: boolean;
   readonly ctx: ExecutorInvocationContext;
   readonly deniedReadPaths?: readonly string[];
@@ -514,6 +542,7 @@ export async function executeSandboxedAdapter(input: {
       worktreeDir: ctx.worktreeDir,
       tmpDir: ctx.tmpDir,
       allowedDomains: ctx.allowedDomains,
+      pnpmStoreDir: input.pnpmStoreDir,
       requireIsolation: input.requireIsolation ?? false,
       ...(input.deniedReadPaths ? { deniedReadPaths: input.deniedReadPaths } : {}),
       ...(input.platform ? { platform: input.platform } : {}),

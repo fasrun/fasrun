@@ -137,6 +137,11 @@ export function policyFor(raw: string) {
   const excluded = [...(doc?.forbidden_paths ?? []), ...(doc?.security_overrides?.excluded_paths ?? [])];
   const risk = [...(doc?.high_risk_paths ?? []), ...(doc?.protected_paths ?? [])];
   return {
+    specFirst: doc?.spec_first === true || doc?.agent?.['spec_first'] === true,
+    commitPolicy: doc?.commitPolicy,
+    specValidate: doc?.spec_validate,
+    autoRepair: doc?.autoRepairOnCiFailure === true,
+    maxRepairs: doc?.maxCiRepairAttempts ?? 2,
     risk,
     rules: doc?.review_rules ?? [],
     invalid: !!raw && !parsed.ok,
@@ -432,5 +437,36 @@ export function deliveryContext(steps: readonly StepRunRecord[]) {
           accepted: by('merge_review_gate')?.status === 'completed',
         }
       : undefined,
+  };
+}
+
+export type RepairTarget = {
+  prNumber: number;
+  targetBranch: string;
+  headSha: string;
+  attempt: number;
+  taint: 'untrusted';
+  diagnostics: string[];
+};
+export function repairTarget(
+  pr: Pick<GithubPrSnapshot, 'prNumber' | 'headBranch' | 'commitSha' | 'checks' | 'reviewers' | 'reviewComments'>,
+  attempt: number,
+): RepairTarget {
+  const diagnostics = [
+    ...pr.checks
+      .filter((c) => c.status === 'failed')
+      .map((c) => [c.name, 'title' in c ? c.title : '', 'summary' in c ? c.summary : ''].join(' ')),
+    ...('reviewComments' in pr ? (pr.reviewComments ?? []) : []).map((c) => c.summary),
+    ...pr.reviewers.filter((r) => r.state === 'CHANGES_REQUESTED').map(() => '评审要求修改'),
+  ]
+    .slice(0, 12)
+    .map((v) => redactNodeText(v, 600));
+  return {
+    prNumber: pr.prNumber,
+    targetBranch: pr.headBranch,
+    headSha: pr.commitSha,
+    attempt,
+    taint: 'untrusted',
+    diagnostics,
   };
 }

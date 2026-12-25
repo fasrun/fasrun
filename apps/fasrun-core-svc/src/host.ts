@@ -201,6 +201,8 @@ import {
   type OnboardingAndRetrospectiveService,
 } from '@fasrun/plugin-knowledge-backend';
 import {
+  StepExecutorSchema,
+  StepExecutorsSchema,
   WorkLaunchSchema,
   executorUnavailable,
   modelMatchesExecutor,
@@ -778,11 +780,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       inboxRepository: inboxRepo,
       async onPullRequest({ orgId, integrationId, workItem }) {
         if (!workItem) return;
-        const key = /^fasrun\/(WRK-\d+)(?:-attempt-\d+)?$/.exec(workItem.headBranch ?? '')?.[1];
+        const key = /^fasrun\/(WRK-\d+)(?:-spec|-attempt-\d+)?$/.exec(workItem.headBranch ?? '')?.[1];
         const work = key ? await orchestrationRepository.findWorkByKey(orgId, key) : undefined;
         if (!work || work.repo !== workItem.repo) return;
         const row = (await orchestrationRepository.listStepRunsByWork(orgId, work.id)).find(
-          (s) => s.cfvId === work.currentCfvId && s.stepId === 'open_code_pr',
+          (s) =>
+            s.cfvId === work.currentCfvId &&
+            s.stepId === (workItem.headBranch?.endsWith('-spec') ? 'front_draft_spec' : 'open_code_pr'),
         );
         if (
           row?.metadata['integrationId'] !== integrationId ||
@@ -2293,6 +2297,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           id: p.id,
           name: p.name,
           version: p.templateVersion,
+          stepExecutors: StepExecutorsSchema.parse(p.frontPhaseDefinition['stepExecutors'] ?? {}),
           ...processSpecLevels(p.frontPhaseDefinition),
         })),
       },
@@ -2314,6 +2319,33 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (setting.autonomyLevel > (await resolveOrgMaxAutonomyLevel(setting.orgId)))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
         const choices = await workCreateOptions(request, teamId, repo);
+        const inherited = choices.processes?.items.find(
+          (p) => p.id === (processTemplateId ?? choices.processes?.defaultId),
+        )?.stepExecutors;
+        for (const step of Object.values({ ...inherited, ...launch.stepExecutors })) {
+          if (!step) continue;
+          if (step.modelPolicy === 'cli_default' && (callMode !== 'personal_subscription' || choices.modelRestricted))
+            throw new FasrunError(ErrorCodes.CONFLICT, '当前策略下不可使用本机默认模型');
+          const key = step.executor === 'auto' ? choices.executorKey : step.executor;
+          const models = key
+            ? eligibleModels(choices.nodes, key, null, callMode === 'personal_subscription')
+            : undefined;
+          if (
+            !models?.length ||
+            (step.modelId &&
+              !models.some(
+                (m) =>
+                  m.id === step.modelId &&
+                  (!step.reasoningEffort ||
+                    !m.supportedEfforts?.length ||
+                    m.supportedEfforts.includes(step.reasoningEffort)),
+              ))
+          )
+            throw new FasrunError(
+              ErrorCodes.CONFLICT,
+              '阶段执行器没有匹配的已上报模型，请检查节点权限、调用方式和模型白名单。',
+            );
+        }
         const selection = launch.modelSelection;
         const executor = launch.executor && launch.executor !== 'auto' ? launch.executor : choices.executorKey;
         if (launch.executor && launch.executor !== 'auto') {
@@ -4102,6 +4134,43 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   );
   assembled.server.post(
+    '/api/orchestration/v1/works/:id/repair-pr',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: '原分支续修',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal!;
+      const { id } = request.params as { id: string };
+      const work = await orchestrationRepository.findWorkById(principal.orgId, id);
+      if (
+        !work?.teamId ||
+        !(await machineScope(request)).visibleIds.includes(work.teamId) ||
+        (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)
+      )
+        return reply.status(404).send();
+      const allowed = await Promise.all(
+        ['work.create', 'work.operate'].map((permission) =>
+          Promise.resolve(
+            wrappedHostAuth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: work.teamId! }),
+          ),
+        ),
+      );
+      if (!allowed.some((v) => v?.allowed)) return reply.status(403).send();
+      const parsed = StepExecutorSchema.optional().safeParse(
+        (request.body as { override?: unknown } | undefined)?.override,
+      );
+      if (!parsed.success) return reply.status(422).send();
+      await lifecycle.repairPr(principal.orgId, id, principal.memberId ?? principal.principalId, parsed.data);
+      return { ok: true };
+    },
+  );
+  assembled.server.post(
     '/api/orchestration/v1/works/:id/sync-pr',
     {
       config: {
@@ -4277,8 +4346,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           ? (await identityDirectoryRepo.listTeams(principal.orgId)).find((t) => t.id === work.teamId)
           : undefined;
         const latest = visibleRuns.slice().sort((a, b) => b.attemptNumber - a.attemptNumber)[0];
-        const manifest = latest?.evidenceRefs.length
-          ? await lifecycleStorage.get('evidence/' + principal.orgId + '/' + latest.id + '/manifest.json')
+        const codeRun =
+          visibleRuns.find(
+            (r) =>
+              r.id ===
+              steps.find((s) => s.stepId === 'execute_work' && s.cfvId === work.currentCfvId)?.metadata['runId'],
+          ) ?? latest;
+        const manifest = codeRun?.evidenceRefs.length
+          ? await lifecycleStorage.get('evidence/' + principal.orgId + '/' + codeRun.id + '/manifest.json')
           : null;
         const canReturn =
           !!latest &&
@@ -4369,7 +4444,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               : undefined,
           controlFlow: versions.length
             ? {
-                ...flowContext(versions, steps, layers, latest),
+                ...flowContext(versions, steps, layers, visibleRuns),
                 processTemplate: process
                   ? { name: process.name, version: process.templateVersion, teamName: processTeam?.name ?? null }
                   : null,
@@ -4383,10 +4458,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ),
           ].map((memberId) => ({ memberId, name: names.get(memberId) ?? memberId, role: '合并审批人' })),
           canReturn,
+          evidenceRunId: codeRun?.id,
           ...reviewContext(
-            steps.filter((s) => s.cfvId === work.currentCfvId),
+            steps.filter(
+              (s) => s.cfvId === work.currentCfvId || ['front_draft_spec', 'front_spec_review_gate'].includes(s.stepId),
+            ),
             layers,
-            latest,
+            codeRun,
             names,
             manifest
               ? (JSON.parse(Buffer.from(manifest).toString()) as Parameters<typeof reviewContext>[4])
@@ -4407,6 +4485,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             .map(({ stepId, stepKind, metadata, catalogKey, status, createdAt, updatedAt }) => ({
               stepId,
               stepKind,
+              assignment: metadata['assignment'],
+              stageRole: metadata['stageRole'],
+              modelId: metadata['modelId'],
+              executor: metadata['executor'],
+              modelSource: metadata['modelSource'],
               title: metadata['title'],
               summary: metadata['summary'],
               startedAt: metadata['startedAt'],
@@ -4446,6 +4529,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 modelRoutingReason,
               }) => ({
                 id,
+                ...((steps.find((s) => s.id === stepRunId)?.metadata['assignment:' + id] as Record<string, unknown>) ??
+                  {}),
                 requestedModel,
                 resolvedModel,
                 actualModel: actualModel ?? usageByRun.get(id)?.model,
@@ -4843,8 +4928,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (config === undefined) return;
       const launch = WorkLaunchSchema.parse(config);
       if (launch.specLevel === 'clarify') throw new FasrunError(ErrorCodes.CONFLICT, '仅澄清工作不能调度执行');
-      if (launch.endMode === 'spec_only') throw new FasrunError(ErrorCodes.CONFLICT, '只产出规格的工作不能调度执行');
-      if (launch.placement === 'auto') return;
+      if (launch.endMode === 'spec_only' && work.phase !== 'front')
+        throw new FasrunError(ErrorCodes.CONFLICT, '只产出规格的工作不能调度执行');
+      if (launch.placement === 'auto' || input.independentPlacement) return;
       if (work.teamId !== input.teamId || work.triggerMemberId !== input.triggerMemberId || !work.callMode)
         throw new FasrunError(ErrorCodes.FORBIDDEN, '调度请求与工作归属不匹配');
       return { nodeId: launch.placement.nodeId, callMode: work.callMode };
@@ -4970,11 +5056,44 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     onDispatch: lifecycle.onDispatch,
   });
 
+  let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let polling: Promise<void> | undefined;
+  const pollOpenPrs = async () => {
+    for (const org of await platformAdminService.listOrganizations()) {
+      if (org.status !== 'active') continue;
+      for (const work of await orchestrationRepository.listWorks(org.orgId)) {
+        if (!pollTimer) return;
+        if (work.status !== 'waiting_human_gate') continue;
+        const steps = await orchestrationRepository.listStepRunsByWork(org.orgId, work.id);
+        if (
+          steps.some(
+            (s) =>
+              s.cfvId === work.currentCfvId && (s.metadata['pr'] as { state?: string } | undefined)?.state === 'open',
+          )
+        )
+          await lifecycle
+            .syncPr(org.orgId, work.id, 'pr-poller')
+            .catch(() => logger.warn({ workId: work.id }, 'PR sync failed'));
+      }
+    }
+  };
   const backend: Backend = {
     server: assembled.server,
     add: (feature) => assembled.add(feature),
     start: async () => {
       await assembled.start();
+      const interval = Number(process.env.FASRUN_CORE_PR_SYNC_INTERVAL_MS ?? 180000);
+      if (Number.isFinite(interval) && interval > 0)
+        pollTimer = setInterval(
+          () => {
+            polling ??= pollOpenPrs()
+              .catch(() => logger.warn('PR polling failed'))
+              .finally(() => {
+                polling = undefined;
+              });
+          },
+          Math.max(interval, 10000),
+        ).unref();
       if (nodeGrpcServer) {
         const bound = await nodeGrpcServer.start();
         if (lan && lanHost) {
@@ -4989,6 +5108,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
     },
     stop: async () => {
+      clearInterval(pollTimer);
+      pollTimer = undefined;
+      await polling;
       await lan?.stop();
       if (nodeGrpcServer) {
         await nodeGrpcServer.stop();
