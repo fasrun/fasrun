@@ -23,6 +23,7 @@ import {
   XINGHE_EXECUTIONS,
   XINGHE_TEAM_BACKLOGS,
   type ExecutionStreamEvent,
+  type CreateWorkFormValues,
   type OrchestrationActions,
   type OrchestrationStateSnapshot,
 } from './index.js';
@@ -878,12 +879,9 @@ it('creates a scoped launch only after a ticket is selected and retains the lega
     expect(load.mock.calls.at(-1)?.slice(0, 2)).toEqual(['a', 'org/ledger']);
     click('.knowledge-ref-btn');
     click('.knowledge-ref-btn');
-    const mode = container.querySelector<HTMLSelectElement>('[aria-label="模型策略"]')!;
-    expect(mode.value).toBe('auto');
-    act(() => {
-      mode.value = 'explicit';
-      mode.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    expect(container.querySelector('[aria-label="模型策略"]')).toBeNull();
+    click('[aria-label="模型"][role="combobox"]');
+    click('[role="option"]:last-child');
     const model = container.querySelector<HTMLInputElement>('[aria-label="模型 ID"]')!;
     act(() => {
       Reflect.set(HTMLInputElement.prototype, 'value', 'gpt-test', model);
@@ -917,6 +915,133 @@ it('creates a scoped launch only after a ticket is selected and retains the lega
   expect(load.mock.calls.at(-1)?.[2].aborted).toBe(true);
 });
 
+it('selects each installed executor, resets incompatible models and sends the displayed model policy', async () => {
+  const submit = vi.fn<(data: CreateWorkFormValues) => void>();
+  const { container, unmount } = renderElement(
+    <CreateWorkPage
+      inDrawer
+      orgName="组织"
+      initialTitle="实现筛选"
+      teams={[{ teamId: 'team', teamName: '团队' }]}
+      repos={[{ teamId: 'team', repo: 'org/app', defaultProcessKey: '', defaultAutonomyLevel: 'L2' }]}
+      loadOptions={() =>
+        Promise.resolve({
+          branch: 'main',
+          references: [],
+          knowledge: [],
+          executorKey: 'codex' as const,
+          nodes: [
+            {
+              id: 'first',
+              name: '笔记本',
+              owned: true,
+              online: true,
+              teamApi: true,
+              personal: true,
+              active: 0,
+              capacity: 1,
+              executors: [
+                { executorKey: 'claude-code' as const, personalSubscriptionLoggedIn: false },
+                { executorKey: 'codex' as const, personalSubscriptionLoggedIn: true },
+              ],
+            },
+            {
+              id: 'second',
+              name: '工作站',
+              owned: true,
+              online: true,
+              teamApi: true,
+              personal: true,
+              active: 0,
+              capacity: 1,
+              executors: [{ executorKey: 'agy' as const, personalSubscriptionLoggedIn: true }],
+            },
+          ],
+          modelPreviews: {
+            codex: { balanced: 'gpt-5-codex' },
+            agy: { balanced: 'gemini-2.5-pro' },
+            'claude-code': { balanced: 'claude-sonnet-4-5' },
+          },
+          modelsByExecutor: {
+            codex: ['gpt-5.4'],
+            'claude-code': ['sonnet', 'opus'],
+            agy: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+          },
+          allowedModels: [
+            'gpt-5.4',
+            'sonnet',
+            'gemini-2.5-pro',
+            'gemini-2.5-flash',
+            'gpt-5-codex',
+            'claude-sonnet-4-5',
+          ],
+        })
+      }
+      onSubmit={submit}
+      onCancel={vi.fn()}
+    />,
+  );
+  const click = (el: Element | null) =>
+    act(() => {
+      (el as HTMLElement).click();
+    });
+  const select = (label: string, value: string, excluded: string) => {
+    click(container.querySelector('[role="combobox"][aria-label="' + label + '"]'));
+    const options = Array.from(container.querySelectorAll('[role="option"]'));
+    expect(options.map((o) => o.textContent)).not.toContain(excluded);
+    click(options.find((o) => o.textContent === value)!);
+  };
+  const send = async () => {
+    const before = submit.mock.calls.length;
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(submit).toHaveBeenCalledTimes(before + 1);
+    return submit.mock.calls.at(-1)?.[0].launch;
+  };
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const buttons = container.querySelectorAll<HTMLButtonElement>('[aria-label="执行器"] button');
+    const [claude, codex, agy, auto] = Array.from(buttons);
+    expect(Array.from(buttons, (b) => b.disabled)).toEqual([false, false, false, false]);
+    expect(container.querySelectorAll('[aria-label="模型"]')).toHaveLength(1);
+    click(codex!);
+    select('模型', 'gpt-5.4', 'sonnet');
+    select('推理强度', '高', '自动');
+    expect(await send()).toMatchObject({
+      executor: 'codex',
+      modelSelection: { mode: 'explicit', model: 'gpt-5.4', reasoningEffort: 'high' },
+    });
+    click(claude!);
+    expect(container.textContent).toContain('预计：Claude Code · 均衡档（claude-sonnet-4-5）');
+    select('模型', 'sonnet', 'opus');
+    expect(await send()).toMatchObject({
+      executor: 'claude-code',
+      modelSelection: { mode: 'explicit', model: 'sonnet', reasoningEffort: 'medium' },
+    });
+    click(agy!);
+    expect(container.textContent).toContain('预计：Google Antigravity CLI · 均衡档（gemini-2.5-pro）');
+    expect(await send()).toMatchObject({ executor: 'agy', modelSelection: { mode: 'auto' } });
+    select('模型', 'gemini-2.5-flash', 'gpt-5.4');
+    expect(container.querySelector('[aria-label="推理强度"]')).toBeNull();
+    click(container.querySelector('[data-testid="create-work-callmode-personal"]'));
+    expect(container.textContent).toContain('Google Antigravity CLI · 个人订阅');
+    expect((await send())?.modelSelection).toEqual({ mode: 'explicit', model: 'gemini-2.5-flash' });
+    expect(claude!.disabled).toBe(true);
+    expect(claude!.title).toContain('未登录');
+    click(container.querySelector('[data-testid="create-work-node-first"]'));
+    expect(agy!.disabled).toBe(true);
+    expect(agy!.title).toContain('所选机器未安装 Google Antigravity CLI');
+    expect(auto!.getAttribute('aria-pressed')).toBe('true');
+    expect(await send()).toMatchObject({ executor: 'auto', modelSelection: { mode: 'auto' } });
+  } finally {
+    unmount();
+  }
+});
+
 it('selects a machine from a long list, supports switching back to auto and submits its id', async () => {
   const submit = vi.fn();
   const { container, unmount } = renderElement(
@@ -935,7 +1060,8 @@ it('selects a machine from a long list, supports switching back to auto and subm
             id: 'node-' + i,
             name: 'dev-' + i,
             owned: true,
-            personal: false,
+            personal: i === 7,
+            executors: [{ executorKey: 'codex' as const, personalSubscriptionLoggedIn: i === 7 }],
             teamApi: true,
             online: i !== 0,
             active: 0,
@@ -959,10 +1085,21 @@ it('selects a machine from a long list, supports switching back to auto and subm
     act(() => cards[0]!.click());
     expect(cards[0]!.getAttribute('aria-pressed')).toBe('true');
     act(() => cards[8]!.click());
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid=create-work-callmode-personal]')!.click());
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="模型"]')!.click());
+    const local = Array.from(container.querySelectorAll<HTMLElement>('[role=option]')).find(
+      (option) => option.textContent === '跟随本机 CLI 默认',
+    );
+    act(() => local!.click());
     act(() => {
       container.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     });
-    expect(submit.mock.calls[0]?.[0]).toMatchObject({ launch: { placement: { nodeId: 'node-7' } } });
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      callMode: 'personal_subscription',
+      launch: { executor: 'auto', placement: { nodeId: 'node-7' }, modelSelection: { mode: 'cli_default' } },
+    });
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid=create-work-callmode-team]')!.click());
+    expect(container.querySelector('[aria-label="模型"]')?.textContent).toContain('自动按复杂度选择');
   } finally {
     unmount();
   }

@@ -1,6 +1,7 @@
 import { flowContext, reviewContext, evidenceFiles } from './work-context.js';
 import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
 
+import { launchModelOptions } from './work-executors.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
@@ -201,6 +202,8 @@ import {
 } from '@fasrun/plugin-knowledge-backend';
 import {
   WorkLaunchSchema,
+  executorUnavailable,
+  modelMatchesExecutor,
   type WorkRecord,
   type WorkCreateOptions,
   type CreateWorkbenchWorkPayload,
@@ -2139,6 +2142,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       actorId,
     });
   }
+  async function allowedWorkModels(work: { orgId: string; teamId?: string | null; projectId: string }) {
+    const policies = await securityPolicyService.listActivePolicies(work.orgId);
+    let intersection: string[] | undefined;
+    for (const rule of policies) {
+      if (
+        rule.category !== 'model_provider' ||
+        rule.scopeRefId !==
+          (rule.scopeType === 'organization' ? work.orgId : rule.scopeType === 'team' ? work.teamId : work.projectId)
+      )
+        continue;
+      const models = rule.rulePayload['allowedModels'];
+      if (!Array.isArray(models) || !models.length) continue;
+      intersection = intersection
+        ? intersection.filter((m) => models.includes(m))
+        : models.filter((m): m is string => typeof m === 'string');
+    }
+    return intersection;
+  }
   // The same catalog is rebuilt before authorization is issued. Nothing from a
   // private conversation, gateway secret or node environment enters the planner.
   async function workCreateOptions(request: FastifyRequest, teamId: string, repo: string): Promise<WorkCreateOptions> {
@@ -2206,11 +2227,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const template = environmentId
       ? await environmentRepository.findEnvTemplateById(orgId, environmentId)
       : (await environmentRepository.listEnvTemplates(orgId))[0];
-    const first = template?.executorChain[0];
+    const orgModels = await allowedWorkModels({ orgId, teamId, projectId: binding.id });
     return {
       branch: snapshot?.branch || null,
-      allowedModels: template?.allowedModels ?? [],
-      ...(first ? { executorKey: first.executor, ...(first.model ? { fixedModel: first.model } : {}) } : {}),
+      ...launchModelOptions(template, orgModels),
       processes: {
         defaultId: bound ? latest.get(bound.templateKey)!.id : null,
         items: Array.from(latest.values(), (p) => ({
@@ -2245,8 +2265,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             owned,
             online,
             teamApi: n.enabledCallModes.includes('team_api'),
+            executors: n.executors.map((e) => ({
+              executorKey: e.executor,
+              personalSubscriptionLoggedIn: owned && e.personalSubscriptionLoggedIn,
+            })),
             personal:
               owned &&
+              template?.callModePreference !== 'api_only' &&
               online &&
               n.enabledCallModes.includes('personal_subscription') &&
               n.executors.some((e) => e.personalSubscriptionLoggedIn) &&
@@ -2271,13 +2296,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
         const choices = await workCreateOptions(request, teamId, repo);
         const selection = launch.modelSelection;
+        const executor = launch.executor && launch.executor !== 'auto' ? launch.executor : choices.executorKey;
+        if (launch.executor && launch.executor !== 'auto') {
+          const reason = executorUnavailable(
+            choices.nodes,
+            launch.placement === 'auto' ? null : launch.placement.nodeId,
+            launch.executor,
+            callMode === 'personal_subscription',
+          );
+          if (reason) throw new FasrunError(ErrorCodes.CONFLICT, reason);
+        }
         if (selection?.mode === 'explicit') {
           const model = selection.model;
-          const provider =
-            choices.executorKey === 'agy' ? 'google' : choices.executorKey === 'claude-code' ? 'anthropic' : 'openai';
+          if (executor && !modelMatchesExecutor(executor, model))
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '指定模型与所选执行器不匹配。');
+          const provider = executor === 'agy' ? 'google' : executor === 'claude-code' ? 'anthropic' : 'openai';
           if (
             model === 'unknown' ||
-            (choices.allowedModels?.length && !choices.allowedModels.includes(model)) ||
+            (choices.modelRestricted && !choices.allowedModels?.includes(model)) ||
             !(
               await securityPolicyService.evaluateCheck({
                 category: 'model_provider',
@@ -2295,7 +2331,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }
         if (
           selection?.mode === 'cli_default' &&
-          (callMode !== 'personal_subscription' || choices.allowedModels?.length || choices.fixedModel)
+          (callMode !== 'personal_subscription' ||
+            choices.modelRestricted ||
+            (executor && choices.modelPreviews?.[executor]?.fixed))
         )
           throw new FasrunError(ErrorCodes.FORBIDDEN, '当前策略不允许跟随本机 CLI 默认。');
         if ((launch.branch ?? null) !== choices.branch)
@@ -4848,24 +4886,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         remaining: work.callMode !== 'personal_subscription' && limits.length ? Math.min(...limits) : undefined,
       };
     },
-    async allowedModels(work) {
-      const policies = await securityPolicyService.listActivePolicies(work.orgId);
-      let intersection: string[] | undefined;
-      for (const rule of policies) {
-        if (
-          rule.category !== 'model_provider' ||
-          rule.scopeRefId !==
-            (rule.scopeType === 'organization' ? work.orgId : rule.scopeType === 'team' ? work.teamId : work.projectId)
-        )
-          continue;
-        const models = rule.rulePayload['allowedModels'];
-        if (!Array.isArray(models) || !models.length) continue;
-        intersection = intersection
-          ? intersection.filter((m) => models.includes(m))
-          : models.filter((m): m is string => typeof m === 'string');
-      }
-      return intersection;
-    },
+    allowedModels: allowedWorkModels,
     async modelAllowed(work, provider, model) {
       const scope = {
         orgId: work.orgId,

@@ -25,7 +25,7 @@ const defaults = {
   'claude-code': { fast: 'claude-haiku-4-5', balanced: 'claude-sonnet-4-5', frontier: 'claude-opus-4-5' },
   agy: { fast: 'gemini-2.5-flash', balanced: 'gemini-2.5-pro', frontier: 'gemini-3-pro-preview' },
 };
-const vendor = { codex: /^(?:gpt-|o\d|codex)/i, 'claude-code': /^claude-/i, agy: /^gemini-/i };
+const vendor = { codex: /^(?:gpt-|o\d|codex)/i, 'claude-code': /^(?:claude-|sonnet$|opus$|haiku$)/i, agy: /^gemini-/i };
 export function resolveExecutionModel(input: Input): ExecutionModelFields {
   const { executorKey, template, chainEntry, workSelection, attemptNumber, orgAllowedModels } = input;
   const allowed = template.allowedModels;
