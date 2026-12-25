@@ -215,7 +215,47 @@
     - 当续修次数达到 `maxCiRepairAttempts` 仍失败时自动停止循环，工作转入 `needs_human` 状态并生成「CI 续修超限需人工介入」待办与通知。
 - **Wave 4 自动化验收（`TC-SELF-001`、`TC-UI-013`）**：
   - **`TC-SELF-001`**（新增 `apps/fasrun-core-svc/src/wave4-self-hosting-closure.int.test.ts` 与 `apps/fasrun-node-svc/src/execution-runner.test.ts` 增量）：在 Testcontainers PostgreSQL + `127.0.0.1` GitHub 协议桩 + 沙箱节点测试桩上端到端验证：① 步骤级多执行器分工（`spec_draft: agy` / `code_execute: codex` / `ai_review: agy` / `ci_repair: codex`）及节点能力按步调度与越权拦截；② 真实 Agent 规格起草 + `fasrun spec validate` + Spec PR 创建、未合入阻塞、Spec PR 合入解锁主干刷新与代码 PR 关联（`dependsOnPrNumber`）；③ DCO / Conventional Commits / Changeset 门禁校验与隔离工作树只读 pnpm store 依赖复用；④ PR CI 失败与评审打回经脱敏 + `untrusted` 边界派发 `EXE-*` 原分支续修、幂等更新同一 PR 不重复建 PR，及超重试上限转人工介入；
-  - **`TC-UI-013`**（新增 `apps/fasrun-portal-web/src/portal-self-hosting-flow.test.tsx`）：验证发起工作/流程模板配置步骤级多执行器与节点实报模型、工作详情「评审」页双 PR 依赖链（`#1 规格 PR → #2 代码 PR`）与检查失败诊断卡片、触发「原分支续修」并更新执行链/PR 状态，以及浅色/深色 `axe-core` 零 serious/critical。
+  - **`TC-UI-013`**（新增 `apps/fasrun-portal-web/src/portal-self-hosting-flow.test.tsx`）：验证发起工作/流程模板配置步骤级多执行器与节点实报模型、工作详情「评审」页双 PR 依赖链（`#1 规格 PR → #2 代码 PR`）与检查失败诊断卡片、触发「原分支续修」并更新执行链/PR 状态，以及浅色/深色 `axe-core` 零 serious/critical（已由 PR #217 交付）。
+
+### D-17 确定性工作流条件路由引擎、去除冗余模板与仓库去强绑定（Wave 5）
+对应需求：R-orchestration-015、R-knowledge-001
+做法：
+- **纯函数工作流匹配引擎**（新增 `plugins/knowledge/knowledge-common/src/workflow-routing.ts` 并由 `@fasrun/plugin-knowledge-common` 导出，前后端共享同一套确定性求值逻辑）：
+  - 输入候选工作流列表（`ProcessTemplateRecord[]`）与工作上下文 `WorkflowMatchContext`（`workType`、`specLevel`、`source`、`repoCount`、`severity`、`isBot`、`missingExpected`、`missingReproduction`、`estimatedDays`、`repoFallbackWorkflowId?`、`orgFallbackWorkflowKey?`）；
+  - 逐条评估 `frontPhaseDefinition.conditions`（严格遵守 `all` 全部满足、`any` 任一满足、`none` 均不满足语义；无条件块的工作流按 `applicableWorkTypes` 作为弱匹配候选）；
+  - 按确定性评分/优先级排序（条件精确命中优先、特化条件数多者优先、用户自定义版本优先于内置默认、同分按稳定模板序），返回 `{ matched, reason, matchedRules, fallbackUsed, candidates }`；
+  - 若无任何工作流命中具体条件，依次回落至：① 仓库高级设置中显式配置的可选兜底工作流（若存在且有效）；② 组织级兜底工作流（默认 `three-layer-feature` 或首个适用当前 `workType` 的内置工作流）。
+- **精简内置工作流目录，消除条件重复**（更新 `plugins/knowledge/knowledge-common/src/index.ts` 与 `process-catalog.ts`）：
+  - 移除 Wave 4 临时新增、与「新功能（三层规格）」条件完全重叠的 `spec-first-dual-agent` 冗余内置模板（回到干净的 5 条标准内置工作流：`small-change`、`standard-bugfix`、`three-layer-feature`、`clarify-first`、`dependency-security-fix`，老组织库中若已写入 `spec-first-dual-agent` 则平滑保留可读但不作为新组织默认重复项）；
+  - 让「新功能（三层规格）」与所有标准工作流原生支持 `stepExecutors` 与 `specFirst` 配置，不再为双执行器另起炉灶。
+- **后端路由接入与仓库设置去强绑定**（更新 `apps/fasrun-core-svc/src/host.ts`、`work-lifecycle.ts`、`plugins/knowledge/knowledge-web/src/RepositoryEditor.tsx`、`RepositoryDetails.tsx`）：
+  - 外部工单受理（GitHub Issue Webhook / 主动同步 / 对话入口）与工作台发起（未显式指定 `processTemplateId` 时）统一调用 `matchWorkflowTemplate(...)` 自动决策工作流，取代直接硬套 `setting.defaultProcessTemplateId`；
+  - `POST /api/knowledge/v1/repos/connect` 与 `PUT /api/knowledge/v1/repo-settings` 允许 `defaultProcessTemplateId` 留空（`null` 表示「按工作流规则自动匹配」）；仓库编辑页将原「默认处理流程」降级为高级可选项「可选兜底工作流（留空则按组织/团队工作流规则自动匹配）」，仓库列表与详情展示「自动按工作流规则匹配」或具体兜底工作流名，并完全向后兼容已有数据库记录（**零新增数据库迁移**）。
+
+### D-18 发起工作（B6）极简减负与「知识与工作流」分工可视化（Wave 5）
+对应需求：R-orchestration-015、R-orchestration-014
+做法：
+- **「知识与工作流 → 工作流」成为阶段分工的唯一配置与展示入口**（更新 `plugins/knowledge/knowledge-web/src/Processes.tsx`、`KnowledgeAndProcessesPage.tsx`）：
+  - 工作流列表每一行新增「阶段分工」紧凑摘要展示（若已配置 `stepExecutors`，直接呈现如 `规格 AGY · 编码 Codex · 评审 AGY · 续修 Codex`；未配置则显示「按默认策略」），工作流详情抽屉同样完整列出各阶段执行器、模型与推理强度；
+  - 工作流「新建 / 编辑」抽屉继续承载完整的 `TemplateAssignments` 阶段分工编辑器（直接读取在线节点实时上报模型清单），作为团队定义多执行器分工的唯一配置中心。
+- **发起工作（B6）彻底移除 8 个阶段配置下拉框**（更新 `plugins/orchestration/orchestration-web/src/WorkCreateDrawer.tsx`）：
+  - 删除第 3 步「由谁执行」中折叠展开的 `<StepAssignments>` 8 个下拉框表单；
+  - 工作类型 / 规格层级（或关联外部工单）变化时，前端实时调用共享纯函数 `matchWorkflowTemplate(...)` 计算并高亮展示当前命中的工作流与命中原因（如 `已按条件自动匹配：新功能（三层规格）· 工单类型 = 需求`，同时保留紧凑下拉允许用户一键切换为其他适用工作流）；
+  - 第 3 步「由谁执行」按当前选中工作流动态收口：
+    - 若选中工作流**已配置阶段分工**：默认展示一行清爽的只读分工条（`按工作流「新功能（三层规格）」分工：规格 AGY → 编码 Codex → 评审 AGY → 续修 Codex` +「调整工作流」跳转至 `/knowledge` 的链接）+ 模型调用方式选择；同时提供一个默认关闭的轻量开关「仅本次改用单一执行器」，勾选后才展开传统的单执行器/模型选择器（勾选提交时将工作级 `executor` 覆盖传给后端而不传 `stepExecutors`）；
+    - 若选中工作流**未配置阶段分工**（如「小改动」）：直接展示简洁的单执行器 + 模型 + 调用方式选择，零多余控件。
+
+### D-19 全站「工作流」术语统一与 Wave 5 验收（`TC-WF-001`、`TC-UI-014`）
+对应需求：R-orchestration-015
+做法：
+- **全站用户可见命名统一为「工作流」**（更新 `apps/fasrun-portal-web/src/web/messages.ts`、`shell/`、`TenantPage.tsx`、`plugins/knowledge/knowledge-web/`、`plugins/orchestration/orchestration-web/`、`plugins/entry/entry-web/`、`plugins/insight/insight-web/`、`apps/fasrun-core-svc/src/host.ts` 等 20 处用户文案文件）：
+  - 侧栏导航、面包屑、命令面板与页面主标题：`知识与流程` → **`知识与工作流`**；
+  - 知识库主标签页与列表：`处理流程` → **`工作流`**、`新建流程` → **`新建工作流`**、`全部流程` → **`全部工作流`**、`默认处理流程` → **`工作流匹配 / 兜底工作流`**、`流程模板` → **`工作流`**（在控制流来源、运行模型来源标签、工作详情与入门引导中同步统一）；
+  - 严格保持路由路径（`/knowledge`）、公开 HTTP/MCP 接口路径（`/api/knowledge/v1/processes` 等）及请求/数据库字段（`processTemplateId`、`defaultProcessTemplateId`）**100% 向后兼容**，零破坏性契约变更；
+  - 同步更新既有前端单测与集成测试中对旧文案（`知识与流程` / `处理流程` / 5 条默认工作流）的断言，保持全仓测试零回归。
+- **Wave 5 自动化验收**：
+  - **`TC-WF-001`**（新增 `plugins/knowledge/knowledge-common/src/workflow-routing.test.ts` 与 `apps/fasrun-core-svc/src/wave5-workflow-routing.int.test.ts`）：验证纯函数 `matchWorkflowTemplate` 对小改动/缺陷/三层需求/先澄清/安全告警/未命中兜底的确定性路由与优先级、仓库留空 `defaultProcessTemplateId` 时同一仓库按不同工作类型与规模自动命中不同工作流（含外部 Issue 与工作台发起）、仓库高级兜底仅在未命中条件时生效，以及「仅本次改用单一执行器」与工作流阶段分工的路由优先级；
+  - **`TC-UI-014`**（更新/扩展 `apps/fasrun-portal-web/src/portal-self-hosting-flow.test.tsx` 并覆盖 `WorkCreateDrawer`、`Processes`、`RepositoryEditor`）：验证全站导航与核心页统一使用「工作流 / 知识与工作流」（无「处理流程」文案残留）、工作流列表与详情直接展示阶段分工胶囊、仓库设置默认「按工作流规则自动匹配」、发起工作第 3 步无 8 个阶段下拉框且自动实时匹配工作流并只读展示分工链 + 轻量单一执行器覆盖开关，及浅色/深色 `axe-core` 零 serious/critical。
 
 ## 接口与数据的变化
 - **零新增外部 npm 依赖**（Wave 1–4 均沿用既有依赖，严禁破坏既有公开 HTTP/MCP 契约）。
@@ -226,18 +266,19 @@
 - **Wave 3 新增内部服务、HTTP 路由与增量迁移**（已由 PR #215 交付）：
   - 后端服务：`@fasrun/plugin-knowledge-backend` `bootstrapOrganizationDefaults`、`work-lifecycle.ts` / `work-delivery.ts`、全站编码与节点实时模型发现。
   - HTTP 接口：`POST /api/connect/v1/integrations/github`、`/verify`、`/sync-issues`、`POST /api/knowledge/v1/repos/connect`、`/sync`、工作交付与 PR 同步路由。
-- **Wave 4 新增内部契约、HTTP 路由与可选向后兼容增量数据字段**：
-  - 编排与流程契约：流程模板与工作发起配置新增可选 `stepExecutors`（按 `spec_draft | code_execute | ai_review | ci_repair` 映射执行器与模型）；`execution` 记录关联步骤角色与续修元信息（若涉及 PostgreSQL 新增列必须提供向后兼容增量迁移及完整 `COMMENT ON COLUMN`，通过 `migration-check`）。
-  - 节点派工协议：派工上下文新增可选 `stageRole`、`commitPolicy`、`resumeBranch`、`fetchBaseBeforeAttempt`、`pnpmStoreDir`；节点 CLI 升级 `0.1.7 → 0.1.8`。
-  - HTTP / Webhook 路由（均声明权限点、RFC 9457、组织 RLS）：
-    - `POST /api/orchestration/v1/works/:id/repair-pr`（针对指定 PR 触发原分支续修尝试，幂等更新同一 PR）；
-    - 扩展 `fasrun-connect-svc` `POST /webhooks/github` 支持 `check_run`、`pull_request`（merged 解锁 Spec PR）与 `pull_request_review` 事件；扩展 `POST /api/orchestration/v1/works/:id/prs/:prId/sync` 返回失败检查摘要与评审意见。
+- **Wave 4 新增内部契约、HTTP 路由与可选向后兼容增量数据字段**（已由 PR #217 交付）：
+  - 编排与流程契约：流程模板与工作发起配置新增可选 `stepExecutors`（按 `spec_draft | code_execute | ai_review | ci_repair` 映射执行器与模型）；节点 CLI 升级 `0.1.7 → 0.1.8`；新增 `POST /api/orchestration/v1/works/:id/repair-pr` 与 GitHub Webhook `check_run` / `pull_request` / `pull_request_review` 同步。
+- **Wave 5 新增共享路由纯函数与向后兼容契约调整**（零新增数据库迁移、零新增外部 npm 依赖、零公开 API 破坏性变更）：
+  - `@fasrun/plugin-knowledge-common` 新增并导出 `matchWorkflowTemplate` 确定性路由函数与 `WorkflowMatchContext` / `WorkflowMatchResult` 类型；
+  - `POST /api/knowledge/v1/repos/connect`、`PUT /api/knowledge/v1/repo-settings` 与 `workCreateOptions` 支持 `defaultProcessTemplateId: null`（表示自动按工作流规则匹配），并保持所有现有路径与字段名兼容；
+  - 发起工作 `WorkLaunchSchema` 新增可选 `overrideWorkflowExecutors?: boolean`（标识「仅本次改用单一执行器」临时覆盖工作流阶段分工）。
 
 ## 影响范围
 - Wave 1（已合入）：`packages/ui`、`packages/frontend-plugin-api`、`packages/frontend-app`、`plugins/identity/identity-web`、`plugins/entry/entry-web`、`plugins/governance/governance-web`、`apps/fasrun-portal-web`、`deploy/keycloak-theme`。
 - Wave 2（已合入）：`plugins/identity/identity-backend`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`、`deploy/keycloak/`、`deploy/keycloak-theme/`、`deploy/helm/fasrun/`。
 - Wave 3（已合入）：`plugins/knowledge/`、`plugins/spec/`、`plugins/connect/`、`plugins/orchestration/`、`plugins/entry/`、`plugins/environment/`、`plugins/identity/identity-backend`、`apps/fasrun-core-svc`、`apps/fasrun-connect-svc`、`apps/fasrun-node-svc`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`。
-- Wave 4：`plugins/orchestration/`、`plugins/knowledge/`、`plugins/connect/`、`plugins/environment/`、`apps/fasrun-core-svc`、`apps/fasrun-connect-svc`、`apps/fasrun-node-svc`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`。
+- Wave 4（已合入）：`plugins/orchestration/`、`plugins/knowledge/`、`plugins/connect/`、`plugins/environment/`、`plugins/spec/`、`apps/fasrun-core-svc`、`apps/fasrun-connect-svc`、`apps/fasrun-node-svc`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`。
+- Wave 5：`plugins/knowledge/`、`plugins/orchestration/`、`plugins/entry/`、`plugins/insight/`、`apps/fasrun-core-svc`、`apps/fasrun-portal-web`。
 
 ## 风险与回退
 | 风险 | 应对 |
@@ -255,8 +296,10 @@
 | CI 失败自动续修陷入死循环，或重复触发在 GitHub 创建多份重复 PR | 强制按 `headBranch` 幂等检测已有打开 PR（只推新提交不重复建 PR），并配置 `maxCiRepairAttempts` 上限（默认 2 次），超限自动转 `needs_human` 人工介入 |
 | 隔离工作树复用 pnpm store / 依赖缓存时意外放宽沙箱写边界或污染宿主机源仓库 | pnpm store 在 Seatbelt/bwrap 中严格只读挂载；工作树 `node_modules` 仅在沙箱外准备阶段用离线硬链接/复制落入当前尝试目录，严禁指向源仓库可写符号链接 |
 | Spec PR 尚未合入主干就提前启动编码执行，导致代码 PR 触发 `spec-first` CI 失败 | `spec_first` 仓库强制以 Spec PR `merged` 状态作为编码解锁前提，并在解锁派工前刷新 `baseBranch`；同时保留非 `spec_first` / 无远端仓库人工确认放行回退路径 |
+| 全站将「处理流程」改称「工作流」后破坏既有前端单测或公开 API/DB 契约 | 仅统一用户可见界面与提示文案，路由 `/knowledge`、HTTP 端点与数据库列名保持 100% 向后兼容；同步回归全量前端与后端测试 |
+| 移除 `spec-first-dual-agent` 内置默认项后影响已创建该模板的老组织或既有工作 | 仅停止作为新组织冗余默认模板写入，数据库中既有记录与关联工作照常只读/执行不报错 |
 
-- 回退：每个任务独立分支与独立 PR；Wave 4 所有新增配置字段均向后兼容并保留单执行器与非 `spec_first` 仓库默认行为，可按任务 PR 粒度安全回退而零影响既有 M0–M5 与 Wave 1–3 功能。
+- 回退：每个任务独立分支与独立 PR；Wave 5 零数据库迁移、零公开 API 破坏性变更，可按任务 PR 粒度安全回退而零影响既有 M0–M5 与 Wave 1–4 功能。
 
 ## 项目长期约束检查
 对照根目录 [Fasfile](../../../Fasfile) 逐项检查：
