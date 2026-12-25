@@ -57,7 +57,7 @@ export const WorkLaunchSchema = z
       ])
       .optional()
       .default({ mode: 'auto' }),
-    executor: z.literal('auto'),
+    executor: z.enum(['auto', 'claude-code', 'codex', 'agy']).default('auto'),
     permission: z.literal('policy'),
     specLevel: z
       .enum(['standard', 'small', 'clarify', 'full'])
@@ -69,9 +69,68 @@ export const WorkLaunchSchema = z
 export type WorkLaunch = z.input<typeof WorkLaunchSchema> & {
   specLevel: z.output<typeof WorkLaunchSchema>['specLevel'];
 };
+export type WorkExecutor = Exclude<NonNullable<WorkLaunch['executor']>, 'auto'>;
+export const workExecutorNames = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  agy: 'Google Antigravity CLI',
+} as const;
+export const workExecutorModels = {
+  'claude-code': ['sonnet', 'opus', 'haiku', 'claude-sonnet-4-5', 'claude-opus-4-5', 'claude-haiku-4-5'],
+  codex: ['gpt-5-codex', 'gpt-5.4', 'gpt-5.1-codex-mini', 'gpt-5-codex-mini', 'gpt-5.2-codex'],
+  agy: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-3-pro-preview'],
+};
+// Provider-specific IDs cannot cross executors. Private gateway aliases remain valid custom IDs.
+export function modelMatchesExecutor(executor: WorkExecutor, model: string) {
+  const id = model.split('/').at(-1) ?? model;
+  if (/^(?:gpt-|o\d|codex)/i.test(id)) return executor === 'codex';
+  if (/^(?:claude-|sonnet|opus|haiku)/i.test(id)) return executor === 'claude-code';
+  if (/^gemini-/i.test(id)) return executor === 'agy';
+  return true;
+}
+export function isDocumentationGoal(goal: string) {
+  return /^(?:docs?[:：]|仅(?:文档|配置))|(?:只|仅)修改?\s*\S+\.md/i.test(goal);
+}
+export function executorUnavailable(
+  nodes: WorkCreateOptions['nodes'],
+  nodeId: string | null,
+  executor: WorkExecutor,
+  personal: boolean,
+): string | undefined {
+  const name = workExecutorNames[executor];
+  const online = nodes.filter((n) => (!nodeId || nodeId === n.id) && n.online);
+  const scope = nodeId ? '所选机器' : '在线可见机器';
+  if (!online.length) return nodeId ? '所选机器不在线' : '暂无在线可见机器';
+  const installed = online.filter((n) => !n.executors || n.executors.some((e) => e.executorKey === executor));
+  if (!installed.length) return scope + '未安装 ' + name;
+  const eligible = personal
+    ? installed.filter(
+        (n) =>
+          n.owned &&
+          (!n.executors || n.executors.some((e) => e.executorKey === executor && e.personalSubscriptionLoggedIn)),
+      )
+    : installed;
+  if (!eligible.length) return scope + '未登录 ' + name + ' 个人订阅';
+  if (!eligible.some((n) => (personal ? n.personal : n.teamApi)))
+    return scope + '上的 ' + name + (personal ? ' 当前无法使用个人订阅' : ' 不支持团队 API');
+}
 export interface WorkCreateOptions {
   allowedModels?: readonly string[];
-  executorKey?: string;
+  modelRestricted?: boolean;
+  executorKey?: WorkExecutor;
+  modelsByExecutor?: Partial<Record<WorkExecutor, readonly string[]>>;
+  modelPreviews?: Partial<
+    Record<
+      WorkExecutor,
+      {
+        fixed?: string;
+        fast?: string;
+        balanced?: string;
+        frontier?: string;
+        personalDefault?: boolean;
+      }
+    >
+  >;
   fixedModel?: string;
   processes?: {
     defaultId: string | null;
@@ -99,6 +158,7 @@ export interface WorkCreateOptions {
     online: boolean;
     teamApi: boolean;
     personal: boolean;
+    executors?: readonly { executorKey: WorkExecutor; personalSubscriptionLoggedIn: boolean }[];
     active: number;
     capacity: number;
   }[];

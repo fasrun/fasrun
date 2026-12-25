@@ -6,10 +6,8 @@ export const workCreateStyles = `
 .fr-drawer .wc-heading p{font:400 13px/1.5 var(--fasrun-font-sans);margin:5px 0 0;color:var(--fasrun-color-text-muted)}
 .fr-drawer .wc-form[data-fasrun-form]{
   container-type:inline-size;overflow-wrap:anywhere;
-  & .fr-form-body{--fasrun-control-height:38px;--fasrun-control-radius:9px;--fasrun-control-font:13.5px;padding:18px 24px 28px;display:flex;flex-direction:column;gap:16px;background:var(--fasrun-bg-canvas)}
-  & .fr-form-body{padding-right:0}
-  & .step-card{width:calc(100cqi - 48px);max-width:100%;box-sizing:border-box}
-  & .step-card{flex:none;min-width:0}
+  & .fr-form-body{--fasrun-control-height:38px;--fasrun-control-radius:9px;--fasrun-control-font:13.5px;display:flex;flex-direction:column}
+  & .step-card{width:100%;box-sizing:border-box;flex:none;min-width:0}
   & h3{margin:0}
   & button:not(:disabled){cursor:pointer}
   & .seg-tab:disabled{cursor:not-allowed;opacity:.6}
@@ -221,9 +219,6 @@ export const workCreateStyles = `
   @media(prefers-reduced-motion:no-preference){& .wc-machines{scroll-behavior:smooth}}
   @container(max-width:620px){& .wc-machines .choice-card{flex-basis:82%}}
   @media(max-width:720px){
-   & .fr-form-body{padding:18px 14px 28px}
-   & .fr-form-body{padding-right:0}
-   & .step-card{width:calc(100cqi - 28px)}
    & .step-card{padding:14px}
    & .step-head-left{flex-wrap:wrap;gap:6px}
    & :is(.two-col-fields,.option-grid-3,.option-grid-2){grid-template-columns:minmax(0,1fr)}

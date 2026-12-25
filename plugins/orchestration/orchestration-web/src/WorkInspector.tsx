@@ -1,3 +1,4 @@
+import type { WorkExecutor } from '@fasrun/plugin-orchestration-common';
 import { ControlFlow, PlanSide, type Flow } from './WorkControlFlow.js';
 import { runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
@@ -131,7 +132,7 @@ export interface InspectorContext {
   canObserve?: boolean;
   intervene?: (action: Intervention) => Promise<void>;
   loadLogs?: (id: string, signal: AbortSignal) => Promise<LogFrame[]>;
-  planned?: MachineInfo & { branch?: string; auto: boolean; executor: 'auto' };
+  planned?: MachineInfo & { branch?: string; auto: boolean; executor: 'auto' | WorkExecutor };
   intakeMs?: number;
   intakeConfirmationMs?: number;
   frontSteps?: { catalogKey: string; createdAt: string; updatedAt: string }[];

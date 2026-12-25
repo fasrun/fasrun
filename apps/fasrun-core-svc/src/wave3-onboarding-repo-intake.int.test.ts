@@ -979,7 +979,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const otherNode = await register('other-team', 'a', secondTeam.id);
       const spare = await register('spare', 'b', teamId);
       const chosen = await register('chosen', 'c', teamId);
-      const options = await request<{ nodes: { id: string }[] }>(catalogPath);
+      const options = await request<{ nodes: { id: string; name: string }[] }>(catalogPath);
+      expect(options).toMatchObject({
+        modelsByExecutor: { agy: expect.arrayContaining(['gemini-2.5-pro']) as unknown },
+      });
+      expect(options.nodes.find((n) => n.id === chosen)).toMatchObject({
+        executors: [{ executorKey: 'agy', personalSubscriptionLoggedIn: true }],
+      });
       expect(options.nodes.map((n) => n.id).sort()).toEqual([chosen, spare].sort());
       const pinned = (nodeId: string) => ({
         ...submission,
@@ -987,6 +993,27 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         launch: { ...launch, endMode: 'open_pr', placement: { nodeId } },
       });
       await request(works, pinned(otherNode), memberId, 409);
+      const pinExecutor = (nodeId: string, executor: string) => ({
+        ...pinned(nodeId),
+        launch: { ...pinned(nodeId).launch, executor },
+      });
+      expect(JSON.stringify(await request(works, pinExecutor(chosen, 'claude-code'), memberId, 409))).toContain(
+        '所选机器未安装 Claude Code',
+      );
+      await request(works, pinExecutor(chosen, 'unsupported'), memberId, 422);
+      await request(
+        works,
+        {
+          ...pinned(chosen),
+          launch: {
+            ...pinned(chosen).launch,
+            executor: 'agy',
+            modelSelection: { mode: 'explicit', model: 'gpt-5-codex' },
+          },
+        },
+        memberId,
+        403,
+      );
       const placed = await request<{ work: { id: string } }>(works, pinned(chosen), memberId, 201);
       expect(await request(works + '/' + placed.work.id + '?context=1')).toMatchObject({
         planned: { machine: 'chosen', auto: false, executor: 'auto', ownMachine: true },
@@ -1107,6 +1134,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const failedWork = todos.find((t) => t.workId !== direct && t.workId !== synced)!.workId;
       let attempts = 0;
       const frames: string[] = [];
+      const executorFrames = new Map<string, { executor: unknown; model: unknown }>();
       const deliver = {
         linesChanged: 1,
         commitSha,
@@ -1142,7 +1170,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           maxConcurrency: 1,
           certFingerprint: certs.clientFingerprint,
           enabledCallModes: ['team_api'],
-          executors: [{ executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false }],
+          executors: [
+            { executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false },
+            { executor: 'agy', version: '1.5.26', personalSubscriptionLoggedIn: false },
+            { executor: 'claude-code', version: '2.0.0', personalSubscriptionLoggedIn: false },
+          ],
         },
         onFrameReceived(frame) {
           if (frame.kind === 'input_answer') {
@@ -1170,6 +1202,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             client.sendFrame({ kind, runId: frame.runId!, payload: { ...payload, traceId, parentSpanId } });
           send('status', { status: 'running' });
           send('log', { text: 'test log token=should-be-hidden' });
+          if (frame.payload.executorKey === 'agy') {
+            executorFrames.set(String(workId), { executor: frame.payload.executorKey, model: frame.payload.model });
+            return;
+          }
           if (workId === failedWork) {
             attempts++;
             if (attempts <= 2) send('status', { status: 'failed', exitCode: 1 });
@@ -1470,7 +1506,34 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await request(works + '/' + failedWork + '/cancel', {});
         await vi.waitFor(() => expect(frames.filter((f) => f === 'cancel')).toHaveLength(2));
         expect(await request(works + '/' + failedWork)).toMatchObject({ status: 'cancelled' });
-        expect(issued).toBe(6);
+        // Select a real connected node and an executor outside the default Codex chain.
+        const connected = await request<typeof options>(catalogPath);
+        const nodeId = connected.nodes.find((n) => n.name === 'test-node')!.id;
+        expect(
+          JSON.stringify(
+            await request(works, { ...pinExecutor(nodeId, 'agy'), callMode: 'personal_subscription' }, memberId, 409),
+          ),
+        ).toContain('所选机器未登录 Google Antigravity CLI 个人订阅');
+        for (const executor of ['claude-code', 'codex']) {
+          const created = await request<{ work: { id: string } }>(works, pinExecutor(nodeId, executor), memberId, 201);
+          expect(await context(created.work.id)).toMatchObject({ planned: { executor } });
+          await request(works + '/' + created.work.id + '/cancel', {});
+        }
+        const agy = (await request<{ work: { id: string } }>(works, pinExecutor(nodeId, 'agy'), memberId, 201)).work.id;
+        await resolveGate(agy, 'waiting_input', 'confirm');
+        await resolveGate(agy, 'spec_review', 'approve');
+        await vi.waitFor(() => expect(executorFrames.get(agy)).toEqual({ executor: 'agy', model: 'gemini-2.5-pro' }), {
+          timeout: 5000,
+        });
+        const agyRun = await core.environmentRepository.findRunById(orgId, (await context(agy)).latestExecutionId);
+        expect(agyRun).toMatchObject({
+          nodeId,
+          executorKey: 'agy',
+          resolvedModel: 'gemini-2.5-pro',
+          reasoningEffort: null,
+        });
+        await request(works + '/' + agy + '/cancel', {});
+        expect(issued).toBe(7);
         expect(revoked.size).toBe(issued);
         expect(receivedKeys).toEqual(new Set([...revoked].map((id) => 'fixture-' + id)));
         expect((await request<{ items: unknown[] }>('entry/v1/todos?status=pending')).items).not.toContainEqual(

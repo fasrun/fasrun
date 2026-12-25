@@ -78,6 +78,10 @@ export const FASRUN_DRAWER_CSS = `
       font: 400 13px/1.5 var(--fasrun-font-sans) !important;
       gap: 12px !important;
     }
+    /* The scroll body owns its padding. Keep the footer border flush with it. */
+    .fr-drawer-form:has(> .fr-form-body) {
+      gap: 0 !important;
+    }
     .fr-form-card, .fr-section-heading {
       padding: 14px 16px !important;
       gap: 12px !important;

@@ -1,3 +1,4 @@
+import { workExecutorNames as executors } from '@fasrun/plugin-orchestration-common';
 import { runModel } from './run-model.js';
 import { terminalIdentity } from './terminal-stream.js';
 import { RunTerminal } from './RunTerminal.js';
@@ -34,7 +35,6 @@ type Props = {
   loading: boolean;
   failed: boolean;
 };
-const executors = { 'claude-code': 'Claude Code', codex: 'Codex', agy: 'Google Antigravity' };
 export function displayRunBranch(branch: string, id: string, key?: string) {
   const prefix = 'fasrun/' + id + '/';
   if (!branch.startsWith(prefix + 'attempt-')) return branch;
@@ -69,8 +69,10 @@ export function runSummary({ work, run, canViewCost, planned, loading, failed }:
   return {
     agent: run?.executorKey
       ? executors[run.executorKey]
-      : planned?.executor === 'auto' && !run
-        ? '自动选择执行器'
+      : planned?.executor && !run
+        ? planned.executor === 'auto'
+          ? '自动选择执行器'
+          : executors[planned.executor]
         : '执行器待定',
     machine:
       machineLabel ||

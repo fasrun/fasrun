@@ -1,5 +1,6 @@
 import { createConnectInboxRepository, type githubClient, type GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
 import { assertHumanApprovalActor } from '@fasrun/plugin-orchestration-backend';
+import { pinnedExecutorIssue } from './work-executors.js';
 import { resolveExecutionModel } from '@fasrun/plugin-environment-backend';
 import { EvaluateMergeRiskInputSchema } from '@fasrun/plugin-orchestration-common';
 import type { RiskGradedMergeService } from '@fasrun/plugin-orchestration-backend';
@@ -47,6 +48,9 @@ import { createKnowledgeRepository, withOrganizationLock } from '@fasrun/plugin-
 import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
 import {
   WorkLaunchSchema,
+  isDocumentationGoal,
+  workExecutorNames,
+  modelMatchesExecutor,
   type WorkRecord,
   type StepRunRecord,
   type PlanDocument,
@@ -534,9 +538,16 @@ export function createWorkLifecycle(deps: Deps) {
         const template = setting?.defaultEnvTemplateId
           ? await env.findEnvTemplateById(orgId, setting.defaultEnvTemplateId)
           : (await env.listEnvTemplates(orgId))[0];
-        const chainEntry = template?.executorChain.flatMap((c) => Array.from({ length: c.maxAttempts }, () => c))[
-          index
-        ];
+        const requested = launch?.executor && launch.executor !== 'auto' ? launch.executor : undefined;
+        const configured = template?.executorChain ?? [];
+        // Keep the template's retry limits. An explicit model must never move to another provider.
+        const executorChain = requested
+          ? [
+              configured.find((c) => c.executor === requested) ?? { executor: requested, maxAttempts: 2 },
+              ...(launch?.modelSelection.mode === 'explicit' ? [] : configured.filter((c) => c.executor !== requested)),
+            ]
+          : configured;
+        const chainEntry = executorChain.flatMap((c) => Array.from({ length: c.maxAttempts }, () => c))[index];
         const executor = chainEntry?.executor;
         if (!template || !executor || !repo || !setting || (setting.teamId && setting.teamId !== work!.teamId)) {
           if (queued) await release(queued, 'cancelled');
@@ -544,6 +555,20 @@ export function createWorkLifecycle(deps: Deps) {
             s,
             !executor && template ? '执行链已耗尽，请检查日志后重试。' : '请检查仓库归属与默认执行环境。',
           );
+        }
+        if (requested && launch && launch.placement !== 'auto') {
+          const node = await env.findNodeById(orgId, launch.placement.nodeId);
+          const reason = pinnedExecutorIssue(
+            node,
+            member,
+            executor,
+            work!.callMode === 'personal_subscription',
+            template,
+          );
+          if (reason) {
+            if (queued) await release(queued, 'cancelled');
+            return needHuman(s, reason);
+          }
         }
         const attemptNumber = queued?.attemptNumber ?? Math.max(0, ...runs.map((r) => r.attemptNumber)) + 1;
         const policy = policyFor((await knowledge.getLatestFasfileCache(orgId, repo))?.rawContent ?? '');
@@ -562,8 +587,11 @@ export function createWorkLifecycle(deps: Deps) {
             chainEntry,
             workSelection: launch?.modelSelection,
             isHighRiskPath: paths.some(policy.highRisk),
-            documentationOnly: /^(?:docs?[:：]|仅(?:文档|配置))|(?:只|仅)修改?\s*\S+\.md/i.test(goal),
+            documentationOnly: isDocumentationGoal(goal),
           });
+          if (routing.resolvedModel && !modelMatchesExecutor(executor, routing.resolvedModel))
+            throw new Error('模型与执行器 ' + workExecutorNames[executor] + ' 不匹配，请检查模型配置。');
+          if (executor === 'agy') routing = { ...routing, reasoningEffort: null };
         } catch (error) {
           if (queued) await release(queued, 'cancelled');
           return needHuman(s, error instanceof Error ? error.message : '模型路由失败');

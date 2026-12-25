@@ -94,6 +94,12 @@ export {
 export {
   CreateScheduleRuleInputSchema,
   WorkLaunchSchema,
+  type WorkExecutor,
+  workExecutorNames,
+  workExecutorModels,
+  modelMatchesExecutor,
+  executorUnavailable,
+  isDocumentationGoal,
   type WorkLaunch,
   type WorkCreateOptions,
   CreateWorkbenchWorkInputSchema,

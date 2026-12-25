@@ -55,6 +55,11 @@ it('routes deterministically by risk, intent, size and retry', () => {
   ).toBe('gpt-local');
   expect(() => resolve({ ...input, template: { allowedModels: ['claude-x'] } })).toThrow(/白名单/);
 });
+it('routes Claude CLI aliases only to Claude Code under a restricted template', () => {
+  const template = { allowedModels: ['sonnet'] };
+  expect(resolve({ ...input, executorKey: 'claude-code', template }).resolvedModel).toBe('sonnet');
+  expect(() => resolve({ ...input, template })).toThrow(/白名单/);
+});
 it('allows local defaults only for unrestricted subscriptions', () => {
   const cli = { ...input, workSelection: { mode: 'cli_default' }, callMode: 'personal_subscription' } as const;
   expect(resolve(cli)).toMatchObject({ resolvedModel: null, modelTier: 'cli_default' });

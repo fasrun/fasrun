@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { WorkCreateOptions, WorkLaunch } from '@fasrun/plugin-orchestration-common';
+import {
+  executorUnavailable,
+  isDocumentationGoal,
+  modelMatchesExecutor,
+  workExecutorModels,
+  workExecutorNames,
+  type WorkExecutor,
+  type WorkCreateOptions,
+  type WorkLaunch,
+} from '@fasrun/plugin-orchestration-common';
 import {
   Button,
   Select,
@@ -426,25 +435,59 @@ function NewWorkForm({
   const submitting = useRef(false);
 
   const personal = callMode === 'personal_subscription';
-  const [modelMode, setModelMode] = useState('auto');
-  const [model, setModel] = useState('');
-  const [effort, setEffort] = useState<'low' | 'medium' | 'high'>('medium');
-  const localAllowed = personal && !data?.allowedModels?.length && !data?.fixedModel;
-  const selection = modelMode === 'cli_default' && !localAllowed ? 'auto' : modelMode;
-  const modelOptions =
-    data?.executorKey === 'agy'
-      ? ['gemini-2.5-pro', 'gemini-2.5-flash']
-      : data?.executorKey === 'claude-code'
-        ? ['claude-sonnet-4-5', 'claude-opus-4-5', 'claude-haiku-4-5']
-        : ['gpt-5-codex', 'gpt-5-codex-mini', 'gpt-5.2-codex'];
-  const estimate =
-    workType === 'exploration'
-      ? '高阶档（frontier）'
-      : workType === 'maintenance' && ['small', 'clarify'].includes(level)
-        ? '轻量档（fast）'
-        : '均衡档（balanced）';
-
   const [nodeId, setNodeId] = useState<string | null>(null);
+  const [executor, setExecutor] = useState<WorkExecutor | 'auto'>('auto');
+  const [choice, setChoice] = useState('auto');
+  const [customId, setCustomId] = useState('');
+  const [effort, setEffort] = useState<'low' | 'medium' | 'high'>('medium');
+  const activeExecutor = executor === 'auto' ? (data?.executorKey ?? 'codex') : executor;
+  const executorName = workExecutorNames[activeExecutor];
+  const restricted = data?.modelRestricted ?? !!data?.allowedModels?.length;
+  const preview = data?.modelPreviews?.[activeExecutor];
+  const fixedModel = preview?.fixed ?? (activeExecutor === data?.executorKey ? data.fixedModel : undefined);
+  const localAllowed = personal && !restricted && !fixedModel;
+  const models = (
+    data?.modelsByExecutor?.[activeExecutor] ??
+    (restricted ? (data?.allowedModels ?? []) : workExecutorModels[activeExecutor])
+  ).filter((m) => modelMatchesExecutor(activeExecutor, m) && (!restricted || data?.allowedModels?.includes(m)));
+  const selection = choice === 'auto' || choice === 'cli_default' ? choice : 'explicit';
+  const model = choice === 'custom' ? customId.trim() : choice.slice(3);
+  const tier =
+    workType === 'exploration'
+      ? 'frontier'
+      : (workType === 'maintenance' && ['small', 'clarify'].includes(level)) || isDocumentationGoal(goal || title)
+        ? 'fast'
+        : 'balanced';
+  const estimate = { fast: '轻量档', balanced: '均衡档', frontier: '高阶档' }[tier];
+  const predicted = preview ? preview[tier] : models[0];
+  const strategy =
+    selection === 'cli_default' || (personal && preview?.personalDefault)
+      ? '跟随本机 CLI 默认'
+      : fixedModel
+        ? '模板固定模型 · ' + fixedModel
+        : predicted
+          ? estimate + '（' + predicted + '）· 失败自动升档'
+          : '没有可用模型，请检查白名单';
+  function chooseExecutor(next: typeof executor) {
+    if (next !== executor) {
+      setExecutor(next);
+      resetModel();
+    }
+    setError('');
+  }
+  function resetModel() {
+    setChoice('auto');
+    setCustomId('');
+    setEffort('medium');
+  }
+  function selectMode(mode: ModelCallMode, id = nodeId) {
+    setError('');
+    setCallMode(mode);
+    if (mode !== 'personal_subscription' && choice === 'cli_default') resetModel();
+    if (executor !== 'auto' && executorUnavailable(data?.nodes ?? [], id, executor, mode === 'personal_subscription')) {
+      chooseExecutor('auto');
+    }
+  }
   const machine = data?.nodes.find((n) => n.id === nodeId);
   const machineName = machine?.name ?? '自动调度';
   const personalAvailable = machine ? machine.personal : data?.nodes.some((n) => n.personal);
@@ -452,8 +495,7 @@ function NewWorkForm({
     const mode = !n ? callMode : personal && !n.personal ? 'team_api' : !n.teamApi ? 'personal_subscription' : callMode;
     const apply = () => {
       setNodeId(n?.id ?? null);
-      setCallMode(mode);
-      setError('');
+      selectMode(mode, n?.id ?? null);
     };
     if (mode === callMode) apply();
     else
@@ -484,6 +526,7 @@ function NewWorkForm({
     goal ||
     kind !== 'ticket' ||
     repoKey(initial) !== repoKey(target) ||
+    executor !== 'auto' ||
     selection !== 'auto' ||
     workType !== 'feature' ||
     processId !== defaultProcessId ||
@@ -498,6 +541,8 @@ function NewWorkForm({
   }, [dirty, onDraftChange]);
   function reset() {
     setNodeId(null);
+    setExecutor('auto');
+    resetModel();
     setTarget(initial);
     setKind('ticket');
     setReference(undefined);
@@ -521,6 +566,8 @@ function NewWorkForm({
     const apply = () => {
       if (changed) {
         setNodeId(null);
+        setExecutor('auto');
+        resetModel();
         setTarget(next);
         setProcess('');
         setLevelOverride(undefined);
@@ -573,6 +620,10 @@ function NewWorkForm({
       setError('仓库自主等级超过组织上限，请先更新仓库设置。');
       return;
     }
+    if (executor !== 'auto') {
+      const reason = executorUnavailable(data?.nodes ?? [], nodeId, executor, personal);
+      if (reason) return setError(reason);
+    }
     if (personal && !personalAvailable) {
       setError('个人订阅节点不可用，请重新加载或明确选择团队 API。');
       return;
@@ -606,9 +657,10 @@ function NewWorkForm({
       selection === 'explicit' &&
       (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(model) ||
         model === 'unknown' ||
-        (data?.allowedModels?.length && !data.allowedModels.includes(model)))
+        !modelMatchesExecutor(activeExecutor, model) ||
+        (restricted && !data?.allowedModels?.includes(model)))
     ) {
-      setError('请输入符合环境白名单的模型 ID。');
+      setError('请输入与当前执行器匹配且符合白名单的模型 ID。');
       return;
     }
     // Coalesce synchronous submissions. The host owns the in-flight lock and
@@ -633,14 +685,14 @@ function NewWorkForm({
             launch: {
               modelSelection:
                 selection === 'explicit'
-                  ? { mode: 'explicit', model, reasoningEffort: effort }
+                  ? { mode: 'explicit', model, ...(activeExecutor !== 'agy' ? { reasoningEffort: effort } : {}) }
                   : selection === 'cli_default'
                     ? { mode: 'cli_default' }
                     : { mode: 'auto' },
               ...(reference ? { reference: { kind, id: reference.id } } : {}),
               ...(data.branch ? { branch: data.branch } : {}),
               placement: nodeId ? { nodeId } : 'auto',
-              executor: 'auto',
+              executor,
               permission: 'policy',
               specLevel: level,
               endMode: clarify ? 'clarify_only' : end,
@@ -831,31 +883,55 @@ function NewWorkForm({
             step={3}
             title="由谁执行"
             hint="执行器与权限"
-            summary={'自动 · ' + (personal ? '个人订阅' : '团队 API')}
+            summary={(executor === 'auto' ? '自动' : executorName) + ' · ' + (personal ? '个人订阅' : '团队 API')}
           >
             <div className="seg-bar" role="group" aria-label="执行器">
-              <button type="button" className="seg-tab" disabled>
-                <ProviderLogo platform="claude-code" size={17} />
-                Claude Code
-              </button>
-              <button type="button" className="seg-tab" disabled>
-                <ProviderLogo platform="codex" size={15} />
-                Codex
-              </button>
-              <button type="button" className="seg-tab" disabled>
-                <ProviderLogo platform="google-antigravity" size={21} />
-                Google Antigravity CLI
-              </button>
-              <button type="button" className="seg-tab active dark-text" aria-disabled aria-pressed>
-                <Settings size={14} />
-                按团队策略自动选择
-              </button>
+              {(['claude-code', 'codex', 'agy', 'auto'] as const).map((key) => {
+                const reason =
+                  key === 'auto' ? undefined : executorUnavailable(data?.nodes ?? [], nodeId, key, personal);
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    className={'seg-tab' + (executor === key ? ' active' : '') + (key === 'auto' ? ' dark-text' : '')}
+                    aria-pressed={executor === key}
+                    disabled={!!reason}
+                    title={reason}
+                    onClick={() => chooseExecutor(key)}
+                  >
+                    {key === 'auto' ? (
+                      <Settings size={14} />
+                    ) : (
+                      <ProviderLogo
+                        platform={key === 'agy' ? 'google-antigravity' : key}
+                        size={{ 'claude-code': 17, codex: 15, agy: 21 }[key]}
+                      />
+                    )}
+                    {key === 'auto' ? '按团队策略自动选择' : workExecutorNames[key]}
+                  </button>
+                );
+              })}
             </div>
             <div className="two-col-fields">
               <label className="field-block">
                 <span className="field-label">模型</span>
-                <Select aria-label="模型" disabled>
-                  <option>团队默认（推荐）</option>
+                <Select
+                  aria-label="模型"
+                  disabled={!data}
+                  value={choice}
+                  onValueChange={(next) => {
+                    setChoice(next);
+                    setError('');
+                  }}
+                >
+                  <option value="auto">自动按复杂度选择（推荐）</option>
+                  {localAllowed && <option value="cli_default">跟随本机 CLI 默认</option>}
+                  {models.map((m) => (
+                    <option key={m} value={'id:' + m}>
+                      {m}
+                    </option>
+                  ))}
+                  <option value="custom">自定义模型 ID…</option>
                 </Select>
               </label>
               <label className="field-block">
@@ -864,7 +940,39 @@ function NewWorkForm({
                   <option>按组织与仓库策略执行</option>
                 </Select>
               </label>
+              {choice === 'custom' && (
+                <label className="field-block">
+                  <span className="field-label">模型 ID</span>
+                  <input
+                    aria-label="模型 ID"
+                    className="field-input"
+                    placeholder={'输入 ' + executorName + ' 模型 ID'}
+                    value={customId}
+                    maxLength={128}
+                    onChange={(e) => setCustomId(e.target.value)}
+                  />
+                </label>
+              )}
+              {selection === 'explicit' && activeExecutor !== 'agy' && (
+                <label className="field-block">
+                  <span className="field-label">推理强度</span>
+                  <Select
+                    aria-label="推理强度"
+                    value={effort}
+                    onValueChange={(next) => setEffort(next as typeof effort)}
+                  >
+                    <option value="low">低</option>
+                    <option value="medium">中</option>
+                    <option value="high">高</option>
+                  </Select>
+                </label>
+              )}
             </div>
+            {data && selection !== 'explicit' && (
+              <p className="policy-note" aria-live="polite">
+                预计：{executorName} · {strategy}
+              </p>
+            )}
             <div className="field-block">
               <span className="field-label">模型调用方式</span>
               <div className="option-grid-2">
@@ -873,7 +981,7 @@ function NewWorkForm({
                   icon={KeyRound}
                   title="个人订阅（本机）"
                   selected={personal}
-                  onClick={personalAvailable ? () => setCallMode('personal_subscription') : undefined}
+                  onClick={personalAvailable ? () => selectMode('personal_subscription') : undefined}
                 >
                   {personalAvailable
                     ? '仅用于你发起的工作，凭据保留在自己的机器上，不计入团队预算。'
@@ -886,61 +994,11 @@ function NewWorkForm({
                   icon={Plug}
                   title="团队 API"
                   selected={!personal}
-                  onClick={machine && !machine.teamApi ? undefined : () => setCallMode('team_api')}
+                  onClick={machine && !machine.teamApi ? undefined : () => selectMode('team_api')}
                 >
                   经模型网关调用，计入团队预算。执行器只拿短时令牌。
                 </Choice>
               </div>
-              {data && (
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <label>
-                    模型策略{' '}
-                    <select aria-label="模型策略" value={selection} onChange={(e) => setModelMode(e.target.value)}>
-                      <option value="auto">自动按复杂度选择（推荐）</option>
-                      <option value="explicit">指定模型</option>
-                      {localAllowed && <option value="cli_default">跟随本机 CLI 默认</option>}
-                    </select>
-                  </label>
-                  {selection === 'explicit' ? (
-                    <>
-                      <label>
-                        {data.executorKey} 模型 ID{' '}
-                        <input
-                          aria-label="模型 ID"
-                          list="work-models"
-                          value={model}
-                          onChange={(e) => setModel(e.target.value.trim())}
-                        />
-                      </label>
-                      <datalist id="work-models">
-                        {(data.allowedModels?.length ? data.allowedModels : modelOptions).map((m) => (
-                          <option key={m} value={m} />
-                        ))}
-                      </datalist>
-                      <label>
-                        推理强度{' '}
-                        <select
-                          aria-label="推理强度"
-                          value={effort}
-                          onChange={(e) => setEffort(e.target.value as typeof effort)}
-                        >
-                          <option value="low">低</option>
-                          <option value="medium">中</option>
-                          <option value="high">高</option>
-                        </select>
-                      </label>
-                    </>
-                  ) : (
-                    <p className="policy-note">
-                      {selection === 'cli_default'
-                        ? '按节点 CLI 配置执行'
-                        : data.fixedModel
-                          ? '模板固定模型 · ' + data.fixedModel
-                          : '预计：' + estimate + ' · 失败自动升档'}
-                    </p>
-                  )}
-                </div>
-              )}
             </div>
           </Step>
           <Step step={4} title="做什么" hint="标题、描述与规格层级" summary={levelSummary}>
