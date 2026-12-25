@@ -275,7 +275,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                     callMode,
                     ...(key && typeof gateway === 'string' ? { modelScopedApiKey: key, modelGatewayUrl: gateway } : {}),
                     ...(modelId(model) ? { model } : {}),
-                    ...(effort === 'high' || effort === 'low' || effort === 'medium'
+                    ...(effort === 'xhigh' || effort === 'high' || effort === 'low' || effort === 'medium'
                       ? { reasoningEffort: effort }
                       : {}),
                     prompt: input,

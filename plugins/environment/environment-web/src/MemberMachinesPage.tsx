@@ -65,6 +65,7 @@ export interface MemberMachineItem {
   readonly lastSeenAt?: string;
   readonly runtimeLabels?: Readonly<Record<string, string>>;
   readonly executors?: readonly string[];
+  readonly executorModelCounts?: Readonly<Record<string, number>>;
   readonly teamIds?: readonly string[];
   readonly revision?: number;
   readonly canConfigure?: boolean;

@@ -5,7 +5,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { it, expect, vi } from 'vitest';
 import type { NodeStreamFrame } from '@fasrun/plugin-environment-common';
 import { createDispatchHandler } from './node-dispatch.js';
-import { executors, runtimeLabels } from './node-capabilities.js';
+import { discoverModels, executors, runtimeLabels } from './node-capabilities.js';
 
 it('detects version labels and checks only local login state with silent CLI probes', { timeout: 20000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'fasrun-probe-'));
@@ -289,3 +289,54 @@ it.runIf(process.platform === 'darwin')(
     }
   },
 );
+
+it('discovers bounded model catalogs without forwarding instructions or diagnostics', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'fasrun-models-'));
+  try {
+    const cmd = join(root, 'probe');
+    const json = cmd + '.json';
+    writeFileSync(
+      cmd,
+      '#!/bin/sh\ncase "$*" in\nmodels) printf "Fetching available models...\\ngemini-4-neon-high\\tGemini Neon (High)\\ngemini-4-neon-high\\tduplicate\\nbad id\\tinvalid\\n";;\n"debug models") cat "$0.json";;\n*) exit 1;;\nesac\n',
+      { mode: 0o700 },
+    );
+    expect(await discoverModels('agy', cmd)).toEqual([{ id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' }]);
+    writeFileSync(
+      json,
+      JSON.stringify({
+        models: [
+          { slug: 'hidden', visibility: 'hide', priority: 0 },
+          { slug: 'legacy' },
+          { slug: 'secondary', priority: 10, visibility: 'list' },
+          {
+            slug: 'gpt-6.3-astra',
+            display_name: 'GPT-6.3-Astra',
+            priority: 1,
+            visibility: 'list',
+            model_messages: 'a'.repeat(1100000),
+            base_instructions: 'private',
+            default_reasoning_level: 'xhigh',
+            supported_reasoning_levels: [
+              { effort: 'low', description: 'hidden' },
+              { effort: 'xhigh' },
+              { effort: 'max' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(await discoverModels('codex', cmd)).toEqual([
+      { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', defaultEffort: 'xhigh', supportedEfforts: ['low', 'xhigh'] },
+      { id: 'secondary', label: 'secondary' },
+    ]);
+    writeFileSync(json, JSON.stringify({ models: Array.from({ length: 110 }, (_, i) => ({ slug: 'old-' + i })) }));
+    expect(await discoverModels('codex', cmd)).toHaveLength(100);
+    writeFileSync(json, 'not JSON');
+    expect(await discoverModels('codex', cmd)).toEqual([]);
+    writeFileSync(cmd, '#!/bin/sh\nprintf "model\\tname\\n"; exit 1\n');
+    expect(await discoverModels('agy', cmd)).toEqual([]);
+    expect(await discoverModels('codex', join(root, 'missing'))).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

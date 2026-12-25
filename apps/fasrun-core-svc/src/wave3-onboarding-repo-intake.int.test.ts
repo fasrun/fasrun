@@ -981,7 +981,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const chosen = await register('chosen', 'c', teamId);
       const options = await request<{ nodes: { id: string; name: string }[] }>(catalogPath);
       expect(options).toMatchObject({
-        modelsByExecutor: { agy: expect.arrayContaining(['gemini-2.5-pro']) as unknown },
+        modelsByExecutor: { agy: expect.arrayContaining([{ id: 'gemini-2.5-pro' }]) as unknown },
       });
       expect(options.nodes.find((n) => n.id === chosen)).toMatchObject({
         executors: [{ executorKey: 'agy', personalSubscriptionLoggedIn: true }],
@@ -1172,7 +1172,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           enabledCallModes: ['team_api'],
           executors: [
             { executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false },
-            { executor: 'agy', version: '1.5.26', personalSubscriptionLoggedIn: false },
+            {
+              executor: 'agy',
+              version: '1.5.26',
+              personalSubscriptionLoggedIn: false,
+              models: [{ id: 'gemini-neon-medium', label: 'Gemini Neon (Medium)' }],
+            },
             { executor: 'claude-code', version: '2.0.0', personalSubscriptionLoggedIn: false },
           ],
         },
@@ -1508,6 +1513,29 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         expect(await request(works + '/' + failedWork)).toMatchObject({ status: 'cancelled' });
         // Select a real connected node and an executor outside the default Codex chain.
         const connected = await request<typeof options>(catalogPath);
+        expect(connected).toMatchObject({
+          modelsByExecutor: { agy: [{ id: 'gemini-neon-medium', label: 'Gemini Neon (Medium)' }] },
+        });
+        client.sendFrame({
+          kind: 'heartbeat',
+          payload: {
+            executors: [
+              { executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false },
+              {
+                executor: 'agy',
+                version: '1.5.26',
+                personalSubscriptionLoggedIn: false,
+                models: [{ id: 'gemini-4-neon-medium' }],
+              },
+              { executor: 'claude-code', version: '2.0.0', personalSubscriptionLoggedIn: false },
+            ],
+          },
+        });
+        await vi.waitFor(async () =>
+          expect(await request<typeof options>(catalogPath)).toMatchObject({
+            modelsByExecutor: { agy: [{ id: 'gemini-4-neon-medium' }] },
+          }),
+        );
         const nodeId = connected.nodes.find((n) => n.name === 'test-node')!.id;
         expect(
           JSON.stringify(
@@ -1522,14 +1550,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         const agy = (await request<{ work: { id: string } }>(works, pinExecutor(nodeId, 'agy'), memberId, 201)).work.id;
         await resolveGate(agy, 'waiting_input', 'confirm');
         await resolveGate(agy, 'spec_review', 'approve');
-        await vi.waitFor(() => expect(executorFrames.get(agy)).toEqual({ executor: 'agy', model: 'gemini-2.5-pro' }), {
-          timeout: 5000,
-        });
+        await vi.waitFor(
+          () => expect(executorFrames.get(agy)).toEqual({ executor: 'agy', model: 'gemini-4-neon-medium' }),
+          {
+            timeout: 5000,
+          },
+        );
         const agyRun = await core.environmentRepository.findRunById(orgId, (await context(agy)).latestExecutionId);
         expect(agyRun).toMatchObject({
           nodeId,
           executorKey: 'agy',
-          resolvedModel: 'gemini-2.5-pro',
+          resolvedModel: 'gemini-4-neon-medium',
           reasoningEffort: null,
         });
         await request(works + '/' + agy + '/cancel', {});

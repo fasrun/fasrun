@@ -43,7 +43,9 @@ export function launchModelOptions(template: ExecutionEnvTemplateRecord | undefi
     const tiers = template?.modelRouting?.tiers;
     const configured = Object.values(tiers ?? {}).map((t) => t?.[executorKey]?.model);
     const candidates = [chainEntry?.model, ...configured, ...workExecutorModels[executorKey], ...allowedModels];
-    modelsByExecutor[executorKey] = [...new Set(candidates.filter((id): id is string => !!id && eligible(id)))];
+    modelsByExecutor[executorKey] = [...new Set(candidates.filter((id): id is string => !!id && eligible(id)))].map(
+      (id) => ({ id }),
+    );
     if (!template) continue;
     // Run the dispatch router with a representative input per tier, including custom tiers and both allowlists.
     const preview = (workType: string) => {

@@ -41,7 +41,17 @@ export const QueueReasonSchema = z.enum(QUEUE_REASONS);
 export type QueueReason = z.infer<typeof QueueReasonSchema>;
 
 const modelId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/);
-const effort = z.enum(['low', 'medium', 'high']);
+const effort = z.enum(['low', 'medium', 'high', 'xhigh']);
+export type ReasoningEffort = z.infer<typeof effort>;
+export const ExecutorModelSchema = z
+  .object({
+    id: modelId,
+    label: z.string().trim().min(1).max(160).optional(),
+    defaultEffort: effort.optional(),
+    supportedEfforts: z.array(effort).max(8).optional(),
+  })
+  .strict();
+export type ExecutorModel = z.infer<typeof ExecutorModelSchema>;
 const modelRouting = z
   .object({
     mode: z.enum(['auto', 'fixed']),
@@ -126,13 +136,15 @@ export interface ExecutionEnvTemplateRecord {
   readonly version: number;
 }
 
-export const InstalledExecutorSchema = z
+export const NodeExecutorDeclarationSchema = z
   .object({
     executor: ExecutorKeySchema,
     version: z.string().min(1),
     personalSubscriptionLoggedIn: z.boolean().default(false),
+    models: z.array(ExecutorModelSchema).max(100).optional(),
   })
   .strict();
+export const InstalledExecutorSchema = NodeExecutorDeclarationSchema;
 export type InstalledExecutor = z.infer<typeof InstalledExecutorSchema>;
 
 export const ExecutionNodeDeclarationSchema = z
@@ -188,7 +200,7 @@ export interface ExecutionModelFields {
   requestedModel?: string | null;
   resolvedModel?: string | null;
   actualModel?: string | null;
-  reasoningEffort?: 'low' | 'medium' | 'high' | null;
+  reasoningEffort?: ReasoningEffort | null;
   modelTier?: 'fast' | 'balanced' | 'frontier' | 'explicit' | 'cli_default' | null;
   modelRoutingReason?: string | null;
 }

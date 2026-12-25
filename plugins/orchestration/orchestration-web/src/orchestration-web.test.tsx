@@ -915,6 +915,100 @@ it('creates a scoped launch only after a ticket is selected and retains the lega
   expect(load.mock.calls.at(-1)?.[2].aborted).toBe(true);
 });
 
+it('selects node models and supported efforts and resets on machine or executor changes', async () => {
+  const submit = vi.fn<(data: CreateWorkFormValues) => void>();
+  const base = { owned: true, online: true, teamApi: true, personal: true, active: 0, capacity: 1 };
+  const { container, unmount } = renderElement(
+    <CreateWorkPage
+      inDrawer
+      orgName="组织"
+      initialTitle="实现筛选"
+      teams={[{ teamId: 'team', teamName: '团队' }]}
+      repos={[{ teamId: 'team', repo: 'org/app', defaultProcessKey: '', defaultAutonomyLevel: 'L2' }]}
+      loadOptions={() =>
+        Promise.resolve({
+          branch: 'main',
+          references: [],
+          knowledge: [],
+          nodes: [
+            {
+              ...base,
+              id: 'first',
+              name: '笔记本',
+              executors: [
+                {
+                  executorKey: 'codex',
+                  personalSubscriptionLoggedIn: true,
+                  models: [
+                    {
+                      id: 'gpt-6.3-astra',
+                      label: 'GPT-6.3-Astra',
+                      supportedEfforts: ['low', 'xhigh'],
+                      defaultEffort: 'xhigh',
+                    },
+                  ],
+                },
+                {
+                  executorKey: 'agy',
+                  personalSubscriptionLoggedIn: true,
+                  models: [{ id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' }],
+                },
+              ],
+            },
+            {
+              ...base,
+              id: 'second',
+              name: '另一台',
+              executors: [{ executorKey: 'codex', personalSubscriptionLoggedIn: true, models: [{ id: 'gpt-other' }] }],
+            },
+          ],
+        })
+      }
+      onSubmit={submit}
+      onCancel={vi.fn()}
+    />,
+  );
+  const click = (el: Element | null) =>
+    act(() => {
+      (el as HTMLElement).click();
+    });
+  function select(label: string, value: string, excluded: string) {
+    click(container.querySelector('[role="combobox"][aria-label="' + label + '"]'));
+    const options = Array.from(container.querySelectorAll('[role="option"]'));
+    expect(options.map((o) => o.textContent)).not.toContain(excluded);
+    click(options.find((o) => o.textContent === value)!);
+  }
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const [, codex, agy] = Array.from(container.querySelectorAll('[aria-label="执行器"] button'));
+    click(agy!);
+    select('模型', 'Gemini Neon (High) · gemini-4-neon-high', 'gemini-2.5-pro');
+    expect(container.querySelector('[aria-label="模型 ID"]')).toBeNull();
+    expect(container.querySelector('[aria-label="推理强度"]')).toBeNull();
+    click(codex!);
+    expect(container.textContent).toContain('自动按复杂度选择（推荐）');
+    select('模型', 'GPT-6.3-Astra · gpt-6.3-astra', 'gpt-5-codex');
+    expect(container.querySelector('[aria-label="推理强度"]')?.textContent).toContain('超高');
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(submit.mock.calls.at(-1)?.[0].launch?.modelSelection).toEqual({
+      mode: 'explicit',
+      model: 'gpt-6.3-astra',
+      reasoningEffort: 'xhigh',
+    });
+    select('推理强度', '低', '高');
+    click(container.querySelector('[data-testid="create-work-node-second"]'));
+    expect(container.querySelector('[aria-label="推理强度"]')).toBeNull();
+    select('模型', 'gpt-other', 'GPT-6.3-Astra · gpt-6.3-astra');
+  } finally {
+    unmount();
+  }
+});
+
 it('selects each installed executor, resets incompatible models and sends the displayed model policy', async () => {
   const submit = vi.fn<(data: CreateWorkFormValues) => void>();
   const { container, unmount } = renderElement(

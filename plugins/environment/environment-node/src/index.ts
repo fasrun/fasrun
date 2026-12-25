@@ -27,7 +27,7 @@ export interface ExecutorInvocationContext {
   readonly fasfileConstraintsSummary: string;
   readonly mcpEndpointUrl: string;
   readonly agentToken: string;
-  readonly reasoningEffort?: 'low' | 'medium' | 'high';
+  readonly reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
   readonly model?: string;
   readonly modelGatewayUrl?: string;
   readonly modelScopedApiKey?: string;

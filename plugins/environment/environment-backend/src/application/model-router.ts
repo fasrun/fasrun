@@ -3,6 +3,8 @@ import type {
   ExecutorKey,
   ExecutorChainEntry,
   ExecutionModelFields,
+  ExecutorModel,
+  ReasoningEffort,
 } from '@fasrun/plugin-environment-common';
 type Input = {
   executorKey: ExecutorKey;
@@ -16,9 +18,10 @@ type Input = {
   chainEntry: Partial<ExecutorChainEntry>;
   workSelection?:
     | { mode: 'auto' | 'cli_default' }
-    | { mode: 'explicit'; model: string; reasoningEffort?: 'low' | 'medium' | 'high' | undefined }
+    | { mode: 'explicit'; model: string; reasoningEffort?: ReasoningEffort | undefined }
     | undefined;
   orgAllowedModels?: readonly string[];
+  models?: readonly ExecutorModel[];
 };
 const defaults = {
   codex: { fast: 'gpt-5-codex-mini', balanced: 'gpt-5-codex', frontier: 'gpt-5.2-codex' },
@@ -26,6 +29,8 @@ const defaults = {
   agy: { fast: 'gemini-2.5-flash', balanced: 'gemini-2.5-pro', frontier: 'gemini-3-pro-preview' },
 };
 const vendor = { codex: /^(?:gpt-|o\d|codex)/i, 'claude-code': /^(?:claude-|sonnet$|opus$|haiku$)/i, agy: /^gemini-/i };
+export class ModelRoutingError extends Error {}
+
 export function resolveExecutionModel(input: Input): ExecutionModelFields {
   const { executorKey, template, chainEntry, workSelection, attemptNumber, orgAllowedModels } = input;
   const allowed = template.allowedModels;
@@ -34,15 +39,32 @@ export function resolveExecutionModel(input: Input): ExecutionModelFields {
     name !== 'unknown' &&
     (!allowed.length || allowed.includes(name)) &&
     (!orgAllowedModels || orgAllowedModels.includes(name));
+  const catalog = input.models ?? [];
+  const available = catalog.filter((m) => valid(m.id));
+  const effortFor = (id: string, preferred?: ReasoningEffort, explicit = false) => {
+    const entry = available.find((m) => m.id === id);
+    const supported = entry?.supportedEfforts;
+    if (executorKey === 'agy' && !supported?.length) return null;
+    if (preferred && (!supported?.length || supported.includes(preferred))) return preferred;
+    if (explicit && preferred) throw new ModelRoutingError('所选模型不支持指定推理强度');
+    if (entry?.defaultEffort && (!supported?.length || supported.includes(entry.defaultEffort)))
+      return entry.defaultEffort;
+    return supported?.[0] ?? null;
+  };
   const requested = workSelection?.mode === 'explicit' ? workSelection : undefined;
   const fixed = requested?.model ?? chainEntry.model;
   if (fixed) {
-    if (!valid(fixed)) throw new Error('指定模型不在环境模板或组织模型白名单内');
+    if (!valid(fixed)) throw new ModelRoutingError('指定模型不在环境模板或组织模型白名单内');
+    // Catalogs can omit private aliases and versioned Claude IDs. Explicit choices still require both allowlists.
     return {
       requestedModel: requested?.model ?? null,
       resolvedModel: fixed,
       modelTier: 'explicit',
-      reasoningEffort: requested?.reasoningEffort ?? chainEntry.reasoningEffort ?? null,
+      reasoningEffort: effortFor(
+        fixed,
+        requested?.reasoningEffort ?? chainEntry.reasoningEffort,
+        !!requested?.reasoningEffort,
+      ),
       modelRoutingReason: requested ? '发起工作时手动指定' : '环境模板固定配置',
     };
   }
@@ -51,7 +73,7 @@ export function resolveExecutionModel(input: Input): ExecutionModelFields {
     (template.modelRouting?.mode === 'fixed' && input.callMode === 'personal_subscription')
   ) {
     if (input.callMode !== 'personal_subscription' || allowed.length || orgAllowedModels)
-      throw new Error('当前调用模式或白名单不允许使用本机默认模型');
+      throw new ModelRoutingError('当前调用模式或白名单不允许使用本机默认模型');
     return {
       requestedModel: null,
       resolvedModel: null,
@@ -67,22 +89,33 @@ export function resolveExecutionModel(input: Input): ExecutionModelFields {
   const tier = high ? 'frontier' : small ? 'fast' : 'balanced';
   const custom = template.modelRouting?.tiers?.[tier]?.[executorKey];
   const builtIn = defaults[executorKey];
-  const candidates = [
-    custom?.model,
-    builtIn[tier],
-    ...(tier === 'fast' ? [builtIn.balanced, builtIn.frontier] : [builtIn.balanced, builtIn.fast, builtIn.frontier]),
-    ...(allowed.length ? allowed : (orgAllowedModels ?? [])).filter((m) => vendor[executorKey].test(m)).sort(),
-  ];
-  const model = candidates.find((name): name is string => !!name && valid(name));
-  if (!model) throw new Error('执行器没有可用模型，请检查环境模板与组织模型白名单');
+  const match = {
+    fast: /(?:^|[._:/-])(?:low|flash|mini|haiku)(?:$|[._:/-])/i,
+    balanced: /(?:^|[._:/-])(?:medium|sonnet)(?:$|[._:/-])/i,
+    frontier: /(?:^|[._:/-])(?:high|xhigh|opus|pro)(?:$|[._:/-])/i,
+  }[tier];
+  const fallback = catalog.length
+    ? [available.find((m) => match.test(m.id))?.id, available[0]?.id]
+    : [
+        ...(tier === 'fast'
+          ? [builtIn.balanced, builtIn.frontier]
+          : [builtIn.balanced, builtIn.fast, builtIn.frontier]),
+        ...(allowed.length ? allowed : (orgAllowedModels ?? [])).filter((m) => vendor[executorKey].test(m)).sort(),
+      ];
+  const model = [custom?.model, builtIn[tier], ...fallback].find(
+    (id): id is string => !!id && valid(id) && (!catalog.length || available.some((m) => m.id === id)),
+  );
+  if (!model) throw new ModelRoutingError('执行器没有可用模型，请检查节点模型目录与环境、组织模型白名单');
   return {
     requestedModel: null,
     resolvedModel: model,
     modelTier: tier,
-    reasoningEffort:
+    reasoningEffort: effortFor(
+      model,
       (model === custom?.model ? custom.reasoningEffort : undefined) ??
-      chainEntry.reasoningEffort ??
-      (high ? 'high' : small ? 'low' : 'medium'),
+        chainEntry.reasoningEffort ??
+        (high ? 'high' : small ? 'low' : 'medium'),
+    ),
     modelRoutingReason:
       attemptNumber >= 2
         ? '失败重试自动升档（第 ' + attemptNumber + ' 次）'

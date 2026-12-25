@@ -66,3 +66,29 @@ it('allows local defaults only for unrestricted subscriptions', () => {
   expect(() => resolve({ ...cli, callMode: 'team_api' })).toThrow();
   expect(() => resolve({ ...cli, orgAllowedModels: ['gpt-x'] })).toThrow();
 });
+
+it('resolves tiers from the assigned node and enforces model and effort restrictions', () => {
+  const options = {
+    ...input,
+    executorKey: 'agy',
+    models: ['neon', 'neon-medium', 'neon-high', 'neon-flash'].map((id) => ({ id })),
+  } as const;
+  expect(resolve(options)).toMatchObject({ resolvedModel: 'neon-medium', reasoningEffort: null });
+  expect(resolve({ ...options, documentationOnly: true }).resolvedModel).toBe('neon-flash');
+  expect(resolve({ ...options, attemptNumber: 2 }).resolvedModel).toBe('neon-high');
+  expect(resolve({ ...options, orgAllowedModels: ['neon'] }).resolvedModel).toBe('neon');
+  expect(() => resolve({ ...options, template: { allowedModels: ['gemini-2.5-pro'] } })).toThrow(/白名单/);
+  expect(
+    resolve({
+      ...input,
+      models: [{ id: 'gpt-6.3-astra', defaultEffort: 'xhigh', supportedEfforts: ['low', 'xhigh'] }],
+    }),
+  ).toMatchObject({ resolvedModel: 'gpt-6.3-astra', reasoningEffort: 'xhigh' });
+  expect(() =>
+    resolve({
+      ...input,
+      models: [{ id: 'gpt-x', supportedEfforts: ['low'] }],
+      workSelection: { mode: 'explicit', model: 'gpt-x', reasoningEffort: 'xhigh' },
+    }),
+  ).toThrow(/推理强度/);
+});

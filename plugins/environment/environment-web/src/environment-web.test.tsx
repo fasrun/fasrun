@@ -282,6 +282,7 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     deviceType: 'laptop',
     hostname: 'local',
     tasks: ['对账'],
+    executorModelCounts: { codex: 24, agy: 9 },
     executors: ['codex 0.177.4', 'claude-code 2.1.353', 'agy 1.6.3'],
     mtlsCertExpiresAt: '2027-03-23T15:01:17.000Z',
   };
@@ -358,6 +359,7 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     const info = container.querySelector('.kv-grid')?.textContent;
     expect(info).toContain('最大并发任务数');
     const products = Array.from(container.querySelectorAll('.machine-executors [role=listitem]'));
+    expect(products.map((el) => el.querySelector('small')?.textContent)).toEqual(['24 个模型', undefined, '9 个模型']);
     expect(products.map((el) => el.querySelector('.executor-product')?.textContent)).toEqual([
       'Codex',
       'Claude Code',

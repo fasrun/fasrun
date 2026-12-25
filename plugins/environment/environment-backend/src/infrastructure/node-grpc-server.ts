@@ -8,6 +8,7 @@ import {
 } from '@fasrun/plugin-environment-common';
 import type { NodeRegistryService } from '@fasrun/plugin-environment-node';
 import * as grpc from '@grpc/grpc-js';
+import { assertNoLocalCredentialFields } from '../application/scheduler-policy.js';
 import { SequenceStreamBuffer, type OutboundFrameInput } from '../application/stream-sequence.js';
 import type { EnvironmentRepository } from './environment-repository.js';
 import {
@@ -379,7 +380,22 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
       // Refresh heartbeat liveness on EVERY frame received from the node.
       const now = clock();
       session.lastSeenAt = now;
-      await options.repository.touchNodeHeartbeat(session.orgId, session.nodeId, now);
+      let executors;
+      if (
+        frame.kind === 'heartbeat' &&
+        frame.seq > session.buffer.getState().inboundLastProcessedSeq &&
+        frame.payload['executors'] !== undefined
+      ) {
+        const parsed = ExecutionNodeDeclarationSchema.shape.executors.max(3).safeParse(frame.payload['executors']);
+        if (!parsed.success) return;
+        try {
+          assertNoLocalCredentialFields(parsed.data);
+        } catch {
+          return;
+        }
+        executors = parsed.data;
+      }
+      await options.repository.touchNodeHeartbeat(session.orgId, session.nodeId, now, executors);
       if (session.activeCall !== call) return;
 
       if (frame.kind === 'ack') {

@@ -208,7 +208,12 @@ export interface EnvironmentRepository {
     status: NodeStatus,
     now?: Date,
   ): Promise<ExecutionNodeRecord | undefined>;
-  touchNodeHeartbeat(orgId: string, nodeId: string, now?: Date): Promise<ExecutionNodeRecord | undefined>;
+  touchNodeHeartbeat(
+    orgId: string,
+    nodeId: string,
+    now?: Date,
+    executors?: ExecutionNodeRecord['executors'],
+  ): Promise<ExecutionNodeRecord | undefined>;
 
   revokeNodeCertificate(input: {
     readonly orgId: string;
@@ -494,11 +499,12 @@ export function createEnvironmentRepository(
       });
     },
 
-    async touchNodeHeartbeat(orgId, nodeId, now = new Date()) {
+    async touchNodeHeartbeat(orgId, nodeId, now = new Date(), executors) {
       return database.withOrg(orgId, async (tx) => {
         const [updated] = await tx
           .update(executionNode)
           .set({
+            ...(executors ? { executors: [...executors] } : {}),
             lastSeenAt: now,
             updatedAt: now,
             version: sql`${executionNode.version} + 1`,

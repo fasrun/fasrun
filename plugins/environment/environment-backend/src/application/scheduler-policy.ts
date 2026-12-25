@@ -7,6 +7,7 @@ import {
   type ExecutionEnvTemplateInput,
   type ExecutionEnvTemplateRecord,
   type ExecutionNodeRecord,
+  type ExecutionModelFields,
   type ExecutorKey,
   type NodeVersionPolicy,
   type QueueReason,
@@ -50,11 +51,17 @@ export type CallModeResolution =
       readonly reason: 'missing_executor' | 'quota_exhausted' | 'no_personal_access' | 'no_team_api';
     };
 
+interface Candidate {
+  readonly node: ExecutionNodeRecord;
+  readonly callMode: CallMode;
+  readonly routing?: ExecutionModelFields;
+}
 export type NodeSelectionResult =
   | {
       readonly dispatched: true;
       readonly node: ExecutionNodeRecord;
       readonly callMode: CallMode;
+      readonly routing?: ExecutionModelFields;
     }
   | {
       readonly dispatched: false;
@@ -196,6 +203,7 @@ export function resolveCallModeForNode(
 }
 
 export function selectNodeForExecution(input: {
+  readonly routeCandidates?: ((nodes: Candidate[]) => Candidate[]) | undefined;
   readonly placement?: { readonly nodeId: string; readonly callMode: CallMode };
   readonly request: ExecutionDispatchRequest;
   readonly nodes: readonly ExecutionNodeRecord[];
@@ -254,7 +262,7 @@ export function selectNodeForExecution(input: {
     };
   }
 
-  const callModeEligible: Array<{ readonly node: ExecutionNodeRecord; readonly callMode: CallMode }> = [];
+  const callModeEligible: Candidate[] = [];
   let quotaBlockedCount = 0;
   for (const node of matchingCapabilities) {
     const requestedMode = input.placement?.callMode ?? request.requestedCallMode;
@@ -306,7 +314,8 @@ export function selectNodeForExecution(input: {
     }
   }
 
-  const nodesWithCapacity = callModeEligible.filter(({ node }) => node.activeRuns < node.maxConcurrency);
+  const candidates = input.routeCandidates?.(callModeEligible) ?? callModeEligible;
+  const nodesWithCapacity = candidates.filter(({ node }) => node.activeRuns < node.maxConcurrency);
   if (nodesWithCapacity.length === 0) {
     return {
       dispatched: false,
@@ -340,6 +349,7 @@ export function selectNodeForExecution(input: {
     dispatched: true,
     node: best.node,
     callMode: best.callMode,
+    ...(best.routing ? { routing: best.routing } : {}),
   };
 }
 

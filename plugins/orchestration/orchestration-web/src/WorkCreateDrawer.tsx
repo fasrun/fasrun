@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   executorUnavailable,
+  eligibleModels,
+  type WorkModel,
+  type WorkEffort,
   isDocumentationGoal,
   modelMatchesExecutor,
   workExecutorModels,
@@ -439,19 +442,39 @@ function NewWorkForm({
   const [executor, setExecutor] = useState<WorkExecutor | 'auto'>('auto');
   const [choice, setChoice] = useState('auto');
   const [customId, setCustomId] = useState('');
-  const [effort, setEffort] = useState<'low' | 'medium' | 'high'>('medium');
+  const [chosenEffort, setEffort] = useState<WorkEffort>();
   const activeExecutor = executor === 'auto' ? (data?.executorKey ?? 'codex') : executor;
   const executorName = workExecutorNames[activeExecutor];
   const restricted = data?.modelRestricted ?? !!data?.allowedModels?.length;
   const preview = data?.modelPreviews?.[activeExecutor];
   const fixedModel = preview?.fixed ?? (activeExecutor === data?.executorKey ? data.fixedModel : undefined);
   const localAllowed = personal && !restricted && !fixedModel;
-  const models = (
-    data?.modelsByExecutor?.[activeExecutor] ??
-    (restricted ? (data?.allowedModels ?? []) : workExecutorModels[activeExecutor])
-  ).filter((m) => modelMatchesExecutor(activeExecutor, m) && (!restricted || data?.allowedModels?.includes(m)));
+  function modelsFor(id: string | null, subscription: boolean): WorkModel[] {
+    const nodes = data?.nodes ?? [];
+    const catalog = eligibleModels(nodes, activeExecutor, id, subscription);
+    const suggestions =
+      eligibleModels(nodes, activeExecutor, null) === undefined ? data?.modelsByExecutor?.[activeExecutor] : [];
+    const options =
+      catalog ?? suggestions ?? (restricted ? (data?.allowedModels ?? []) : workExecutorModels[activeExecutor]);
+    return options
+      .map((m) => (typeof m === 'string' ? { id: m } : m))
+      .filter(
+        (m) =>
+          (catalog || modelMatchesExecutor(activeExecutor, m.id)) &&
+          (!restricted || data?.allowedModels?.includes(m.id)),
+      );
+  }
+  const models = modelsFor(nodeId, personal);
   const selection = choice === 'auto' || choice === 'cli_default' ? choice : 'explicit';
   const model = choice === 'custom' ? customId.trim() : choice.slice(3);
+  const selectedModel = models.find((m) => m.id === model);
+  const efforts: readonly WorkEffort[] = selectedModel?.supportedEfforts?.length
+    ? selectedModel.supportedEfforts
+    : activeExecutor === 'agy'
+      ? []
+      : ['low', 'medium', 'high'];
+  const effort =
+    [chosenEffort, selectedModel?.defaultEffort, 'medium' as const].find((e) => e && efforts.includes(e)) ?? efforts[0];
   const tier =
     workType === 'exploration'
       ? 'frontier'
@@ -459,7 +482,16 @@ function NewWorkForm({
         ? 'fast'
         : 'balanced';
   const estimate = { fast: '轻量档', balanced: '均衡档', frontier: '高阶档' }[tier];
-  const predicted = preview ? preview[tier] : models[0];
+  const match = {
+    fast: /(?:^|[._:/-])(?:low|flash|mini|haiku)(?:$|[._:/-])/i,
+    balanced: /(?:^|[._:/-])(?:medium|sonnet)(?:$|[._:/-])/i,
+    frontier: /(?:^|[._:/-])(?:high|xhigh|opus|pro)(?:$|[._:/-])/i,
+  }[tier];
+  const predicted = eligibleModels(data?.nodes ?? [], activeExecutor, nodeId, personal)
+    ? (models.find((m) => m.id === preview?.[tier]) ?? models.find((m) => match.test(m.id)) ?? models[0])?.id
+    : preview
+      ? preview[tier]
+      : models[0]?.id;
   const strategy =
     selection === 'cli_default' || (personal && preview?.personalDefault)
       ? '跟随本机 CLI 默认'
@@ -478,11 +510,14 @@ function NewWorkForm({
   function resetModel() {
     setChoice('auto');
     setCustomId('');
-    setEffort('medium');
+    setEffort(undefined);
   }
   function selectMode(mode: ModelCallMode, id = nodeId) {
     setError('');
     setCallMode(mode);
+    if (id !== nodeId) setEffort(undefined);
+    if (selection === 'explicit' && !modelsFor(id, mode === 'personal_subscription').some((m) => m.id === model))
+      resetModel();
     if (mode !== 'personal_subscription' && choice === 'cli_default') resetModel();
     if (executor !== 'auto' && executorUnavailable(data?.nodes ?? [], id, executor, mode === 'personal_subscription')) {
       chooseExecutor('auto');
@@ -657,7 +692,7 @@ function NewWorkForm({
       selection === 'explicit' &&
       (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(model) ||
         model === 'unknown' ||
-        !modelMatchesExecutor(activeExecutor, model) ||
+        (!selectedModel && !modelMatchesExecutor(activeExecutor, model)) ||
         (restricted && !data?.allowedModels?.includes(model)))
     ) {
       setError('请输入与当前执行器匹配且符合白名单的模型 ID。');
@@ -685,7 +720,7 @@ function NewWorkForm({
             launch: {
               modelSelection:
                 selection === 'explicit'
-                  ? { mode: 'explicit', model, ...(activeExecutor !== 'agy' ? { reasoningEffort: effort } : {}) }
+                  ? { mode: 'explicit', model, ...(effort ? { reasoningEffort: effort } : {}) }
                   : selection === 'cli_default'
                     ? { mode: 'cli_default' }
                     : { mode: 'auto' },
@@ -921,14 +956,15 @@ function NewWorkForm({
                   value={choice}
                   onValueChange={(next) => {
                     setChoice(next);
+                    setEffort(undefined);
                     setError('');
                   }}
                 >
                   <option value="auto">自动按复杂度选择（推荐）</option>
                   {localAllowed && <option value="cli_default">跟随本机 CLI 默认</option>}
                   {models.map((m) => (
-                    <option key={m} value={'id:' + m}>
-                      {m}
+                    <option key={m.id} value={'id:' + m.id}>
+                      {m.label && m.label !== m.id ? m.label + ' · ' + m.id : m.id}
                     </option>
                   ))}
                   <option value="custom">自定义模型 ID…</option>
@@ -953,7 +989,7 @@ function NewWorkForm({
                   />
                 </label>
               )}
-              {selection === 'explicit' && activeExecutor !== 'agy' && (
+              {selection === 'explicit' && effort && (
                 <label className="field-block">
                   <span className="field-label">推理强度</span>
                   <Select
@@ -961,9 +997,11 @@ function NewWorkForm({
                     value={effort}
                     onValueChange={(next) => setEffort(next as typeof effort)}
                   >
-                    <option value="low">低</option>
-                    <option value="medium">中</option>
-                    <option value="high">高</option>
+                    {efforts.map((value) => (
+                      <option key={value} value={value}>
+                        {{ low: '低', medium: '中', high: '高', xhigh: '超高' }[value]}
+                      </option>
+                    ))}
                   </Select>
                 </label>
               )}

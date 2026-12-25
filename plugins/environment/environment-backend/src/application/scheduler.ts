@@ -23,6 +23,7 @@ export interface DispatchExecutionInput extends ExecutionDispatchRequest {
   readonly workSeq?: number;
   readonly attemptNumber: number;
   readonly routing?: ExecutionModelFields | undefined;
+  readonly routeCandidates?: Parameters<typeof selectNodeForExecution>[0]['routeCandidates'];
   readonly branchName: string;
   readonly actorId: string;
   readonly requestId: string;
@@ -103,6 +104,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
       const [nodes, concurrency] = await Promise.all([txRepo.listOrgNodes(), txRepo.getActiveConcurrency()]);
       const selection = selectNodeForExecution({
         request: input,
+        routeCandidates: input.routeCandidates,
         ...(placement ? { placement } : {}),
         nodes: deps.isNodeReady ? nodes.filter((n) => deps.isNodeReady!(n.id)) : nodes,
         concurrency,
@@ -124,7 +126,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
           callMode: selection.callMode,
           nodeId: selection.node.id,
           branchName: input.branchName,
-          routing: input.routing,
+          routing: selection.routing ?? input.routing,
           createdBy: input.actorId,
           now,
         });

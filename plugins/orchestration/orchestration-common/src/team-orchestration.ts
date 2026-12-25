@@ -52,7 +52,7 @@ export const WorkLaunchSchema = z
         z.object({
           mode: z.literal('explicit'),
           model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/),
-          reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
+          reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
         }),
       ])
       .optional()
@@ -91,6 +91,35 @@ export function modelMatchesExecutor(executor: WorkExecutor, model: string) {
 export function isDocumentationGoal(goal: string) {
   return /^(?:docs?[:：]|仅(?:文档|配置))|(?:只|仅)修改?\s*\S+\.md/i.test(goal);
 }
+export type WorkEffort = 'low' | 'medium' | 'high' | 'xhigh';
+export interface WorkModel {
+  id: string;
+  label?: string | undefined;
+  defaultEffort?: WorkEffort | undefined;
+  supportedEfforts?: readonly WorkEffort[] | undefined;
+}
+
+// Undefined means no eligible node reported a catalog. A reported catalog may be empty after policy filtering.
+export function eligibleModels(
+  nodes: WorkCreateOptions['nodes'],
+  key: WorkExecutor,
+  nodeId: string | null,
+  personal?: boolean,
+) {
+  const entries = new Map<string, WorkModel>();
+  let reported = false;
+  for (const node of nodes) {
+    if (!node.online || (nodeId && node.id !== nodeId)) continue;
+    const entry = node.executors?.find((e) => e.executorKey === key);
+    if (!entry || (!entry.catalogReported && !entry.models?.length)) continue;
+    const subscription = node.personal && node.owned && entry.personalSubscriptionLoggedIn;
+    if (!(personal !== false && subscription) && !(personal !== true && node.teamApi)) continue;
+    reported = true;
+    for (const model of entry.models ?? []) if (!entries.has(model.id)) entries.set(model.id, model);
+  }
+  return reported ? [...entries.values()] : undefined;
+}
+
 export function executorUnavailable(
   nodes: WorkCreateOptions['nodes'],
   nodeId: string | null,
@@ -118,7 +147,7 @@ export interface WorkCreateOptions {
   allowedModels?: readonly string[];
   modelRestricted?: boolean;
   executorKey?: WorkExecutor;
-  modelsByExecutor?: Partial<Record<WorkExecutor, readonly string[]>>;
+  modelsByExecutor?: Partial<Record<WorkExecutor, readonly (WorkModel | string)[]>>;
   modelPreviews?: Partial<
     Record<
       WorkExecutor,
@@ -158,7 +187,12 @@ export interface WorkCreateOptions {
     online: boolean;
     teamApi: boolean;
     personal: boolean;
-    executors?: readonly { executorKey: WorkExecutor; personalSubscriptionLoggedIn: boolean }[];
+    executors?: readonly {
+      executorKey: WorkExecutor;
+      personalSubscriptionLoggedIn: boolean;
+      models?: readonly WorkModel[];
+      catalogReported?: boolean;
+    }[];
     active: number;
     capacity: number;
   }[];
