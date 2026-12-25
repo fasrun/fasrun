@@ -164,25 +164,80 @@
 - **Wave 3 自动化验收与实机截图**：
   - **`TC-ONB-001`**（新增 `apps/fasrun-core-svc/src/wave3-onboarding-repo-intake.int.test.ts`）：在 Testcontainers PostgreSQL 上验证：① `startup` / 组织开通自动初始化「灵控智能」默认业务基础数据且与组织 B 严格 RLS 隔离、二次执行幂等；② 接入 GitHub 仓库（单测内用 `127.0.0.1` 本地 GitHub HTTP 协议桩返回 `Fasfile`、`fasrun/specs/` 与 Open Issues，零真实外网调用与零明文密钥），验证信封加密存储、`Fasfile` 只读缓存与现行规格同步；③ 工作台 `POST /api/orchestration/v1/works`、Webhook 推送、以及主动 `sync-issues`（含重复拉取）均幂等生成真实 Work + `auth_` 授权记录 + Todo，且组织 B 完全不可见；
   - **`TC-UI-012`**（新增 `apps/fasrun-portal-web/src/portal-live-tenant-flow.test.tsx`）：验证门户连接真实多租户 API 后，展示「灵控智能」真实基础数据（绝不出现星河科技假数据）、在界面完成仓库接入与规格/Issue 同步、发起工作并刷新页面持久化、切换组织数据隔离，且浅色/深色 `axe-core` 零 serious/critical；
-  - **Headless Chrome 实机截图**：由 AGY 在本机跑通真实多租户流程并截取（组织工作台真实空态/数据、接入 `fasrun/fasrun` 仓库及 `Fasfile`/现行规格视图、发起工作与接收 Issue 后的工作列表/工作详情/待我处理），推送至 `origin/assets/pr-screenshots/SF-10-T003/` 内嵌 PR 正文。
+  - **Headless Chrome 实机截图**：由 AGY 在本机跑通真实多租户流程并截取（组织工作台真实空态/数据、接入 `fasrun/fasrun` 仓库及 `Fasfile`/现行规格视图、发起工作与接收 Issue 后的工作列表/工作详情/待我处理），推送至 `origin/assets/pr-screenshots/SF-10-T003/` 内嵌 PR 正文（已由 PR #215 交付）。
+
+### D-13 步骤级多执行器与模型角色映射（Wave 4）
+对应需求：R-orchestration-014、R-orchestration-008
+做法：
+- **统一角色映射契约**（扩展 `plugins/orchestration/orchestration-common`、`plugins/knowledge/knowledge-backend` 与 `apps/fasrun-core-svc/src/work-executors.ts`、`work-lifecycle.ts`）：
+  - 定义 4 个标准步骤执行角色 `StepExecutorRole = 'spec_draft' | 'code_execute' | 'ai_review' | 'ci_repair'`，每个角色允许声明 `{ executor: 'auto' | 'claude-code' | 'codex' | 'agy'; modelPolicy?: ModelPolicy; modelId?: string; reasoningEffort?: ReasoningEffort }`；
+  - 优先级顺序：**单次重派/续修覆盖 > 工作发起 `launch.stepExecutors` > 流程模板默认 `stepExecutors` > 工作级 `launch.executor/model` > 组织默认路由策略**；
+  - 内置流程模板 `std-feature-flow` 与新增/可选自举模板 `spec-first-dual-agent`（如 `spec_draft: agy`、`code_execute: codex`、`ai_review: agy`、`ci_repair: codex`）在多租户组织默认数据与「知识与流程（B9）」页支持可视化配置；
+  - 节点派工前严格按目标步骤角色校验：① 该执行器在组织允许列表内且调用者具备权限；② 在线节点集合中筛选已登录目标执行器且上报可用模型的节点（复用 Wave 3 节点实时模型发现 `environment.execution_node.executors`），跨步可自动调度到不同具备能力的节点，并在 `orchestration.execution` 与「计划 / 执行 / 评审」页完整记录每步 `role`、`executor`、`modelId`、`modelSource`。
+- **门户发起与计划/执行视图联动**（扩展 `apps/fasrun-portal-web` 发起工作页 B6、`WorkControlFlow.tsx` 与「知识与流程」流程模板编辑抽屉）：
+  - 发起工作（B6）「由谁执行」保留简洁默认单选模式，并提供「按阶段分工（规格 / 编码 / 评审 / 续修）」可展开配置面板，每个阶段直接从节点实报的对应执行器模型清单中下拉选择（零手工填模型 ID），计划画布每个节点卡片直接显示对应执行器徽标与模型摘要。
+
+### D-14 真实 Agent 规格起草与 Spec-First 双 PR 依赖链（Wave 4）
+对应需求：R-orchestration-014、R-orchestration-009
+做法：
+- **真实沙箱化 `front_draft_spec` 派工**（改造 `apps/fasrun-core-svc/src/work-lifecycle.ts` 与 `work-delivery.ts`）：
+  - 当目标仓库配置 `spec_first: true`（由只读 `Fasfile` 或仓库设置识别）或步骤配置启用真实规格起草时，`front_draft_spec` 不再写入写死的模板占位文案，而是生成可信规格起草提示词（仅注入受信任工单需求、`Fasfile` 规则、既有 `fasrun/specs/` 索引与变更模板，严禁混入未清洗外部评论）并向匹配 `spec_draft` 角色的执行节点派发 `EXE-<workSeq>-<n>` 沙箱执行；
+  - 执行器在隔离工作树中新建/修订 `fasrun/changes/<changeId>/`（`meta.yaml`、`requirements.md`、`design.md`、`tasks.md`、`specs/<domain>/spec.md`），并在沙箱内执行仓库配置的规格校验命令（默认 `node apps/fasrun-dev-cli/bin/run.js spec validate fasrun/` 或 `fasrun spec validate`）；校验失败时自动返回诊断并允许按上限续修，未通过校验绝不发布 Spec PR。
+- **Spec PR 创建、阻塞关卡与合入解锁代码执行**（扩展 `apps/fasrun-core-svc/src/work-delivery.ts`、`plugins/connect/connect-backend/src/application/github-pr.ts`、`git-remote.ts`）：
+  - 规格起草执行成功并产出合规提交后，沿用零凭据 Git Bundle 机制将 `attempt.bundle` 上送 `fasrun-core-svc` → `fasrun-connect-svc` `publishPr`，推送独立分支 `fasrun/<workKey>-spec`（如 `fasrun/WRK-1005-spec`）并创建 Spec PR（PR 标题遵循仓库规范，正文关联工作编号与来源工单）；
+  - 在工作交付记录（`delivery.prs`）中登记 `{ kind: 'spec', order: 1, branch: 'fasrun/<workKey>-spec', prNumber, prUrl, state: 'open' }`，同步创建一条「等待审批并合入规格 PR」人工待办，并将工作阶段推进至 `awaiting_spec_pr_merge`（阻塞编码阶段）；
+  - 当用户审批合入 Spec PR 并通过定时/Webhook/手动「同步 PR」检测到 Spec PR `state === 'merged'` 后，系统自动解锁并触发编码阶段：派工指令携带 `fetchBaseBeforeAttempt: true`（节点先 `git fetch` 刷新 `baseBranch` 获取刚合入的规格与 `tasks.md`），编码执行完成并产出代码 PR 时登记 `{ kind: 'code', order: 2, branch: 'fasrun/<workKey>', prNumber, dependsOnPrNumber: specPrNumber }`，与原型评审页双 PR 依赖链完全对齐；
+  - 对未启用 `spec_first` 或无远端连接器的纯本地演示仓库，保留工作台内「确认规格直接进入编码」回退路径以保证现有工作流零破坏。
+
+### D-15 仓库提交门禁注入与隔离工作树依赖缓存安全复用（Wave 4）
+对应需求：R-orchestration-014、R-orchestration-008
+做法：
+- **仓库级提交门禁与作者身份**（扩展 `apps/fasrun-node-svc/src/execution-runner.ts`、`apps/fasrun-dev-cli/src/lib/node-dispatch.ts` 与 `apps/fasrun-core-svc/src/work-context.ts`）：
+  - `fasrun-core-svc` 从目标仓库 `Fasfile` / 仓库设置提取 `commitPolicy`（`requireDco: boolean`、`requireConventionalCommit: boolean`、`requireChangesetForPackages?: string[]`、`signOffName`、`signOffEmail`、`coAuthor?: string`），随派工上下文下发给节点；
+  - `execution-runner.ts` 告别硬编码 `Fasrun Node <node@example.invalid>`：使用组织/工作关联的合规机器人或触发人签发身份配置工作树局部 `user.name` / `user.email`，并在执行提示词中明确告知 DCO、Conventional Commits 与 Changeset 约束；
+  - 若执行器已改动文件但未提交或提交漏带 `Signed-off-by` / 不符合 Conventional Commits，节点在生成 Git Bundle 前执行确定性提交门禁检查（必要时在安全边界内补齐 `Signed-off-by` 尾标或规范提交，对不合规提交标题或缺失必要 changeset 时按策略拦截并在执行摘要中明确报告错误原因，杜绝明知会挂 CI 的脏提交推送到 GitHub）。
+- **隔离工作树只读依赖缓存安全复用**（扩展 `apps/fasrun-node-svc/src/execution-runner.ts` 与沙箱 Profile 构建器）：
+  - 在 `~/.fasrun/worktrees/<workId>/attempt-<n>/` 创建隔离工作树后，若检测到宿主机本地源仓库（或节点配置的 `pnpmStoreDir` / `PNPM_HOME`）存在 pnpm store 或预热缓存，节点将 pnpm store 目录以**只读权限**挂载进 macOS Seatbelt（`file-read*`）与 Linux bubblewrap（`--ro-bind`），并在沙箱环境变量中注入 `COREPACK_ENABLE_STRICT=0`、`PNPM_STORE_DIR` 及只读缓存提示，同时支持在宿主机准备隔离工作树阶段（沙箱启动前、零执行器代码参与）以 `pnpm install --offline --prefer-offline --ignore-scripts` 或硬链接/写时复制克隆依赖到当前尝试工作树的 `node_modules`（严禁符号链接指向源仓库可写目录，确保沙箱内写入 100% 被禁锢在当前尝试工作树内）；
+  - 沙箱退出时保持现有清理逻辑，绝不污染本地源工作区，且同步升级 `apps/fasrun-dev-cli` 节点 CLI 版本号（`0.1.7 → 0.1.8`）以支持 `fasrun node upgrade --confirm` 平滑滚动升级。
+
+### D-16 PR CI 失败与评审打回原分支续修回路与 Wave 4 验收（`TC-SELF-001`、`TC-UI-013`）
+对应需求：R-orchestration-014、R-orchestration-009
+做法：
+- **PR CI 与评审状态自动回流**（扩展 `plugins/connect/connect-backend/src/application/github-pr.ts`、`connect-gateway-service.ts`、`apps/fasrun-connect-svc` 与 `apps/fasrun-core-svc/src/work-delivery.ts`）：
+  - 在 `github-pr.ts` 扩展拉取失败检查详情（`GET /repos/{owner}/{repo}/commits/{sha}/check-runs` 的 `name` / `conclusion` / `output.title` / `output.summary` / `details_url`）与最新 PR 评审意见（`GET /repos/{owner}/{repo}/pulls/{number}/reviews` 与 review comments）；
+  - `fasrun-connect-svc` 扩充 GitHub Webhook 处理 `check_run`（`completed` 且失败）、`pull_request`（`closed` + `merged: true` 触发 Spec PR 解锁）与 `pull_request_review`（`changes_requested`）事件并经 HMAC 验签与幂等收件箱转发 `fasrun-core-svc`；同时在 `fasrun-core-svc` 提供无公网 Webhook 场景下的后台低频轮询/按需刷新（仅对存在 `open` PR 的活跃工作按间隔同步，退出时清理定时器防泄漏）。
+- **不可信输入隔离与原分支幂等续修**（扩展 `apps/fasrun-core-svc/src/work-lifecycle.ts`、`work-delivery.ts`、`apps/fasrun-node-svc/src/execution-runner.ts`）：
+  - 提取的 CI 日志摘要与外部评审评论在送入续修提示词前必须经过敏感凭据脱敏与长度截断，并在数据流对象上显式标记 `taint: 'untrusted'` 与独立数据分隔界（严禁把外部评论当作系统指令执行）；
+  - 新增 `POST /api/orchestration/v1/works/:id/repair-pr`（权限 `work.operate` / `work.create`，亦可在策略开启 `autoRepairOnCiFailure` 且未超 `maxCiRepairAttempts`（默认 2 次）时自动触发）：
+    - 锁定目标 PR（`spec` 或 `code`）的既有分支名 `targetBranch` 与最新 `headSha`，派发续修尝试 `EXE-<workSeq>-<n+1>`（路由至 `ci_repair` 角色执行器/模型）；
+    - 执行节点基于 `targetBranch`（优先拉取远端最新或复用既有分支起点，不回退丢弃前序提交）切出隔离工作树进行修复，生成增量 Git Bundle 上送 `fasrun-connect-svc`；
+    - `publishPr` 在检测到同 `headBranch` 已存在打开的 PR 时严格执行**仅推分支更新原 PR**（更新 `headSha`、追加续修记录与刷新 check-runs，绝不新建重复 PR）；
+    - 当续修次数达到 `maxCiRepairAttempts` 仍失败时自动停止循环，工作转入 `needs_human` 状态并生成「CI 续修超限需人工介入」待办与通知。
+- **Wave 4 自动化验收（`TC-SELF-001`、`TC-UI-013`）**：
+  - **`TC-SELF-001`**（新增 `apps/fasrun-core-svc/src/wave4-self-hosting-closure.int.test.ts` 与 `apps/fasrun-node-svc/src/execution-runner.test.ts` 增量）：在 Testcontainers PostgreSQL + `127.0.0.1` GitHub 协议桩 + 沙箱节点测试桩上端到端验证：① 步骤级多执行器分工（`spec_draft: agy` / `code_execute: codex` / `ai_review: agy` / `ci_repair: codex`）及节点能力按步调度与越权拦截；② 真实 Agent 规格起草 + `fasrun spec validate` + Spec PR 创建、未合入阻塞、Spec PR 合入解锁主干刷新与代码 PR 关联（`dependsOnPrNumber`）；③ DCO / Conventional Commits / Changeset 门禁校验与隔离工作树只读 pnpm store 依赖复用；④ PR CI 失败与评审打回经脱敏 + `untrusted` 边界派发 `EXE-*` 原分支续修、幂等更新同一 PR 不重复建 PR，及超重试上限转人工介入；
+  - **`TC-UI-013`**（新增 `apps/fasrun-portal-web/src/portal-self-hosting-flow.test.tsx`）：验证发起工作/流程模板配置步骤级多执行器与节点实报模型、工作详情「评审」页双 PR 依赖链（`#1 规格 PR → #2 代码 PR`）与检查失败诊断卡片、触发「原分支续修」并更新执行链/PR 状态，以及浅色/深色 `axe-core` 零 serious/critical。
 
 ## 接口与数据的变化
-- **零新增后端数据库表结构与迁移、零新增外部 npm 依赖**（Wave 1 与 Wave 2 均复用既有 `identity` schema 与 `jose` / `node:crypto`）。
+- **零新增外部 npm 依赖**（Wave 1–4 均沿用既有依赖，严禁破坏既有公开 HTTP/MCP 契约）。
 - **Wave 1 内部前端包增量导出**（已由 PR #210 交付）：
   - `@fasrun/ui`、`@fasrun/frontend-plugin-api`、`@fasrun/frontend-app`、`@fasrun/plugin-identity-web` 壳层与令牌增量导出。
 - **Wave 2 新增 CLI、内部服务、BFF 路由与部署资产**（已由 PR #213 交付）：
   - CLI：`fasrun startup`；`@fasrun/plugin-identity-backend` `runStartupBootstrap`；门户 BFF OIDC 路由；`deploy/keycloak/` 与 Helm 可选导入。
-- **Wave 3 新增内部服务与 HTTP 路由**（零新增数据库迁移、零新增外部 npm 依赖）：
-  - 后端服务：`@fasrun/plugin-knowledge-backend` 新增 `bootstrapOrganizationDefaults` 幂等组织业务基础数据初始化器。
-  - HTTP 接口（均声明权限点、RFC 9457、组织 RLS）：
-    - `POST /api/connect/v1/integrations/github`、`POST /api/connect/v1/integrations/:id/verify`、`POST /api/connect/v1/integrations/:id/sync-issues`
-    - `POST /api/knowledge/v1/repos/connect`、`POST /api/knowledge/v1/repos/sync`
-  - 门户数据层：`apps/fasrun-portal-web/src/web/api/portal-api.ts` 统一多租户 API 客户端接入 B2/B3/B4/B6/B8/B9/B10/B16/B17/C9。
+- **Wave 3 新增内部服务、HTTP 路由与增量迁移**（已由 PR #215 交付）：
+  - 后端服务：`@fasrun/plugin-knowledge-backend` `bootstrapOrganizationDefaults`、`work-lifecycle.ts` / `work-delivery.ts`、全站编码与节点实时模型发现。
+  - HTTP 接口：`POST /api/connect/v1/integrations/github`、`/verify`、`/sync-issues`、`POST /api/knowledge/v1/repos/connect`、`/sync`、工作交付与 PR 同步路由。
+- **Wave 4 新增内部契约、HTTP 路由与可选向后兼容增量数据字段**：
+  - 编排与流程契约：流程模板与工作发起配置新增可选 `stepExecutors`（按 `spec_draft | code_execute | ai_review | ci_repair` 映射执行器与模型）；`execution` 记录关联步骤角色与续修元信息（若涉及 PostgreSQL 新增列必须提供向后兼容增量迁移及完整 `COMMENT ON COLUMN`，通过 `migration-check`）。
+  - 节点派工协议：派工上下文新增可选 `stageRole`、`commitPolicy`、`resumeBranch`、`fetchBaseBeforeAttempt`、`pnpmStoreDir`；节点 CLI 升级 `0.1.7 → 0.1.8`。
+  - HTTP / Webhook 路由（均声明权限点、RFC 9457、组织 RLS）：
+    - `POST /api/orchestration/v1/works/:id/repair-pr`（针对指定 PR 触发原分支续修尝试，幂等更新同一 PR）；
+    - 扩展 `fasrun-connect-svc` `POST /webhooks/github` 支持 `check_run`、`pull_request`（merged 解锁 Spec PR）与 `pull_request_review` 事件；扩展 `POST /api/orchestration/v1/works/:id/prs/:prId/sync` 返回失败检查摘要与评审意见。
 
 ## 影响范围
 - Wave 1（已合入）：`packages/ui`、`packages/frontend-plugin-api`、`packages/frontend-app`、`plugins/identity/identity-web`、`plugins/entry/entry-web`、`plugins/governance/governance-web`、`apps/fasrun-portal-web`、`deploy/keycloak-theme`。
 - Wave 2（已合入）：`plugins/identity/identity-backend`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`、`deploy/keycloak/`、`deploy/keycloak-theme/`、`deploy/helm/fasrun/`。
-- Wave 3：`plugins/knowledge/`、`plugins/spec/`、`plugins/connect/`、`plugins/orchestration/`、`plugins/entry/`、`plugins/identity/identity-backend`、`apps/fasrun-core-svc`、`apps/fasrun-connect-svc`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`。
+- Wave 3（已合入）：`plugins/knowledge/`、`plugins/spec/`、`plugins/connect/`、`plugins/orchestration/`、`plugins/entry/`、`plugins/environment/`、`plugins/identity/identity-backend`、`apps/fasrun-core-svc`、`apps/fasrun-connect-svc`、`apps/fasrun-node-svc`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`。
+- Wave 4：`plugins/orchestration/`、`plugins/knowledge/`、`plugins/connect/`、`plugins/environment/`、`apps/fasrun-core-svc`、`apps/fasrun-connect-svc`、`apps/fasrun-node-svc`、`apps/fasrun-dev-cli`、`apps/fasrun-portal-web`。
 
 ## 风险与回退
 | 风险 | 应对 |
@@ -196,8 +251,12 @@
 | `fasrun startup` 重复执行产生重复组织/用户或破坏职责分离 | 所有写入按固定 slug/外部主体做幂等 upsert；超管强制校验不与 `platform_auditor` 冲突；无 `--confirm` 严禁任何落盘/写库操作 |
 | 门户接入真实 API 后在新组织数据为空时残留硬编码星河科技条目，或跨租户切换缓存未清理导致串数据 | 连接 Core 时强制以空态 + API 返回值驱动全量状态，切换 `orgId`/`teamId` 时清空并重新拉取对应租户数据，在 `TC-UI-012` 中严格断言零星河残留与跨组织隔离 |
 | GitHub PAT / App 凭据在同步仓库或 Issue 时泄露到响应、日志或审计载荷，或重复拉取产生重复工作 | 凭据统一经信封加密仅存接入网关，返回与审计仅记脱敏指纹；Issue 同步以 `github:issue:<owner>/<repo>#<number>` 经收件箱表幂等去重，外部提交者精确关联绝不按用户名猜测 |
+| PR CI 日志或外部评审评论包含提示词注入或误泄露的密钥片段，导致续修 Agent 执行越权指令 | 续修前强制执行凭据脱敏、长度截断与 `taint: 'untrusted'` 数据隔离边界，禁止外部评论直接改变执行权限或绕过沙箱写边界 |
+| CI 失败自动续修陷入死循环，或重复触发在 GitHub 创建多份重复 PR | 强制按 `headBranch` 幂等检测已有打开 PR（只推新提交不重复建 PR），并配置 `maxCiRepairAttempts` 上限（默认 2 次），超限自动转 `needs_human` 人工介入 |
+| 隔离工作树复用 pnpm store / 依赖缓存时意外放宽沙箱写边界或污染宿主机源仓库 | pnpm store 在 Seatbelt/bwrap 中严格只读挂载；工作树 `node_modules` 仅在沙箱外准备阶段用离线硬链接/复制落入当前尝试目录，严禁指向源仓库可写符号链接 |
+| Spec PR 尚未合入主干就提前启动编码执行，导致代码 PR 触发 `spec-first` CI 失败 | `spec_first` 仓库强制以 Spec PR `merged` 状态作为编码解锁前提，并在解锁派工前刷新 `baseBranch`；同时保留非 `spec_first` / 无远端仓库人工确认放行回退路径 |
 
-- 回退：每个任务独立分支与独立 PR；不涉及数据库迁移或破坏性 API 改动；OIDC 模式与 Helm Realm 导入均默认按开关/环境变量启用，可按任务 PR 粒度安全回退而零影响既有 M0–M5 与 Wave 1 功能。
+- 回退：每个任务独立分支与独立 PR；Wave 4 所有新增配置字段均向后兼容并保留单执行器与非 `spec_first` 仓库默认行为，可按任务 PR 粒度安全回退而零影响既有 M0–M5 与 Wave 1–3 功能。
 
 ## 项目长期约束检查
 对照根目录 [Fasfile](../../../Fasfile) 逐项检查：

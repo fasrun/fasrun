@@ -1,7 +1,7 @@
 # SF-10 M5.5 发布前体验打磨与缺陷修复
 
 ## 目标
-在进入 M6 正式发布前验收之前，按分波次滚动治理方式集中修正本机体验与代码走查中发现的 UI/交互、业务逻辑与代码/测试质量问题。**Wave 1** 聚焦将 `FASRUN-PORTAL-WEB`（个人工作台与管理控制台）的全局应用框架（App Shell）全面对齐高保真原型（已由 PR #210 合入）。**Wave 2** 聚焦按用户初装顺序打通 `fasrun startup` 初始化「灵控智能」组织/超级管理员与权限、Keycloak 26 真实飞书登录与门户 BFF OIDC 会话跳转闭环（已由 PR #213 合入）。**Wave 3** 沿用统一多租户数据模型（不区分演示/真实双轨逻辑，静态星河夹具仅留作单测与未来独立线上演示），打通新组织默认业务基础数据初始化、门户核心页面全面接入多租户真实 API、接入真实开发仓库（如 `fasrun/fasrun`）并同步 `Fasfile`/现行规格，以及通过工作台与 GitHub Issue（Webhook + 主动同步）向该仓库提交问题并真实受理落库的完整闭环。
+在进入 M6 正式发布前验收之前，按分波次滚动治理方式集中修正本机体验与代码走查中发现的 UI/交互、业务逻辑与代码/测试质量问题。**Wave 1** 聚焦将 `FASRUN-PORTAL-WEB`（个人工作台与管理控制台）的全局应用框架（App Shell）全面对齐高保真原型（已由 PR #210 合入）。**Wave 2** 聚焦按用户初装顺序打通 `fasrun startup` 初始化「灵控智能」组织/超级管理员与权限、Keycloak 26 真实飞书登录与门户 BFF OIDC 会话跳转闭环（已由 PR #213 合入）。**Wave 3** 沿用统一多租户数据模型（不区分演示/真实双轨逻辑，静态星河夹具仅留作单测与未来独立线上演示），打通新组织默认业务基础数据初始化、门户核心页面全面接入多租户真实 API、接入真实开发仓库（如 `fasrun/fasrun`）并同步 `Fasfile`/现行规格、工作台与 GitHub Issue 双通道受理，以及统一编码、执行节点实跑、控制流计划、零凭据 Git Bundle 交付 PR 与节点实时模型发现（已由 PR #215 合入）。**Wave 4** 聚焦把 `fasrun/fasrun` 日常「AGY 起草规格/评审 ↔ Codex 编码」研发流程整体迁入 Fasrun 工作台自举（Self-Hosting），补齐步骤级多执行器分工、真实 Agent 规格起草与 Spec-First Spec PR 依赖链、仓库提交门禁与节点依赖缓存安全复用，以及 PR CI 失败/评审打回原分支续修回路。
 
 ## 范围
 - 做：
@@ -34,10 +34,14 @@
     - **真实 GitHub 仓库接入与 `Fasfile`/现行规格同步**：在管理控制台「外部接入（C9）」与工作台「仓库（B10）」支持配置真实 GitHub 凭据（Fine-grained PAT 或 GitHub App，信封加密仅存接入网关，零明文回传前端），验证连通性并绑定现有仓库（如 `fasrun/fasrun`）到组织及团队，自动读取同步主干只读 `Fasfile` 与 `fasrun/specs/` 现行规格入库。
     - **双通道工单/问题真实受理**：针对已接入仓库，支持①工作台「+ 发起工作（B6）」直提问题/需求；②GitHub Issue/Comment Webhook 验签推送（`fasrun-connect-svc`）；③无需公网域名的「主动拉取同步仓库 Issue」动作——统一经幂等收件箱、精确外部账号关联（不按用户名猜测）与两层受理引擎签发不可变 `auth_` 授权记录并落库为真实 Work 与 Todo。
     - **门户核心页面全面接入多租户真实 API**：连接 `FASRUN-CORE-SVC` 时，工作台首页、工作列表、工作详情、发起工作、现行规格、知识与流程、仓库、待我处理、通知中心与外部接入页全部读写 PostgreSQL 真实多租户数据（不混入静态星河假数据），刷新页面持久化且切换组织范围严格按 `x-fasrun-org-id` 隔离。
+  - **orchestration、environment、connect & entry**（Wave 4：自举研发闭环——将 `AGY 规格/评审 ↔ Codex 编码` 迁入 Fasrun 工作台）：
+    - **步骤级多执行器与模型角色映射**：流程模板与发起/重派配置支持为 `spec_draft`（规格起草）、`code_execute`（编码执行）、`ai_review`（AI 评审）与 `ci_repair`（CI/评审续修）分别指定执行器（`agy` / `codex` / `claude-code` / `auto`）与模型策略/具体模型，后端按步校验组织白名单、RBAC 与节点实时上报模型能力，并在计划/执行/评审页清晰展示每步实际执行器与模型。
+    - **真实 Agent 规格起草与 Spec-First Spec PR 依赖链**：`front_draft_spec` 告别占位文案，真正派工至沙箱化执行器（如 `agy`）在隔离工作树中审读代码并生成合规 `fasrun/changes/<id>/` 规格文件，自动运行 `fasrun spec validate`，经零凭据 Git Bundle 交由 `fasrun-connect-svc` 推送 `fasrun/<workKey>-spec` 分支创建 Spec PR（`order: 1`, `kind: "spec"`），在评审页前置呈现并等待 Spec PR 合入主干后自动刷新主干再派工编码阶段产出代码 PR（`order: 2`, `kind: "code"`, `dependsOnPrNumber` 关联 Spec PR）。
+    - **仓库提交门禁注入与隔离工作树依赖缓存安全复用**：节点执行器按目标仓库与 `Fasfile` 规则注入/校验 `Signed-off-by`（DCO）、可选 `Co-authored-by`、Conventional Commits 与 Changeset 自检（不合规则直接拦截并反馈，不推脏提交）；同时为隔离工作树提供节点级只读 pnpm store / 预热依赖缓存复用，在不放宽 Seatbelt/bwrap 写边界且零凭据暴露的前提下支持沙箱内快速运行 `typecheck` / `lint` / `test`。
+    - **PR CI 失败与评审打回原分支续修回路**：支持定时巡检与 GitHub Webhook（`check_run` / `pull_request_review`）回流 PR 检查与评审状态；当 CI 失败或评审打回时，脱敏提取失败诊断并标记 `untrusted` 边界，派发续修尝试 `EXE-<workSeq>-<n+1>` 在既有 `fasrun/<workKey>`（或 `-spec`）分支续修提交并幂等更新同一 PR（绝不重复建 PR），并受最大重试上限与人工介入兜底约束。
 - 不做：
   - M6 正式发布前验收的新基础设施建设（云主机迁入、异机备份存储、公网域名证书、公网遥测端点与正式渗透测试，留到 M6 `SF-11`）。
-  - 执行机器节点接入（`fasrun node join`）与真实模型执行器驱动代码 PR 留到后续 Wave 4。
-  - 本里程碑不新增外部 npm 依赖，不改动后端数据库表结构（零新增迁移）与破坏既有公开 HTTP/MCP 契约；不在运行时引入模拟飞书或模拟 GitHub 服务（运行时直连真实系统，仅在离线 CI 单测中使用协议层测试桩以防凭据入库）。
+  - 本里程碑不新增外部 npm 依赖，不破坏既有公开 HTTP/MCP 契约；允许必要的向后兼容增量数据库迁移（所有新增表/列均须遵循 `migration-check` 与完整 `COMMENT ON COLUMN` 规范）；不在运行时引入模拟飞书或模拟 GitHub 服务（运行时直连真实系统，仅在离线 CI 单测中使用协议层测试桩以防凭据入库）。
 
 ## 用户场景
 
@@ -56,13 +60,19 @@
 独立验证：在全新数据库执行 `fasrun startup` 初始化「灵控智能」并同时开通第二组织 B，启动 `FASRUN-CORE-SVC` + `FASRUN-CONNECT-SVC` + `FASRUN-PORTAL-WEB`：（1）验证「灵控智能」已幂等写入默认业务基础数据且与组织 B 严格 RLS 隔离；（2）在门户登记 GitHub 仓库接入（如 `fasrun/fasrun`）并同步 `Fasfile` 与现行规格，确认凭据密文存储不回传明文，且「仓库」「知识与流程」「现行规格」展示持久化真实数据；（3）分别通过工作台 B6 提交工作、GitHub HMAC Webhook 推送与「同步仓库 Issue」拉取提交问题，确认全部签发不可变 `auth_` 授权记录落库为真实工作与待办、重复同步幂等去重、浏览器刷新数据不丢失且组织 B 完全不可见（离线 CI 由 `TC-ONB-001` 与 `TC-UI-012` 覆盖，PR 附本地 Chrome 实机截图）。
 实现它的需求条目：R-orchestration-013、R-orchestration-001、R-connect-001、R-connect-002、R-knowledge-001、R-spec-009
 
+### US-4 在 Fasrun 工作台自举完成「AGY 规格起草与 Spec PR → 人工合入 → Codex 编码与代码 PR → CI 失败原分支续修 → AGY 评审」全流程（P1）
+作为使用 Fasrun 开发 `fasrun/fasrun` 自身的研发负责人与平台用户，我要在工作台发起工作时（或在流程模板中）按步骤分别指定 `spec_draft = agy`、`code_execute = codex`、`ai_review = agy` 与 `ci_repair = codex`，让 AGY 真正进沙箱读取仓库生成合规规格并开出 Spec PR，我在 GitHub 审批合入 Spec PR 后工作台自动同步最新主干并派给 Codex 在复用只读依赖缓存的隔离工作树中编码、自动满足 DCO / Conventional Commits / Changeset 规范并产出关联 Spec PR 的代码 PR，若 CI 报错或评审打回则自动提取脱敏诊断在原分支续修并更新同一个 PR，最终由 AGY 产出结构化行级 AI 评审供我人工审批合并。
+独立验证：在接入 `fasrun/fasrun`（或协议桩仓库）的多租户环境中启用 `spec_first` 与 DCO 门禁：（1）配置流程模板/发起表单的步骤级执行器映射，发起工作后确认 `front_draft_spec` 实际派发 `agy` 执行并运行 `fasrun spec validate`，推送 `fasrun/<workKey>-spec` 打开 Spec PR（`order: 1`, `kind: "spec"`），且在 Spec PR 未合入前编码步骤保持等待；（2）将 Spec PR 置为已合入并同步后，确认自动刷新主干并向具备 `codex` 的节点派发编码执行，安全复用只读依赖缓存且提交满足 DCO/Conventional Commits 校验，产出代码 PR（`order: 2`, `kind: "code"`, `dependsOnPrNumber` 指向 Spec PR）并附带 `agy` 结构化 AI 评审（`countsAsHumanApproval: false`）；（3）模拟 CI 检查失败与评审打回（含恶意注入片段），确认诊断经脱敏且标 `untrusted` 后派发 `EXE-<workSeq>-<n+1>` 在原分支续修并幂等更新同一 PR，超上限自动转人工介入（离线 CI 由 `TC-SELF-001` 与 `TC-UI-013` 覆盖）。
+实现它的需求条目：R-orchestration-014、R-orchestration-008、R-orchestration-009、R-orchestration-013
+
 ## 成功标准
 - `TC-UI-010`（App Shell 原型对齐与微交互闭环测试，Wave 1 已由 PR #210 交付并通过）。
 - `TC-PRF-003` 与 `TC-UI-011`（Wave 2 初装 `startup` 与 Keycloak 真实飞书登录跳转闭环，已由 PR #213 交付并通过）。
-- `TC-ONB-001`（Wave 3 多租户组织业务基础数据幂等初始化、跨组织 RLS 隔离、GitHub 仓库接入凭据信封加密、`Fasfile`/现行规格同步，以及工作台直提 + GitHub Webhook 验签 + 主动同步 Issue 幂等受理与不可变 `auth_` 授权记录端到端集成测试）全部通过。
-- `TC-UI-012`（Wave 3 门户核心页面接入真实多租户 API 端到端测试：登录后展示组织真实数据、接入仓库并同步规格、发起工作/接收 Issue 后刷新持久化、跨组织切换严格隔离，含浅色/深色 `axe-core` 零 serious/critical）全部通过。
-- 既有 `TC-UI-003`–`TC-UI-011`、`TC-PRF-001`–`TC-PRF-003` 与全部 M0–M5 测试 100% 保持通过，无破坏性回归。
-- 界面 PR 附带本地 Headless Chrome 实机渲染截图（Wave 3 含真实多租户组织数据下的工作台首页、仓库接入与 `Fasfile`/现行规格同步、外部接入 Issue 同步与新建工作详情）并内嵌在 PR 正文中。
+- `TC-ONB-001` 与 `TC-UI-012`（Wave 3 多租户基础数据、仓库接入、双通道受理与门户真实 API 闭环，已由 PR #215 交付并通过）。
+- `TC-SELF-001`（Wave 4 自举研发闭环后端/节点集成测试：步骤级多执行器路由与白名单/能力校验、真实 Agent 规格起草 + `fasrun spec validate` + Spec PR 创建与合入解锁代码执行双 PR 依赖链、DCO/Conventional Commits/Changeset 提交门禁、隔离工作树只读 pnpm 依赖缓存复用、PR CI 失败与评审打回脱敏 `untrusted` 续修并幂等更新同一 PR）全部通过。
+- `TC-UI-013`（Wave 4 工作台前端自举编排体验测试：发起工作/流程模板步骤级多执行器与节点实报模型选择、工作详情「规格 / 计划 / 执行 / 评审」双 PR 依赖链展示、CI 失败与评审打回一键/自动原分支续修交互及浅色/深色 `axe-core` 零 serious/critical）全部通过。
+- 既有 `TC-UI-003`–`TC-UI-012`、`TC-PRF-001`–`TC-PRF-003`、`TC-ONB-001` 与全部 M0–M5 测试 100% 保持通过，无破坏性回归。
+- 提 PR 阶段为提高迭代效率默认不强制附带 Headless Chrome 截屏，仅当维护者明确要求截图验收时再生成并内嵌实机截图。
 - 全仓 13 项 CI 合并门槛全绿，关联追踪工单 #206。
 
 ## 待澄清
