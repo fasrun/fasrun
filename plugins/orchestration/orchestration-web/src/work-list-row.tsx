@@ -92,6 +92,7 @@ export function rowData(work: DetailedWorkModel, run: ExecutionDetailModel | und
     run,
     steps,
     stages,
+    number,
     stage,
     shortStage,
     cents,

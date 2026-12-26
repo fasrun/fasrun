@@ -170,6 +170,11 @@ it.each(['light', 'dark'] as const)(
                       quick: { keepOpen: false, expand: vi.fn(), toggle, remember: vi.fn() },
                     }
                   : {
+                      loadMachineDetails: () =>
+                        Promise.resolve([
+                          { nodeId: 'self', osArch: 'darwin/arm64', version: '1' },
+                          { nodeId: 'shared', osArch: 'linux/x64', version: '1' },
+                        ]),
                       loadOptions: () =>
                         Promise.resolve({
                           branch: 'main',
@@ -428,7 +433,10 @@ it.each(['light', 'dark'] as const)(
         expect(container.textContent).toContain('最多 3 次 · CI 失败自动续修');
         expect(container.querySelector('.md-footer-stats')?.textContent).toContain('/ 4000');
         expect(container.querySelector('.wc-placement .wc-stats')?.textContent).toContain('3/4 在线 · 6 空闲槽位');
-        click(container.querySelector('.wc-placement-mode:last-child'));
+        await act(async () => {
+          container.querySelector<HTMLButtonElement>('.wc-placement-mode:last-child')!.click();
+          await Promise.resolve();
+        });
         const inline = container.querySelector('[data-testid=create-work-node-self]');
         expect(inline).toBeTruthy();
         click(container.querySelector('.wc-pool-expand'));
@@ -445,6 +453,40 @@ it.each(['light', 'dark'] as const)(
           'runner-02',
           'offline',
         ]);
+        expect(container.querySelector('select')).toBeNull();
+        const [sort, arch, executor] = drawer!.querySelectorAll<HTMLButtonElement>('[role=combobox]');
+        expect([sort, arch, executor].map((control) => control?.getAttribute('aria-label'))).toEqual([
+          '节点排序',
+          '架构',
+          '按执行器筛选',
+        ]);
+        const nodeNames = () => [...drawer!.querySelectorAll('.wc-pool-name')].map((n) => n.textContent);
+        const pressSelect = (control: HTMLButtonElement, key: string) =>
+          act(() => {
+            control.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          });
+        const pick = (control: HTMLButtonElement, label: string) => {
+          click(control);
+          click([...drawer!.querySelectorAll('[role=option]')].find((o) => o.textContent === label));
+          expect(control.textContent).toBe(label);
+        };
+        click(sort);
+        pressSelect(sort!, 'ArrowDown');
+        pressSelect(sort!, 'Enter');
+        expect(sort?.textContent).toBe('按主机名 A-Z');
+        expect(nodeNames()).toEqual(['busy', 'local', 'offline', 'runner-02']);
+        pick(arch!, 'Linux x86_64');
+        expect(nodeNames()).toEqual(['runner-02']);
+        pick(arch!, '全部架构');
+        click(executor);
+        await check();
+        pressSelect(executor!, 'Escape');
+        expect(drawer?.querySelector('[role=listbox]')).toBeNull();
+        expect(drawer?.isConnected).toBe(true);
+        pick(executor!, 'Codex');
+        expect(nodeNames()).toEqual(['local']);
+        pick(executor!, '全部执行器');
+        expect(base.onSubmit).not.toHaveBeenCalled();
         const local = drawer?.querySelector('[data-testid=drawer-node-self]');
         expect(local?.getAttribute('aria-pressed')).toBe('true');
         expect([...local!.querySelectorAll('.wc-pool-badges small')].map((n) => n.textContent)).toEqual([

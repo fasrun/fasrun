@@ -101,7 +101,7 @@ export function runElapsed(run: Run | undefined, now: number) {
   if (Number.isFinite(started) && finished >= started) return finished - started;
   return undefined;
 }
-export function RunClock({ run, stage }: { run: Run | undefined; stage?: boolean }) {
+export function RunClock({ run, stage, compact }: { run: Run | undefined; stage?: boolean; compact?: boolean }) {
   const [now, setNow] = useState(Date.now);
   const running = run?.status === 'running' && !run.finishedAt;
   useEffect(() => {
@@ -117,6 +117,14 @@ export function RunClock({ run, stage }: { run: Run | undefined; stage?: boolean
     elapsed == null
       ? '—'
       : formatDurationChinese(elapsed) + (elapsed >= 3600000 && seconds ? ' ' + seconds + ' 秒' : '');
+  if (compact) {
+    const minutes = elapsed == null ? 0 : Math.floor(elapsed / 60000);
+    return (
+      <span className="wr-clock" title="已运行">
+        {minutes ? minutes + ' 分 ' + String(seconds).padStart(2, '0') + ' 秒' : duration}
+      </span>
+    );
+  }
   if (stage)
     return (
       <>

@@ -49,7 +49,7 @@ export function People({ work, layers, context, review = false }: Props & { revi
   );
 }
 
-export function MergeConditions({ work, layers, context }: Props) {
+export function mergeConditions({ work, layers, context }: Props) {
   const prs = work.reviewPrs,
     delivery = context?.deliverySummary;
   const spec = { text: '规格已确认', met: layers.length > 0 && layers.every((l) => l.status === 'approved') };
@@ -78,7 +78,10 @@ export function MergeConditions({ work, layers, context }: Props) {
         },
         { text: '人工验收确认', met: accepted },
       ];
-  const conditions = context?.mergeConditions ?? fallback;
+  return context?.mergeConditions ?? fallback;
+}
+export function MergeConditions(props: Props) {
+  const conditions = mergeConditions(props);
   const count = conditions.filter((c) => c.met).length;
   return (
     <section className="wi-card wi-conditions">
@@ -102,7 +105,7 @@ export function MergeConditions({ work, layers, context }: Props) {
   );
 }
 
-const prStatus: Record<string, string> = {
+export const prStatus: Record<string, string> = {
   auto_released: '规则放行',
   closed: '已关闭',
   merged: '已合并',
@@ -116,18 +119,6 @@ export function ReviewList({
   context,
   onRefresh,
 }: Omit<Props, 'work'> & { work: Pick<DetailedWorkModel, 'reviewPrs'>; onRefresh?: () => void }) {
-  const [repair, setRepair] = useState<'busy' | 'idle' | 'error'>('idle');
-  async function requestRepair() {
-    if (!context?.repairPr) return;
-    setRepair('busy');
-    try {
-      await context.repairPr();
-      onRefresh?.();
-      setRepair('idle');
-    } catch {
-      setRepair('error');
-    }
-  }
   const [sync, setSync] = useState<'idle' | 'busy' | 'error'>('idle');
   const delivery = context?.deliverySummary;
   async function refresh() {
@@ -332,22 +323,7 @@ export function ReviewList({
             {pr.reviewComments?.map((c, i) => (
               <p key={i}>外部评审意见 · {c.summary}</p>
             ))}
-            {index === context.prChain!.length - 1 && !['merged', 'closed', 'auto_released'].includes(pr.status) && (
-              <div className="wi-line">
-                {!!context.repairAttempts && <span>已续修 {context.repairAttempts} 次</span>}
-                {context.repairing ? (
-                  <span role="status">原分支续修中…</span>
-                ) : (
-                  context.repairPr &&
-                  (!!pr.ciSummary?.failed || pr.status === 'changes_requested') && (
-                    <button type="button" disabled={repair === 'busy'} onClick={() => void requestRepair()}>
-                      原分支续修
-                    </button>
-                  )
-                )}
-                {repair === 'error' && <small role="alert">无法续修，请确认权限和 PR 最新状态。</small>}
-              </div>
-            )}
+            {index === context.prChain!.length - 1 && <RepairAction context={context} onRefresh={onRefresh} />}
             {pr.reviewers.map((r, i) => (
               <div key={i} className="wi-line">
                 <strong>{r.name}</strong>
@@ -550,5 +526,44 @@ function ReviewDetails({ context, refresh }: { context: InspectorContext; refres
         </section>
       )}
     </>
+  );
+}
+
+export function RepairAction({
+  context,
+  onRefresh,
+}: {
+  context: InspectorContext;
+  onRefresh: (() => void) | undefined;
+}) {
+  const [repair, setRepair] = useState<'busy' | 'idle' | 'error'>('idle');
+  async function requestRepair() {
+    if (!context?.repairPr) return;
+    setRepair('busy');
+    try {
+      await context.repairPr();
+      onRefresh?.();
+      setRepair('idle');
+    } catch {
+      setRepair('error');
+    }
+  }
+  const pr = context.prChain?.at(-1);
+  if (!pr || ['merged', 'closed', 'auto_released'].includes(pr.status)) return null;
+  return (
+    <div className="wi-line">
+      {!!context.repairAttempts && <span>已续修 {context.repairAttempts} 次</span>}
+      {context.repairing ? (
+        <span role="status">原分支续修中…</span>
+      ) : (
+        context.repairPr &&
+        (!!pr.ciSummary?.failed || pr.status === 'changes_requested') && (
+          <button type="button" disabled={repair === 'busy'} onClick={() => void requestRepair()}>
+            原分支续修
+          </button>
+        )
+      )}
+      {repair === 'error' && <small role="alert">无法续修，请确认权限和 PR 最新状态。</small>}
+    </div>
   );
 }

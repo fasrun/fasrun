@@ -28,6 +28,7 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
     return (
       <button
         key={action}
+        title={titles[action]}
         disabled={busy}
         type="button"
         onClick={() => (action === 'cancel' || action === 'pause' ? setConfirm(action) : void perform(action))}

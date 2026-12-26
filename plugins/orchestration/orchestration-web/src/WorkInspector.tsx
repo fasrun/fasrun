@@ -3,8 +3,16 @@ import { ControlFlow, PlanSide, type Flow } from './WorkControlFlow.js';
 import { runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
 import { isLiveRun, runStatus } from './RunStatus.js';
-import { People, MergeConditions, ReviewList, ExecutionChecks, layerNames } from './WorkReview.js';
+import { People, MergeConditions, ReviewList, RepairAction, ExecutionChecks, layerNames } from './WorkReview.js';
 import { cumulativeCost, WorkRuns } from './WorkRuns.js';
+import {
+  QuickTicket,
+  CopyValue,
+  DeliverySummary,
+  WorkflowBar,
+  LatestExecution,
+  previewPrs,
+} from './WorkQuickPreview.js';
 import { TicketBadge } from '@fasrun/ui';
 import { useInterventions, type Intervention } from './RunDetails.js';
 import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
@@ -321,12 +329,15 @@ function QuickAnswer({ decision: d, heading, waited }: { decision: WorkDecision;
   );
 }
 
+const stageTabs = ['activity', 'spec', 'spec', 'executions', 'review', 'review', 'review', 'activity'] as const;
 function Timeline({
+  navigate,
   row,
   context,
   waited,
   run,
 }: {
+  navigate?: ((tab: WorkDetailTabKey) => void) | undefined;
   row: Row;
   context: InspectorContext | undefined;
   waited: string;
@@ -364,11 +375,38 @@ function Timeline({
     // Only the latest successful attempt can share the workflow's checks and approvals.
     return run === latest && run.status === 'completed' ? workflowStatus : 'pending';
   }
+  const spec =
+    context?.prChain?.find((p) => p.kind === 'spec')?.prNumber ?? context?.layers.find((l) => l.prNumber)?.prNumber;
+  const codePrs = context?.prChain?.filter((p) => p.kind === 'code');
+  const reviews = codePrs?.length ? codePrs : row.work.reviewPrs;
+  const review = reviews.at(-1)?.prNumber;
+  const progress = row.work.progress;
+  const auth = row.work.authorizationRecordId;
+  const clarification = context?.controlFlow?.steps.filter((s) => stepStage(s.catalogKey) === 1);
+  const checks = context?.prChain?.at(-1)?.ciSummary;
+  const pills = [
+    auth?.startsWith('auth_') ? auth.slice(0, 9) : auth,
+    clarification?.length && clarification.every((s) => s.status === 'skipped')
+      ? '已跳过'
+      : context?.intakeConfirmationMs != null
+        ? '已确认'
+        : undefined,
+    spec && 'PR #' + spec,
+    latest?.executionCode,
+    progress?.checks
+      ? 'CI ' + progress.passedChecks + '/' + progress.checks
+      : checks?.total
+        ? 'CI ' + checks.passed + '/' + checks.total
+        : undefined,
+    review && 'PR #' + review,
+    reviews.length > 0 && reviews.every((p) => p.status === 'merged') ? '已合入' : undefined,
+    row.work.status === 'completed' ? '已封存' : undefined,
+  ];
   const elapsed = runElapsed(currentRun, Date.now());
   if (elapsed != null) durations.set(3, elapsed);
   return (
     <section className="wi-card wi-progress">
-      <h3>阶段进度</h3>
+      <h3>阶段进度{navigate && <span>{row.number}</span>}</h3>
       <ol>
         {row.stages.map(({ name, status: workStatus }, i) => {
           const status = stageStatus(i, workStatus);
@@ -387,6 +425,24 @@ function Timeline({
                     : status === 'waiting'
                       ? waited || '等待处理'
                       : label;
+          if (navigate) {
+            const pill =
+              status === 'waiting' && row.work.status === 'waiting_input' ? '待回答' : status !== 'pending' && pills[i];
+            return (
+              <li key={name} data-state={status}>
+                <button type="button" onClick={() => navigate(stageTabs[i] ?? 'spec')}>
+                  <i aria-hidden="true">{status === 'completed' ? <Check size={13} /> : i + 1}</i>
+                  <b>{name}</b>
+                  {pill && (
+                    <span className="wi-pill" title={i === 0 && auth ? auth : String(pill)}>
+                      {pill}
+                    </span>
+                  )}
+                  <small>{status === 'running' ? '进行中' : text}</small>
+                </button>
+              </li>
+            );
+          }
           return (
             <li key={name} data-state={status}>
               <i aria-hidden="true">
@@ -640,7 +696,9 @@ export function WorkInspector({
   const [failed, setFailed] = useState(false);
   const [revision, retry] = useState(0);
   const prefix = useId();
+  const loading = useRef(false);
   useEffect(() => {
+    loading.current = true;
     const controller = new AbortController();
     setFailed(false);
     void loadContext(work.id, controller.signal)
@@ -651,13 +709,16 @@ export function WorkInspector({
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) loading.current = false;
       });
     return () => controller.abort();
   }, [work.id, work.updatedAt, loadContext, revision]);
   useEffect(() => {
     if (isArchivedWork(work.status)) return;
     const timer = setInterval(() => {
-      if (!document.hidden) retry((n) => n + 1);
+      if (!document.hidden && !loading.current) retry((n) => n + 1);
     }, 5000);
     return () => clearInterval(timer);
   }, [work.status]);
@@ -714,23 +775,24 @@ export function WorkInspector({
     : work.externalTicketKey
       ? '工单 ' + work.externalTicketKey
       : work.sourceChannel;
+  const deliveries = context ? previewPrs({ work, context, layers }) : [];
   const counts = {
     spec: layers.length,
     plan: undefined,
     executions: context?.runs.length,
-    review: prs.length + work.reviewPrs.length,
+    review: context ? deliveries.length : work.reviewPrs.length,
     activity:
       (context?.auditEvents?.length ?? 0) + (context?.steps.length ?? 0) + (context?.runs.length ?? 0) + layers.length,
   };
   const meta = [
-    ['负责人', work.triggerMemberName + (full ? ' · 触发人' : '')],
+    ['负责人', work.triggerMemberName + ' · 触发人'],
     ...(full
       ? [
           ['需求评审人', names('requirements')],
           ['设计评审人', names('design')],
         ]
       : []),
-    ['仓库', repo],
+    ['仓库', full ? repo : [work.repository, work.launch?.branch].filter(Boolean).join(' @ ')],
     ...(full
       ? [
           ['来源', source],
@@ -738,12 +800,43 @@ export function WorkInspector({
         ]
       : []),
     ['当前阶段', row.stage],
-    ['累计成本', cost.text],
+    [full ? '累计成本' : '累计用量 / 成本', cost.text],
   ];
+  const expand = (key: WorkDetailTabKey) => {
+    returnTo(key);
+    setFull(true);
+  };
   const toggle = () => {
     if (!full) returnTo('spec');
     setFull(!full);
   };
+  const workAction = (
+    <>
+      {archived && onCopyWork && (
+        <button
+          className={full ? 'wi-brand' : undefined}
+          type="button"
+          data-testid="copy-work-btn"
+          onClick={() => onCopyWork(work.id)}
+        >
+          {full && <Copy size={13} />}
+          复制并新建工作
+        </button>
+      )}
+      {!archived && onEditWork && (
+        <button
+          type="button"
+          className={full ? 'wi-brand' : undefined}
+          data-testid="edit-work-btn"
+          aria-haspopup="dialog"
+          onClick={() => onEditWork(work.id)}
+        >
+          {full && <PenLine size={13} />}
+          编辑工作
+        </button>
+      )}
+    </>
+  );
   const title = (
     <div className="wi-line wi-title">
       {full && (
@@ -758,13 +851,16 @@ export function WorkInspector({
   );
   const { edit, buttons } = useInterventions({ context, refresh: () => retry((n) => n + 1) });
   const waited = useWaitLabel(decision?.createdAt);
-  const timeline = <Timeline run={run} row={row} context={context} waited={waited} />;
+  const timeline = (
+    <Timeline navigate={full ? undefined : expand} run={run} row={row} context={context} waited={waited} />
+  );
   const lastAttempt = latest ?? work.latestRun;
   const attempt = lastAttempt?.attemptNumber;
   const subject =
     work.phase === 'execution' && attempt ? (latest?.executionCode ?? '执行 #' + attempt) : row.stage.split(' · ')[0];
-  const failure = work.progress?.failedChecks
-    ? '检查阶段 ' + row.check.replace('× ', '')
+  const failedCi = work.progress?.failedChecks || (!full && !archived && context?.prChain?.at(-1)?.ciSummary?.failed);
+  const failure = failedCi
+    ? (full ? '检查阶段 ' : '最近检查失败 · ') + failedCi + ' 项未通过'
     : lastAttempt?.status === 'cancelled'
       ? '最近一次执行已取消'
       : work.lastExecutionFailed
@@ -814,11 +910,13 @@ export function WorkInspector({
               {full ? (
                 title
               ) : (
-                <>
-                  <code title={work.id}>{work.key}</code>
-                  <Badge work={work} showIcon />
-                  <TicketBadge ticket={work} />
-                </>
+                <div className="wi-ident">
+                  <div className="wi-line">
+                    <CopyValue text={work.key} label="工作编号" />
+                    <Badge work={work} showIcon />
+                  </div>
+                  <QuickTicket work={work} />
+                </div>
               )}
               <div className="wi-line wi-actions">
                 {full ? (
@@ -833,37 +931,14 @@ export function WorkInspector({
                         回答提问
                       </button>
                     )}
-                    {archived && onCopyWork && (
-                      <button
-                        className="wi-brand"
-                        type="button"
-                        data-testid="copy-work-btn"
-                        onClick={() => onCopyWork(work.id)}
-                      >
-                        <Copy size={13} />
-                        复制并新建工作
-                      </button>
-                    )}
-                    {!archived && onEditWork && (
-                      <button
-                        type="button"
-                        className="wi-brand"
-                        data-testid="edit-work-btn"
-                        aria-haspopup="dialog"
-                        onClick={() => onEditWork(work.id)}
-                      >
-                        <PenLine size={13} />
-                        编辑工作
-                      </button>
-                    )}
+                    {workAction}
                     <button className="wi-shrink" onClick={toggle} aria-label="快捷预览">
                       <ExpandIcon small />
                     </button>
                   </>
                 ) : (
                   <button className="wi-expand" data-testid="open-full-work-detail-btn" onClick={toggle}>
-                    <ExpandIcon />
-                    完整详情
+                    完整详情 <ExpandIcon />
                   </button>
                 )}
               </div>
@@ -873,10 +948,13 @@ export function WorkInspector({
               {meta.map(([name, value]) => (
                 <div key={name}>
                   <dt>{name}</dt>
-                  <dd title={name === '仓库' ? work.repository : name === '累计成本' ? cost.title : value}>{value}</dd>
+                  <dd title={full && name === '仓库' ? work.repository : name?.startsWith('累计') ? cost.title : value}>
+                    {value}
+                  </dd>
                 </div>
               ))}
             </dl>
+            {!full && <WorkflowBar context={context} />}
             {full && (
               <div className="wd-tabs" role="tablist" aria-label="工作详情">
                 {keys.map((key, i) => (
@@ -957,7 +1035,7 @@ export function WorkInspector({
                 工作记录加载失败 <button onClick={() => retry((n) => n + 1)}>重试</button>
               </div>
             ) : (
-              !context && <small role="status">正在读取工作记录…</small>
+              full && !context && <small role="status">正在读取工作记录…</small>
             )}
             {full && !runList && (tab === 'spec' || tab === 'activity') && (
               <div className="wi-line wi-section">
@@ -1031,6 +1109,7 @@ export function WorkInspector({
                     <b>
                       <AlertTriangle size={14} /> {failure}
                     </b>
+                    {!!failedCi && <small>外部检查结果仅供参考</small>}
                     {latest?.status === 'failed' && (
                       <p>
                         {runModel(latest).description}
@@ -1040,6 +1119,15 @@ export function WorkInspector({
                     {latest?.branchName && (
                       <p title={latest.branchName}>{displayRunBranch(latest.branchName, work.id, work.key)}</p>
                     )}
+                    <div className="wi-line">
+                      {!archived && context && <RepairAction context={context} onRefresh={() => retry((n) => n + 1)} />}
+                      {latest && (
+                        <button type="button" onClick={() => openRun(latest.id)}>
+                          <Terminal size={13} />
+                          查看终端 ↗
+                        </button>
+                      )}
+                    </div>
                   </section>
                 )}
                 {action}
@@ -1048,12 +1136,34 @@ export function WorkInspector({
           </div>
           {showSide && (
             <div className="wi-side">
+              {!full && !context && !failed && (
+                <div className="wi-card wi-latest wi-skeleton" role="status" aria-label="正在读取工作记录…" />
+              )}
+              {!full && context && (
+                <LatestExecution
+                  context={context}
+                  archived={archived}
+                  refresh={() => retry((n) => n + 1)}
+                  open={() => openRun('latest')}
+                />
+              )}
               {full && tab === 'plan' && context?.controlFlow ? (
                 <PlanSide flow={context.controlFlow} />
               ) : full && tab === 'review' ? (
                 <MergeConditions context={context} work={work} layers={layers} />
               ) : (
                 timeline
+              )}
+              {!full && !context && !failed && <div className="wi-card wi-delivery wi-skeleton" aria-hidden="true" />}
+              {!full && context && (
+                <DeliverySummary
+                  context={context}
+                  layers={layers}
+                  work={work}
+                  prs={deliveries}
+                  archived={archived}
+                  open={() => expand('review')}
+                />
               )}
               {full && tab !== 'review' && tab !== 'plan' && (
                 <>
@@ -1154,16 +1264,29 @@ export function WorkInspector({
             <small>
               仓库 {repo} · 更新于 {relativeTime(work.updatedAt)}
             </small>
-          ) : attempt != null ? (
-            <button type="button" onClick={() => openRun('latest')}>
-              <Terminal size={13} className="wi-terminal" />
-              执行器 #{attempt}
+          ) : (
+            <>
+              <div className="wi-line wi-shortcuts">
+                {(['spec', 'executions', 'review'] as const).map((key) => (
+                  <button type="button" key={key} onClick={() => expand(key)}>
+                    {tabs[key]} {context ? counts[key] : '—'}
+                  </button>
+                ))}
+              </div>
+              <div className="wi-line wi-right">
+                {workAction}
+                <button type="button" className="wi-brand" onClick={toggle}>
+                  完整详情
+                </button>
+              </div>
+            </>
+          )}
+          {full && (
+            <button className="wi-right" onClick={toggle}>
+              <ExpandIcon small />
+              快捷预览
             </button>
-          ) : null}
-          <button className={'wi-right ' + (full ? '' : 'wi-brand')} onClick={toggle}>
-            <ExpandIcon small={full} />
-            {full ? '快捷预览' : '查看完整详情'}
-          </button>
+          )}
           {full && <button onClick={close}>关闭</button>}
         </div>
       </div>

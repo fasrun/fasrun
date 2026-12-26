@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { List, Search, SlideOverDrawer } from '@fasrun/ui';
+import { List, Search, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { WorkCreateOptions, WorkExecutor, WorkLaunch } from '@fasrun/plugin-orchestration-common';
 import type { CreateWorkPageProps } from './CreateWorkPage.js';
 
@@ -300,10 +300,10 @@ function NodePanel({
             />
           </label>
           {drawer ? (
-            <select aria-label="节点排序" value={sort} onChange={(e) => setSort(e.target.value)}>
+            <Select aria-label="节点排序" value={sort} onValueChange={setSort}>
               <option value="smart">智能排序（空闲优先）</option>
               <option value="name">按主机名 A-Z</option>
-            </select>
+            </Select>
           ) : (
             <div className="wc-pool-actions">
               <div className="wc-pool-tabs">
@@ -336,20 +336,22 @@ function NodePanel({
           )}
           {drawer && (
             <>
-              <select aria-label="架构" value={arch} onChange={(e) => setArch(e.target.value)}>
+              <Select aria-label="架构" value={arch} onValueChange={setArch}>
                 <option value="">全部架构</option>
                 {architectures.map((a) => (
-                  <option key={a}>{a}</option>
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
                 ))}
-              </select>
-              <select aria-label="按执行器筛选" value={executor} onChange={(e) => setExecutor(e.target.value)}>
+              </Select>
+              <Select aria-label="按执行器筛选" value={executor} onValueChange={setExecutor}>
                 <option value="">全部执行器</option>
                 {Object.entries(names).map(([k, v]) => (
                   <option value={k} key={k}>
                     {v}
                   </option>
                 ))}
-              </select>
+              </Select>
             </>
           )}
           <button className="wc-pool-idle" type="button" aria-pressed={idle} onClick={() => setIdle(!idle)}>
@@ -485,8 +487,8 @@ export const nodeStyles = `
  & .wc-pool-tools>div,& .wc-pool-group,& .wc-pool-foot{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
  & .wc-pool-search{position:relative;flex:1;min-width:min(100%,190px)}
  & .wc-pool-search svg{position:absolute;left:9px;top:8px;color:var(--hint)}
- & .wc-pool-search input,& .wc-pool-tools select{width:100%;height:29px;min-height:0;padding:0 8px 0 29px;font:400 12px var(--composer-font);background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:7px}
- & .wc-pool-tools select{width:auto;padding-left:7px;max-width:100%}
+ & .wc-pool-search input,& .wc-pool-tools button.fr-select[role=combobox]{width:100%;height:29px;min-height:0;padding:0 8px 0 29px;font:400 12px var(--composer-font);background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:7px}
+ & .wc-pool-tools button.fr-select[role=combobox]{width:auto;padding-inline:8px;max-width:100%;gap:6px}
  & .wc-pool-actions,& .wc-pool-tabs{display:flex;align-items:center;gap:6px}
  & .wc-pool-tabs{border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px;flex-wrap:wrap}
  & .wc-pool-tabs button{padding:4px 10px;font:500 12px/normal var(--composer-font);border-radius:6px;display:flex}
@@ -535,8 +537,8 @@ export const nodeStyles = `
  & .wc-pool-drawer .fr-drawer-heading p{margin:2px 0 0;font:400 12px/18px var(--composer-font);color:var(--hint)}
  & .wc-pool-drawer .wc-pool-tools{padding:12px 15px}
  & .wc-pool-drawer .wc-pool-filters{justify-content:flex-start;gap:6px}
- & .wc-pool-drawer .wc-pool-filters select{height:25px;padding-left:7px;font-size:11.5px}
- & .wc-pool-drawer .wc-pool-filters span{margin-left:auto;color:var(--hint)}
+ & .wc-pool-drawer .wc-pool-filters button.fr-select[role=combobox]{height:25px;font-size:11.5px}
+ & .wc-pool-drawer .wc-pool-filters>[role=status]{margin-left:auto;color:var(--hint)}
  & .wc-pool-group span{font-weight:600}
  & .wc-pool-drawer .wc-stats{background:var(--paper);border-top:1px solid var(--line);color:var(--hint);flex:none}
  & .wc-pool-drawer .wc-stats strong{font:600 12px var(--wizard-mono);color:var(--ink)}

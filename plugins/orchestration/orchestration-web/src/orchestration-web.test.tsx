@@ -1437,7 +1437,164 @@ it.each(['light', 'dark'] as const)(
   },
 );
 
-it('TC-UI-003 keeps editing in full details and authorized controls in the latest terminal', async () => {
+it.each(['light', 'dark'] as const)(
+  'keeps the %s quick preview accessible, scoped and read-only after archival',
+  async (theme) => {
+    const copy = vi.fn();
+    const edit = vi.fn();
+    const work = {
+      ...buildState().works[0]!,
+      status: 'completed' as const,
+      callMode: 'team_api' as const,
+      externalUrl: 'javascript:alert(1)',
+      externalTicketKey: 'org/project#77',
+      externalTicketLabel: '#77',
+      costCents: 123456,
+      reviewPrs: [],
+      lastExecutionFailed: false,
+    };
+    const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme={theme}>
+        <main>
+          <WorkInspector
+            work={work}
+            startFull={false}
+            close={() => {}}
+            todos={undefined}
+            decision={undefined}
+            onCopyWork={copy}
+            onEditWork={edit}
+            loadContext={(id) =>
+              Promise.resolve({
+                id,
+                steps: [],
+                layers: [],
+                runs: [
+                  {
+                    id: 'r1',
+                    branchName: 'feature/preview',
+                    executionCode: 'EXE-22',
+                    attemptNumber: 1,
+                    updatedAt: new Date().toISOString(),
+                    status: 'completed',
+                    tokens: 567890,
+                  },
+                ],
+                mergeConditions: [{ text: '审批', met: true }],
+                prChain: [
+                  {
+                    order: 1,
+                    kind: 'spec',
+                    generatedByExecutionCode: 'EXE-22',
+                    stageRole: 'spec_draft',
+                    modelId: 'model-from-pr',
+                    prNumber: 22,
+                    prUrl: 'https://example.org/22',
+                    title: '处理',
+                    layerLabel: '规格',
+                    reviewers: [],
+                    status: 'merged',
+                    ciSummary: { total: 3, passed: 3, failed: 0 },
+                  },
+                ],
+              })
+            }
+          />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const panel = container.querySelector<HTMLElement>('[role=dialog]')!;
+      expect(panel.querySelector('.wi-ident a')).toBeNull();
+      expect(panel.querySelector('.wi-ident')?.textContent).toContain('org/project#77');
+      expect(panel.querySelector('.wi-latest .wi-pill')?.textContent).toBe('规格');
+      expect(panel.querySelector('.wi-latest small')?.textContent).toContain('model-from-pr');
+      expect(panel.querySelector('.wi-progress li:nth-child(3)')?.textContent).toContain('PR #22');
+      expect(panel.querySelector('.wi-progress li:last-child .wi-pill')?.textContent).toBe('已封存');
+      expect(panel.querySelector('dl')?.textContent).not.toMatch(/tokens|¥/);
+      expect(panel.querySelector('.wi-delivery')?.textContent).toContain('规格 PR #22已合并CI 3/3');
+      expect(panel.querySelector('.wi-delivery')?.textContent).toContain('合并条件已满足 1/1');
+      expect(panel.querySelector('[data-testid=edit-work-btn]')).toBeNull();
+      expect(panel.querySelector('.wi-latest')?.textContent).not.toContain('暂停');
+      const result = await axe.run(panel);
+      expect(result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+      await act(async () => {
+        panel.querySelector<HTMLButtonElement>('.wi-source .wi-copy')!.click();
+        await Promise.resolve();
+      });
+      expect(clipboard).toHaveBeenCalledWith('feature/preview');
+      act(() => panel.querySelector<HTMLButtonElement>('[data-testid=copy-work-btn]')!.click());
+      expect(copy).toHaveBeenCalledWith(work.id);
+      expect(edit).not.toHaveBeenCalled();
+    } finally {
+      clipboard.mockRestore();
+      unmount();
+    }
+  },
+);
+
+it('reserves preview space and keeps the previous snapshot while polling a slow work', async () => {
+  vi.useFakeTimers();
+  const first = Promise.withResolvers<InspectorContext>();
+  const next = Promise.withResolvers<InspectorContext>();
+  const work = { ...buildState().works[0]!, status: 'executing' as const, lastExecutionFailed: false };
+  const load = vi.fn().mockReturnValueOnce(first.promise).mockReturnValue(next.promise);
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={work}
+      startFull={false}
+      loadContext={load}
+      decision={undefined}
+      todos={undefined}
+      close={() => {}}
+    />,
+  );
+  try {
+    const timeline = container.querySelector('.wi-progress');
+    expect(timeline).toBeTruthy();
+    expect(container.querySelectorAll('.wi-skeleton')).toHaveLength(2);
+    expect(container.querySelector('.wi-workflow')?.getAttribute('aria-busy')).toBe('true');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      first.resolve({
+        id: work.id,
+        steps: [],
+        layers: [],
+        runs: [
+          {
+            id: 'r',
+            executionCode: 'EXE-22',
+            branchName: 'feature/test',
+            attemptNumber: 1,
+            status: 'running',
+            updatedAt: new Date().toISOString(),
+          },
+        ],
+      });
+      await first.promise;
+    });
+    expect(container.querySelector('.wi-skeleton')).toBeNull();
+    expect(container.querySelector('.wi-progress')).toBe(timeline);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.wi-latest')?.textContent).toContain('EXE-22');
+    expect(container.querySelector('.wi-skeleton')).toBeNull();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});
+
+it('TC-UI-003 shares authorized editing and execution controls between preview and full details', async () => {
   const onEditWork = vi.fn();
   const intervene = vi.fn(() => Promise.resolve());
   const run = {
@@ -1478,23 +1635,38 @@ it('TC-UI-003 keeps editing in full details and authorized controls in the lates
           .click();
       });
     expect(container.querySelectorAll('.wi-progress li[data-state=running]')).toHaveLength(1);
-    expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent).toBe('执行中');
+    expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent).toBe('进行中');
     expect(
-      container.querySelector('.fr-drawer[data-layout=panel] .wi-heading[data-full=false] .wi-top > code + .wl-badge'),
+      container.querySelector(
+        '.fr-drawer[data-layout=panel] .wi-heading[data-full=false] .wi-ident .wi-copy + .wl-badge',
+      ),
     ).toBeTruthy();
     expect(container.querySelector('.wi-title .wl-badge')).toBeNull();
     expect(Array.from(container.querySelectorAll('.wi-foot button'), (button) => button.textContent)).toEqual([
-      '执行器 #2',
-      '查看完整详情',
+      '规格 0',
+      '执行 1',
+      '评审 2',
+      '编辑工作',
+      '完整详情',
     ]);
-    click('查看完整详情');
+    expect(container.querySelector('.wi-latest')?.textContent).toContain('暂停');
+    expect(container.querySelector('.wi-latest')?.textContent).not.toContain('取消');
+    const drawer = container.querySelector('.fr-drawer');
+    click('执行 1');
+    expect(container.querySelector('[data-testid=work-tab-executions]')).toBeTruthy();
+    click('快捷预览');
+    act(() => container.querySelector<HTMLButtonElement>('.wi-progress li:nth-child(5) button')!.click());
+    expect(container.querySelector('[data-testid=work-tab-review]')).toBeTruthy();
+    click('快捷预览');
+    expect(container.querySelector('.fr-drawer')).toBe(drawer);
+    click('完整详情');
     expect(container.querySelector('.fr-drawer[data-layout=panel] .wi-content[data-full=true]')).toBeTruthy();
     expect(container.querySelector('.wi-heading[data-full=true] .wi-title h2 + .wl-badge')).toBeTruthy();
     expect(container.querySelector('.wi-heading')?.textContent).not.toContain('工作操作');
     click('编辑工作');
     expect(onEditWork).toHaveBeenCalledWith(buildState().works[0]!.id);
     click('快捷预览');
-    click('执行器 #2');
+    click('打开终端 >');
     expect(container.querySelector('.wr-heading')).toBeTruthy();
     expect(container.querySelector('.wr-heading')?.textContent).toContain('暂停');
     expect(intervene).not.toHaveBeenCalled();
