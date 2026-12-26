@@ -26,17 +26,22 @@ export function createCatalogReader(
        select r.repo,r.team_id as "teamId",r.synced_at as "lastSyncedAt",
           s.caps as "capabilityCount",s.reqs as "requirementCount",s.scenarios as "scenarioCount",
           s.covered as "coveredScenarioCount",coalesce(s.verified,r.parsed_summary ? 'testTraces',false) as "traceVerified",
+          d.high as "highDriftCount",
+          (coalesce(s.failed,false) or coalesce((r.parsed_summary#>>'{mainline,revision}')=r.commit_sha
+            and (r.parsed_summary#>>'{mainline,status}')='failure',false)) as "mainlineFailed",
           d.pending as "openDriftCount",d.created as "workCreatedDriftCount"
        from (${snapshots(orgId, teams)}) r
        cross join lateral (
-         select count(*)::int caps, bool_and(i.covered_scenario_count is not null) verified,
+         select count(*)::int caps,
+          bool_or(i.test_report->>'revision'=r.commit_sha and i.test_report->'results' @> '[{"passed":false}]'::jsonb) failed,
+          bool_and(i.covered_scenario_count is not null) verified,
           coalesce(sum(i.covered_scenario_count),0)::int covered,
           coalesce(sum(coalesce(i.requirement_count,regexp_count(r.parsed_summary->'specFiles'->>i.spec_path,'^[[:blank:]]*###[[:blank:]]+Requirement:',1,'n'))),0)::int reqs,
           coalesce(sum(coalesce(i.scenario_count,regexp_count(r.parsed_summary->'specFiles'->>i.spec_path,'^[[:blank:]]*####[[:blank:]]+Scenario:',1,'n'))),0)::int scenarios
          from ${currentSpecIndex} i where i.org_id=${orgId} and i.repo=r.repo and i.spec_version=r.commit_sha
        ) s
        cross join lateral (
-         select (count(*) filter(where status='open'))::int pending,
+         select (count(*) filter(where status='open'))::int pending,(count(*) filter(where status='open' and severity='high'))::int high,
           (count(*) filter(where status='work_created'))::int created
          from ${driftFinding} where org_id=${orgId} and repo=r.repo
        ) d order by r.repo`);

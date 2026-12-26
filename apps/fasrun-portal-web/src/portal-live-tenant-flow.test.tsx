@@ -391,6 +391,23 @@ it.each(['light', 'dark'] as const)(
           works.push(issue);
           return respond({ accepted: 1, pending: 0, duplicates: 0 });
         }
+        if (path.endsWith('/archived-designs'))
+          return respond({
+            items: [
+              {
+                id: 'adr-1',
+                repo,
+                changeName: '订单处理',
+                archivedDate: '2026-12-21',
+                designPath: 'archive/orders/design.md',
+                designItems: [{ designId: 'D-7', title: '幂等受理', summary: '按订单号去重' }],
+                capabilities: ['orders'],
+                trust: 'trusted_reference',
+                readOnly: true,
+                mandatoryConstraint: false,
+              },
+            ],
+          });
         if (path.endsWith('/repos/summary'))
           return respond({ items: [{ repo, teamId: 'team-a', traceVerified: false }], totalRepos: 1 });
         if (path.endsWith('/catalog'))
@@ -846,6 +863,19 @@ it.each(['light', 'dark'] as const)(
         '/api/spec/v1/drifts?repo=' + encodeURIComponent(repo),
       ]);
       expect(get('page-current-specs')?.textContent).toContain('R-orders-001');
+      await press(el.querySelector('.spec-tabs button:last-child'));
+      expect(el.querySelector('.spec-archive')?.textContent).toContain('只读可信历史参考 · 非强制约束');
+      expect(el.querySelector('.adr-row')?.textContent).toContain('按订单号去重');
+      await press(el.querySelector('.spec-tabs button:first-child'));
+      await press(el.querySelector('.sc-title-btn'));
+      await press(el.querySelector('.drawer-tab:last-child'));
+      expect(
+        called.some((path) =>
+          path.includes('/archived-designs?repo=' + encodeURIComponent(repo) + '&capability=orders'),
+        ),
+      ).toBe(true);
+      expect(el.querySelector('.adr-row')?.textContent).toContain('D-7');
+      await press(el.querySelector('.fr-drawer-close'));
       await render('/knowledge');
       expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
       await render('/todos');

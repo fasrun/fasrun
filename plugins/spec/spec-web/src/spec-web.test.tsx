@@ -159,7 +159,7 @@ describe('现行规格筛选与修正确认', () => {
         submit.click();
       });
       expect(createDriftFixWork).toHaveBeenCalledTimes(1);
-      expect(createDriftFixWork).toHaveBeenCalledWith(state.drifts[0]);
+      expect(createDriftFixWork).toHaveBeenCalledWith(state.drifts[0], expect.objectContaining({ direction: 'code' }));
     } finally {
       unmount();
     }
@@ -348,7 +348,26 @@ describe('多仓库现行规格', () => {
       fill('body', '说明');
       fill('GIVEN0', '已支付');
       fill('WHEN0', '申请退款');
+      fill('THEN0', '尽快退回原账户');
+      expect(get('.spec-checks .warning')).toBeTruthy();
+      click('.bdd-group .locate-link');
+      fill('AND0', 'TODO');
+      expect(get('.spec-checks .invalid')).toBeTruthy();
+      fill('AND0', '订单已结算');
+      click('.editor-tabs button:last-child');
+      expect(get('.delta-preview').textContent).toContain('ADDED Requirements');
+      expect(get('.delta-preview').textContent).toContain('AND 订单已结算');
+      click('.editor-tabs button:first-child');
+      click('.bdd-edit-row .locate-link');
       fill('THEN0', '退回原账户');
+      fill('file0', '/tmp/bad');
+      expect(get('[form=spec-editor]').disabled).toBe(true);
+      fill('fn0', 'testRefund');
+      expect(get('[form=spec-editor]').disabled).toBe(true);
+      fill('file0', 'orders.test.ts');
+      expect(get('[form=spec-editor]').disabled).toBe(false);
+      fill('file0', '');
+      fill('fn0', '');
       click('[form=spec-editor]');
       expect(submit).not.toHaveBeenCalled();
       await act(async () => {
@@ -393,7 +412,16 @@ describe('多仓库现行规格', () => {
       workKey: i ? 'WRK-1051' : 'WRK-1001',
       updatedAt: time,
       title: '登录处理',
-      layers: [],
+      layers: [
+        {
+          layer: 'requirements' as const,
+          layerVersion: 1,
+          prNumber: 214,
+          prUrl: 'https://github.com/org/login/pull/214',
+          status: status === 'archived' ? ('approved' as const) : status,
+          updatedAt: time,
+        },
+      ],
       changeDir: 'login',
       request: {
         operation: 'edit' as const,
@@ -457,6 +485,12 @@ describe('多仓库现行规格', () => {
         expect(row.querySelector('.delta-scenario')?.textContent).toBe(drifts[i]!.scenarioId);
         expect(row.querySelector('.row-actions-cell')?.textContent).toContain('查看异常');
       }
+      act(() => container.querySelector<HTMLButtonElement>('.spec-tabs button:nth-child(2)')!.click());
+      expect(container.querySelector('.change-card a')?.getAttribute('href')).toBe('/works/detail?work=WRK-1051');
+      expect(container.querySelector('.spec-pipeline a')?.getAttribute('href')).toBe(
+        'https://github.com/org/login/pull/214',
+      );
+      expect(container.querySelector('.spec-pipeline')?.textContent).toContain('需求 v1');
     } finally {
       unmount();
     }
@@ -468,6 +502,8 @@ describe('多仓库现行规格', () => {
         const rows = Array.from({ length: 125 }, (_, n) => ({
           repo: 'org/app-' + String(n).padStart(3, '0'),
           teamId: n % 2 ? 'B' : 'A',
+          highDriftCount: n === 124 ? 1 : 0,
+          mainlineFailed: n === 99,
           capabilityCount: 1,
           requirementCount: 1,
           scenarioCount: 1,
@@ -492,6 +528,8 @@ describe('多仓库现行规格', () => {
           snippet: '登录',
         };
         const search = vi.fn(() => Promise.resolve({ items: [hit], total: 1 }));
+        const dismissDrift = vi.fn(() => Promise.resolve());
+        const reopenDrift = vi.fn(() => Promise.resolve());
         const load = vi.fn((repo: string) => {
           const checked = scan.mock.calls.length > 0;
           const fixed = fix.mock.calls.length > 0;
@@ -499,6 +537,7 @@ describe('多仓库现行规格', () => {
             catalog: {
               repo,
               branch: 'release',
+              preConfirmCapabilities: ['auth'],
               lifecycle: {
                 revision: 'abc',
                 changes: [],
@@ -556,7 +595,11 @@ describe('多仓库现行规格', () => {
                     linkedWorkId: fixed ? 'wrk_demo' : null,
                     driftCode: 'DRF-1001',
                     fixWorkKey: fixed ? 'WRK-1001' : null,
-                    status: fixed ? ('work_created' as const) : ('open' as const),
+                    status: fixed
+                      ? ('work_created' as const)
+                      : dismissDrift.mock.calls.length > reopenDrift.mock.calls.length
+                        ? ('dismissed' as const)
+                        : ('open' as const),
                     evidence: { specPath: hit.specPath },
                     resolvedAt: null,
                     createdAt: '',
@@ -576,6 +619,8 @@ describe('多仓库现行规格', () => {
           summary: () => Promise.resolve({ items: rows, totalRepos: rows.length }),
           scan,
           createDriftFixWork: fix,
+          dismissDrift,
+          reopenDrift,
         };
         const { container, unmount } = renderElement(
           <FasrunThemeProvider theme={theme}>
@@ -616,6 +661,16 @@ describe('多仓库现行规格', () => {
         }
         try {
           expect(load).not.toHaveBeenCalled();
+          expect(container.querySelectorAll('.health-cards article')).toHaveLength(4);
+          expect(get('.health-cards').textContent).toContain('高危 1');
+          await click('[aria-label="所属团队"]');
+          await click('[role=option]:last-child');
+          expect(get('tbody tr td:nth-child(2)').textContent).toBe('乙');
+          await click('[aria-label="所属团队"]');
+          await click('[role=option]:first-child');
+          await click('.repo-overview .df-pill:last-child');
+          expect(get('tbody button').textContent).toBe('org/app-099');
+          await click('.repo-overview .df-pill:first-child');
           expect(get('tbody button').textContent).toBe(hit.repo);
           expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
           expect(get('.pager-group').textContent).toContain('10 条/页');
@@ -634,9 +689,7 @@ describe('多仓库现行规格', () => {
           expect(container.textContent).toContain('未核对（—）');
           expect(get('.kpi-grid').textContent).not.toContain('0%');
           act(() => {
-            document.dispatchEvent(
-              new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true, bubbles: true }),
-            );
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', cancelable: true, bubbles: true }));
           });
           expect(document.activeElement).toBe(get('input[aria-label="搜索规格"]'));
           await click('.sc-title-btn');
@@ -666,6 +719,8 @@ describe('多仓库现行规格', () => {
           });
           expect(search).toHaveBeenCalledTimes(1);
           await click('.spec-hit');
+          expect(get('dialog .drawer-title').textContent).toContain(hit.requirementId);
+          await click('.fr-drawer-close');
           expect(get('.sc-title-btn').textContent).toContain(hit.repo);
           expect(container.querySelectorAll('[data-testid=cap-filter-auth]')).toHaveLength(1);
           expect(container.querySelector('.drift-panel')).toBeNull();
@@ -695,7 +750,7 @@ describe('多仓库现行规格', () => {
           await click('.delta-fail-note');
           expect(get('.fail-callout:not(.warn-type) .fail-log-box').textContent).toContain('登录断言失败');
           expect(get('.fail-callout.warn-type .pill-amber').textContent).toContain('R-auth-001.S1');
-          await click('.warn-type .fail-actions button:nth-child(2)');
+          await click('.warn-type .fail-actions button:nth-of-type(2)');
           expect(get('.trace-card').textContent).toContain('R-auth-001.S1');
           await click('.fr-drawer-close');
           await click('.header-status-pill');
@@ -704,11 +759,31 @@ describe('多仓库现行规格', () => {
           await click('.drift-item-actions .btn-secondary');
           expect(get('dialog').textContent).toContain(hit.specPath);
           await click('.drawer-footer .btn-outline');
+          await click('.dr-right .btn-outline');
+          expect(get('.confirm-box .btn-primary').hasAttribute('disabled')).toBe(true);
+          const note = get('.confirm-box textarea');
+          act(() => {
+            Reflect.set(HTMLTextAreaElement.prototype, 'value', '由现有单元测试覆盖并经过核对', note);
+            note.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          await click('.confirm-box .btn-primary');
+          expect(dismissDrift).toHaveBeenCalledWith(XINGHE_SPEC_DRIFT_FINDINGS[0]!.id, {
+            category: '误报',
+            reason: '由现有单元测试覆盖并经过核对',
+          });
+          await click('.page-header .df-pill');
+          expect(get('.dr-right .btn-outline').textContent).toContain('重新激活');
+          await click('.dr-right .btn-outline');
+          expect(reopenDrift).toHaveBeenCalledWith(XINGHE_SPEC_DRIFT_FINDINGS[0]!.id);
+          await click('.dp-head-right .df-pill');
           await click('.dr-right button');
           expect(fix).not.toHaveBeenCalled();
           await accessible();
           await click('.confirm-box .btn-primary');
-          expect(fix).toHaveBeenCalledWith(XINGHE_SPEC_DRIFT_FINDINGS[0]!.id);
+          expect(fix).toHaveBeenCalledWith(
+            XINGHE_SPEC_DRIFT_FINDINGS[0]!.id,
+            expect.objectContaining({ direction: 'code' }),
+          );
           expect(container.querySelector('.drift-strip, .header-status-pill')).toBeNull();
           expect(get('.tree-trace button').textContent).toBe('查看记录');
           await click('.tree-trace button');
@@ -722,11 +797,25 @@ describe('多仓库现行规格', () => {
           await accessible();
           await click('.drawer-footer .btn-primary');
           await accessible();
+          await click('.editor-tabs button:last-child');
+          expect(get('.delta-preview').textContent).toContain('MODIFIED Requirements');
+          await click('.editor-tabs button:first-child');
           await click('.drawer-footer .btn-danger-soft');
           expect(submit).not.toHaveBeenCalled();
           await click('.spec-modal .btn-outline');
           expect(get('#spec-editor')).toBeTruthy();
           await click('.drawer-footer .btn-danger-soft');
+          expect(get('[name=GIVEN0]')).toBeTruthy();
+          expect(get('.drawer .spec-notice').textContent).toContain('须事前确认领域');
+          expect(get('.spec-modal .btn-primary').hasAttribute('disabled')).toBe(true);
+          for (const name of ['removalReason', 'migrationPath']) {
+            const input = get('[name=' + name + ']');
+            act(() => {
+              Reflect.set(HTMLTextAreaElement.prototype, 'value', '新版统一身份认证已经替代旧版认证功能', input);
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+          }
+          await click('.spec-modal input[type=checkbox]');
           await click('.spec-modal .btn-primary');
           expect(submit).toHaveBeenCalledWith(
             expect.objectContaining({

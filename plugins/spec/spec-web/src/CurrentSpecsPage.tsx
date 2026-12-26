@@ -1,7 +1,7 @@
 import { FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
-import { Changes, Editor, Overlay, Close, changeStatus } from './Lifecycle.js';
+import { Archive, Changes, Editor, Overlay, Close, changeStatus } from './Lifecycle.js';
 // B8 Current Specifications, Traceability & 3-Source Drift Findings Page (SF-8 T010, D-9, R-spec-009, TC-UI-005).
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SpecChangeView, DriftSourceKind, SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
@@ -54,6 +54,127 @@ function highlight(id: string) {
     requestAnimationFrame(() => el.classList.add('pulse-hl'));
   });
 }
+function DriftPrompt({
+  d,
+  actions,
+  close,
+  dismiss = false,
+}: {
+  d: SpecDriftFindingView;
+  actions: SpecWebActions;
+  close: () => void;
+  dismiss?: boolean;
+}) {
+  const [title, setTitle] = useState(('[规格漂移修正] ' + d.title).slice(0, 300));
+  const [category, setCategory] = useState('误报');
+  const [notes, setNotes] = useState('');
+  const [direction, setDirection] = useState<'code' | 'spec' | 'audit'>(
+    d.sourceKind === 'untracked_spec_change' ? 'audit' : 'code',
+  );
+  const submitting = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  const label = dismiss ? '标记忽略' : '确认发起修正工作';
+  async function save() {
+    if (submitting.current || actions.busy) return;
+    submitting.current = true;
+    setSaving(true);
+    try {
+      if (dismiss) await actions.dismissDrift!(d.id, { category, reason: notes.trim() });
+      else
+        await actions.createDriftFixWork(d, {
+          title: title.trim(),
+          direction,
+          ...(notes.trim() ? { notes: notes.trim() } : {}),
+        });
+      close();
+    } catch {
+      submitting.current = false;
+      setSaving(false);
+      setError(true);
+    }
+  }
+  return (
+    <Overlay
+      small
+      label={label}
+      close={() => {
+        if (!saving) close();
+      }}
+    >
+      <div className="confirm-box" data-testid={'drift-confirm-box-' + d.id}>
+        <h2>{label}</h2>
+        <span className="mono">
+          {d.repo} · {d.driftCode}
+        </span>
+        {dismiss ? (
+          <Select aria-label="忽略类别" value={category} onValueChange={setCategory}>
+            {['误报', '已由其他测试覆盖', '可接受风险', '其他'].map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <>
+            <fieldset>
+              <legend>修正方向</legend>
+              {(
+                [
+                  ['code', '修代码补测试'],
+                  ['spec', '改规格'],
+                  ['audit', '补建受控变更审计'],
+                ] as const
+              ).map(([key, text]) => (
+                <label key={key}>
+                  <input type="radio" name="direction" checked={direction === key} onChange={() => setDirection(key)} />
+                  {text}
+                </label>
+              ))}
+            </fieldset>
+            <label>
+              工作标题
+              <input
+                className="input field-input"
+                maxLength={300}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </label>
+          </>
+        )}
+        <label>
+          {dismiss ? '忽略理由（至少 10 字）' : '补充说明（可选）'}
+          <textarea
+            className="textarea field-input"
+            maxLength={dismiss ? 2000 : 1000}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </label>
+        <small>
+          {dismiss
+            ? '忽略将记录审计，后续可重新激活。'
+            : '漂移仅作证据。确认后创建受控工作，Agent 不会自动改写规格或业务代码，变更须经 PR 审批。'}
+        </small>
+        {error && <span role="alert">操作未完成，请核对权限与漂移状态。</span>}
+        <div className="cb-bottom">
+          <button
+            className="btn btn-primary btn-sm"
+            data-testid={'drift-confirm-submit-' + d.id}
+            disabled={saving || actions.busy || (dismiss ? notes.trim().length < 10 : !title.trim())}
+            onClick={() => void save()}
+          >
+            {dismiss ? '确认忽略' : '确认发起'}
+          </button>
+          <button className="btn btn-outline btn-sm" disabled={saving} onClick={close}>
+            取消
+          </button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
 function DriftDetails({
   showEvidence,
   confirm,
@@ -79,22 +200,14 @@ function DriftDetails({
   setSource: (kind: string) => void;
   checked: boolean;
 }) {
-  const submitted = useRef(new Set<string>());
-  const visible = drifts.filter((d) => !source || source === d.sourceKind);
-  async function submit(d: SpecDriftFindingView) {
-    if (!canCreateFixWork || d.status !== 'open' || confirm !== d.id || submitted.current.has(d.id)) return;
-    submitted.current.add(d.id);
-    try {
-      await actions.createDriftFixWork(d);
-      setConfirm('');
-    } catch {
-      submitted.current.delete(d.id);
-    }
-  }
+  const [dismiss, setDismiss] = useState('');
+  const matches = (kind: string, d: SpecDriftFindingView) =>
+    kind === 'dismissed' ? d.status === 'dismissed' : !kind || kind === d.sourceKind;
+  const visible = drifts.filter((d) => matches(source, d));
   return (
     <div className="drift-strip-body">
       <div className="dp-head-right">
-        {Object.entries({ '': '全部', ...DRIFT_SOURCE_LABELS }).map(([kind, label]) => (
+        {Object.entries({ '': '全部', ...DRIFT_SOURCE_LABELS, dismissed: '已忽略' }).map(([kind, label]) => (
           <button
             key={kind}
             className={'df-pill' + (source === kind ? ' active' : '')}
@@ -104,7 +217,7 @@ function DriftDetails({
               setSource(kind);
             }}
           >
-            {label} <span className="tabular">{drifts.filter((d) => !kind || d.sourceKind === kind).length}</span>
+            {label} <span className="tabular">{drifts.filter((d) => matches(kind, d)).length}</span>
           </button>
         ))}
         {actions.scan && canCreateFixWork && drifts.some((d) => d.status === 'open') && (
@@ -160,32 +273,40 @@ function DriftDetails({
                       <Plus size={14} /> 发起工作修正
                     </button>
                   )
+                ) : d.status === 'work_created' && d.fixWorkKey ? (
+                  <a
+                    data-testid={'drift-fixed-badge-' + d.id}
+                    className="pill pill-blue"
+                    href={'/works/detail?work=' + encodeURIComponent(d.fixWorkKey)}
+                  >
+                    修正中 · {d.fixWorkKey} ↗
+                  </a>
                 ) : (
                   <span data-testid={'drift-fixed-badge-' + d.id} className="pill pill-info">
                     {driftLabels[d.status]} {d.fixWorkKey}
                   </span>
                 )}
+                {open && canCreateFixWork && actions.dismissDrift && (
+                  <button className="btn btn-outline btn-xs" disabled={actions.busy} onClick={() => setDismiss(d.id)}>
+                    标记忽略
+                  </button>
+                )}
+                {d.status === 'dismissed' && canCreateFixWork && actions.reopenDrift && (
+                  <button
+                    className="btn btn-outline btn-xs"
+                    disabled={actions.busy}
+                    onClick={() => void actions.reopenDrift!(d.id).catch(() => undefined)}
+                  >
+                    重新激活
+                  </button>
+                )}
               </div>
             </div>
             {open && canCreateFixWork && confirm === d.id && (
-              <Overlay small label="确认发起修正工作" close={() => setConfirm('')}>
-                <div className="confirm-box" data-testid={'drift-confirm-box-' + d.id}>
-                  <div className="cb-text">确认以您的身份在 {d.repo} 创建规格漂移修正工作？</div>
-                  <div className="cb-bottom">
-                    <button
-                      className="btn btn-primary btn-sm"
-                      data-testid={'drift-confirm-submit-' + d.id}
-                      disabled={actions.busy}
-                      onClick={() => void submit(d)}
-                    >
-                      确认发起
-                    </button>
-                    <button className="btn btn-outline btn-sm" onClick={() => setConfirm('')}>
-                      取消
-                    </button>
-                  </div>
-                </div>
-              </Overlay>
+              <DriftPrompt d={d} actions={actions} close={() => setConfirm('')} />
+            )}
+            {open && canCreateFixWork && dismiss === d.id && (
+              <DriftPrompt dismiss d={d} actions={actions} close={() => setDismiss('')} />
             )}
           </div>
         );
@@ -278,7 +399,7 @@ export function CurrentSpecsPage(props: CurrentSpecsPageProps | RepositorySpecsP
     </div>
   );
 }
-const labels = ['现行规格', '进行中的变更', '已归档'];
+const labels = ['现行规格', '进行中的变更', '已归档与设计决策'];
 const operations = { create: 'ADDED', edit: 'MODIFIED', delete: 'REMOVED', bind: 'BOUND', unbind: 'UNBOUND' };
 const filters = ['全部', '失败 / 异常', '变更中', '全部通过'];
 
@@ -471,7 +592,10 @@ function SpecsContent({
     const match = requirements.find(
       (r) => r.repo === target.repo && r.specPath === target.specPath && r.id === target.requirementId,
     );
-    if (match) locate(specKey(match));
+    if (match) {
+      locate(specKey(match));
+      setInspector({ id: specKey(match), tab: 'source' });
+    }
   }, [target, requirements]);
   const initialDrift = useRef(new URLSearchParams(window.location.search).get('drift'));
   useEffect(() => {
@@ -488,6 +612,7 @@ function SpecsContent({
     setSource('');
     setEvidence(undefined);
     setInspector(undefined);
+    if (d && !hasPending) setShowHistory(true);
     if (d) highlight('drift-' + d.id);
   }
   const panel = (
@@ -511,6 +636,18 @@ function SpecsContent({
     <>
       <Heading>
         {switcher}
+        {!hasPending && drifts.some((d) => d.status === 'dismissed') && (
+          <button
+            className="df-pill"
+            onClick={() => {
+              setView(0);
+              setShowHistory(true);
+              setSource('dismissed');
+            }}
+          >
+            已忽略 {drifts.filter((d) => d.status === 'dismissed').length}
+          </button>
+        )}
         {hasPending && (
           <button
             type="button"
@@ -597,7 +734,16 @@ function SpecsContent({
       </div>
       <div role="tabpanel" id={tabs + 'panel'} aria-labelledby={tabs + view} className="spec-stack">
         {view !== 0 ? (
-          <Changes items={view === 1 ? active : archived} />
+          view === 1 ? (
+            <Changes items={active} />
+          ) : (
+            <Archive
+              repo={state.repo ?? requirements[0]?.repo ?? ''}
+              items={archived}
+              domains={requirements.map((r) => r.capability)}
+              load={actions.archivedDesigns}
+            />
+          )
         ) : (
           <>
             {hasPending && (
@@ -643,6 +789,25 @@ function SpecsContent({
                   <button className="btn btn-outline" onClick={() => setEvidence(undefined)}>
                     关闭
                   </button>
+                  {submit &&
+                    evidence.sourceKind === 'missing_test_trace' &&
+                    requirements.some(
+                      (r) => r.capability === evidence.capability && r.id === evidence.requirementId,
+                    ) && (
+                      <button
+                        className="btn btn-outline"
+                        onClick={() => {
+                          const match = requirements.find(
+                            (r) => r.capability === evidence.capability && r.id === evidence.requirementId,
+                          )!;
+                          setEvidence(undefined);
+                          locate(specKey(match));
+                          setInspector({ id: specKey(match), tab: 'tests' });
+                        }}
+                      >
+                        前往绑定 TC-*
+                      </button>
+                    )}
                   {canCreateFixWork && evidence.status === 'open' && (
                     <button
                       className="btn btn-primary"
@@ -997,6 +1162,7 @@ function SpecsContent({
             </div>
             {editor && submit && (
               <Editor
+                preConfirmCapabilities={state.preConfirmCapabilities}
                 spec={editor.spec}
                 requirements={requirements}
                 changes={changes}
@@ -1015,6 +1181,7 @@ function SpecsContent({
             )}
             {selected && inspector && !editor && (
               <SpecInspector
+                loadDesigns={actions.archivedDesigns}
                 spec={selected.spec}
                 branch={state.branch}
                 archive={selected.archive}

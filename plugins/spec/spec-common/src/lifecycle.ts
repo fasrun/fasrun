@@ -46,7 +46,14 @@ const draft = z
 export const SpecChangeSchema = z
   .discriminatedUnion('operation', [
     draft,
-    z.object({ ...target, operation: z.literal('delete') }).strict(),
+    z
+      .object({
+        ...target,
+        operation: z.literal('delete'),
+        removalReason: text.min(10).max(2000),
+        migrationPath: text.min(10).max(2000),
+      })
+      .strict(),
     z
       .object({
         ...target,

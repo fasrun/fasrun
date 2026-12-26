@@ -1,5 +1,7 @@
 // View models for B8 Current Specifications, Traceability & 3-Source Drift Findings (SF-8 T010, D-9, R-spec-009, TC-UI-005).
 import type {
+  ArchivedDesignIndexRecord,
+  CreateDriftFixWorkInput,
   SpecChange,
   SpecLifecycle,
   DriftSourceKind,
@@ -61,6 +63,7 @@ export interface SpecWebStateSnapshot {
   readonly orgName: string;
   readonly repo?: string;
   readonly branch?: string | undefined;
+  readonly preConfirmCapabilities?: readonly string[] | undefined;
   readonly mainline?: SpecCatalogResponse['mainline'];
   readonly lifecycle?: SpecLifecycle | undefined;
   readonly traceVerified?: boolean;
@@ -68,15 +71,24 @@ export interface SpecWebStateSnapshot {
   readonly drifts: readonly SpecDriftFindingView[];
 }
 
-export interface SpecWebActions {
+export type FixOptions = Pick<CreateDriftFixWorkInput, 'title' | 'direction' | 'notes'>;
+interface DriftActions {
+  archivedDesigns?: (
+    repo: string,
+    capability: string,
+    signal: AbortSignal,
+  ) => Promise<{ items: ArchivedDesignIndexRecord[] }>;
+  dismissDrift?: (id: string, input: { category: string; reason: string }) => Promise<unknown>;
+  reopenDrift?: (id: string) => Promise<unknown>;
+}
+export interface SpecWebActions extends DriftActions {
   readonly submit?: ((input: SpecChange) => Promise<void>) | undefined;
   readonly scan?: () => void;
   readonly busy?: boolean;
-  readonly createDriftFixWork: (drift: SpecDriftFindingView) => void | Promise<void>;
-  readonly dismissDrift?: (driftId: string) => void;
+  readonly createDriftFixWork: (drift: SpecDriftFindingView, input?: FixOptions) => void | Promise<void>;
 }
 
-export interface CatalogSource {
+export interface CatalogSource extends DriftActions {
   submit?(input: SpecChange): Promise<{ workId: string; workKey?: string }>;
   summary(signal: AbortSignal): Promise<{ items: SpecRepoSummary[]; totalRepos: number }>;
   load(repo: string, signal: AbortSignal): Promise<{ catalog: SpecCatalogResponse; drifts: SpecDriftFinding[] }>;
@@ -87,7 +99,7 @@ export interface CatalogSource {
     limit?: number,
   ): Promise<{ items: SpecSearchHit[]; total: number }>;
   scan(repo: string): Promise<unknown>;
-  createDriftFixWork(id: string): Promise<unknown>;
+  createDriftFixWork(id: string, input?: FixOptions): Promise<unknown>;
 }
 export interface RepositorySpecsProps {
   orgId: string;

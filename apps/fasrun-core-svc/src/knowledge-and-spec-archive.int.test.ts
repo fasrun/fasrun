@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AuthService } from '@fasrun/backend-plugin-api';
-import { createLocalFileStorage, discoverPluginMigrations, runMigrations } from '@fasrun/backend-defaults';
+import { createIdentityDirectoryRepository } from '@fasrun/plugin-identity-backend';
+import { createKnowledgeRepository } from '@fasrun/plugin-knowledge-backend';
+import {
+  createDatabaseService,
+  createLocalFileStorage,
+  discoverPluginMigrations,
+  runMigrations,
+} from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import { MCP_PROTOCOL_VERSION_TARGET } from '@fasrun/plugin-entry-common';
 import {
@@ -33,9 +40,10 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
   let contextSim: Awaited<ReturnType<typeof createExternalContextSimulator>>;
   let storageDir: string;
 
-  const orgId = newId('org');
+  let orgId: string;
   const otherOrgId = newId('org');
-  const memberId = newId('usr');
+  let teamId: string;
+  let memberId: string;
   const memberBearer = 't006-member-token';
   const otherOrgBearer = 't006-other-org-token';
 
@@ -85,6 +93,34 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
       resolveContextSourceGatewayCredential: () => Promise.resolve('gateway-readonly-diag-cred'),
     });
     await coreHost.backend.start();
+    const seedPool = new pg.Pool({ connectionString: db.appUrl });
+    try {
+      const directory = createIdentityDirectoryRepository(createDatabaseService(seedPool, 'identity'));
+      const createdBy = 'system:test';
+      orgId = (await directory.createOrganization({ name: '星河', slug: 'xinghe', createdBy })).id;
+      teamId = (await directory.createTeam({ orgId, name: '开发团队', slug: 'developers', createdBy })).id;
+      memberId = (
+        await directory.createMember({
+          orgId,
+          name: '成员',
+          email: 'lead@example.test',
+          externalSubject: 'team-lead',
+          createdBy,
+        })
+      ).id;
+      await directory.addMemberToTeam({ orgId, memberId, teamId, createdBy });
+      await createKnowledgeRepository(createDatabaseService(seedPool, 'knowledge')).upsertRepoSetting({
+        orgId,
+        repo: 'xinghe/fasrun-demo',
+        teamId,
+        defaultProcessTemplateId: null,
+        defaultEnvTemplateId: null,
+        autonomyLevel: 'L1',
+        createdBy: memberId,
+      });
+    } finally {
+      await seedPool.end();
+    }
 
     // Seed org content-exclusion policy excluding `secrets/**`
     const prop = await coreHost.securityPolicyService.proposeChange({
@@ -163,7 +199,7 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
     expect(mcpData?.modules[0]?.specReferences).toContain('TC-KNW-001');
 
     // Triage confidence recording & sorting (low -> medium -> high) without reducing gates
-    const teamId = newId('tm');
+
     const createWork = async (title: string) => {
       const authRec = await coreHost.orchestrationRepository.insertWork({
         orgId,

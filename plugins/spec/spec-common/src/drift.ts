@@ -72,6 +72,8 @@ export interface SpecRepoSummary {
   coveredScenarioCount: number;
   traceVerified: boolean;
   openDriftCount: number;
+  highDriftCount?: number;
+  mainlineFailed?: boolean;
   workCreatedDriftCount: number;
   lastSyncedAt: string | null;
 }
@@ -94,6 +96,7 @@ export interface MainlineCheck {
 }
 
 export interface SpecCatalogResponse {
+  readonly preConfirmCapabilities?: readonly string[];
   readonly mainline?: MainlineCheck;
   readonly branch?: string;
   readonly lifecycle?: SpecLifecycle;
@@ -119,6 +122,9 @@ export type TestTraceEntry = z.infer<typeof TestTraceEntrySchema>;
 
 export const MergedCommitRecordSchema = z
   .object({
+    author: z.string().trim().max(200).optional(),
+    additions: z.number().int().nonnegative().optional(),
+    deletions: z.number().int().nonnegative().optional(),
     sha: z.string().min(4).max(64),
     message: z.string().min(1).max(500),
     files: z.array(z.string().min(1)),
@@ -174,6 +180,8 @@ export const CreateDriftFixWorkInputSchema = z
     projectId: z.string().trim().min(1),
     callMode: z.enum(['personal_subscription', 'team_api']).default('team_api'),
     processTemplateId: z.string().trim().min(1).optional(),
+    direction: z.enum(['code', 'spec', 'audit']).optional(),
+    title: z.string().trim().min(1).max(300).optional(),
     notes: z.string().trim().max(1000).optional(),
   })
   .strict();

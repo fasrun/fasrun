@@ -1,3 +1,4 @@
+import { WorkLink } from './Lifecycle.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
@@ -17,6 +18,7 @@ function toState(
     orgName,
     repo: catalog.repo,
     branch: catalog.branch,
+    preConfirmCapabilities: catalog.preConfirmCapabilities,
     mainline: catalog.mainline,
     lifecycle: catalog.lifecycle,
     traceVerified: catalog.traceVerified === true,
@@ -138,21 +140,49 @@ function Switcher({ rows, active, pick }: { rows: readonly SpecRepoSummary[]; ac
     </div>
   );
 }
+function Coverage({ covered, total, compact = false }: { covered: number; total: number; compact?: boolean }) {
+  if (!total) return <span className="muted">—</span>;
+  return (
+    <span className="spec-meter">
+      <progress aria-label="追溯覆盖率" max={total} value={covered} />
+      <strong>{Math.round((100 * covered) / total)}%</strong> {!compact && '(' + covered + '/' + total + ')'}
+    </span>
+  );
+}
+const checks = ['全部', '有待处理漂移', '未完成追溯核对', '主干有失败'];
 function Overview({
+  orgName,
   rows,
   teams,
   pick,
 }: {
   rows: readonly SpecRepoSummary[];
+  orgName: string;
   teams: RepositorySpecsProps['teamNames'];
   pick: PickRepo;
 }) {
   const [term, setTerm] = useState('');
   const [sort, setSort] = useState('drifts');
+  const [team, setTeam] = useState('');
+  const [filter, setFilter] = useState(0);
+  const verified = rows.filter((r) => r.traceVerified);
+  const sum = (
+    key: 'scenarioCount' | 'requirementCount' | 'openDriftCount' | 'highDriftCount' | 'coveredScenarioCount',
+    data = rows,
+  ) => data.reduce((n, r) => n + (r[key] ?? 0), 0);
+  const teamIds = [...new Set(rows.map((r) => r.teamId ?? '-'))];
+
   const pagination = useSpecPagination();
   const { page, setPage, size } = pagination;
   const filtered = rows
-    .filter((r) => r.repo.toLowerCase().includes(term.trim().toLowerCase()))
+    .filter(
+      (r) =>
+        (!team || (r.teamId ?? '-') === team) &&
+        [true, r.openDriftCount > 0, !r.traceVerified, r.mainlineFailed][filter],
+    )
+    .filter((r) =>
+      [r.repo, teams.get(r.teamId ?? '') ?? ''].some((text) => text.toLowerCase().includes(term.trim().toLowerCase())),
+    )
     .sort((a, b) => {
       const diff =
         sort === 'drifts'
@@ -165,13 +195,67 @@ function Overview({
   const start = page * size;
   return (
     <section className="repo-overview">
+      <div className="health-cards">
+        <article>
+          <header>
+            接入规格仓库<span className="pill pill-muted">{orgName}</span>
+          </header>
+          <div>
+            <strong>{rows.length}</strong> {verified.length} 个已完成追溯核对 ·{' '}
+            {Math.round((100 * verified.length) / (rows.length || 1))}%
+          </div>
+        </article>
+        <article>
+          <header>
+            现行需求与 BDD 场景<span className="pill pill-blue">Living Specs</span>
+          </header>
+          <div>
+            <strong>{sum('requirementCount')}</strong> 需求 · {sum('scenarioCount')} 个场景
+          </div>
+        </article>
+        <article>
+          <header>
+            整体测试用例追溯率
+            <span className="pill pill-muted">
+              {sum('coveredScenarioCount')}/{sum('scenarioCount')}
+            </span>
+          </header>
+          <Coverage compact covered={sum('coveredScenarioCount')} total={sum('scenarioCount')} />
+        </article>
+        <article>
+          <header>
+            待处理规格漂移
+            <span className="pill pill-red">
+              高危 {rows.every((r) => r.highDriftCount !== undefined) ? sum('highDriftCount') : '—'}
+            </span>
+          </header>
+          <div>
+            <strong>{sum('openDriftCount')}</strong> 条需人工确认
+          </div>
+        </article>
+      </div>
       <div className="spec-toolbar">
         <h2>全部仓库概览</h2>
+        <Select
+          aria-label="所属团队"
+          value={team}
+          onValueChange={(val) => {
+            setTeam(val);
+            setPage(0);
+          }}
+        >
+          <option value="">全部团队</option>
+          {teamIds.map((t) => (
+            <option key={t} value={t}>
+              {t === '-' ? '未绑定团队' : (teams.get(t) ?? t)}
+            </option>
+          ))}
+        </Select>
         <div className="spec-search field-frame field-search">
           <Search size={15} />
           <input
             aria-label="搜索仓库"
-            placeholder="搜索仓库名称"
+            placeholder="搜索仓库名称或团队"
             value={term}
             onChange={(e) => {
               setTerm(e.target.value);
@@ -192,8 +276,24 @@ function Overview({
           <option value="name">名称</option>
         </Select>
       </div>
+      <div className="spec-toolbar">
+        {checks.map((name, index) => (
+          <button
+            key={name}
+            className={'df-pill' + (filter === index ? ' active' : '')}
+            aria-pressed={filter === index}
+            onClick={() => {
+              setPage(0);
+              setFilter(index);
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
       <div
         className="repo-table"
+
         key={JSON.stringify([page, size, sort, term])}
         tabIndex={0}
         role="region"
@@ -219,11 +319,13 @@ function Overview({
                   {r.requirementCount} / {r.scenarioCount}
                 </td>
                 <td>
-                  {!r.traceVerified
-                    ? '未核对（—）'
-                    : r.scenarioCount
-                      ? Math.round((100 * r.coveredScenarioCount) / r.scenarioCount) + '%'
-                      : '—'}
+                  {r.traceVerified ? (
+                    <Coverage covered={r.coveredScenarioCount} total={r.scenarioCount} />
+                  ) : (
+                    <span className="muted" title="进入仓库执行漂移核对，采集测试追溯">
+                      尚未核对
+                    </span>
+                  )}
                 </td>
                 <td>
                   <span className={r.openDriftCount ? 'pill pill-warn' : 'pill pill-muted'}>
@@ -321,7 +423,7 @@ export function RepositoryExplorer({
   const [term, setTerm] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [detail, setDetail] = useState<Detail>();
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<ReactNode>();
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   const row = rows.find((r) => r.repo === repo);
@@ -391,8 +493,11 @@ export function RepositoryExplorer({
         e.isComposing ||
         e.altKey ||
         e.shiftKey ||
-        !(e.ctrlKey || e.metaKey) ||
-        e.key.toLowerCase() !== 'k' ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.key !== '/' ||
+        (e.target instanceof Element &&
+          e.target.closest('input,textarea,select,[contenteditable=true],[role=textbox]')) ||
         document.querySelector('dialog[open],[role="dialog"],[aria-modal="true"]')
       )
         return;
@@ -415,7 +520,7 @@ export function RepositoryExplorer({
           className="input field-input"
           type="search"
           aria-label="搜索规格"
-          aria-keyshortcuts="Meta+K Control+K"
+          aria-keyshortcuts="/"
           placeholder="搜索编号、标题、TC-* 或单测…"
           maxLength={256}
           value={term}
@@ -427,7 +532,7 @@ export function RepositoryExplorer({
         />
         {!term && (
           <kbd aria-hidden="true" className="kbd">
-            ⌘K
+            /
           </kbd>
         )}
       </div>
@@ -479,7 +584,7 @@ export function RepositoryExplorer({
       {all && term.trim() ? (
         <SearchResults key={term} source={source} q={term.trim()} pick={pick} />
       ) : !repo ? (
-        <Overview rows={rows} teams={teamNames} pick={pick} />
+        <Overview orgName={orgName} rows={rows} teams={teamNames} pick={pick} />
       ) : state ? (
         renderDetail({
           state,
@@ -497,14 +602,24 @@ export function RepositoryExplorer({
                 ? (input) =>
                     update(async () => {
                       const saved = await source.submit!(input);
-                      setNotice('规格变更已提交，工作 ' + (saved.workKey ?? '—') + '。审批合并并同步后生效。');
+                      setNotice(
+                        <>
+                          规格变更已提交 <WorkLink workKey={saved.workKey} />
+                          ，审批合并并同步后生效。
+                        </>,
+                      );
                     })
                 : undefined,
             busy,
             scan: () => {
               void update(() => source.scan(repo)).catch(() => undefined);
             },
-            createDriftFixWork: (d) => update(() => source.createDriftFixWork(d.id)),
+            ...(source.archivedDesigns ? { archivedDesigns: source.archivedDesigns } : {}),
+            ...(source.dismissDrift
+              ? { dismissDrift: (id, input) => update(() => source.dismissDrift!(id, input)) }
+              : {}),
+            ...(source.reopenDrift ? { reopenDrift: (id) => update(() => source.reopenDrift!(id)) } : {}),
+            createDriftFixWork: (d, input) => update(() => source.createDriftFixWork(d.id, input)),
           },
         })
       ) : (

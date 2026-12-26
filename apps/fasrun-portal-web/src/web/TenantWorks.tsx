@@ -202,7 +202,7 @@ export function TenantWorks({
   }
   const { works, setQuery, loadMore } = useWorkSearch(data, session, path, loadMoreWorks, notify);
   const detailId = path === '/works/detail' ? workId : null;
-  const listed = detailId ? data.workList.find((w) => w.id === detailId) : undefined;
+  const listed = detailId ? data.workList.find((w) => w.id === detailId || w.workKey === detailId) : undefined;
   const [lookup, setLookup] = useState<{ id: string; item?: Work }>();
   const canView = data.permissions.has('work.view');
   useEffect(() => {

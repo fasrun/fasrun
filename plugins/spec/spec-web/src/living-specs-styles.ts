@@ -723,4 +723,50 @@ export const livingSpecsStyles = `
  .living-specs .drawer-footer .row-actions-cell{flex-wrap:wrap}
 
 }
+.living-specs .health-cards,.living-specs .claim-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;padding:16px;background:var(--bg-canvas)}
+.living-specs .health-cards article,.living-specs .claim-grid>div{display:grid;gap:8px;padding:16px;background:var(--bg-surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-card);font-size:13px;color:var(--text-secondary)}
+.living-specs .health-cards header,.living-specs .health-cards article>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.living-specs .health-cards header{justify-content:space-between;font-weight:600}
+.living-specs .health-cards article>div{font-size:12px;color:var(--text-muted)}
+.living-specs .health-cards .spec-meter progress{flex:1}
+.living-specs .health-cards strong{font-size:23px;color:var(--text-primary);font-variant-numeric:tabular-nums}
+.living-specs .health-cards article:last-child strong,.living-specs .warning{color:var(--warn-tx)}
+.living-specs .spec-meter{display:flex;align-items:center;gap:6px;font-size:12px;font-variant-numeric:tabular-nums}
+.living-specs .spec-meter progress{width:72px;height:7px;accent-color:var(--ok-bar);border:none;border-radius:8px;overflow:hidden}
+.living-specs .spec-meter progress::-webkit-progress-bar{background:var(--border)}
+.living-specs .spec-meter progress::-webkit-progress-value{background:var(--ok-bar)}
+.living-specs .health-cards .spec-meter{flex-direction:row-reverse;justify-content:flex-end;flex-wrap:wrap}
+.living-specs .muted,.living-specs .health-cards article>span{color:var(--text-muted)}
+.living-specs .repo-overview:has(.health-cards){overflow:auto}
+.living-specs .repo-overview:has(.health-cards) .repo-table{min-height:180px}
+.living-specs .repo-overview .spec-toolbar,.living-specs .editor-tabs{justify-content:flex-start}
+.living-specs .spec-archive{display:flex;flex-direction:column;gap:12px;overflow:auto;padding:12px;overflow-wrap:anywhere;min-height:0}
+.living-specs .spec-archive>*{flex:none}
+.living-specs .spec-archive input{max-width:320px}
+.living-specs .spec-archive .fr-select{width:auto;min-width:130px}
+.living-specs .spec-notice{background:var(--brand-soft);color:var(--brand);border-radius:8px;padding:10px 14px;font-size:12px}
+.living-specs .spec-notice.warning{color:var(--warn-tx);background:var(--warn-bg)}
+.living-specs .adr-row{border-top:1px solid var(--border);padding-top:12px;margin-top:12px;line-height:1.65}
+.living-specs .spec-pipeline,.living-specs .spec-pipeline>div,.living-specs .spec-checks,.living-specs .dr-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.living-specs .spec-pipeline a{margin-left:5px;color:var(--brand)}
+.living-specs a.pill{text-decoration:none;width:fit-content}
+.living-specs .editor-tabs,.living-specs .spec-checks{padding:10px 22px;border-top:1px solid var(--border);flex:none}
+.living-specs .spec-checks{justify-content:space-between}
+.living-specs .pass,.living-specs .delta-preview ins{color:var(--ok-tx)}
+.living-specs .invalid,.living-specs .delta-preview del{color:var(--danger-tx)}
+.living-specs .delta-preview{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 monospace}
+.living-specs .delta-preview ins,.living-specs .delta-preview del{display:block;padding:12px;text-decoration:none;background:var(--ok-bg)}
+.living-specs .delta-preview del{background:var(--danger-bg)}
+.living-specs #spec-editor[hidden]{display:none}
+.living-specs .test-fields summary{font-size:12px;cursor:pointer;color:var(--text-secondary);padding:5px 0}
+.living-specs .sc-edit-card>.locate-link{justify-self:end;align-self:flex-end}
+.living-specs .bdd-group,.living-specs .confirm-box label{display:grid;gap:6px}
+.living-specs .bdd-group .locate-link{justify-self:end}
+.living-specs .bdd-edit-row{grid-template-columns:52px minmax(0,1fr) auto}
+.living-specs .spec-modal{color:var(--text-primary);max-height:92dvh;overflow:auto;border:1px solid var(--border)}
+.living-specs .spec-modal .form-field,.living-specs .spec-modal .row-actions-cell{margin:12px 0}
+.living-specs .spec-modal fieldset{border:1px solid var(--border);padding:10px;border-radius:8px}
+.living-specs .spec-modal fieldset label{display:flex;align-items:center;gap:6px;margin-block:5px}
+.living-specs .spec-evidence{width:100%;min-width:0;overflow-wrap:anywhere;color:var(--text-secondary);line-height:1.65}
+.living-specs .claim-grid{padding:0}
 `;

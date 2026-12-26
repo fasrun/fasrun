@@ -37,6 +37,8 @@ export type CreateDriftFixWorkHook = (input: {
   readonly projectId: string;
   readonly callMode: 'personal_subscription' | 'team_api';
   readonly processTemplateId?: string;
+  readonly title?: string;
+  readonly direction?: 'code' | 'spec' | 'audit';
   readonly notes?: string;
   readonly actorId: string;
   readonly requestId: string;
@@ -184,8 +186,14 @@ export function createSpecDriftDetectionService(
         periodic_agent_audit: 0,
       };
 
+      const files = parsed.testFileSources
+        ? Object.keys(parsed.testFileSources)
+        : parsed.testTraces
+          ? [...new Set(parsed.testTraces.map((t) => t.file))]
+          : undefined;
       // Source 1: Missing or failing test traceability on current-spec scenarios (R-spec-009).
       for (const spec of parsedSpecs) {
+        const suggestedTestFiles = files?.filter((file) => file.includes(spec.capability)).slice(0, 5);
         for (const req of spec.requirements) {
           for (const sc of req.scenarios) {
             const trace = traceMap.get(sc.id);
@@ -209,6 +217,8 @@ export function createSpecDriftDetectionService(
                   requirementId: req.id,
                   scenarioId: sc.id,
                   reason,
+                  scannedTestFileCount: files?.length,
+                  suggestedTestFiles,
                   matchedFiles: trace ? [...trace.testFiles] : [],
                 },
                 detectedAt: now,
@@ -242,6 +252,8 @@ export function createSpecDriftDetectionService(
             title: `提交 ${commit.sha.slice(0, 8)} 绕过变更目录修改能力 ${spec.capability}`,
             summary: `合并提交 "${commit.message}" 未关联任何变更目录，却改动了能力 ${spec.capability} 声明覆盖路径内的 ${String(touched.length)} 个文件。`,
             evidence: {
+              commitAuthor: commit.author,
+              diffStats: { additions: commit.additions, deletions: commit.deletions },
               commitSha: commit.sha,
               commitMessage: commit.message,
               touchedFiles: touched,
@@ -317,6 +329,16 @@ export function createSpecDriftDetectionService(
       return options.repository.getFindingById(orgId, driftId);
     },
 
+    async changeDismissal({ orgId, actorId, requestId, driftId, dismissal }) {
+      const finding = await options.repository.changeDismissal(orgId, driftId, clock(), dismissal);
+      if (!finding) throw new FasrunError(ErrorCodes.CONFLICT, '漂移状态已变化，请刷新后重试');
+      await options.audit.record(
+        { orgId, actorId, requestId },
+        dismissal ? 'spec.drift_dismissed' : 'spec.drift_reopened',
+        { repo: finding.repo, driftId, ...dismissal },
+      );
+      return finding;
+    },
     async createFixWorkFromDrift(input) {
       const parsed = CreateDriftFixWorkInputSchema.parse(input.payload);
       if (!parsed.confirmed) {
@@ -355,6 +377,8 @@ export function createSpecDriftDetectionService(
         projectId: parsed.projectId,
         callMode: parsed.callMode,
         ...(parsed.processTemplateId ? { processTemplateId: parsed.processTemplateId } : {}),
+        ...(parsed.title ? { title: parsed.title } : {}),
+        ...(parsed.direction ? { direction: parsed.direction } : {}),
         ...(parsed.notes ? { notes: parsed.notes } : {}),
         actorId: input.actorId,
         requestId: input.requestId,

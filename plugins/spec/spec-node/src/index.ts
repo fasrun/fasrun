@@ -75,6 +75,14 @@ export interface SpecDriftDetectionService {
     },
   ): Promise<readonly SpecDriftFinding[]>;
   getDrift(orgId: string, driftId: string): Promise<SpecDriftFinding | undefined>;
+  changeDismissal(input: {
+    orgId: string;
+    driftId: string;
+    actorId: string;
+    requestId: string;
+    teamId: string | null;
+    dismissal?: { category: string; reason: string };
+  }): Promise<SpecDriftFinding>;
   createFixWorkFromDrift(input: {
     readonly orgId: string;
     readonly driftId: string;

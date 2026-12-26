@@ -2249,6 +2249,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(await request('knowledge/v1/repos/sync', { repo: target })).toMatchObject({ traceVerified: true });
     expect((await summaries()).find((r) => r.repo === target)).toMatchObject({
       openDriftCount: 1,
+      highDriftCount: 1,
       traceVerified: true,
     });
     const catalog = await request(specs + 'catalog?repo=fasrun/app-a');
@@ -2292,11 +2293,48 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     });
     testReadable = true;
     const fix = specs + 'drifts/' + scan.findings[0]!.id + '/create-work';
+    const driftUrl = specs + 'drifts/' + scan.findings[0]!.id;
+    const dismissal = { category: '误报', reason: '已由其他测试覆盖并通过人工复核' };
+    for (const action of ['dismiss', 'reopen']) {
+      const otherTeam = await api.inject({
+        method: 'POST',
+        url: '/api/' + driftUrl + '/' + action,
+        headers: { authorization: 'Bearer ' + memberId, 'x-fasrun-org-id': orgId, 'x-fasrun-team-id': secondTeam.id },
+        payload: action === 'dismiss' ? dismissal : {},
+      });
+      expect(otherTeam.statusCode).toBe(404);
+    }
+    await request(driftUrl + '/dismiss', { ...dismissal, reason: '短' }, memberId, 422);
+    expect(await request(driftUrl + '/dismiss', dismissal)).toMatchObject({
+      status: 'dismissed',
+      evidence: { dismissal },
+    });
+    await request(driftUrl + '/dismiss', dismissal, memberId, 409);
+    await request(fix, { confirmed: true }, memberId, 409);
+    expect(await request(specs + 'drifts/scan', { repo: target })).toMatchObject({
+      findings: [{ status: 'dismissed' }],
+    });
+    expect(await request(driftUrl + '/reopen', {})).toMatchObject({ status: 'open' });
     await request(fix, { confirmed: false }, memberId, 422);
-    const repaired = await request<{ workId: string }>(fix, { confirmed: true }, memberId, 201);
+    const repaired = await request<{ workId: string }>(
+      fix,
+      { confirmed: true, direction: 'code', title: '订单追溯修正', notes: '补齐缺失断言' },
+      memberId,
+      201,
+    );
+    await request(driftUrl + '/dismiss', dismissal, memberId, 409);
     await request(fix, { confirmed: true }, memberId, 409);
     expect(repaired).toMatchObject({ finding: { status: 'work_created', linkedWorkId: repaired.workId } });
-    expect(await request(works + '/' + repaired.workId)).toMatchObject({ teamId, repo: target, projectId: target });
+    const fixResult = await request<{ workKey: string; description: string }>(works + '/' + repaired.workId);
+    expect(fixResult).toMatchObject({
+      teamId,
+      repo: target,
+      projectId: target,
+      title: '订单追溯修正',
+    });
+    expect(fixResult.description).toContain('修代码补测试');
+    expect(await request(works + '/' + fixResult.workKey + '?summary=1')).toMatchObject({ id: repaired.workId });
+    expect((await scoped(works + '/' + fixResult.workKey, secondTeam.id)).statusCode).toBe(404);
     expect((await summaries()).find((r) => r.repo === target)).toMatchObject({
       openDriftCount: 0,
       workCreatedDriftCount: 1,
@@ -2322,6 +2360,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       results: [{ scenarioId: 'R-orders-001.S1', passed: false, diagnostic: '订单断言失败' }],
     };
     await request(specs + 'test-reports', report, memberId, 201);
+    expect((await summaries()).find((r) => r.repo === target)).toMatchObject({ mainlineFailed: true });
     await request(specs + 'test-reports', report, memberId, 409);
     expect(await request(specs + 'catalog?repo=' + target)).toMatchObject({
       lifecycle: { reports: [report], changes: [{ workId: specDraft.workId, status: 'draft', request: delta }] },
@@ -2375,11 +2414,22 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(await statuses()).toBe('approved');
     await resync(merged);
     expect(await statuses()).toBe('archived');
-    await request(
+    const removal = await request<{ workId: string }>(
       specs + 'changes',
-      { ...baseSpec, confirmed: true, requirementId: 'R-orders-001', operation: 'delete' },
+      {
+        ...baseSpec,
+        confirmed: true,
+        requirementId: 'R-orders-001',
+        operation: 'delete',
+        removalReason: '旧版订单入口已经停止使用',
+        migrationPath: '使用新版订单流程替代原有入口',
+      },
       memberId,
       201,
+    );
+    const removedWork = await request<{ description: string }>(works + '/' + removal.workId);
+    expect(removedWork.description).toMatch(
+      /REMOVED[\s\S]*旧版订单入口已经停止使用[\s\S]*使用新版订单流程替代原有入口/,
     );
     const multi = await registerScope(['fasrun/app-b', 'fasrun/special-repo']);
     await request(integrations + multi + '/verify', {});

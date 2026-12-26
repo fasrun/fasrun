@@ -65,6 +65,18 @@ function createMemoryDriftRepo(): { repo: DriftFindingRepository; rows: Map<stri
             (!filter?.status || f.status === filter.status),
         ),
       ),
+    changeDismissal(orgId, id, at, dismissal) {
+      const row = rows.get(id);
+      if (!row || row.orgId !== orgId || row.status !== (dismissal ? 'open' : 'dismissed'))
+        return Promise.resolve(undefined);
+      const updated: SpecDriftFinding = {
+        ...row,
+        status: dismissal ? 'dismissed' : 'open',
+        updatedAt: at.toISOString(),
+      };
+      rows.set(id, updated);
+      return Promise.resolve(updated);
+    },
     markWorkCreated: (input) => {
       const existing = rows.get(input.driftId);
       if (!existing || existing.orgId !== input.orgId) return Promise.resolve(undefined);
@@ -357,6 +369,7 @@ describe('SpecDriftDetectionService & spec.drift_check@1.0.0 (TC-SPC-001)', () =
     });
 
     const server = Fastify();
+    let team = 'tem_1';
     let authed = false;
     server.addHook('preHandler', (req, _reply, done) => {
       if (authed) {
@@ -367,6 +380,8 @@ describe('SpecDriftDetectionService & spec.drift_check@1.0.0 (TC-SPC-001)', () =
     registerSpecRoutes(server, {
       prefix: '/api/spec/v1',
       driftService: svc,
+      resolveTeams: () => Promise.resolve([team]),
+      binding: () => Promise.resolve({ teamId: 'tem_1' }),
       resolveRepoSpecSnapshot: () => Promise.resolve({ specFiles: { 'specs/billing/spec.md': SAMPLE_SPEC } }),
     });
 
@@ -374,6 +389,8 @@ describe('SpecDriftDetectionService & spec.drift_check@1.0.0 (TC-SPC-001)', () =
       ['GET', '/api/spec/v1/catalog'],
       ['GET', '/api/spec/v1/drifts'],
       ['POST', '/api/spec/v1/drifts/scan'],
+      ['POST', '/api/spec/v1/drifts/drf_1/dismiss'],
+      ['POST', '/api/spec/v1/drifts/drf_1/reopen'],
       ['POST', '/api/spec/v1/drifts/drf_1/create-work'],
     ] as const) {
       expect((await server.inject({ method, url })).statusCode).toBe(401);
@@ -400,6 +417,19 @@ describe('SpecDriftDetectionService & spec.drift_check@1.0.0 (TC-SPC-001)', () =
         .statusCode,
     ).toBe(200);
 
+    const status = (action: string, payload = {}) =>
+      server.inject({ method: 'POST', url: '/api/spec/v1/drifts/' + driftId + '/' + action, payload });
+    const dismissal = { category: '重复', reason: '已由订单回归场景覆盖并确认通过' };
+    team = 'other';
+    expect((await status('dismiss', dismissal)).statusCode).toBe(404);
+    team = 'tem_1';
+    expect((await status('dismiss', { ...dismissal, reason: '短' })).statusCode).toBe(422);
+    expect((await status('dismiss', dismissal)).json()).toMatchObject({ status: 'dismissed' });
+    team = 'other';
+    expect((await status('reopen')).statusCode).toBe(404);
+    team = 'tem_1';
+    expect((await status('reopen')).json()).toMatchObject({ status: 'open' });
+    expect((await status('reopen')).statusCode).toBe(409);
     const createRes = await server.inject({
       method: 'POST',
       url: `/api/spec/v1/drifts/${driftId}/create-work`,

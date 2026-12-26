@@ -69,6 +69,12 @@ export interface DriftFindingRepository {
       readonly status?: DriftStatus;
     },
   ): Promise<readonly SpecDriftFinding[]>;
+  changeDismissal(
+    orgId: string,
+    id: string,
+    at: Date,
+    dismissal?: { category: string; reason: string },
+  ): Promise<SpecDriftFinding | undefined>;
   markWorkCreated(input: {
     readonly orgId: string;
     readonly driftId: string;
@@ -89,7 +95,7 @@ export function createDriftFindingRepository(database: OrgScopedDatabaseService)
             and(
               eq(driftFinding.orgId, orgId),
               eq(driftFinding.repo, repo),
-              inArray(driftFinding.status, ['open', 'work_created']),
+              inArray(driftFinding.status, ['open', 'work_created', 'dismissed']),
             ),
           )
           .for('update');
@@ -201,6 +207,31 @@ export function createDriftFindingRepository(database: OrgScopedDatabaseService)
       });
     },
 
+    async changeDismissal(orgId, id, at, dismissal) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .update(driftFinding)
+          .set({
+            status: dismissal ? 'dismissed' : 'open',
+            resolvedAt: dismissal ? at : null,
+            updatedAt: at,
+            version: sql`${driftFinding.version}+1`,
+            evidence: dismissal
+              ? sql`${driftFinding.evidence} || ${JSON.stringify({ dismissal })}::jsonb`
+              : sql`${driftFinding.evidence} - 'dismissal'`,
+          })
+          .where(
+            and(
+              eq(driftFinding.orgId, orgId),
+              eq(driftFinding.id, id),
+              eq(driftFinding.status, dismissal ? 'open' : 'dismissed'),
+              sql`${driftFinding.linkedWorkId} is null`,
+            ),
+          )
+          .returning();
+        return row ? toDriftFinding(row) : undefined;
+      });
+    },
     async markWorkCreated(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const [updated] = await tx
@@ -212,7 +243,13 @@ export function createDriftFindingRepository(database: OrgScopedDatabaseService)
             updatedAt: input.resolvedAt,
             version: sql`${driftFinding.version} + 1`,
           })
-          .where(and(eq(driftFinding.orgId, input.orgId), eq(driftFinding.id, input.driftId)))
+          .where(
+            and(
+              eq(driftFinding.orgId, input.orgId),
+              eq(driftFinding.id, input.driftId),
+              eq(driftFinding.status, 'open'),
+            ),
+          )
           .returning();
         return updated ? toDriftFinding(updated) : undefined;
       });

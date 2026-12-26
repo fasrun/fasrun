@@ -25,6 +25,7 @@ import {
 import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
 
 import { launchModelOptions } from './work-executors.js';
+import { matchPreConfirmDomains, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
 import { policyFor } from './work-delivery.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
@@ -3174,12 +3175,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const knowledgeRepo = createKnowledgeRepository(knowledgeDb);
   const specDb = createDatabaseService(pool, 'spec');
   const driftRepo = createDriftFindingRepository(specDb);
-  function driftService(database: OrgScopedDatabaseService, work: TeamOrchestrationService) {
+  function driftService(
+    database: OrgScopedDatabaseService,
+    work: TeamOrchestrationService,
+    entry: OrgScopedDatabaseService = entryDb,
+  ) {
     return createSpecDriftDetectionService({
       repository: createDriftFindingRepository(database),
       audit,
       ...(options.specPeriodicAuditRunner ? { periodicAuditRunner: options.specPeriodicAuditRunner } : {}),
       onCreateFixWork: async (fixInput) => {
+        const direction = fixInput.direction
+          ? { code: '修代码补测试', spec: '改规格', audit: '补建受控变更审计' }[fixInput.direction]
+          : undefined;
         const created = await work.createWorkFromWorkbench({
           orgId: fixInput.orgId,
           triggerMemberId: fixInput.actorId,
@@ -3189,19 +3197,34 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             projectId: fixInput.projectId,
             repo: fixInput.finding.repo,
             workType: 'maintenance',
-            title: `[规格漂移修正] ${fixInput.finding.title}`,
-            goal: fixInput.notes ?? fixInput.finding.summary,
+            title: fixInput.title ?? `[规格漂移修正] ${fixInput.finding.title}`.slice(0, 500),
+            goal: [direction, fixInput.notes, '漂移证据（仅供参考，变更须通过受控 PR）', fixInput.finding.summary]
+              .filter(Boolean)
+              .join('\n')
+              .slice(0, 4000),
             callMode: fixInput.callMode,
             ...(fixInput.processTemplateId ? { processTemplateId: fixInput.processTemplateId } : {}),
             maxReplans: 2,
           },
         });
+        if (!created.deduplicated)
+          await notifyIntake(entry, created.work, fixInput.teamId, fixInput.requestId, created.work.description);
         return { workId: created.work.id };
       },
     });
   }
   const specDriftDetectionService: SpecDriftDetectionService = {
     ...driftService(specDb, teamOrchestrationService),
+    async changeDismissal(input) {
+      const finding = await driftRepo.getFindingById(input.orgId, input.driftId);
+      if (!finding) throw new FasrunError(ErrorCodes.NOT_FOUND, '漂移记录不存在');
+      return withOrganizationLock(specDb, input.orgId, 'repo:' + finding.repo, async (db) => {
+        const binding = await createKnowledgeRepository(db('knowledge')).getRepoSetting(input.orgId, finding.repo);
+        if ((!binding && !options.resolveRepoSpecSnapshot) || (binding?.teamId ?? null) !== input.teamId)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库所属团队已变更');
+        return driftService(db('spec'), workIntake(db), db('entry')).changeDismissal(input);
+      });
+    },
     async createFixWorkFromDrift(input) {
       const finding = await driftRepo.getFindingById(input.orgId, input.driftId);
       if (!finding) throw new FasrunError(ErrorCodes.NOT_FOUND, '漂移记录不存在');
@@ -3213,7 +3236,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           (binding?.teamId && binding.teamId !== input.payload.teamId)
         )
           throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库所属团队已变更');
-        return driftService(db('spec'), workIntake(db)).createFixWorkFromDrift(input);
+        return driftService(db('spec'), workIntake(db), db('entry')).createFixWorkFromDrift(input);
       });
     },
   };
@@ -3272,7 +3295,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             unbind: '解绑用例',
           }[operation];
           const title = '[' + label + '] ' + requirementId + ('title' in input ? ' ' + input.title : '');
-          const goal = JSON.stringify(input);
+          const goal =
+            operation === 'delete'
+              ? [
+                  '## REMOVED Requirements',
+                  '### Requirement: ' + requirementId + ' · ' + capability,
+                  '- 原因：' + input.removalReason.slice(0, 1800),
+                  '- 迁移方式：' + input.migrationPath.slice(0, 1800),
+                  '完整说明见受控变更申请，需经 PR 审批合并。',
+                ].join('\n')
+              : JSON.stringify(input);
           const created = await workIntake(db).createWorkFromWorkbench({
             orgId,
             triggerMemberId: actorId,
@@ -3361,7 +3393,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             });
           }
         }
+        const parsedConfig = parseAndValidateFasfile(cache?.rawContent ?? '');
+        const config = parsedConfig.ok ? parsedConfig.document : undefined;
+        const preConfirmCapabilities = config
+          ? Object.keys(specFiles).flatMap((path) => {
+              const cap = path.split('/').at(-2);
+              return cap &&
+                matchPreConfirmDomains(config, { changedPaths: [path], tags: [cap], specText: cap }).matchedDomains
+                  .length
+                ? [cap]
+                : [];
+            })
+          : [];
         return {
+          preConfirmCapabilities,
           ...(cache?.branch ? { branch: cache.branch } : {}),
           revision: cache?.commitSha ?? '',
           specFiles,
@@ -4824,7 +4869,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const params = request.params as { id: string };
-      const work = await orchestrationRepository.findWorkById(principal.orgId, params.id);
+      const work = /^WRK-\d+$/.test(params.id)
+        ? await orchestrationRepository.findWorkByKey(principal.orgId, params.id)
+        : await orchestrationRepository.findWorkById(principal.orgId, params.id);
       const nodeScope = await machineScope(request);
       if (!work || !canViewWork(work, nodeScope)) {
         return reply

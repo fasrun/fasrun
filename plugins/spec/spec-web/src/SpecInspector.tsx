@@ -1,10 +1,10 @@
 import { FailureCard, FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import type { SpecChange, SpecChangeView, SpecLifecycle } from '@fasrun/plugin-spec-common';
-import { fieldText, Overlay, Close, Changes, ConfirmChange, type Submit } from './Lifecycle.js';
+import { Archive, WorkLink, fieldText, Overlay, Close, Changes, ConfirmChange, type Submit } from './Lifecycle.js';
 import { useEffect, useState } from 'react';
 import { Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
-import type { SpecRequirementItem, SpecDriftFindingView, SpecScenarioItem } from './types.js';
+import type { SpecWebActions, SpecRequirementItem, SpecDriftFindingView, SpecScenarioItem } from './types.js';
 
 export type InspectorTab = 'source' | 'tests' | 'drifts' | 'changes';
 
@@ -97,6 +97,7 @@ export function SpecInspector({
   lifecycle,
   edit,
   fix,
+  loadDesigns,
   confirmFix,
 }: {
   spec: SpecRequirementItem;
@@ -111,6 +112,7 @@ export function SpecInspector({
   submit: Submit | undefined;
   lifecycle: SpecLifecycle | undefined;
   edit: () => void;
+  loadDesigns: SpecWebActions['archivedDesigns'];
   confirmFix: ((d: SpecDriftFindingView) => void) | undefined;
   fix: (d: SpecDriftFindingView) => void;
 }) {
@@ -203,7 +205,7 @@ export function SpecInspector({
         失败与异常项 <span className={'pill tabular pill-' + (issues ? 'red' : 'green')}>{issues}</span>
       </>
     ),
-    changes: '进行中变更与 PR',
+    changes: '变更与设计脉络',
   };
   const base = {
     revision: lifecycle?.revision ?? '',
@@ -304,7 +306,13 @@ export function SpecInspector({
                     <div>
                       来源工作：
                       <strong>
-                        {archive ? (archive.workKey ?? '—') + ' ' + archive.title + '（已归档）' : '暂无关联工作'}
+                        {archive ? (
+                          <>
+                            <WorkLink workKey={archive.workKey} /> {archive.title}（已归档）
+                          </>
+                        ) : (
+                          '暂无关联工作'
+                        )}
                       </strong>
                     </div>
                     <div>
@@ -605,6 +613,9 @@ export function SpecInspector({
           ) : (
             <div className="d-card inspector-empty">当前规格暂无进行中的变更目录或 PR。</div>
           ))}
+        {tab === 'changes' && (
+          <Archive repo={spec.repo} capability={spec.capability} load={loadDesigns} items={links} />
+        )}
       </div>
       <footer className="drawer-footer">
         <div>

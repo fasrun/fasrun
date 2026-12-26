@@ -377,8 +377,17 @@ export const specSource: CatalogSource = {
       signal,
     ),
   scan: (repo) => request(specRoot + 'drifts/scan', undefined, { repo }),
-  createDriftFixWork: (id) =>
-    request(specRoot + 'drifts/' + encodeURIComponent(id) + '/create-work', undefined, { confirmed: true }),
+  archivedDesigns: (repo, capability, signal) =>
+    request(
+      specRoot +
+        'archived-designs?' +
+        new URLSearchParams({ repo, ...(capability ? { capability } : {}), limit: '200' }).toString(),
+      signal,
+    ),
+  dismissDrift: (id, input) => request(specRoot + 'drifts/' + encodeURIComponent(id) + '/dismiss', undefined, input),
+  reopenDrift: (id) => request(specRoot + 'drifts/' + encodeURIComponent(id) + '/reopen', undefined, {}),
+  createDriftFixWork: (id, input) =>
+    request(specRoot + 'drifts/' + encodeURIComponent(id) + '/create-work', undefined, { ...input, confirmed: true }),
 };
 async function loadActivity(days: number, signal: AbortSignal) {
   type Report = NonNullable<PersonalActivityPageProps['report']>;
@@ -546,7 +555,7 @@ export const portalApi = {
   },
   async workSummary(session: PortalAuthSession, member: string, id: string, signal: AbortSignal) {
     const item = await request<Work>(works + '/' + encodeURIComponent(id) + '?summary=1', signal);
-    if (item.id !== id) throw Error('无效的工作编号');
+    if (item.id !== id && (!/^WRK-\d+$/.test(id) || item.workKey !== id)) throw Error('无效的工作编号');
     return workRows(session, member, [], [], item).work!;
   },
   async search(orgId: string, teamId: string | null, q: string, signal: AbortSignal) {

@@ -29,6 +29,7 @@ export type ResolveRepoSpecSnapshotFn = (
   readonly specFiles: Readonly<Record<string, string>>;
   readonly testFileSources?: Readonly<Record<string, string>>;
   readonly testTraces?: readonly TestTraceEntry[];
+  preConfirmCapabilities?: string[];
   mainline?: MainlineCheck;
 }>;
 
@@ -150,6 +151,7 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
     return {
       catalog: {
         ...catalog,
+        ...(snapshot.preConfirmCapabilities ? { preConfirmCapabilities: snapshot.preConfirmCapabilities } : {}),
         ...(snapshot.branch ? { branch: snapshot.branch } : {}),
         ...(snapshot.mainline && snapshot.mainline.revision === snapshot.revision
           ? { mainline: snapshot.mainline }
@@ -293,6 +295,56 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
     },
   );
 
+  for (const action of ['dismiss', 'reopen'] as const) {
+    server.post(
+      prefix + '/drifts/:id/' + action,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.create',
+            risk: { readOnly: false, destructive: false, idempotent: false },
+            summary: action === 'dismiss' ? '忽略规格漂移' : '重新激活规格漂移',
+          },
+        },
+      },
+      async (request, reply) => {
+        const p = request.fasrunPrincipal;
+        if (!p) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const { id } = request.params as { id: string };
+          const access = await scope(request);
+          const finding = await options.driftService.getDrift(p.orgId, id);
+          if (!finding) return missing(reply);
+          const binding = await options.binding?.(access, finding.repo);
+          if (
+            (options.binding && !binding) ||
+            (access.teams && (!binding?.teamId || !access.teams.includes(binding.teamId)))
+          )
+            return missing(reply);
+          const dismissal =
+            action === 'dismiss'
+              ? z
+                  .object({ category: z.string().trim().min(1).max(100), reason: z.string().trim().min(10).max(2000) })
+                  .strict()
+                  .parse(request.body)
+              : undefined;
+          return reply.send(
+            await options.driftService.changeDismissal({
+              orgId: p.orgId,
+              actorId: p.memberId ?? p.principalId,
+              teamId: binding?.teamId ?? null,
+              requestId: String(request.headers['x-request-id'] ?? newId('req')),
+              driftId: id,
+              ...(dismissal ? { dismissal } : {}),
+            }),
+          );
+        } catch (error) {
+          return sendSpecError(reply, error);
+        }
+      },
+    );
+  }
+
   server.post(
     `${prefix}/drifts/:id/create-work`,
     {
@@ -359,9 +411,12 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         const q = request.query as { capability?: string; repo?: string; limit?: string };
+        const access = await scope(request);
+        if (q.repo && options.binding && !(await options.binding(access, q.repo))) return missing(reply);
+        const visible = !q.repo && access.teams ? await options.visibleRepos?.(access) : undefined;
         const parsedLimit = q.limit ? Number(q.limit) : undefined;
         const limit = parsedLimit && Number.isFinite(parsedLimit) ? parsedLimit : undefined;
-        const items = q.capability?.trim()
+        const records = q.capability?.trim()
           ? await designIdxSvc.queryByCapability(principal.orgId, q.capability.trim(), {
               ...(q.repo ? { repo: q.repo } : {}),
               ...(limit !== undefined ? { limit } : {}),
@@ -370,6 +425,7 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
               ...(q.repo ? { repo: q.repo } : {}),
               ...(limit !== undefined ? { limit } : {}),
             });
+        const items = visible ? records.filter((item) => visible.has(item.repo)) : records;
         return reply.status(200).send({ items, count: items.length });
       },
     );
