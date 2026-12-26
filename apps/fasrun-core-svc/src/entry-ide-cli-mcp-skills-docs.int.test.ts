@@ -466,8 +466,8 @@ describe('SF-8 T008 IDE / CLI / MCP complete entry contract, Agent Skills & vers
         structuredContent: { task: { taskId: string; status: string; workStatus: string }; actorDisplay: string };
       };
     }>().result.structuredContent;
-    expect(startData.task.status).toBe('working');
-    expect(startData.task.workStatus).toBe('front_running');
+    expect(startData.task.status).toBe('input_required');
+    expect(startData.task.workStatus).toBe('waiting_human_gate');
     expect(startData.actorDisplay).toBe('林舟 经 Cursor IDE (星河研发)');
 
     const workId = startData.task.taskId;
@@ -496,9 +496,10 @@ describe('SF-8 T008 IDE / CLI / MCP complete entry contract, Agent Skills & vers
 
     // Strict long-running task status mapping across all 5 MCP task statuses
     const transitions: ReadonlyArray<{
-      readonly workStatus: 'waiting_human_gate' | 'completed' | 'failed' | 'cancelled';
+      readonly workStatus: 'front_running' | 'waiting_human_gate' | 'completed' | 'failed' | 'cancelled';
       readonly expected: string;
     }> = [
+      { workStatus: 'front_running', expected: 'working' },
       { workStatus: 'waiting_human_gate', expected: 'input_required' },
       { workStatus: 'completed', expected: 'completed' },
       { workStatus: 'failed', expected: 'failed' },
@@ -618,7 +619,7 @@ describe('SF-8 T008 IDE / CLI / MCP complete entry contract, Agent Skills & vers
     expect(cliStartJson.command).toBe('work:start');
     const workId = cliStartJson.result.work.id;
     expect(cliStartJson.result.task.taskId).toBe(workId);
-    expect(cliStartJson.result.task.status).toBe('working');
+    expect(cliStartJson.result.task.status).toBe('input_required');
 
     // 2) CLI `fasrun work status <workId> --json` MUST match MCP `orchestration.get_work` field-for-field!
     const cliStatus = await runCli(['work', 'status', workId, '--json'], {

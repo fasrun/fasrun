@@ -478,7 +478,7 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
     expect(dbReplay.deduplicated).toBe(true);
     expect(dbReplay.work.id).toBe(firstWorkId);
 
-    // Service account can query works with work.view scope
+    // work.view permits listing, but a service token without team membership cannot enumerate team work.
     const listWorksRes = await coreHost.backend.server.inject({
       method: 'GET',
       url: '/api/orchestration/v1/works',
@@ -486,7 +486,9 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
     });
     expect(listWorksRes.statusCode).toBe(200);
     const worksList = listWorksRes.json<{ items: Array<{ id: string }> }>().items;
-    expect(worksList.filter((w) => w.id === firstWorkId)).toHaveLength(1);
+    expect(worksList.some((w) => w.id === firstWorkId)).toBe(false);
+    const teamWorks = await coreHost.orchestrationRepository.listWorks(orgId, { visibleTeamIds: [workPayload.teamId] });
+    expect(teamWorks.filter((w) => w.id === firstWorkId)).toHaveLength(1);
 
     // Service account calling MCP orchestration.start_work twice with same Idempotency-Key creates only one work
     const mcpIdemKey = 'ext-mcp-run-2026-002';
@@ -497,6 +499,7 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
       params: {
         name: 'orchestration.start_work',
         arguments: {
+          teamId: workPayload.teamId,
           projectId: 'prj_billing',
           repo: 'xinghe/billing-api',
           title: 'MCP Service Account Idempotent Work',
