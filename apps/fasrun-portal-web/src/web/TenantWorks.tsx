@@ -13,6 +13,7 @@ import { TodoInboxPage } from '@fasrun/plugin-entry-web';
 import {
   CreateWorkPage,
   type CreateWorkPageProps,
+  isArchivedWork,
   WorkInspector,
   WorkListPage,
   type WorkDetailTabKey,
@@ -52,6 +53,7 @@ interface Props {
   openWork: OrchestrationActions['onOpenWorkDetail'];
   navigate: (path: string) => void;
   openConnections: () => void;
+  loadMoreWorks?: () => Promise<void>;
   refresh: () => void;
   run: (task: () => Promise<string | void>) => void;
 }
@@ -75,6 +77,9 @@ function showDetailUrl(id: string, tab: WorkDetailTabKey, runId?: string) {
   const from = window.location.href;
   const next = new URL(from);
   next.pathname = '/works/detail';
+  const listTab = next.searchParams.get('tab');
+  if (window.location.pathname === '/works' && listTab) next.searchParams.set('listTab', listTab);
+  next.searchParams.delete('tab');
   next.searchParams.set('work', id);
   next.searchParams.set('tab', tab);
   if (runId) next.searchParams.set('run', runId);
@@ -102,6 +107,7 @@ export function TenantWorks({
   navigate,
   openConnections,
   refresh,
+  loadMoreWorks,
   run,
   onDirtyChange,
 }: Props) {
@@ -499,8 +505,22 @@ export function TenantWorks({
       code_review: 'pending_review',
     } as const;
     const gateStatus = gate && Object.hasOwn(gates, gate.kind) ? gates[gate.kind as keyof typeof gates] : undefined;
+    const kind = w.progress?.referenceKind ?? w.launch?.reference?.kind;
+    const badge =
+      w.source === 'scheduled' || kind === 'schedule'
+        ? '定时规则'
+        : w.source === 'proactive'
+          ? '主动规则'
+          : kind === 'chat'
+            ? '对话'
+            : kind === 'webhook'
+              ? 'Webhook'
+              : undefined;
     const sourceChannel =
-      ticketChannels.get(w.externalTicketProvider?.toLowerCase() ?? '') ?? workChannels.get(w.source) ?? '其他来源';
+      badge ??
+      ticketChannels.get(w.externalTicketProvider?.toLowerCase() ?? '') ??
+      workChannels.get(w.source) ??
+      '其他来源';
     return {
       id: w.id,
       phase: w.phase,
@@ -528,6 +548,7 @@ export function TenantWorks({
         .join(' · '),
       repository: w.repo ?? '',
       sourceChannel,
+      sourceBadge: badge,
       triggerMemberId: w.triggerMemberId,
       triggerMemberName: w.triggerMemberName ?? '—',
       authorizationRecordId: w.authorizationRecordId,
@@ -544,7 +565,7 @@ export function TenantWorks({
               : 'clarifying'
             : statusOf(w.status))),
       autonomyLevel: level === 'L1' || level === 'L2' || level === 'L3' ? level : null,
-      lastExecutionFailed: w.latestRun?.status === 'failed',
+      lastExecutionFailed: !isArchivedWork(w.status) && (w.latestRun?.status === 'failed' || w.status === 'failed'),
       activeDurationMs: 0,
       latestExecutionId: w.latestExecutionId ?? '',
       latestTraceId: w.latestTraceId ?? '',
@@ -641,6 +662,12 @@ export function TenantWorks({
           notify={notify}
           editRevision={editRevision}
           shellShortcuts
+          syncListUrl={syncBrowserUrl}
+          onRefresh={refresh}
+          refreshing={busy}
+          activeWorks={data.summary?.activeWorks}
+          loadMore={data.workCursor ? loadMoreWorks : undefined}
+          intervene={data.permissions.has('work.intervene') ? portalApi.intervene : undefined}
           state={state}
           memberId={session.user.memberId}
           memberName={data.member}

@@ -17,6 +17,14 @@ export type TriageConfidenceLevel = (typeof TRIAGE_CONFIDENCE_LEVELS)[number];
 export const WORK_SORT_MODES = ['priority', 'confidence'] as const;
 export type WorkSortMode = (typeof WORK_SORT_MODES)[number];
 
+export interface WorkListOptions {
+  readonly sort?: WorkSortMode | undefined;
+  readonly teamId?: string | null | undefined;
+  readonly visibleTeamIds?: readonly string[] | undefined;
+  readonly limit?: number;
+  readonly afterId?: string | undefined;
+}
+
 export type WorkStatus =
   | 'pending'
   | 'front_running'

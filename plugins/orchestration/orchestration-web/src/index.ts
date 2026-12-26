@@ -58,6 +58,6 @@ export {
   XINGHE_EXECUTIONS,
   XINGHE_TEAM_BACKLOGS,
 } from './xinghe-orchestration-data.js';
-export { WorkInspector, type InspectorContext } from './WorkInspector.js';
+export { isArchivedWork, WorkInspector, type InspectorContext } from './WorkInspector.js';
 export { StepAssignments, TemplateAssignments } from './StepAssignments.js';
 export { ReviewList } from './WorkReview.js';

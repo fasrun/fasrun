@@ -3,7 +3,7 @@
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import type { ModelCallMode, ModelCallRecord, ModelCallStatus } from '@fasrun/plugin-connect-common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { modelCallRecord } from './schema/index.js';
 
 function toModelCallRecord(row: typeof modelCallRecord.$inferSelect): ModelCallRecord {
@@ -56,7 +56,7 @@ export interface ModelCallRepository {
   createRecord(input: CreateModelCallRecordInput): Promise<ModelCallRecord>;
   finalizeRecord(input: FinalizeModelCallRecordInput): Promise<ModelCallRecord | undefined>;
   findById(orgId: string, recordId: string): Promise<ModelCallRecord | undefined>;
-  listRecords(orgId: string, workId?: string): Promise<readonly ModelCallRecord[]>;
+  listRecords(orgId: string, workId?: string | readonly string[]): Promise<readonly ModelCallRecord[]>;
 }
 
 export function createModelCallRepository(database: OrgScopedDatabaseService): ModelCallRepository {
@@ -118,8 +118,12 @@ export function createModelCallRepository(database: OrgScopedDatabaseService): M
     async listRecords(orgId, workId) {
       return database.withOrg(orgId, async (tx) => {
         const conditions = [eq(modelCallRecord.orgId, orgId)];
-        if (workId) {
-          conditions.push(eq(modelCallRecord.workId, workId));
+        if (workId !== undefined) {
+          conditions.push(
+            typeof workId === 'string'
+              ? eq(modelCallRecord.workId, workId)
+              : inArray(modelCallRecord.workId, [...workId]),
+          );
         }
         const rows = await tx
           .select()

@@ -267,6 +267,32 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
         archivedConfiguration: { workType: 'maintenance', maxReplans: 3 },
       });
     }
+    for (const [stepId, pr] of [
+      ['front_draft_spec', { checks: [{ status: 'passed' }, { status: 'running' }] }],
+      ['open_code_pr', { externalChecks: [{ status: 'failed' }, { status: 'passed' }] }],
+      ['check_execution_scope', null],
+    ] as const) {
+      await repository.upsertStepRun({
+        orgId,
+        workId: work.id,
+        cfvId: versions.at(-1)!.id,
+        stepId,
+        stepKind: 'system',
+        catalogKey: 'spec.' + stepId,
+        catalogVersion: '1',
+        definitionHash: 'test',
+        idempotencyKey: stepId,
+        status: 'completed',
+        metadata: { pr },
+        createdBy: memberId,
+      });
+    }
+    expect((await repository.listProgress(orgId, teamId, [work.id])).get(work.id)).toMatchObject({
+      checks: 5,
+      passedChecks: 3,
+      failedChecks: 1,
+      total: 3,
+    });
     async function post<T>(path: string, payload: object, method: 'PUT' | 'POST' = 'POST') {
       const result = await server.inject({ url: '/api/' + path, headers, method, payload });
       expect(result.statusCode, result.body).toBeGreaterThanOrEqual(200);
@@ -691,7 +717,50 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       selectedOptionId: 'confirm',
     });
     expect(JSON.stringify(await contextFor(chatId))).not.toContain('do-not-show');
+    const listPage = async (suffix = '') => {
+      const res = await server.inject({ method: 'GET', headers, url: url + '?summary=1' + suffix });
+      expect(res.statusCode, res.body.slice(0, 200)).toBe(200);
+      return res.json<{
+        items: { id: string; teamId: string | null; progress: { referenceKind?: string } }[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      }>();
+    };
+    const first = await listPage('&limit=1');
+    expect(first.items).toHaveLength(1);
+    expect(first.hasMore).toBe(true);
+    expect((await server.inject({ method: 'GET', headers, url: url + '?cursor=bad%21' })).statusCode).toBe(400);
+    const next = await listPage('&limit=1&cursor=' + first.nextCursor);
+    expect(next.items).toHaveLength(1);
+    expect(next.items[0]?.id).not.toBe(first.items[0]?.id);
+    expect((await server.inject({ method: 'GET', headers, url: url + '?limit=99999' })).statusCode).toBe(400);
+    expect((await listPage()).items.find((row) => row.id === chatId)?.progress.referenceKind).toBe('chat');
+    const otherTeam = await directory.createTeam({ orgId, name: '独立团队', slug: 'elsewhere', createdBy: 'sys' });
+    const insert = async (team: string | null) =>
+      repository.insertWork({
+        orgId,
+        teamId: team,
+        projectId,
+        title: '仅可见范围',
+        sourceEventKey: 'visibility-' + team,
+        phase: 'front',
+        status: 'pending',
+        triggerMemberId: memberId,
+        authorizationRecordId: (await repository.findWorkById(orgId, work.id))!.authorizationRecordId,
+        createdBy: memberId,
+      });
+    const outside = await insert(otherTeam.id);
+    const sharedOrg = await insert(null);
+    expect((await listPage()).items.some((row) => row.id === outside.id)).toBe(true);
     viewer = other.id;
+    expect(await listPage()).toMatchObject({ activeWorks: 1, items: [{ id: sharedOrg.id }] });
+    expect(
+      (await server.inject({ method: 'POST', headers, url: url + '/' + outside.id + '/pause', payload: {} }))
+        .statusCode,
+    ).toBe(404);
+    expect((await server.inject({ url: url + '/' + chatId + '?summary=1', method: 'GET', headers })).statusCode).toBe(
+      404,
+    );
     expect((await server.inject({ url: url + '/' + chatId + '?context=1', method: 'GET', headers })).statusCode).toBe(
       404,
     );
@@ -704,6 +773,10 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       actorId: memberId,
       requestId: 'viewer',
     });
+    const visible = (await listPage()).items.map((row) => row.id);
+    expect(visible).toContain(chatId);
+    expect(visible).toContain(sharedOrg.id);
+    expect(visible).not.toContain(outside.id);
     denied = 'observe.view';
     const shared = await contextFor(chatId);
     expect(shared).toMatchObject({ planned: { branch: 'main', executor: 'auto' }, canObserve: false });

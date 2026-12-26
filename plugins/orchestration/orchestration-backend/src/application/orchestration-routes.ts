@@ -80,6 +80,9 @@ export interface RegisterOrchestrationRoutesOptions {
     input: Parameters<TeamOrchestrationService['createWorkFromWorkbench']>[0],
     request: FastifyRequest,
   ) => ReturnType<TeamOrchestrationService['createWorkFromWorkbench']>;
+  workListScope?: (
+    request: FastifyRequest,
+  ) => Promise<{ visibleTeamIds: readonly string[] | undefined; activeWorks: number; scopeVersion: string }>;
   teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly prefix?: string;
   readonly teamOrchestrationService: TeamOrchestrationService;
@@ -270,11 +273,42 @@ export function registerOrchestrationRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const query = request.query as { sort?: string; q?: string };
+      const parsed = z
+        .object({
+          sort: z.string().optional(),
+          q: z.string().optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(200),
+          cursor: z
+            .string()
+            .regex(/^[a-zA-Z0-9_-]{1,256}$/)
+            .optional(),
+        })
+        .safeParse(request.query);
+      if (!parsed.success) return reply.status(400).send({ status: 400, code: 'orchestration.invalid_page' });
+      const query = parsed.data;
+      const afterId = query.cursor ? Buffer.from(query.cursor, 'base64url').toString('utf8') : undefined;
+      if (
+        query.cursor &&
+        (!afterId || !/^[A-Za-z0-9_-]+$/.test(afterId) || Buffer.from(afterId).toString('base64url') !== query.cursor)
+      )
+        return reply.status(400).send({ status: 400, code: 'orchestration.invalid_cursor' });
       const sort = WORK_SORT_MODES.includes(query.sort as WorkSortMode) ? (query.sort as WorkSortMode) : undefined;
-      const works = await options.teamOrchestrationService.listWorks(principal.orgId, sort ? { sort } : undefined);
-      const items = works
-        .filter((w) => !options.teamScope?.(request) || w.teamId === options.teamScope?.(request))
+      const teamId = options.teamScope?.(request);
+      const scope = await options.workListScope?.(request);
+      const visibleTeamIds = scope?.visibleTeamIds;
+      const works = await options.teamOrchestrationService.listWorks(principal.orgId, {
+        sort,
+        teamId,
+        visibleTeamIds,
+        limit: query.limit + 1,
+        afterId,
+      });
+      const page = works.filter(
+        (w) => (!teamId || w.teamId === teamId) && (!w.teamId || !visibleTeamIds || visibleTeamIds.includes(w.teamId)),
+      );
+      const hasMore = page.length > query.limit;
+      const items = page
+        .slice(0, query.limit)
         .map((work) => ({ ...work, externalUrl: githubIssueUrl(work.sourceEventKey) }));
       const summaries = items.length ? await options.workSummaries?.(request, items) : undefined;
       const q = query.q
@@ -297,7 +331,14 @@ export function registerOrchestrationRoutes(
             ...(w.executionIds ?? []),
           ].some((s) => s?.toLowerCase().includes(q));
         });
-      return reply.status(200).send({ items: matches, count: matches.length });
+      return reply.status(200).send({
+        items: matches,
+        count: matches.length,
+        activeWorks: scope?.activeWorks,
+        scopeVersion: scope?.scopeVersion,
+        hasMore,
+        nextCursor: hasMore ? Buffer.from(items.at(-1)!.id).toString('base64url') : null,
+      });
     },
   );
 

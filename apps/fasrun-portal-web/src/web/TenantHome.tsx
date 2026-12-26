@@ -1,3 +1,4 @@
+import { isArchivedWork } from '@fasrun/plugin-orchestration-web';
 import { useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { WorkbenchHomePage, type WorkbenchHomePageProps } from '@fasrun/plugin-entry-web';
@@ -63,7 +64,8 @@ export function TenantHome({
       repository: work.repo ?? '',
       triggerMemberName: work.triggerMemberName ?? '—',
       status: status ?? statusOf(work.status),
-      lastExecutionFailed: work.latestRun?.status === 'failed' || work.status === 'failed',
+      lastExecutionFailed:
+        !isArchivedWork(work.status) && (work.latestRun?.status === 'failed' || work.status === 'failed'),
     };
   });
   const repos = data.repos.map((repo) => ({

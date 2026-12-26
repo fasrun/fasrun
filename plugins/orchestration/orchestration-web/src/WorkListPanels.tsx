@@ -1,3 +1,4 @@
+import { downloadWorks } from './work-list-export.js';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronRight, ConfirmDialog, formatDurationChinese, WORK_STATUS_META, X } from '@fasrun/ui';
 import type { ExecutionDetailModel, OrchestrationActions } from './types.js';
@@ -54,10 +55,12 @@ export function DownloadIcon() {
 }
 const formats = [
   ['csv', 'CSV 表格 (.csv)', '适合在 Excel / 飞书多维表格中做统计'],
-  ['json', 'JSON 结构化数据 (.json)', '包含完整阶段与检查字段'],
+  ['json', 'JSON 结构化数据 (.json)', '包含当前阶段与检查摘要'],
   ['md', 'Markdown 周报摘要 (.md)', '按状态分组输出清单'],
 ] as const;
-export function ExportDialog({ count, close }: { count: number; close: () => void }) {
+export function ExportDialog({ rows, close }: { rows: readonly Row[]; close: () => void }) {
+  const [format, setFormat] = useState<(typeof formats)[number][0]>('csv');
+  const [failed, setFailed] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current;
@@ -83,12 +86,18 @@ export function ExportDialog({ count, close }: { count: number; close: () => voi
         </header>
         <div className="wl-export-body modal-body">
           <div>
-            将导出当前筛选范围内的 <strong>{count}</strong> 条工作记录。
+            将导出当前已加载且符合筛选条件的 <strong>{rows.length}</strong> 条工作记录。
           </div>
           <div className="wl-formats" role="radiogroup" aria-label="导出格式">
             {formats.map(([value, name, description]) => (
               <label key={value}>
-                <input type="radio" name="format" value={value} defaultChecked={value === 'csv'} />
+                <input
+                  type="radio"
+                  name="format"
+                  value={value}
+                  checked={value === format}
+                  onChange={() => setFormat(value)}
+                />
                 <span>
                   <strong>{name}</strong>
                   <small>{description}</small>
@@ -98,11 +107,21 @@ export function ExportDialog({ count, close }: { count: number; close: () => voi
           </div>
         </div>
         <footer className="wl-flex">
-          <small id="wl-export-reason">暂未开放导出</small>
+          {failed && <small role="alert">下载失败，请重试</small>}
           <button className="wl-btn wl-end" onClick={close}>
             取消
           </button>
-          <button className="wl-btn wl-new" aria-describedby="wl-export-reason" disabled>
+          <button
+            className="wl-btn wl-new"
+            onClick={() => {
+              try {
+                downloadWorks(rows, format);
+                close();
+              } catch {
+                setFailed(true);
+              }
+            }}
+          >
             <DownloadIcon />
             确认导出
           </button>

@@ -34,6 +34,7 @@ export {
   type WorkDiscussionLink,
   type WorkRecord,
   type WorkSortMode,
+  type WorkListOptions,
   type WorkSource,
   type WorkStatus,
   type WorkType,

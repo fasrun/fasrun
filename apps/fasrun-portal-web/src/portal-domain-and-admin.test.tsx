@@ -33,9 +33,7 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
     const find = (selector: string) => container.querySelector<HTMLElement>(selector);
     const click = (selector: string) => act(() => find(selector)!.click());
     try {
-      expect(find('.wl-sub')?.textContent).toMatch(
-        /按阶段与状态分段.*「我的」.*待我处理（3 项）.*「全部」.*工作（5 项）/,
-      );
+      expect(find('.wl-sub')?.textContent).toMatch(/活跃工作 4 项.*「我的」.*待我处理（3 项）.*「全部」.*工作（5 项）/);
       const count = () => find('[data-testid="work-filter-all"] span')?.textContent;
       expect(count()).toBe('3');
       click('.wl-scope button:last-child');

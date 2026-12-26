@@ -110,7 +110,14 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     const pending = state.works.find((w) => w.key === 'SF-1051')!;
     const actions = buildActions();
     const { container, unmount } = renderElement(
-      <WorkListPage state={state} actions={actions} memberName="苏晚晴" pendingIds={[pending.id]} canViewCost />,
+      <WorkListPage
+        state={state}
+        actions={actions}
+        memberName="苏晚晴"
+        pendingIds={[pending.id]}
+        canViewCost
+        intervene={vi.fn()}
+      />,
     );
     const click = (selector: string) => act(() => container.querySelector<HTMLElement>(selector)!.click());
     try {
@@ -121,7 +128,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(container.querySelector('table')?.textContent).toContain('4.25');
       click('tbody input');
       expect(container.querySelector<HTMLInputElement>('.wl-batch input')?.indeterminate).toBe(true);
-      expect(container.querySelectorAll('.wl-batch button:disabled')).toHaveLength(4);
+      expect(container.querySelector('.wl-batch')?.textContent).toContain('批量重试');
       click('.wl-batch input');
       expect(container.querySelectorAll('tbody input:checked')).toHaveLength(2);
       click('.wl-scope button:last-child');
@@ -538,7 +545,9 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     const state = buildState();
     const work = state.works.find((w) => w.key === 'SF-1050')!;
     const works = [work, ...Array.from({ length: 10 }, (_, i) => ({ ...work, id: 'w' + i, key: 'T-' + i }))];
-    const { container, unmount } = renderElement(<WorkListPage state={{ ...state, works }} actions={buildActions()} />);
+    const { container, unmount } = renderElement(
+      <WorkListPage intervene={vi.fn()} state={{ ...state, works }} actions={buildActions()} />,
+    );
     try {
       expect(container.querySelectorAll('tbody tr')).toHaveLength(11);
       expect(container.querySelector('footer nav')).toBeNull();
@@ -793,7 +802,7 @@ it.each([true, false])('differentiates zero work from an empty personal scope (%
       click('.wl-export-trigger');
       expect(container.querySelectorAll('.wl-export input[type=radio]')).toHaveLength(3);
       expect(container.querySelector('.wl-export-body strong')?.textContent).toBe(String(state.works.length));
-      expect(container.querySelector('.wl-export button.wl-new:disabled')).toBeTruthy();
+      expect(container.querySelector<HTMLButtonElement>('.wl-export button.wl-new')?.disabled).toBe(false);
     }
   } finally {
     unmount();
@@ -2691,4 +2700,174 @@ it('ticks cumulative time and opens only the requested historical delivery witho
     unmount();
     vi.useRealTimers();
   }
+});
+
+describe('work list filters and actions', () => {
+  it('restores filters, searches with slash and keeps the shell command shortcut free', () => {
+    const old = location.href;
+    history.replaceState(
+      null,
+      '',
+      '/works?scope=all&tab=executing&q=ship&repo=team%2Forders&source=Jira&level=L2&mode=team_api&sort=recent&view=flat&initiator=author',
+    );
+    const state = buildState();
+    const first = {
+      ...state.works[0]!,
+      title: 'ship',
+      triggerMemberId: 'author',
+      status: 'executing' as const,
+      repository: 'team/orders',
+      sourceChannel: 'Jira',
+      autonomyLevel: 'L2' as const,
+      callMode: 'team_api' as const,
+    };
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        memberId="someone"
+        state={{ ...state, executions: [], works: [first, { ...first, id: 'excluded', sourceChannel: '飞书' }] }}
+        actions={buildActions()}
+        shellShortcuts
+        syncListUrl
+      />,
+    );
+    try {
+      expect(container.querySelectorAll('.wl-title')).toHaveLength(1);
+      expect(container.querySelector('.wl-pick')).toBeNull();
+      expect(container.querySelector('.wl-search kbd')?.textContent).toBe('/');
+      const search = container.querySelector<HTMLInputElement>('.wl-search input')!;
+      expect(search.value).toBe('ship');
+      const event = new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true });
+      document.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }));
+      });
+      expect(document.activeElement).toBe(search);
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', '新需求', search);
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      const params = new URLSearchParams(location.search);
+      expect(params.get('q')).toBe('新需求');
+      expect(params.get('repo')).toBe(first.repository);
+      expect(params.get('source')).toBe('Jira');
+      expect(params.get('tab')).toBe('executing');
+    } finally {
+      unmount();
+      history.replaceState(null, '', old);
+    }
+  });
+  it('exports only filtered list fields and neutralizes spreadsheet formulas and secrets', async () => {
+    const state = buildState();
+    const first = {
+      ...state.works[0]!,
+      title: '\t =CMD("x") token=topsecret',
+      callMode: 'personal_subscription' as const,
+      costCents: 123456,
+      authorizationRecordId: 'private-auth',
+      summary: 'sensitive body',
+      status: 'executing' as const,
+    };
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        state={{
+          ...state,
+          executions: [],
+          works: [first, { ...first, id: 'second', status: 'completed', title: 'excluded' }],
+        }}
+        actions={buildActions()}
+        canViewCost
+      />,
+    );
+    const blobs: Blob[] = [];
+    const urls = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:works';
+    });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const click = (sel: string) => act(() => container.querySelector<HTMLElement>(sel)!.click());
+    try {
+      click('[data-testid=work-filter-executing]');
+      for (const format of ['csv', 'json', 'md']) {
+        click('.wl-export-trigger');
+        click('.wl-export input[value="' + format + '"]');
+        click('.wl-export footer .wl-new');
+      }
+      expect(download).toHaveBeenCalledTimes(3);
+      const [csv, json, md] = await Promise.all(blobs.map((blob) => blob.text()));
+      expect([...new Uint8Array(await blobs[0]!.arrayBuffer()).slice(0, 3)]).toEqual([239, 187, 191]);
+      expect(csv).toContain('"\'=CMD(""x"")');
+      expect(JSON.parse(json!)).toMatchObject([{ 调用方式: '个人订阅', 成本: '—' }]);
+      expect(md).toContain('## 执行中');
+      expect([csv, json, md].join('')).not.toMatch(
+        /excluded|topsecret|123456|1234\.56|private-auth|sensitive body|[¥￥$]/,
+      );
+    } finally {
+      download.mockRestore();
+      urls.mockRestore();
+      unmount();
+    }
+  });
+  it('limits batch actions to eligible rows, reports partial failure and copies work keys', async () => {
+    const state = buildState();
+    const work = {
+      ...state.works[0]!,
+      status: 'executing' as const,
+      lastExecutionFailed: false,
+      latestRun: { status: 'running', attemptNumber: 1 },
+      sourceBadge: '定时规则',
+    };
+    const retry = { ...work, id: 'retry', key: 'WRK-RETRY', status: 'needs_human' as const, lastExecutionFailed: true };
+    const intervene = vi.fn((id: string) => (id === 'bad' ? Promise.reject(Error('failed')) : Promise.resolve()));
+    const notify = vi.fn(),
+      refresh = vi.fn();
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        notify={notify}
+        intervene={intervene}
+        onRefresh={refresh}
+        state={{
+          ...state,
+          works: [
+            work,
+            retry,
+            { ...work, id: 'bad', key: 'WRK-BAD' },
+            { ...retry, id: 'archived', key: 'WRK-CLOSED', status: 'cancelled' },
+          ],
+        }}
+        actions={buildActions()}
+      />,
+    );
+    const click = (sel: string) => act(() => container.querySelector<HTMLElement>(sel)!.click());
+    const press = async (label: string) =>
+      act(async () => {
+        Array.from(container.querySelectorAll('button'))
+          .find((b) => b.textContent === label)!
+          .click();
+        await Promise.resolve();
+      });
+    try {
+      expect(container.querySelector('.wl-source')?.textContent).toBe('定时规则');
+      click('tbody input');
+      click('.wl-batch input');
+      await press('批量暂停');
+      expect(intervene).toHaveBeenCalledTimes(2);
+      expect(intervene).toHaveBeenCalledWith(work.id, 'pause');
+      expect(notify).toHaveBeenCalledWith('暂停成功 1 项，跳过 2 项，失败 1 项', 'error');
+      expect(refresh).toHaveBeenCalledTimes(1);
+      click('tbody input');
+      click('.wl-batch input');
+      await press('批量重试');
+      expect(intervene).toHaveBeenCalledTimes(3);
+      expect(intervene).toHaveBeenCalledWith('retry', 'retry');
+      click('[data-testid=work-row-WRK-RETRY] .wl-dots');
+      expect(container.querySelector('.wl-pop')?.textContent).toContain('重试');
+      await press('复制工作编号');
+      expect(copy).toHaveBeenCalledWith(retry.key);
+    } finally {
+      copy.mockRestore();
+      unmount();
+    }
+  });
 });

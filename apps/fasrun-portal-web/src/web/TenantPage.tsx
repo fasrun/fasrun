@@ -219,6 +219,29 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
   const pageSignal = useRef<AbortSignal | null>(null);
   const savingRepository = useRef(false);
   const [revision, setRevision] = useState(0);
+  async function loadMoreWorks() {
+    const signal = pageSignal.current;
+    if (!data?.workCursor || !session || !signal || signal.aborted || busy) return;
+    setBusy(true);
+    try {
+      const next = await portalApi.moreWorks(session, data.member, data.workCursor, signal);
+      if (signal.aborted) return;
+      if (next.workScopeVersion !== data.workScopeVersion) {
+        setResult(undefined);
+        setRevision((n) => n + 1);
+        return;
+      }
+      const loaded = new Set(data.workList.map((w) => w.id));
+      const workList = [...data.workList, ...next.workList.filter((w) => !loaded.has(w.id))];
+      setResult((prev) =>
+        prev?.data === data ? { ...prev, data: { ...data, workList, workCursor: next.workCursor } } : prev,
+      );
+    } catch {
+      if (!signal.aborted) notify('加载更多工作失败，请重试。', 'error');
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
   useEffect(() => {
     if (
       !session ||
@@ -244,13 +267,46 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
         .refreshWorks(session, data, signal)
         .then((next) => {
           if (signal.aborted) return;
+          if (next.workScopeVersion !== data.workScopeVersion) {
+            setResult(undefined);
+            setRevision((n) => n + 1);
+            return;
+          }
+          const summary =
+            data.summary && next.activeWorks !== undefined && data.summary.activeWorks !== next.activeWorks
+              ? { ...data.summary, activeWorks: next.activeWorks }
+              : data.summary;
+          if (summary !== data.summary) onSummary(summary);
+          // Poll only the first page. Discard stale continuations when its boundary changes.
+          const retain = !!next.workCursor && data.firstCursor === next.workCursor;
+          const loaded = new Set(next.workList.map((w) => w.id));
+          const workList = retain
+            ? [...next.workList, ...data.workList.slice(data.firstPageSize).filter((w) => !loaded.has(w.id))]
+            : next.workList;
           if (
-            JSON.stringify(next.workList) === JSON.stringify(data.workList) &&
+            summary === data.summary &&
+            data.firstCursor === next.workCursor &&
+            JSON.stringify(workList) === JSON.stringify(data.workList) &&
             JSON.stringify(next.todos) === JSON.stringify(data.todos)
           )
             return;
           setResult((prev) =>
-            prev?.data === data ? { ...prev, data: { ...data, ...next }, refreshedAt: Date.now() } : prev,
+            prev?.data === data
+              ? {
+                  ...prev,
+                  data: {
+                    ...data,
+                    work: next.work,
+                    todos: next.todos,
+                    summary,
+                    workList,
+                    firstPageSize: next.workList.length,
+                    firstCursor: next.workCursor,
+                    workCursor: retain ? data.workCursor : next.workCursor,
+                  },
+                  refreshedAt: Date.now(),
+                }
+              : prev,
           );
         })
         .catch((error: unknown) => {
@@ -267,7 +323,7 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
       clearInterval(timer);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [session, path, data, busy, revision]);
+  }, [session, path, data, busy, revision, onSummary]);
   useEffect(() => {
     if (!session) {
       setResult(undefined);
@@ -372,7 +428,17 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
       setRevision((n) => n + 1);
     }
   };
-  return { data, refreshedAt: result?.refreshedAt, loadFailed, run, runRepository, refresh, busy, saveAndRefresh };
+  return {
+    data,
+    loadMoreWorks,
+    refreshedAt: result?.refreshedAt,
+    loadFailed,
+    run,
+    runRepository,
+    refresh,
+    busy,
+    saveAndRefresh,
+  };
 }
 
 // The registry owns rendering. Supply only the data and commands for the selected account.
@@ -489,9 +555,8 @@ export function TenantPage(props: Props) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
   const { session, path, navigate, openWork, inbox } = props;
-  const { data, refreshedAt, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } = useTenantData(
-    isWorkPage(path) ? { ...props, path: '/works', workId: null } : props,
-  );
+  const { data, loadMoreWorks, refreshedAt, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } =
+    useTenantData(isWorkPage(path) ? { ...props, path: '/works', workId: null } : props);
   if (!data && !loadFailed) return <PageSkeleton path={path} />;
   if (path === '/notifications' && data && inbox.loading && !inbox.notifications.length)
     return <PageSkeleton path={path} />;
@@ -531,6 +596,7 @@ export function TenantPage(props: Props) {
       <TenantWorks
         key={JSON.stringify([session.orgId, session.teamId, session.user.memberId, isWorkPage(path) ? '/works' : path])}
         {...props}
+        loadMoreWorks={loadMoreWorks}
         data={data}
         refresh={refresh}
         run={run}

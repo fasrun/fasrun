@@ -74,17 +74,19 @@ export function workStages(w: DetailedWorkModel) {
   const stages = names.map((name, i) => ({
     name,
     status:
-      complete || i < current
-        ? 'completed'
-        : i > current
-          ? 'pending'
-          : w.status === 'cancelled'
-            ? 'cancelled'
-            : bad
-              ? 'failed'
-              : waiting
-                ? 'waiting'
-                : 'running',
+      progress?.failedChecks && i === Math.min(4, names.length - 1) && w.status !== 'cancelled'
+        ? 'failed'
+        : complete || i < current
+          ? 'completed'
+          : i > current
+            ? 'pending'
+            : w.status === 'cancelled'
+              ? 'cancelled'
+              : bad
+                ? 'failed'
+                : waiting
+                  ? 'waiting'
+                  : 'running',
   }));
   const label = complete ? '已完成' : w.status === 'cancelled' ? '已取消' : names[current];
   return { stages, label, number: current + 1 + '/' + names.length };

@@ -1047,7 +1047,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       await addCall(firstAttempt.id, 1200, 300, 35);
       await addCall(secondAttempt.id, 90000, 10000, 382);
       await addCall(secondAttempt.id, 20000, 8000, 100);
-      await recordAttempt(3, 'failed', secondTeam.id);
+      const foreignRun = await recordAttempt(3, 'failed', secondTeam.id);
+      await addCall(foreignRun.id, 1, 1, 999);
+      expect(await readSummary()).toMatchObject({ costCents: 517 });
       const overviewPath = 'entry/v1/workbench-summary?overview=1&weekStart=' + (Date.now() - 86400000);
       const summaryWithCapacity = (await scoped(overviewPath, teamId)).json<{
         overview: { backlog: { pending: number; limit: number } };

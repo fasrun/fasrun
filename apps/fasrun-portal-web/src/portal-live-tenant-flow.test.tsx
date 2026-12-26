@@ -83,6 +83,7 @@ it.each(['light', 'dark'] as const)(
     const repos: { id: string; repo: string; teamId: string; autonomyLevel: string; updatedAt: string }[] = [],
       works: { id: string; title: string }[] = [];
     const repo = 'owner/orders';
+    let anotherPage = false;
     let mcpEnabled = true;
     const respond = (value: unknown) =>
       Promise.resolve(new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } }));
@@ -462,7 +463,24 @@ it.each(['light', 'dark'] as const)(
           Object.assign(work, body, { version: 5 });
           return respond({ id: work.id, version: 5 });
         }
-        if (path.endsWith('/works')) return respond({ items: works });
+        if (path.endsWith('/works') && url.includes('cursor=older'))
+          return respond({
+            items: [
+              ...works,
+              {
+                ...works[0],
+                id: 'older',
+                triggerMemberId: active.user.memberId,
+                workKey: 'WRK-9999',
+                source: 'scheduled',
+                title: '定期检查',
+                status: 'cancelled',
+                latestRun: { status: 'failed', attemptNumber: 1 },
+              },
+            ],
+            nextCursor: null,
+          });
+        if (path.endsWith('/works')) return respond({ items: works, nextCursor: anotherPage ? 'older' : null });
         if ((path.endsWith('/works/wrk_1') || path.endsWith('/works/wrk_2')) && String(url).includes('context=1'))
           return respond({
             id: path.split('/').at(-1),
@@ -856,7 +874,22 @@ it.each(['light', 'dark'] as const)(
       }
       todoKind = 'waiting_input';
       pending = true;
+      anotherPage = true;
       await render('/works');
+      await press(
+        [...el.querySelectorAll('.wl-grid footer button')].find(
+          (b) => b.textContent === '加载更多',
+        ) as HTMLButtonElement,
+      );
+      const older = get('work-row-WRK-9999');
+      expect(older?.querySelector('.wl-source')?.textContent).toBe('定时规则');
+      expect(older?.querySelector('.wl-fail')).toBeNull();
+      expect(el.querySelectorAll('[data-testid=work-row-WRK-1066]')).toHaveLength(1);
+      anotherPage = false;
+      await press(
+        [...el.querySelectorAll('.wl-left header button')].find((b) => b.textContent === '刷新') as HTMLButtonElement,
+      );
+      expect(get('work-row-WRK-9999')).toBeFalsy();
       expect(el.textContent).toContain('修复订单校验');
       expect(get('work-list-search')).toBeTruthy();
       expect(el.querySelector('.wl-heading')?.textContent).toBe('我的工作');

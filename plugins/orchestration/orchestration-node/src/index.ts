@@ -38,7 +38,7 @@ import type {
   UpsertMergeAutoRulePayload,
   UpsertProactivePolicyPayload,
   WorkRecord,
-  WorkSortMode,
+  WorkListOptions,
 } from '@fasrun/plugin-orchestration-common';
 
 export interface StepExecutionContext {
@@ -136,7 +136,7 @@ export const aiReviewerExtensionPoint = createExtensionPoint<AiReviewerExtension
 
 /** Team orchestration service for B6 workbench work start, offboarding work transfer, and C1 dispatch controls (SF-8 T004, D-4, R-orchestration-010). */
 export interface TeamOrchestrationService {
-  listWorks(orgId: string, options?: { readonly sort?: WorkSortMode | undefined }): Promise<readonly WorkRecord[]>;
+  listWorks(orgId: string, options?: WorkListOptions): Promise<readonly WorkRecord[]>;
   recordTriageConfidence(input: {
     readonly orgId: string;
     readonly workId: string;

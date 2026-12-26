@@ -23,7 +23,12 @@ export function StatusGlyph({ status }: { status: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {status === 'completed' ? (
+      {status === 'cancelled' ? (
+        <g stroke="currentColor" strokeWidth="1.6" style={{ color: 'var(--fasrun-color-text-muted)' }}>
+          <circle cx="8" cy="8" r="6" />
+          <path d="m4 12 8-8" />
+        </g>
+      ) : status === 'completed' ? (
         <>
           <circle cx="8" cy="8" r="6.2" fill="#10b981" />
           <path d="m5.4 8.1 1.8 1.8 3.5-3.6" stroke="white" strokeWidth="1.6" />

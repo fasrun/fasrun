@@ -818,6 +818,28 @@ function Workspace({
           for (const key of ['run', 'node', 'drift', 'connector', 'todo', 'template', 'capability', 'repo', 'q', 'tab'])
             params.delete(key);
           if (normalized === '/works' || normalized === '/works/new') params.delete('work');
+          if (isWorkPage(currentPath) && !isWorkPage(normalized)) {
+            for (const name of [
+              'scope',
+              'source',
+              'level',
+              'mode',
+              'sort',
+              'view',
+              'initiator',
+              'failed',
+              'hideEnded',
+              'listTab',
+            ])
+              params.delete(name);
+          }
+          if (normalized === '/works' && isWorkPage(currentPath)) {
+            const previous = new URLSearchParams(window.location.search);
+            for (const name of ['repo', 'q']) if (previous.has(name)) params.set(name, previous.get(name)!);
+            const status = previous.get('listTab') ?? (currentPath === '/works' ? previous.get('tab') : null);
+            if (status) params.set('tab', status);
+            params.delete('listTab');
+          }
           incoming.forEach((value, key) => params.set(key, value));
           const querySuffix = params.toString() ? `?${params.toString()}` : '';
           window.history.replaceState(null, '', `${normalized}${querySuffix}`);

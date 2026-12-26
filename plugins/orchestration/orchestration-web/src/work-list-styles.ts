@@ -194,7 +194,7 @@ export const workListStyles = `
 .wl :is(th, td):last-child {
   text-align: right;
 }
-.wl td:nth-child(8) {
+.wl td:nth-last-child(2) {
   color: var(--muted);
 }
 .wl tbody tr {
@@ -700,6 +700,7 @@ export const workListStyles = `
 }
 .wl-steps code,
 .wl-team,
+.wl-source{white-space:nowrap;flex:none;font-size:11px;padding:1px 6px;border:1px solid var(--line);border-radius:5px;background:var(--fasrun-bg-canvas);color:var(--muted)}
 .wl-subscription {
   display: inline-block;
   background: var(--soft);
@@ -824,7 +825,7 @@ export const workListStyles = `
   width: 6px;
   height: 6px;
 }
-.wl :is(td, th):nth-child(6) {
+.wl :is(td, th):nth-last-child(4) {
   text-align: right;
 }
 .wl td {
@@ -1071,13 +1072,13 @@ export const workListStyles = `
 .wl .wl-group small{color:light-dark(#64748b,#a3b2c5);font-size:12px;font-weight:500}
 .wl .wl-group .wl-end{color:var(--muted);width:24px;height:24px}
 .wl .wl-grid td{height:36px;padding:4px 6px;font-size:12px;white-space:nowrap;color:var(--fasrun-color-text-secondary)}
-.wl .wl-grid td:first-child{text-align:right}
-.wl .wl-grid td:first-child input{width:15px;height:15px;vertical-align:middle;margin:0}
+.wl .wl-grid td.wl-pick{text-align:right}
+.wl .wl-grid td.wl-pick input{width:15px;height:15px;vertical-align:middle;margin:0}
 .wl .wl-grid td:last-child{padding-right:16px}
-.wl .wl-grid td:nth-child(6){text-align:right;font-variant-numeric:tabular-nums}
-.wl .wl-grid .wl-no-checks,.wl .wl-grid :is(.wl-spec,td:nth-child(8),.wl-dots){color:light-dark(#94a3b8,#a3b2c5)}
+.wl .wl-grid td:nth-last-child(4){text-align:right;font-variant-numeric:tabular-nums}
+.wl .wl-grid .wl-no-checks,.wl .wl-grid :is(.wl-spec,td:nth-last-child(2),.wl-dots){color:light-dark(#94a3b8,#a3b2c5)}
 .wl .wl-grid .wl-work .wl-key code{font-size:12px;font-weight:500}
-.wl .wl-grid :is(td:nth-child(8),.wl-dots){color:light-dark(#94a3b8,#a3b2c5);font-size:11.5px;text-align:right}
+.wl .wl-grid :is(td:nth-last-child(2),.wl-dots){color:light-dark(#94a3b8,#a3b2c5);font-size:11.5px;text-align:right}
 .wl .wl-grid tr:is([data-picked=true],:focus-within,:hover):not(.wl-group){box-shadow:inset 2px 0 var(--fasrun-brand-500);background:color-mix(in srgb,var(--fasrun-brand-500) 5%,var(--paper))}
 @media(hover:hover){.wl tbody:not(:has(input:checked)) tr:not(:hover,:focus-within,[data-picked=true]) input{opacity:0}}
 .wl .wl-work,.wl .wl-title-box{display:flex;gap:12px;align-items:center;min-width:0}
@@ -1102,7 +1103,7 @@ export const workListStyles = `
  .wl .wl-work .wl-fail{font-size:0;gap:0;padding:2px}
 }
 .wl .wl-work mark{background:#fef3c7;color:#854d0e}
-.wl .wl-grid td:nth-child(7) .wl-initiator span+span{position:absolute;clip-path:inset(50%);width:1px}
+.wl .wl-grid td:nth-last-child(3) .wl-initiator span+span{position:absolute;clip-path:inset(50%);width:1px}
 .wl .wl-grid .wl-avatar,.wi-avatar{display:inline-grid;place-items:center;border-radius:50%;width:22px;height:22px;background:light-dark(#dbeafe,#172f54);border:1px solid light-dark(#bfdbfe,#375c92);color:light-dark(#1d4ed8,#bfdbfe);font-size:11px;font-weight:600}
 .wl .wl-grid .wl-stage{gap:7px}
 .wl .wl-grid .wl-stage>span{max-width:none;flex-wrap:nowrap;gap:2.5px}
@@ -1114,7 +1115,7 @@ export const workListStyles = `
 .wl .wl-grid .wl-stage small{font-size:11.5px;font-weight:400;font-variant-numeric:tabular-nums}
 .wl .wl-grid td.good{color:light-dark(#059669,#6ee7b7)}
 .wl .wl-grid td.bad{color:var(--wl-danger)}
-.wl .wl-grid td:nth-child(5):not(.good,.bad){color:var(--fasrun-color-text-muted)}
+.wl .wl-grid td:nth-last-child(5):not(.good,.bad){color:var(--fasrun-color-text-muted)}
 .wl .wl-grid .wl-subscription{padding:0;color:inherit;background:none;font:inherit}
 .wl-glyph{flex:none;color:var(--muted)}
 .wl-glyph[data-state=needs_human]{color:#ea580c}
@@ -1141,21 +1142,21 @@ export const workListStyles = `
  .wl .wl-grid .wl-group th{height:37px;min-height:37px;display:flex;align-items:center}
  .wl .wl-group .wl-flex{width:100%}
  .wl .wl-grid .wl-work{width:100%}
- .wl .wl-grid tr:not(.wl-group)>:is(:nth-child(4),:nth-child(7),:nth-child(8)){display:none}
- .wl-grid :is(col,td,th):is(:nth-child(4),:nth-child(7),:nth-child(8)){display:none}
+ .wl .wl-grid tr:not(.wl-group)>:is(:nth-last-child(6),:nth-last-child(3),:nth-last-child(2)){display:none}
+ .wl-grid :is(col,td,th):is(:nth-last-child(6),:nth-last-child(3),:nth-last-child(2)){display:none}
  .wl-grid .wl-repository{display:none}
 }
 @container (max-width:740px){
  .wl .wl-grid tr{grid-template-columns:30px minmax(0,1fr) 88px 36px}
- .wl .wl-grid tr:not(.wl-group)>:is(:nth-child(5),:nth-child(6)){display:none}
+ .wl .wl-grid tr:not(.wl-group)>:is(:nth-last-child(5),:nth-last-child(4)){display:none}
  .wl .wl-grid .wl-title{max-width:100%;width:100%;text-align:left}
  .wl .wl-grid .wl-work .wl-fail{font-size:0;gap:0}
  .wl .wl-grid .wl-work .wl-key{max-width:100%}
- .wl-grid :is(col,td,th):is(:nth-child(5),:nth-child(6)){display:none}
+ .wl-grid :is(col,td,th):is(:nth-last-child(5),:nth-last-child(4)){display:none}
  .wl-grid .wl-work{display:grid;gap:2px;justify-items:start;grid-template-columns:minmax(0,1fr)}
  .wl-grid .wl-work>*{max-width:100%}
  .wl .wl-left .wl-sub{display:none}
- .wl .wl-grid col:nth-child(9){width:42px!important}
+ .wl .wl-grid col:nth-last-child(1){width:42px!important}
  .wl .wl-grid td{padding-inline:4px}
  .wl .wl-controls,.wl .wl-left>header{gap:5px;margin-bottom:8px}
  .wl .wl-grid .wl-shortcuts{display:none}

@@ -30,7 +30,7 @@ import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2956,12 +2956,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         items.map((w) => w.id),
       ),
       identityDirectoryRepo.listMembers(orgId),
-      canViewCost?.allowed ? modelCallRepo.listRecords(orgId) : [],
+      canViewCost?.allowed
+        ? modelCallRepo.listRecords(
+            orgId,
+            items.filter((w) => w.callMode === 'team_api').map((w) => w.id),
+          )
+        : [],
     ]);
     const names = new Map(members.map((m) => [m.id, m.name]));
     const costs = new Map<string, number>();
     for (const call of calls)
-      if (call.callMode === 'team_api') costs.set(call.workId, (costs.get(call.workId) ?? 0) + call.estimatedCostCents);
+      if (
+        call.callMode === 'team_api' &&
+        (call.status === 'completed' || call.status === 'revoked') &&
+        runs.get(call.workId)?.executionIds.includes(call.executionRunId)
+      )
+        costs.set(call.workId, (costs.get(call.workId) ?? 0) + call.estimatedCostCents);
     return new Map(
       items.map((w) => [
         w.id,
@@ -2977,6 +2987,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   registerOrchestrationRoutes(assembled.server, {
     workSummaries,
+    async workListScope(request) {
+      const { orgId, memberId, principalId } = request.fasrunPrincipal!;
+      const { admin, teams } = await machineTeams(orgId, memberId ?? principalId);
+      const teamId = request.fasrunScope?.teamId;
+      const visibleTeamIds = admin ? undefined : teams.map((t) => t.id).sort();
+      // Invalidate cached continuation pages even if the first page boundary did not move.
+      const scopeVersion = createHash('sha256')
+        .update(JSON.stringify([orgId, teamId, visibleTeamIds]))
+        .digest('base64url');
+      return {
+        visibleTeamIds,
+        scopeVersion,
+        activeWorks: await orchestrationRepository.countActiveWorks(orgId, { teamId, visibleTeamIds }),
+      };
+    },
     async editWorkDetails(workId, details, request) {
       const principal = request.fasrunPrincipal!;
       const { orgId } = principal;
@@ -3042,7 +3067,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       );
       return { id: updated.id, version: updated.version };
     },
-    intervene: (input) => lifecycle.intervene(input),
+    async intervene(input) {
+      const work = await orchestrationRepository.findWorkById(input.orgId, input.workId);
+      if (!work || (input.teamId && input.teamId !== work.teamId))
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '找不到该工作');
+      if (work.teamId) {
+        const { admin, teams } = await machineTeams(input.orgId, input.actorId);
+        if (!admin && !teams.some((t) => t.id === work.teamId))
+          throw new FasrunError(ErrorCodes.NOT_FOUND, '找不到该工作');
+      }
+      return lifecycle.intervene(input);
+    },
     runLogs: (...args) => lifecycle.logs(...args),
     teamScope: (request) => request.fasrunScope?.teamId,
     workCreateOptions,
@@ -4487,8 +4522,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const { orgId } = principal;
       const memberId = principal.memberId ?? principal.principalId;
       const teamId = request.fasrunScope?.teamId;
-      const [works, todos, repos, drifts, nodes, teams, roles] = await Promise.all([
-        orchestrationRepository.listWorks(orgId),
+      const [todos, repos, drifts, nodes, teams, roles] = await Promise.all([
         todoNotificationService.listTodos({ orgId, memberId, status: 'pending', ...(teamId ? { teamId } : {}) }),
         knowledgeService.listRepoSettings(orgId),
         specDriftDetectionService.listDrifts(orgId, { status: 'open' }),
@@ -4513,6 +4547,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const now = Date.now();
         const start = Number(query.weekStart);
         const validWeek = Number.isSafeInteger(start) && start <= now && start >= now - 8 * 86400000;
+        const works = await orchestrationRepository.listWorks(orgId, {
+          teamId,
+          visibleTeamIds: organizationAdmin ? undefined : teams,
+        });
         const visible = works.filter((w) =>
           teamId
             ? w.teamId === teamId
@@ -4588,9 +4626,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         memberId,
         teamId: teamId ?? null,
         ...(query.overview === '1' ? { overview: await loadOverview() } : {}),
-        activeWorks: works.filter(
-          (w) => (!teamId || w.teamId === teamId) && w.status !== 'completed' && w.status !== 'cancelled',
-        ).length,
+        activeWorks: await orchestrationRepository.countActiveWorks(orgId, {
+          teamId,
+          visibleTeamIds: organizationAdmin ? undefined : teams,
+        }),
         pendingTodos: todos.length,
         openDrifts: drifts.filter((d) => visibleRepos.has(d.repo)).length,
         currentSpecs: await specRepo.countCurrentSpecs(orgId, [...visibleRepos]),
@@ -4754,7 +4793,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const params = request.params as { id: string };
       const work = await orchestrationRepository.findWorkById(principal.orgId, params.id);
-      if (!work || (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)) {
+      const nodeScope = await machineScope(request);
+      if (
+        !work ||
+        (work.teamId && !nodeScope.visibleIds.includes(work.teamId)) ||
+        (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)
+      ) {
         return reply
           .status(404)
           .type('application/problem+json')
@@ -4768,9 +4812,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       // Whitelist display fields. Never serialize raw step metadata, logs or credentials.
       if ((request.query as { context?: string }).context === '1') {
-        const nodeScope = await machineScope(request);
-        if (work.teamId && !nodeScope.visibleIds.includes(work.teamId))
-          return reply.status(404).send({ status: 404, code: 'orchestration.work_not_found' });
         const [steps, runs, layers, logAccess, people, versions, costAccess, todos] = await Promise.all([
           orchestrationRepository.listStepRunsByWork(principal.orgId, work.id),
           environmentRepository.listRunsByWork(principal.orgId, work.id),

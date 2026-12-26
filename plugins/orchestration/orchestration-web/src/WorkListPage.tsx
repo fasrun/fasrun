@@ -11,7 +11,25 @@ import type { DetailedWorkModel, OrchestrationActions, OrchestrationStateSnapsho
 import { workListStyles } from './work-list-styles.js';
 import type { CopyNotice } from './WorkQuickPreview.js';
 
+type ListAction = 'pause' | 'retry';
+function listAction(work: DetailedWorkModel): ListAction | undefined {
+  if (isArchivedWork(work.status)) return;
+  if (work.lastExecutionFailed) return 'retry';
+  if (
+    work.status === 'executing' &&
+    (!work.latestRun || ['preparing', 'queued', 'running', 'waiting_input'].includes(work.latestRun.status))
+  )
+    return 'pause';
+  return;
+}
+
 export interface WorkListPageProps {
+  readonly intervene?: ((id: string, action: ListAction) => Promise<void>) | undefined;
+  readonly syncListUrl?: boolean | undefined;
+  readonly onRefresh?: (() => void) | undefined;
+  readonly refreshing?: boolean | undefined;
+  readonly activeWorks?: number | undefined;
+  readonly loadMore?: (() => Promise<void>) | undefined;
   readonly notify?: CopyNotice | undefined;
   readonly state: OrchestrationStateSnapshot;
   readonly actions: Pick<OrchestrationActions, 'onOpenWorkDetail'> &
@@ -140,6 +158,12 @@ export function WorkListPage({
   memberId,
   headerAction,
   shellShortcuts,
+  intervene,
+  syncListUrl,
+  onRefresh,
+  refreshing,
+  activeWorks,
+  loadMore,
   onCreateWork,
   onEditWork,
   onCopyWork,
@@ -154,21 +178,57 @@ export function WorkListPage({
   canViewCost = false,
   openTodos,
 }: WorkListPageProps) {
-  const [query, setQuery] = useState('');
-  const [tab, setTab] = useState<Tab>('all');
-  const [mine, setMine] = useState(Boolean(memberId || memberName));
+  const [initial] = useState(
+    () => new URLSearchParams(syncListUrl && typeof window !== 'undefined' ? window.location.search : ''),
+  );
+  const initialScope = initial.get('scope');
+  const selectedTab = initial.get('listTab') ?? initial.get('tab') ?? 'all';
+  const [query, setQuery] = useState(initial.get('q') ?? '');
+  const [tab, setTab] = useState<Tab>(Object.hasOwn(tabs, selectedTab) ? (selectedTab as Tab) : 'all');
+  const [mine, setMine] = useState(initialScope !== 'all' && Boolean(memberId || memberName));
+  const [source, setSource] = useState(initial.get('source') ?? '');
+  const [author, setAuthor] = useState(initial.get('initiator') ?? '');
+  const [hideEnded, setHideEnded] = useState(initial.get('hideEnded') === '1');
+  const [acting, setActing] = useState(false);
   const [showExport, setShowExport] = useState(false);
-  const [level, setLevel] = useState('');
-  const [onlyFailed, setOnlyFailed] = useState(false);
-  const [repo, setRepo] = useState('');
-  const [sort, setSort] = useState('default');
+  const [level, setLevel] = useState(initial.get('level') ?? '');
+  const [onlyFailed, setOnlyFailed] = useState(initial.get('failed') === '1');
+  const [repo, setRepo] = useState(initial.get('repo') ?? '');
+  const initialSort = initial.get('sort') ?? 'default';
+  const [sort, setSort] = useState(
+    ['priority', 'wait', 'recent', ...(canViewCost ? ['cost'] : [])].includes(initialSort) ? initialSort : 'default',
+  );
   const [selected, setSelected] = useState<string[]>([]);
-  const [grouped, setGrouped] = useState(!!memberId);
+  const [grouped, setGrouped] = useState(initial.has('view') ? initial.get('view') === 'grouped' : !!memberId);
   const [folded, setFolded] = useState<string[]>([]);
   const [startRun, setStartRun] = useState(false);
   const [startFull, setStartFull] = useState(false);
   const [peek, setPeek] = useState('');
-  const [mode, setMode] = useState('');
+  const [mode, setMode] = useState(initial.get('mode') ?? '');
+  useEffect(() => {
+    if (!syncListUrl || window.location.pathname !== '/works') return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('listTab');
+    const values = {
+      scope: mine ? 'mine' : 'all',
+      tab,
+      q: query,
+      repo,
+      source,
+      level,
+      mode,
+      sort,
+      view: grouped ? 'grouped' : 'flat',
+      initiator: author,
+      hideEnded: hideEnded ? '1' : '',
+      failed: onlyFailed ? '1' : '',
+    };
+    for (const [key, value] of Object.entries(values)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+  }, [syncListUrl, mine, tab, query, repo, source, level, mode, sort, grouped, author, hideEnded, onlyFailed]);
   const [lastOpened, setLastOpened] = useState('');
   const [popup, setPopup] = useState<Popup | null>(null);
   const [notice, setNotice] = useState('');
@@ -180,6 +240,8 @@ export function WorkListPage({
     (w) => pending.has(w.id) || (memberId ? w.triggerMemberId === memberId : w.triggerMemberName === memberName),
   );
   const scoped = mine ? personal : state.works;
+  const authors = new Map(state.works.map((w) => [w.triggerMemberId ?? w.triggerMemberName, w.triggerMemberName]));
+  const authorName = authors.get(author) ?? author;
   const matches = (w: DetailedWorkModel, t: Tab) =>
     ({
       all: true,
@@ -210,6 +272,9 @@ export function WorkListPage({
     .filter(
       (w) =>
         matches(w, tab) &&
+        (!source || source === w.sourceChannel) &&
+        (mine || !author || author === (w.triggerMemberId ?? w.triggerMemberName)) &&
+        (!hideEnded || !isArchivedWork(w.status)) &&
         (!level || w.autonomyLevel === level) &&
         (!onlyFailed || w.lastExecutionFailed) &&
         (!repo || repo === w.repository) &&
@@ -233,7 +298,12 @@ export function WorkListPage({
       const run = runs.get(w.latestExecutionId);
       return rowData(w, run?.workId === w.id ? run : undefined, canViewCost);
     });
-  if (sort === 'priority') filtered.sort((a, b) => (b.work.priority ?? 0) - (a.work.priority ?? 0));
+  if (sort === 'default' || sort === 'priority')
+    filtered.sort(
+      (a, b) =>
+        (b.work.priority ?? 0) - (a.work.priority ?? 0) ||
+        (b.work.updatedAt ?? '').localeCompare(a.work.updatedAt ?? ''),
+    );
   if (sort === 'recent' || sort === 'wait')
     filtered.sort(
       (a, b) => (sort === 'recent' ? 1 : -1) * (b.work.updatedAt ?? '').localeCompare(a.work.updatedAt ?? ''),
@@ -250,6 +320,9 @@ export function WorkListPage({
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
     : undefined;
   const filters = [
+    { label: source && '来源：' + source, remove: () => setSource('') },
+    { label: !mine && author ? '发起人：' + authorName : '', remove: () => setAuthor('') },
+    { label: hideEnded ? '隐藏已结束' : '', remove: () => setHideEnded(false) },
     { label: level && '分级：' + level, remove: () => setLevel('') },
     { label: repo && '仓库：' + repo, remove: () => setRepo('') },
     { label: onlyFailed ? '仅看最近一次执行失败' : '', remove: () => setOnlyFailed(false) },
@@ -263,6 +336,9 @@ export function WorkListPage({
     },
   ].filter((f) => f.label);
   const reasons = [
+    source && '来源「' + source + '」',
+    !mine && author && '发起人「' + authorName + '」',
+    hideEnded && '隐藏已结束',
     query.trim() && '关键词「' + query.trim() + '」',
     tab !== 'all' && '状态「' + tabs[tab] + '」',
     repo && '仓库「' + repo + '」',
@@ -271,6 +347,9 @@ export function WorkListPage({
     onlyFailed && '仅看最近一次执行失败',
   ].filter((reason): reason is string => Boolean(reason));
   function clearFilters() {
+    setSource('');
+    setAuthor('');
+    setHideEnded(false);
     setMode('');
     setLevel('');
     setOnlyFailed(false);
@@ -291,13 +370,61 @@ export function WorkListPage({
   }
 
   const selectedIds = new Set(selected);
-  const checked = rows.filter((r) => selectedIds.has(r.work.id));
+  const checked = intervene ? rows.filter((r) => selectedIds.has(r.work.id)) : [];
+  function report(message: string, failed = false) {
+    if (notify) notify(message, failed ? 'error' : 'success');
+    else setNotice(message);
+  }
+  async function copyKey(key: string) {
+    setPopup(null);
+    try {
+      await navigator.clipboard.writeText(key);
+      report('工作编号已复制');
+    } catch {
+      report('复制失败，请手动复制工作编号', true);
+    }
+  }
+  async function perform(action: ListAction, items: readonly DetailedWorkModel[]) {
+    if (acting || !intervene) return;
+    setActing(true);
+    let success = 0,
+      skipped = 0,
+      failed = 0;
+    try {
+      for (const item of items) {
+        if (listAction(item) !== action) {
+          skipped++;
+          continue;
+        }
+        try {
+          await intervene(item.id, action);
+          success++;
+        } catch {
+          failed++;
+        }
+      }
+      report(
+        (action === 'pause' ? '暂停' : '重试') +
+          '成功 ' +
+          success +
+          ' 项，跳过 ' +
+          skipped +
+          ' 项，失败 ' +
+          failed +
+          ' 项',
+        failed > 0,
+      );
+      setSelected([]);
+      if (success || failed) onRefresh?.();
+    } finally {
+      setActing(false);
+    }
+  }
   const all = rows.length > 0 && checked.length === rows.length;
   function reset() {
     if (table.current) table.current.scrollTop = 0;
     setPeek('');
     setStartFull(false);
-    setFolded([]);
     setSelected([]);
   }
   function openFull(id: string, run = false) {
@@ -323,7 +450,7 @@ export function WorkListPage({
       return;
     }
     const rect = trigger.getBoundingClientRect();
-    const height = work ? (isArchivedWork(work.status) && onCopyWork ? 224 : 188) : 340;
+    const height = work ? 258 : 518;
     setPopup({
       trigger,
       ...(work ? { work } : {}),
@@ -376,6 +503,11 @@ export function WorkListPage({
         return;
       }
       if (document.activeElement?.closest('input,textarea,select,[contenteditable=true]')) return;
+      if (shellShortcuts && k === '/') {
+        e.preventDefault();
+        root.current?.querySelector<HTMLInputElement>('.wl-search input')?.focus();
+        return;
+      }
       if (k === 'c' && onCreateWork) {
         onCreateWork('');
         return;
@@ -403,7 +535,6 @@ export function WorkListPage({
           aria-pressed={mine === v}
           onClick={() => {
             setMine(v);
-            setRepo('');
             reset();
           }}
         >
@@ -445,7 +576,7 @@ export function WorkListPage({
                 reset();
               }}
             />
-            <kbd>⌘K</kbd>
+            <kbd>{shellShortcuts ? '/' : '⌘K'}</kbd>
           </label>
           <button className="wl-btn" aria-expanded={!!popup && !menuWork} onClick={(e) => toggle(e.currentTarget)}>
             <svg
@@ -531,7 +662,7 @@ export function WorkListPage({
       }}
     >
       <style>{workListStyles}</style>
-      {showExport && filtered.length > 0 && <ExportDialog count={filtered.length} close={() => setShowExport(false)} />}
+      {showExport && filtered.length > 0 && <ExportDialog rows={filtered} close={() => setShowExport(false)} />}
       <div className="wl-left" data-testid="work-list-left-pane">
         <header className="wl-flex">
           <span className="wl-icon">
@@ -540,13 +671,19 @@ export function WorkListPage({
           <div>
             <h1 className="wl-heading">我的工作</h1>
             <div className="wl-sub">
-              按阶段与状态分段 · 口径：「我的」= {state.teamId ? '当前团队中' : '可见范围内'}分配给我或待我处理（
+              活跃工作 {activeWorks ?? state.works.filter((w) => !isArchivedWork(w.status)).length} 项 · 口径：「我的」={' '}
+              {state.teamId ? '当前团队中' : '可见范围内'}分配给我或待我处理（
               {personal.length} 项）；「全部」= {state.teamId ? '团队全部工作' : '全部可见工作'}（{state.works.length}{' '}
               项）
             </div>
           </div>
           <span className="wl-end wl-flex" data-fasrun-page-actions="">
             {scope}
+            {onRefresh && (
+              <button className="wl-btn" disabled={refreshing || acting} onClick={onRefresh}>
+                刷新
+              </button>
+            )}
             <button
               className="wl-btn wl-export-trigger"
               disabled={!filtered.length}
@@ -592,7 +729,7 @@ export function WorkListPage({
               <input
                 type="checkbox"
                 aria-label="全选当前列表"
-                disabled={!rows.length}
+                disabled={!rows.length || acting}
                 checked={all}
                 ref={(el) => {
                   if (el) el.indeterminate = checked.length > 0 && !all;
@@ -602,16 +739,25 @@ export function WorkListPage({
               全选当前列表
             </label>
             <b>已选 {checked.length} 项</b>
-            {['指派负责人', '批量重试', '加入评审队列', '暂停'].map((label) => (
-              <button disabled key={label}>
-                {label}
+            {(['pause', 'retry'] as const).map((action) => (
+              <button
+                key={action}
+                disabled={acting || refreshing || !checked.some((r) => listAction(r.work) === action)}
+                onClick={() =>
+                  void perform(
+                    action,
+                    checked.map((r) => r.work),
+                  )
+                }
+              >
+                {action === 'pause' ? '批量暂停' : '批量重试'}
               </button>
             ))}
             <button onClick={() => setSelected([])}>
               <X size={13} />
               取消选择
             </button>
-            <small>暂不支持批量操作，暂停请进入执行详情</small>
+            {acting && <small role="status">正在处理所选工作…</small>}
           </div>
         )}
         <div className="wl-box wl-grid" data-grouped={grouped}>
@@ -620,7 +766,7 @@ export function WorkListPage({
               <table>
                 <colgroup>
                   {[
-                    40,
+                    ...(intervene ? [40] : []),
                     undefined,
                     'max(90px, 6.5cqi)',
                     'max(144px, 10.5cqi)',
@@ -635,7 +781,7 @@ export function WorkListPage({
                 </colgroup>
                 <thead>
                   <tr>
-                    <th>选择</th>
+                    {intervene && <th>选择</th>}
                     {['工作', '状态', '阶段', '检查', '成本', '发起人', '更新', '操作'].map((label) => (
                       <th key={label}>{label}</th>
                     ))}
@@ -649,7 +795,7 @@ export function WorkListPage({
                       <Fragment key={label}>
                         {grouped && (
                           <tr className="wl-group">
-                            <th colSpan={9}>
+                            <th colSpan={intervene ? 9 : 8}>
                               <div className="wl-flex">
                                 <button
                                   aria-expanded={!collapsed}
@@ -679,7 +825,7 @@ export function WorkListPage({
                         )}
                         {shown.map(({ work, stage, shortStage, stages, cost, check, checkTone }) => {
                           const id = work.id;
-                          const picked = selectedIds.has(id);
+                          const picked = !!intervene && selectedIds.has(id);
                           return (
                             <tr
                               key={id}
@@ -693,16 +839,19 @@ export function WorkListPage({
                                 }
                               }}
                             >
-                              <td>
-                                <input
-                                  type="checkbox"
-                                  aria-label={'选择 ' + work.key}
-                                  checked={picked}
-                                  onChange={() =>
-                                    setSelected(picked ? selected.filter((v) => v !== id) : [...selected, id])
-                                  }
-                                />
-                              </td>
+                              {intervene && (
+                                <td className="wl-pick">
+                                  <input
+                                    disabled={acting}
+                                    type="checkbox"
+                                    aria-label={'选择 ' + work.key}
+                                    checked={picked}
+                                    onChange={() =>
+                                      setSelected(picked ? selected.filter((v) => v !== id) : [...selected, id])
+                                    }
+                                  />
+                                </td>
+                              )}
                               <td>
                                 <div className="wl-work">
                                   <StatusGlyph status={work.status} />
@@ -713,6 +862,7 @@ export function WorkListPage({
                                   </button>
                                   <div className="wl-title-box">
                                     <TicketBadge ticket={work} />
+                                    {work.sourceBadge && <span className="wl-source">{work.sourceBadge}</span>}
                                     <button
                                       className="wl-title"
                                       title={work.title}
@@ -812,16 +962,28 @@ export function WorkListPage({
               显示 {filtered.length} 项 · 口径「{mine ? '我的' : '全部'}」
               <span className="wl-open-hint"> · 点击任意行打开详情抽屉</span>
             </span>
+            {(loadMore || state.works.length >= 200) && (
+              <span className="wl-flex">
+                已加载 {state.works.length} 项
+                {loadMore && (
+                  <button className="wl-btn" disabled={refreshing || acting} onClick={() => void loadMore()}>
+                    加载更多
+                  </button>
+                )}
+              </span>
+            )}
             <div className="wl-shortcuts">
               <span>
                 <kbd>J</kbd>
                 <kbd>K</kbd>切换
               </span>
+              {intervene && (
+                <span>
+                  <kbd>X</kbd>选中
+                </span>
+              )}
               <span>
-                <kbd>X</kbd>选中
-              </span>
-              <span>
-                <kbd>Enter</kbd>详情
+                <kbd>Enter</kbd> 快览
               </span>
               {onCreateWork && (
                 <span>
@@ -914,6 +1076,22 @@ export function WorkListPage({
                 <Terminal size={13} />
                 打开 Agent 终端
               </button>
+              <button onClick={() => void copyKey(menuWork.key)}>
+                <Copy size={13} />
+                复制工作编号
+              </button>
+              {intervene && listAction(menuWork) && (
+                <button
+                  disabled={acting || refreshing}
+                  onClick={() => {
+                    setPopup(null);
+                    const action = listAction(menuWork);
+                    if (action) void perform(action, [menuWork]);
+                  }}
+                >
+                  {listAction(menuWork) === 'pause' ? '暂停' : '重试'}
+                </button>
+              )}
               <hr />
               <button
                 disabled={!onEditWork || isArchivedWork(menuWork.status)}
@@ -966,10 +1144,57 @@ export function WorkListPage({
                   }}
                 >
                   <option value="">全部仓库</option>
-                  {Array.from(new Set(scoped.map((w) => w.repository))).map((v) => (
+                  {Array.from(new Set(state.works.map((w) => w.repository).filter(Boolean))).map((v) => (
                     <option key={v}>{v}</option>
                   ))}
                 </Select>
+              </label>
+              <label>
+                来源渠道
+                <Select
+                  value={source}
+                  onValueChange={(v) => {
+                    setSource(v);
+                    reset();
+                  }}
+                >
+                  <option value="">全部来源</option>
+                  {[...new Set(state.works.map((w) => w.sourceChannel))].filter(Boolean).map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              {!mine && (
+                <label>
+                  发起人
+                  <Select
+                    value={author}
+                    onValueChange={(v) => {
+                      setAuthor(v);
+                      reset();
+                    }}
+                  >
+                    <option value="">全部发起人</option>
+                    {[...authors].map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
+              <label className="wl-only">
+                <input
+                  type="checkbox"
+                  checked={hideEnded}
+                  onChange={(e) => {
+                    setHideEnded(e.target.checked);
+                    reset();
+                  }}
+                />
+                隐藏已结束
               </label>
               <label>
                 费用类型

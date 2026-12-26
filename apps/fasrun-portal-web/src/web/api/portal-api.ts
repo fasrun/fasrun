@@ -117,6 +117,7 @@ export interface Work extends TicketReference {
   dispatchPriority?: number;
   progress?: {
     workKey?: string;
+    referenceKind?: string | null;
     specLevel?: string | null;
     endMode?: string | null;
     activeKey?: string | null;
@@ -483,7 +484,16 @@ function workRows(
   };
 }
 
+type WorkPage = { items: Work[]; nextCursor?: string | null; activeWorks?: number; scopeVersion?: string };
 export const portalApi = {
+  async moreWorks(session: PortalAuthSession, member: string, cursor: string, signal: AbortSignal) {
+    const page = await request<WorkPage>(works + '?summary=1&cursor=' + encodeURIComponent(cursor), signal);
+    return {
+      workList: workRows(session, member, page.items, []).workList,
+      workCursor: page.nextCursor ?? null,
+      workScopeVersion: page.scopeVersion,
+    };
+  },
   async refreshWorks(
     session: PortalAuthSession,
     current: { member: string; permissions: ReadonlySet<string> },
@@ -492,13 +502,18 @@ export const portalApi = {
     const team = session.teamId ? '?teamId=' + encodeURIComponent(session.teamId) : '';
     const [access, rows, todos] = await Promise.all([
       request<MemberPermissionsResponse>(me + 'permissions' + team, signal),
-      request<{ items: Work[] }>(works + '?summary=1', signal),
+      request<WorkPage>(works + '?summary=1', signal),
       request<{ items: TodoItem[] }>(entry + 'todos' + team, signal),
     ]);
     const permissions = effectivePermissions(session, access);
     if (permissions.size !== current.permissions.size || [...permissions].some((p) => !current.permissions.has(p)))
       throw Error('权限已更改，请刷新页面。');
-    return workRows(session, current.member, rows.items, todos.items);
+    return {
+      ...workRows(session, current.member, rows.items, todos.items),
+      workCursor: rows.nextCursor ?? null,
+      workScopeVersion: rows.scopeVersion,
+      activeWorks: rows.activeWorks,
+    };
   },
   async workSummary(session: PortalAuthSession, member: string, id: string, signal: AbortSignal) {
     const item = await request<Work>(works + '/' + encodeURIComponent(id) + '?summary=1', signal);
@@ -597,7 +612,7 @@ export const portalApi = {
     const insightUrl = (page: string) => (home ? '/api/insight/v1/me/' + page + weeklyQuery() : insightQuery(page));
     const [
       settings,
-      workList,
+      workPage,
       work,
       todos,
       processes,
@@ -625,12 +640,14 @@ export const portalApi = {
         path === '/works/detail')
         ? get<Options>(knowledge + 'repo-settings')
         : undefined,
-      path === '/works/detail'
-        ? list<Work>(works + '?summary=1', view && !!id).catch(() => [])
-        : list<Work>(
-            ['/', '/works', '/todos'].includes(path) ? works + '?summary=1' : works,
-            view && ['/', '/works', '/todos', '/repos', '/agent'].includes(path),
-          ),
+      view && (['/', '/works', '/todos', '/repos', '/agent'].includes(path) || (path === '/works/detail' && id))
+        ? get<WorkPage>(['/', '/works', '/works/detail', '/todos'].includes(path) ? works + '?summary=1' : works).catch(
+            (error: unknown) => {
+              if (path === '/works/detail') return undefined;
+              throw error;
+            },
+          )
+        : undefined,
       view && path === '/works/detail' && id
         ? get<Work>(works + '/' + encodeURIComponent(id) + '?summary=1')
         : undefined,
@@ -680,6 +697,7 @@ export const portalApi = {
       list<Policy>(policyUrl, governance),
       list<Proposal>(policyUrl + '/proposals', governance),
     ]);
+    const workList = workPage?.items ?? [];
     validateSummary(session, summary);
     const member = currentUserName(session.user, profile.member.name);
     const repositories = repositoryFields(settings, caches, session.teamId);
@@ -739,6 +757,10 @@ export const portalApi = {
       costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
       member,
+      workCursor: workPage?.nextCursor ?? null,
+      workScopeVersion: workPage?.scopeVersion,
+      firstCursor: workPage?.nextCursor ?? null,
+      firstPageSize: workList.length,
       ...workRows(
         session,
         member,

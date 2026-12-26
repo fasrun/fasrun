@@ -178,6 +178,7 @@ export interface DetailedWorkModel extends TicketReference {
   readonly title: string;
   readonly summary: string;
   readonly repository: string;
+  readonly sourceBadge?: string | undefined;
   readonly sourceChannel: string;
   readonly triggerMemberName: string;
   readonly status: WorkStatusCode;

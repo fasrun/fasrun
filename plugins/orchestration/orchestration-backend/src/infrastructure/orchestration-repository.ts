@@ -20,12 +20,12 @@ import type {
   WorkCallMode,
   WorkDiscussionLink,
   WorkRecord,
-  WorkSortMode,
+  WorkListOptions,
   WorkSource,
   WorkStatus,
   WorkType,
 } from '@fasrun/plugin-orchestration-common';
-import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, isNull, notInArray, sql } from 'drizzle-orm';
 import {
   controlFlowVersion,
   dataObject,
@@ -35,6 +35,15 @@ import {
   work,
   workDiscussionLink,
 } from './schema/index.js';
+
+function workScope(orgId: string, options?: WorkListOptions) {
+  const visible = options?.visibleTeamIds;
+  return and(
+    eq(work.orgId, orgId),
+    options?.teamId ? eq(work.teamId, options.teamId) : undefined,
+    visible ? or(isNull(work.teamId), inArray(work.teamId, [...visible])) : undefined,
+  );
+}
 
 function toWork(row: typeof work.$inferSelect): WorkRecord {
   return {
@@ -198,7 +207,7 @@ export interface OrchestrationRepository {
   ): Promise<Map<string, Pick<WorkRecord, 'workKey' | 'title' | 'teamId' | 'sourceEventKey'>>>;
   findWorkByKey(orgId: string, workKey: string): Promise<WorkRecord | undefined>;
   findWorkById(orgId: string, workId: string): Promise<WorkRecord | undefined>;
-  listWorks(orgId: string, options?: { readonly sort?: WorkSortMode | undefined }): Promise<readonly WorkRecord[]>;
+  listWorks(orgId: string, options?: WorkListOptions): Promise<readonly WorkRecord[]>;
   listActiveWorksByTriggerMember(orgId: string, triggerMemberId: string): Promise<readonly WorkRecord[]>;
   insertWork(input: {
     readonly description?: string | null;
@@ -373,6 +382,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       specLevel: string | null;
     })[]
   >;
+  countActiveWorks(orgId: string, options: WorkListOptions): Promise<number>;
   listProgress(
     orgId: string,
     teamId?: string,
@@ -383,6 +393,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       {
         workKey: string;
         specLevel: string | null;
+        referenceKind: string | null;
         endMode: string | null;
         traceId: string | null;
         activeKey: string | null;
@@ -472,6 +483,15 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
     },
 
     // Restrict progress to the current plan so replanning never doubles counts.
+    async countActiveWorks(orgId, options) {
+      return database.withOrg(orgId, async (tx) => {
+        const [result] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(work)
+          .where(and(workScope(orgId, options), notInArray(work.status, ['completed', 'cancelled'])));
+        return result?.total ?? 0;
+      });
+    },
     async listProgress(orgId, teamId, ids) {
       return database.withOrg(orgId, async (tx) => {
         const check = sql`${stepRun.catalogKey} in ('spec.check_execution_scope','review.ai_review')`;
@@ -479,7 +499,19 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .select({
             workId: work.id,
             workKey: work.workKey,
-            specLevel: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'specLevel')`,
+            specLevel: sql<
+              string | null
+            >`max(coalesce(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'specLevel',${controlFlowVersion.planDocument}->'metadata'->>'specLevel'))`,
+            referenceKind: sql<
+              string | null
+            >`max(${controlFlowVersion.planDocument}#>>'{metadata,launch,reference,kind}')`,
+            // Include the front PR without counting previous phases in the current step totals.
+            prChecks: sql<
+              unknown[][] | null
+            >`(select jsonb_agg(coalesce(s.metadata#>'{pr,checks}',s.metadata#>'{pr,externalChecks}'))
+              from orchestration.step_run s where s.org_id=${work.orgId} and s.work_id=${work.id}
+              and ((s.step_id='front_draft_spec' and s.cfv_id=${controlFlowVersion.id})
+                or (s.step_id='open_code_pr' and s.cfv_id=${work.currentCfvId})))`,
             endMode: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'endMode')`,
             traceId: sql<string | null>`max(${stepRun.metadata}->>'traceId')`,
             activeKey: sql<
@@ -513,28 +545,42 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
               ids ? inArray(work.id, ids) : undefined,
             ),
           )
-          .groupBy(work.id);
-        return new Map(rows.map(({ workId, ...value }) => [workId, value]));
+          .groupBy(work.id, controlFlowVersion.id);
+        return new Map(
+          rows.map(({ workId, prChecks, ...value }) => {
+            for (const checks of prChecks ?? []) {
+              if (!Array.isArray(checks)) continue;
+              for (const item of checks) {
+                if (!item || typeof item !== 'object' || !('status' in item)) continue;
+                value.checks++;
+                if (item.status === 'passed') value.passedChecks++;
+                if (item.status === 'failed') value.failedChecks++;
+              }
+            }
+            return [workId, value];
+          }),
+        );
       });
     },
     async listWorks(orgId, options) {
       return database.withOrg(orgId, async (tx) => {
-        const rows = await tx
+        const scope = workScope(orgId, options);
+        const rank =
+          options?.sort === 'confidence'
+            ? sql`case ${work.triageConfidence} when 'low' then 3 when 'medium' then 2 when 'high' then 1 else 0 end`
+            : sql`0::int`;
+        const timestamp = options?.limit ? work.updatedAt : work.createdAt;
+        const order = sql`${rank},${work.dispatchPriority},${timestamp},${work.id}`;
+        const after = options?.afterId
+          ? sql`(${order}) < (select ${order} from ${work} where ${scope} and ${work.id}=${options.afterId})`
+          : undefined;
+        const query = tx
           .select()
           .from(work)
-          .where(eq(work.orgId, orgId))
-          .orderBy(desc(work.dispatchPriority), desc(work.createdAt), desc(work.id));
-        const mapped = rows.map(toWork);
-        if (options?.sort === 'confidence') {
-          const rank: Readonly<Record<string, number>> = { low: 0, medium: 1, high: 2 };
-          return [...mapped].sort((a, b) => {
-            const ra = a.triageConfidence ? (rank[a.triageConfidence] ?? 3) : 3;
-            const rb = b.triageConfidence ? (rank[b.triageConfidence] ?? 3) : 3;
-            if (ra !== rb) return ra - rb;
-            return (b.dispatchPriority ?? 0) - (a.dispatchPriority ?? 0);
-          });
-        }
-        return mapped;
+          .where(and(scope, after))
+          .orderBy(desc(rank), desc(work.dispatchPriority), desc(timestamp), desc(work.id));
+        const rows = await (options?.limit ? query.limit(options.limit) : query);
+        return rows.map(toWork);
       });
     },
 
