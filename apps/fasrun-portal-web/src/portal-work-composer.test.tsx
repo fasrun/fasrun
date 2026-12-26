@@ -27,6 +27,8 @@ it.each(['light', 'dark'] as const)(
     const base: CreateWorkPageProps = {
       inDrawer: true,
       orgName: '研发',
+      syncTickets: vi.fn(() => Promise.resolve({ accepted: 1, pending: 0, duplicates: 0 })),
+      openAssistant: vi.fn(),
       teams: [{ teamId: 'team', teamName: '交付组' }],
       repos: [{ repo, teamId: 'team', defaultProcessKey: '', defaultAutonomyLevel: 'L1' }],
       loadOptions: () => Promise.resolve({ branch: 'main', knowledge: [], nodes: [], references: [] }),
@@ -136,6 +138,15 @@ it.each(['light', 'dark'] as const)(
                           branch: 'main',
                           knowledge: [],
                           ticketProviders: ['github'],
+                          ticketIntegrations: [
+                            {
+                              id: 'connected',
+                              provider: 'github',
+                              name: '项目',
+                              healthStatus: 'healthy',
+                              writebackSupported: true,
+                            },
+                          ],
                           repairPolicy: { autoRepair: true, maxRepairs: 3 },
                           processes: {
                             defaultId: 'flow',
@@ -210,6 +221,9 @@ it.each(['light', 'dark'] as const)(
                           references: [
                             {
                               provider: 'github',
+                              integrationId: 'connected',
+                              writebackSupported: true,
+                              state: 'open',
                               externalUrl: 'https://github.com/team/project/issues/214',
                               repo,
                               kind: 'ticket' as const,
@@ -217,8 +231,26 @@ it.each(['light', 'dark'] as const)(
                               title: '修复重试',
                               id: 'issue',
                             },
-                            { repo, kind: 'chat' as const, label: '飞书群 · 研发值班', title: '研发值班', id: 'chat1' },
-                            { repo, kind: 'chat' as const, label: '值班交接', title: '值班交接', id: 'chat2' },
+                            {
+                              repo,
+                              kind: 'chat' as const,
+                              label: '飞书群 · 研发值班',
+                              title: '研发值班',
+                              id: 'chat1',
+                              channel: 'feishu_qa' as const,
+                              messageCount: 2,
+                              excerpt: '问：排班\n答：周一',
+                            },
+                            {
+                              repo,
+                              kind: 'chat' as const,
+                              label: '值班交接',
+                              title: '值班交接',
+                              id: 'chat2',
+                              channel: 'workbench_assistant' as const,
+                              messageCount: 4,
+                              excerpt: '本人消息',
+                            },
                             {
                               repo: 'other/repo',
                               kind: 'chat' as const,
@@ -484,14 +516,20 @@ it.each(['light', 'dark'] as const)(
         expect(vi.mocked(base.onSubmit).mock.lastCall?.[0].launch?.poolScope).toBe('team');
         const summary = () => container.querySelector('.step-card .step-summary')?.textContent;
         click(tabs[1]);
-        const providers = container.querySelectorAll('[aria-label=工单平台] button');
+        const providers = container.querySelectorAll('[aria-label=工单平台] button[aria-pressed]');
         expect([...providers].map((n) => n.textContent)).toEqual([
-          'GitHub',
+          'GitHub · 已接入 (1)',
           'Jira · 未接入',
           'Linear · 未接入',
           '飞书 · 未接入',
         ]);
         expect(summary()).toBe('GitHub · 未选工单');
+        await act(async () => {
+          container.querySelector<HTMLButtonElement>('.wc-ticket-sync')!.click();
+          await Promise.resolve();
+        });
+        expect(base.syncTickets).toHaveBeenCalledWith('connected', repo);
+        expect(container.textContent).toContain('已同步最新工单');
         expect(container.querySelector('[aria-label=关联工单]')?.textContent).toBe('GitHub #214');
         expect(providers[2]?.hasAttribute('disabled')).toBe(true);
         expect(container.querySelector('input[aria-label=搜索工单]')).toBeTruthy();
@@ -500,13 +538,19 @@ it.each(['light', 'dark'] as const)(
         await check();
         click(tabs[2]);
         expect(summary()).toBe('飞书群 · 研发值班');
-        expect(container.querySelector('.wc-chat-info')?.textContent).toContain('仅读取已授权会话上下文');
+        expect(container.querySelector('.wc-chat-info')?.textContent).toContain(
+          '仅引用本人已授权会话，不读取未授权群聊历史',
+        );
+        expect(container.querySelector('.wc-excerpt')?.textContent).toContain('周一');
+        click(container.querySelector('[aria-label=对话上下文预览] button'));
+        expect(input.value).toContain('引用 #R-sync-001');
+        expect(input.value).toContain('周一');
         click(container.querySelector('[aria-label=关联对话上下文]'));
         expect([...container.querySelectorAll('[role=option]')].map((o) => o.textContent)).toEqual([
-          '飞书群 · 研发值班',
-          '值班交接',
+          '飞书对话 · 飞书群 · 研发值班 · 2 条消息',
+          '站内 AI 助手 · 值班交接 · 4 条消息',
         ]);
-        click([...container.querySelectorAll('[role=option]')].find((o) => o.textContent === '值班交接'));
+        click([...container.querySelectorAll('[role=option]')].find((o) => o.textContent?.includes('值班交接')));
         expect(summary()).toBe('值班交接');
         await check();
         click(container.querySelector('[data-testid=create-work-submit]'));
@@ -548,6 +592,16 @@ it.each(['light', 'dark'] as const)(
           title: '修复重试',
           launch: { reference: { kind: 'ticket', id: 'issue' } },
         });
+        expect(container.querySelector('[aria-label=已关联工单]')?.textContent).toContain('未关闭');
+        click(container.querySelector('.wc-ticket-picker input[type=checkbox]'));
+        await Promise.resolve();
+        click(container.querySelector('[data-testid=create-work-submit]'));
+        expect(vi.mocked(base.onSubmit).mock.lastCall?.[0].launch?.reference).toEqual({
+          kind: 'ticket',
+          id: 'issue',
+          writeback: true,
+        });
+        await check();
         click(container.querySelector('[aria-label=已关联工单] button'));
         expect(container.querySelector('[aria-label=已关联工单]')).toBeNull();
       }
@@ -561,6 +615,10 @@ it.each(['light', 'dark'] as const)(
       });
       expect(container.textContent).toContain('无预算查看权限，不影响发起');
       const sourceTabs = container.querySelectorAll('[aria-label=来源] button');
+      click(sourceTabs[2]);
+      click([...container.querySelectorAll('button')].find((n) => n.textContent?.includes('打开 AI 助手发起新对话')));
+      expect(base.openAssistant).toHaveBeenCalledOnce();
+      await check();
       click(sourceTabs[3]);
       expect(container.querySelector('.wc-rule-field')?.textContent).toContain('当前仓库暂无已启用的定时规则');
       expect(container.querySelector('.wc-rule-field a')?.getAttribute('href')).toBe('/admin/proactive');

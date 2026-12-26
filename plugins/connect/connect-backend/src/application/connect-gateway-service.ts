@@ -552,7 +552,10 @@ export function createConnectGatewayService(options: {
       // 2) Decrypt credential strictly locally inside fasrun-connect-svc before calling external API.
       const envelopes = await getCachedEnvelopes(request.orgId, request.integrationId);
       const tokenEnvelope =
-        envelopes.find((e) => e.secretKind === 'access_token') ?? envelopes.find((e) => e.secretKind === 'private_key');
+        integration.provider === 'feishu'
+          ? envelopes.find((e) => e.secretKind === 'app_secret')
+          : (envelopes.find((e) => e.secretKind === 'access_token') ??
+            envelopes.find((e) => e.secretKind === 'private_key'));
       const credential = tokenEnvelope ? decryptSecretEnvelope(options.keyring, tokenEnvelope) : undefined;
 
       const runProviderWriteback = () =>

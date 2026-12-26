@@ -37,6 +37,7 @@ function WorkWizard({
 
 interface Props {
   wizard?: Draft;
+  openAssistant?: () => void;
   rememberWizard?: (value: Draft | undefined) => void;
   startWizard?: (title: string, copy?: Draft) => void;
   data: TenantData;
@@ -67,6 +68,7 @@ function showDetailUrl(id: string) {
 
 export function TenantWorks({
   wizard,
+  openAssistant,
   rememberWizard,
   startWizard,
   data,
@@ -427,6 +429,8 @@ export function TenantWorks({
         key={JSON.stringify(wizard)}
         inDrawer
         composer="wizard"
+        {...(openAssistant ? { openAssistant } : {})}
+        syncTickets={portalApi.pull}
         {...(data.permissions.has('cost.view') ? { loadBudget } : {})}
         {...(data.permissions.has('automation.manage') ? { loadScheduleAccount } : {})}
         {...(data.permissions.has('work.view') ? { loadMachineDetails: portalApi.pollMachines } : {})}

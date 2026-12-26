@@ -527,6 +527,10 @@ export const composerStyles = `
    & .wc-ticket-picker button:disabled{cursor:not-allowed;color:var(--wizard-hint)}
    & .wc-ticket-picker label{display:flex;align-items:center;gap:7px;font:400 12px/20px var(--composer-font)}
    & .wc-ticket-picker input[type=checkbox]{width:14px;height:14px;margin:3px 3px 3px 4px}
+   & .wc-ticket-picker .wc-ticket-sync{margin-left:auto;color:var(--fasrun-brand-600)}
+   & .wc-ticket-picker label,& .wc-ticket-picker input[type=checkbox]{cursor:pointer}
+   & .wc-ticket-picker [aria-label=已关联工单]{max-height:none}
+   & .wc-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;flex-basis:100%;line-height:1.65}
    & .wc-chat-info{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:8px;font-size:12px;color:var(--fasrun-color-warning);background:color-mix(in srgb,var(--fasrun-color-warning-bg) 37%,transparent)}
    & .wc-chat-info svg{flex:none}
    & .wc-rule-info small{margin-left:auto;font-size:11px;color:var(--wizard-hint)}

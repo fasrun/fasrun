@@ -1,3 +1,4 @@
+import { readSource, withChatContext, type WriteEvent } from './work-sources.js';
 import { createConnectInboxRepository, type githubClient, type GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
 import { assertHumanApprovalActor } from '@fasrun/plugin-orchestration-backend';
 import { stepRoute, pinnedExecutorIssue } from './work-executors.js';
@@ -84,6 +85,7 @@ type Deps = {
   scheduler: Omit<ExecutionSchedulerDeps, 'repository' | 'onDispatch'>;
   transport: () => NodeGrpcServer | undefined;
   githubEnabled: (orgId: string, repo: string, id: unknown) => Promise<boolean>;
+  queueWriteback: (work: WorkRecord, event: WriteEvent) => void;
   completed: (work: WorkRecord) => Promise<void>;
 };
 type LogItem = { seq: number; timestamp: string; stream: string; text: string };
@@ -207,6 +209,10 @@ export function createWorkLifecycle(deps: Deps) {
       if (!(await deps.modelAllowed(work, provider, run.resolvedModel ?? 'cli-default')))
         return '当前模型不符合组织安全策略，请检查模型白名单。';
     }
+    const context =
+      work.source === 'workbench'
+        ? await readSource(createOrchestrationRepository(deps.db), deps.storage, work)
+        : undefined;
     const key = callMode === 'team_api' ? await issue(event, work, run.resolvedModel ?? configuredModel) : undefined;
     if (typeof key === 'string') return key;
     return (traceId: string, parentSpanId: string, answer = '') => {
@@ -235,7 +241,7 @@ export function createWorkLifecycle(deps: Deps) {
           branchName: run.branchName,
           repo,
           title: redactNodeText(work.title),
-          goal: redactNodeText(goal),
+          goal: withChatContext(goal, context),
           baseBranch: branch ?? cache?.branch ?? 'main',
           fasfileSummary: redactNodeText(cache?.rawContent, 8192),
           reviewRequested: true,
@@ -533,6 +539,10 @@ export function createWorkLifecycle(deps: Deps) {
       const versions = await orch.listControlFlowVersions(orgId, workId);
       const front = versions.findLast((v) => v.phase === 'front');
       const launch = WorkLaunchSchema.safeParse(front?.planDocument.metadata?.['launch']).data;
+      const writeback = (event: WriteEvent) => {
+        if (launch?.reference?.kind === 'ticket' && launch.reference.writeback)
+          after.push(() => deps.queueWriteback(work, event));
+      };
       const routedLevel = front?.planDocument.metadata?.['specLevel'];
       const specLevel =
         launch?.specLevel ?? (routedLevel === 'small' || routedLevel === 'clarify' ? routedLevel : 'standard');
@@ -935,6 +945,7 @@ export function createWorkLifecycle(deps: Deps) {
       const complete = async () => {
         await stopGates();
         await update({ status: 'completed' });
+        writeback('completed');
         if (work.sourceEventKey.startsWith('github:issue:'))
           after.push(() => {
             void deps
@@ -1437,6 +1448,7 @@ export function createWorkLifecycle(deps: Deps) {
           return needHuman(current, '续修推送失败或原 PR 已关闭，请人工检查原分支。');
         if (snapshot) {
           const pr = await persist(snapshot);
+          if (!repair) writeback(snapshot.prNumber);
           if (pr.ruleReleased && snapshot.merged) return finishDelivery(pr, 'platform', 'rule');
         } else await setStep(publish, 'skipped', { prSkippedReason: skipped, summary: skipped });
         const kind = snapshot ? 'merge_approval' : 'acceptance';
@@ -1707,6 +1719,7 @@ export function createWorkLifecycle(deps: Deps) {
             (target && pr.prNumber !== target.prNumber)
           )
             return conflict('规格 PR 不匹配');
+          if (!target) writeback(pr.prNumber);
           const refs: string[] = [];
           const keys: Record<string, string> = {};
 
@@ -1856,7 +1869,14 @@ export function createWorkLifecycle(deps: Deps) {
         const clarify = specLevel === 'clarify';
         const needsSpec =
           front.planDocument.steps.some((s) => s.catalogKey === 'gate.spec_review') || launch?.endMode === 'spec_only';
-        const summary = [work.title, repo, goal, redactNodeText(answerText)].filter(Boolean).join('\n');
+        const summary = [
+          work.title,
+          repo,
+          launch?.reference?.kind === 'chat' ? withChatContext(goal, await readSource(orch, deps.storage, work)) : goal,
+          redactNodeText(answerText),
+        ]
+          .filter(Boolean)
+          .join('\n');
         if (
           !clarify &&
           (policy.specFirst ||

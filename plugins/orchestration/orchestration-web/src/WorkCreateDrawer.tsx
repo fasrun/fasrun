@@ -520,6 +520,8 @@ function NewWorkForm({
   loadRequiredChecks,
   loadBudget,
   loadScheduleAccount,
+  openAssistant,
+  syncTickets,
   requestKey,
   loadMachineDetails,
   loadOptions,
@@ -542,7 +544,15 @@ function NewWorkForm({
   const { data, loading, failed, reload } = useCatalog(loadOptions, teamId, repo);
   const wizard = composer === 'wizard';
   const [sourceKind, setKind] = useState<Reference['kind']>(restored?.kind ?? saved?.reference?.kind ?? 'ticket');
-  const [chosen, setReference] = useState<Reference | undefined>(restored?.reference);
+  const [chosen, setChosen] = useState<Reference | undefined>(restored?.reference);
+  const [writeback, setWriteback] = useState(false);
+  function setReference(value: Reference | undefined) {
+    setWriteback(false);
+    setChosen(value);
+  }
+  const [syncing, setSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('');
+  const integrations = data?.ticketIntegrations?.filter((i) => i.healthStatus === 'healthy');
   const ruleSource = wizard && (sourceKind === 'schedule' || sourceKind === 'webhook');
   const choices =
     data?.references.filter(
@@ -556,10 +566,21 @@ function NewWorkForm({
   const [preferredProvider, setProvider] = useState(ticketProvider(restored?.reference));
   const connected = [
     ...new Set(
-      data?.ticketProviders?.map(providerName) ?? choices.filter((r) => r.kind === 'ticket').map(ticketProvider),
+      integrations?.map((i) => providerName(i.provider)) ??
+        data?.ticketProviders?.map(providerName) ??
+        choices.filter((r) => r.kind === 'ticket').map(ticketProvider),
     ),
   ];
   const provider = connected.includes(preferredProvider) ? preferredProvider : (connected[0] ?? preferredProvider);
+  const platformLinks = integrations?.filter((i) => providerName(i.provider) === provider) ?? [];
+  const canWriteback =
+    selectedSource?.kind === 'ticket' &&
+    selectedSource.writebackSupported &&
+    platformLinks.some((i) => i.id === selectedSource.integrationId && i.writebackSupported);
+  const syncable = platformLinks.filter((i) => i.syncSupported !== false);
+  useEffect(() => {
+    setSyncStatus('');
+  }, [repo, provider]);
   const [direct, setDirect] = useState(restored?.direct ?? (!!composer && !saved?.reference));
   const [query, setQuery] = useState(restored?.query ?? '');
   const [title, setTitle] = useState((seed?.title ?? initialTitle).slice(0, 500));
@@ -805,7 +826,19 @@ function NewWorkForm({
         : '开 PR，等待评审';
   const candidates = data?.references.filter((r) => r.kind === kind) ?? [];
   const matches = candidates.filter((r) =>
-    (sourceText(r) + ' ' + r.title + ' ' + r.id + ' ' + ticketProvider(r))
+    (
+      sourceText(r) +
+      ' ' +
+      (r.externalKey ?? '') +
+      ' ' +
+      (r.summary ?? '') +
+      ' ' +
+      r.title +
+      ' ' +
+      r.id +
+      ' ' +
+      ticketProvider(r)
+    )
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -1171,7 +1204,9 @@ function NewWorkForm({
                     : { mode: 'auto' },
               ...(saved?.reference ? { reference: saved.reference } : {}),
               ...(saved?.stepExecutors ? { stepExecutors: saved.stepExecutors } : {}),
-              ...(reference ? { reference: { kind, id: reference.id } } : {}),
+              ...(reference
+                ? { reference: { kind, id: reference.id, ...(canWriteback && writeback ? { writeback: true } : {}) } }
+                : {}),
               ...(edit ? (saved?.branch ? { branch: saved.branch } : {}) : data.branch ? { branch: data.branch } : {}),
               ...placement,
               executor: single ? executor : 'auto',
@@ -1210,6 +1245,25 @@ function NewWorkForm({
   }
   const tickets = choices.filter((r) => connected.includes(provider) && ticketProvider(r) === provider);
   const shownTickets = query.trim() ? tickets.filter((r) => matches.includes(r)) : tickets;
+  async function syncPlatform() {
+    if (!syncTickets || syncing) return;
+    setSyncing(true);
+    setSyncStatus('');
+    try {
+      let total = 0;
+      for (const link of syncable) {
+        const result = await syncTickets(link.id, repo);
+        if (result.reason) throw Error();
+        total += result.accepted;
+      }
+      setSyncStatus((provider === '飞书' ? '已同步本人授权工单 · ' : '已同步最新工单 · 新受理 ') + total + ' 项');
+    } catch {
+      setSyncStatus('工单同步未完成，请检查连接器权限或稍后重试。');
+    } finally {
+      setSyncing(false);
+      reload();
+    }
+  }
   const sourceFields = (
     <>
       <div className="seg-bar" role="group" aria-label="来源">
@@ -1271,10 +1325,33 @@ function NewWorkForm({
                 }}
               >
                 {name}
-                {!connected.includes(name) && ' · 未接入'}
+                {connected.includes(name) ? (
+                  <small> · 已接入 ({choices.filter((r) => ticketProvider(r) === name).length})</small>
+                ) : (
+                  ' · 未接入'
+                )}
               </button>
             ))}
+            {syncTickets && syncable.length > 0 && (
+              <button
+                type="button"
+                className="wc-ticket-sync"
+                disabled={loading || syncing}
+                onClick={() => void syncPlatform()}
+              >
+                {syncing ? '同步中…' : '↻ 同步最新工单'}
+              </button>
+            )}
           </div>
+          {syncStatus && <span role="status">{syncStatus}</span>}
+          {platformLinks.length > 0 && !syncable.length && (
+            <div>
+              通过已授权入站事件更新工单。
+              <button type="button" onClick={reload}>
+                ↻ 刷新工单列表
+              </button>
+            </div>
+          )}
           <a href="/admin/integrations" target="_blank" rel="noreferrer">
             去连接器配置 ↗
           </a>
@@ -1320,6 +1397,7 @@ function NewWorkForm({
                 已关联工单 · {ticketProvider(selectedSource)} · {selectedSource.label}
               </strong>
               <span>{selectedSource.title}</span>
+              {selectedSource.state && <span>{selectedSource.state === 'open' ? '未关闭' : selectedSource.state}</span>}
               {selectedSource.externalUrl && /^https?:\/\//i.test(selectedSource.externalUrl) && (
                 <a href={selectedSource.externalUrl} rel="noopener noreferrer" target="_blank">
                   查看源工单 ↗
@@ -1337,7 +1415,29 @@ function NewWorkForm({
               </button>
             </div>
           )}
-          <small>仅关联工单，暂不回写状态与 PR 链接。</small>
+          {canWriteback && (
+            <label>
+              <input type="checkbox" checked={writeback} onChange={(e) => setWriteback(e.target.checked)} />
+              状态与 PR 链接回写源工单
+            </label>
+          )}
+        </div>
+      ) : wizard && kind === 'chat' && data && !choices.length && !loading && !failed ? (
+        <div className="wc-rule-field">
+          <span>当前团队和仓库暂无本人可关联的授权对话。</span>
+          <div className="wc-rule-info">
+            {openAssistant && (
+              <button type="button" onClick={openAssistant}>
+                打开 AI 助手发起新对话（⌘J）
+              </button>
+            )}
+            <button type="button" onClick={reload}>
+              ↻ 刷新对话列表
+            </button>
+            <button type="button" onClick={backToDirect}>
+              切回站内直提
+            </button>
+          </div>
         </div>
       ) : ruleSource && data && !choices.length && !loading && !failed ? (
         <div className="wc-rule-field">
@@ -1380,7 +1480,18 @@ function NewWorkForm({
             )}
             {choices.map((r) => (
               <option key={ruleKey(r)} value={ruleKey(r)}>
-                {ruleSource ? ruleLabel(r) : r.label}
+                {ruleSource
+                  ? ruleLabel(r)
+                  : r.channel
+                    ? [
+                        r.channel === 'feishu_qa' ? '飞书对话' : '站内 AI 助手',
+                        r.label,
+                        (r.messageCount ?? 0) + ' 条消息',
+                        r.updatedAt ? new Date(r.updatedAt).toLocaleString('zh-CN') : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : r.label}
               </option>
             ))}
           </Select>
@@ -1405,10 +1516,38 @@ function NewWorkForm({
               )}
             </div>
           ) : (
-            <div className="wc-chat-info">
-              <Shield size={14} aria-hidden />
-              仅读取已授权会话上下文，绝不越权读取未授权历史。
-            </div>
+            <>
+              {selectedSource && (
+                <div className="wc-rule-info" role="group" aria-label="对话上下文预览">
+                  <strong>
+                    {selectedSource.channel === 'feishu_qa' ? '飞书对话' : '站内 AI 助手'} · {selectedSource.title}
+                  </strong>
+                  <span className="wc-excerpt">{selectedSource.excerpt || '暂无可引用的消息摘要'}</span>
+                  {selectedSource.excerpt && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const summary = '> 对话摘要（仅作参考）\n> ' + selectedSource.excerpt!.replaceAll('\n', '\n> ');
+                        if (goal.includes(summary)) return;
+                        const next = [goal, summary].filter(Boolean).join('\n\n');
+                        if (next.length > 4000) return setError('带入摘要后将超过 4000 字，请先精简目标说明。');
+                        setGoal(next);
+                        setError('');
+                      }}
+                    >
+                      将对话摘要带入目标说明
+                    </button>
+                  )}
+                  <button type="button" onClick={reload}>
+                    ↻ 刷新对话列表
+                  </button>
+                </div>
+              )}
+              <div className="wc-chat-info">
+                <Shield size={14} aria-hidden />
+                仅引用本人已授权会话，不读取未授权群聊历史
+              </div>
+            </>
           )}
         </div>
       ) : (

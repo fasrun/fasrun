@@ -442,7 +442,7 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
             <p>
               POST <code>/api/orchestration/v1/proactive/evaluate</code> 需要具备 automation.manage 权限的身份。提交
               JSON 字段 teamId、projectId、sourceSystem、externalEventId、repo、title 和 labels。每个事件使用唯一
-              externalEventId。
+              externalEventId。外部事件须先由连接器校验平台签名并防重，再以已授权身份调用此端点。请勿把访问令牌提供给外部平台。
             </p>
           </details>
           <p>测试事件按当前模式真实处理。自动模式会创建工作。</p>

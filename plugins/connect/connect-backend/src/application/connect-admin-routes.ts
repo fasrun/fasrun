@@ -20,6 +20,11 @@ export interface RegisterConnectAdminRoutesOptions {
   findProvider?: (orgId: string, id: string) => Promise<string | undefined>;
   github?: ReturnType<typeof githubClient>;
   recordIntegrationHealth?: (orgId: string, id: string, status: 'healthy' | 'degraded') => Promise<void>;
+  syncCollaborationIssues?: (
+    request: FastifyRequest,
+    repo: string,
+    id: string,
+  ) => Promise<{ accepted: number; duplicates: number; pending: number }>;
   authorizePull?: (request: FastifyRequest, repo: string, id: string) => Promise<void>;
   readonly prefix?: string;
   readonly mcpClientRegistryService: McpClientRegistryService;
@@ -180,7 +185,11 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
               .parse(request.body);
             if (!options.authorizePull) throw new FasrunError(ErrorCodes.FORBIDDEN, '缺少同步权限');
             await options.authorizePull(request, repo, id);
-            const result = await github(principal.orgId, actor, { action, id, repo, labels });
+            const result =
+              options.syncCollaborationIssues &&
+              ['jira', 'feishu'].includes((await options.findProvider?.(principal.orgId, id)) ?? '')
+                ? await options.syncCollaborationIssues(request, repo, id)
+                : await github(principal.orgId, actor, { action, id, repo, labels });
             await options.management?.repository.recordIssueSync(principal.orgId, id);
             return reply.send(result);
           } catch (error) {

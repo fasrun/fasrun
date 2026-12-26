@@ -2879,6 +2879,7 @@ function Workspace({
                         if (!value) setRetained(undefined);
                       }}
                       startWizard={startWizard}
+                      openAssistant={() => shell.open('assistant')}
                       onQuickJump={() => setCommandPaletteOpen(true)}
                       key={
                         isWorkPage(currentPath)

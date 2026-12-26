@@ -57,6 +57,7 @@ export const WorkLaunchSchema = z
     reference: z
       .object({
         kind: z.enum(['ticket', 'chat', 'schedule', 'webhook']),
+        writeback: z.boolean().optional(),
         id: z.string().trim().min(1).max(128),
       })
       .strict()
@@ -204,11 +205,29 @@ export interface WorkCreateOptions {
   branch: string | null;
   supportsPoolScope?: boolean;
   ticketProviders?: string[];
+  ticketIntegrations?: {
+    id: string;
+    provider: string;
+    name: string;
+    healthStatus: string;
+    writebackSupported: boolean;
+    syncSupported?: boolean;
+  }[];
   repairPolicy?: { autoRepair: boolean; maxRepairs: number };
   references: {
     kind: NonNullable<WorkLaunch['reference']>['kind'];
     provider?: string;
     externalUrl?: string;
+    externalKey?: string;
+    workItemId?: string;
+    integrationId?: string;
+    state?: string;
+    summary?: string;
+    writebackSupported?: boolean;
+    channel?: 'workbench_assistant' | 'feishu_qa';
+    messageCount?: number;
+    updatedAt?: string;
+    excerpt?: string;
     serviceAccountId?: string;
     cronExpr?: string;
     timezone?: string;

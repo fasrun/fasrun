@@ -1,3 +1,5 @@
+import { createCoreConnectWritebackService } from '@fasrun/plugin-connect-backend';
+import type { ExecuteWritebackRequest } from '@fasrun/plugin-connect-common';
 import { createLocalFileStorage } from '@fasrun/backend-defaults';
 import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
 import { createEntrySearchRepository } from '@fasrun/plugin-entry-backend';
@@ -543,7 +545,18 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await new Promise<void>((resolve) => socket.close(() => resolve()));
     let hideUsage = false;
     let budgetChecks = 0;
+    const outbound: ExecuteWritebackRequest[] = [];
     core = createCoreHost({
+      connectStoreClient: createCoreConnectWritebackService({
+        connectGatewayUrl: 'https://connect.test',
+        internalToken: internal,
+        fetchFn: (path, init) => {
+          expect(path).toBe('https://connect.test/internal/connect/v1/writebacks/execute');
+          if (typeof init?.body !== 'string') throw Error('Expected JSON writeback body');
+          outbound.push(JSON.parse(init.body) as ExecuteWritebackRequest);
+          return Promise.resolve(Response.json({ receiptId: 'test-receipt' }));
+        },
+      }),
       nodeGrpc: {
         host: '127.0.0.1',
         port: 0,
@@ -1686,6 +1699,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           ...pinned(nodeId),
           launch: {
             ...pinned(nodeId).launch,
+            reference: { ...launch.reference, writeback: true },
             stepExecutors: {
               spec_draft: { executor: 'agy' },
               code_execute: { executor: 'codex' },
@@ -1830,6 +1844,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         expect(review.payload.reviewBundle).toBeDefined();
         review.complete({ reviewModel: 'gemini-4-neon-medium', reviewFindings: [] });
         await waitPr(217);
+        await vi.waitFor(() =>
+          expect(outbound.map((x) => x.idempotencyKey)).toEqual([
+            'work:' + self + ':created',
+            'work:' + self + ':pr:216',
+            'work:' + self + ':pr:217',
+          ]),
+        );
+        expect(outbound[2]?.payload).toMatchObject({
+          actionKind: 'issue_comment',
+          body: key + ' · 已打开 PR https://github.com/' + repo + '/pull/217',
+        });
         expect(prs.get('fasrun/' + key)?.title).toMatch(/^SF-12 T005 /);
         expect(code.payload.goal).toContain('fasrun/changes/SF-12-self-hosting/');
         expect(await context(self)).toMatchObject({
@@ -1910,7 +1935,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       }
       const specOnly = await request<{ work: { id: string } }>(
         works,
-        { ...submission, launch: { ...launch, specLevel: 'full' } },
+        {
+          ...submission,
+          launch: { ...launch, reference: { ...launch.reference, writeback: true }, specLevel: 'full' },
+        },
         memberId,
         201,
       );
@@ -1918,6 +1946,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       await resolveGate(specOnly.work.id, 'spec_review', 'approve');
       expect(await request(works + '/' + specOnly.work.id)).toMatchObject({ status: 'completed' });
       expect((await context(specOnly.work.id)).runs).toHaveLength(0);
+      await vi.waitFor(() => expect(outbound.at(-1)?.idempotencyKey).toBe('work:' + specOnly.work.id + ':completed'));
+      expect(outbound).toHaveLength(5);
       // Save a new process version through Knowledge, then launch against the very same repository.
       expect((await knowledge.getRepoSetting(orgId, repo))!.defaultProcessTemplateId).toBeNull();
       const oldId = templates.find((t) => t.templateKey === 'three-layer-feature')!.id;

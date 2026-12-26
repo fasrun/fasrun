@@ -36,6 +36,11 @@ export interface CreateWorkRepoOption {
 }
 
 export interface CreateWorkPageProps {
+  readonly syncTickets?: (
+    id: string,
+    repo: string,
+  ) => Promise<{ accepted: number; pending: number; duplicates: number; reason?: string }>;
+  readonly openAssistant?: () => void;
   readonly composer?: 'quick' | 'wizard' | 'edit';
   readonly wizardDefaults?: Partial<Pick<CreateWorkFormValues, 'teamId' | 'repo' | 'callMode'>>;
   readonly seed?: Partial<CreateWorkFormValues> & {

@@ -32,6 +32,7 @@ import type { Draft } from './WorkComposer.js';
 type Notify = (message: string, tone?: 'success' | 'info' | 'error') => void;
 interface Props {
   wizard?: Draft;
+  openAssistant?: () => void;
   rememberWizard?: (value: Draft | undefined) => void;
   startWizard?: (title: string, copy?: Draft) => void;
   onQuickJump?: () => void;

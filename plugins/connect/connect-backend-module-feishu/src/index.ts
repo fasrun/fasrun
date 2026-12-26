@@ -2,7 +2,8 @@
 // Runs strictly on fasrun-connect-svc with ZERO database access and envelope-encrypted app credentials.
 import { coreServices, createBackendModule } from '@fasrun/backend-plugin-api';
 import { connectProviderExtensionPoint, type ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
-import { verifyFeishuCallbackSignature } from './feishu-client.js';
+import { createHash } from 'node:crypto';
+import { createFeishuConnectAdapter, verifyFeishuCallbackSignature } from './feishu-client.js';
 
 export {
   buildFeishuDecisionCard,
@@ -66,6 +67,26 @@ export const FEISHU_PROVIDER_ADAPTER: ConnectProviderAdapter = {
     return errors.length === 0 ? { valid: true } : { valid: false, errors };
   },
 
+  async executeWriteback({ config, payload, credential, idempotencyKey, fetchFn }) {
+    if (
+      payload.actionKind !== 'issue_comment' ||
+      !payload.issueKey ||
+      !/^om_[\w-]{1,120}$/.test(payload.issueKey) ||
+      typeof config.appId !== 'string' ||
+      !credential ||
+      (config.apiBaseUrl && config.apiBaseUrl !== 'https://open.feishu.cn')
+    )
+      throw Error('Invalid Feishu reply target');
+    const adapter = createFeishuConnectAdapter({
+      apiBaseUrl: 'https://open.feishu.cn',
+      appId: config.appId,
+      appSecret: credential,
+      ...(fetchFn ? { fetchFn } : {}),
+    });
+    const uuid = createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 32);
+    const { replyId } = await adapter.replyInThread({ messageId: payload.issueKey, text: payload.body, uuid });
+    return { externalObjectId: replyId, recoveredViaFallbackQuery: false, responseSummary: { status: 'sent' } };
+  },
   initialHealthStatus() {
     return 'healthy';
   },

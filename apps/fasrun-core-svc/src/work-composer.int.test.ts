@@ -1,3 +1,12 @@
+import {
+  createConnectInboxRepository,
+  createConnectStoreRepository,
+  parseMasterKeyring,
+  encryptSecretEnvelope,
+} from '@fasrun/plugin-connect-backend';
+import type { ExecuteWritebackRequest } from '@fasrun/plugin-connect-common';
+import { createEntryAssistantRepository } from '@fasrun/plugin-entry-backend';
+import { withChatContext, saveFeishuExchange } from './work-sources.js';
 import { fileURLToPath } from 'node:url';
 import {
   createDatabaseService,
@@ -68,7 +77,36 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       createdBy: memberId,
     });
     let denied = '';
+    const writes: ExecuteWritebackRequest[] = [];
+    let failWrite = false;
     host = createCoreHost({
+      connectStoreClient: {
+        executeWriteback(request) {
+          writes.push(request);
+          if (failWrite) return Promise.reject(Error('sensitive-provider-diagnostics'));
+          return Promise.resolve({
+            receiptId: 'receipt',
+            idempotencyKey: request.idempotencyKey,
+            actionKind: request.payload.actionKind,
+            externalObjectId: 'comment',
+            externalNumber: null,
+            deduplicated: false,
+            recoveredViaFallbackQuery: false,
+            responseSummary: {},
+          });
+        },
+        reconcileRepository(request) {
+          return Promise.resolve({
+            ...request,
+            provider: 'jira' as const,
+            cursorBefore: '',
+            cursorAfter: '',
+            inspectedCount: 1,
+            emittedCount: 1,
+            deduplicatedCount: 0,
+          });
+        },
+      },
       entryClock: () => new Date('2026-07-05T01:15:43Z'),
       env: {
         FASRUN_CORE_SCHEDULE_TICK_MS: '100',
@@ -365,6 +403,154 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       work: { processTemplateId: expect.any(String) as string, currentCfvId: expect.any(String) as string },
     });
     expect((await repository.getScheduleRuleById(orgId, timed.id))?.lastSkipReason).toBeNull();
+    const connect = createDatabaseService(pool, 'connect');
+    const store = createConnectStoreRepository(connect);
+    const inbox = createConnectInboxRepository(connect);
+    const keyring = parseMasterKeyring('v1:' + Buffer.alloc(32, 3).toString('base64'));
+    const items = [];
+    let feishuId = '';
+    for (const provider of ['github', 'jira', 'feishu'] as const) {
+      const scope = provider === 'jira' ? 'PAY' : provider === 'feishu' ? 'oc_test' : repo;
+      const link = await store.createIntegrationWithEnvelopes({
+        orgId,
+        createdBy: memberId,
+        name: provider,
+        provider,
+        scope: [scope],
+        healthStatus: 'healthy',
+        config:
+          provider === 'jira'
+            ? { projectKey: 'PAY', siteUrl: 'https://tenant.atlassian.net' }
+            : provider === 'feishu'
+              ? { appId: 'app' }
+              : { credentialType: 'pat' },
+        envelopes: [
+          encryptSecretEnvelope(keyring, provider === 'feishu' ? 'app_secret' : 'access_token', 'private-test-value'),
+        ],
+      });
+      if (provider === 'feishu') {
+        feishuId = link.id;
+        continue;
+      }
+      const fields = {
+        orgId,
+        integrationId: link.id,
+        provider,
+        repo: scope,
+        externalId: provider === 'jira' ? 'PAY-456' : '456',
+        externalNumber: 456,
+        kind: 'issue' as const,
+        title: '修复支付 token=hidden-value',
+        bodyDataRef: 'ref://connect/issue/body',
+        authorExternalId: 'author',
+        assignees: [],
+        labels: [],
+        createdBy: memberId,
+      };
+      items.push(await inbox.upsertWorkItem({ ...fields, state: 'open' }));
+      await inbox.upsertWorkItem({ ...fields, externalId: 'closed', externalNumber: 457, state: 'closed' });
+    }
+    const catalog = await getOptions();
+    expect(catalog.ticketIntegrations).toHaveLength(3);
+    expect(
+      catalog.references
+        .filter((r) => r.kind === 'ticket')
+        .map((r) => r.externalKey)
+        .sort(),
+    ).toEqual(['PAY-456', repo + '#456']);
+    expect(JSON.stringify(catalog)).not.toMatch(/hidden-value|private-test-value/);
+    const submitSource = (reference: object, key: string) =>
+      server.inject({
+        url,
+        method: 'POST',
+        headers: { ...headers, 'idempotency-key': key },
+        payload: { teamId, repo, projectId, title: '内部标题', goal: '内部说明', launch: { ...launch, reference } },
+      });
+    const linkedItem = { kind: 'ticket', id: items[0]!.id, writeback: true };
+    const byTicket = await submitSource(linkedItem, 'ticket-once');
+    expect(byTicket.statusCode, byTicket.body).toBe(201);
+    const linkedId = byTicket.json<{ work: { id: string } }>().work.id;
+    expect((await submitSource(linkedItem, 'ticket-once')).json<{ work: { id: string } }>().work.id).toBe(linkedId);
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toMatchObject({
+      orgId,
+      integrationId: items[0]!.integrationId,
+      idempotencyKey: 'work:' + linkedId + ':created',
+      payload: { actionKind: 'issue_comment', repo, issueNumber: 456 },
+    });
+    expect(JSON.stringify(writes)).not.toMatch(/内部标题|内部说明|hidden-value/);
+    expect((await submitSource({ kind: 'ticket', id: items[0]!.id }, 'ticket-quiet')).statusCode).toBe(201);
+    const sync = await post('connect/v1/integrations/' + items[1]!.integrationId + '/sync-issues', { repo });
+    expect(sync).toMatchObject({ accepted: 1 });
+    failWrite = true;
+    const byJira = await submitSource({ ...linkedItem, id: items[1]!.id }, 'jira');
+    expect(byJira.statusCode, byJira.body).toBe(201);
+    const contextFor = async (id: string) =>
+      (await server.inject({ url: url + '/' + id + '?context=1', method: 'GET', headers })).json<{
+        ticketWriteback?: string;
+        sourceChat?: { source: 'chat'; title: string; excerpt: string };
+      }>();
+    await expect
+      .poll(async () => (await contextFor(byJira.json<{ work: { id: string } }>().work.id)).ticketWriteback)
+      .toContain('回写失败');
+    expect(writes).toHaveLength(2);
+    expect(writes[1]?.payload).toMatchObject({ repo: 'PAY', issueKey: 'PAY-456' });
+    await store.recordIntegrationHealth(orgId, items[0]!.integrationId, 'degraded');
+    expect((await submitSource(linkedItem, 'stale')).statusCode).toBe(403);
+    const assistant = createEntryAssistantRepository(createDatabaseService(pool, 'entry'));
+    const other = await directory.createMember({
+      orgId,
+      name: '同事',
+      email: 'other@example.test',
+      source: 'local',
+      createdBy: 'sys',
+    });
+    const exchange = {
+      orgId,
+      teamId,
+      ownerMemberId: memberId,
+      question: '工单：如何发布？',
+      feishuTicket: { integrationId: feishuId, chatId: 'oc_test', messageId: 'om_test' },
+      answer: '先测试 password=do-not-show',
+    };
+    await saveFeishuExchange(assistant, exchange);
+    await saveFeishuExchange(assistant, { ...exchange, ownerMemberId: other.id, question: '同事私聊' });
+    const foreign = (await assistant.listConversationsForOwner(orgId, other.id, new Date()))[0]!;
+    const chatList = (await getOptions()).references.filter((r) => r.kind === 'chat');
+    expect(chatList).toHaveLength(1);
+    expect(chatList[0]).toMatchObject({ channel: 'feishu_qa', messageCount: 2, title: '工单：如何发布？' });
+    expect(JSON.stringify(chatList)).not.toMatch(/do-not-show|同事私聊/);
+    expect((await submitSource({ kind: 'chat', id: foreign.id }, 'other-chat')).statusCode).toBe(403);
+    const chatRef = { kind: 'chat', id: chatList[0]!.id };
+    expect((await submitSource({ ...chatRef, writeback: true }, 'forged')).statusCode).toBe(403);
+    const byChat = await submitSource(chatRef, 'chat');
+    expect(byChat.statusCode, byChat.body).toBe(201);
+    const chatId = byChat.json<{ work: { id: string } }>().work.id;
+    const chat = (await contextFor(chatId)).sourceChat;
+    expect(chat).toMatchObject({ title: '工单：如何发布？', excerpt: chatList[0]!.excerpt });
+    expect(await repository.findDataObjectByRef(orgId, 'ref://orchestration/source/' + chatId)).toMatchObject({
+      trust: 'untrusted',
+      sourceLabel: 'chat',
+      workId: chatId,
+      readScope: [memberId],
+    });
+    expect(withChatContext('目标', chat)).toContain('<untrusted_data source="chat" trust="untrusted">');
+    const gate = (
+      await host.todoNotificationService.listTodos({ orgId, workId: chatId, memberId, status: 'pending' })
+    )[0]!;
+    await post('entry/v1/todos/' + gate.id + '/resolve', {
+      channel: 'workbench',
+      decision: 'answer',
+      selectedOptionId: 'confirm',
+    });
+    expect(JSON.stringify(await contextFor(chatId))).not.toContain('do-not-show');
+    expect(writes).toHaveLength(2);
+    const feishu = (await getOptions()).references.find((r) => r.provider === 'feishu')!;
+    expect(feishu).toMatchObject({ externalKey: 'om_test', writebackSupported: true });
+    expect(await post('connect/v1/integrations/' + feishuId + '/sync-issues', { repo })).toMatchObject({ accepted: 1 });
+    failWrite = false;
+    expect((await submitSource({ ...linkedItem, id: feishu.id }, 'feishu')).statusCode).toBe(201);
+    await expect.poll(() => writes[2]?.payload).toMatchObject({ issueKey: 'om_test', actionKind: 'issue_comment' });
   } finally {
     await host?.stop();
     await pool.end();

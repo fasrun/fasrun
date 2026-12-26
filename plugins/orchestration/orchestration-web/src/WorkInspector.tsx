@@ -156,6 +156,8 @@ export interface InspectorContext {
   canObserve?: boolean;
   intervene?: (action: Intervention) => Promise<void>;
   loadLogs?: (id: string, signal: AbortSignal) => Promise<LogFrame[]>;
+  sourceChat?: { title: string; excerpt: string };
+  ticketWriteback?: string;
   planned?: MachineInfo & { branch?: string; auto: boolean; executor: 'auto' | WorkExecutor };
   intakeMs?: number;
   intakeConfirmationMs?: number;
@@ -698,6 +700,14 @@ export function WorkInspector({
     });
   };
   const prs = layers.filter((l) => l.prUrl);
+  const sourcePreview = context?.sourceChat ? (
+    <div>
+      <strong>来源对话 · {context.sourceChat.title}</strong>
+      <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{context.sourceChat.excerpt}</p>
+    </div>
+  ) : context?.ticketWriteback ? (
+    <p>{context.ticketWriteback}</p>
+  ) : null;
   const ref = work.launch?.reference;
   const source = ref
     ? ({ ticket: '工单', schedule: '定时', chat: '对话', webhook: 'Webhook' }[ref.kind] ?? '来源') + ' ' + ref.id
@@ -952,6 +962,7 @@ export function WorkInspector({
             {full && !runList && (tab === 'spec' || tab === 'activity') && (
               <div className="wi-line wi-section">
                 <h3>{tabs[tab]}</h3>
+                {sourcePreview}
                 {tab === 'spec' && layers.length > 0 && (
                   <>
                     <small>
@@ -1048,6 +1059,7 @@ export function WorkInspector({
                 <>
                   <section className="wi-card">
                     <h3>关联</h3>
+                    {sourcePreview}
                     <p className="wi-related">
                       <span>{ref?.kind === 'ticket' || work.externalUrl ? '工单' : '来源'}</span>
                       {work.externalUrl?.startsWith('https://') ? (

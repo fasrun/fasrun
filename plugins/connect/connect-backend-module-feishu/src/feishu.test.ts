@@ -144,6 +144,27 @@ describe('Feishu connect adapter and resumable long connection (R-connect-007)',
     const reply = await adapter.replyInThread({ messageId: firstSend.messageId, text: '已记录你的提问' });
     expect(reply.replyId).toMatch(/^om_rep_/);
 
+    const outbound: string[] = [];
+    const outcome = await FEISHU_PROVIDER_ADAPTER.executeWriteback!({
+      config: { appId: 'cli_xinghe_001' },
+      credential: 'sec_feishu_test_001',
+      payload: {
+        actionKind: 'issue_comment',
+        repo: 'team/repo',
+        issueNumber: 0,
+        issueKey: firstSend.messageId,
+        body: 'WRK-1 · 已受理',
+      },
+      idempotencyKey: 'work:1:created',
+      fetchFn: (url, init) => {
+        const target = url instanceof Request ? url.url : String(url);
+        if (target.endsWith('/reply') && typeof init?.body === 'string') outbound.push(init.body);
+        return fetch(target.replace('https://open.feishu.cn', sim.baseUrl), init);
+      },
+    });
+    expect(outcome.externalObjectId).toMatch(/^om_rep_/);
+    expect(outbound[0]).toContain('WRK-1');
+    expect(outbound[0]).toContain(createHash('sha256').update('work:1:created').digest('hex').slice(0, 32));
     const updated = await adapter.updateCardInPlace({
       messageId: firstSend.messageId,
       actorName: '林晓',

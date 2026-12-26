@@ -200,7 +200,11 @@ export interface FeishuConnectAdapter {
     readonly existingCard: FeishuInteractiveCard;
     readonly resolutionNote?: string;
   }): Promise<FeishuUpdateCardResult>;
-  replyInThread(input: { readonly messageId: string; readonly text: string }): Promise<{ readonly replyId: string }>;
+  replyInThread(input: {
+    readonly messageId: string;
+    readonly text: string;
+    readonly uuid?: string;
+  }): Promise<{ readonly replyId: string }>;
 }
 
 interface FeishuApiEnvelope<T> {
@@ -339,6 +343,7 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
             authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
+            ...(input.uuid ? { uuid: input.uuid } : {}),
             msg_type: 'text',
             content: JSON.stringify({ text: input.text }),
           }),

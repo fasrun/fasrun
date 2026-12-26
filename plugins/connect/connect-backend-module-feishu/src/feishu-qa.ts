@@ -68,6 +68,7 @@ export interface FeishuQaHandlerOptions {
     openId: string,
   ) => Promise<{ readonly memberId: string; readonly displayName: string } | undefined>;
   readonly askCoreAssistant: (input: {
+    readonly integrationId: string;
     readonly orgId: string;
     readonly chatType: FeishuChatType;
     readonly chatId: string;
@@ -132,6 +133,7 @@ export function createFeishuQaHandler(options: FeishuQaHandlerOptions): FeishuQa
 
       seenEventIds.add(event.eventId);
       const qa = await options.askCoreAssistant({
+        integrationId: event.integrationId,
         orgId: event.orgId,
         chatType: event.chatType,
         chatId: event.chatId,
