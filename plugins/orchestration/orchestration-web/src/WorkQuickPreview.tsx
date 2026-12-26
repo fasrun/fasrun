@@ -16,11 +16,13 @@ export function CopyValue({
   text,
   label,
   display = text,
+  iconOnly = false,
   notify,
 }: {
   text: string;
   label: string;
   display?: string;
+  iconOnly?: boolean;
   notify?: CopyNotice | undefined;
 }) {
   const [message, setMessage] = useState('');
@@ -43,8 +45,8 @@ export function CopyValue({
       onBlur={() => setMessage('')}
       onClick={() => void copy()}
     >
-      <code>{display}</code>
-      <Copy size={11} />
+      {!iconOnly && <code>{display}</code>}
+      <Copy size={iconOnly ? 13 : 11} />
       {message && <span role="status">{message}</span>}
     </button>
   );

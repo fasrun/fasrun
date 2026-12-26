@@ -2109,6 +2109,7 @@ it('TC-UI-014 switches workflow versions manually then returns to rule matching 
 });
 
 it('keeps archived configuration, linked issue and spec evidence visible for partial workflows', async () => {
+  const ref = 'ref://spec/requirements/dat_test@' + 'f01b1874'.repeat(8);
   const work = {
     ...buildState().works[0]!,
     status: 'completed' as const,
@@ -2171,7 +2172,7 @@ it('keeps archived configuration, linked issue and spec evidence visible for par
           catalogKey: 'execution.run',
           status: 'completed',
           dependsOn: [],
-          inputRefs: ['ref://knowledge/guide@123', 'ref://spec/R-test-001', 'ref://fasfile/DCO'],
+          inputRefs: [ref, 'ref://knowledge/guide@123', 'ref://spec/R-test-001', 'ref://fasfile/DCO'],
           outputRefs: [],
           artifacts: [],
         },
@@ -2199,6 +2200,19 @@ it('keeps archived configuration, linked issue and spec evidence visible for par
     expect(container.querySelector('.wi-section .wd-button')?.getAttribute('href')).toBe(
       'https://github.com/org/project/pull/7/files',
     );
+    const bar = container.querySelector('.wd-spec-ref')!;
+    expect(bar.querySelector('code')?.textContent).toBe('ref://spec/requirements/dat_test@f01b1874');
+    expect(bar.querySelector('small')?.textContent).toContain('权限审计锁定');
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    try {
+      await act(async () => {
+        bar.querySelector<HTMLButtonElement>('button:last-child')!.click();
+        await Promise.resolve();
+      });
+      expect(copy).toHaveBeenCalledWith(ref);
+    } finally {
+      copy.mockRestore();
+    }
     expect(container.querySelectorAll('.wd-links button')).toHaveLength(4);
     expect(container.querySelectorAll('.wd-links button:disabled')).toHaveLength(3);
     expect(container.querySelectorAll('.wd-group button')).toHaveLength(3);
@@ -2282,6 +2296,7 @@ it.each(['light', 'dark'] as const)(
       activeDurationMs: 0,
       status: 'pending_review' as const,
       callMode: 'team_api' as const,
+      specPrs: [],
       externalTicketKey: 'PAY-42',
       externalTicketProvider: 'jira',
       externalUrl: 'javascript:alert(1)',
@@ -2382,6 +2397,7 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('.wi-heading dl')?.textContent).toContain('23 秒');
       expect(panel.querySelector('.wi-heading dl')?.textContent).toContain('Jira');
       expect(panel.querySelector('.wi-goal')?.textContent).toBe('需求内容');
+      expect(panel.querySelector('.wi-section button.wi-right')?.textContent).toBe('查看规格变更 Diff');
       expect(panel.querySelector('.wd-qa')?.textContent).toContain('按渠道计数');
       expect(panel.querySelector('.wd-banner')?.textContent).toContain('CI 检查失败');
       expect(panel.querySelector('.wd-actions .wi-shrink')).toBeTruthy();

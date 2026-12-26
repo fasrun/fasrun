@@ -1145,8 +1145,13 @@ export function WorkInspector({
                       查看规格变更 Diff
                     </a>
                   ) : (
-                    <button type="button" className="wi-right" onClick={() => returnTo(specPr ? 'review' : 'activity')}>
-                      {specPr ? '查看规格评审' : '查看变更记录'}
+                    <button
+                      type="button"
+                      className="wi-right"
+                      title={specPr ? '暂无直接对比链接，前往规格评审' : '暂无规格 PR，前往活动查看变更记录'}
+                      onClick={() => returnTo(specPr ? 'review' : 'activity')}
+                    >
+                      查看规格变更 Diff
                     </button>
                   )}
                 </div>

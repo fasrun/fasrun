@@ -3,7 +3,7 @@ import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import { relativeTime } from './work-stages.js';
 import { stageLabel, runModel } from './run-model.js';
-import { ChevronDown, MessageSquare, Check, Terminal, ShieldCheck, GitPullRequest } from '@fasrun/ui';
+import { ChevronDown, MessageSquare, Check, Terminal, Shield, GitPullRequest } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 import { CopyValue } from './WorkQuickPreview.js';
 import { displayRunBranch } from './RunInspector.js';
@@ -226,14 +226,18 @@ export function SpecContent({
           )}
           {refs
             .filter((ref) => ref.startsWith('ref://spec/' + l.layer + '/'))
-            .map((ref) => (
-              <div className="wi-line wd-ref" key={ref}>
-                <CopyValue text={ref} label="引用" />
-                <small>
-                  <ShieldCheck size={13} /> 权限审计锁定
-                </small>
-              </div>
-            ))}
+            .map((ref) => {
+              const display = ref.replace(/(@(?:sha256:)?[a-f0-9]{8})[a-f0-9]+$/i, '$1');
+              return (
+                <div className="wd-ref wd-spec-ref" key={ref}>
+                  <code title={ref}>{display}</code>
+                  <small>
+                    <Shield size={13} /> 权限审计锁定
+                  </small>
+                  <CopyValue text={ref} display={display} iconOnly label="引用" />
+                </div>
+              );
+            })}
           {l.prUrl?.startsWith('https://') &&
             (l.layer === 'design' || l.status === 'in_review' || l.prUrl !== layers[0]?.prUrl || !l.prNumber) && (
               <div className="wi-line wd-ref">
