@@ -2752,9 +2752,35 @@ describe('work list filters and actions', () => {
       expect(params.get('repo')).toBe(first.repository);
       expect(params.get('source')).toBe('Jira');
       expect(params.get('tab')).toBe('executing');
+      expect(params.get('initiator')).toBe('author');
+      act(() => container.querySelector<HTMLButtonElement>('.wl-scope button')!.click());
+      const mine = new URLSearchParams(location.search);
+      expect(mine.has('scope')).toBe(false);
+      expect(mine.has('initiator')).toBe(false);
+      expect(mine.get('sort')).toBe('recent');
+      act(() => container.querySelectorAll<HTMLButtonElement>('.wl-scope button')[1]!.click());
+      expect(new URLSearchParams(location.search).has('initiator')).toBe(false);
     } finally {
       unmount();
       history.replaceState(null, '', old);
+    }
+  });
+  it('removes redundant defaults and stale initiators without deleting unrelated URL state', () => {
+    const old = location.href;
+    for (const [start, end] of [
+      ['/works', '/works'],
+      ['/works?scope=mine&tab=all&sort=default&view=grouped&initiator=other&extra=1', '/works?extra=1'],
+    ] as const) {
+      history.replaceState(null, '', start);
+      const { unmount } = renderElement(
+        <WorkListPage syncListUrl memberId="me" state={buildState()} actions={buildActions()} />,
+      );
+      try {
+        expect(location.pathname + location.search).toBe(end);
+      } finally {
+        unmount();
+        history.replaceState(null, '', old);
+      }
     }
   });
   it('exports only filtered list fields and neutralizes spreadsheet formulas and secrets', async () => {
@@ -2852,6 +2878,12 @@ describe('work list filters and actions', () => {
       click('tbody input');
       click('.wl-batch input');
       await press('批量暂停');
+      expect(intervene).not.toHaveBeenCalled();
+      expect(container.textContent).toContain('暂停将停止当前执行，恢复时会重新派工');
+      await press('取消');
+      expect(intervene).not.toHaveBeenCalled();
+      await press('批量暂停');
+      await press('确认暂停');
       expect(intervene).toHaveBeenCalledTimes(2);
       expect(intervene).toHaveBeenCalledWith(work.id, 'pause');
       expect(notify).toHaveBeenCalledWith('暂停成功 1 项，跳过 2 项，失败 1 项', 'error');
@@ -2865,8 +2897,65 @@ describe('work list filters and actions', () => {
       expect(container.querySelector('.wl-pop')?.textContent).toContain('重试');
       await press('复制工作编号');
       expect(copy).toHaveBeenCalledWith(retry.key);
+      click('[data-testid=work-row-WRK-BAD] .wl-dots');
+      await press('暂停');
+      expect(intervene).toHaveBeenCalledTimes(3);
+      await press('取消');
+      click('[data-testid=work-row-' + work.key + '] .wl-dots');
+      await press('暂停');
+      expect(intervene).toHaveBeenCalledTimes(3);
+      await press('确认暂停');
+      expect(notify).toHaveBeenCalledWith('已暂停 ' + work.key, 'success');
     } finally {
       copy.mockRestore();
+      unmount();
+    }
+  });
+  it('resumes paused work and retries human intervention without a failed run', async () => {
+    const state = buildState();
+    const work = { ...state.works[0]!, lastExecutionFailed: false };
+    const intervene = vi.fn(async () => {});
+    const notify = vi.fn();
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        notify={notify}
+        intervene={intervene}
+        state={{
+          ...state,
+          works: [
+            { ...work, id: 'paused', key: 'WRK-1001', status: 'paused' },
+            { ...work, id: 'human', key: 'WRK-1002', status: 'needs_human' },
+          ],
+        }}
+        actions={buildActions()}
+      />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLElement>(selector)!.click());
+    try {
+      for (const [key, label, id, action] of [
+        ['WRK-1001', '恢复', 'paused', 'resume'],
+        ['WRK-1002', '重试', 'human', 'retry'],
+      ]) {
+        click('[data-testid=work-row-' + key + '] .wl-dots');
+        await act(async () => {
+          Array.from(container.querySelectorAll('button'))
+            .find((b) => b.textContent === label)!
+            .click();
+          await Promise.resolve();
+        });
+        expect(intervene).toHaveBeenLastCalledWith(id, action);
+        expect(notify).toHaveBeenLastCalledWith('已' + label + ' ' + key, 'success');
+      }
+      click('[data-testid=work-row-WRK-1001] input');
+      await act(async () => {
+        Array.from(container.querySelectorAll('button'))
+          .find((b) => b.textContent === '批量恢复')!
+          .click();
+        await Promise.resolve();
+      });
+      expect(intervene).toHaveBeenLastCalledWith('paused', 'resume');
+      expect(notify).toHaveBeenLastCalledWith('恢复成功 1 项，跳过 0 项，失败 0 项', 'success');
+    } finally {
       unmount();
     }
   });

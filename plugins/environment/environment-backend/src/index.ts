@@ -93,6 +93,7 @@ export {
   configureMemberNode,
   memberNodeRuns,
   latestWorkRuns,
+  matchingExecutionWorkIds,
   createEnvironmentRepository,
   type CreateExecutionRunInput,
   type EnvironmentRepository,

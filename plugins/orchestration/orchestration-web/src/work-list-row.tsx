@@ -44,6 +44,7 @@ export function StatusGlyph({ status }: { status: string }) {
             strokeDasharray={wait ? '2.5 2' : undefined}
             strokeLinecap="butt"
           />
+          {status === 'paused' && <path d="M6.5 5.5v5m3-5v5" stroke="currentColor" strokeWidth="1.6" />}
           {status === 'needs_human' && (
             <>
               <path d="M8 5v3.2" stroke="currentColor" strokeWidth="1.6" />

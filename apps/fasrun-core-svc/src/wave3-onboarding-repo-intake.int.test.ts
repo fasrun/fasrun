@@ -1368,10 +1368,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await request(works + '/' + direct + '/pause', {});
         await vi.waitFor(() => expect(frames).toContain('cancel'));
         expect((await context(direct)).availableActions).toContain('resume');
+        const directSummary = () => request(works + '?summary=1&limit=1&q=' + direct);
+        expect(await directSummary()).toMatchObject({
+          items: [{ id: direct, status: 'needs_human', progress: { paused: true } }],
+        });
         expect(await snapshot()).toMatchObject({ totalTokens: 15 });
         // Billed team usage still comes from the model gateway.
         expect((await context(direct)).runs[0]).toMatchObject({ tokens: 5 });
         await request(works + '/' + direct + '/resume', {});
+        expect(await directSummary()).toMatchObject({ items: [{ id: direct, progress: { paused: false } }] });
         for (const id of [direct, synced]) {
           await vi.waitFor(async () => expect((await context(id)).runs[0]?.status).toBe('completed'), {
             timeout: 5000,

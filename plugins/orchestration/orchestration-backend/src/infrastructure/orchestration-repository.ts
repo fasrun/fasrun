@@ -25,7 +25,7 @@ import type {
   WorkStatus,
   WorkType,
 } from '@fasrun/plugin-orchestration-common';
-import { and, asc, desc, eq, inArray, or, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, ilike, inArray, ne, or, isNull, notInArray, sql } from 'drizzle-orm';
 import {
   controlFlowVersion,
   dataObject,
@@ -41,7 +41,12 @@ function workScope(orgId: string, options?: WorkListOptions) {
   return and(
     eq(work.orgId, orgId),
     options?.teamId ? eq(work.teamId, options.teamId) : undefined,
-    visible ? or(isNull(work.teamId), inArray(work.teamId, [...visible])) : undefined,
+    visible
+      ? or(
+          options.memberId ? and(isNull(work.teamId), eq(work.triggerMemberId, options.memberId)) : undefined,
+          inArray(work.teamId, [...visible]),
+        )
+      : undefined,
   );
 }
 
@@ -394,6 +399,8 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
         workKey: string;
         specLevel: string | null;
         referenceKind: string | null;
+        paused: boolean;
+        retryable: boolean;
         endMode: string | null;
         traceId: string | null;
         activeKey: string | null;
@@ -494,6 +501,8 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
     },
     async listProgress(orgId, teamId, ids) {
       return database.withOrg(orgId, async (tx) => {
+        const paused = sql`coalesce(bool_or(${stepRun.metadata}->'paused' = 'true'::jsonb), false)`;
+        const exhausted = sql`${work.replanCount} >= ${work.maxReplans} and coalesce(bool_or(${stepRun.metadata}->'replanExhausted' = 'true'::jsonb), false)`;
         const check = sql`${stepRun.catalogKey} in ('spec.check_execution_scope','review.ai_review')`;
         const rows = await tx
           .select({
@@ -505,13 +514,17 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             referenceKind: sql<
               string | null
             >`max(${controlFlowVersion.planDocument}#>>'{metadata,launch,reference,kind}')`,
-            // Include the front PR without counting previous phases in the current step totals.
-            prChecks: sql<
-              unknown[][] | null
-            >`(select jsonb_agg(coalesce(s.metadata#>'{pr,checks}',s.metadata#>'{pr,externalChecks}'))
-              from orchestration.step_run s where s.org_id=${work.orgId} and s.work_id=${work.id}
+            paused: sql<boolean>`${paused}`,
+            retryable: sql<boolean>`not (${exhausted}) and coalesce(bool_or(${stepRun.stepId} in ('execute_work','front_draft_spec')), false)`,
+            // Use the latest front PR until the current execution has its own checks.
+            prChecks: sql<unknown[] | null>`(select candidate.checks
+              from orchestration.step_run s
+              cross join lateral (values (1, s.metadata#>'{pr,checks}'),(2, s.metadata#>'{pr,externalChecks}')) candidate(priority, checks)
+              where s.org_id=${work.orgId} and s.work_id=${work.id}
               and ((s.step_id='front_draft_spec' and s.cfv_id=${controlFlowVersion.id})
-                or (s.step_id='open_code_pr' and s.cfv_id=${work.currentCfvId})))`,
+                or (${work.phase}='execution' and s.step_id='open_code_pr' and s.cfv_id=${work.currentCfvId}))
+              and jsonb_typeof(candidate.checks)='array' and candidate.checks <> '[]'::jsonb
+              order by (s.step_id='open_code_pr') desc, candidate.priority limit 1)`,
             endMode: sql<string | null>`max(${controlFlowVersion.planDocument}->'metadata'->'launch'->>'endMode')`,
             traceId: sql<string | null>`max(${stepRun.metadata}->>'traceId')`,
             activeKey: sql<
@@ -548,14 +561,11 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .groupBy(work.id, controlFlowVersion.id);
         return new Map(
           rows.map(({ workId, prChecks, ...value }) => {
-            for (const checks of prChecks ?? []) {
-              if (!Array.isArray(checks)) continue;
-              for (const item of checks) {
-                if (!item || typeof item !== 'object' || !('status' in item)) continue;
-                value.checks++;
-                if (item.status === 'passed') value.passedChecks++;
-                if (item.status === 'failed') value.failedChecks++;
-              }
+            for (const item of prChecks ?? []) {
+              if (!item || typeof item !== 'object' || !('status' in item)) continue;
+              value.checks++;
+              if (item.status === 'passed') value.passedChecks++;
+              if (item.status === 'failed') value.failedChecks++;
             }
             return [workId, value];
           }),
@@ -571,16 +581,45 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             : sql`0::int`;
         const timestamp = options?.limit ? work.updatedAt : work.createdAt;
         const order = sql`${rank},${work.dispatchPriority},${timestamp},${work.id}`;
-        const after = options?.afterId
-          ? sql`(${order}) < (select ${order} from ${work} where ${scope} and ${work.id}=${options.afterId})`
+        const cursor = options?.after;
+        const after = cursor
+          ? sql`(${order}) < (${cursor.r}::int,${cursor.p}::int,${cursor.t}::timestamptz,${cursor.id}::text)`
           : undefined;
+        const q = options?.q;
+        // Match literal user input. Keep exact display-code lookups distinct from substring search.
+        const pattern = q && '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
+        const related = options?.relatedWorkIds;
+        const search =
+          pattern && q
+            ? (or(
+                /^wrk-\d+$/i.test(q)
+                  ? eq(work.workKey, q.toUpperCase())
+                  : /^exe-\d+(-\d+)?$/i.test(q)
+                    ? undefined
+                    : or(
+                        ilike(work.workKey, pattern),
+                        ilike(work.title, pattern),
+                        ilike(work.repo, pattern),
+                        ilike(work.id, pattern),
+                        sql`substring(${work.sourceEventKey} from '^github:issue:(.+#[0-9]+)$') ilike ${pattern}`,
+                      ),
+                related?.length ? sql`${work.id} = any(${sql.param(related)}::text[])` : undefined,
+              ) ?? sql`false`)
+            : undefined;
         const query = tx
-          .select()
+          .select({
+            ...getTableColumns(work),
+            // PostgreSQL stores microseconds. A JS Date alone would move the cursor boundary.
+            exactTime: options?.limit
+              ? sql<string>`to_char(${work.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+              : sql<null>`null`,
+          })
           .from(work)
-          .where(and(scope, after))
+          // An anchor demoted after the last request must not reappear as the next row.
+          .where(and(scope, after, cursor ? ne(work.id, cursor.id) : undefined, search))
           .orderBy(desc(rank), desc(work.dispatchPriority), desc(timestamp), desc(work.id));
         const rows = await (options?.limit ? query.limit(options.limit) : query);
-        return rows.map(toWork);
+        return rows.map((row) => (row.exactTime ? { ...toWork(row), updatedAt: row.exactTime } : toWork(row)));
       });
     },
 

@@ -136,6 +136,7 @@ import {
   configureMemberNode,
   memberNodeRuns,
   latestWorkRuns,
+  matchingExecutionWorkIds,
   createEnvironmentRepository,
   createExecutionScheduler,
   createNodeGrpcServer,
@@ -1419,6 +1420,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const admin = roles.some((r) => r.scopeType === 'organization' && r.roleCode === 'org_admin');
     return { admin, teams: all.filter((t) => admin || ids.includes(t.id)) };
   }
+  function canViewWork(
+    work: WorkRecord,
+    scope: { admin: boolean; teams: readonly { id: string }[]; teamId?: string | null | undefined; memberId: string },
+  ) {
+    if (scope.teamId && scope.teamId !== work.teamId) return false;
+    return (
+      scope.admin ||
+      (work.teamId ? scope.teams.some((team) => team.id === work.teamId) : work.triggerMemberId === scope.memberId)
+    );
+  }
+  async function requireVisibleWork(orgId: string, workId: string, memberId: string, teamId?: string | null) {
+    const work = await orchestrationRepository.findWorkById(orgId, workId);
+    if (!work || !canViewWork(work, { ...(await machineTeams(orgId, memberId)), memberId, teamId }))
+      throw new FasrunError(ErrorCodes.NOT_FOUND, '找不到该工作');
+    return work;
+  }
   async function machineScope(request: FastifyRequest) {
     const principal = request.fasrunPrincipal!;
     const { orgId } = principal,
@@ -1435,7 +1452,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           n.teamIds.length === 0 &&
           n.enabledCallModes.includes('team_api') &&
           !n.enabledCallModes.includes('personal_subscription')));
-    return { orgId, memberId, teamId, teams, visible, visibleIds };
+    return { orgId, memberId, teamId, teams, visible, visibleIds, admin };
   }
   const machineAccess = (summary: string, write = false, remove = false) => ({
     config: {
@@ -2987,6 +3004,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   registerOrchestrationRoutes(assembled.server, {
     workSummaries,
+    async relatedWorkIds(orgId, q, teams) {
+      const [runs, tickets] = await Promise.all([
+        matchingExecutionWorkIds(envDb, orgId, q, teams),
+        /^exe-\d+(-\d+)?$/.test(q) ? [] : entrySearchRepo.matchingTicketWorkIds!(orgId, q, teams),
+      ]);
+      return [...runs, ...tickets];
+    },
     async workListScope(request) {
       const { orgId, memberId, principalId } = request.fasrunPrincipal!;
       const { admin, teams } = await machineTeams(orgId, memberId ?? principalId);
@@ -2994,20 +3018,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const visibleTeamIds = admin ? undefined : teams.map((t) => t.id).sort();
       // Invalidate cached continuation pages even if the first page boundary did not move.
       const scopeVersion = createHash('sha256')
-        .update(JSON.stringify([orgId, teamId, visibleTeamIds]))
+        .update(JSON.stringify([orgId, memberId ?? principalId, teamId, visibleTeamIds]))
         .digest('base64url');
       return {
         visibleTeamIds,
         scopeVersion,
-        activeWorks: await orchestrationRepository.countActiveWorks(orgId, { teamId, visibleTeamIds }),
+        activeWorks: await orchestrationRepository.countActiveWorks(orgId, {
+          teamId,
+          visibleTeamIds,
+          memberId: memberId ?? principalId,
+        }),
       };
     },
     async editWorkDetails(workId, details, request) {
       const principal = request.fasrunPrincipal!;
       const { orgId } = principal;
-      const work = await orchestrationRepository.findWorkById(orgId, workId);
-      if (!work || (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId))
-        throw new FasrunError(ErrorCodes.NOT_FOUND, '找不到该工作');
+      const actorId = principal.memberId ?? principal.principalId;
+      const work = await requireVisibleWork(orgId, workId, actorId, request.fasrunScope?.teamId);
       const access = await wrappedHostAuth?.authorize?.({
         principal,
         permission: 'work.intervene',
@@ -3015,7 +3042,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         scopeId: work.teamId ?? orgId,
       });
       if (!access?.allowed) throw new FasrunError(ErrorCodes.FORBIDDEN, '没有编辑工作权限');
-      const actorId = principal.memberId ?? principal.principalId;
       const { configuration, ...text } = details;
       const conflict = () => new FasrunError(ErrorCodes.CONFLICT, '工作已更新，请重新打开编辑窗口后再保存。');
       const updated = await withOrganizationLock(orchestrationDb, orgId, 'lifecycle:' + workId, async (db) => {
@@ -3068,17 +3094,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return { id: updated.id, version: updated.version };
     },
     async intervene(input) {
-      const work = await orchestrationRepository.findWorkById(input.orgId, input.workId);
-      if (!work || (input.teamId && input.teamId !== work.teamId))
-        throw new FasrunError(ErrorCodes.NOT_FOUND, '找不到该工作');
-      if (work.teamId) {
-        const { admin, teams } = await machineTeams(input.orgId, input.actorId);
-        if (!admin && !teams.some((t) => t.id === work.teamId))
-          throw new FasrunError(ErrorCodes.NOT_FOUND, '找不到该工作');
-      }
+      await requireVisibleWork(input.orgId, input.workId, input.actorId, input.teamId);
       return lifecycle.intervene(input);
     },
-    runLogs: (...args) => lifecycle.logs(...args),
+    async runLogs(orgId, workId, runId, teamId, memberId) {
+      const work = await requireVisibleWork(orgId, workId, memberId, teamId);
+      return lifecycle.logs(orgId, workId, runId, work.teamId ?? null);
+    },
     teamScope: (request) => request.fasrunScope?.teamId,
     workCreateOptions,
     async createManagedWork(input, request) {
@@ -4541,21 +4563,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ? node.teamIds.includes(teamId)
             : organizationAdmin || node.ownerMemberId === memberId || node.teamIds.some((id) => teams.includes(id))),
       );
+      const workScope = { teamId, memberId, visibleTeamIds: organizationAdmin ? undefined : teams };
       // The shell only needs counts. Load the extra read models on the overview route.
       const query = request.query as { overview?: string; weekStart?: string };
       async function loadOverview() {
         const now = Date.now();
         const start = Number(query.weekStart);
         const validWeek = Number.isSafeInteger(start) && start <= now && start >= now - 8 * 86400000;
-        const works = await orchestrationRepository.listWorks(orgId, {
-          teamId,
-          visibleTeamIds: organizationAdmin ? undefined : teams,
-        });
-        const visible = works.filter((w) =>
-          teamId
-            ? w.teamId === teamId
-            : organizationAdmin || (w.teamId ? teams.includes(w.teamId) : w.triggerMemberId === memberId),
-        );
+        const visible = await orchestrationRepository.listWorks(orgId, workScope);
         const workKeys = new Map(visible.map((w) => [w.id, w.workKey]));
         const byWork = new Map(visible.map((w) => [w.id, w.teamId ?? null]));
         const allowed = async (permission: 'insight.usage_view' | 'cost.view') =>
@@ -4626,10 +4641,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         memberId,
         teamId: teamId ?? null,
         ...(query.overview === '1' ? { overview: await loadOverview() } : {}),
-        activeWorks: await orchestrationRepository.countActiveWorks(orgId, {
-          teamId,
-          visibleTeamIds: organizationAdmin ? undefined : teams,
-        }),
+        activeWorks: await orchestrationRepository.countActiveWorks(orgId, workScope),
         pendingTodos: todos.length,
         openDrifts: drifts.filter((d) => visibleRepos.has(d.repo)).length,
         currentSpecs: await specRepo.countCurrentSpecs(orgId, [...visibleRepos]),
@@ -4765,13 +4777,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401 });
       const work = await orchestrationRepository.findWorkById(principal.orgId, (request.params as { id: string }).id);
-      if (
-        !work ||
-        (work.teamId &&
-          (!(await machineScope(request)).visibleIds.includes(work.teamId) ||
-            (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)))
-      )
-        return reply.status(404).send({ status: 404 });
+      if (!work || !canViewWork(work, await machineScope(request))) return reply.status(404).send({ status: 404 });
       return {
         reviewPrs: await lifecycle.syncPr(principal.orgId, work.id, principal.memberId ?? principal.principalId),
       };
@@ -4794,11 +4800,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const params = request.params as { id: string };
       const work = await orchestrationRepository.findWorkById(principal.orgId, params.id);
       const nodeScope = await machineScope(request);
-      if (
-        !work ||
-        (work.teamId && !nodeScope.visibleIds.includes(work.teamId)) ||
-        (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)
-      ) {
+      if (!work || !canViewWork(work, nodeScope)) {
         return reply
           .status(404)
           .type('application/problem+json')

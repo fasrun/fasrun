@@ -909,6 +909,28 @@ export async function memberNodeRuns(db: OrgScopedDatabaseService, orgId: string
   );
 }
 
+export async function matchingExecutionWorkIds(
+  db: OrgScopedDatabaseService,
+  orgId: string,
+  q: string,
+  teams?: readonly string[],
+) {
+  const code = /^exe-\d+(-\d+)?$/i.test(q);
+  return db.withOrg(orgId, async (tx) => {
+    const rows = await tx
+      .selectDistinct({ workId: executionRun.workId })
+      .from(executionRun)
+      .where(
+        and(
+          eq(executionRun.orgId, orgId),
+          teams ? or(isNull(executionRun.teamId), inArray(executionRun.teamId, [...teams])) : undefined,
+          code ? eq(executionRun.executionCode, q.toUpperCase()) : sql`strpos(lower(${executionRun.id}),${q}) > 0`,
+        ),
+      );
+    return rows.map((row) => row.workId);
+  });
+}
+
 // Select the latest visible attempt before testing its status. Successful retries clear prior failures.
 export async function latestWorkRuns(
   db: OrgScopedDatabaseService,

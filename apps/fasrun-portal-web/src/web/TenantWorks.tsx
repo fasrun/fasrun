@@ -8,7 +8,7 @@ import {
 } from './WorkComposer.js';
 import { repositoryAddress } from '@fasrun/plugin-knowledge-web';
 import { personName } from './member-display.js';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TodoInboxPage } from '@fasrun/plugin-entry-web';
 import {
   CreateWorkPage,
@@ -90,6 +90,84 @@ function showDetailUrl(id: string, tab: WorkDetailTabKey, runId?: string) {
   };
 }
 
+// Keep loaded rows for local filters (including initiator names). When more pages exist,
+// supplement them from the scoped search endpoint without advancing the unfiltered cursor.
+function useWorkSearch(
+  data: TenantData,
+  session: PortalAuthSession,
+  path: string,
+  loadMoreWorks: Props['loadMoreWorks'],
+  notify: Props['notify'],
+) {
+  const [query, setQuery] = useState('');
+  const [result, setResult] = useState<{
+    data: TenantData;
+    query: string;
+    items: Work[];
+    next: string | null;
+    signal: AbortSignal;
+    loading?: boolean;
+  }>();
+  const enabled = path === '/works' && !!query && !!data.workCursor && data.permissions.has('work.view');
+  const current = enabled && result?.data === data && result.query === query ? result : undefined;
+  useEffect(() => {
+    if (!enabled) {
+      setResult(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      void portalApi
+        .moreWorks(session, data.member, null, signal, query)
+        .then((page) => {
+          if (signal.aborted) return;
+          if (page.workScopeVersion !== data.workScopeVersion) {
+            setResult(undefined);
+            return;
+          }
+          setResult({ data, query, items: page.workList, next: page.workCursor, signal });
+        })
+        .catch(() => {
+          if (!signal.aborted) notify?.('搜索工作失败，请刷新后重试。', 'error');
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [enabled, session, data, query, notify]);
+  async function moreMatches() {
+    if (!current?.next || current.loading || current.signal.aborted) return;
+    const { signal, next } = current;
+    setResult({ ...current, loading: true });
+    try {
+      const page = await portalApi.moreWorks(session, data.member, next, signal, query);
+      if (signal.aborted) return;
+      if (page.workScopeVersion !== data.workScopeVersion) {
+        setResult(undefined);
+        return;
+      }
+      setResult({ ...current, items: [...current.items, ...page.workList], next: page.workCursor });
+    } catch {
+      if (signal.aborted) return;
+      setResult(current);
+      notify?.('加载更多工作失败，请重试。', 'error');
+    }
+  }
+  const works = useMemo(() => {
+    if (!current) return data.workList;
+    const unique = new Map(data.workList.map((row) => [row.id, row]));
+    for (const item of current.items) unique.set(item.id, item);
+    return [...unique.values()];
+  }, [current, data.workList]);
+  return {
+    works,
+    setQuery,
+    loadMore: enabled ? (current?.next ? moreMatches : undefined) : data.workCursor ? loadMoreWorks : undefined,
+  };
+}
+
 export function TenantWorks({
   notify,
   wizard,
@@ -115,6 +193,7 @@ export function TenantWorks({
     const text = todos.find((t) => t.workId === id && t.gateId === 'intake:' + id)?.decisionCard.blockingReason?.trim();
     return text === '请确认工作目标与受理信息。' ? undefined : text;
   }
+  const { works, setQuery, loadMore } = useWorkSearch(data, session, path, loadMoreWorks, notify);
   const detailId = path === '/works/detail' ? workId : null;
   const listed = detailId ? data.workList.find((w) => w.id === detailId) : undefined;
   const [lookup, setLookup] = useState<{ id: string; item?: Work }>();
@@ -145,7 +224,7 @@ export function TenantWorks({
       const context = await portalApi.workContext(id, signal);
       // During a rolling upgrade the work summary may already include the node code
       // while the detail endpoint still omits the machine. Match only the exact attempt.
-      const summary = detail?.id === id ? detail : data.workList.find((w) => w.id === id);
+      const summary = detail?.id === id ? detail : works.find((w) => w.id === id);
       const latestId = summary?.latestExecutionId ?? summary?.latestRun?.id;
       const codeFor = (run: WorkContext['runs'][number]) =>
         run.nodeCode ?? (run.id === latestId ? summary?.nodeCode : undefined);
@@ -240,7 +319,7 @@ export function TenantWorks({
         })),
       };
     },
-    [data.member, data.permissions, detail, data.workList, data.todos, data.providers, session.user.memberId, refresh],
+    [data.member, data.permissions, detail, works, data.todos, data.providers, session.user.memberId, refresh],
   );
   const loadBudget = useCallback(
     async (teamId: string, signal: AbortSignal) => {
@@ -490,7 +569,6 @@ export function TenantWorks({
       />
     );
   }
-  const works = data.workList;
   const workModel = (w: Work): DetailedWorkModel => {
     const setting = data.repos.find((r) => r.repo === w.repo && (!w.teamId || r.teamId === w.teamId));
     const level = setting?.autonomyLevel;
@@ -558,12 +636,14 @@ export function TenantWorks({
       externalTicketProvider: w.externalTicketProvider,
       status: ['completed', 'cancelled', 'failed'].includes(w.status)
         ? statusOf(w.status)
-        : (gateStatus ??
-          (w.status === 'front_running'
-            ? w.progress?.activeKey?.includes('spec')
-              ? 'specifying'
-              : 'clarifying'
-            : statusOf(w.status))),
+        : w.status === 'needs_human' && w.progress?.paused
+          ? 'paused'
+          : (gateStatus ??
+            (w.status === 'front_running'
+              ? w.progress?.activeKey?.includes('spec')
+                ? 'specifying'
+                : 'clarifying'
+              : statusOf(w.status))),
       autonomyLevel: level === 'L1' || level === 'L2' || level === 'L3' ? level : null,
       lastExecutionFailed: !isArchivedWork(w.status) && (w.latestRun?.status === 'failed' || w.status === 'failed'),
       activeDurationMs: 0,
@@ -666,7 +746,8 @@ export function TenantWorks({
           onRefresh={refresh}
           refreshing={busy}
           activeWorks={data.summary?.activeWorks}
-          loadMore={data.workCursor ? loadMoreWorks : undefined}
+          onSearch={setQuery}
+          loadMore={loadMore}
           intervene={data.permissions.has('work.intervene') ? portalApi.intervene : undefined}
           state={state}
           memberId={session.user.memberId}

@@ -24,6 +24,36 @@ import type {
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z, ZodError } from 'zod';
 
+const cursorSchema = z
+  .object({
+    r: z.number().int().min(0).max(3),
+    p: z.number().int().min(-2147483648).max(2147483647),
+    t: z
+      .string()
+      .datetime()
+      .refine((value) => !value.startsWith('0000-') && !Number.isNaN(Date.parse(value))),
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,96}$/),
+  })
+  .strict();
+
+function decodeCursor(encoded: string) {
+  try {
+    const bytes = Buffer.from(encoded, 'base64url');
+    if (bytes.toString('base64url') !== encoded) return;
+    return cursorSchema.parse(JSON.parse(bytes.toString('utf8')));
+  } catch {
+    return;
+  }
+}
+
+function encodeCursor(item: WorkRecord, sort?: WorkSortMode) {
+  const r =
+    sort === 'confidence' && item.triageConfidence ? TRIAGE_CONFIDENCE_LEVELS.indexOf(item.triageConfidence) + 1 : 0;
+  return Buffer.from(JSON.stringify({ r, p: item.dispatchPriority ?? 0, t: item.updatedAt, id: item.id })).toString(
+    'base64url',
+  );
+}
+
 const RecordTriageConfidenceInputSchema = z.object({
   confidence: z.enum(TRIAGE_CONFIDENCE_LEVELS),
   reason: z.string().trim().min(1).max(1000),
@@ -60,7 +90,7 @@ export interface RegisterOrchestrationRoutesOptions {
     actorId: string;
     requestId: string;
   }) => Promise<unknown>;
-  runLogs?: (orgId: string, workId: string, runId: string, teamId: string | null) => Promise<unknown>;
+  runLogs?: (orgId: string, workId: string, runId: string, teamId: string | null, memberId: string) => Promise<unknown>;
   workSummaries?: (
     request: FastifyRequest,
     items: readonly WorkRecord[],
@@ -80,6 +110,7 @@ export interface RegisterOrchestrationRoutesOptions {
     input: Parameters<TeamOrchestrationService['createWorkFromWorkbench']>[0],
     request: FastifyRequest,
   ) => ReturnType<TeamOrchestrationService['createWorkFromWorkbench']>;
+  relatedWorkIds?: (orgId: string, q: string, teams: readonly string[] | undefined) => Promise<readonly string[]>;
   workListScope?: (
     request: FastifyRequest,
   ) => Promise<{ visibleTeamIds: readonly string[] | undefined; activeWorks: number; scopeVersion: string }>;
@@ -252,7 +283,15 @@ export function registerOrchestrationRoutes(
         try {
           return reply
             .header('Cache-Control', 'private, no-store')
-            .send(await options.runLogs!(actor.orgId, id, runId, options.teamScope?.(request) ?? null));
+            .send(
+              await options.runLogs!(
+                actor.orgId,
+                id,
+                runId,
+                options.teamScope?.(request) ?? null,
+                actor.memberId ?? actor.principalId,
+              ),
+            );
         } catch (error) {
           return sendOrchestrationError(reply, error);
         }
@@ -286,35 +325,41 @@ export function registerOrchestrationRoutes(
         .safeParse(request.query);
       if (!parsed.success) return reply.status(400).send({ status: 400, code: 'orchestration.invalid_page' });
       const query = parsed.data;
-      const afterId = query.cursor ? Buffer.from(query.cursor, 'base64url').toString('utf8') : undefined;
-      if (
-        query.cursor &&
-        (!afterId || !/^[A-Za-z0-9_-]+$/.test(afterId) || Buffer.from(afterId).toString('base64url') !== query.cursor)
-      )
-        return reply.status(400).send({ status: 400, code: 'orchestration.invalid_cursor' });
+      const after = query.cursor ? decodeCursor(query.cursor) : undefined;
+      if (query.cursor && !after) return reply.status(400).send({ status: 400, code: 'orchestration.invalid_cursor' });
       const sort = WORK_SORT_MODES.includes(query.sort as WorkSortMode) ? (query.sort as WorkSortMode) : undefined;
       const teamId = options.teamScope?.(request);
       const scope = await options.workListScope?.(request);
       const visibleTeamIds = scope?.visibleTeamIds;
+      const q = query.q
+        ?.trim()
+        .toLowerCase()
+        .replace(/^run-(?=\d)/, 'exe-');
+      const memberId = principal.memberId ?? principal.principalId;
+      const relatedWorkIds =
+        q && !/^wrk-\d+$/.test(q)
+          ? await options.relatedWorkIds?.(principal.orgId, q, teamId ? [teamId] : visibleTeamIds)
+          : undefined;
       const works = await options.teamOrchestrationService.listWorks(principal.orgId, {
         sort,
         teamId,
         visibleTeamIds,
         limit: query.limit + 1,
-        afterId,
+        after,
+        memberId,
+        q,
+        relatedWorkIds,
       });
       const page = works.filter(
-        (w) => (!teamId || w.teamId === teamId) && (!w.teamId || !visibleTeamIds || visibleTeamIds.includes(w.teamId)),
+        (w) =>
+          (!teamId || w.teamId === teamId) &&
+          (!visibleTeamIds || (w.teamId ? visibleTeamIds.includes(w.teamId) : w.triggerMemberId === memberId)),
       );
       const hasMore = page.length > query.limit;
       const items = page
         .slice(0, query.limit)
         .map((work) => ({ ...work, externalUrl: githubIssueUrl(work.sourceEventKey) }));
       const summaries = items.length ? await options.workSummaries?.(request, items) : undefined;
-      const q = query.q
-        ?.trim()
-        .toLowerCase()
-        .replace(/^run-(?=\d)/, 'exe-');
       const matches = items
         .map((item) => ({ ...item, ...summaries?.get(item.id) }))
         .filter((w) => {
@@ -337,7 +382,7 @@ export function registerOrchestrationRoutes(
         activeWorks: scope?.activeWorks,
         scopeVersion: scope?.scopeVersion,
         hasMore,
-        nextCursor: hasMore ? Buffer.from(items.at(-1)!.id).toString('base64url') : null,
+        nextCursor: hasMore ? encodeCursor(items.at(-1)!, sort) : null,
       });
     },
   );

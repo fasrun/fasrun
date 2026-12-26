@@ -156,6 +156,7 @@ export interface DetailedWorkModel extends TicketReference {
   readonly callMode?: ModelCallMode | undefined;
   readonly progress?:
     | {
+        retryable?: boolean;
         specLevel?: string | null;
         endMode?: string | null;
         activeKey?: string | null;

@@ -169,7 +169,7 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       payload: { teamId, repo, projectId, title: '新增查询', goal: '  按月份查询  ', launch },
     });
     expect(created.statusCode, created.body).toBe(201);
-    const { work } = created.json<{ work: { id: string; version: number } }>();
+    const { work } = created.json<{ work: { id: string; workKey: string; version: number } }>();
     expect(work).toMatchObject({ status: 'waiting_human_gate', description: '按月份查询' });
     expect(
       (await host.todoNotificationService.listTodos({ orgId, memberId, workId: work.id, status: 'pending' }))[0]
@@ -267,9 +267,10 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
         archivedConfiguration: { workType: 'maintenance', maxReplans: 3 },
       });
     }
+    const progress = async () => (await repository.listProgress(orgId, teamId, [work.id])).get(work.id);
     for (const [stepId, pr] of [
       ['front_draft_spec', { checks: [{ status: 'passed' }, { status: 'running' }] }],
-      ['open_code_pr', { externalChecks: [{ status: 'failed' }, { status: 'passed' }] }],
+      ['open_code_pr', { checks: [], externalChecks: [{ status: 'failed' }, { status: 'passed' }] }],
       ['check_execution_scope', null],
     ] as const) {
       await repository.upsertStepRun({
@@ -286,13 +287,18 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
         metadata: { pr },
         createdBy: memberId,
       });
+      if (stepId === 'front_draft_spec')
+        expect(await progress()).toMatchObject({ checks: 2, passedChecks: 1, failedChecks: 0 });
     }
-    expect((await repository.listProgress(orgId, teamId, [work.id])).get(work.id)).toMatchObject({
-      checks: 5,
-      passedChecks: 3,
+    expect(await progress()).toMatchObject({
+      checks: 3,
+      passedChecks: 2,
       failedChecks: 1,
       total: 3,
     });
+    await repository.updateWork({ orgId, workId: work.id, phase: 'front' });
+    expect(await progress()).toMatchObject({ checks: 3, passedChecks: 2, failedChecks: 0 });
+    await repository.updateWork({ orgId, workId: work.id, phase: 'execution' });
     async function post<T>(path: string, payload: object, method: 'PUT' | 'POST' = 'POST') {
       const result = await server.inject({ url: '/api/' + path, headers, method, payload });
       expect(result.statusCode, result.body).toBeGreaterThanOrEqual(200);
@@ -726,34 +732,82 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
         hasMore: boolean;
       }>();
     };
+    await repository.updateWork({ orgId, workId: chatId, dispatchPriority: 10000, triageConfidence: 'low' });
     const first = await listPage('&limit=1');
     expect(first.items).toHaveLength(1);
     expect(first.hasMore).toBe(true);
+    const boundary = JSON.parse(Buffer.from(first.nextCursor!, 'base64url').toString()) as Record<string, unknown>;
+    expect(boundary).toMatchObject({ r: 0, p: 10000, id: chatId });
+    expect(boundary['t']).toMatch(/\.\d{6}Z$/);
+    const confidence = await listPage('&limit=1&sort=confidence');
+    expect(JSON.parse(Buffer.from(confidence.nextCursor!, 'base64url').toString())).toMatchObject({ r: 3, id: chatId });
+    for (const invalid of [
+      chatId,
+      JSON.stringify({ ...boundary, p: '0' }),
+      JSON.stringify({ ...boundary, t: 'yesterday' }),
+    ]) {
+      const cursor = Buffer.from(invalid).toString('base64url');
+      expect((await server.inject({ method: 'GET', headers, url: url + '?cursor=' + cursor })).statusCode).toBe(400);
+    }
+    for (const term of [work.workKey.toLowerCase(), '只改标题']) {
+      expect(await listPage('&limit=1&q=' + encodeURIComponent(term))).toMatchObject({
+        items: [{ id: work.id }],
+        hasMore: false,
+      });
+    }
+    expect((await listPage('&limit=1&q=%25')).items).toEqual([]);
     expect((await server.inject({ method: 'GET', headers, url: url + '?cursor=bad%21' })).statusCode).toBe(400);
     const next = await listPage('&limit=1&cursor=' + first.nextCursor);
     expect(next.items).toHaveLength(1);
+    const nextConfidence = await listPage('&limit=1&sort=confidence&cursor=' + confidence.nextCursor);
+    await repository.updateWork({ orgId, workId: chatId, dispatchPriority: -10, triageConfidence: 'high' });
+    expect((await listPage('&limit=1&cursor=' + first.nextCursor)).items[0]?.id).toBe(next.items[0]?.id);
+    expect((await listPage('&limit=1&sort=confidence&cursor=' + confidence.nextCursor)).items[0]?.id).toBe(
+      nextConfidence.items[0]?.id,
+    );
     expect(next.items[0]?.id).not.toBe(first.items[0]?.id);
     expect((await server.inject({ method: 'GET', headers, url: url + '?limit=99999' })).statusCode).toBe(400);
     expect((await listPage()).items.find((row) => row.id === chatId)?.progress.referenceKind).toBe('chat');
     const otherTeam = await directory.createTeam({ orgId, name: '独立团队', slug: 'elsewhere', createdBy: 'sys' });
-    const insert = async (team: string | null) =>
+    const insert = async (team: string | null, trigger = memberId) =>
       repository.insertWork({
         orgId,
         teamId: team,
         projectId,
         title: '仅可见范围',
-        sourceEventKey: 'visibility-' + team,
+        sourceEventKey: 'visibility-' + team + trigger,
         phase: 'front',
         status: 'pending',
-        triggerMemberId: memberId,
+        triggerMemberId: trigger,
         authorizationRecordId: (await repository.findWorkById(orgId, work.id))!.authorizationRecordId,
         createdBy: memberId,
       });
     const outside = await insert(otherTeam.id);
     const sharedOrg = await insert(null);
+    const ownOrg = await insert(null, other.id);
+    expect((await listPage()).items.map((item) => item.id)).toEqual(expect.arrayContaining([ownOrg.id, sharedOrg.id]));
     expect((await listPage()).items.some((row) => row.id === outside.id)).toBe(true);
     viewer = other.id;
-    expect(await listPage()).toMatchObject({ activeWorks: 1, items: [{ id: sharedOrg.id }] });
+    expect(await listPage()).toMatchObject({ activeWorks: 1, items: [{ id: ownOrg.id }] });
+    expect(
+      (await server.inject({ method: 'GET', headers, url: '/api/entry/v1/workbench-summary' })).json(),
+    ).toMatchObject({ activeWorks: 1 });
+    expect(
+      (await server.inject({ method: 'GET', headers, url: url + '/' + sharedOrg.id + '?context=1' })).statusCode,
+    ).toBe(404);
+    for (const action of ['pause', 'sync-pr']) {
+      expect(
+        (await server.inject({ method: 'POST', headers, url: url + '/' + sharedOrg.id + '/' + action, payload: {} }))
+          .statusCode,
+      ).toBe(404);
+    }
+    const deniedLogs = await server.inject({
+      method: 'GET',
+      headers,
+      url: url + '/' + sharedOrg.id + '/runs/unavailable/logs',
+    });
+    expect(deniedLogs.statusCode).toBe(404);
+    expect(deniedLogs.body).toContain('找不到该工作');
     expect(
       (await server.inject({ method: 'POST', headers, url: url + '/' + outside.id + '/pause', payload: {} }))
         .statusCode,
@@ -775,7 +829,8 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
     });
     const visible = (await listPage()).items.map((row) => row.id);
     expect(visible).toContain(chatId);
-    expect(visible).toContain(sharedOrg.id);
+    expect(visible).not.toContain(sharedOrg.id);
+    expect(visible).toContain(ownOrg.id);
     expect(visible).not.toContain(outside.id);
     denied = 'observe.view';
     const shared = await contextFor(chatId);

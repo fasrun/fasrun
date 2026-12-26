@@ -22,7 +22,10 @@ export interface WorkListOptions {
   readonly teamId?: string | null | undefined;
   readonly visibleTeamIds?: readonly string[] | undefined;
   readonly limit?: number;
-  readonly afterId?: string | undefined;
+  readonly memberId?: string | undefined;
+  readonly after?: { r: number; p: number; t: string; id: string } | undefined;
+  readonly q?: string | undefined;
+  readonly relatedWorkIds?: readonly string[] | undefined;
 }
 
 export type WorkStatus =

@@ -463,7 +463,7 @@ it.each(['light', 'dark'] as const)(
           Object.assign(work, body, { version: 5 });
           return respond({ id: work.id, version: 5 });
         }
-        if (path.endsWith('/works') && url.includes('cursor=older'))
+        if (path.endsWith('/works') && (url.includes('cursor=older') || url.includes('q=WRK-9999')))
           return respond({
             items: [
               ...works,
@@ -876,6 +876,20 @@ it.each(['light', 'dark'] as const)(
       pending = true;
       anotherPage = true;
       await render('/works');
+      const searchWorks = (value: string) =>
+        act(() => {
+          const input = get('work-list-search')!;
+          Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      searchWorks('WRK-9999');
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+      expect(get('work-row-WRK-9999')).toBeTruthy();
+      expect(called.some((url) => url.endsWith('/works?summary=1&q=WRK-9999'))).toBe(true);
+      searchWorks('');
+      expect(get('work-row-WRK-9999')).toBeFalsy();
       await press(
         [...el.querySelectorAll('.wl-grid footer button')].find(
           (b) => b.textContent === '加载更多',

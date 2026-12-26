@@ -11,7 +11,7 @@ import {
   type SearchResultItem,
   type UserSearchHistoryItem,
 } from '@fasrun/plugin-entry-common';
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { searchDocument, userSearchHistory } from './schema/index.js';
 
 function toSearchDocument(row: typeof searchDocument.$inferSelect): SearchDocumentRecord {
@@ -66,6 +66,7 @@ function ticketFields(links: Record<string, unknown>) {
 }
 export interface EntrySearchRepository {
   businessCodes?: (orgId: string, ids: string[], teamId?: string | null) => Promise<Map<string, string>>;
+  matchingTicketWorkIds?: (orgId: string, q: string, teams?: readonly string[]) => Promise<string[]>;
   ticketLabels?: (
     orgId: string,
     ids: readonly string[],
@@ -114,6 +115,32 @@ export function createEntrySearchRepository(database: OrgScopedDatabaseService):
             ),
           );
         return new Map(rows.map((r) => [r.id, r.code]));
+      });
+    },
+    async matchingTicketWorkIds(orgId, q, teams) {
+      return database.withOrg(orgId, async (tx) => {
+        const links = searchDocument.links;
+        const ticket = sql`${links}->'ticket'`;
+        const pattern = '%' + escapeLikePattern(q) + '%';
+        const rows = await tx
+          .select({ id: searchDocument.entityId, links })
+          .from(searchDocument)
+          .where(
+            and(
+              eq(searchDocument.orgId, orgId),
+              eq(searchDocument.entityType, 'work'),
+              eq(searchDocument.contentExcluded, false),
+              teams ? or(isNull(searchDocument.teamId), inArray(searchDocument.teamId, [...teams])) : undefined,
+              or(
+                sql`${links}->>'source' ilike ${pattern}`,
+                sql`${ticket}->>'externalId' ilike ${pattern}`,
+                sql`concat(${ticket}->>'repo', case when ${ticket}->>'kind'='pull_request' and ${ticket}->>'provider'='gitlab' then '!' else '#' end, ${ticket}->>'externalNumber') ilike ${pattern}`,
+              ),
+            ),
+          );
+        return rows
+          .filter((row) => ticketFields(row.links).externalTicketKey?.toLowerCase().includes(q))
+          .map((row) => row.id);
       });
     },
     async ticketLabels(orgId, ids) {

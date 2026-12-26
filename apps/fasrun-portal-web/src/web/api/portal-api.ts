@@ -116,6 +116,8 @@ export interface Work extends TicketReference {
   triggerMemberName?: string;
   dispatchPriority?: number;
   progress?: {
+    paused?: boolean;
+    retryable?: boolean;
     workKey?: string;
     referenceKind?: string | null;
     specLevel?: string | null;
@@ -486,8 +488,17 @@ function workRows(
 
 type WorkPage = { items: Work[]; nextCursor?: string | null; activeWorks?: number; scopeVersion?: string };
 export const portalApi = {
-  async moreWorks(session: PortalAuthSession, member: string, cursor: string, signal: AbortSignal) {
-    const page = await request<WorkPage>(works + '?summary=1&cursor=' + encodeURIComponent(cursor), signal);
+  async moreWorks(
+    session: PortalAuthSession,
+    member: string,
+    cursor: string | null,
+    signal: AbortSignal,
+    query?: string,
+  ) {
+    const params = new URLSearchParams({ summary: '1' });
+    if (cursor) params.set('cursor', cursor);
+    if (query) params.set('q', query);
+    const page = await request<WorkPage>(works + '?' + params.toString(), signal);
     return {
       workList: workRows(session, member, page.items, []).workList,
       workCursor: page.nextCursor ?? null,

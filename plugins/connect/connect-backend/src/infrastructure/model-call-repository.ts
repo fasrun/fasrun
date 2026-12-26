@@ -116,6 +116,7 @@ export function createModelCallRepository(database: OrgScopedDatabaseService): M
     },
 
     async listRecords(orgId, workId) {
+      if (Array.isArray(workId) && !workId.length) return [];
       return database.withOrg(orgId, async (tx) => {
         const conditions = [eq(modelCallRecord.orgId, orgId)];
         if (workId !== undefined) {
