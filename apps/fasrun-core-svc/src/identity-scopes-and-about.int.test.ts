@@ -551,6 +551,14 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     const fixture = await appPool.connect();
     try {
       await fixture.query("SELECT set_config('fasrun.org_id', $1, false)", [orgB.id]);
+      await fixture.query("UPDATE environment.execution_node SET last_seen_at=now()-interval '2 hours' WHERE id=$1", [
+        nodeId,
+      ]);
+      const staleList = await host.backend.server.inject({ method: 'GET', url: '/api/environment/v1/nodes', headers });
+      expect(
+        staleList.json<{ items: { nodeId: string; status: string }[] }>().items.find((item) => item.nodeId === nodeId)
+          ?.status,
+      ).toBe('offline');
       const setRuns = (count: number) =>
         fixture.query('UPDATE environment.execution_node SET active_runs=$1 WHERE id=$2', [count, nodeId]);
       expect((await setRuns(1)).rowCount).toBe(1);

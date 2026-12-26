@@ -137,6 +137,7 @@ import {
 } from '@fasrun/plugin-entry-common';
 import {
   configureMemberNode,
+  DEFAULT_HEARTBEAT_TIMEOUT_MS,
   readActiveConcurrency,
   assertNoLocalCredentialFields,
   memberNodeRuns,
@@ -1506,6 +1507,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         readActiveConcurrency(envDb, orgId),
       ]);
       const names = new Map(members.map((m) => [m.id, m.name]));
+      // After a Core restart the watchdog has no session for nodes that never reconnect.
+      const now = nodeGrpcCfg?.clock?.().getTime() ?? Date.now();
+      const heartbeatTimeout = nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS;
       const visibleNodes = nodes.filter(visible);
       const tasks = new Map<string, string[]>();
       await Promise.all(
@@ -1527,6 +1531,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const items = visibleNodes.map((n) => {
         const owned = n.ownerMemberId === memberId;
         const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
+        const stale = n.status === 'online' && now - Date.parse(n.lastSeenAt) > heartbeatTimeout;
         const teamIds = n.teamIds.filter((id) => (owned ? teams.some((t) => t.id === id) : visibleIds.includes(id)));
         return {
           nodeId: n.id,
@@ -1550,7 +1555,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           paused: n.labels['fasrun.paused'] === 'true',
           owned,
           version: n.nodeVersion,
-          status: !policy.compatible ? 'incompatible' : n.status === 'online' && n.activeRuns > 0 ? 'busy' : n.status,
+          status: !policy.compatible
+            ? 'incompatible'
+            : stale
+              ? 'offline'
+              : n.status === 'online' && n.activeRuns > 0
+                ? 'busy'
+                : n.status,
           ...(policy.compatible ? {} : { upgradeHint: policy.upgradeHint }),
           lastSeenAt: n.lastSeenAt,
           enabledCallModes: n.enabledCallModes,
