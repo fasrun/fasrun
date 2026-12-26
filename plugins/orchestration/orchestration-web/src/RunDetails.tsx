@@ -28,6 +28,7 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
     return (
       <button
         key={action}
+        data-action={action}
         title={titles[action]}
         disabled={busy}
         type="button"

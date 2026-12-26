@@ -273,7 +273,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       };
       assertBadge('.wr-heading .wi-status');
       assertBadge('.wr-topbar .wi-run-status');
-      act(() => container.querySelector<HTMLElement>('.wr-heading .wi-actions .wr-link')!.click());
+      act(() => container.querySelector<HTMLElement>('.wr-heading .wr-crumb')!.click());
       assertBadge('.wi-run-table tbody tr:nth-child(2) .wi-run-status');
       expect(container.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(2);
       expect(container.querySelector('.wi-run-table [aria-expanded], .wi-run-table [colspan]')).toBeNull();
@@ -321,7 +321,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      act(() => container.querySelector<HTMLElement>('.wr-heading .wi-actions .wr-link')!.click());
+      act(() => container.querySelector<HTMLElement>('.wr-heading .wr-crumb')!.click());
       const cards = container.querySelectorAll('.wi-run-stats dd');
       expect(cards[2]?.textContent).toBe(expected);
       expect(container.querySelector('.wi-heading dl div:last-child dt')?.textContent).toBe('累计用量 / 成本');
@@ -485,29 +485,29 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥4.82 · 128K tokens');
-      click('.wr-toolbar button:first-child');
+      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥4.82 · 128k tokens');
+      click('.wr-dialog');
       const input = container.querySelector<HTMLInputElement>('.wr-compose input')!;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', ' 按渠道计数 ', input);
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
-      click('.wr-toolbar button:nth-child(2)');
+      click('.wr-modes button:first-child');
       expect(container.querySelector('.wr-compose')).toBeNull();
-      click('.wr-toolbar button:first-child');
+      click('.wr-dialog');
       click('.wr-compose .wi-brand');
       expect(submit).toHaveBeenCalledWith({ freeTextAnswer: '按渠道计数' });
-      click('.wr-heading .wi-actions .wr-link');
+      click('.wr-heading .wr-crumb');
       expect(container.querySelector('.wi-run-stats dd')?.textContent).toBe('2');
       expect(container.querySelectorAll('.wi-run-stats dd')).toHaveLength(4);
       expect(container.querySelectorAll('.wi-run-stats dd')[2]?.textContent).toContain(' · 173K tokens');
       expect(container.querySelector('.wi-run-note')?.textContent).toContain('独立尝试');
       expect(container.querySelector('.wi-content[data-runs=true] .wi-side')).toBeNull();
-      expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45K tokens');
+      expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45k tokens');
       expect(container.querySelector('.wi-run-table tbody tr:first-child td:last-child')?.textContent).toBe('去回答');
       click('.wi-run-table tbody tr:first-child td:last-child button');
       expect(container.querySelector('.wr-chat')).toBeTruthy();
-      click('.wr-heading .wi-actions .wr-link');
+      click('.wr-heading .wr-crumb');
       expect(
         container.querySelector('.wi-run-table tr:nth-child(2) td:last-child button')?.getAttribute('aria-label'),
       ).toBe('执行器');
@@ -518,8 +518,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
         '第 2 次执行失败',
       );
       expect(container.querySelector('.wr-heading .wi-status[data-state=failed] svg')).toBeTruthy();
-      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45K tokens');
-      expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45K tokens');
+      expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45k tokens');
+      expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45k tokens');
       expect(container.querySelector('.wr-compose')).toBeNull();
       expect(submit).toHaveBeenCalledTimes(1);
     } finally {
@@ -1308,7 +1308,7 @@ it.each([
     expect(container.textContent).toContain('实际 gpt-real（请求 gpt-requested）');
     expect(container.textContent).toContain('手动指定');
     if (container.querySelector('.wr-chat'))
-      act(() => container.querySelector<HTMLButtonElement>('.wr-toolbar button:nth-child(2)')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('.wr-modes button:first-child')!.click());
     expect(container.querySelector('.wr-log')?.textContent).toBe(message);
     expect(loadLogs).toHaveBeenCalledTimes(1);
     await act(async () => {
@@ -1352,6 +1352,9 @@ it.each(['light', 'dark'] as const)(
                     model: 'model-1',
                     callMode: 'personal_subscription',
                     tokens: 94000,
+                    stageRole: 'code_execute',
+                    promptTokens: 90000,
+                    completionTokens: 4000,
                     nodeCode: 'NOD-001',
                     machine: 'lin-mbp',
                     machineOwner: '林夏',
@@ -1378,11 +1381,17 @@ it.each(['light', 'dark'] as const)(
       const panel = document.querySelector<HTMLElement>('[role=dialog]')!;
       expect(panel.textContent).toContain('测试分片');
       expect(loadLogs).toHaveBeenCalledTimes(1);
-      expect(panel.querySelector('.wr-heading .wr-usage')?.textContent).toBe('¥0.00 · 94K tokens');
-      expect(panel.querySelector('.wr-bottom')?.textContent).toContain('¥0.00 · 94K tokens');
-      expect(panel.querySelector('.wr-toolbar .wi-terminal')).toBeTruthy();
-      for (const selector of ['.wr-meta', '.wi-side'])
-        expect(panel.querySelector(selector)?.textContent).toContain('lin-mbp（林夏）');
+      expect(panel.querySelector('.wr-heading .wr-usage')).toBeNull();
+      expect(panel.querySelector('.wr-usage')?.textContent).toBe('本机订阅 · 94k tokens');
+      expect(panel.querySelector('.wr-body')?.textContent).not.toContain('¥0.00');
+      expect(panel.querySelector('.wr-heading .wi-kind')?.textContent).toBe('编码');
+      expect(panel.querySelector('.wr-heading .wr-branch')?.textContent).toBe('test');
+      expect(panel.querySelector('.wr-counts')?.textContent).toContain('Prompt 90k');
+      expect(panel.querySelector('progress')?.value).toBe(90000);
+      expect(panel.querySelector('progress')?.max).toBe(94000);
+      expect(panel.querySelector('.wr-bottom')?.textContent).toContain('本机订阅 · 94k tokens');
+      expect(panel.querySelector('.wr-modes')?.textContent).toContain('结构化步骤 (1)');
+      expect(panel.querySelector('.wi-side')?.textContent).toContain('lin-mbp（林夏）');
       expect(panel.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1001-1');
       expect(panel.querySelector('.wr-heading')?.textContent).not.toMatch(/执行 ID|Trace ID|第 1 次执行/);
       expect(panel.querySelector('.wr-heading .wi-top .wr-copy')?.textContent).toBe('EXE-1001-1');
@@ -1409,6 +1418,10 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('.wr-intro code')?.textContent).toContain('model-1');
       expect(panel.querySelector('.wt-title strong')?.textContent).toBe('codex · model-1');
       expect(panel.querySelector('.wr-live')?.textContent).toContain('1 行');
+      await click('实时终端日志');
+      expect(panel.querySelector('.wt-raw')?.textContent).toContain('测试分片');
+      await click('结构化步骤 (1)');
+      expect(panel.querySelector('.wt-raw')).toBeNull();
       await click('刷新日志');
       expect(loadLogs.mock.calls.length).toBeGreaterThan(1);
       const result = await axe.run(panel);
@@ -1420,7 +1433,7 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('.wr-intro a')?.getAttribute('href')).toBe(
         '/admin/traces?work=WRK-1001&execution=EXE-1001-1&trace=trace1',
       );
-      await click('返回执行列表');
+      await click('执行列表');
       expect(panel.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(1);
       expect(panel.querySelector('.wi-run-table [aria-expanded], .wi-run-table .wr-log')).toBeNull();
       const machine = panel.querySelector('.wi-run-machine code');
@@ -1967,12 +1980,13 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
       total: 1,
       passed: 1,
       failed: 0,
-      items: [{ name: '范围核对', kind: 'scope_check', status: 'passed', summary: '已通过' }],
+      items: [{ name: '范围核对', kind: 'scope_check', status: 'passed', summary: '已通过', durationMs: 2000 }],
     },
     e2eEvidence: {
       status: 'passed',
       stepCount: 1,
       testAccountMask: '••••',
+      videoRef: 'ref://environment/evidence/report.mp4@sha256:' + 'b'.repeat(64),
       steps: [
         { index: 1, title: '首页', screenshotRef: 'ref://environment/evidence/test.png@sha256:' + 'a'.repeat(64) },
       ],
@@ -2003,9 +2017,14 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
       '已满足 1 / 2',
       '触发人不能单独批准',
       '范围核对',
-      '查看截图',
+      '执行检查与 E2E 验收证据',
     ])
       expect(full.container.textContent).toContain(text);
+    expect(full.container.querySelector('.wd-check')?.textContent).toContain('2s');
+    expect(full.container.querySelector('.wd-evidence a')?.getAttribute('href')).toContain(
+      '/evidence/' + 'b'.repeat(64),
+    );
+    expect(full.container.querySelector('.wd-shots img')?.getAttribute('src')).toContain('/evidence/' + 'a'.repeat(64));
     expect(full.container.querySelector('.wd-versions')?.textContent).toContain('历史版本仅提供摘要');
     expect(full.container.querySelector('.wd-files meter')?.getAttribute('max')).toBe('6');
     expect(full.container.querySelector('.wd-finding')?.textContent).toContain('增加示例');
@@ -2388,7 +2407,7 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('[aria-selected=true]')?.textContent).toContain('执行');
       expect(panel.querySelector('.wr-usage')).toBeNull();
       click('.wi-shrink');
-      click('.wr-heading .wi-actions .wr-link');
+      click('.wr-heading .wr-crumb');
       expect(panel.querySelector('.wi-run-table')?.textContent).toContain('阶段角色');
       expect(panel.querySelector('.wi-open-terminal')?.textContent).toBe('打开终端');
       await check();

@@ -344,18 +344,10 @@ ${terminalStyles}
 .wi.wr-heading a{color:var(--fasrun-brand-600);text-decoration:none}
 .wi.wr-heading .wi-top button{font-weight:600;padding:0}
 .wi.wr-heading .wi-title{gap:10px}
-.wi.wr-heading .wi-actions button.wr-link{color:var(--fasrun-color-text-secondary);padding-inline:11px;border-radius:8px}
-.wi.wr-heading .wi-actions button.wr-link:hover{background:var(--fasrun-bg-subtle,#f1f5f9);color:var(--ink)}
-.wi.wr-heading .wr-meta svg{flex-shrink:0}
-.wi.wr-heading .wr-meta code{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:min(350px,75vw)}
 .wr-heading .wi-top{align-items:center;font-size:12px;color:light-dark(#64748b,#afbed4)}
 .wi.wr-heading .wi-top :is(b,button.wr-copy){color:var(--ink);font-weight:600}
 .wr-heading button.wr-link:not(.fr-btn){border:none;box-shadow:none;padding-inline:0;white-space:normal;text-align:left}
 .wr-heading .wi-title .wi-status{margin:0}
-.wr-heading .wi-actions code{font-size:11.5px;background:color-mix(in srgb,var(--muted) 8%,var(--paper));border:1px solid var(--line);color:var(--fasrun-color-text-secondary);border-radius:6px;padding:5px 10px}
-.wr-heading .wr-meta,.wr-heading .wr-meta span{display:flex;align-items:center;color:var(--fasrun-color-text-secondary);gap:6px;font-size:12px}
-.wr-heading .wr-meta{gap:6px 14px}
-.wr-heading .wr-clock{font-variant-numeric:tabular-nums;white-space:nowrap}
 .wr-body.wi-content[data-full=true] .wi-scroll{grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:16px;padding:20px 24px;align-content:stretch}
 .wr-body .wi-side{min-height:0;overflow:auto;grid-template-rows:auto minmax(min-content,1fr)}
 .wr-body .wi-side .wi-progress h3{display:none}

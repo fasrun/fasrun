@@ -125,7 +125,8 @@ export function TenantWorks({
         run.nodeCode ?? (run.id === latestId ? summary?.nodeCode : undefined);
       const machines = context.runs.some(
         (run) =>
-          codeFor(run) && (!run.machine || (run.executorKey && !run.executorVersion && run.ownMachine !== false)),
+          codeFor(run) &&
+          (!run.machine || !run.nodeVersion || (run.executorKey && !run.executorVersion && run.ownMachine !== false)),
       )
         ? await portalApi.pollMachines(signal).catch(() => [])
         : [];
@@ -194,7 +195,13 @@ export function TenantWorks({
           // The current installation is a fallback, not a historical version snapshot.
           const installedVersion =
             node && r.executorKey && node.executors?.find((x) => x.startsWith(r.executorKey + ' '))?.split(' ')[1];
-          return { ...r, nodeCode, ...machineInfo(info), ...(installedVersion ? { installedVersion } : {}) };
+          return {
+            ...r,
+            nodeCode,
+            ...(node && !r.nodeVersion ? { nodeVersion: node.version } : {}),
+            ...machineInfo(info),
+            ...(installedVersion ? { installedVersion } : {}),
+          };
         }),
         layers: context.layers.map((l) => ({
           ...l,

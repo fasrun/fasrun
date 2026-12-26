@@ -1,26 +1,13 @@
 import { workExecutorNames as executors } from '@fasrun/plugin-orchestration-common';
-import { runModel } from './run-model.js';
-import { terminalIdentity } from './terminal-stream.js';
+import { runModel, sourceLabel, stageLabel } from './run-model.js';
+import { terminalEntries, terminalIdentity } from './terminal-stream.js';
 import { RunTerminal } from './RunTerminal.js';
 import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
-import { stageLabel } from './run-model.js';
+import { CopyValue } from './WorkQuickPreview.js';
+import { diffTotals, ExecutionChecks } from './WorkReview.js';
 import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import {
-  Clock,
-  RefreshCw,
-  GitBranch,
-  MessageSquare,
-  Monitor,
-  Sparkles,
-  ProviderLogo,
-  Search,
-  Send,
-  Terminal,
-  User,
-  formatDurationChinese,
-  formatCostDisplay,
-} from '@fasrun/ui';
+import { Clock, RefreshCw, MessageSquare, Search, Send, formatDurationChinese, formatCostDisplay } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
 import { specLabel } from './work-stages.js';
@@ -52,13 +39,13 @@ export function runSummary({ work, run, canViewCost, planned, loading, failed }:
   const state = run?.status ?? (!loading && !failed && work.status === 'waiting_input' ? 'waiting_input' : undefined);
   const cost =
     mode === 'personal_subscription'
-      ? '¥0.00'
+      ? '本机订阅'
       : run?.costCents != null
         ? formatCostDisplay({ callMode: 'team_api', costCents: run.costCents }).displayText
         : '¥—';
   const canViewUsage = mode === 'personal_subscription' || canViewCost;
   const tokens = canViewUsage ? run?.tokens : undefined;
-  const usage = canViewUsage ? cost + ' · ' + formatRunTokens(tokens) : '';
+  const usage = canViewUsage ? cost + ' · ' + formatRunTokens(tokens).replace('K', 'k') : '';
   const machineInfo = run ?? planned;
   const machine = machineInfo?.machine;
   const machineLabel =
@@ -139,9 +126,9 @@ export function RunClock({ run, stage, compact }: { run: Run | undefined; stage?
   );
 }
 export function RunHeading(
-  props: Props & { controls: ReactNode; context: InspectorContext | undefined; back: () => void; list: () => void },
+  props: Props & { controls: ReactNode; context: InspectorContext | undefined; list: () => void },
 ) {
-  const { work, run } = props;
+  const { run } = props;
   const [copyMessage, setCopyMessage] = useState('');
   async function copyCode() {
     try {
@@ -151,8 +138,14 @@ export function RunHeading(
       setCopyMessage('请手动复制');
     }
   }
-  const { title, status, state, agent, mode, usage, usageTitle, machine, machineTitle, branch, branchName } =
-    runSummary(props);
+  const { title, status, state, branch, branchName } = runSummary(props);
+  const stage =
+    run?.stageRole ??
+    (run?.executionCode
+      ? props.context?.controlFlow?.steps.find((step) =>
+          step.artifacts.some((item) => item.kind === 'execution' && item.code === run.executionCode),
+        )?.stageRole
+      : undefined);
   const code = run?.executionCode ? (
     <button
       type="button"
@@ -169,73 +162,19 @@ export function RunHeading(
   return (
     <div className="wi wi-heading wr-heading" data-full="true">
       <div className="wi-line wi-title wi-top">
-        <button className="wr-link wr-crumb" title={work.key + ' ' + work.title} onClick={props.back}>
-          工作规格
-        </button>{' '}
+        <button type="button" className="wr-link wr-crumb" onClick={props.list}>
+          执行列表
+        </button>
         /<h2>{run ? code : '执行详情'}</h2>
         {copyMessage && <small role="status">{copyMessage}</small>}
-        {run?.stageRole && <span className="wi-kind">{stageLabel(run.stageRole)}</span>}
         <RunStatusBadge state={state} className="wi-status" fallback={status} />
-        <div className="wi-actions wi-line">
-          {usage && (
-            <code
-              className="wr-usage"
-              title={
-                (props.canViewCost || mode === '个人订阅') && run?.promptTokens != null && run.completionTokens != null
-                  ? title +
-                    ' · 输入 ' +
-                    run.promptTokens.toLocaleString() +
-                    ' · 输出 ' +
-                    run.completionTokens.toLocaleString() +
-                    ' tokens'
-                  : (usageTitle ?? '本次执行费用和用量，未统计的项目显示为横线')
-              }
-            >
-              {usage}
-            </code>
-          )}
-          {props.controls}
-          <button className="wr-link" onClick={props.list}>
-            返回执行列表
-          </button>
-        </div>
-      </div>
-      <div className="wi-line wr-meta">
-        {machine && (
-          <span title={machineTitle}>
-            <Monitor size={13} />
-            {machine}
-          </span>
-        )}
-        {run?.executorKey ? (
-          <span>
-            <ProviderLogo platform={run.executorKey === 'agy' ? 'google-antigravity' : run.executorKey} size={13} />
-            {agent}
-          </span>
-        ) : (
-          !run && (
-            <span>
-              <Sparkles size={13} />
-              {agent}
-            </span>
-          )
-        )}
-        {run && <span>{runModel(run).description}</span>}
+        {run && <span className="wi-kind">{stageLabel(stage) || '阶段未记录'}</span>}
         {branch && (
-          <span>
-            <GitBranch size={13} />
-            <code title={branchName}>
-              {!run && '目标分支 '}
-              {branch}
-            </code>
-          </span>
+          <code className="wr-branch" title={branchName}>
+            {branch}
+          </code>
         )}
-        <RunClock run={run} />
-        <span>
-          <User size={13} />
-          代表 {work.triggerMemberName}（触发人）
-        </span>{' '}
-        <span>· 模型调用：{mode}</span>
+        {props.controls && <div className="wi-actions wi-line">{props.controls}</div>}
       </div>
       {run && props.context && state === 'queued' && <QueueReason run={run} context={props.context} />}
     </div>
@@ -244,7 +183,6 @@ export function RunHeading(
 export function RunBody(
   props: Props & {
     context: InspectorContext | undefined;
-    controls: ReactNode;
     timeline: ReactNode;
     heading: ReactNode;
     panelId: string;
@@ -258,11 +196,15 @@ export function RunBody(
   const { agent, mode, usage, usageTitle, status, state, machine, machineTitle, branch, branchName, title } =
     runSummary(props);
   const [chat, setChat] = useState(!!decision || (run?.status === 'waiting_input' && !!props.fallback));
+  const [raw, setRaw] = useState(false);
   const [query, setQuery] = useState('');
   const { logs, empty, failed: logError, refresh } = useRunLogs(run, context?.loadLogs, query);
   const reported = useMemo(() => terminalIdentity(logs), [logs]);
   const version = reported.version || run?.executorVersion || run?.installedVersion;
   const model = (run ? runModel(run).id : undefined) ?? reported.model;
+  const executor = run?.executorKey === 'codex' ? 'codex' : agent;
+  const entries = useMemo(() => terminalEntries(logs ?? [], executor, model), [logs, executor, model]);
+  const stepCount = useMemo(() => entries.filter((entry) => entry.kind !== 'noise').length, [entries]);
   const canReadLogs = !!run && !!context?.loadLogs && state !== 'queued';
   const showStream = !chat && canReadLogs && !!logs?.length;
   const lineCount = logs?.reduce((total, item) => total + item.text.replace(/\n$/, '').split('\n').length, 0);
@@ -299,12 +241,19 @@ export function RunBody(
     .filter(Boolean)
     .join(' — ');
   const specVersion = Math.max(0, ...(context?.layers ?? []).map((l) => l.version));
+  const node = run ?? props.planned;
+  const delivery = run && context?.evidenceRunId === run.id ? context.deliverySummary : undefined;
+  const { inserted, deleted } = diffTotals(delivery?.diffStat);
+  const prompt = run?.promptTokens;
+  const completion = run?.completionTokens;
+  const modelLabel = run ? runModel(run).label : '—';
+  const route = run?.modelSource === 'process.stepExecutors' ? '工作流模板' : sourceLabel(run?.modelSource);
   const fields = [
     ['执行器', agent],
     ...(run
       ? [
           ['执行器版本', version ?? '未记录'],
-          ['推理强度', runModel(run).effort ?? '默认'],
+          ['调用方式', mode],
           ['路由依据', run.modelRoutingReason ?? '未记录'],
         ]
       : []),
@@ -325,63 +274,129 @@ export function RunBody(
       <div className="wi-scroll">
         {props.heading}
         <div className="wi-side">
-          <section className="wi-card">
+          <section className="wi-card wr-stats">
             <h3>模型与用量</h3>
-            {run && (
-              <p>
-                <small>模型</small>
-                <b>{runModel(run).label}</b>
-              </p>
+            <dl>
+              <dt>请求 / 实际模型</dt>
+              <dd className="wr-mono">{modelLabel === '模型未上报' && reported.model ? reported.model : modelLabel}</dd>
+              <dt>推理档位</dt>
+              <dd>{[run?.reasoningEffort || '默认', route].filter(Boolean).join(' · ')}</dd>
+              {usage && (
+                <>
+                  <dt>总用量</dt>
+                  <dd className="wr-usage" title={usageTitle}>
+                    {usage}
+                  </dd>
+                </>
+              )}
+            </dl>
+            {usage && prompt != null && completion != null && (
+              <>
+                <progress aria-label="Prompt 用量占比" value={prompt} max={prompt + completion || 1} />
+                <div
+                  className="wr-counts"
+                  title={'输入 ' + prompt.toLocaleString() + ' · 输出 ' + completion.toLocaleString() + ' tokens'}
+                >
+                  <span>Prompt {compactTokens.format(prompt).replace('K', 'k')}</span>
+                  <span>Completion {compactTokens.format(completion).replace('K', 'k')}</span>
+                </div>
+              </>
             )}
-            <p>
-              <small>模型调用</small>
-              <b>{mode}</b>
-            </p>
-            {usage && (
-              <p title={usageTitle}>
-                <small>总用量</small>
-                <b>{usage}</b>
-              </p>
-            )}
-            {usage && run?.promptTokens != null && run.completionTokens != null && (
-              <small>
-                输入 {run.promptTokens.toLocaleString()} · 输出 {run.completionTokens.toLocaleString()} tokens
-              </small>
-            )}
-            {mode === '个人订阅' && <p>本机订阅，仅统计 Token，不计入团队预算</p>}
           </section>
-          <section className="wi-card">
+          <section className="wi-card wr-stats">
             <h3>运行环境</h3>
+            <dl>
+              <dt>节点编码</dt>
+              <dd className="wr-mono">{node?.nodeCode || '—'}</dd>
+              <dt>主机名</dt>
+              <dd className="wr-mono" title={machineTitle}>
+                {node?.machine || machine}
+              </dd>
+              <dt>CLI 版本</dt>
+              <dd
+                className="wr-mono"
+                title={node?.nodeVersion ? '节点最近上报的 CLI 版本，历史版本可能不同' : undefined}
+              >
+                {node?.nodeVersion || '未上报'}
+              </dd>
+              <dt>沙箱模式</dt>
+              <dd>
+                <span className="wd-pill">{run?.sandboxMode || '未上报'}</span>
+              </dd>
+            </dl>
+          </section>
+          {delivery && (
+            <section className="wi-card wr-changes">
+              <h3>提交与改动文件</h3>
+              <div className="wr-counts">
+                {delivery.commitSha && (
+                  <CopyValue text={delivery.commitSha} display={delivery.commitSha.slice(0, 7)} label="提交哈希" />
+                )}
+                <span>
+                  {inserted && <strong>+{inserted}</strong>}
+                  {inserted && deleted && ' / '}
+                  {deleted && <b>-{deleted}</b>}
+                </span>
+              </div>
+              {delivery.changedFiles.map((file) => (
+                <div className="wi-line" key={file}>
+                  <code>{file}</code>
+                  {context?.riskAssessment?.signals.some(
+                    (signal) => signal.value === file && signal.name.includes('高风险路径'),
+                  ) && <small className="wd-warning">高风险路径</small>}
+                </div>
+              ))}
+            </section>
+          )}
+          <details className="wi-card wr-more">
+            <summary>执行信息与阶段进度</summary>
+            <p>
+              <small>触发人</small>
+              <b>{work.triggerMemberName}</b>
+            </p>
+            <p>
+              <small>耗时</small>
+              <RunClock run={run} />
+            </p>
             {fields.map(([key, val, tooltip]) => (
               <p key={key}>
                 <small>{key}</small>
                 <b title={tooltip ?? val}>{val}</b>
               </p>
             ))}
-          </section>
-          {context?.deliverySummary && run && context.evidenceRunId === run.id && (
-            <section className="wi-card">
-              <h3>提交与改动文件</h3>
-              <code>{context.deliverySummary.commitSha}</code>
-              {context.deliverySummary.changedFiles.map((file) => (
-                <p key={file}>{file}</p>
-              ))}
-            </section>
-          )}
-          {props.timeline}
+            {mode === '个人订阅' && <p>本机订阅，仅统计 Token，不计入团队预算</p>}
+            {props.timeline}
+          </details>
         </div>
         <section className="wi-card wr-panel">
           <div className="wi-line wr-toolbar">
-            <div className="wi-line">
-              <button aria-pressed={chat} onClick={() => setChat(true)}>
+            <div className="wi-line wr-modes">
+              <button
+                aria-pressed={!chat && !raw}
+                onClick={() => {
+                  setChat(false);
+                  setRaw(false);
+                }}
+              >
+                结构化步骤 ({canReadLogs ? stepCount : events.length})
+              </button>
+              <button
+                aria-pressed={!chat && raw}
+                disabled={!canReadLogs}
+                onClick={() => {
+                  setChat(false);
+                  setRaw(true);
+                }}
+              >
+                实时终端日志
+              </button>
+            </div>
+            {(decision || history.length > 0 || props.fallback) && (
+              <button className="wr-dialog" aria-pressed={chat} onClick={() => setChat(true)}>
                 <MessageSquare size={13} />
                 对话
               </button>
-              <button aria-pressed={!chat} onClick={() => setChat(false)}>
-                <Terminal size={13} className="wi-terminal" />
-                终端
-              </button>
-            </div>
+            )}
             {state === 'running' && (
               <span className="wr-live" data-state={state}>
                 Agent 终端运行中{lineCount != null && ' · ' + lineCount + ' 行'}
@@ -515,7 +530,8 @@ export function RunBody(
                         <span role="alert">日志读取失败</span>
                       ) : (
                         <RunTerminal
-                          executor={run.executorKey === 'codex' ? 'codex' : agent}
+                          executor={executor}
+                          view={{ raw, setRaw, entries }}
                           model={model}
                           logs={logs}
                           empty={empty}
@@ -612,9 +628,9 @@ export function RunBody(
               </button>
             </form>
           )}
-          {props.controls && <div className="wi-line wr-controls">{props.controls}</div>}
           {chat && confirmation}
         </section>
+        {context && run && context.evidenceRunId === run.id && <ExecutionChecks context={context} />}
       </div>
     </div>
   );

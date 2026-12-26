@@ -1041,12 +1041,10 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.wr-body .wi-progress li[data-state=failed]')).toBeNull();
       expect(el.querySelector('.wr-clock')?.textContent).toBe('已历时 1 小时 6 分 39 秒');
       expect(el.querySelector('.wr-intro')?.textContent).toContain('Codexv0.42.0· 模型未上报');
-      expect(el.querySelector('.wr-meta')?.textContent).toContain('runner-orders');
-      expect(el.querySelector('.wr-meta [title*="NOD-001"]')).toBeTruthy();
-      expect(el.querySelector('.wr-meta')?.textContent).not.toContain('NOD-001');
-      expect(el.querySelector('.wr-body')?.textContent).not.toContain('NOD-001');
+      expect(el.querySelector('.wr-heading .wr-crumb')?.textContent).toBe('执行列表');
       expect(el.querySelector('.wr-body .wi-side')?.textContent).toContain('runner-orders');
-      expect(el.querySelector('.wr-usage')?.textContent).toBe('¥0.00 · — tokens');
+      expect(el.querySelector('.wr-body .wr-stats:nth-child(2)')?.textContent).toContain('NOD-001');
+      expect(el.querySelector('.wr-usage')?.textContent).toBe('本机订阅 · — tokens');
       await render('/works');
       expect(el.textContent).toContain('确认订单状态');
       expect(get('work-row-WRK-1002')?.querySelector('.wl-key')?.textContent).toBe('WRK-1002');

@@ -240,6 +240,7 @@ function Entry({
 }
 
 export function RunTerminal({
+  view,
   executor,
   model,
   logs,
@@ -249,6 +250,7 @@ export function RunTerminal({
   live,
   running,
 }: {
+  view?: { raw: boolean; setRaw: (raw: boolean) => void; entries: TerminalEntry[] };
   executor?: string;
   model?: string | undefined;
   logs: LogFrame[] | undefined;
@@ -258,7 +260,9 @@ export function RunTerminal({
   live: boolean;
   running: ReactNode;
 }) {
-  const [raw, setRaw] = useState(false);
+  const [localRaw, setLocalRaw] = useState(false);
+  const raw = view?.raw ?? localRaw;
+  const setRaw = view?.setRaw ?? setLocalRaw;
   const [filter, setFilter] = useState<Filter>('all');
   const [quiet, setQuiet] = useState(true);
   const [folded, setFolded] = useState(false);
@@ -277,7 +281,10 @@ export function RunTerminal({
     return () => clearTimeout(timer);
   }, [position, length]);
   const frames = useMemo(() => (position === undefined ? logs : logs?.slice(0, position)) ?? [], [logs, position]);
-  const items = useMemo(() => terminalEntries(frames, executor, model), [frames, executor, model]);
+  const items = useMemo(
+    () => (!replay && view ? view.entries : terminalEntries(frames, executor, model)),
+    [frames, executor, model, replay, view],
+  );
   const keyword = query.trim().toLowerCase();
   const matches = (text: string) => text.toLowerCase().includes(keyword);
   const active = !!running || replay;
@@ -365,14 +372,16 @@ export function RunTerminal({
     >
       {length > 0 && (
         <nav className="wt-controls" aria-label="终端显示">
-          <span className="wt-views">
-            <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>
-              [1] 终端结构化
-            </button>
-            <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>
-              [2] 原始流
-            </button>
-          </span>
+          {!view && (
+            <span className="wt-views">
+              <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>
+                [1] 终端结构化
+              </button>
+              <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>
+                [2] 原始流
+              </button>
+            </span>
+          )}
           <span className="wt-filters">
             {raw
               ? 'raw stdout/stderr (' + frames.length + ' lines)'

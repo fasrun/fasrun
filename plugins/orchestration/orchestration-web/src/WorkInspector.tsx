@@ -2,7 +2,7 @@ import type { WorkExecutor } from '@fasrun/plugin-orchestration-common';
 import { ControlFlow, PlanSide, workflowTitle, type Flow } from './WorkControlFlow.js';
 import { runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
-import { isLiveRun, runStatus } from './RunStatus.js';
+import { runStatus } from './RunStatus.js';
 import { People, MergeConditions, detailPrStatus, ReviewList, RepairAction, layerNames } from './WorkReview.js';
 import { cumulativeCost, WorkRuns } from './WorkRuns.js';
 import {
@@ -39,6 +39,7 @@ import { workListStyles } from './work-list-styles.js';
 import { inspectorStyles } from './work-inspector-styles.js';
 
 export interface MachineInfo {
+  nodeVersion?: string;
   nodeCode?: string | null;
   machine?: string | undefined;
   machineOwner?: string | undefined;
@@ -126,7 +127,7 @@ export interface InspectorContext {
     total: number;
     passed: number;
     failed: number;
-    items: { name: string; status: string; summary: string; kind: string; url?: string }[];
+    items: { name: string; status: string; summary: string; kind: string; url?: string; durationMs?: number }[];
   } | null;
   e2eEvidence?: {
     status: string;
@@ -200,6 +201,7 @@ export interface InspectorContext {
     stageRole?: string;
     modelSource?: string;
     modelId?: string;
+    sandboxMode?: string;
     executorVersion?: string;
     installedVersion?: string;
     executorKey?: 'claude-code' | 'codex' | 'agy';
@@ -1060,17 +1062,36 @@ export function WorkInspector({
           {...runProps}
           heading={
             <RunHeading
-              controls={!archived && run === latest ? edit : null}
+              controls={
+                run &&
+                context?.intervene && (
+                  <>
+                    {!archived && run === latest ? (
+                      edit
+                    ) : (
+                      <>
+                        <button disabled title="此执行已结束">
+                          暂停
+                        </button>
+                        <button disabled title="此执行已结束" data-action="cancel">
+                          取消
+                        </button>
+                      </>
+                    )}
+                    <button disabled title="当前执行接口暂不支持人工接管">
+                      人工接管 Takeover
+                    </button>
+                  </>
+                )
+              }
               context={context}
               {...runProps}
-              back={() => returnTo('spec')}
               list={() => returnTo('executions')}
             />
           }
           panelId={prefix + 'panel'}
           labelledBy={prefix + tab}
           context={context}
-          controls={!archived && run && run === latest && isLiveRun(run.status) ? buttons : null}
           timeline={timeline}
           decision={runDecision}
           fallback={answeringRun && !runDecision ? <small>等待有权限的成员回答</small> : null}

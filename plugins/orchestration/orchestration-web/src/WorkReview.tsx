@@ -1,6 +1,6 @@
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { useState } from 'react';
-import { Check, RefreshCw, CheckCircle2, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
+import { Check, RefreshCw, Play, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
@@ -126,6 +126,11 @@ export const prStatus: Record<string, string> = {
 };
 export const detailPrStatus: Record<string, string> = { ...prStatus, open: '已打开' };
 
+export function diffTotals(diffStat?: string) {
+  const inserted = diffStat?.match(/(\d+) insertions?\(\+\)/)?.[1];
+  const deleted = diffStat?.match(/(\d+) deletions?\(-\)/)?.[1];
+  return { inserted, deleted };
+}
 export function ReviewList({
   work,
   layers,
@@ -139,8 +144,7 @@ export function ReviewList({
 }) {
   const [sync, setSync] = useState<'idle' | 'busy' | 'error'>('idle');
   const delivery = context?.deliverySummary;
-  const inserted = delivery?.diffStat.match(/(\d+) insertions?\(\+\)/)?.[1];
-  const deleted = delivery?.diffStat.match(/(\d+) deletions?\(-\)/)?.[1];
+  const { inserted, deleted } = diffTotals(delivery?.diffStat);
   const fileStats = new Map<string, { added: number; removed: number }>();
   for (const line of delivery?.diffStat.split('\n') ?? []) {
     const stat = line.match(/^(\d+)\t(\d+)\t(.+)$/);
@@ -435,38 +439,44 @@ export function ReviewList({
   );
 }
 
-export function ExecutionChecks({ context }: { context: InspectorContext }) {
+const checkKinds: Record<string, string> = {
+  ci: '仓库 CI',
+  unit_test: '单元测试',
+  lint: 'Lint',
+  scope_check: '执行范围核对',
+  external_scorecard: '外部评分卡',
+};
+export function ExecutionChecks({ context, children }: { context: InspectorContext; children?: React.ReactNode }) {
   const [onlyFailed, setOnlyFailed] = useState(false);
   const checks = context.executionChecks;
-  if (!checks) return null;
+  const evidence = context.e2eEvidence;
+  if (!checks && !evidence) return null;
+  const items = checks?.items.filter((c) => !onlyFailed || c.status === 'failed') ?? [];
+  const src = (ref: string) =>
+    '/api/orchestration/v1/works/' +
+    encodeURIComponent(context.id) +
+    '/evidence/' +
+    encodeURIComponent(ref.split('@sha256:')[1] ?? '');
   return (
     <section className="wi-card wd-checks">
       <div className="wi-line wd-card-head">
-        <h3>执行检查 · {checks.executionCode}</h3>
+        <h3 title={checks?.executionCode}>执行检查与 E2E 验收证据</h3>
         <label className="wi-right">
-          <input type="checkbox" checked={onlyFailed} onChange={(e) => setOnlyFailed(e.target.checked)} />
+          <input
+            type="checkbox"
+            disabled={!checks?.items.length}
+            checked={onlyFailed}
+            onChange={(e) => setOnlyFailed(e.target.checked)}
+          />
           仅看失败项
         </label>
       </div>
-      <p>
-        {checks.total} 项 ·{' '}
-        {checks.failed
-          ? checks.failed + ' 项失败'
-          : checks.total && checks.passed === checks.total
-            ? '全部通过'
-            : checks.passed + ' 项通过'}
-      </p>
-      {checks.items
-        .filter((c) => !onlyFailed || c.status === 'failed')
-        .map((c, i) => (
-          <div className="wi-line" key={i} data-state={c.status === 'passed' ? 'completed' : c.status}>
-            {c.status === 'passed' ? (
-              <CheckCircle2 size={14} />
-            ) : c.status === 'failed' ? (
-              <XCircle size={14} />
-            ) : (
-              <Clock size={14} />
-            )}
+      {!items.length && <p>{onlyFailed ? '没有失败项' : '本次执行暂无检查记录'}</p>}
+      {items.map((c, i) => (
+        <div className="wi-line wd-check" key={i} title={c.summary} data-state={c.status}>
+          <span>{c.status === 'passed' ? '通过' : c.status === 'failed' ? '失败' : '待检查'}</span>
+          <small>{checkKinds[c.kind] ?? c.kind}</small>
+          <strong>
             {c.url?.startsWith('https://') ? (
               <a href={c.url} target="_blank" rel="noreferrer">
                 {c.name} ↗
@@ -474,9 +484,55 @@ export function ExecutionChecks({ context }: { context: InspectorContext }) {
             ) : (
               c.name
             )}
-            <small>{c.summary}</small>
+          </strong>
+          {c.durationMs != null && <small className="wi-right">{Math.round(c.durationMs / 1000)}s</small>}
+          {c.summary && !['通过', '失败', '未通过', '等待检查'].includes(c.summary) && (
+            <small className="wd-check-note">{c.summary}</small>
+          )}
+        </div>
+      ))}
+      {evidence && (
+        <div className="wd-evidence">
+          <div className="wi-line">
+            <strong>E2E 验收证据</strong>
+            {evidence.testAccountMask && (
+              <span>
+                · 脱敏测试账号 <code>{evidence.testAccountMask}</code>
+              </span>
+            )}
+            {evidence.videoRef && (
+              <a className="wi-right" href={src(evidence.videoRef)} target="_blank" rel="noreferrer">
+                <Play size={13} />
+                录屏回放 <ExternalLinkIcon />
+              </a>
+            )}
           </div>
-        ))}
+          <div className="wd-shots">
+            {evidence.steps.map((step, i) => {
+              const index = step.index ?? i + 1;
+              const caption = index + '. ' + step.title;
+              return step.screenshotRef ? (
+                <a
+                  key={index}
+                  href={src(step.screenshotRef)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={step.timestamp || caption}
+                >
+                  <img loading="lazy" alt={'查看截图 ' + index} src={src(step.screenshotRef)} />
+                  <span>{caption}</span>
+                </a>
+              ) : (
+                <span key={index}>{caption}</span>
+              );
+            })}
+          </div>
+          <small>
+            {evidence.stepCount} 步 · {evidence.status}
+          </small>
+          {children}
+        </div>
+      )}
     </section>
   );
 }
@@ -497,11 +553,6 @@ function ReviewDetails({ context, refresh }: { context: InspectorContext; refres
       setState('error');
     }
   }
-  const src = (ref: string) =>
-    '/api/orchestration/v1/works/' +
-    encodeURIComponent(context.id) +
-    '/evidence/' +
-    encodeURIComponent(ref.split('@sha256:')[1] ?? '');
   const severity: Record<string, string> = { critical: '严重', blocking: '阻塞', warning: '警告', info: '建议' };
   return (
     <>
@@ -580,46 +631,22 @@ function ReviewDetails({ context, refresh }: { context: InspectorContext; refres
           ))}
         </section>
       )}
-      <ExecutionChecks context={context} />
-      {e && (
-        <section className="wi-card">
-          <h3>
-            端到端验证 · {e.stepCount} 步 · {e.status}
-          </h3>
-          {e.testAccountMask && <p>测试账号 {e.testAccountMask}（已脱敏）</p>}
-          {e.steps.map((s) => (
-            <div key={s.index}>
-              {s.index}. {s.title} <small>{s.timestamp}</small>
-              {s.screenshotRef && (
-                <details>
-                  <summary>查看截图</summary>
-                  <img style={{ maxWidth: '100%' }} loading="lazy" alt={s.title} src={src(s.screenshotRef)} />
-                </details>
-              )}
-            </div>
-          ))}
-          {e.videoRef && (
-            <details>
-              <summary>查看录屏</summary>
-              <video controls preload="none" style={{ maxWidth: '100%' }} src={src(e.videoRef)} />
-            </details>
-          )}
-          {context.canReturn && context.returnForRepair && (
-            <div className="wi-line">
-              <textarea
-                aria-label="打回原因"
-                placeholder="填写打回原因"
-                value={reason}
-                onChange={(ev) => setReason(ev.target.value)}
-              />
-              <button disabled={state === 'sending' || !reason.trim()} onClick={() => void send()}>
-                打回
-              </button>
-              {state === 'error' && <small role="alert">打回失败，请刷新检查权限与工作状态。</small>}
-            </div>
-          )}
-        </section>
-      )}
+      <ExecutionChecks context={context}>
+        {e && context.canReturn && context.returnForRepair && (
+          <div className="wi-line">
+            <textarea
+              aria-label="打回原因"
+              placeholder="填写打回原因"
+              value={reason}
+              onChange={(ev) => setReason(ev.target.value)}
+            />
+            <button disabled={state === 'sending' || !reason.trim()} onClick={() => void send()}>
+              打回
+            </button>
+            {state === 'error' && <small role="alert">打回失败，请刷新检查权限与工作状态。</small>}
+          </div>
+        )}
+      </ExecutionChecks>
     </>
   );
 }
