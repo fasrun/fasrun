@@ -300,7 +300,7 @@ export function createWorkLifecycle(deps: Deps) {
     const send = await prepareDispatch(
       event,
       work,
-      intake?.decisionCard.blockingReason || work.title,
+      (work.description ?? intake?.decisionCard.blockingReason) || work.title,
       undefined,
       event.template.executorChain.find((c) => c.executor === run.executorKey)?.model,
     );
@@ -527,13 +527,13 @@ export function createWorkLifecycle(deps: Deps) {
           createdBy: actorId,
         });
       const versions = await orch.listControlFlowVersions(orgId, workId);
-      const front = versions.find((v) => v.phase === 'front' && v.versionNumber === 1);
+      const front = versions.findLast((v) => v.phase === 'front');
       const launch = WorkLaunchSchema.safeParse(front?.planDocument.metadata?.['launch']).data;
       const routedLevel = front?.planDocument.metadata?.['specLevel'];
       const specLevel =
         launch?.specLevel ?? (routedLevel === 'small' || routedLevel === 'clarify' ? routedLevel : 'standard');
       const intake = (await entry.listTodos({ orgId, workId })).find((t) => t.gateId === 'intake:' + workId);
-      const goal = redactNodeText(intake?.decisionCard.blockingReason || work.title);
+      const goal = redactNodeText((work.description ?? intake?.decisionCard.blockingReason) || work.title);
       const config = await knowledge.getLatestFasfileCache(orgId, repo);
       const policy = policyFor(config?.rawContent ?? '');
       const processId = work.processTemplateId;
@@ -886,8 +886,9 @@ export function createWorkLifecycle(deps: Deps) {
           } catch {
             const key =
               front &&
-              (steps.find((s) => s.cfvId === front.id && s.metadata['specKeys'])?.metadata['specKeys'] as
-                Record<string, string> | undefined);
+              (steps.find(
+                (s) => versions.some((v) => v.phase === 'front' && v.id === s.cfvId) && s.metadata['specKeys'],
+              )?.metadata['specKeys'] as Record<string, string> | undefined);
             const path = key?.[layer.contentDataRef];
             return path ? Buffer.from((await deps.storage.get(path)) ?? []).toString() : '';
           }
@@ -1969,7 +1970,9 @@ export function createWorkLifecycle(deps: Deps) {
       if (selected !== 'approve' && decision !== 'approve') return;
       if (work.phase === 'front' && specPr) return;
       if (work.phase === 'front' && front)
-        for (const s of steps.filter((s) => s.cfvId === front.id && s.status === 'waiting_gate')) {
+        for (const s of steps.filter(
+          (s) => (s.cfvId === front.id || todo.gateId.endsWith(':' + s.cfvId)) && s.status === 'waiting_gate',
+        )) {
           await setStep(s, 'completed');
           if (typeof s.metadata['spanId'] === 'string')
             await recorder.recordStepRun({

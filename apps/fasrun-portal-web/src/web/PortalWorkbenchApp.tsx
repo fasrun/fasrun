@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
 import { LoginRedirect, redirectToLogin } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
+import { QuickComposer, WizardLeaveDialog, type Draft } from './WorkComposer.js';
 import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from './TenantPage.js';
 import { GettingStarted, firstVisit, useGettingStarted } from './shell/GettingStarted.js';
 import { portalApi, createAssistantClient, livePaths, type WorkbenchSummary } from './api/portal-api.js';
@@ -549,7 +550,7 @@ function Workspace({
   }, []);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing || document.querySelector('.wc-dialog')) return;
       if (event.key === 'Escape' || event.metaKey || event.ctrlKey || event.key === '?') setTip(null);
       const cmd = event.metaKey || event.ctrlKey;
       if (event.key === 'Escape') {
@@ -1940,10 +1941,76 @@ function Workspace({
     : (groups.flatMap((g) => g.links).find((link) => link.item.path === currentPath)?.label ??
       (resolution.status === 'ok' ? resolution.page.title : msg('个人工作台')));
 
+  const draftScope = JSON.stringify([orgId, teamId, persona.memberId]);
+  const quickSnapshot = useRef<Draft | undefined>(undefined);
+  const wizardSnapshot = useRef<Draft | undefined>(undefined);
+  const [retained, setRetained] = useState<{ scope: string; draft: Draft }>();
+  const retainedDraft = retained?.scope === draftScope ? retained.draft : undefined;
+  useEffect(() => {
+    quickSnapshot.current = undefined;
+    wizardSnapshot.current = undefined;
+    setRetained(undefined);
+  }, [draftScope]);
+  const [composer, setComposer] = useState<{
+    scope: string;
+    open: boolean;
+    draft?: Draft;
+    wizard?: Draft;
+  }>();
+  const local = composer?.scope === draftScope ? composer : undefined;
+  const startWizard = useCallback(
+    (title: string, copy?: Draft) => {
+      navigate('/works/new', () =>
+        setComposer({
+          scope: draftScope,
+          open: false,
+          ...(copy ? { wizard: copy } : title ? { wizard: { title } } : {}),
+        }),
+      );
+    },
+    [navigate, draftScope],
+  );
   const handleCreateWork = () => {
-    navigate('/works/new');
+    if (!live || admin) return navigate('/works/new');
+    if (!showCreateWork) return;
+    setCommandPaletteOpen(false);
+    setPopup('');
+    setComposer({ ...local, scope: draftScope, open: true });
   };
-
+  useEffect(() => {
+    if (!live || admin || !showCreateWork || local?.open || panel || dialog || popup || commandPaletteOpen || shortcuts)
+      return;
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.key.toLowerCase() !== 'c' ||
+        document.querySelector('[role=dialog],dialog[open],[role=listbox]') ||
+        [document.activeElement, e.target].some(
+          (el) =>
+            el instanceof Element &&
+            el.closest('input,textarea,select,[role=textbox],[contenteditable]:not([contenteditable=false])'),
+        )
+      )
+        return;
+      e.preventDefault();
+      setComposer((prev) => ({ ...(prev?.scope === draftScope ? prev : {}), scope: draftScope, open: true }));
+    }
+    window.addEventListener('keydown', shortcut, true);
+    return () => window.removeEventListener('keydown', shortcut, true);
+  }, [live, admin, showCreateWork, local?.open, panel, dialog, popup, commandPaletteOpen, shortcuts, draftScope]);
+  useEffect(() => {
+    if (
+      composer &&
+      (composer.scope !== draftScope ||
+        (!composer.open && !composer.draft && composer.wizard && currentPath !== '/works/new'))
+    )
+      setComposer(undefined);
+  }, [currentPath, composer, draftScope]);
   const mini = shell.collapsed && !isMobile;
   const visibleNodes = platformOnly ? [] : scopedState.nodes;
   const total = live ? (counts?.totalNodes ?? 0) : visibleNodes.length;
@@ -2041,7 +2108,27 @@ function Workspace({
     onSelectScope: handleSelectScope,
   };
   const scopes = admin ? portalScopes.adminScopes : portalScopes.workbenchScopes;
+  const canQuickCreate = live && !admin && showCreateWork;
   const commands = [
+    ...(canQuickCreate
+      ? [
+          {
+            label: '快捷发起工作',
+            hint: 'C',
+            testId: 'cmd-create-work',
+            section: '工作',
+            icon: <Plus size={16} />,
+            run: handleCreateWork,
+          },
+          {
+            label: '完整新建工作',
+            testId: 'cmd-full-create-work',
+            section: '工作',
+            icon: <Plus size={16} />,
+            run: () => startWizard(''),
+          },
+        ]
+      : []),
     ...groups.flatMap(({ group, links }) =>
       links.map(({ item, Icon, label }) => ({
         label,
@@ -2096,7 +2183,12 @@ function Workspace({
         [msg('登记团队预算放行'), msg('查看团队预算与成本'), '/admin/budgets', <ShellIcon key="coin" name="coin" />],
       ] as const)
     : ([
-        [msg('新建执行工作'), msg('投递至当前团队执行队列'), '/works/new', <Plus key="plus" size={16} />],
+        [
+          live ? '完整新建工作' : msg('新建执行工作'),
+          msg('投递至当前团队执行队列'),
+          '/works/new',
+          <Plus key="plus" size={16} />,
+        ],
         [msg('从规格模板创建'), msg('复用团队标准规格与验收清单'), '/specs', <ShellIcon key="spec" name="fileText" />],
         [msg('发起代码评审 (PR)'), msg('触发 AI 预审与端到端验证'), '/repos', <ShellIcon key="pr" name="gitBranch" />],
         [
@@ -2775,6 +2867,12 @@ function Workspace({
                     />
                   ) : live && livePaths.includes(currentPath) ? (
                     <TenantPage
+                      {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
+                      rememberWizard={(value) => {
+                        wizardSnapshot.current = value;
+                        if (!value) setRetained(undefined);
+                      }}
+                      startWizard={startWizard}
                       onQuickJump={() => setCommandPaletteOpen(true)}
                       key={
                         isWorkPage(currentPath)
@@ -2958,24 +3056,91 @@ function Workspace({
             <p>{msg('⌘ / Ctrl + K 全局命令面板')}</p>
             <p>{msg('⌘ / Ctrl + \\ 折展侧栏')}</p>
             <p>{msg('⌘ / Ctrl + J AI 助手')}</p>
+            {canQuickCreate && (
+              <>
+                <p>C 快捷发起工作</p>
+                <p>⌘↵ 快捷弹窗直接提交</p>
+              </>
+            )}
             <p>{msg('? 快捷键一览')}</p>
             <p>{msg('Esc 关闭当前浮层')}</p>
           </ConfirmDialog>
         )}
-        {dialog && (
-          <ConfirmDialog
-            testId="shell-confirm"
-            title={dialog.title}
-            confirmLabel={dialog.confirmLabel}
-            {...(dialog.word ? { word: dialog.word } : {})}
-            onClose={() => setDialog(null)}
-            onConfirm={() => {
+        {dialog && live && currentPath === '/works/new' && dialog.title === msg('未保存草稿') ? (
+          <WizardLeaveDialog
+            resume={() => setDialog(null)}
+            leave={(keep) => {
+              const draft = wizardSnapshot.current;
+              if (keep && !draft) return;
+              setRetained(keep && draft ? { scope: draftScope, draft } : undefined);
               setDialog(null);
               dialog.run();
+              if (keep) notify('草稿已保留，本次会话中再次新建工作可继续编辑。');
             }}
-          >
-            <p>{dialog.message}</p>
-          </ConfirmDialog>
+          />
+        ) : (
+          dialog && (
+            <ConfirmDialog
+              testId="shell-confirm"
+              title={dialog.title}
+              confirmLabel={dialog.confirmLabel}
+              {...(dialog.word ? { word: dialog.word } : {})}
+              onClose={() => setDialog(null)}
+              onConfirm={() => {
+                setDialog(null);
+                dialog.run();
+              }}
+            >
+              <p>{dialog.message}</p>
+            </ConfirmDialog>
+          )
+        )}
+        {live && showCreateWork && local?.open && (
+          <QuickComposer
+            session={authSession}
+            key={draftScope}
+            seed={local.draft}
+            remember={(draft) => {
+              quickSnapshot.current = draft;
+            }}
+            connectRepo={() => navigate('/repos', () => setComposer(undefined))}
+            close={(draft) =>
+              setComposer({
+                scope: draftScope,
+                open: false,
+                ...(draft ? { draft } : {}),
+                ...(local.wizard ? { wizard: local.wizard } : {}),
+              })
+            }
+            expand={(wizard) => navigate('/works/new', () => setComposer({ scope: draftScope, open: false, wizard }))}
+            created={(id, stay) => {
+              setComposer({
+                scope: draftScope,
+                open: stay,
+                ...(local.wizard ? { wizard: local.wizard } : {}),
+              });
+              inbox.refresh();
+              shell.toast({
+                id: 'work-created-' + id,
+                tone: 'success',
+                duration: 8000,
+                message: '工作已创建',
+                action: {
+                  label: '查看工作 ↗',
+                  run: () =>
+                    navigate('/works/detail?work=' + encodeURIComponent(id), () => {
+                      // A previous success can still be visible while the next draft is being written.
+                      const next = quickSnapshot.current;
+                      setComposer((prev) =>
+                        prev?.open && prev.scope === draftScope
+                          ? { ...prev, open: false, ...(next?.goal || next?.title ? { draft: next } : {}) }
+                          : prev,
+                      );
+                    }),
+                },
+              });
+            }}
+          />
         )}
         <ToastStack
           items={shell.toasts}
@@ -2990,7 +3155,7 @@ function Workspace({
               : scopedState
           }
           actions={actions}
-          canCreateWork={showCreateWork}
+          canCreateWork={showCreateWork && !canQuickCreate}
           onClose={() => setCommandPaletteOpen(false)}
           onNavigate={navigate}
           onSubmitFullSearch={(q) => {

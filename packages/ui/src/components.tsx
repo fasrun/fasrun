@@ -304,6 +304,7 @@ export interface ShellToast {
   tone: 'success' | 'info' | 'warning' | 'error' | 'loading';
   duration?: number;
   undo?: () => void;
+  action?: { label: string; run: () => void };
 }
 function Toast({ item, dismiss }: { item: ShellToast; dismiss: (id: string) => void }) {
   const [paused, setPaused] = useState(false);
@@ -341,6 +342,18 @@ function Toast({ item, dismiss }: { item: ShellToast; dismiss: (id: string) => v
     >
       <Icon size={17} />
       <span>{item.message}</span>
+      {item.action && (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            dismiss(item.id);
+            item.action?.run();
+          }}
+        >
+          {item.action.label}
+        </Button>
+      )}
       {item.undo && (
         <Button
           size="xs"

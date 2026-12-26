@@ -1,5 +1,7 @@
 // PostgreSQL repository for work, work_discussion_link, control_flow_version, step_run, and data_object (SF-5 T011, D-12).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { routedFrontPlan, type WorkflowDecision } from '../application/intake-service.js';
+import { computeStructureSignature, type WorkLaunch } from '@fasrun/plugin-orchestration-common';
 import { formatWorkKey, newId } from '@fasrun/contracts-core';
 import type {
   ControlFlowSource,
@@ -23,7 +25,7 @@ import type {
   WorkStatus,
   WorkType,
 } from '@fasrun/plugin-orchestration-common';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import {
   controlFlowVersion,
   dataObject,
@@ -226,6 +228,14 @@ export interface OrchestrationRepository {
     readonly version: number;
     readonly title: string;
     readonly description: string;
+    readonly revision?: {
+      launch: WorkLaunch;
+      workflow: WorkflowDecision | string | undefined;
+      workType: WorkType;
+      callMode: WorkCallMode;
+      maxReplans: number;
+      actorId: string;
+    };
   }): Promise<WorkRecord | undefined>;
   updateWork(input: {
     readonly orgId: string;
@@ -492,7 +502,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
               eq(controlFlowVersion.orgId, orgId),
               eq(controlFlowVersion.workId, work.id),
               eq(controlFlowVersion.phase, 'front'),
-              eq(controlFlowVersion.versionNumber, 1),
+              sql`${controlFlowVersion.versionNumber} = (select max(front.version_number) from orchestration.control_flow_version front where front.org_id = ${work.orgId} and front.work_id = ${work.id} and front.phase = 'front')`,
             ),
           )
           .where(
@@ -582,12 +592,40 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       });
     },
 
-    async editWorkDetails({ orgId, workId, version, title, description }) {
+    async editWorkDetails({ orgId, workId, version, title, description, revision }) {
+      // The caller holds the same organization transaction and lock as lifecycle dispatch.
+      let config = {};
+      if (revision) {
+        const { launch, workflow, callMode, workType, maxReplans, actorId } = revision;
+        const processTemplateId = typeof workflow === 'string' ? workflow : (workflow?.id ?? null);
+        const plan = routedFrontPlan(processTemplateId ?? 'wf-front-1.0.0', launch.specLevel, launch);
+        if (typeof workflow === 'object') plan.metadata = { ...plan.metadata, workflowMatch: workflow };
+        const cfv = await this.appendControlFlowVersion({
+          orgId,
+          workId,
+          phase: 'front',
+          source: 'workflow',
+          planDocument: plan,
+          validationOk: true,
+          validationIssues: [],
+          structureSignature: computeStructureSignature(plan),
+          changeReason: 'workbench_configuration_updated',
+          createdBy: actorId,
+        });
+        config = { currentCfvId: cfv.id, processTemplateId, workType, callMode, maxReplans };
+      }
       return database.withOrg(orgId, async (tx) => {
         const [updated] = await tx
           .update(work)
-          .set({ title, description, updatedAt: new Date(), version: version + 1 })
-          .where(and(eq(work.orgId, orgId), eq(work.id, workId), eq(work.version, version)))
+          .set({ ...config, title, description, updatedAt: new Date(), version: version + 1 })
+          .where(
+            and(
+              eq(work.orgId, orgId),
+              eq(work.id, workId),
+              eq(work.version, version),
+              notInArray(work.status, ['completed', 'cancelled']),
+            ),
+          )
           .returning();
         return updated ? toWork(updated) : undefined;
       });

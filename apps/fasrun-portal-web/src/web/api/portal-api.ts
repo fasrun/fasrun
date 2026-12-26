@@ -6,7 +6,7 @@ import type {
   IssuedPersonalAccessToken,
 } from '@fasrun/plugin-identity-common';
 import { currentUserName, personName } from '../member-display.js';
-import type { CreateWorkPageProps, InspectorContext } from '@fasrun/plugin-orchestration-web';
+import type { CreateWorkFormValues, CreateWorkPageProps, InspectorContext } from '@fasrun/plugin-orchestration-web';
 import type { MachineList, MachineRun } from '@fasrun/plugin-environment-web';
 import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
@@ -90,6 +90,7 @@ export interface WorkbenchSummary {
 }
 export class TodoConflict extends Error {}
 export class WorkEditConflict extends Error {}
+export class WorkArchived extends WorkEditConflict {}
 export type WorkContext = InspectorContext;
 export interface Work extends TicketReference {
   reviewPrs?: WorkContext['reviewPrs'];
@@ -105,6 +106,11 @@ export interface Work extends TicketReference {
   latestExecutionId?: string | null;
   latestRun?: { id?: string; executionCode?: string; status: string; attemptNumber: number };
   launch?: { specLevel?: string; reference?: { id: string; kind: string }; branch?: string };
+  configurationStage?: 'open' | 'drafted' | 'locked';
+  automaticWorkflow?: boolean;
+  processTemplateId?: string | null;
+  workType?: CreateWorkFormValues['workType'];
+  maxReplans?: number;
   callMode?: 'team_api' | 'personal_subscription';
   costCents?: number;
   triggerMemberName?: string;
@@ -222,8 +228,14 @@ async function request<T>(
         code: typeof code === 'string' ? code : undefined,
       });
     }
-    if (response.status === 409 && url.startsWith(works + '/') && url.endsWith('/details'))
-      throw new WorkEditConflict('工作已更新。当前草稿已保留，请重新打开编辑抽屉核对最新内容。');
+    if (response.status === 409 && url.startsWith(works + '/') && url.endsWith('/details')) {
+      if (
+        response.headers.get('content-type')?.includes('json') &&
+        (JSON.parse(text) as { code?: string }).code === 'orchestration.work_archived'
+      )
+        throw new WorkArchived('已结束的工作已封存，不可编辑。');
+      throw new WorkEditConflict('工作已更新。当前草稿已保留，请重新打开编辑窗口核对最新内容。');
+    }
     if (response.status === 409 && url.endsWith('/resolve'))
       throw new TodoConflict('该待办已由其他渠道处理，正在刷新。');
     if (response.status === 403) throw Error('当前账号无此操作权限。');
@@ -315,6 +327,8 @@ interface Proposal extends Omit<Policy, 'status'> {
   createdAt: string;
 }
 interface BudgetUsage {
+  warnTriggered?: boolean;
+  hardLimitTriggered?: boolean;
   policy: { orgId: string; scopeType: string; scopeRefId: string; monthlyLimit: number; currency?: string };
   teamApiSpendUsd?: number;
   usagePct: number;
@@ -801,13 +815,72 @@ export const portalApi = {
       undefined,
       { repo },
     ),
+  async workRequiredChecks(this: void, repo: string, signal: AbortSignal) {
+    const { fasfile } = await request<{ fasfile: Cache }>(
+      knowledge + 'fasfile?repo=' + encodeURIComponent(repo),
+      signal,
+    );
+    if (fasfile.repo !== repo) return null;
+    // buildFasfileConstraintsSummary serializes array-valued gates as JSON in this section.
+    const summary = fasfile.parsedSummary.constraintsSummary;
+    if (typeof summary !== 'string') return null;
+    const sections = summary.split(/^## /m).filter((section) => section.startsWith('Quality Gates\n'));
+    if (sections.length !== 1) return null;
+    const lines = sections[0]!.split('\n').filter((line) => line.startsWith('- required_checks: '));
+    if (lines.length !== 1) return null;
+    try {
+      const checks: unknown = JSON.parse(lines[0]!.slice('- required_checks: '.length));
+      return Array.isArray(checks) &&
+        checks.every((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        ? [...new Set(checks)]
+        : null;
+    } catch {
+      return null;
+    }
+  },
+  async workSpecReferences(this: void, repo: string, signal: AbortSignal) {
+    const catalog = await request<Awaited<ReturnType<CatalogSource['load']>>['catalog']>(
+      specRoot + 'catalog?repo=' + encodeURIComponent(repo),
+      signal,
+    );
+    if (catalog.repo !== repo) throw Error('仓库范围已改变');
+    return catalog.capabilities.flatMap((c) => c.requirements.map(({ id, title }) => ({ id, title })));
+  },
+  async workScheduleAccount(
+    scope: { orgId: string; teamId: string; repo: string; projectId: string; id: string },
+    signal: AbortSignal,
+  ) {
+    type Schedule = typeof scope & { enabled: boolean; serviceAccountId: string };
+    const { items } = await request<{ items: Schedule[] }>(
+      '/api/orchestration/v1/schedules?' + new URLSearchParams({ teamId: scope.teamId }).toString(),
+      signal,
+    );
+    const rule = items.find(
+      (r) =>
+        r.enabled &&
+        r.id === scope.id &&
+        r.orgId === scope.orgId &&
+        r.teamId === scope.teamId &&
+        r.repo === scope.repo &&
+        r.projectId === scope.projectId,
+    );
+    return rule?.serviceAccountId || null;
+  },
   workCreateOptions: (teamId: string, repo: string, signal: AbortSignal) =>
     request<Awaited<ReturnType<NonNullable<CreateWorkPageProps['loadOptions']>>>>(
       '/api/orchestration/v1/work-create-options?' + new URLSearchParams({ teamId, repo }).toString(),
       signal,
     ),
   create: (input: object, key: string) => request<{ work: Work }>(works, undefined, input, key),
-  editWork: (id: string, input: { version: number; title: string; description: string }) =>
+  editableWork: (id: string, signal: AbortSignal) =>
+    request<Omit<Work, 'launch'> & { launch?: CreateWorkFormValues['launch'] }>(
+      works + '/' + encodeURIComponent(id) + '?edit=1',
+      signal,
+    ),
+  editWork: (
+    id: string,
+    input: { version: number } & Parameters<NonNullable<CreateWorkPageProps['edit']>['save']>[0],
+  ) =>
     request<{ id: string; version: number }>(
       works + '/' + encodeURIComponent(id) + '/details',
       undefined,

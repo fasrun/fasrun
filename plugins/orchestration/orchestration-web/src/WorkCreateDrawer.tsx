@@ -1,5 +1,9 @@
-import { matchWorkflowTemplate, workflowSummary } from '@fasrun/plugin-knowledge-common';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { wizardStyles } from './WorkComposerWizardStyles.js';
+import { ComposerNodes, nodeStyles } from './WorkComposerNodes.js';
+import { QuickDescription } from './QuickDescription.js';
+import { WorkComposerMarkdown } from './WorkComposerMarkdown.js';
+import { matchWorkflowTemplate, workflowStages, workflowSummary } from '@fasrun/plugin-knowledge-common';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   executorUnavailable,
   eligibleModels,
@@ -14,12 +18,16 @@ import {
   type WorkLaunch,
 } from '@fasrun/plugin-orchestration-common';
 import {
+  ArrowLeft,
   Button,
   Select,
   ConfirmDialog,
   FileText,
   MessageSquare,
   Calendar,
+  Book,
+  Zap,
+  X,
   Plug,
   Search,
   Server,
@@ -37,10 +45,25 @@ import {
 } from '@fasrun/ui';
 import type { CreateWorkPageProps, CreateWorkTypeOption, CreateWorkRepoOption } from './CreateWorkPage.js';
 import type { ModelCallMode } from './types.js';
+import {
+  GateBadges,
+  useRequiredChecks,
+  LockedIcon,
+  ComposerStep,
+  ComposerSummary,
+  QuickRoute,
+  composerStyles,
+} from './WorkComposerLayout.js';
 import { workCreateStyles } from './work-create-styles.js';
 
 type Props = CreateWorkPageProps & { workTypes: readonly { value: CreateWorkTypeOption; label: string }[] };
 type Reference = WorkCreateOptions['references'][number];
+function quickWorkType(label: string) {
+  return label.split('与')[0]!.replace('开发', '');
+}
+function quickLevel(level: WorkLaunch['specLevel']) {
+  return level === 'standard' ? '标准规格' : specLevels.find((o) => o.id === level)!.title;
+}
 const specLevels = [
   {
     id: 'small',
@@ -93,6 +116,13 @@ const sourceDetails = {
 function sourceText(r: Reference) {
   return r.kind === 'chat' ? '来自 Fasrun 对话 · ' + r.title : r.label;
 }
+function ruleLabel(r: Reference) {
+  if (r.kind === 'webhook') return '[Webhook] ' + r.title + ' (' + r.label + ')';
+  // The catalog carries the cron expression, timezone and rule name in one label.
+  const [expr, rest] = r.label.split('（', 2);
+  return rest ? '[Cron] ' + r.title + ' (' + expr + ')' : '[Cron] ' + r.label;
+}
+const ruleKey = (r: Reference) => JSON.stringify([r.kind, r.repo, r.id]);
 const repoKey = ({ teamId, repo }: CreateWorkRepoOption) => JSON.stringify([teamId, repo]);
 
 function Step({
@@ -250,6 +280,37 @@ function MachineChoices({
   );
 }
 
+function RuleInfo({ rule, teamId, load }: { rule: Reference; teamId: string; load: Props['loadScheduleAccount'] }) {
+  const [account, setAccount] = useState<string | null>();
+  const { kind, id, repo } = rule;
+  useEffect(() => {
+    if (kind !== 'schedule' || !load) return;
+    const controller = new AbortController();
+    void load(teamId, repo, id, controller.signal)
+      .catch(() => null)
+      .then((value) => {
+        if (!controller.signal.aborted) setAccount(value);
+      });
+    return () => controller.abort();
+  }, [kind, load, teamId, repo, id]);
+  return (
+    <>
+      <span title="仅关联来源，本次仍由当前成员发起">
+        服务账号：
+        <strong>
+          {kind === 'webhook'
+            ? '不适用（仅关联事件）'
+            : !load || account === null
+              ? '暂不可用'
+              : (account ?? '读取中…')}
+        </strong>
+      </span>
+      <span>
+        幂等去重：<strong>同一草稿提交重试复用请求键</strong>
+      </span>
+    </>
+  );
+}
 function useCatalog(load: Props['loadOptions'], teamId: string, repo: string) {
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: WorkCreateOptions }>();
@@ -278,12 +339,16 @@ function useCatalog(load: Props['loadOptions'], teamId: string, repo: string) {
 }
 
 function WorkFields({
+  expanded = false,
+  editor,
   title,
   goal,
   setTitle,
   setGoal,
   children,
 }: {
+  expanded?: boolean;
+  editor?: ReactNode;
   title: string;
   goal: string;
   setTitle: (v: string) => void;
@@ -293,7 +358,15 @@ function WorkFields({
   return (
     <>
       <label className="field-block">
-        <span className="field-label">标题</span>
+        <span className="field-label">
+          {expanded ? (
+            <>
+              工作标题 <span style={{ color: 'var(--fasrun-color-danger)' }}>*</span>
+            </>
+          ) : (
+            '标题'
+          )}
+        </span>
         <input
           id="wc-title"
           name="title"
@@ -303,23 +376,25 @@ function WorkFields({
           maxLength={500}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="用一句话说清目标，如：结算单增加多币种展示"
+          placeholder={expanded ? '一句话说清要做什么' : '用一句话说清目标，如：结算单增加多币种展示'}
         />
       </label>
       <div className="field-block">
         <label className="field-label" htmlFor="wc-goal">
-          描述
+          {expanded ? '目标与验收标准（Markdown）' : '描述'}
         </label>
-        <textarea
-          className="field-input"
-          id="wc-goal"
-          name="goal"
-          data-testid="create-work-goal"
-          maxLength={4000}
-          value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          placeholder="补充验收口径、边界条件或参考规范..."
-        />
+        {editor ?? (
+          <textarea
+            className="field-input"
+            id="wc-goal"
+            name="goal"
+            data-testid="create-work-goal"
+            maxLength={4000}
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+            placeholder="补充验收口径、边界条件或参考规范..."
+          />
+        )}
         {children}
       </div>
     </>
@@ -379,10 +454,15 @@ function EditWorkForm({
 }
 
 export function WorkCreateDrawer(props: Props) {
-  return props.edit ? <EditWorkForm {...props} edit={props.edit} /> : <NewWorkForm {...props} />;
+  return props.edit && !props.composer ? <EditWorkForm {...props} edit={props.edit} /> : <NewWorkForm {...props} />;
 }
 
 function NewWorkForm({
+  composer,
+  seed,
+  edit,
+  quick,
+  orgName,
   teams,
   repos,
   workTypes,
@@ -393,31 +473,47 @@ function NewWorkForm({
   onDraftChange,
   onCancel,
   onSubmit,
+  rememberWizard,
+  loadSpecs,
+  loadRequiredChecks,
+  loadBudget,
+  loadScheduleAccount,
+  loadMachineDetails,
   loadOptions,
   processOptions,
 }: Props) {
-  const initial = repos.find((r) => r.teamId === defaultTeamId) ?? repos[0]!;
+  const saved = seed?.launch;
+  const restored = seed?.editorState;
+  const locked = !!edit && edit.stage !== 'drafted' && edit.stage !== 'open';
+  const initial =
+    repos.find((r) => r.repo === seed?.repo && r.teamId === seed.teamId) ??
+    repos.find((r) => r.teamId === defaultTeamId) ??
+    repos[0]!;
   const [target, setTarget] = useState(initial);
   const { repo, defaultAutonomyLevel: autonomyLevel } = target;
   const teamId = target.teamId ?? defaultTeamId ?? teams[0]?.teamId ?? '';
   const teamName = teams.find((t) => t.teamId === teamId)?.teamName ?? '';
   const { data, loading, failed, reload } = useCatalog(loadOptions, teamId, repo);
-  const [kind, setKind] = useState<Reference['kind']>('ticket');
-  const [reference, setReference] = useState<Reference>();
-  const [query, setQuery] = useState('');
-  const [title, setTitle] = useState(initialTitle.slice(0, 500));
-  const [goal, setGoal] = useState('');
-  const [workType, setWorkType] = useState<CreateWorkTypeOption>('feature');
-  const [process, setProcess] = useState('');
-  const [levelOverride, setLevelOverride] = useState<WorkLaunch['specLevel']>();
+  const [kind, setKind] = useState<Reference['kind']>(restored?.kind ?? saved?.reference?.kind ?? 'ticket');
+  const [reference, setReference] = useState<Reference | undefined>(restored?.reference);
+  const [direct, setDirect] = useState(restored?.direct ?? (!!composer && !saved?.reference));
+  const [query, setQuery] = useState(restored?.query ?? '');
+  const [title, setTitle] = useState((seed?.title ?? initialTitle).slice(0, 500));
+  const [goal, setGoal] = useState(seed?.goal ?? '');
+  const [quickMention, setQuickMention] = useState(false);
+  const [workType, setWorkType] = useState<CreateWorkTypeOption>(seed?.workType ?? 'feature');
+  const [process, setProcess] = useState(seed?.processTemplateKey ?? '');
+  const [levelOverride, setLevelOverride] = useState<WorkLaunch['specLevel'] | undefined>(
+    restored ? restored.levelOverride : saved?.specLevel,
+  );
   const catalog = data?.processes;
-  const [override, setOverride] = useState(false);
+  const [override, setOverride] = useState(!!saved?.overrideWorkflowExecutors);
   const routed = catalog?.items.some((item) => item.conditions !== undefined);
   const routeAt = (specLevel: WorkLaunch['specLevel']) =>
     matchWorkflowTemplate(catalog?.items ?? [], {
       workType,
       specLevel,
-      source: reference?.kind ?? 'workbench',
+      source: saved?.reference?.kind ?? reference?.kind ?? 'workbench',
       repoFallbackWorkflowId: catalog?.repoFallbackWorkflowId ?? catalog?.defaultId ?? null,
     });
   // Preview the same level that will be sent, including a non-standard default from a fallback.
@@ -431,8 +527,10 @@ function NewWorkForm({
       : target.defaultProcessKey;
   const processId = process || defaultProcessId;
   const activeFlow = catalog?.items.find((item) => item.id === processId);
+  const wizard = composer === 'wizard';
   const grouped = !!activeFlow?.stepExecutors && Object.keys(activeFlow.stepExecutors).length > 0;
-  const single = !grouped || override;
+  const showOverride = grouped || (wizard && !!activeFlow);
+  const single = !showOverride || override;
   const applicable =
     catalog?.items.filter((item) => !item.applicableWorkTypes?.length || item.applicableWorkTypes.includes(workType)) ??
     [];
@@ -457,9 +555,23 @@ function NewWorkForm({
     setProcess('');
   }
 
-  const [replans, setReplans] = useState('2');
-  const [callMode, setCallMode] = useState<ModelCallMode>('team_api');
-  const [end, setEnd] = useState<WorkLaunch['endMode']>('open_pr');
+  const [replans, setReplans] = useState(restored?.replans ?? String(seed?.maxReplans ?? 2));
+  const [preferredMode, setCallMode] = useState<ModelCallMode>(seed?.callMode ?? 'team_api');
+  const hasPersonal = data?.nodes.some((n) => n.online && n.personal);
+  const hasTeam = data?.nodes.some((n) => n.online && n.teamApi);
+  const callMode =
+    !quick || !data
+      ? preferredMode
+      : hasPersonal && !hasTeam
+        ? 'personal_subscription'
+        : !hasPersonal
+          ? 'team_api'
+          : preferredMode;
+  const preference = quick?.savePreference;
+  useEffect(() => {
+    if (data && preference) preference(teamId, repo, callMode);
+  }, [data, preference, teamId, repo, callMode]);
+  const [end, setEnd] = useState<WorkLaunch['endMode']>(saved?.endMode === 'spec_only' ? 'spec_only' : 'open_pr');
   const [advanced, setAdvanced] = useState(false);
   const [confirm, setConfirm] = useState<{ title: string; label: string; text: string; apply: () => void }>();
   const [error, setError] = useState('');
@@ -467,12 +579,20 @@ function NewWorkForm({
   const submitting = useRef(false);
 
   const personal = callMode === 'personal_subscription';
-  const [nodeId, setNodeId] = useState<string | null>(null);
-  const [executor, setExecutor] = useState<WorkExecutor | 'auto'>('auto');
+  const [nodeId, setNodeId] = useState<string | null>(
+    saved?.placement && saved.placement !== 'auto' ? saved.placement.nodeId : null,
+  );
+  const [executor, setExecutor] = useState<WorkExecutor | 'auto'>(saved?.executor ?? 'auto');
 
-  const [choice, setChoice] = useState('auto');
-  const [customId, setCustomId] = useState('');
-  const [chosenEffort, setEffort] = useState<WorkEffort>();
+  const originalModel = saved?.modelSelection;
+  const [choice, setChoice] = useState(
+    restored?.choice ??
+      (originalModel?.mode === 'explicit' ? 'id:' + originalModel.model : (originalModel?.mode ?? 'auto')),
+  );
+  const [customId, setCustomId] = useState(restored?.customId ?? '');
+  const [chosenEffort, setEffort] = useState<WorkEffort | undefined>(
+    originalModel?.mode === 'explicit' ? originalModel.reasoningEffort : undefined,
+  );
   const activeExecutor = executor === 'auto' ? (data?.executorKey ?? 'codex') : executor;
   const executorName = workExecutorNames[activeExecutor];
   const restricted = data?.modelRestricted ?? !!data?.allowedModels?.length;
@@ -555,7 +675,7 @@ function NewWorkForm({
   }
   const machine = data?.nodes.find((n) => n.id === nodeId);
   const machineName = machine?.name ?? '自动调度';
-  const personalAvailable = machine ? machine.personal : data?.nodes.some((n) => n.personal);
+  const personalAvailable = quick ? hasPersonal : machine ? machine.personal : data?.nodes.some((n) => n.personal);
   function chooseMachine(n?: Machine) {
     const mode = !n ? callMode : personal && !n.personal ? 'team_api' : !n.teamApi ? 'personal_subscription' : callMode;
     const apply = () => {
@@ -575,37 +695,150 @@ function NewWorkForm({
       });
   }
 
-  const branch = data?.branch || '默认分支';
+  const branch = (edit && saved?.branch) || data?.branch || '默认分支';
   const location = repo + '@' + branch;
-  const endLabel = clarify ? '澄清分级后结束' : end === 'spec_only' ? '只产出规格' : '开 PR，等待评审';
+  const endLabel = wizard
+    ? clarify
+      ? '仅澄清输出结论'
+      : end === 'spec_only'
+        ? '仅产出规格 PR'
+        : '打开 PR 并等待合并'
+    : clarify
+      ? '澄清分级后结束'
+      : end === 'spec_only'
+        ? '只产出规格'
+        : '开 PR，等待评审';
   const candidates = data?.references.filter((r) => r.kind === kind) ?? [];
   const matches = candidates.filter((r) =>
     (sourceText(r) + ' ' + r.title + ' ' + r.id).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const suggestions = kind === 'ticket' && !matches.length ? candidates : matches;
+  const checks = useRequiredChecks(repo, wizard ? loadRequiredChecks : undefined, !!data);
+  const ruleSource = wizard && (kind === 'schedule' || kind === 'webhook');
+  const rules = wizard ? (data?.references.filter((r) => r.kind === 'schedule' || r.kind === 'webhook') ?? []) : [];
+  const selectedRule = ruleSource && reference ? rules.find((r) => ruleKey(r) === ruleKey(reference)) : undefined;
+  type Specs = Awaited<ReturnType<NonNullable<Props['loadSpecs']>>>;
+  const [specCatalog, setSpecCatalog] = useState(() => new Map<string, Specs>());
+  const [failedCatalog, setFailedCatalog] = useState<string>();
+  const catalogKey = JSON.stringify([teamId, repo]);
+  const cached = specCatalog.get(catalogKey);
+  useEffect(() => {
+    if (!loadSpecs || cached || (!wizard && !quickMention)) return;
+    const controller = new AbortController();
+    setFailedCatalog(undefined);
+    void loadSpecs(repo, controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted) setSpecCatalog((prev) => new Map(prev).set(catalogKey, items));
+      },
+      () => {
+        if (!controller.signal.aborted) setFailedCatalog(catalogKey);
+      },
+    );
+    return () => controller.abort();
+  }, [wizard, quickMention, loadSpecs, repo, catalogKey, cached]);
+  const currentSpecs = loadSpecs ? (cached ?? (failedCatalog === catalogKey ? null : undefined)) : undefined;
+  const references = [
+    ...(data?.knowledge ?? []).map((k) => ({ token: '「' + k.title + '」', label: '知识与工作流 · ' + k.title })),
+    ...(currentSpecs ?? []).map((s) => ({ token: '#' + s.id, label: '现行规格 · ' + s.title })),
+  ];
+  const selectedReferences = new Set(goal.split(/\s+/));
+  const selectedLines = new Set(goal.split('\n'));
+  const selectedToken = (token: string) =>
+    selectedLines.has('参考规范：' + token) ||
+    (token.startsWith('#') ? selectedReferences.has(token) : goal.includes(token));
+  function toggleReference(token: string) {
+    const row = '参考规范：' + token;
+    const lines = goal.split('\n');
+    if (lines.includes(row)) {
+      setGoal(lines.filter((line) => line !== row).join('\n'));
+    } else if (goal.length + (goal ? '\n' : '').length + row.length <= 4000) {
+      setGoal(goal ? goal + '\n' + row : row);
+    } else return setError('插入后描述将超过 4000 字。');
+    setError('');
+  }
   const source = sources.find((s) => s[0] === kind)!;
-  const dirty = !!(
-    reference ||
-    query ||
-    title !== initialTitle.slice(0, 500) ||
-    goal ||
-    kind !== 'ticket' ||
-    repoKey(initial) !== repoKey(target) ||
-    executor !== 'auto' ||
-    selection !== 'auto' ||
-    workType !== 'feature' ||
-    override ||
-    !!process ||
-    (routed ? levelOverride !== undefined : level !== defaultLevel) ||
-    replans !== '2' ||
-    nodeId ||
-    personal ||
-    end !== 'open_pr'
-  );
+  const changes = [
+    title !== initialTitle && '标题',
+    goal !== (seed?.goal ?? '') && '说明',
+    workType !== seed?.workType && '工作类型',
+    level !== saved?.specLevel && '规格层级',
+    process !== (seed?.processTemplateKey ?? '') && '工作流',
+    nodeId !== (saved?.placement && saved.placement !== 'auto' ? saved.placement.nodeId : null) && '执行节点',
+    callMode !== seed?.callMode && '调用方式',
+    (executor !== (saved?.executor ?? 'auto') || override !== !!saved?.overrideWorkflowExecutors) && '执行器',
+    (selection !== (originalModel?.mode ?? 'auto') ||
+      (originalModel?.mode === 'explicit' &&
+        (model !== originalModel.model || chosenEffort !== originalModel.reasoningEffort))) &&
+      '模型',
+    (clarify ? 'clarify_only' : end) !== saved?.endMode && '交付策略',
+    Number(replans) !== seed?.maxReplans && '重规划次数',
+  ];
+  const changed = changes.slice(0, locked ? 2 : changes.length).filter(Boolean);
+  const configChanged = !locked && changes.slice(2).some(Boolean);
+  const dirty = quick
+    ? !!(title || goal)
+    : edit
+      ? changed.length > 0
+      : !!(
+          (seed && title) ||
+          reference ||
+          query ||
+          title !== initialTitle.slice(0, 500) ||
+          goal ||
+          kind !== 'ticket' ||
+          repoKey(initial) !== repoKey(target) ||
+          executor !== 'auto' ||
+          selection !== 'auto' ||
+          workType !== 'feature' ||
+          override ||
+          !!process ||
+          (routed ? levelOverride !== undefined : level !== defaultLevel) ||
+          replans !== '2' ||
+          nodeId ||
+          personal ||
+          end !== 'open_pr'
+        );
   useEffect(() => {
     onDraftChange?.(dirty);
   }, [dirty, onDraftChange]);
+  const compactDraft = {
+    teamId,
+    repo,
+    title,
+    goal,
+    workType,
+    callMode,
+    launch: {
+      placement: 'auto',
+      executor: 'auto',
+      permission: 'policy',
+      specLevel: level,
+      endMode: clarify ? 'clarify_only' : 'open_pr',
+    },
+  } as const;
+  useEffect(() => {
+    if (quick) quick.remember(compactDraft);
+    if (composer === 'wizard' && rememberWizard) {
+      rememberWizard({
+        ...compactDraft,
+        processTemplateKey: process,
+        editorState: { direct, kind, reference, query, replans, choice, customId, levelOverride },
+        launch: {
+          ...compactDraft.launch,
+          modelSelection:
+            selection === 'explicit'
+              ? { mode: 'explicit', model, ...(chosenEffort ? { reasoningEffort: chosenEffort } : {}) }
+              : { mode: selection },
+          executor,
+          placement: nodeId ? { nodeId } : 'auto',
+          endMode: end,
+          overrideWorkflowExecutors: override,
+        },
+      });
+    }
+  });
   function reset() {
+    setDirect(!!composer);
     setNodeId(null);
     setExecutor('auto');
     resetModel();
@@ -627,7 +860,7 @@ function NewWorkForm({
   }
   function changeRepo(next: CreateWorkRepoOption, ref?: Reference) {
     const changed = repoKey(target) !== repoKey(next);
-    const billing = changed && personal;
+    const billing = changed && personal && !quick && next.teamId !== target.teamId;
     const overwrite = ref?.kind === 'ticket' && (!!title.trim() || !!goal.trim());
     const apply = () => {
       if (changed) {
@@ -636,9 +869,11 @@ function NewWorkForm({
         resetModel();
         setTarget(next);
         setLevelOverride(undefined);
-        setCallMode('team_api');
+        if (quick) setCallMode(callMode);
+        else if (billing) setCallMode('team_api');
       }
       resetWorkflow();
+      if (ref) setKind(ref.kind);
       setReference(ref);
       setQuery(ref?.label ?? '');
       setError('');
@@ -676,7 +911,12 @@ function NewWorkForm({
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || submitting.current || loading || failed || confirm) return;
+    if (busy || submitting.current || confirm) return;
+    if (edit && !configChanged) {
+      if (dirty && title.trim() && goal.length <= 4000) edit.save({ title: title.trim(), description: goal.trim() });
+      return;
+    }
+    if (loading || failed) return;
     if (!title.trim()) {
       setError('请填写工作标题。');
       body.current?.querySelector<HTMLInputElement>('#wc-title')?.focus();
@@ -702,8 +942,10 @@ function NewWorkForm({
       setError('关联来源已失效，请重新选择。');
       return;
     }
-    if (!reference && (query.trim() || kind !== 'ticket')) {
-      setError('请选择已授权来源，或切回工单并清空检索内容以直接发起。');
+    if (!edit && !reference && (query.trim() || kind !== 'ticket' || (composer && !direct))) {
+      setError(
+        wizard ? '请选择已授权来源，或切回「站内直提」。' : '请选择已授权来源，或切回工单并清空检索内容以直接发起。',
+      );
       return;
     }
     if (nodeId && (!machine?.online || !(personal ? machine.personal : machine.teamApi))) {
@@ -744,7 +986,7 @@ function NewWorkForm({
     queueMicrotask(() => {
       submitting.current = false;
     });
-    onSubmit({
+    const values: Parameters<Props['onSubmit']>[0] = {
       teamId,
       teamName,
       repo,
@@ -765,18 +1007,1369 @@ function NewWorkForm({
                   : selection === 'cli_default'
                     ? { mode: 'cli_default' }
                     : { mode: 'auto' },
+              ...(saved?.reference ? { reference: saved.reference } : {}),
+              ...(saved?.stepExecutors ? { stepExecutors: saved.stepExecutors } : {}),
               ...(reference ? { reference: { kind, id: reference.id } } : {}),
-              ...(data.branch ? { branch: data.branch } : {}),
+              ...(edit ? (saved?.branch ? { branch: saved.branch } : {}) : data.branch ? { branch: data.branch } : {}),
               placement: nodeId ? { nodeId } : 'auto',
               executor: single ? executor : 'auto',
-              ...(grouped && override ? { overrideWorkflowExecutors: true } : {}),
+              ...(showOverride && override ? { overrideWorkflowExecutors: true } : {}),
               permission: 'policy',
               specLevel: level,
               endMode: clarify ? 'clarify_only' : end,
             },
           }
         : {}),
-    });
+    };
+
+    if (edit)
+      edit.save({
+        title: values.title,
+        description: values.goal,
+        configuration: {
+          launch: values.launch!,
+          processTemplateId: values.processTemplateKey || null,
+          workType,
+          callMode,
+          maxReplans: values.maxReplans,
+        },
+      });
+    else onSubmit(values);
+  }
+  function chooseReference(r: Reference) {
+    const next = repos.find((x) => x.repo === r.repo && x.teamId === teamId);
+    if (next) changeRepo(next, r);
+    else setError('来源对应仓库不可用。');
+  }
+  const sourceFields = (
+    <>
+      <div className="seg-bar" role="group" aria-label="来源">
+        {composer && (
+          <button
+            type="button"
+            className={'seg-tab' + (direct ? ' active' : '')}
+            aria-pressed={direct}
+            onClick={() => {
+              setDirect(true);
+              changeRepo(target);
+              setKind('ticket');
+            }}
+          >
+            站内直提
+          </button>
+        )}
+        {sources.map(([value, label, Icon]) => {
+          if (wizard && value === 'webhook') return null;
+          const groupedRules = wizard && value === 'schedule';
+          const active = !direct && (groupedRules ? ruleSource : kind === value);
+          return (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={active}
+              className={'seg-tab' + (active ? ' active' : '')}
+              onClick={() => {
+                if (active) return;
+                setDirect(false);
+                setQuery('');
+                const choices = groupedRules ? rules : (data?.references.filter((r) => r.kind === value) ?? []);
+                const selected =
+                  value !== 'ticket' && choices.length === 1 && choices[0]?.repo === repo ? choices[0] : undefined;
+                setKind(selected?.kind ?? value);
+                setReference(selected);
+                setError('');
+              }}
+            >
+              {!composer && <Icon size={14} aria-hidden />}
+              {groupedRules ? '定时 / Webhook 规则' : composer && value === 'ticket' ? '第三方工单' : label}
+            </button>
+          );
+        })}
+      </div>
+      {direct ? (
+        <div className="ticket-match-bar">默认空来源，无需关联外部系统即可直接发起工作。</div>
+      ) : ruleSource ? (
+        <div className="wc-rule-field" title={selectedRule?.label}>
+          <Select
+            aria-label="定时 / Webhook 规则"
+            value={selectedRule ? ruleKey(selectedRule) : ''}
+            disabled={loading || !rules.length}
+            onValueChange={(key) => {
+              const rule = rules.find((r) => ruleKey(r) === key);
+              if (rule) chooseReference(rule);
+            }}
+          >
+            <option value="" disabled>
+              {loading
+                ? '正在加载仓库选项…'
+                : failed
+                  ? '选项加载失败，请重试。'
+                  : rules.length
+                    ? '请选择规则'
+                    : '暂无可关联的规则'}
+            </option>
+            {rules.map((r) => (
+              <option key={ruleKey(r)} value={ruleKey(r)}>
+                {ruleLabel(r)}
+              </option>
+            ))}
+          </Select>
+          <div className="wc-rule-info" role="status">
+            {loading ? (
+              '正在读取当前仓库的授权来源…'
+            ) : failed ? (
+              <button className="mini-chip" type="button" onClick={() => reload()}>
+                重新加载
+              </button>
+            ) : selectedRule ? (
+              <RuleInfo
+                key={teamId + ruleKey(selectedRule)}
+                rule={selectedRule}
+                teamId={teamId}
+                load={loadScheduleAccount}
+              />
+            ) : !rules.length ? (
+              '仅显示当前仓库中有权查看的已启用定时规则和已受理的 Webhook 事件。'
+            ) : (
+              '选择规则后可查看服务账号与幂等去重方式。'
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="field-block">
+          <label className="field-label" htmlFor="wc-source">
+            {source[3]}
+          </label>
+          <div className={kind === 'ticket' ? 'search-field-wrap' : 'wc-origin ' + kind}>
+            {kind === 'ticket' && <Search size={15} aria-hidden />}
+            <input
+              id="wc-source"
+              className="field-input"
+              placeholder={
+                kind === 'ticket'
+                  ? '输入工单号或关键词，如 PAY-2307'
+                  : data && !candidates.length
+                    ? sourceDetails[kind].empty
+                    : sourceDetails[kind].placeholder
+              }
+              autoComplete="off"
+              value={reference ? sourceText(reference) : query}
+              onChange={(e) => {
+                setError('');
+                setQuery(e.target.value);
+                setReference(undefined);
+              }}
+            />
+          </div>
+          <div className="ticket-match-bar" aria-live="polite">
+            {loading ? (
+              '正在加载仓库选项…'
+            ) : failed ? (
+              <>
+                选项加载失败，请重试。
+                <button
+                  type="button"
+                  className="mini-chip"
+                  onClick={() => {
+                    body.current?.querySelector<HTMLInputElement>('#wc-source')?.focus();
+                    reload();
+                  }}
+                >
+                  重新加载
+                </button>
+              </>
+            ) : reference && kind === 'ticket' ? (
+              <>
+                <span>{reference.title}</span>
+                <button
+                  type="button"
+                  className="mini-chip"
+                  onClick={() => {
+                    setReference(undefined);
+                    setQuery('');
+                  }}
+                >
+                  取消关联
+                </button>
+              </>
+            ) : (
+              <>
+                <span>
+                  {kind === 'ticket'
+                    ? !candidates.length
+                      ? '暂无可关联工单，可留空直接发起。'
+                      : query.trim() && !matches.length
+                        ? '未匹配到已有工单，可输入工单号或点击右侧工单载入'
+                        : '可输入工单号或点击右侧工单载入，也可留空直接发起。'
+                    : query && !reference && !matches.length
+                      ? '没有匹配的记录，请检查输入或重新选择。'
+                      : sourceDetails[kind].hint}
+                </span>
+                {!reference && (
+                  <span className="ticket-quick-chips">
+                    {suggestions.slice(0, kind === 'ticket' ? 3 : 6).map((r) => (
+                      <button
+                        type="button"
+                        key={r.id}
+                        className="mini-chip"
+                        title={r.title}
+                        onClick={() => chooseReference(r)}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+  const repoFields = (
+    <>
+      <div className="two-col-fields wc-repo-fields">
+        <label className="field-block">
+          <span className="field-label">{composer ? '目标仓库' : '仓库'}</span>
+          <Select
+            aria-label="仓库"
+            data-testid="create-work-repo"
+            disabled={!!edit}
+            value={repoKey(target)}
+            onValueChange={(value) => {
+              const next = repos.find((r) => repoKey(r) === value);
+              if (next && value !== repoKey(target)) changeRepo(next);
+            }}
+          >
+            {repos.map((r) => (
+              <option key={repoKey(r)} value={repoKey(r)}>
+                {repos.some((other) => other.repo === r.repo && other.teamId !== r.teamId)
+                  ? (teams.find((t) => t.teamId === r.teamId)?.teamName ?? r.teamId) + ' / ' + r.repo
+                  : r.repo}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="field-block">
+          <span className="field-label" title="当前使用仓库同步分支，暂不支持切换">
+            {composer ? '同步分支（只读）' : '基于分支'}
+          </span>
+          {wizard ? (
+            <span className="wc-branch" title="跟随仓库默认同步分支">
+              <output aria-label="基于分支" title={branch}>
+                {loading ? '加载中…' : branch}
+              </output>
+              <LockedIcon />
+            </span>
+          ) : (
+            <Select aria-label="基于分支" disabled value={branch}>
+              <option value={branch}>{loading ? '加载中…' : branch}</option>
+            </Select>
+          )}
+        </label>
+      </div>
+    </>
+  );
+  const shortTypes = { feature: '新功能', bug: '缺陷', maintenance: '维护', exploration: '调研' };
+  const changeType = (v: string) => {
+    setWorkType(v as CreateWorkTypeOption);
+    resetWorkflow();
+    if (edit?.stage !== 'drafted') setLevelOverride(undefined);
+  };
+  const wizardContext = (
+    <>
+      <div className="wc-classification">
+        <div className="field-block">
+          <span className="field-label">工作类型</span>
+          <div className="seg-bar" role="group" aria-label="工作类型" data-testid="create-work-type">
+            {workTypes.map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                className={'seg-tab' + (workType === t.value ? ' active' : '')}
+                aria-pressed={workType === t.value}
+                onClick={() => {
+                  if (t.value !== workType) changeType(t.value);
+                }}
+              >
+                {shortTypes[t.value]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field-block">
+          <span className="field-label">规格层级</span>
+          <div className="seg-bar" role="group" aria-label="规格层级">
+            {specLevels.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                data-testid={'create-work-level-' + l.id}
+                title={allowed.includes(l.id) ? l.description : '当前工作流未启用此层级。'}
+                disabled={!allowed.includes(l.id)}
+                className={'seg-tab' + (level === l.id ? ' active' : '')}
+                aria-pressed={level === l.id}
+                onClick={() => {
+                  setLevelOverride(l.id);
+                  setOverride(false);
+                }}
+              >
+                {quickLevel(l.id)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="field-block">
+        <span className="field-label">上下文引用（知识与工作流 / 现行规格）</span>
+        <div className="wc-context-chips">
+          {references.map(({ token, label }) => {
+            const inline = selectedToken(token) && !selectedLines.has('参考规范：' + token);
+            return (
+              <button
+                type="button"
+                key={token}
+                title={inline ? '正文已引用，请在正文中修改' : token}
+                aria-pressed={selectedToken(token)}
+                disabled={inline}
+                onClick={() => toggleReference(token)}
+              >
+                {label}
+              </button>
+            );
+          })}
+          {currentSpecs === null
+            ? '现行规格暂不可用'
+            : loadSpecs && !currentSpecs
+              ? '正在读取现行规格…'
+              : !references.length
+                ? '暂无可引用的知识或规格'
+                : null}
+        </div>
+      </div>
+    </>
+  );
+  const typeField = (
+    <>
+      <label className="field-block">
+        <span className="field-label">工作类型</span>
+        <Select aria-label="工作类型" data-testid="create-work-type" value={workType} onValueChange={changeType}>
+          {workTypes.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </Select>
+      </label>
+    </>
+  );
+  const flowSelection = (
+    <label className="field-block">
+      <span className="field-label">工作流</span>
+      <Select
+        aria-label="工作流"
+        data-testid="create-work-process"
+        value={routed ? process : processId}
+        onValueChange={(value) => {
+          if (value !== process || !routed) {
+            setOverride(false);
+            setProcess(value);
+            if (edit?.stage !== 'drafted') setLevelOverride(undefined);
+            setError('');
+          }
+        }}
+      >
+        {flows?.map((p) => (
+          <option key={p.key} value={p.key}>
+            {wizard && !p.key ? '自动匹配（推荐）' : p.label}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+  const singleLabel = executor === 'auto' ? '自动' : executor === 'agy' ? 'AGY' : executorName;
+  const assignments = workflowStages(activeFlow?.stepExecutors);
+  const flowField = wizard ? (
+    <div className="wc-flow" data-testid="workflow-stages">
+      <div>
+        <span role="status">
+          <small title={routing.reason}>
+            {process ? '手动指定' : routing.fallbackUsed ? '兜底匹配' : '自动匹配 · ' + routing.reason}
+          </small>
+          <strong>{activeFlow?.name ?? '自动匹配工作流'}</strong>
+        </span>
+        {flowSelection}
+      </div>
+      <div>
+        <span>
+          阶段分工：
+          <strong>
+            {assignments
+              .map((stage) => {
+                const label = single
+                  ? singleLabel
+                  : !stage.configured || stage.executor === '自动选择'
+                    ? '自动'
+                    : stage.executor;
+                return stage.label + ' ' + label;
+              })
+              .join(' → ')}
+          </strong>
+        </span>
+        <a href="/knowledge" target="_blank" rel="noreferrer">
+          去知识与工作流调整 ↗
+        </a>
+      </div>
+    </div>
+  ) : (
+    <>
+      {flowSelection}
+      {routed && !process && (
+        <p className="policy-note" role="status">
+          自动匹配工作流：{routing.matched?.name ?? '—'} · {routing.reason}
+        </p>
+      )}
+    </>
+  );
+  const nodeFields = (
+    <>
+      <MachineChoices key={repoKey(target)} nodes={data?.nodes ?? []} selectedId={nodeId} choose={chooseMachine} />
+    </>
+  );
+  const billingFields = (
+    <div className="field-block">
+      <span className="field-label">模型调用方式</span>
+      <div className="option-grid-2">
+        <Choice
+          testId="create-work-callmode-personal"
+          icon={KeyRound}
+          title="个人订阅（本机）"
+          selected={personal}
+          onClick={personalAvailable ? () => selectMode('personal_subscription') : undefined}
+        >
+          {personalAvailable
+            ? wizard
+              ? '本机订阅，不计入团队预算。凭据保留在自己的机器上。'
+              : '仅用于你发起的工作，凭据保留在自己的机器上，不计入团队预算。'
+            : machine
+              ? '所选节点不支持使用你的个人订阅。'
+              : '暂无在线且支持个人订阅的自有节点。'}
+        </Choice>
+        <Choice
+          testId="create-work-callmode-team"
+          icon={Plug}
+          title="团队 API"
+          selected={!personal}
+          onClick={machine && !machine.teamApi ? undefined : () => selectMode('team_api')}
+        >
+          经模型网关调用，计入团队预算。执行器只拿短时令牌。
+        </Choice>
+      </div>
+    </div>
+  );
+  const executionFields = (
+    <>
+      {wizard && billingFields}
+      {wizard && showOverride && (
+        <label className="wc-single-toggle">
+          <span>
+            <strong>仅本次改用单一执行器</strong>默认关闭，打开后可临时覆盖为单一执行器与节点实报模型
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label="仅本次改用单一执行器"
+            checked={override}
+            onChange={(e) => setOverride(e.currentTarget.checked)}
+          />
+        </label>
+      )}
+      {!wizard && grouped && (
+        <div className="field-block" data-testid="workflow-stages">
+          <div className="policy-note">
+            按工作流「{activeFlow.name}」阶段分工执行
+            <br />
+            {workflowSummary(activeFlow.stepExecutors, ' → ')}
+            <br />
+            <a href="/knowledge">前往知识与工作流调整</a>
+          </div>
+          <label>
+            <input type="checkbox" checked={override} onChange={(event) => setOverride(event.currentTarget.checked)} />{' '}
+            仅本次改用单一执行器
+          </label>
+        </div>
+      )}
+      {single && (
+        <div className="wc-single-fields">
+          <div className="seg-bar" role="group" aria-label="执行器">
+            {(wizard
+              ? (['auto', 'claude-code', 'codex', 'agy'] as const)
+              : (['claude-code', 'codex', 'agy', 'auto'] as const)
+            ).map((key) => {
+              const reason = key === 'auto' ? undefined : executorUnavailable(data?.nodes ?? [], nodeId, key, personal);
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  className={'seg-tab' + (executor === key ? ' active' : '') + (key === 'auto' ? ' dark-text' : '')}
+                  aria-pressed={executor === key}
+                  disabled={!!reason}
+                  title={reason}
+                  onClick={() => chooseExecutor(key)}
+                >
+                  {!wizard &&
+                    (key === 'auto' ? (
+                      <Settings size={14} />
+                    ) : (
+                      <ProviderLogo
+                        platform={key === 'agy' ? 'google-antigravity' : key}
+                        size={{ 'claude-code': 17, codex: 15, agy: 21 }[key]}
+                      />
+                    ))}
+                  {wizard
+                    ? key === 'auto'
+                      ? '自动'
+                      : key === 'agy'
+                        ? 'AGY'
+                        : workExecutorNames[key]
+                    : key === 'auto'
+                      ? '按团队策略自动选择'
+                      : workExecutorNames[key]}
+                </button>
+              );
+            })}
+          </div>
+          <div className="two-col-fields">
+            <label className="field-block">
+              <span className="field-label">模型</span>
+              <Select
+                aria-label="模型"
+                disabled={!data}
+                value={choice}
+                onValueChange={(next) => {
+                  setChoice(next);
+                  setEffort(undefined);
+                  setError('');
+                }}
+              >
+                <option value="auto">自动按复杂度选择（推荐）</option>
+                {localAllowed && <option value="cli_default">跟随本机 CLI 默认</option>}
+                {models.map((m) => (
+                  <option key={m.id} value={'id:' + m.id}>
+                    {m.label && m.label !== m.id ? m.label + ' · ' + m.id : m.id}
+                    {wizard &&
+                    eligibleModels(data?.nodes ?? [], activeExecutor, nodeId, personal)?.some(
+                      (item) => item.id === m.id,
+                    )
+                      ? '（节点实报）'
+                      : ''}
+                  </option>
+                ))}
+                <option value="custom">自定义模型 ID…</option>
+              </Select>
+            </label>
+            {!wizard && (
+              <label className="field-block">
+                <span className="field-label">权限</span>
+                <Select aria-label="权限" disabled>
+                  <option>按组织与仓库策略执行</option>
+                </Select>
+              </label>
+            )}
+            {choice === 'custom' && (
+              <label className="field-block">
+                <span className="field-label">模型 ID</span>
+                <input
+                  aria-label="模型 ID"
+                  className="field-input"
+                  placeholder={'输入 ' + executorName + ' 模型 ID'}
+                  value={customId}
+                  maxLength={128}
+                  onChange={(e) => setCustomId(e.target.value)}
+                />
+              </label>
+            )}
+            {selection === 'explicit' && effort && (
+              <label className="field-block">
+                <span className="field-label">推理强度</span>
+                <Select aria-label="推理强度" value={effort} onValueChange={(next) => setEffort(next as typeof effort)}>
+                  {efforts.map((value) => (
+                    <option key={value} value={value}>
+                      {wizard
+                        ? '推理强度：' + { low: '低', medium: '均衡', high: '高', xhigh: '超高' }[value]
+                        : { low: '低', medium: '中', high: '高', xhigh: '超高' }[value]}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            )}
+          </div>
+          {data && selection !== 'explicit' && (
+            <p className="policy-note" aria-live="polite">
+              预计：{executorName} · {strategy}
+            </p>
+          )}
+        </div>
+      )}
+      {!wizard && billingFields}
+    </>
+  );
+  const cachedSpecs = useMemo(
+    () => (wizard && currentSpecs ? () => Promise.resolve(currentSpecs) : loadSpecs),
+    [wizard, currentSpecs, loadSpecs],
+  );
+  const workFields = (
+    <>
+      <WorkFields
+        editor={
+          composer ? (
+            <WorkComposerMarkdown
+              startInEditMode={wizard}
+              key={teamId + '/' + repo}
+              value={goal}
+              change={setGoal}
+              knowledge={data?.knowledge ?? []}
+              repo={repo}
+              loadSpecs={cachedSpecs}
+            />
+          ) : undefined
+        }
+        expanded={!!composer}
+        title={title}
+        goal={goal}
+        setTitle={setTitle}
+        setGoal={setGoal}
+      >
+        {!wizard && (
+          <p className="field-note">
+            {data?.knowledge.length ? '引用知识与工作流：' : '暂无可引用的知识条目'}
+            {data?.knowledge.map((g) => (
+              <button key={g.id} type="button" className="knowledge-ref-btn" onClick={() => insertKnowledge(g.title)}>
+                「{g.title}」
+              </button>
+            ))}
+          </p>
+        )}
+      </WorkFields>
+    </>
+  );
+  const depthFields = (
+    <>
+      <div className="field-block">
+        <span className="field-label">规格层级</span>
+        <div className="option-grid-3">
+          {specLevels.map((l) => (
+            <Choice
+              key={l.id}
+              icon={l.icon}
+              testId={'create-work-level-' + l.id}
+              title={l.title}
+              selected={level === l.id}
+              onClick={
+                allowed.includes(l.id)
+                  ? () => {
+                      setLevelOverride(l.id);
+                      setOverride(false);
+                    }
+                  : undefined
+              }
+            >
+              {allowed.includes(l.id) ? l.description : '当前工作流未启用此层级。'}
+            </Choice>
+          ))}
+        </div>
+        <p className="policy-note">
+          {activeFlow ? activeFlow.name + ' · v' + activeFlow.version : '自动匹配工作流'} · 可在「知识与工作流 →
+          工作流」中配置规格层级。
+        </p>
+      </div>
+      <button type="button" className="fr-form-toggle" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+        执行设置
+        <ChevronDown size={14} />
+      </button>
+      {advanced && (
+        <div className="two-col-fields">
+          <label className="field-block">
+            <span className="field-label">自主等级（组织上限 {orgMaxAutonomyLevel}）</span>
+            <input className="field-input" readOnly data-testid="create-work-autonomy" value={autonomyLevel} />
+          </label>
+          <label className="field-block">
+            <span className="field-label">最大重规划次数</span>
+            <input
+              className="field-input"
+              type="number"
+              required
+              min={0}
+              max={10}
+              step={1}
+              value={replans}
+              onChange={(e) => setReplans(e.target.value)}
+              data-testid="create-work-max-replans"
+            />
+          </label>
+        </div>
+      )}
+    </>
+  );
+  function chooseDelivery(value: WorkLaunch['endMode']) {
+    if (value === 'clarify_only') {
+      setLevelOverride('clarify');
+    } else {
+      if (clarify) setLevelOverride(allowed.includes('standard') ? 'standard' : 'small');
+      setEnd(value);
+    }
+  }
+  const wizardDelivery = (
+    <div className="wc-delivery">
+      <div className="wc-delivery-options">
+        {(
+          [
+            ['open_pr', '打开 PR 并等待合并', '默认 · 按仓库审批策略合并'],
+            ['spec_only', '仅产出规格 PR', '停在规格阶段，不编码'],
+            ['clarify_only', '仅澄清输出结论', '不产生代码改动'],
+          ] as const
+        ).map(([value, title, detail]) => {
+          const disabled = !data || !allowed.some((l) => (l === 'clarify') === (value === 'clarify_only'));
+          return (
+            <button
+              key={value}
+              type="button"
+              disabled={disabled}
+              title={disabled ? '当前工作流未启用对应规格层级' : detail}
+              aria-pressed={(clarify ? 'clarify_only' : end) === value}
+              onClick={() => chooseDelivery(value)}
+            >
+              <strong>{title}</strong>
+              {detail}
+            </button>
+          );
+        })}
+      </div>
+      <details className="wc-delivery-policy">
+        <summary title="展开执行设置">
+          <div>
+            自主合并等级：
+            <strong>
+              {autonomyLevel} ·{' '}
+              {autonomyLevel === 'L3' ? '按规则评估放行' : autonomyLevel === 'L2' ? '人工确认合并' : '人工审核'}
+              （受组织上限约束）
+            </strong>
+          </div>
+          <div>
+            CI 失败最大原分支续修次数：
+            <strong>{clarify || end === 'spec_only' ? '不涉及代码续修' : '按仓库策略（系统默认 2 次）'}</strong>
+          </div>
+        </summary>
+        <label>
+          最大重规划次数{' '}
+          <input
+            className="field-input"
+            type="number"
+            required
+            min={0}
+            max={10}
+            step={1}
+            value={replans}
+            onChange={(e) => setReplans(e.target.value)}
+            data-testid="create-work-max-replans"
+          />
+        </label>
+      </details>
+    </div>
+  );
+  const deliveryFields = (
+    <>
+      {clarify ? (
+        <p className="policy-note" data-testid="create-work-clarify-end">
+          完成澄清与分级后结束，不生成规格、不开 PR。
+        </p>
+      ) : (
+        <div className="option-grid-3">
+          <Choice
+            icon={GitPullRequest}
+            title="开 PR，等待评审"
+            selected={end === 'open_pr'}
+            onClick={() => setEnd('open_pr')}
+          >
+            检查通过后提交评审，按仓库审批策略处理。
+          </Choice>
+          <Choice icon={GitMerge} title="评审后自动合并">
+            合并由审批策略决定，发起工作时不能指定。
+          </Choice>
+          <Choice
+            icon={FileText}
+            title="只产出规格"
+            selected={end === 'spec_only'}
+            onClick={data ? () => setEnd('spec_only') : undefined}
+          >
+            {data ? '停在「规格」阶段，不执行。' : '需要加载仓库选项。'}
+          </Choice>
+        </div>
+      )}
+    </>
+  );
+  const [showNodes, setShowNodes] = useState(false);
+  const confirmation = confirm && (
+    <ConfirmDialog
+      title={confirm.title}
+      confirmLabel={confirm.label}
+      onClose={() => setConfirm(undefined)}
+      onConfirm={() => {
+        confirm.apply();
+        setConfirm(undefined);
+      }}
+    >
+      {confirm.text}
+    </ConfirmDialog>
+  );
+  if (composer) {
+    const isQuick = composer === 'quick';
+    const nodes = data?.nodes ?? [];
+    const online = nodes.filter((n) => n.online);
+    const capacity = online.reduce((sum, n) => sum + Math.max(0, n.capacity - n.active), 0);
+    const flowName =
+      locked && !saved ? '未记录工作流' : (activeFlow?.name ?? (locked ? '未记录工作流' : '自动匹配工作流'));
+    const stages = grouped
+      ? assignments.filter((stage) => stage.configured).map((stage) => stage.label + ' ' + stage.executor)
+      : [];
+    const billing = locked && !saved ? '调用方式未记录' : personal ? '个人订阅' : '团队 API';
+    const gates = <GateBadges checks={failed ? null : checks} specFirst={!!activeFlow?.specFirst} />;
+    const sourceLabel =
+      locked && !saved
+        ? '原工作来源'
+        : (saved?.reference?.id ??
+          (direct ? '站内直提' : ruleSource ? '定时 / Webhook' : (reference?.label ?? source[1])));
+    const resetDraft = () =>
+      dirty
+        ? setConfirm({ title: '重置草稿', label: '重置', text: '将清空本次修改并恢复默认设置。', apply: reset })
+        : reset();
+    const blocked =
+      busy ||
+      goal.length > 4000 ||
+      ((!edit || configChanged) && (loading || failed)) ||
+      (edit && (!dirty || !title.trim()));
+    const notices = (
+      <>
+        {goal.length > 4000 && <div role="alert">说明不能超过 4000 字。</div>}
+        {failed && !locked && (
+          <div role="alert">
+            选项加载失败{' '}
+            <Button type="button" onClick={reload}>
+              重新加载
+            </Button>
+          </div>
+        )}
+        {(error || quick?.submitError) && (
+          <div role="alert" data-testid="create-work-error">
+            {error || quick?.submitError}
+          </div>
+        )}
+      </>
+    );
+    const quickButton = { height: 29, fontSize: 12.5, padding: '0 10px', gap: 6 };
+    const submitButton = (
+      <Button
+        type="submit"
+        size="sm"
+        variant="primary"
+        style={isQuick ? { ...quickButton, backgroundColor: 'var(--quick-primary)', border: 'none' } : undefined}
+        data-testid={edit ? 'edit-work-submit' : 'create-work-submit'}
+        disabled={!!blocked}
+      >
+        {edit ? (
+          '保存修改'
+        ) : isQuick ? (
+          <>
+            发起工作 <span className="wc-shortcut">⌘↵</span>
+          </>
+        ) : (
+          '确认发起工作'
+        )}
+      </Button>
+    );
+    const cancel = (
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={busy}
+        onClick={onCancel}
+        style={
+          isQuick
+            ? {
+                ...quickButton,
+                fontWeight: 500,
+                borderColor: 'var(--quick-border)',
+                backgroundColor: 'var(--quick-bg)',
+              }
+            : undefined
+        }
+      >
+        取消
+      </Button>
+    );
+    const close = (
+      <Button
+        variant="ghost"
+        type="button"
+        size="sm"
+        iconOnly={isQuick}
+        style={
+          isQuick
+            ? { width: 28, height: 28, color: 'var(--quick-close)', backgroundColor: 'var(--quick-bg)' }
+            : undefined
+        }
+        aria-label={edit ? '关闭编辑工作' : '关闭发起工作'}
+        onClick={onCancel}
+        disabled={busy}
+      >
+        {isQuick ? <X size={16} aria-hidden="true" /> : '✕'}
+      </Button>
+    );
+    const machineLabel = locked && !saved ? '未记录节点策略' : (machine?.name ?? (nodeId ? '已指定节点' : '自动调度'));
+    const lockedSummary = locked ? '配置已锁定' : undefined;
+    return (
+      <div className={'composer-surface composer-' + composer} data-testid="page-create-work">
+        <style>{workCreateStyles + composerStyles + (wizard ? nodeStyles + wizardStyles : '')}</style>
+        <form
+          className="wc-form"
+          data-fasrun-form=""
+          data-testid={edit ? 'edit-work-form' : 'create-work-form'}
+          aria-busy={!!busy}
+          onSubmit={submit}
+          noValidate={isQuick}
+          onKeyDown={(e) => {
+            if (!e.nativeEvent.isComposing && !confirm && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              if (!blocked) e.currentTarget.requestSubmit();
+            }
+          }}
+        >
+          {quick ? (
+            <div className="wc-quick-inner">
+              <div className="wc-top">
+                <span className="wc-crumb">
+                  {orgName} · {teamName}
+                </span>
+                <button
+                  type="button"
+                  className="wc-link"
+                  disabled={busy || loading}
+                  onClick={() => quick.expand(compactDraft)}
+                >
+                  <span>
+                    完整配置<span>（关联工单/定时/节点）</span>
+                  </span>
+                  <svg
+                    aria-hidden="true"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M7 17 17 7M7 7h10v10" />
+                  </svg>
+                </button>
+                {close}
+              </div>
+              <div className="wc-quick-body" inert={!!busy} ref={body}>
+                <div className="field-frame">
+                  {quick.clearRestored && (
+                    <div className="wc-restored" role="status">
+                      已恢复上次草稿 ·{' '}
+                      <button type="button" onClick={quick.clearRestored}>
+                        清空
+                      </button>
+                    </div>
+                  )}
+                  <div className="wc-copy">
+                    <input
+                      aria-label="标题"
+                      data-testid="create-work-title"
+                      id="wc-title"
+                      name="title"
+                      maxLength={500}
+                      required
+                      value={title}
+                      onChange={(e) => {
+                        setTitle(e.target.value);
+                        if (e.target.value.trim()) setError('');
+                      }}
+                      placeholder="一句话说清要做什么，例如：修复节点升级后模型未刷新"
+                    />
+                    <QuickDescription
+                      knowledge={data?.knowledge ?? []}
+                      specs={loadSpecs ? currentSpecs : []}
+                      change={setGoal}
+                      value={goal}
+                      notice={setError}
+                      onOpenChange={setQuickMention}
+                    />
+                  </div>
+                </div>
+                <div className="field-frame">
+                  <div className="wc-pills">
+                    <div className="wc-icon-pill">
+                      <Book size={14} aria-hidden="true" />
+                      <Select
+                        aria-label="仓库"
+                        value={repoKey(target)}
+                        onValueChange={(key) => {
+                          const next = repos.find((r) => repoKey(r) === key);
+                          if (next) changeRepo(next);
+                        }}
+                      >
+                        {repos.map((r) => (
+                          <option key={repoKey(r)} value={repoKey(r)}>
+                            {r.repo}
+                            {r === target ? ' @ ' + branch : ''}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <Select
+                      aria-label="工作类型"
+                      value={workType}
+                      onValueChange={(v) => {
+                        setWorkType(v as CreateWorkTypeOption);
+                        resetWorkflow();
+                        setLevelOverride(undefined);
+                      }}
+                    >
+                      {workTypes.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          类型：{quickWorkType(o.label)}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select
+                      aria-label="规格层级"
+                      value={level}
+                      onValueChange={(v) => setLevelOverride(v as WorkLaunch['specLevel'])}
+                    >
+                      {specLevels.map((o) => (
+                        <option key={o.id} value={o.id} disabled={!allowed.includes(o.id)}>
+                          深度：{quickLevel(o.id)}
+                        </option>
+                      ))}
+                    </Select>
+                    <div className="wc-icon-pill">
+                      {personal ? <KeyRound size={14} aria-hidden="true" /> : <Plug size={14} aria-hidden="true" />}
+                      <Select
+                        aria-label="调用方式"
+                        value={callMode}
+                        onValueChange={(v) => selectMode(v as ModelCallMode)}
+                      >
+                        <option disabled={!!hasPersonal && !hasTeam} value="team_api">
+                          团队 API
+                        </option>
+                        <option disabled={!personalAvailable} value="personal_subscription">
+                          个人订阅
+                        </option>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+                <QuickRoute
+                  key={teamId + '/' + repo}
+                  repo={repo}
+                  load={loadRequiredChecks}
+                  stages={stages}
+                  disabled={loading || failed || quickMention}
+                  typeLabel={quickWorkType(workTypes.find((o) => o.value === workType)?.label ?? workType)}
+                  depth={quickLevel(level)}
+                  fallback={routing.fallbackUsed ? routing.reason : undefined}
+                  specFirst={!!activeFlow?.specFirst}
+                >
+                  {loading ? (
+                    '正在加载仓库选项…'
+                  ) : (
+                    <>
+                      <Zap size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>
+                        自动匹配「<b>{flowName}</b>」·{' '}
+                        {stages.length ? stages.slice(0, 3).join(' → ') : executorName + ' ' + estimate}
+                      </span>
+                      {stages.length > 3 && <b className="wc-more">+{stages.length - 3}</b>}
+                      <span className="wc-dispatch">· 自动调度节点</span>
+                      <b className="wc-online" data-offline={!online.length}>
+                        ({online.length}/{nodes.length} 在线)
+                      </b>
+                    </>
+                  )}
+                </QuickRoute>
+                {data && !online.length && (
+                  <div className="wc-warning" role="status">
+                    当前无在线节点，提交后将进入排队
+                  </div>
+                )}
+                {data && preferredMode === 'personal_subscription' && !personal && (
+                  <div className="wc-warning" role="status">
+                    当前仓库没有可用的个人订阅节点，已切换至团队 API，费用计入团队预算。
+                  </div>
+                )}
+                {notices}
+              </div>
+              <div className="wc-actions">
+                <label>
+                  <input type="checkbox" checked={quick.keepOpen} onChange={quick.toggle} />{' '}
+                  <span>提交后继续发起下一条</span>
+                </label>
+                {cancel}
+                {submitButton}
+              </div>
+            </div>
+          ) : (
+            <div className="wc-edit-frame">
+              {edit ? (
+                <div>
+                  <div className="wc-top">
+                    <strong className="wc-edit-label">编辑工作</strong>
+                    <code>{edit.workKey}</code>
+                    <span className="wc-crumb">{edit.stateLabel}</span>
+                    <code>{repo}</code>
+                    {close}
+                  </div>
+                  <div className="wc-lock">
+                    {locked
+                      ? '执行配置已锁定，仅可修改标题与说明。保存后写入审计。'
+                      : edit.stage === 'drafted'
+                        ? '规格已起草，来源、仓库与规格层级已锁定。'
+                        : '来源与目标仓库已锁定，执行节点、工作内容、工作流与交付策略仍可调整。'}
+                  </div>
+                </div>
+              ) : (
+                <div className="wc-page-title">
+                  <button type="button" onClick={onCancel}>
+                    <ArrowLeft size={14} aria-hidden /> 返回我的工作
+                  </button>
+                  <h1>新建工作</h1>
+                </div>
+              )}
+              <div className="wc-scroll" ref={body} inert={!!busy}>
+                <div className="wc-columns">
+                  <div className="wc-steps">
+                    <ComposerStep index={1} summary={sourceLabel} locked={!!edit}>
+                      {edit ? <p>来源已锁定 · {sourceLabel}</p> : sourceFields}
+                    </ComposerStep>
+                    <ComposerStep
+                      index={2}
+                      summary={
+                        location +
+                        ' · ' +
+                        machineLabel +
+                        (wizard && !nodeId && data ? ' (' + online.length + '/' + nodes.length + ')' : '')
+                      }
+                      locked={locked}
+                    >
+                      {locked ? (
+                        <p>
+                          {location} · {machineLabel}
+                        </p>
+                      ) : (
+                        <>
+                          {repoFields}
+                          <div className="wc-gates">
+                            <span>Fasfile 门禁：</span>
+                            {gates}
+                          </div>
+                          {wizard ? (
+                            <ComposerNodes
+                              key={repoKey(target)}
+                              nodes={nodes}
+                              selected={machine}
+                              choose={chooseMachine}
+                              load={loadMachineDetails}
+                              required={
+                                single
+                                  ? executor === 'auto'
+                                    ? []
+                                    : [executor]
+                                  : [
+                                      ...new Set(
+                                        Object.values(activeFlow.stepExecutors ?? {})
+                                          .map((s) => s.executor)
+                                          .filter((key): key is WorkExecutor => key !== 'auto'),
+                                      ),
+                                    ]
+                              }
+                            />
+                          ) : (
+                            <>
+                              {' '}
+                              <div className="wc-stats">
+                                执行机器与调度模式{' '}
+                                <span>
+                                  {online.length}/{nodes.length} 在线 · {capacity} 空闲槽位
+                                </span>
+                              </div>
+                              <div className="two-col-fields">
+                                <Choice
+                                  icon={Settings}
+                                  selected={!nodeId}
+                                  title="自动调度（推荐）"
+                                  onClick={() => {
+                                    chooseMachine();
+                                    setShowNodes(false);
+                                  }}
+                                >
+                                  按团队策略与实时负载自动路由至健康节点。
+                                </Choice>
+                                <Choice
+                                  icon={Server}
+                                  selected={!!nodeId}
+                                  title="指定执行节点"
+                                  onClick={() => setShowNodes(!showNodes)}
+                                >
+                                  {machine?.name ?? '查看 ' + nodes.length + ' 台节点'}
+                                </Choice>
+                              </div>
+                              {showNodes && nodeFields}
+                              {!nodeId && (
+                                <div className="wc-route">自动池范围由团队策略决定，暂不支持指定个人或共享节点池。</div>
+                              )}
+                            </>
+                          )}
+                        </>
+                      )}
+                    </ComposerStep>
+                    <ComposerStep
+                      index={3}
+                      summary={
+                        locked
+                          ? '标题与说明可改 · 记审计'
+                          : wizard
+                            ? shortTypes[workType] +
+                              ' · ' +
+                              quickLevel(level) +
+                              ' · ' +
+                              references.filter((r) => selectedToken(r.token)).length +
+                              ' 项引用'
+                            : workTypes.find((o) => o.value === workType)?.label + ' · ' + levelSummary
+                      }
+                    >
+                      {workFields}
+                      {locked ? (
+                        <div className="two-col-fields" role="group" aria-label="工作类型与规格层级已锁定">
+                          <div className="wc-readonly">
+                            工作类型
+                            <span>
+                              {seed?.workType ? workTypes.find((o) => o.value === workType)?.label : '未记录'}
+                            </span>
+                          </div>
+                          <div className="wc-readonly">
+                            规格层级<span>{saved ? levelSummary : '未记录'}</span>
+                          </div>
+                        </div>
+                      ) : wizard ? (
+                        wizardContext
+                      ) : (
+                        <>
+                          {typeField}
+                          {edit?.stage === 'drafted' ? <p>已起草 · {levelSummary}</p> : depthFields}
+                        </>
+                      )}
+                    </ComposerStep>
+                    <ComposerStep index={4} summary={flowName + ' · ' + billing} locked={locked}>
+                      {locked ? (
+                        <p>
+                          {lockedSummary} · {billing}
+                        </p>
+                      ) : (
+                        <>
+                          {flowField}
+                          {executionFields}
+                        </>
+                      )}
+                    </ComposerStep>
+                    <ComposerStep index={5} summary={locked && !saved ? '交付方式未记录' : endLabel} locked={locked}>
+                      {locked ? <p>{saved ? endLabel : '交付方式未记录'}</p> : wizard ? wizardDelivery : deliveryFields}
+                    </ComposerStep>
+                  </div>
+                  {locked && !saved ? (
+                    <aside className="wc-summary">
+                      <section>工作配置已锁定，原发起配置不可用。</section>
+                    </aside>
+                  ) : (
+                    <ComposerSummary
+                      editing={!!edit}
+                      branch={branch}
+                      selectedNode={nodeId ? (machine?.online ?? false) : undefined}
+                      specFirst={!!activeFlow?.specFirst || !!checks?.includes('spec-first')}
+                      teamId={teamId}
+                      loadBudget={personal ? undefined : loadBudget}
+                      personal={personal}
+                      flow={activeFlow}
+                      gates={gates}
+                      flowName={flowName}
+                      level={level}
+                      end={endLabel}
+                      includeCode={!clarify && end === 'open_pr'}
+                      machine={machineLabel}
+                      online={online.length}
+                      total={nodes.length}
+                      capacity={capacity}
+                      strategy={
+                        locked
+                          ? billing
+                          : personal
+                            ? '本机订阅，不计入团队预算'
+                            : !single
+                              ? (activeFlow?.stepExecutors?.code_execute?.modelId ??
+                                (activeFlow?.stepExecutors?.code_execute?.executor &&
+                                activeFlow.stepExecutors.code_execute.executor !== 'auto'
+                                  ? workExecutorNames[activeFlow.stepExecutors.code_execute.executor] +
+                                    ' · 按工作流分工'
+                                  : executorName + ' ' + estimate + ' · 失败自动升档'))
+                              : selection === 'explicit'
+                                ? model
+                                : executorName + ' · ' + strategy
+                      }
+                      single={single}
+                      executor={
+                        executor === 'auto'
+                          ? wizard
+                            ? '自动'
+                            : '团队策略'
+                          : wizard && executor === 'agy'
+                            ? 'AGY'
+                            : executorName
+                      }
+                    >
+                      {!edit && (
+                        <>
+                          {notices}
+                          <div className="wc-actions">
+                            <Button type="button" size="sm" variant="secondary" onClick={resetDraft}>
+                              重置草稿
+                            </Button>
+                            {submitButton}
+                          </div>
+                        </>
+                      )}
+                    </ComposerSummary>
+                  )}
+                </div>
+              </div>
+              {edit && (
+                <div className="wc-actions">
+                  <span>{dirty ? '已修改 · ' + changed.join('、') : '暂无未保存修改'}</span>
+                  {notices}
+                  {cancel}
+                  {submitButton}
+                </div>
+              )}
+            </div>
+          )}
+        </form>
+        {confirmation}
+      </div>
+    );
   }
   return (
     <>
@@ -803,208 +2396,16 @@ function NewWorkForm({
                 : sourceDetails[kind].summary
             }
           >
-            <div className="seg-bar" role="group" aria-label="来源">
-              {sources.map(([value, label, Icon]) => (
-                <button
-                  type="button"
-                  key={value}
-                  aria-pressed={kind === value}
-                  className={'seg-tab' + (kind === value ? ' active' : '')}
-                  onClick={() => {
-                    if (kind !== value) {
-                      setKind(value);
-                      setQuery('');
-                      const choices = data?.references.filter((r) => r.kind === value) ?? [];
-                      setReference(value !== 'ticket' && choices.length === 1 ? choices[0] : undefined);
-                      setError('');
-                    }
-                  }}
-                >
-                  <Icon size={14} aria-hidden />
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="field-block">
-              <label className="field-label" htmlFor="wc-source">
-                {source[3]}
-              </label>
-              <div className={kind === 'ticket' ? 'search-field-wrap' : 'wc-origin ' + kind}>
-                {kind === 'ticket' && <Search size={15} aria-hidden />}
-                <input
-                  id="wc-source"
-                  className="field-input"
-                  placeholder={
-                    kind === 'ticket'
-                      ? '输入工单号或关键词，如 PAY-2307'
-                      : data && !candidates.length
-                        ? sourceDetails[kind].empty
-                        : sourceDetails[kind].placeholder
-                  }
-                  autoComplete="off"
-                  value={reference ? sourceText(reference) : query}
-                  onChange={(e) => {
-                    setError('');
-                    setQuery(e.target.value);
-                    setReference(undefined);
-                  }}
-                />
-              </div>
-              <div className="ticket-match-bar" aria-live="polite">
-                {loading ? (
-                  '正在加载仓库选项…'
-                ) : failed ? (
-                  <>
-                    选项加载失败，请重试。
-                    <button
-                      type="button"
-                      className="mini-chip"
-                      onClick={() => {
-                        body.current?.querySelector<HTMLInputElement>('#wc-source')?.focus();
-                        reload();
-                      }}
-                    >
-                      重新加载
-                    </button>
-                  </>
-                ) : reference && kind === 'ticket' ? (
-                  <>
-                    <span>{reference.title}</span>
-                    <button
-                      type="button"
-                      className="mini-chip"
-                      onClick={() => {
-                        setReference(undefined);
-                        setQuery('');
-                      }}
-                    >
-                      取消关联
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span>
-                      {kind === 'ticket'
-                        ? !candidates.length
-                          ? '暂无可关联工单，可留空直接发起。'
-                          : query.trim() && !matches.length
-                            ? '未匹配到已有工单，可输入工单号或点击右侧工单载入'
-                            : '可输入工单号或点击右侧工单载入，也可留空直接发起。'
-                        : query && !reference && !matches.length
-                          ? '没有匹配的记录，请检查输入或重新选择。'
-                          : sourceDetails[kind].hint}
-                    </span>
-                    {!reference && (
-                      <span className="ticket-quick-chips">
-                        {suggestions.slice(0, kind === 'ticket' ? 3 : 6).map((r) => (
-                          <button
-                            type="button"
-                            key={r.id}
-                            className="mini-chip"
-                            title={r.title}
-                            onClick={() => {
-                              const next = repos.find((x) => x.repo === r.repo && x.teamId === teamId);
-                              if (next) changeRepo(next, r);
-                              else setError('来源对应仓库不可用。');
-                            }}
-                          >
-                            {r.label}
-                          </button>
-                        ))}
-                      </span>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-          </Step>
+            {sourceFields}
+          </Step>{' '}
           <Step step={2} title="在哪执行" hint="仓库与执行机器" summary={location + ' · ' + machineName}>
+            {repoFields}
             <div className="two-col-fields">
-              <label className="field-block">
-                <span className="field-label">仓库</span>
-                <Select
-                  aria-label="仓库"
-                  data-testid="create-work-repo"
-                  value={repoKey(target)}
-                  onValueChange={(value) => {
-                    const next = repos.find((r) => repoKey(r) === value);
-                    if (next && value !== repoKey(target)) changeRepo(next);
-                  }}
-                >
-                  {repos.map((r) => (
-                    <option key={repoKey(r)} value={repoKey(r)}>
-                      {repos.some((other) => other.repo === r.repo && other.teamId !== r.teamId)
-                        ? (teams.find((t) => t.teamId === r.teamId)?.teamName ?? r.teamId) + ' / ' + r.repo
-                        : r.repo}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              <label className="field-block">
-                <span className="field-label" title="当前使用仓库同步分支，暂不支持切换">
-                  基于分支
-                </span>
-                <Select aria-label="基于分支" disabled value={branch}>
-                  <option value={branch}>{loading ? '加载中…' : branch}</option>
-                </Select>
-              </label>
+              {typeField}
+              {flowField}
             </div>
-            <div className="two-col-fields">
-              {' '}
-              <label className="field-block">
-                <span className="field-label">工作类型</span>
-                <Select
-                  aria-label="工作类型"
-                  data-testid="create-work-type"
-                  value={workType}
-                  onValueChange={(v) => {
-                    setWorkType(v as CreateWorkTypeOption);
-                    resetWorkflow();
-                    setLevelOverride(undefined);
-                  }}
-                >
-                  {workTypes.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              <label className="field-block">
-                <span className="field-label">工作流</span>
-                <Select
-                  aria-label="工作流"
-                  data-testid="create-work-process"
-                  value={routed ? process : processId}
-                  onValueChange={(value) => {
-                    if (value !== process || !routed) {
-                      setOverride(false);
-                      setProcess(value);
-                      setLevelOverride(undefined);
-                      setError('');
-                    }
-                  }}
-                >
-                  {flows?.map((p) => (
-                    <option key={p.key} value={p.key}>
-                      {p.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            </div>
-            {routed && !process && (
-              <p className="policy-note" role="status">
-                自动匹配工作流：{routing.matched?.name ?? '—'} · {routing.reason}
-              </p>
-            )}
-            <MachineChoices
-              key={repoKey(target)}
-              nodes={data?.nodes ?? []}
-              selectedId={nodeId}
-              choose={chooseMachine}
-            />
-          </Step>
+            {nodeFields}
+          </Step>{' '}
           <Step
             step={3}
             title="由谁执行"
@@ -1015,255 +2416,15 @@ function NewWorkForm({
               (personal ? '个人订阅' : '团队 API')
             }
           >
-            {grouped && (
-              <div className="field-block" data-testid="workflow-stages">
-                <div className="policy-note">
-                  按工作流「{activeFlow.name}」阶段分工执行
-                  <br />
-                  {workflowSummary(activeFlow.stepExecutors, ' → ')}
-                  <br />
-                  <a href="/knowledge">前往知识与工作流调整</a>
-                </div>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={override}
-                    onChange={(event) => setOverride(event.currentTarget.checked)}
-                  />{' '}
-                  仅本次改用单一执行器
-                </label>
-              </div>
-            )}
-            {single && (
-              <>
-                <div className="seg-bar" role="group" aria-label="执行器">
-                  {(['claude-code', 'codex', 'agy', 'auto'] as const).map((key) => {
-                    const reason =
-                      key === 'auto' ? undefined : executorUnavailable(data?.nodes ?? [], nodeId, key, personal);
-                    return (
-                      <button
-                        type="button"
-                        key={key}
-                        className={
-                          'seg-tab' + (executor === key ? ' active' : '') + (key === 'auto' ? ' dark-text' : '')
-                        }
-                        aria-pressed={executor === key}
-                        disabled={!!reason}
-                        title={reason}
-                        onClick={() => chooseExecutor(key)}
-                      >
-                        {key === 'auto' ? (
-                          <Settings size={14} />
-                        ) : (
-                          <ProviderLogo
-                            platform={key === 'agy' ? 'google-antigravity' : key}
-                            size={{ 'claude-code': 17, codex: 15, agy: 21 }[key]}
-                          />
-                        )}
-                        {key === 'auto' ? '按团队策略自动选择' : workExecutorNames[key]}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="two-col-fields">
-                  <label className="field-block">
-                    <span className="field-label">模型</span>
-                    <Select
-                      aria-label="模型"
-                      disabled={!data}
-                      value={choice}
-                      onValueChange={(next) => {
-                        setChoice(next);
-                        setEffort(undefined);
-                        setError('');
-                      }}
-                    >
-                      <option value="auto">自动按复杂度选择（推荐）</option>
-                      {localAllowed && <option value="cli_default">跟随本机 CLI 默认</option>}
-                      {models.map((m) => (
-                        <option key={m.id} value={'id:' + m.id}>
-                          {m.label && m.label !== m.id ? m.label + ' · ' + m.id : m.id}
-                        </option>
-                      ))}
-                      <option value="custom">自定义模型 ID…</option>
-                    </Select>
-                  </label>
-                  <label className="field-block">
-                    <span className="field-label">权限</span>
-                    <Select aria-label="权限" disabled>
-                      <option>按组织与仓库策略执行</option>
-                    </Select>
-                  </label>
-                  {choice === 'custom' && (
-                    <label className="field-block">
-                      <span className="field-label">模型 ID</span>
-                      <input
-                        aria-label="模型 ID"
-                        className="field-input"
-                        placeholder={'输入 ' + executorName + ' 模型 ID'}
-                        value={customId}
-                        maxLength={128}
-                        onChange={(e) => setCustomId(e.target.value)}
-                      />
-                    </label>
-                  )}
-                  {selection === 'explicit' && effort && (
-                    <label className="field-block">
-                      <span className="field-label">推理强度</span>
-                      <Select
-                        aria-label="推理强度"
-                        value={effort}
-                        onValueChange={(next) => setEffort(next as typeof effort)}
-                      >
-                        {efforts.map((value) => (
-                          <option key={value} value={value}>
-                            {{ low: '低', medium: '中', high: '高', xhigh: '超高' }[value]}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
-                  )}
-                </div>
-                {data && selection !== 'explicit' && (
-                  <p className="policy-note" aria-live="polite">
-                    预计：{executorName} · {strategy}
-                  </p>
-                )}
-              </>
-            )}
-            <div className="field-block">
-              <span className="field-label">模型调用方式</span>
-              <div className="option-grid-2">
-                <Choice
-                  testId="create-work-callmode-personal"
-                  icon={KeyRound}
-                  title="个人订阅（本机）"
-                  selected={personal}
-                  onClick={personalAvailable ? () => selectMode('personal_subscription') : undefined}
-                >
-                  {personalAvailable
-                    ? '仅用于你发起的工作，凭据保留在自己的机器上，不计入团队预算。'
-                    : machine
-                      ? '所选节点不支持使用你的个人订阅。'
-                      : '暂无在线且支持个人订阅的自有节点。'}
-                </Choice>
-                <Choice
-                  testId="create-work-callmode-team"
-                  icon={Plug}
-                  title="团队 API"
-                  selected={!personal}
-                  onClick={machine && !machine.teamApi ? undefined : () => selectMode('team_api')}
-                >
-                  经模型网关调用，计入团队预算。执行器只拿短时令牌。
-                </Choice>
-              </div>
-            </div>
-          </Step>
+            {executionFields}
+          </Step>{' '}
           <Step step={4} title="做什么" hint="标题、描述与规格层级" summary={levelSummary}>
-            <WorkFields title={title} goal={goal} setTitle={setTitle} setGoal={setGoal}>
-              <p className="field-note">
-                {data?.knowledge.length ? '引用知识与工作流：' : '暂无可引用的知识条目'}
-                {data?.knowledge.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    className="knowledge-ref-btn"
-                    onClick={() => insertKnowledge(g.title)}
-                  >
-                    「{g.title}」
-                  </button>
-                ))}
-              </p>
-            </WorkFields>
-            <div className="field-block">
-              <span className="field-label">规格层级</span>
-              <div className="option-grid-3">
-                {specLevels.map((l) => (
-                  <Choice
-                    key={l.id}
-                    icon={l.icon}
-                    testId={'create-work-level-' + l.id}
-                    title={l.title}
-                    selected={level === l.id}
-                    onClick={
-                      allowed.includes(l.id)
-                        ? () => {
-                            setLevelOverride(l.id);
-                            setOverride(false);
-                          }
-                        : undefined
-                    }
-                  >
-                    {allowed.includes(l.id) ? l.description : '当前工作流未启用此层级。'}
-                  </Choice>
-                ))}
-              </div>
-              <p className="policy-note">
-                {activeFlow ? activeFlow.name + ' · v' + activeFlow.version : '自动匹配工作流'} · 可在「知识与工作流 →
-                工作流」中配置规格层级。
-              </p>
-            </div>
-            <button
-              type="button"
-              className="fr-form-toggle"
-              aria-expanded={advanced}
-              onClick={() => setAdvanced(!advanced)}
-            >
-              执行设置
-              <ChevronDown size={14} />
-            </button>
-            {advanced && (
-              <div className="two-col-fields">
-                <label className="field-block">
-                  <span className="field-label">自主等级（组织上限 {orgMaxAutonomyLevel}）</span>
-                  <input className="field-input" readOnly data-testid="create-work-autonomy" value={autonomyLevel} />
-                </label>
-                <label className="field-block">
-                  <span className="field-label">最大重规划次数</span>
-                  <input
-                    className="field-input"
-                    type="number"
-                    required
-                    min={0}
-                    max={10}
-                    step={1}
-                    value={replans}
-                    onChange={(e) => setReplans(e.target.value)}
-                    data-testid="create-work-max-replans"
-                  />
-                </label>
-              </div>
-            )}
-          </Step>
+            {workFields}
+            {depthFields}
+          </Step>{' '}
           <Step step={5} title="结束方式" hint="执行完成后怎么收尾" summary={endLabel}>
-            {clarify ? (
-              <p className="policy-note" data-testid="create-work-clarify-end">
-                完成澄清与分级后结束，不生成规格、不开 PR。
-              </p>
-            ) : (
-              <div className="option-grid-3">
-                <Choice
-                  icon={GitPullRequest}
-                  title="开 PR，等待评审"
-                  selected={end === 'open_pr'}
-                  onClick={() => setEnd('open_pr')}
-                >
-                  检查通过后提交评审，按仓库审批策略处理。
-                </Choice>
-                <Choice icon={GitMerge} title="评审后自动合并">
-                  合并由审批策略决定，发起工作时不能指定。
-                </Choice>
-                <Choice
-                  icon={FileText}
-                  title="只产出规格"
-                  selected={end === 'spec_only'}
-                  onClick={data ? () => setEnd('spec_only') : undefined}
-                >
-                  {data ? '停在「规格」阶段，不执行。' : '需要加载仓库选项。'}
-                </Choice>
-              </div>
-            )}
-          </Step>
+            {deliveryFields}
+          </Step>{' '}
         </div>
         {error && (
           <div role="alert" data-testid="create-work-error">
@@ -1313,19 +2474,7 @@ function NewWorkForm({
           </div>
         </footer>
       </form>
-      {confirm && (
-        <ConfirmDialog
-          title={confirm.title}
-          confirmLabel={confirm.label}
-          onClose={() => setConfirm(undefined)}
-          onConfirm={() => {
-            confirm.apply();
-            setConfirm(undefined);
-          }}
-        >
-          {confirm.text}
-        </ConfirmDialog>
-      )}
+      {confirmation}{' '}
     </>
   );
 }

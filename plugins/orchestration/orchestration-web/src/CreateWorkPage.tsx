@@ -36,10 +36,50 @@ export interface CreateWorkRepoOption {
 }
 
 export interface CreateWorkPageProps {
+  readonly composer?: 'quick' | 'wizard' | 'edit';
+  readonly seed?: Partial<CreateWorkFormValues> & {
+    editorState?: {
+      direct: boolean;
+      kind: WorkCreateOptions['references'][number]['kind'];
+      reference: WorkCreateOptions['references'][number] | undefined;
+      query: string;
+      replans: string;
+      choice: string;
+      customId: string;
+      levelOverride: WorkLaunch['specLevel'] | undefined;
+    };
+  };
+  readonly rememberWizard?: (draft: NonNullable<CreateWorkPageProps['seed']>) => void;
+  readonly loadBudget?: (
+    teamId: string,
+    signal: AbortSignal,
+  ) => Promise<
+    { used: number; organization: boolean; warning?: boolean | undefined; blocked?: boolean | undefined } | undefined
+  >;
+  readonly loadScheduleAccount?: (
+    teamId: string,
+    repo: string,
+    id: string,
+    signal: AbortSignal,
+  ) => Promise<string | null>;
+  readonly loadMachineDetails?: (
+    signal: AbortSignal,
+  ) => Promise<readonly { nodeId: string; osArch: string; version: string }[]>;
+  readonly loadRequiredChecks?: (repo: string, signal: AbortSignal) => Promise<readonly string[] | null>;
+  readonly quick?: {
+    keepOpen: boolean;
+    submitError?: string;
+    clearRestored?: () => void;
+    savePreference?: (teamId: string, repo: string, mode: CreateWorkFormValues['callMode']) => void;
+    toggle: () => void;
+    expand: (value: Partial<CreateWorkFormValues>) => void;
+    remember: (value: Partial<CreateWorkFormValues>) => void;
+  };
   readonly orgName: string;
   readonly inDrawer?: boolean;
   readonly memberName?: string;
   readonly onDraftChange?: (dirty?: boolean) => void;
+  readonly loadSpecs?: (repo: string, signal: AbortSignal) => Promise<readonly { id: string; title: string }[]>;
   readonly loadOptions?: (teamId: string, repo: string, signal: AbortSignal) => Promise<WorkCreateOptions>;
   readonly processOptions?: readonly { key: string; label: string }[];
   readonly busy?: boolean;
@@ -49,7 +89,15 @@ export interface CreateWorkPageProps {
     readonly workKey: string;
     readonly repo: string;
     readonly description: string;
-    readonly save: (values: { title: string; description: string }) => void;
+    readonly stage?: 'locked' | 'drafted' | 'open';
+    readonly stateLabel?: string;
+    readonly save: (values: {
+      title: string;
+      description: string;
+      configuration?: Pick<CreateWorkFormValues, 'workType' | 'callMode' | 'maxReplans' | 'launch'> & {
+        processTemplateId: string | null;
+      };
+    }) => void;
   };
   readonly initialTitle?: string;
   readonly defaultTeamId?: string | null;

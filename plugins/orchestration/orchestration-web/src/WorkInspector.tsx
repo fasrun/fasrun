@@ -11,6 +11,7 @@ import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './R
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   PenLine,
+  Copy,
   AlertTriangle,
   Bell,
   MessageSquare,
@@ -35,7 +36,13 @@ export interface MachineInfo {
   machineOwner?: string | undefined;
   ownMachine?: boolean;
 }
+export function isArchivedWork(status: string | undefined): status is 'completed' | 'cancelled' {
+  return status === 'completed' || status === 'cancelled';
+}
+export const archivedWorkMessage = '已结束的工作已封存，不可编辑';
 export interface InspectorContext {
+  workStatus?: string;
+  archivedConfiguration?: { workType: string; callMode: string; maxReplans: number };
   conversations?: {
     id: string;
     runId: string;
@@ -574,6 +581,7 @@ export function WorkInspector({
   startFull = true,
   onInspectDetail,
   onEditWork,
+  onCopyWork,
   close,
   decision,
   todos,
@@ -584,6 +592,7 @@ export function WorkInspector({
   initialTab?: WorkDetailTabKey;
   initialRunId?: string | undefined;
   startFull?: boolean;
+  onCopyWork?: ((id: string) => void) | undefined;
   onEditWork?: ((id: string) => void) | undefined;
   onInspectDetail?: ((id: string) => () => void) | undefined;
   close: () => void;
@@ -595,9 +604,11 @@ export function WorkInspector({
   const context = loaded?.id === inputWork.id ? loaded : undefined;
   const work = {
     ...inputWork,
+    status: isArchivedWork(context?.workStatus) ? context.workStatus : inputWork.status,
     key: context?.workKey ?? inputWork.key,
     reviewPrs: context?.reviewPrs ?? inputWork.reviewPrs,
   };
+  const archived = isArchivedWork(work.status);
   const [full, setFull] = useState(startFull || !!initialRunId);
   const [runId, setRunId] = useState(initialRunId ?? (initialTab === 'executions' ? 'latest' : ''));
   const openRun = (id: string) => {
@@ -642,7 +653,7 @@ export function WorkInspector({
     return () => controller.abort();
   }, [work.id, work.updatedAt, loadContext, revision]);
   useEffect(() => {
-    if (['completed', 'cancelled'].includes(work.status)) return;
+    if (isArchivedWork(work.status)) return;
     const timer = setInterval(() => {
       if (!document.hidden) retry((n) => n + 1);
     }, 5000);
@@ -812,7 +823,18 @@ export function WorkInspector({
                         回答提问
                       </button>
                     )}
-                    {onEditWork && (
+                    {archived && onCopyWork && (
+                      <button
+                        className="wi-brand"
+                        type="button"
+                        data-testid="copy-work-btn"
+                        onClick={() => onCopyWork(work.id)}
+                      >
+                        <Copy size={13} />
+                        复制并新建工作
+                      </button>
+                    )}
+                    {!archived && onEditWork && (
                       <button
                         type="button"
                         className="wi-brand"
@@ -1063,6 +1085,42 @@ export function WorkInspector({
                         '—'
                       )}
                     </p>
+                    {archived && (
+                      <details className="wi-auth">
+                        <summary>历史配置（只读）</summary>
+                        <p>{archivedWorkMessage}</p>
+                        <p>仓库 · {work.repository}</p>
+                        {context?.controlFlow?.processTemplate && (
+                          <p>
+                            工作流 · {context.controlFlow.processTemplate.name} v
+                            {context.controlFlow.processTemplate.version}
+                          </p>
+                        )}
+                        {context?.archivedConfiguration && (
+                          <>
+                            <p>
+                              工作类型 ·{' '}
+                              {(
+                                {
+                                  feature: '新功能',
+                                  bug: '缺陷修复',
+                                  maintenance: '维护',
+                                  exploration: '探索',
+                                } as Record<string, string>
+                              )[context.archivedConfiguration.workType] ?? context.archivedConfiguration.workType}
+                            </p>
+                            <p>
+                              调用方式 ·{' '}
+                              {context.archivedConfiguration.callMode === 'personal_subscription'
+                                ? '个人订阅'
+                                : '团队 API'}
+                            </p>
+                            <p>最大重规划次数 · {context.archivedConfiguration.maxReplans}</p>
+                          </>
+                        )}
+                        {context?.goal && <p>目标与验收标准 · {context.goal}</p>}
+                      </details>
+                    )}
                     {work.authorizationRecordId && (
                       <details className="wi-auth">
                         <summary>授权记录</summary>

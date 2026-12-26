@@ -2390,125 +2390,149 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     };
   }
 
+  async function validateWorkLaunch(request: FastifyRequest | undefined, payload: CreateWorkbenchWorkPayload) {
+    if (!request) throw new FasrunError(ErrorCodes.FORBIDDEN, '不支持的发起入口');
+    const { launch, teamId, repo, projectId, callMode, processTemplateId } = payload;
+    const setting = await knowledgeRepo.getRepoSetting(request.fasrunPrincipal!.orgId, repo);
+    if (!launch || setting?.id !== projectId || setting.teamId !== teamId)
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库与项目不匹配');
+    if (setting.autonomyLevel > (await resolveOrgMaxAutonomyLevel(setting.orgId)))
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
+    const choices = await workCreateOptions(request, teamId, repo);
+    const decision = workflowDecision(choices.processes, {
+      workType: payload.workType,
+      specLevel: launch.specLevel,
+      source: launch.reference?.kind ?? 'workbench',
+    });
+    const id = processTemplateId ?? decision?.id;
+    const process = choices.processes?.items.find((p) => p.id === id);
+    const inherited = process?.stepExecutors;
+    for (const step of Object.values(
+      launch.overrideWorkflowExecutors ? {} : { ...inherited, ...launch.stepExecutors },
+    )) {
+      if (!step) continue;
+      if (step.modelPolicy === 'cli_default' && (callMode !== 'personal_subscription' || choices.modelRestricted))
+        throw new FasrunError(ErrorCodes.CONFLICT, '当前策略下不可使用本机默认模型');
+      const key = step.executor === 'auto' ? choices.executorKey : step.executor;
+      const models = key ? eligibleModels(choices.nodes, key, null, callMode === 'personal_subscription') : undefined;
+      if (
+        !models?.length ||
+        (step.modelId &&
+          !models.some(
+            (m) =>
+              m.id === step.modelId &&
+              (!step.reasoningEffort ||
+                !m.supportedEfforts?.length ||
+                m.supportedEfforts.includes(step.reasoningEffort)),
+          ))
+      )
+        throw new FasrunError(
+          ErrorCodes.CONFLICT,
+          '阶段执行器没有匹配的已上报模型，请检查节点权限、调用方式和模型白名单。',
+        );
+    }
+    const selection = launch.modelSelection;
+    const executor = launch.executor && launch.executor !== 'auto' ? launch.executor : choices.executorKey;
+    if (launch.executor && launch.executor !== 'auto') {
+      const reason = executorUnavailable(
+        choices.nodes,
+        launch.placement === 'auto' ? null : launch.placement.nodeId,
+        launch.executor,
+        callMode === 'personal_subscription',
+      );
+      if (reason) throw new FasrunError(ErrorCodes.CONFLICT, reason);
+    }
+    if (selection?.mode === 'explicit') {
+      const model = selection.model;
+      if (
+        executor &&
+        !modelMatchesExecutor(executor, model) &&
+        !eligibleModels(
+          choices.nodes,
+          executor,
+          launch.placement === 'auto' ? null : launch.placement.nodeId,
+          callMode === 'personal_subscription',
+        )?.some((m) => m.id === model)
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '指定模型与所选执行器不匹配。');
+      const provider = executor === 'agy' ? 'google' : executor === 'claude-code' ? 'anthropic' : 'openai';
+      if (
+        model === 'unknown' ||
+        (choices.modelRestricted && !choices.allowedModels?.includes(model)) ||
+        !(
+          await securityPolicyService.evaluateCheck({
+            category: 'model_provider',
+            provider,
+            model,
+            orgId: setting.orgId,
+            projectId,
+            teamId,
+            actorId: request.fasrunPrincipal!.memberId ?? request.fasrunPrincipal!.principalId,
+            requestId: request.id,
+          })
+        ).allowed
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '指定模型不符合环境或组织白名单。');
+    }
+    if (
+      selection?.mode === 'cli_default' &&
+      (callMode !== 'personal_subscription' ||
+        choices.modelRestricted ||
+        (executor && choices.modelPreviews?.[executor]?.fixed))
+    )
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '当前策略不允许跟随本机 CLI 默认。');
+    if ((launch.branch ?? null) !== choices.branch)
+      throw new FasrunError(ErrorCodes.CONFLICT, '仓库分支已更新，请重新加载');
+    if (
+      launch.reference &&
+      !choices.references.some(
+        (r) => r.repo === repo && r.kind === launch.reference?.kind && r.id === launch.reference.id,
+      )
+    )
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '来源不可用或不属于当前仓库');
+    const placement = launch.placement;
+    if (placement !== 'auto') {
+      const selected = choices.nodes.find((n) => n.id === placement.nodeId);
+      if (!selected?.online || !(callMode === 'team_api' ? selected.teamApi : selected.personal))
+        throw new FasrunError(ErrorCodes.CONFLICT, '执行节点或调用方式已不可用，请重新选择节点或使用自动调度');
+    }
+    if (callMode === 'personal_subscription' && !choices.nodes.some((n) => n.personal))
+      throw new FasrunError(ErrorCodes.CONFLICT, '没有可用的个人订阅节点');
+    if (id && !process) throw new FasrunError(ErrorCodes.CONFLICT, '工作流已更新，请重新加载后选择');
+    if (!(process?.allowed ?? ['standard']).includes(launch.specLevel))
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '所选规格层级未在工作流中启用');
+    return processTemplateId ?? decision;
+  }
+
+  async function configurationStage(work: WorkRecord, actor: string) {
+    if (
+      work.source !== 'workbench' ||
+      work.triggerMemberId !== actor ||
+      !work.teamId ||
+      !work.repo ||
+      work.phase !== 'front' ||
+      !['front_running', 'waiting_human_gate'].includes(work.status)
+    )
+      return 'locked';
+    const [runs, layers, steps] = await Promise.all([
+      environmentRepository.listRunsByWork(work.orgId, work.id),
+      specRepo.listSpecLayersByWork(work.orgId, work.id),
+      orchestrationRepository.listStepRunsByWork(work.orgId, work.id),
+    ]);
+    if (
+      runs.length ||
+      layers.some((layer) => layer.prNumber || layer.prUrl || layer.status !== 'in_review') ||
+      steps.some((step) => step.metadata['pr'] || step.metadata['stageRole'] || step.metadata['runId'])
+    )
+      return 'locked';
+    return layers.length || steps.length ? 'drafted' : 'open';
+  }
+
   function workIntake(db: (schema: string) => OrgScopedDatabaseService, request?: FastifyRequest) {
     return createTeamOrchestrationService({
       resolveWorkflow,
       ...intakeServices(db),
-      async validateLaunch(payload: CreateWorkbenchWorkPayload) {
-        if (!request) throw new FasrunError(ErrorCodes.FORBIDDEN, '不支持的发起入口');
-        const { launch, teamId, repo, projectId, callMode, processTemplateId } = payload;
-        const setting = await knowledgeRepo.getRepoSetting(request.fasrunPrincipal!.orgId, repo);
-        if (!launch || setting?.id !== projectId || setting.teamId !== teamId)
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库与项目不匹配');
-        if (setting.autonomyLevel > (await resolveOrgMaxAutonomyLevel(setting.orgId)))
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
-        const choices = await workCreateOptions(request, teamId, repo);
-        const decision = workflowDecision(choices.processes, {
-          workType: payload.workType,
-          specLevel: launch.specLevel,
-          source: launch.reference?.kind ?? 'workbench',
-        });
-        const id = processTemplateId ?? decision?.id;
-        const process = choices.processes?.items.find((p) => p.id === id);
-        const inherited = process?.stepExecutors;
-        for (const step of Object.values(
-          launch.overrideWorkflowExecutors ? {} : { ...inherited, ...launch.stepExecutors },
-        )) {
-          if (!step) continue;
-          if (step.modelPolicy === 'cli_default' && (callMode !== 'personal_subscription' || choices.modelRestricted))
-            throw new FasrunError(ErrorCodes.CONFLICT, '当前策略下不可使用本机默认模型');
-          const key = step.executor === 'auto' ? choices.executorKey : step.executor;
-          const models = key
-            ? eligibleModels(choices.nodes, key, null, callMode === 'personal_subscription')
-            : undefined;
-          if (
-            !models?.length ||
-            (step.modelId &&
-              !models.some(
-                (m) =>
-                  m.id === step.modelId &&
-                  (!step.reasoningEffort ||
-                    !m.supportedEfforts?.length ||
-                    m.supportedEfforts.includes(step.reasoningEffort)),
-              ))
-          )
-            throw new FasrunError(
-              ErrorCodes.CONFLICT,
-              '阶段执行器没有匹配的已上报模型，请检查节点权限、调用方式和模型白名单。',
-            );
-        }
-        const selection = launch.modelSelection;
-        const executor = launch.executor && launch.executor !== 'auto' ? launch.executor : choices.executorKey;
-        if (launch.executor && launch.executor !== 'auto') {
-          const reason = executorUnavailable(
-            choices.nodes,
-            launch.placement === 'auto' ? null : launch.placement.nodeId,
-            launch.executor,
-            callMode === 'personal_subscription',
-          );
-          if (reason) throw new FasrunError(ErrorCodes.CONFLICT, reason);
-        }
-        if (selection?.mode === 'explicit') {
-          const model = selection.model;
-          if (
-            executor &&
-            !modelMatchesExecutor(executor, model) &&
-            !eligibleModels(
-              choices.nodes,
-              executor,
-              launch.placement === 'auto' ? null : launch.placement.nodeId,
-              callMode === 'personal_subscription',
-            )?.some((m) => m.id === model)
-          )
-            throw new FasrunError(ErrorCodes.FORBIDDEN, '指定模型与所选执行器不匹配。');
-          const provider = executor === 'agy' ? 'google' : executor === 'claude-code' ? 'anthropic' : 'openai';
-          if (
-            model === 'unknown' ||
-            (choices.modelRestricted && !choices.allowedModels?.includes(model)) ||
-            !(
-              await securityPolicyService.evaluateCheck({
-                category: 'model_provider',
-                provider,
-                model,
-                orgId: setting.orgId,
-                projectId,
-                teamId,
-                actorId: request.fasrunPrincipal!.memberId ?? request.fasrunPrincipal!.principalId,
-                requestId: request.id,
-              })
-            ).allowed
-          )
-            throw new FasrunError(ErrorCodes.FORBIDDEN, '指定模型不符合环境或组织白名单。');
-        }
-        if (
-          selection?.mode === 'cli_default' &&
-          (callMode !== 'personal_subscription' ||
-            choices.modelRestricted ||
-            (executor && choices.modelPreviews?.[executor]?.fixed))
-        )
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '当前策略不允许跟随本机 CLI 默认。');
-        if ((launch.branch ?? null) !== choices.branch)
-          throw new FasrunError(ErrorCodes.CONFLICT, '仓库分支已更新，请重新加载');
-        if (
-          launch.reference &&
-          !choices.references.some(
-            (r) => r.repo === repo && r.kind === launch.reference?.kind && r.id === launch.reference.id,
-          )
-        )
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '来源不可用或不属于当前仓库');
-        const placement = launch.placement;
-        if (placement !== 'auto') {
-          const selected = choices.nodes.find((n) => n.id === placement.nodeId);
-          if (!selected?.online || !(callMode === 'team_api' ? selected.teamApi : selected.personal))
-            throw new FasrunError(ErrorCodes.CONFLICT, '执行节点或调用方式已不可用，请重新选择节点或使用自动调度');
-        }
-        if (callMode === 'personal_subscription' && !choices.nodes.some((n) => n.personal))
-          throw new FasrunError(ErrorCodes.CONFLICT, '没有可用的个人订阅节点');
-        if (id && !process) throw new FasrunError(ErrorCodes.CONFLICT, '工作流已更新，请重新加载后选择');
-        if (!(process?.allowed ?? ['standard']).includes(launch.specLevel))
-          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '所选规格层级未在工作流中启用');
-        return processTemplateId ?? decision;
-      },
+      validateLaunch: (payload) => validateWorkLaunch(request, payload),
       authzService: identityAuthzService,
       isMemberActive: async (org, id) => (await identityDirectoryRepo.getMemberById(org, id))?.deactivatedAt === null,
       isServiceAccountActive: async (org, id) =>
@@ -2594,12 +2618,54 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         scopeId: work.teamId ?? orgId,
       });
       if (!access?.allowed) throw new FasrunError(ErrorCodes.FORBIDDEN, '没有编辑工作权限');
-      const updated = await orchestrationRepository.editWorkDetails({ orgId, workId, ...details });
-      if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '工作已更新，请重新打开编辑抽屉后再保存。');
+      const actorId = principal.memberId ?? principal.principalId;
+      const { configuration, ...text } = details;
+      const conflict = () => new FasrunError(ErrorCodes.CONFLICT, '工作已更新，请重新打开编辑窗口后再保存。');
+      const updated = await withOrganizationLock(orchestrationDb, orgId, 'lifecycle:' + workId, async (db) => {
+        const repository = createOrchestrationRepository(db('orchestration'));
+        const current = await repository.findWorkById(orgId, workId);
+        if (!current || current.teamId !== work.teamId) throw conflict();
+        if (current.status === 'completed' || current.status === 'cancelled')
+          throw new FasrunError(ErrorCodes.CONFLICT, '已结束的工作已封存，不可编辑。', {
+            problemCode: 'orchestration.work_archived',
+          });
+        if (current.version !== text.version) throw conflict();
+        let revision;
+        if (configuration) {
+          const stage = await configurationStage(current, actorId);
+          if (stage === 'locked' || !current.teamId || !current.repo)
+            throw new FasrunError(ErrorCodes.CONFLICT, '工作已锁定，仅可编辑标题和说明。');
+          const versions = await repository.listControlFlowVersions(orgId, workId);
+          const front = versions.findLast((v) => v.phase === 'front');
+          const old = WorkLaunchSchema.safeParse(front?.planDocument.metadata?.['launch']).data;
+          const next = configuration.launch;
+          if (
+            !old ||
+            old.branch !== next.branch ||
+            old.reference?.kind !== next.reference?.kind ||
+            old.reference?.id !== next.reference?.id ||
+            JSON.stringify(old.stepExecutors) !== JSON.stringify(next.stepExecutors) ||
+            (stage === 'drafted' && old.specLevel !== next.specLevel)
+          )
+            throw new FasrunError(ErrorCodes.CONFLICT, '来源、基准分支、阶段分工和已起草的规格层级不可更改。');
+          const workflow = await validateWorkLaunch(request, {
+            ...configuration,
+            teamId: current.teamId,
+            repo: current.repo,
+            projectId: current.projectId,
+            title: text.title,
+            goal: text.description,
+          });
+          revision = { ...configuration, workflow, actorId };
+        }
+        const saved = await repository.editWorkDetails({ orgId, workId, ...text, ...(revision ? { revision } : {}) });
+        if (!saved) throw conflict();
+        return saved;
+      });
       await audit.record(
         { orgId, actorId: principal.memberId ?? principal.principalId, requestId: request.id },
         'orchestration.work_details_updated',
-        { workId, version: updated.version },
+        { workId, version: updated.version, ...(configuration ? { controlFlowVersionId: updated.currentCfvId } : {}) },
       );
       return { id: updated.id, version: updated.version };
     },
@@ -4346,7 +4412,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const visibleRuns = runs.filter((r) => r.teamId === (work.teamId ?? null));
         const ownLaunch =
           work.source === 'workbench' && work.triggerMemberId === (principal.memberId ?? principal.principalId)
-            ? WorkLaunchSchema.safeParse(firstFront?.planDocument.metadata?.['launch']).data
+            ? WorkLaunchSchema.safeParse(lastFront?.planDocument.metadata?.['launch']).data
             : undefined;
         const pinned = ownLaunch && ownLaunch.placement !== 'auto' ? ownLaunch.placement.nodeId : undefined;
         const nodes =
@@ -4447,6 +4513,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           id: work.id,
           goal: work.description,
           workKey: work.workKey,
+          workStatus: work.status,
+          ...(work.status === 'completed' || work.status === 'cancelled'
+            ? {
+                archivedConfiguration: {
+                  workType: work.workType,
+                  callMode: work.callMode,
+                  maxReplans: work.maxReplans,
+                },
+              }
+            : {}),
           ...workTicket(work.sourceEventKey, (await tickets(principal.orgId, [work.id])).get(work.id)),
           nodeCode: latest?.nodeId ? (machines.get(latest.nodeId)?.nodeCode ?? null) : null,
           conversations: todos
@@ -4689,8 +4765,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       const initial =
         work.source === 'workbench' && work.triggerMemberId === (principal.memberId ?? principal.principalId)
-          ? (await orchestrationRepository.listControlFlowVersions(principal.orgId, work.id)).find(
-              (v) => v.phase === 'front' && v.versionNumber === 1,
+          ? (await orchestrationRepository.listControlFlowVersions(principal.orgId, work.id)).findLast(
+              (v) => v.phase === 'front',
             )
           : undefined;
       const launch = WorkLaunchSchema.safeParse(initial?.planDocument.metadata?.['launch']);
@@ -4699,6 +4775,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return reply.status(200).send({
         ...work,
         ...(launch.success ? { launch: launch.data } : {}),
+        ...((request.query as { edit?: string }).edit === '1' && launch.success
+          ? {
+              configurationStage: await configurationStage(work, principal.memberId ?? principal.principalId),
+              automaticWorkflow: !!initial?.planDocument.metadata?.['workflowMatch'],
+            }
+          : {}),
         ...(await workSummaries(request, [work])).get(work.id),
         authorization: await identityAuthorizationRepo.findAuthorizationRecordById(
           principal.orgId,
@@ -5001,8 +5083,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     async resolvePlacement(input) {
       const work = await orchestrationRepository.findWorkById(input.orgId, input.workId);
       if (work?.source !== 'workbench') return;
-      const first = (await orchestrationRepository.listControlFlowVersions(input.orgId, work.id)).find(
-        (v) => v.phase === 'front' && v.versionNumber === 1,
+      const first = (await orchestrationRepository.listControlFlowVersions(input.orgId, work.id)).findLast(
+        (v) => v.phase === 'front',
       );
       const config = first?.planDocument.metadata?.['launch'];
       if (config === undefined) return;

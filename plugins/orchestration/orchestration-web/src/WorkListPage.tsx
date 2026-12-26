@@ -1,6 +1,6 @@
 import { TicketBadge } from '@fasrun/ui';
-import { WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
-import { Terminal, PenLine, Check, Select, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
+import { archivedWorkMessage, isArchivedWork, WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
+import { Copy, Terminal, PenLine, Check, Select, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
 import { repoLabel, specLabel, relativeTime } from './work-stages.js';
 import { StatusGlyph, repoColor, Badge, Initiator, rowData } from './work-list-row.js';
 import { DownloadIcon, Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
@@ -17,7 +17,9 @@ export interface WorkListPageProps {
   readonly loadContext?: LoadInspector;
   readonly renderContext?: (id: string, tab: string) => React.ReactNode;
   readonly headerAction?: React.ReactNode;
+  readonly onCopyWork?: ((id: string) => void) | undefined;
   readonly onEditWork?: ((id: string) => void) | undefined;
+  readonly shellShortcuts?: boolean;
   readonly onCreateWork?: (title: string) => void;
   readonly memberId?: string;
   readonly memberName?: string;
@@ -133,8 +135,10 @@ export function WorkListPage({
   memberName,
   memberId,
   headerAction,
+  shellShortcuts,
   onCreateWork,
   onEditWork,
+  onCopyWork,
   loadContext,
   onInspectDetail,
   renderContext,
@@ -313,7 +317,7 @@ export function WorkListPage({
       return;
     }
     const rect = trigger.getBoundingClientRect();
-    const height = work ? 188 : 340;
+    const height = work ? (isArchivedWork(work.status) && onCopyWork ? 224 : 188) : 340;
     setPopup({
       trigger,
       ...(work ? { work } : {}),
@@ -357,6 +361,7 @@ export function WorkListPage({
       )
         return;
       const k = e.key.toLowerCase();
+      if (shellShortcuts && (k === 'c' || ((e.ctrlKey || e.metaKey) && k === 'k'))) return;
       if (e.ctrlKey || e.metaKey) {
         if (k === 'k') {
           e.preventDefault();
@@ -382,7 +387,7 @@ export function WorkListPage({
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   });
-  const menuWork = popup?.work;
+  const menuWork = popup?.work && state.works.find((item) => item.id === popup.work?.id);
   const scope = (
     <div className="wl-scope">
       {[true, false].map((v) => (
@@ -820,6 +825,14 @@ export function WorkListPage({
           <WorkInspector
             work={quick.work}
             onEditWork={onEditWork}
+            onCopyWork={
+              onCopyWork
+                ? (id) => {
+                    closePreview();
+                    onCopyWork(id);
+                  }
+                : undefined
+            }
             startFull={startFull}
             initialTab={startFull && startRun ? 'executions' : 'spec'}
             onInspectDetail={onInspectDetail}
@@ -888,7 +901,8 @@ export function WorkListPage({
               </button>
               <hr />
               <button
-                disabled={!onEditWork}
+                disabled={!onEditWork || isArchivedWork(menuWork.status)}
+                title={isArchivedWork(menuWork.status) ? archivedWorkMessage : undefined}
                 aria-haspopup="dialog"
                 onClick={() => {
                   setPopup(null);
@@ -898,6 +912,17 @@ export function WorkListPage({
                 <PenLine size={13} />
                 编辑工作
               </button>
+              {isArchivedWork(menuWork.status) && onCopyWork && (
+                <button
+                  onClick={() => {
+                    setPopup(null);
+                    onCopyWork(menuWork.id);
+                  }}
+                >
+                  <Copy size={13} />
+                  复制并新建工作
+                </button>
+              )}
               <button disabled title="工作流完成后自动更新工作状态">
                 <Check size={13} />
                 标记已完成

@@ -397,6 +397,16 @@ it.each(['light', 'dark'] as const)(
         if (path.endsWith('/works') && options.method === 'POST') {
           workKeys.push(new Headers(options.headers).get('idempotency-key'));
           expect(body).toMatchObject({ launch: { branch: 'main', placement: 'auto', endMode: 'open_pr' } });
+          if (workKeys.length === 5) {
+            expect(body).toMatchObject({
+              title: '确认订单状态（更新）',
+              goal: '核对最新订单',
+              workType: 'maintenance',
+              launch: { placement: 'auto', branch: 'main' },
+            });
+            expect(body.launch).not.toHaveProperty('reference');
+            expect(body).not.toHaveProperty('authorizationRecordId');
+          }
           if (workKeys.length === 1) return Promise.resolve(Response.json({ detail: '请重试' }, { status: 422 }));
           const work = {
             id: 'wrk_1',
@@ -420,6 +430,7 @@ it.each(['light', 'dark'] as const)(
             source: 'workbench',
             status: 'front_running',
           };
+          if (workKeys.length > 2) return respond({ work: { ...work, id: 'quick_' + workKeys.length } });
           works.push(work);
           return respond({ work });
         }
@@ -484,7 +495,7 @@ it.each(['light', 'dark'] as const)(
     const click = async (text: string) => {
       const button = [
         ...el.querySelectorAll<HTMLButtonElement>(
-          '[data-testid=page-admin-open-access] button,[data-testid=page-admin-integrations] button, .wl button, .repo-page button, .tenant-page button, .hb-home button,.fr-intro button,.fr-help button',
+          '[data-testid=page-admin-open-access] button,[data-testid=page-admin-integrations] button, .wl button, .repo-page button, .tenant-page button, .hb-home button,.fr-intro button,.fr-help button,.wc-leave button',
         ),
       ].find((b) => b.textContent === text || b.getAttribute('aria-label') === text);
       expect(button, text).toBeDefined();
@@ -851,8 +862,64 @@ it.each(['light', 'dark'] as const)(
       await press(get('topbar-create-work'));
       expect(get('page-create-work')).toBeTruthy();
       expect(el.querySelector('.wl-grid')).toBe(list);
-      await press(el.querySelector<HTMLElement>('.fr-drawer-close'));
+      await press(el.querySelector<HTMLElement>('[aria-label="关闭发起工作"]'));
       expect(get('page-create-work')).toBeFalsy();
+      expect(el.querySelector('.wl-grid')).toBe(list);
+      const keyDown = async (key: string, init: KeyboardEventInit = {}) => {
+        await act(async () => {
+          await Promise.resolve();
+          (document.activeElement ?? window).dispatchEvent(
+            new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
+          );
+        });
+      };
+      await keyDown('?');
+      expect(el.textContent).toContain('C 快捷发起工作');
+      expect(el.textContent).toContain('⌘↵ 快捷弹窗直接提交');
+      await keyDown('Escape');
+      await keyDown('c', { isComposing: true });
+      expect(el.querySelector('.composer-quick')).toBeNull();
+      await keyDown('c');
+      expect(el.querySelector('.composer-quick')).toBeTruthy();
+      await keyDown('Escape');
+      expect(el.querySelector('.composer-quick')).toBeNull();
+      await keyDown('k', { metaKey: true });
+      expect(get('cmd-full-create-work')?.textContent).toContain('完整新建工作');
+      expect(get('cmd-create-work')?.textContent).toContain('快捷发起工作');
+      await press(get('cmd-create-work'));
+      const quickTitle = get('create-work-title') as HTMLInputElement;
+      expect(document.activeElement).toBe(quickTitle);
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', '展开后沿用标题', quickTitle);
+        quickTitle.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await keyDown('Escape');
+      expect(el.querySelectorAll('.wc-leave button')).toHaveLength(3);
+      await click('保留草稿并离开');
+      await press(get('topbar-create-work'));
+      expect(el.querySelector('.wc-restored')?.textContent).toContain('已恢复上次草稿');
+      expect((get('create-work-title') as HTMLInputElement).value).toBe('展开后沿用标题');
+      await press(el.querySelector<HTMLElement>('.composer-quick .wc-link'));
+      expect(el.querySelector('.composer-wizard')).toBeTruthy();
+      expect((get('create-work-title') as HTMLInputElement).value).toBe('展开后沿用标题');
+      await press(el.querySelector<HTMLElement>('.wc-page-title button'));
+      expect(get('shell-confirm')?.textContent).toContain('离开新建工作向导？');
+      await click('继续编辑');
+      const goal = get('create-work-goal') as HTMLTextAreaElement;
+      act(() => {
+        Reflect.set(HTMLTextAreaElement.prototype, 'value', '- [ ] 保留验收条件', goal);
+        goal.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await press(el.querySelector<HTMLElement>('.md-modes button:nth-child(2)'));
+      await press(el.querySelector<HTMLElement>('.md-preview input'));
+      await press(el.querySelector<HTMLElement>('.wc-page-title button'));
+      await click('保留草稿并离开');
+      expect(el.querySelector('.wl-grid')).toBe(list);
+      await click('新建工作');
+      expect((get('create-work-title') as HTMLInputElement).value).toBe('展开后沿用标题');
+      expect((get('create-work-goal') as HTMLTextAreaElement).value).toBe('- [x] 保留验收条件');
+      await press(el.querySelector<HTMLElement>('.wc-page-title button'));
+      await click('放弃并离开');
       expect(el.querySelector('.wl-grid')).toBe(list);
       expect(listLoads()).toBe(loadsBeforeDrawer);
       const beforeTick = called.length;
@@ -865,21 +932,20 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.wl-grid')).toBe(list);
       await click('新建工作');
       expect(get('page-create-work')).toBeTruthy();
-      const heading = el.querySelector('.fr-drawer > header');
-      expect(heading?.querySelector('p')?.textContent).toContain('回答五个问题');
-      expect(heading?.querySelector('h2')?.textContent).toBe('发起工作');
-      expect(get('page-create-work')?.querySelector('h1')).toBeNull();
-      expect(get('page-create-work')?.textContent).not.toContain('返回我的工作');
-      expect(get('page-create-work')?.querySelector('h3')?.textContent).toBe('从哪来');
+      expect((get('create-work-goal') as HTMLTextAreaElement).value).toBe('');
+      expect(get('page-create-work')?.querySelector('h1')?.textContent).toBe('新建工作');
+      expect(get('page-create-work')?.textContent).toContain('返回我的工作');
+      expect(get('page-create-work')?.querySelector('h3')?.textContent).toBe('来源与第三方接入');
+      expect(get('page-create-work')?.querySelector('.wc-summary')).toBeTruthy();
       expect(get('page-create-work')?.querySelectorAll('.step-card')).toHaveLength(5);
-      expect(get('create-work-submit')?.textContent).toBe('发起工作');
+      expect(get('create-work-submit')?.textContent).toBe('确认发起工作');
       expect(get('create-work-title')?.hasAttribute('required')).toBe(true);
       expect(get('create-work-repo')?.getAttribute('role')).toBe('combobox');
       expect(get('create-work-process')?.getAttribute('aria-label')).toBe('工作流');
-      await press(el.querySelector<HTMLElement>('.fr-form-toggle'));
+      expect(el.querySelector('.wc-delivery-options')?.children).toHaveLength(3);
       expect(get('create-work-process')?.getAttribute('role')).toBe('combobox');
       expect(el.querySelector('.wl-grid')).toBe(list);
-      await press(el.querySelector<HTMLElement>('.fr-drawer-close'));
+      await press(el.querySelector<HTMLElement>('.wc-page-title button'));
       expect(get('page-create-work')).toBeFalsy();
       expect(el.querySelector('.wl-grid')).toBe(list);
       await click('新建工作');
@@ -894,7 +960,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.wi-side')?.textContent).not.toContain('组织管理员');
       await press(get('edit-work-btn'));
       expect(el.querySelector('.wc-edit-label')?.textContent).toBe('编辑工作');
-      expect(el.querySelector('.wc-heading h2')?.textContent).toBe('确认订单状态');
+      expect(el.querySelector('.composer-edit .wc-lock')?.textContent).toContain('仅可修改标题与说明');
       expect((get('create-work-title') as HTMLInputElement).value).toBe('确认订单状态');
       expect((get('create-work-goal') as HTMLTextAreaElement).value).toBe('核对订单');
       expect(get('create-work-submit')).toBeNull();
@@ -938,6 +1004,58 @@ it.each(['light', 'dark'] as const)(
       expect(get('work-row-WRK-1066')?.querySelector('.wl-key')?.textContent).toBe('WRK-1066');
       expect(el.textContent).not.toContain('WRK-—');
       expect(called).toContain('/api/connect/v1/integrations/int_1/sync-issues');
+      const originalGrid = el.querySelector('.wl-grid');
+      await press(get('topbar-create-work'));
+      await press(el.querySelector<HTMLInputElement>('.composer-quick input[type=checkbox]'));
+      const continuousTitle = get('create-work-title') as HTMLInputElement;
+      act(() => {
+        continuousTitle.focus();
+        Reflect.set(HTMLInputElement.prototype, 'value', '连续发起一', continuousTitle);
+        continuousTitle.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await keyDown('Enter', { metaKey: true });
+      expect(get('toast-stack')?.textContent).toContain('查看工作 ↗');
+      expect((get('create-work-title') as HTMLInputElement).value).toBe('');
+      await press(el.querySelector<HTMLInputElement>('.composer-quick input[type=checkbox]'));
+      await submit('title', '连续发起二');
+      expect(workKeys).toHaveLength(4);
+      expect(new Set(workKeys).size).toBe(3);
+      expect(get('toast-stack')?.textContent).toContain('查看工作');
+      expect(el.querySelector('.composer-quick')).toBeNull();
+      expect(el.querySelector('.wl-grid')).toBe(originalGrid);
+      const original = works.find((w) => w.id === 'wrk_1')!;
+      for (const status of ['completed', 'cancelled']) {
+        Object.assign(original, {
+          status,
+          workType: 'maintenance',
+          launch: {
+            specLevel: 'standard',
+            endMode: 'open_pr',
+            placement: { nodeId: 'old' },
+            branch: 'historic',
+            reference: { kind: 'ticket', id: 'old_ticket' },
+          },
+        });
+        await render('/works');
+        const row = get('work-row-WRK-1002')!;
+        await press(row.querySelector('.wl-dots'));
+        const archivedEdit = el.querySelector<HTMLButtonElement>('button[title="已结束的工作已封存，不可编辑"]');
+        expect(archivedEdit?.disabled).toBe(true);
+        expect(el.querySelector('.wl-pop')?.textContent).toContain('复制并新建工作');
+        await press(row.querySelector('.wl-key'));
+        expect(get('edit-work-btn')).toBeNull();
+        expect(el.textContent).toContain('历史配置（只读）');
+        expect(get('copy-work-btn')).toBeTruthy();
+      }
+      await press(get('copy-work-btn'));
+      expect(el.querySelector('.composer-wizard')).toBeTruthy();
+      expect((get('create-work-title') as HTMLInputElement).value).toBe('确认订单状态（更新）');
+      expect((get('create-work-goal') as HTMLTextAreaElement).value).toBe('核对最新订单');
+      expect(workKeys).toHaveLength(4);
+      await press(get('create-work-submit'));
+      expect(workKeys).toHaveLength(5);
+      expect(new Set(workKeys).size).toBe(4);
+      Object.assign(original, { status: 'front_running' });
       const welcomeKey = 'fasrun.welcome.' + JSON.stringify([active.orgId, active.user.memberId]);
       localStorage.removeItem(welcomeKey);
       await render('/');

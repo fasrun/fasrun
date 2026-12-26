@@ -1752,7 +1752,7 @@
 [data-theme='light'] .fr-body > main:has(> .fr-content > .c9-connectors) {
   background: #f5f7fb;
 }
-.fr-shell .fr-content h1:not(.hb-title, .repo-title h1, .agent-greeting h1, .ib-blank h1) {
+.fr-shell .fr-content h1:not(.wc-page-title h1, .hb-title, .repo-title h1, .agent-greeting h1, .ib-blank h1) {
   font-size: 17px !important;
   letter-spacing: -0.015em;
   font-weight: 700;
@@ -2067,3 +2067,59 @@
 }
 
 .fr-profile-preferences>div {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--border-default);padding:16px 0;font-size:13px}
+
+.fr-backdrop.wc-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(15 23 42 / 48%);
+  backdrop-filter: blur(2px);
+}
+.wc-dialog {
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--fasrun-bg-surface);
+  color: var(--fasrun-color-text-primary);
+  border-radius: 12px;
+  box-shadow: 0 18px 60px rgb(15 23 42 / 22%);
+  outline: none;
+}
+.wc-dialog:has(.composer-quick), .wc-dialog:has(.wc-leave) {
+  box-sizing:border-box;
+  border:1px solid var(--fasrun-border-default);
+}
+.wc-dialog:has(.wc-leave) {width:min(420px,calc(100vw - 32px));}
+.wc-leave {padding:18px 21px;}
+.wc-leave h2 {font-size:15px;line-height:1.5;margin:0;font-weight:700;}
+.wc-leave p {font-size:13px;color:var(--fasrun-color-text-secondary);margin:7px 0 15px;line-height:1.5;}
+.wc-leave>div {display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;}
+.wc-dialog:has(.composer-edit) {
+  width: min(960px, 92vw);
+}
+.wc-dialog > .wc-message,
+.wc-dialog > [role='alert'] {
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wc-skeleton {
+  min-height: min(318px, 80dvh);
+  display: grid;
+  align-content: space-between;
+  padding: 18px;
+  gap: 16px;
+}
+.wc-skeleton span {
+  background: var(--fasrun-bg-subtle);
+  height: 28px;
+  border-radius: 8px;
+}
+.wc-skeleton span:first-child {width: 35%;}
+.wc-skeleton span:nth-child(2) {height: 96px;}
+.wc-skeleton span:last-child {width: 45%; justify-self: end;}

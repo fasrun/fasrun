@@ -1,3 +1,4 @@
+import { ComposerModal, optionsFor, createFromDraft, type Draft } from './WorkComposer.js';
 import { repositoryAddress } from '@fasrun/plugin-knowledge-web';
 import { personName } from './member-display.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,10 +13,13 @@ import {
 } from '@fasrun/plugin-orchestration-web';
 import { Button, ConfirmDialog, GitPullRequest, Inbox, SlideOverDrawer, Terminal } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
-import { portalApi, type WorkContext, type TenantData, type Work } from './api/portal-api.js';
+import { WorkArchived, portalApi, type WorkContext, type TenantData, type Work } from './api/portal-api.js';
 import { statusOf } from './TenantHome.js';
 
 interface Props {
+  wizard?: Draft;
+  rememberWizard?: (value: Draft | undefined) => void;
+  startWizard?: (title: string, copy?: Draft) => void;
   data: TenantData;
   session: PortalAuthSession;
   busy: boolean;
@@ -43,6 +47,9 @@ function showDetailUrl(id: string) {
 }
 
 export function TenantWorks({
+  wizard,
+  rememberWizard,
+  startWizard,
   data,
   session,
   busy,
@@ -178,162 +185,245 @@ export function TenantWorks({
     },
     [data.member, data.permissions, detail, data.workList, data.todos, data.providers, session.user.memberId, refresh],
   );
+  const loadBudget = useCallback(
+    async (teamId: string, signal: AbortSignal) => {
+      const row = await portalApi.quota({ ...session, teamId }, signal);
+      return (
+        row && {
+          used: row.usagePct,
+          warning: row.warnTriggered,
+          blocked: row.hardLimitTriggered,
+          organization: row.policy.scopeType === 'organization',
+        }
+      );
+    },
+    [session],
+  );
+  const loadScheduleAccount = useCallback(
+    async (teamId: string, repo: string, id: string, signal: AbortSignal) => {
+      const target = data.repos.find((r) => r.teamId === teamId && r.repo === repo);
+      if (!target) return null;
+      return portalApi.workScheduleAccount({ orgId: session.orgId, teamId, repo, projectId: target.id, id }, signal);
+    },
+    [data.repos, session.orgId],
+  );
   // Keep retries idempotent only for the lifetime of the route draft.
   const routeDraftKey = useRef<string | null>(null);
   useEffect(() => {
     routeDraftKey.current = null;
   }, [path]);
   const [draft, setDraft] = useState<{
-    title: string;
-    key: string;
+    edit: Omit<Work, 'launch'>;
+    rejected?: { title: string; description: string };
     dirty: boolean;
-    edit?: { id: string; version: number; workKey: string; description: string; repo: string };
-  } | null>(null);
+    seed: Draft;
+    stage: 'open' | 'locked' | 'drafted';
+  }>();
+  const [editing, setEditing] = useState<{ id: string; copy: boolean }>();
+  const [editError, setEditError] = useState('');
+  const canCreate = data.permissions.has('work.create');
+  const onCopyWork =
+    canCreate && startWizard && data.repos.length
+      ? (id: string) => {
+          setEditError('');
+          setEditing({ id, copy: true });
+        }
+      : undefined;
   const onEditWork = data.permissions.has('work.intervene')
     ? (id: string) => {
-        const item = detail?.id === id ? detail : data.workList.find((w) => w.id === id);
-        if (!item || item.version == null) {
-          refresh();
-          return;
-        }
-        setDraft({
-          title: item.title,
-          key: crypto.randomUUID(),
-          dirty: false,
-          edit: {
-            id,
-            version: item.version,
-            workKey: item.workKey ?? item.progress?.workKey ?? '编号待同步',
-            repo: item.repo,
-            description: item.description ?? intakeGoal(data.todos, id) ?? '',
-          },
-        });
+        setEditError('');
+        setEditing({ id, copy: false });
       }
     : undefined;
+  useEffect(() => {
+    if (!editing) return;
+    const controller = new AbortController();
+    void portalApi
+      .editableWork(editing.id, controller.signal)
+      .then((item) => {
+        if (controller.signal.aborted) return;
+        if (item.id !== editing.id) throw Error();
+        if (!editing.copy && (item.status === 'completed' || item.status === 'cancelled')) {
+          setEditError('已结束的工作已封存，不可编辑');
+          return;
+        }
+        if (!editing.copy && item.version == null) throw Error();
+        const stage =
+          item.launch && data.permissions.has('work.create') && !item.latestExecutionId
+            ? (item.configurationStage ?? 'locked')
+            : 'locked';
+        const seed: Draft = {
+          title: item.title,
+          repo: item.repo,
+          teamId: item.teamId ?? session.teamId ?? '',
+          goal: item.description ?? intakeGoal(data.todos, item.id) ?? '',
+          workType: item.workType ?? 'feature',
+          callMode: item.callMode ?? 'team_api',
+          maxReplans: item.maxReplans ?? 2,
+          processTemplateKey: item.automaticWorkflow ? '' : (item.processTemplateId ?? ''),
+          ...(item.launch ? { launch: item.launch } : {}),
+        };
+        if (editing.copy) {
+          const target = data.repos.find((r) => r.teamId === seed.teamId && r.repo === item.repo);
+          if (!canCreate || !target || !startWizard) {
+            setEditError('原仓库已不可用或无权新建工作。');
+            return;
+          }
+          // Only carry reusable settings. Never replay a ticket, branch, node, authorization or execution.
+          const source = item.launch;
+          const copy: Draft = {
+            ...seed,
+            processTemplateKey: item.processTemplateId ?? '',
+            ...(source
+              ? {
+                  launch: {
+                    specLevel: source.specLevel,
+                    placement: 'auto',
+                    executor: source.executor ?? 'auto',
+                    permission: 'policy',
+                    endMode: source.endMode,
+                    ...(source.modelSelection ? { modelSelection: source.modelSelection } : {}),
+                    ...(source.overrideWorkflowExecutors ? { overrideWorkflowExecutors: true } : {}),
+                  },
+                }
+              : {}),
+          };
+          setEditing(undefined);
+          startWizard(item.title, copy);
+          return;
+        }
+        setDraft({ edit: item, dirty: false, seed, stage });
+        setEditing(undefined);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEditError('无法加载最新工作，请重试。');
+      });
+    return () => controller.abort();
+  }, [editing, session.teamId, data.permissions, data.todos, canCreate, data.repos, startWizard]);
   const [discard, setDiscard] = useState(false);
   function closeDraft() {
-    if (path === '/works/new') {
-      // Route drafts use the shell's unsaved-changes guard.
-      navigate('/works');
-      return;
-    }
     onDirtyChange(false);
     setDiscard(false);
-    setDraft(null);
+    setDraft(undefined);
+    setEditing(undefined);
   }
   const teamName = session.teamName ?? '全部团队';
-  const canCreate = data.permissions.has('work.create');
   const openRepos = () => navigate('/repos');
-  const renderDraft = (initialTitle: string, close: () => void) => {
-    const edit = draft?.edit;
-    if (!edit && !canCreate)
+  const cancelEdit = () => {
+    if (!busy) {
+      if (draft?.dirty) setDiscard(true);
+      else closeDraft();
+    }
+  };
+  function renderDraft() {
+    const props = optionsFor(data, session);
+    if (draft) {
+      const { edit, stage, seed } = draft;
+      if (draft.rejected)
+        return (
+          <ComposerModal name="工作已封存" close={cancelEdit}>
+            <section className="wc-leave">
+              <h2>工作已封存</h2>
+              <p>编辑期间工作已结束。以下文字未保存，可复制后再离开。</p>
+              <p>{draft.rejected.title}</p>
+              <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{draft.rejected.description}</p>
+              <Button onClick={cancelEdit}>关闭</Button>
+            </section>
+          </ComposerModal>
+        );
+      const repos = props.repos.filter((r) => r.repo === edit.repo && (!edit.teamId || r.teamId === edit.teamId));
       return (
-        <SlideOverDrawer title="发起工作" onClose={close}>
-          <p>当前账号无发起工作权限。</p>
-        </SlideOverDrawer>
+        <ComposerModal name="编辑工作" close={cancelEdit}>
+          <CreateWorkPage
+            {...props}
+            inDrawer
+            composer="edit"
+            repos={
+              repos.length
+                ? repos
+                : [{ repo: edit.repo, teamId: seed.teamId ?? '', defaultProcessKey: '', defaultAutonomyLevel: 'L1' }]
+            }
+            busy={busy}
+            seed={seed}
+            initialTitle={edit.title}
+            onCancel={cancelEdit}
+            edit={{
+              workKey: edit.workKey ?? edit.progress?.workKey ?? '编号待同步',
+              repo: edit.repo,
+              description: seed.goal ?? '',
+              stage,
+              stateLabel:
+                stage !== 'locked'
+                  ? '待确认'
+                  : edit.status === 'waiting_human_gate'
+                    ? '等待评审'
+                    : edit.status === 'executing'
+                      ? '执行中'
+                      : '配置锁定',
+              save: (values) =>
+                run(async () => {
+                  try {
+                    await portalApi.editWork(edit.id, { version: edit.version!, ...values });
+                  } catch (error) {
+                    if (error instanceof WorkArchived)
+                      setDraft({ ...draft, rejected: { title: values.title, description: values.description } });
+                    throw error;
+                  }
+                  closeDraft();
+                  return '工作已更新';
+                }),
+            }}
+            onDraftChange={(dirty = false) => {
+              if (draft.dirty !== dirty) setDraft({ ...draft, dirty });
+              onDirtyChange(dirty);
+            }}
+            onSubmit={() => {}}
+          />
+        </ComposerModal>
       );
-    if (!edit && !data.repos.length)
+    }
+    if (!canCreate || !props.repos.length)
       return (
-        <SlideOverDrawer title="发起工作" onClose={close}>
-          <p>还没有接入仓库</p>
-          <Button onClick={openRepos}>前往仓库</Button>
-        </SlideOverDrawer>
+        <section>
+          <h1>新建工作</h1>
+          {canCreate ? (
+            <>
+              <p>还没有接入仓库</p>
+              <Button onClick={openRepos}>前往仓库</Button>
+            </>
+          ) : (
+            <p>当前账号无发起工作权限。</p>
+          )}
+          <Button onClick={() => navigate('/works')}>返回我的工作</Button>
+        </section>
       );
     return (
-      <SlideOverDrawer
-        title={edit ? '编辑工作' : '发起工作'}
-        size="lg"
-        onClose={() => {
-          if (!busy) close();
-        }}
-        heading={
-          <div className="wc-heading">
-            {edit ? (
-              <>
-                <span className="wc-edit-label">编辑工作</span>
-                <h2>{initialTitle}</h2>
-              </>
-            ) : (
-              <>
-                <h2>发起工作</h2>
-                <p>回答五个问题：从哪来、在哪执行、由谁执行、做什么、怎么结束。Fasrun 会先澄清与分级，再按规格执行。</p>
-              </>
-            )}
-          </div>
+      <CreateWorkPage
+        {...props}
+        key={JSON.stringify(wizard)}
+        inDrawer
+        composer="wizard"
+        {...(data.permissions.has('cost.view') ? { loadBudget } : {})}
+        {...(data.permissions.has('automation.manage') ? { loadScheduleAccount } : {})}
+        {...(data.permissions.has('work.view') ? { loadMachineDetails: portalApi.pollMachines } : {})}
+        {...(rememberWizard ? { rememberWizard } : {})}
+        seed={wizard ?? {}}
+        busy={busy}
+        onDraftChange={(dirty = false) => onDirtyChange(dirty)}
+        onCancel={() => navigate('/works')}
+        onSubmit={(values) =>
+          run(async () => {
+            const result = await createFromDraft(data, values, (routeDraftKey.current ??= crypto.randomUUID()));
+            routeDraftKey.current = null;
+            rememberWizard?.(undefined);
+            onDirtyChange(false);
+            openWork(result.work.id);
+            return '工作已创建';
+          })
         }
-      >
-        <CreateWorkPage
-          inDrawer
-          memberName={data.member}
-          key={JSON.stringify([session.orgId, session.teamId, draft?.key ?? path])}
-          loadOptions={portalApi.workCreateOptions}
-          onDraftChange={(dirty = true) => {
-            if (draft && draft.dirty !== dirty) setDraft({ ...draft, dirty });
-            onDirtyChange(dirty);
-          }}
-          initialTitle={initialTitle}
-          {...(edit
-            ? {
-                edit: {
-                  ...edit,
-                  save: (values: { title: string; description: string }) => {
-                    run(async () => {
-                      await portalApi.editWork(edit.id, { version: edit.version, ...values });
-                      closeDraft();
-                      return '工作已更新';
-                    });
-                  },
-                },
-              }
-            : {})}
-          orgName={session.orgName}
-          orgMaxAutonomyLevel={data.orgMaxAutonomyLevel ?? 'L2'}
-          defaultTeamId={session.teamId}
-          busy={busy}
-          teams={data.teams
-            .filter((t) => data.repos.some((r) => r.teamId === t.teamId))
-            .map((t) => ({ teamId: t.teamId, teamName: t.name }))}
-          repos={data.repos.map((r) => ({
-            teamId: r.teamId,
-            repo: r.repo,
-            defaultProcessKey: r.defaultProcessTemplateId ?? '',
-            defaultAutonomyLevel: r.autonomyLevel === 'L3' || r.autonomyLevel === 'L2' ? r.autonomyLevel : 'L1',
-          }))}
-          processOptions={[
-            { key: '', label: '自动匹配工作流' },
-            ...data.processes.map((p) => ({ key: p.id, label: p.name })),
-          ]}
-          onCancel={close}
-          onSubmit={({ teamId, repo, title, goal, workType, callMode, maxReplans, processTemplateKey, launch }) => {
-            if (edit) return;
-            const target = data.repos.find((r) => r.repo === repo && r.teamId === teamId);
-            if (!target) return;
-            run(async () => {
-              const result = await portalApi.create(
-                {
-                  teamId,
-                  repo,
-                  projectId: target.id,
-                  title,
-                  goal,
-                  workType,
-                  callMode,
-                  maxReplans,
-                  launch,
-                  processTemplateId: processTemplateKey || null,
-                },
-                draft?.key ?? (routeDraftKey.current ??= crypto.randomUUID()),
-              );
-              onDirtyChange(false);
-              setDraft(null);
-              openWork(result.work.id);
-              return '工作已创建';
-            });
-          }}
-        />
-      </SlideOverDrawer>
+      />
     );
-  };
+  }
   const works = data.workList;
   const workModel = (w: Work): DetailedWorkModel => {
     const setting = data.repos.find((r) => r.repo === w.repo && (!w.teamId || r.teamId === w.teamId));
@@ -479,21 +569,27 @@ export function TenantWorks({
   const creating = path === '/works/new';
   return (
     <>
-      <div className="wl-slot" inert={!!work || !!draft || creating} data-editing={!!draft?.edit}>
+      <div
+        className="wl-slot"
+        hidden={creating}
+        style={creating ? { display: 'none' } : undefined}
+        inert={!!work || !!editing || !!draft || creating}
+        data-editing={!!draft?.edit}
+      >
         <WorkListPage
+          shellShortcuts
           state={state}
           memberId={session.user.memberId}
           memberName={data.member}
           onEditWork={onEditWork}
+          onCopyWork={onCopyWork}
           loadContext={loadContext}
           canViewCost={data.permissions.has('cost.view')}
           pendingIds={pending.map((t) => t.workId)}
           onInspectDetail={syncBrowserUrl ? showDetailUrl : undefined}
           getDecision={getDecision}
           openTodos={openTodos}
-          {...(canCreate && data.repos.length
-            ? { onCreateWork: (title: string) => setDraft({ title, key: crypto.randomUUID(), dirty: false }) }
-            : {})}
+          {...(canCreate && data.repos.length ? { onCreateWork: startWizard ?? (() => navigate('/works/new')) } : {})}
           headerAction={
             !data.repos.length && (
               <Button size="sm" variant="primary" onClick={openRepos}>
@@ -518,6 +614,7 @@ export function TenantWorks({
           <WorkInspector
             key={work.id}
             onEditWork={onEditWork}
+            onCopyWork={onCopyWork}
             work={work}
             close={() => navigate('/works')}
             loadContext={loadContext}
@@ -529,7 +626,15 @@ export function TenantWorks({
           />
         </div>
       )}
-      {(draft || creating) && renderDraft(draft?.title ?? '', () => (draft?.dirty ? setDiscard(true) : closeDraft()))}
+      {editing && (
+        <ComposerModal name={editing.copy ? '复制并新建工作' : '编辑工作'} close={closeDraft}>
+          <div className="wc-message">
+            {editError || '正在读取工作…'}
+            <Button onClick={closeDraft}>关闭</Button>
+          </div>
+        </ComposerModal>
+      )}
+      {(draft || creating) && renderDraft()}
       {discard && (
         <ConfirmDialog
           title="未保存草稿"

@@ -4,7 +4,7 @@ export const workCreateStyles = `
 .fr-drawer .wc-heading .wc-edit-label{display:inline-flex;padding:2px 8px;margin-bottom:6px;border:1px solid light-dark(#fed7aa,#9a3412);border-radius:6px;background:light-dark(#fff7ed,#431407);color:light-dark(#c2410c,#fdba74);font:500 11.5px/1.4 var(--fasrun-font-sans)}
 .fr-drawer .wc-heading h2{overflow-wrap:anywhere;margin:0;font:700 20px/1.25 var(--fasrun-font-sans);letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
 .fr-drawer .wc-heading p{font:400 13px/1.5 var(--fasrun-font-sans);margin:5px 0 0;color:var(--fasrun-color-text-muted)}
-.fr-drawer .wc-form[data-fasrun-form]{
+:is(.fr-drawer,.composer-surface) .wc-form[data-fasrun-form]{
   container-type:inline-size;overflow-wrap:anywhere;
   & .fr-form-body{--fasrun-control-height:38px;--fasrun-control-radius:9px;--fasrun-control-font:13.5px;display:flex;flex-direction:column}
   & .step-card{width:100%;box-sizing:border-box;flex:none;min-width:0}

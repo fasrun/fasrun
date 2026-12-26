@@ -36,6 +36,16 @@ const EditWorkDetails = z
     title: CreateWorkbenchWorkInputSchema.shape.title,
     description: z.string().trim().max(4000),
     version: z.number().int().positive(),
+    configuration: CreateWorkbenchWorkInputSchema.pick({
+      workType: true,
+      callMode: true,
+      maxReplans: true,
+      processTemplateId: true,
+      launch: true,
+    })
+      .required()
+      .strict()
+      .optional(),
   })
   .strict();
 

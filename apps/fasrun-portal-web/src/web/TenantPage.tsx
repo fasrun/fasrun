@@ -28,8 +28,12 @@ import { specSource, portalApi, type TenantData, type WorkbenchSummary } from '.
 import { LoginRedirect } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
 import { TenantHome } from './TenantHome.js';
+import type { Draft } from './WorkComposer.js';
 type Notify = (message: string, tone?: 'success' | 'info' | 'error') => void;
 interface Props {
+  wizard?: Draft;
+  rememberWizard?: (value: Draft | undefined) => void;
+  startWizard?: (title: string, copy?: Draft) => void;
   onQuickJump?: () => void;
   notify: Notify;
   onDirtyChange: (dirty: boolean) => void;
