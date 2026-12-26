@@ -1,3 +1,4 @@
+import { isSearchShortcut } from '@fasrun/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { X, ChevronDown, RefreshCw, animateDrawerExit } from '@fasrun/ui';
 import { insightStyles } from './personal-insight-styles.js';
@@ -175,7 +176,7 @@ export function useFindShortcut() {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+      if (isSearchShortcut(e)) {
         e.preventDefault();
         e.stopPropagation();
         ref.current?.focus();
@@ -217,12 +218,7 @@ export function Picker({
         toggle(false);
         ref.current?.querySelector('button')?.focus();
       }
-      if (
-        shortcut &&
-        (e.metaKey || e.ctrlKey) &&
-        e.key.toLowerCase() === 'k' &&
-        !document.querySelector('dialog[open]')
-      ) {
+      if (shortcut && isSearchShortcut(e)) {
         e.preventDefault();
         e.stopPropagation();
         toggle(true);
@@ -239,7 +235,7 @@ export function Picker({
     <div ref={ref} className={className ? 'ip-popup ' + className : 'ip-popup'}>
       <button type="button" aria-expanded={open} onClick={() => toggle(!open)}>
         <span>{label}</span>
-        {shortcut && <small>⌘K</small>}
+        {shortcut && <small>/</small>}
         <ChevronDown size={13} aria-hidden="true" />
       </button>
       {open && (

@@ -101,7 +101,11 @@ export interface CatalogSource extends DriftActions {
   scan(repo: string): Promise<unknown>;
   createDriftFixWork(id: string, input?: FixOptions): Promise<unknown>;
 }
-export interface RepositorySpecsProps {
+export interface SpecNavigation {
+  readonly onOpenWork?: (workKeyOrId: string) => void;
+  readonly onOpenRepo?: (repo: string) => void;
+}
+export interface RepositorySpecsProps extends SpecNavigation {
   orgId: string;
   orgName: string;
   teamNames: ReadonlyMap<string, string>;

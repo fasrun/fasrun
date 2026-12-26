@@ -1,3 +1,4 @@
+import { WorkNavigation } from '@fasrun/ui';
 import { useFasrunLocale, ProviderLogo } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { platforms, platformName } from './repository-address.js';
@@ -31,6 +32,7 @@ import { RepositoryDialog, connectionLabel, mainline, hasFasfile } from './Repos
 import { RepositoryEditor } from './RepositoryEditor.js';
 import { repositoryStyles } from './repository-styles.js';
 export interface RepositoriesPageProps {
+  readonly onOpenWork?: (workId: string) => void;
   readonly operations?: RepositoryTools;
   readonly onSpecs?: (repo: string) => void;
   readonly onPolicy?: () => void;
@@ -73,7 +75,11 @@ function matchesScope(r: RepoSettingView, scope: Scope, configured: boolean) {
   return scope === 'all' || (scope === 'l3' ? r.autonomyLevel === 'L3' : r.activeWorksCount > 0);
 }
 export function RepositoriesPage(props: RepositoriesPageProps) {
-  return <RepositoryContent key={props.state.orgId} {...props} />;
+  return (
+    <WorkNavigation.Provider value={props.onOpenWork}>
+      <RepositoryContent key={props.state.orgId} {...props} />
+    </WorkNavigation.Provider>
+  );
 }
 
 function RepositoryContent({

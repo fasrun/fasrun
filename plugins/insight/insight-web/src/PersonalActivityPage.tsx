@@ -327,7 +327,7 @@ export function PersonalActivityPage({
                 value={query}
                 onChange={(e) => find(e.target.value)}
               />
-              <kbd aria-hidden="true">⌘K</kbd>
+              <kbd aria-hidden="true">/</kbd>
             </label>
             <Picker
               className="ip-work-picker"
@@ -383,7 +383,7 @@ export function PersonalActivityPage({
           </div>
           <div className="ip-keys">
             <kbd>↑</kbd>
-            <kbd>↓</kbd> 选择 <kbd>Enter</kbd> 打开抽屉 <kbd>⌘K</kbd> 搜索
+            <kbd>↓</kbd> 选择 <kbd>Enter</kbd> 打开抽屉 <kbd>/</kbd> 搜索
           </div>
         </footer>
       </section>

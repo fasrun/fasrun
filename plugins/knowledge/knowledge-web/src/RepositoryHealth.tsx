@@ -1,3 +1,4 @@
+import { WorkDetailLink } from '@fasrun/ui';
 import { useState } from 'react';
 import { Button, Dialog } from '@fasrun/ui';
 import type { RepoSettingView, FasfileCacheView, RepositoryTools } from './types.js';
@@ -42,15 +43,10 @@ export function ActiveWorks({ item }: { item: RepoSettingView }) {
   return (
     <div className="rp-list">
       {item.activeWorksSample?.map((w) => (
-        <a
-          key={w.workKey}
-          href={'/works/detail?work=' + encodeURIComponent(w.workKey)}
-          target="_blank"
-          rel="noreferrer"
-        >
+        <WorkDetailLink key={w.workKey} workId={w.workKey} target="_blank" rel="noreferrer">
           <strong>{w.workKey} ↗</strong> {w.title}
           <small>{w.phase === 'front' ? '前段' : '执行'}</small>
-        </a>
+        </WorkDetailLink>
       ))}
       {item.activeWorksCount > (item.activeWorksSample?.length ?? 0) && (
         <small>共 {item.activeWorksCount} 项，仅列出权限范围内的近期工作。</small>
@@ -142,7 +138,7 @@ export function RepositoryDialog({
         ) : result ? (
           <div role="status">
             接入工作已发起，已生成 {result.onboarding.capabilityCount} 份能力规格草案。
-            <a href={'/works/detail?work=' + encodeURIComponent(result.workKey)}>查看 {result.workKey} 进度 ↗</a>
+            <WorkDetailLink workId={result.workKey}>查看 {result.workKey} 进度 ↗</WorkDetailLink>
           </div>
         ) : (
           <>

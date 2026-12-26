@@ -265,9 +265,19 @@ async function request<T>(
         );
     }
     if (response.status === 403) throw Error('当前账号无此操作权限。');
-    const detail = response.headers.get('content-type')?.includes('json')
-      ? (JSON.parse(text) as { detail?: string }).detail
+    const problem = response.headers.get('content-type')?.includes('json')
+      ? (JSON.parse(text) as { detail?: string; code?: string; problemCode?: string })
       : undefined;
+    if (
+      response.status === 409 &&
+      url.startsWith(specRoot) &&
+      (problem?.code === 'spec.trace_unavailable' || problem?.problemCode === 'spec.trace_unavailable')
+    )
+      throw Object.assign(Error('尚未采集完整测试追溯，请重新同步仓库后再核对。'), {
+        status: 409,
+        code: 'spec.trace_unavailable',
+      });
+    const detail = problem?.detail;
     if (
       response.status === 404 &&
       url.startsWith(knowledge + 'code-map?') &&
@@ -684,6 +694,7 @@ export const portalApi = {
     ] = await Promise.all([
       view &&
       (repoPage ||
+        path === '/specs' ||
         path === '/insights/costs' ||
         path === '/' ||
         path === '/works/new' ||

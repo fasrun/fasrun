@@ -1,3 +1,4 @@
+import { WorkNavigation } from '@fasrun/ui';
 import { DispatchSimulator } from './DispatchSimulator.js';
 import { Capacity, Executors, Slots, cooling, useMachineTime } from './MachinePresentation.js';
 import type {
@@ -92,6 +93,7 @@ export interface MemberMachineItem {
 }
 
 export interface MemberMachinesPageProps {
+  readonly onOpenWork?: (workId: string, tab?: 'executions', runId?: string) => void;
   concurrencyLimits?: MachineList['concurrencyLimits'];
   pollPool?: (signal: AbortSignal) => Promise<MachineList>;
   readonly statusSummary?: string;
@@ -174,9 +176,11 @@ const online = (m: MemberMachineItem) => m.status === 'online' || m.status === '
 const running = (m: MemberMachineItem) => !!m.activeRuns || m.status === 'busy';
 export function MemberMachinesPage(props: MemberMachinesPageProps) {
   return (
-    <HeartbeatClock>
-      <MachinePool {...props} />
-    </HeartbeatClock>
+    <WorkNavigation.Provider value={props.onOpenWork}>
+      <HeartbeatClock>
+        <MachinePool {...props} />
+      </HeartbeatClock>
+    </WorkNavigation.Provider>
   );
 }
 function MachinePool(props: MemberMachinesPageProps) {

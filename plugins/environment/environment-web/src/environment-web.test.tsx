@@ -289,6 +289,7 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     executors: ['codex 0.177.4', 'claude-code 2.1.353', 'agy 1.6.3'],
     mtlsCertExpiresAt: '2027-03-23T15:01:17.000Z',
   };
+  const openWork = vi.fn();
   const run = {
     workId: 'wrk_01234567890123456789ABCDEF',
     workKey: 'WRK-1001',
@@ -308,6 +309,7 @@ it('filters by owner and team, displays hardware, splits active and recent attem
         { teamId: 'b', name: '平台' },
       ]}
       onSave={onSave}
+      onOpenWork={openWork}
       onRuns={() =>
         Promise.resolve([
           { ...run, id: 'run_2', executionCode: 'EXE-1001-2', attemptNumber: 2, status: 'running' },
@@ -355,9 +357,16 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     expect(container.querySelector('.drawer-body')?.textContent).toContain('WRK-1001');
     expect(container.querySelector('.drawer-body')?.textContent).not.toContain('89ABCDEF');
     expect(container.querySelector('.exec-id')?.getAttribute('title')).toBe('run_2');
+    expect(container.querySelector('.exec-id a')?.getAttribute('href')).toBe(
+      '/works/detail?work=' + run.workId + '&tab=executions&run=run_2',
+    );
+    await click('.exec-id a');
+    expect(openWork).toHaveBeenCalledWith(run.workId, 'executions', 'run_2');
     expect(container.querySelector('.drawer-body')?.textContent).not.toContain('EXE-1001-1');
     await click('.drawer-tab:nth-child(2)');
     expect(container.querySelector('.drawer-body')?.textContent).toContain('EXE-1001-1');
+    await click('.exec-desc a[href$="run_1"]');
+    expect(openWork).toHaveBeenLastCalledWith(run.workId, 'executions', 'run_1');
     await click('.drawer-tab:nth-child(3)');
     const info = container.querySelector('.kv-grid')?.textContent;
     expect(info).toContain('最大并发任务数');

@@ -411,7 +411,7 @@ export function FlowDetail({
         value={lines.join('\n')}
       />
       {source ? (
-        <NumberedSource key={f.id} label="工作流 YAML 源码" lines={lines} version={version} path={path} />
+        <NumberedSource key={'source-' + f.id} label="工作流 YAML 源码" lines={lines} version={version} path={path} />
       ) : (
         <>
           {f.description && <p className="process-summary">{f.description}</p>}

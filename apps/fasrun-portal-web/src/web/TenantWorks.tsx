@@ -56,6 +56,7 @@ interface Props {
   path: string;
   workId: string | null;
   syncBrowserUrl?: boolean;
+  destinationQuery?: string;
   workTab: WorkDetailTabKey;
   openWork: OrchestrationActions['onOpenWorkDetail'];
   navigate: (path: string) => void;
@@ -186,6 +187,7 @@ export function TenantWorks({
   busy,
   path,
   workId,
+  destinationQuery,
   workTab,
   syncBrowserUrl,
   openWork,
@@ -224,7 +226,7 @@ export function TenantWorks({
     return () => controller.abort();
   }, [detailId, listed, session, data.member, canView]);
   const detail = listed ?? (canView && lookup?.id === detailId ? lookup.item : undefined);
-  const query = new URLSearchParams(window.location.search);
+  const query = new URLSearchParams(!syncBrowserUrl && destinationQuery ? destinationQuery : window.location.search);
   const [editRevision, refreshInspector] = useState(0);
   const loadContext = useCallback(
     async (id: string, signal: AbortSignal) => {
@@ -705,6 +707,7 @@ export function TenantWorks({
   if (path === '/todos')
     return (
       <TodoInboxPage
+        onNavigate={navigate}
         key={JSON.stringify([session.orgId, session.teamId, session.user.memberId])}
         state={state}
         memberId={session.user.memberId}

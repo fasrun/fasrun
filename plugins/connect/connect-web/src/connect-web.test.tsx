@@ -62,9 +62,13 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       expect(container.querySelector('button.kpi-card.cx-alert')?.textContent).toContain('1 项降级待处理');
       expect(container.querySelector('div.kpi-card.cx-alert .kpi-number')?.textContent).toBe('3');
       expect(container.querySelector('.cx-zero')?.getAttribute('title')).toBe('0');
-      expect(container.querySelector('.kbd-hint')?.textContent).toBe('⌘K');
+      expect(container.querySelector('.kbd-hint')?.textContent).toBe('/');
       act(() => {
         document.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, key: 'k', cancelable: true }));
+      });
+      expect(document.activeElement).not.toBe(container.querySelector('.cx-toolbar .search-input'));
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', cancelable: true }));
       });
       expect(document.activeElement).toBe(container.querySelector('.cx-toolbar .search-input'));
       expect(container.querySelector('.cx-sha button svg')).toBeTruthy();

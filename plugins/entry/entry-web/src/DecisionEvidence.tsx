@@ -134,6 +134,11 @@ const states: Record<string, string> = {
   cancelled: '已取消',
 };
 const levels: Record<string, string> = { low: '低风险', medium: '中风险', high: '高风险', critical: '极高风险' };
+const governancePages: Record<string, { path: string; label: string }> = {
+  policy_confirm: { path: '/admin/security-policies', label: '核对安全策略' },
+  plugin_review: { path: '/admin/adapters', label: '核对适配器' },
+  work_transfer: { path: '/admin/members', label: '核对成员' },
+};
 const policyTitles: Record<string, string> = {
   policy_confirm: '策略与权限',
   plugin_review: '插件权限评审',
@@ -144,7 +149,9 @@ export function DecisionEvidence({
   todo,
   data,
   open,
+  onNavigate,
 }: {
+  onNavigate?: ((path: string) => void) | undefined;
   todo: TodoItem;
   data: InboxWorkContext | undefined;
   open?: ((id: string, tab: 'review' | 'spec') => void) | undefined;
@@ -169,6 +176,7 @@ export function DecisionEvidence({
   const node = [run?.nodeCode ?? todo.nodeCode, run?.machine].filter(Boolean).join(' · ');
   const model = run?.actualModel ?? run?.resolvedModel ?? run?.requestedModel ?? run?.modelId ?? run?.model;
   const policy = policyTitles[kind];
+  const page = governancePages[kind];
   if (spec && !data?.layers?.length && !url && !data?.specDirectory) return null;
   if (review && !pr && !delivery && !risk && !counts && !shots) return null;
   if (!spec && !review && !policy && !node && !code && !run && data?.repairAttempts == null) return null;
@@ -177,6 +185,11 @@ export function DecisionEvidence({
     <section aria-label={title} className="ib-evidence">
       <div className="ib-line">
         <strong>{title}</strong>
+        {page && onNavigate && (
+          <button type="button" onClick={() => onNavigate(page.path)}>
+            {page.label} ↗
+          </button>
+        )}
         {open && (spec || review) && (
           <button onClick={() => open(todo.workId, spec ? 'spec' : 'review')}>
             {spec ? '查看规格' : '查看评审'} ↗

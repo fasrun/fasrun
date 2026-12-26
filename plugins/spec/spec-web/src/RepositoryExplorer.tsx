@@ -66,6 +66,11 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : '请求失败，请重试。';
 }
 
+const unavailable = 'spec.trace_unavailable';
+function failure(e: unknown) {
+  return e && typeof e === 'object' && 'code' in e && e.code === unavailable ? unavailable : message(e);
+}
+
 type PickRepo = (repo: string, target?: SpecSearchHit) => void;
 function Switcher({ rows, active, pick }: { rows: readonly SpecRepoSummary[]; active: string; pick: PickRepo }) {
   const [open, setOpen] = useState(false);
@@ -154,11 +159,13 @@ function Overview({
   orgName,
   rows,
   teams,
+  onOpenRepo,
   pick,
 }: {
   rows: readonly SpecRepoSummary[];
   orgName: string;
   teams: RepositorySpecsProps['teamNames'];
+  onOpenRepo: RepositorySpecsProps['onOpenRepo'];
   pick: PickRepo;
 }) {
   const [term, setTerm] = useState('');
@@ -324,6 +331,17 @@ function Overview({
                   ) : (
                     <span className="muted" title="进入仓库执行漂移核对，采集测试追溯">
                       尚未核对
+                      {onOpenRepo && (
+                        <button
+                          className="locate-link"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenRepo(r.repo);
+                          }}
+                        >
+                          前往仓库同步 ↗
+                        </button>
+                      )}
                     </span>
                   )}
                 </td>
@@ -411,6 +429,7 @@ export function RepositoryExplorer({
   canCreateFixWork,
   heading,
   renderDetail,
+  onOpenRepo,
 }: RepositorySpecsProps & { heading: ReactNode; renderDetail: (props: CurrentSpecsPageProps) => ReactNode }) {
   const [rows, setRows] = useState(summaries);
   const [repo, setRepo] = useState(
@@ -442,7 +461,7 @@ export function RepositoryExplorer({
           if (!current.signal.aborted) setDetail(data);
         },
         (e: unknown) => {
-          if (!current.signal.aborted) setError(message(e));
+          if (!current.signal.aborted) setError(failure(e));
         },
       );
     return () => current.abort();
@@ -474,7 +493,7 @@ export function RepositoryExplorer({
         setRows(summary.items);
       }
     } catch (e) {
-      if (!signal.aborted) setError(saved ? '操作已完成，请重新加载最新核对结果。' : message(e));
+      if (!signal.aborted) setError(saved ? '操作已完成，请重新加载最新核对结果。' : failure(e));
       if (!saved) throw e;
     } finally {
       pending.current = false;
@@ -567,7 +586,18 @@ export function RepositoryExplorer({
       )}
       {error && (
         <div role="alert">
-          {error}{' '}
+          {error === unavailable ? (
+            <>
+              尚未采集完整测试追溯，请重新同步仓库后再核对。
+              {onOpenRepo && (
+                <button className="locate-link" onClick={() => onOpenRepo(repo)}>
+                  前往仓库同步 ↗
+                </button>
+              )}
+            </>
+          ) : (
+            error
+          )}{' '}
           <button
             className="btn btn-outline"
             onClick={() => {
@@ -584,9 +614,10 @@ export function RepositoryExplorer({
       {all && term.trim() ? (
         <SearchResults key={term} source={source} q={term.trim()} pick={pick} />
       ) : !repo ? (
-        <Overview orgName={orgName} rows={rows} teams={teamNames} pick={pick} />
+        <Overview onOpenRepo={onOpenRepo} orgName={orgName} rows={rows} teams={teamNames} pick={pick} />
       ) : state ? (
         renderDetail({
+          ...(onOpenRepo ? { onOpenRepo } : {}),
           state,
           controls,
           switcher,

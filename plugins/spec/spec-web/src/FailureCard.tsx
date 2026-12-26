@@ -1,3 +1,4 @@
+import { WorkDetailLink } from '@fasrun/ui';
 import type { ReactNode } from 'react';
 import { AlertTriangle } from '@fasrun/ui';
 import type { SpecDriftFindingView } from './types.js';
@@ -119,9 +120,9 @@ export function FindingCard({
         )}
       </div>
       {d.fixWorkKey && (
-        <a className="pill pill-blue" href={'/works/detail?work=' + encodeURIComponent(d.fixWorkKey)}>
+        <WorkDetailLink className="pill pill-blue" workId={d.fixWorkKey}>
           修正中 · {d.fixWorkKey} ↗
-        </a>
+        </WorkDetailLink>
       )}
       {children}
       {e && Object.keys(e).length > 0 && (

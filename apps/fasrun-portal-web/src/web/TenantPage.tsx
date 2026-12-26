@@ -44,8 +44,9 @@ interface Props {
   navigate: (path: string) => void;
   openConnections: () => void;
   syncBrowserUrl?: boolean;
+  destinationQuery?: string;
   workTab: WorkDetailTabKey;
-  openWork: OrchestrationActions['onOpenWorkDetail'];
+  openWork: (id: string, tab?: Parameters<OrchestrationActions['onOpenWorkDetail']>[1], runId?: string) => void;
   onSummary: (summary: WorkbenchSummary | undefined) => void;
   onHomeReady: (empty: boolean) => void;
   inbox: ReturnType<typeof useTenantNotifications>;
@@ -609,6 +610,7 @@ export function TenantPage(props: Props) {
     if (!machines) return <p>{msg('当前账号无权查看执行节点。')}</p>;
     return (
       <MemberMachinesPage
+        onOpenWork={openWork}
         key={JSON.stringify([session.orgId, session.teamId])}
         orgName={session.orgName}
         memberDisplayName={data.member}
@@ -712,6 +714,8 @@ export function TenantPage(props: Props) {
     if (path === '/specs')
       return data.specs.length ? (
         <CurrentSpecsPage
+          onOpenWork={openWork}
+          onOpenRepo={(repo) => navigate('/repos?repo=' + encodeURIComponent(repo))}
           key={JSON.stringify([session.orgId, session.teamId])}
           orgId={session.orgId}
           orgName={session.orgName}
@@ -721,7 +725,16 @@ export function TenantPage(props: Props) {
           canCreateFixWork={data.permissions.has('work.create')}
         />
       ) : (
-        empty
+        empty || (
+          <div className="tenant-page">
+            <article>
+              <h2>{msg('当前仓库尚无现行规格或尚未同步')}</h2>
+              <button className="primary" onClick={() => navigate('/repos')}>
+                {msg('前往仓库同步 / 发起存量接入')}
+              </button>
+            </article>
+          </div>
+        )
       );
     const connections = new Map(data.connections.map((i) => [i.id, i]));
     const health = new Map(data.specs.map((s) => [s.repo, s]));
@@ -797,6 +810,7 @@ export function TenantPage(props: Props) {
     if (path === '/knowledge')
       return (
         <KnowledgeAndProcessesPage
+          onOpenWork={openWork}
           onOpenRepo={(repo) => navigate('/repos?repo=' + encodeURIComponent(repo))}
           loadWorkKey={async (id, signal) =>
             data.permissions.has('work.view')
@@ -839,6 +853,7 @@ export function TenantPage(props: Props) {
     return (
       <>
         <RepositoriesPage
+          onOpenWork={openWork}
           key={JSON.stringify([session.orgId, session.teamId])}
           onSpecs={(repo) => navigate('/specs?repo=' + encodeURIComponent(repo))}
           operations={{

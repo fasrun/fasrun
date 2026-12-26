@@ -909,6 +909,26 @@ describe('decision inbox', () => {
     triggerMemberId: 'me',
   };
   const data = { ...state, works: [], todos: [first, second] };
+  it.each([
+    ['policy_confirm', '/admin/security-policies'],
+    ['plugin_review', '/admin/adapters'],
+    ['work_transfer', '/admin/members'],
+  ] as const)('opens the governance page for %s without resolving', (kind, path) => {
+    const onNavigate = vi.fn();
+    const { container, unmount } = renderElement(
+      <TodoInboxPage
+        state={{ ...data, todos: [{ ...first, kind }] }}
+        actions={buildMockActions()}
+        onNavigate={onNavigate}
+      />,
+    );
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('.ib-evidence button')!.click());
+      expect(onNavigate).toHaveBeenCalledWith(path);
+    } finally {
+      unmount();
+    }
+  });
   const loadWorkContext = (id: string) =>
     Promise.resolve({
       id,

@@ -1,3 +1,4 @@
+import { isSearchShortcut } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { Copy, KeyRound, ToastStack, X, Search, useFasrunLocale, type ShellToast } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
@@ -64,17 +65,7 @@ export function useManagementPage<Overlay>(
     if (!shortcut || overlay) return;
     function focusSearch(e: KeyboardEvent) {
       const input = search.current;
-      if (
-        !input ||
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.altKey ||
-        e.shiftKey ||
-        !(e.ctrlKey || e.metaKey) ||
-        e.key.toLowerCase() !== 'k' ||
-        document.querySelector('[role="dialog"],[aria-modal="true"]')
-      )
-        return;
+      if (!input || !isSearchShortcut(e)) return;
       e.preventDefault();
       input.focus();
       input.select();
@@ -176,7 +167,7 @@ export function useManagementPage<Overlay>(
           />
           {shortcut && !query && (
             <kbd className="kbd-hint" aria-hidden="true">
-              ⌘K
+              /
             </kbd>
           )}
           {query && (

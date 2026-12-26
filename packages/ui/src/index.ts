@@ -59,3 +59,5 @@ export { Select } from './Select.js';
 export { ProviderLogo } from './ProviderLogo.js';
 
 export { TablePagination, usePagination, usePagedRows } from './TablePagination.js';
+export { WorkDetailLink, WorkNavigation } from './WorkDetailLink.js';
+export { isSearchShortcut } from './searchShortcut.js';

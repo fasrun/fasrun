@@ -444,6 +444,7 @@ describe('多仓库现行规格', () => {
         results: requirements[0]!.scenarios.map((sc) => ({ scenarioId: sc.id, passed: true })),
       },
     ];
+    const openWork = vi.fn();
     const drifts = requirements.map((r, i) => ({
       ...XINGHE_SPEC_DRIFT_FINDINGS[0]!,
       repo,
@@ -456,6 +457,7 @@ describe('多仓库现行规格', () => {
     }));
     const { container, unmount } = renderElement(
       <CurrentSpecsPage
+        onOpenWork={openWork}
         actions={{ createDriftFixWork: vi.fn() }}
         state={{
           repo,
@@ -487,6 +489,15 @@ describe('多仓库现行规格', () => {
       }
       act(() => container.querySelector<HTMLButtonElement>('.spec-tabs button:nth-child(2)')!.click());
       expect(container.querySelector('.change-card a')?.getAttribute('href')).toBe('/works/detail?work=WRK-1051');
+      const link = container.querySelector<HTMLAnchorElement>('.change-card a')!;
+      for (const init of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { button: 1 }]) {
+        const event = new MouseEvent('click', { ...init, bubbles: true, cancelable: true });
+        link.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      expect(openWork).not.toHaveBeenCalled();
+      link.click();
+      expect(openWork).toHaveBeenCalledWith('WRK-1051');
       expect(container.querySelector('.spec-pipeline a')?.getAttribute('href')).toBe(
         'https://github.com/org/login/pull/214',
       );
@@ -513,6 +524,7 @@ describe('多仓库现行规格', () => {
           workCreatedDriftCount: 0,
           lastSyncedAt: null,
         }));
+        const openRepo = vi.fn();
         const scan = vi.fn(async () => {
           await Promise.resolve();
         });
@@ -626,6 +638,7 @@ describe('多仓库现行规格', () => {
           <FasrunThemeProvider theme={theme}>
             <main>
               <CurrentSpecsPage
+                onOpenRepo={openRepo}
                 orgId="org"
                 orgName="组织"
                 teamNames={
@@ -663,6 +676,10 @@ describe('多仓库现行规格', () => {
           expect(load).not.toHaveBeenCalled();
           expect(container.querySelectorAll('.health-cards article')).toHaveLength(4);
           expect(get('.health-cards').textContent).toContain('高危 1');
+          await click('.repo-table tbody .muted .locate-link');
+          expect(openRepo).toHaveBeenCalledWith(hit.repo);
+          expect(load).not.toHaveBeenCalled();
+          openRepo.mockClear();
           await click('[aria-label="所属团队"]');
           await click('[role=option]:last-child');
           expect(get('tbody tr td:nth-child(2)').textContent).toBe('乙');
@@ -737,6 +754,11 @@ describe('多仓库现行规格', () => {
           expect(container.querySelector('.drift-strip, .header-status-pill')).toBeNull();
           expect(get('.pager-group').textContent).toContain('10 条/页');
           expect(get('.tree-trace button').textContent).toBe('执行漂移核对');
+          scan.mockRejectedValueOnce(Object.assign(Error('conflict'), { code: 'spec.trace_unavailable' }));
+          await click('.tree-trace button');
+          expect(get('[role=alert]').textContent).toContain('前往仓库同步');
+          await click('[role=alert] .locate-link');
+          expect(openRepo).toHaveBeenCalledWith(hit.repo);
           await click('.tree-trace button');
           expect(scan).toHaveBeenCalledWith(hit.repo);
           expect(container.textContent).toContain('缺失用例追溯');

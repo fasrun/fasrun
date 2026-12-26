@@ -68,6 +68,26 @@ const details: PersonalDetails = {
   ],
 };
 const activity = { ...computePersonalActivity(input), details };
+it('focuses activity search with slash and leaves editing and command search alone', () => {
+  const ui = render(<PersonalActivityPage report={activity} />);
+  try {
+    const input = ui.div.querySelector<HTMLInputElement>('input[aria-label="搜索活动"]')!;
+    const press = (key: string, metaKey = false) => {
+      const event = new KeyboardEvent('keydown', { key, metaKey, cancelable: true, bubbles: true });
+      act(() => {
+        (document.activeElement ?? window).dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+    expect(press('k', true)).toBe(false);
+    expect(press('/')).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(press('/')).toBe(false);
+    expect(ui.div.querySelector('.ip-search kbd')?.textContent).toBe('/');
+  } finally {
+    ui.close();
+  }
+});
 function render(node: ReactElement) {
   const div = document.createElement('div');
   document.body.appendChild(div);
@@ -96,6 +116,13 @@ it('merges overlapping waits and drills down by authorized team', () => {
   expect(metrics([w]).pass).toBe('100%');
   const ui = render(<PersonalAnalyticsPage report={{ ...computePersonalAnalytics(input), details }} />);
   try {
+    expect(ui.div.querySelector('.ip-scope .ip-popup small')?.textContent).toBe('/');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', cancelable: true }));
+    });
+    const picker = ui.div.querySelector('input[aria-label="搜索选项"]');
+    expect(picker).toBeTruthy();
+    expect(document.activeElement).toBe(picker);
     ui.click('.ip-stat');
     expect(ui.div.querySelector('dialog')?.textContent).toContain('统一结算');
   } finally {

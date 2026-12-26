@@ -1,3 +1,4 @@
+import { WorkDetailLink, WorkNavigation } from '@fasrun/ui';
 import { FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
@@ -20,11 +21,11 @@ import {
 import type { SpecDriftFindingView, SpecRequirementItem, SpecWebActions, SpecWebStateSnapshot } from './types.js';
 
 import { RepositoryExplorer } from './RepositoryExplorer.js';
-import type { RepositorySpecsProps } from './types.js';
+import type { RepositorySpecsProps, SpecNavigation } from './types.js';
 import { livingSpecsStyles } from './living-specs-styles.js';
 import { SpecInspector, type InspectorTab } from './SpecInspector.js';
 
-export interface CurrentSpecsPageProps {
+export interface CurrentSpecsPageProps extends SpecNavigation {
   readonly target?: SpecSearchHit | undefined;
   switcher?: React.ReactNode;
   repositories?: readonly SpecRepoSummary[];
@@ -274,13 +275,13 @@ function DriftDetails({
                     </button>
                   )
                 ) : d.status === 'work_created' && d.fixWorkKey ? (
-                  <a
+                  <WorkDetailLink
                     data-testid={'drift-fixed-badge-' + d.id}
                     className="pill pill-blue"
-                    href={'/works/detail?work=' + encodeURIComponent(d.fixWorkKey)}
+                    workId={d.fixWorkKey}
                   >
                     修正中 · {d.fixWorkKey} ↗
-                  </a>
+                  </WorkDetailLink>
                 ) : (
                   <span data-testid={'drift-fixed-badge-' + d.id} className="pill pill-info">
                     {driftLabels[d.status]} {d.fixWorkKey}
@@ -384,19 +385,21 @@ function Heading({ children }: { children?: React.ReactNode }) {
 }
 export function CurrentSpecsPage(props: CurrentSpecsPageProps | RepositorySpecsProps) {
   return (
-    <div className="living-specs" data-testid="page-current-specs">
-      <style>{livingSpecsStyles}</style>
-      {'source' in props ? (
-        <RepositoryExplorer
-          key={props.orgId}
-          {...props}
-          heading={<Heading />}
-          renderDetail={(detail) => <SpecsContent key={detail.state.repo} {...detail} />}
-        />
-      ) : (
-        <SpecsContent key={props.state.orgId} {...props} />
-      )}
-    </div>
+    <WorkNavigation.Provider value={props.onOpenWork}>
+      <div className="living-specs" data-testid="page-current-specs">
+        <style>{livingSpecsStyles}</style>
+        {'source' in props ? (
+          <RepositoryExplorer
+            key={props.orgId}
+            {...props}
+            heading={<Heading />}
+            renderDetail={(detail) => <SpecsContent key={detail.state.repo} {...detail} />}
+          />
+        ) : (
+          <SpecsContent key={props.state.orgId} {...props} />
+        )}
+      </div>
+    </WorkNavigation.Provider>
   );
 }
 const labels = ['现行规格', '进行中的变更', '已归档与设计决策'];
@@ -414,6 +417,7 @@ function SpecsContent({
   switcher,
   repositories,
   pickRepo,
+  onOpenRepo,
 }: CurrentSpecsPageProps) {
   const { requirements, drifts, lifecycle } = state;
   const checked = state.traceVerified !== false;
@@ -941,6 +945,11 @@ function SpecsContent({
                       </>
                     )}
                   </div>
+                  {!checked && state.repo && onOpenRepo && (
+                    <button className="locate-link" onClick={() => onOpenRepo(state.repo!)}>
+                      前往仓库同步 ↗
+                    </button>
+                  )}
                 </div>
               </aside>
               <section className="table-pane">

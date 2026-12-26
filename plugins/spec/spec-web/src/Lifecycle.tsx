@@ -1,3 +1,4 @@
+import { WorkDetailLink } from '@fasrun/ui';
 import { Bdd, initialScene, inspectScene } from './Bdd.js';
 import { SpecChangeSchema } from '@fasrun/plugin-spec-common';
 import { useEffect, useState, useLayoutEffect, useRef, type ReactNode } from 'react';
@@ -74,9 +75,9 @@ export const changeStatus = {
 const layer = { requirements: '需求', design: '设计', tasks: '任务' };
 export function WorkLink({ workKey }: { workKey: string | undefined }) {
   return workKey ? (
-    <a className="pill pill-blue mono" href={'/works/detail?work=' + encodeURIComponent(workKey)}>
+    <WorkDetailLink className="pill pill-blue mono" workId={workKey}>
       {workKey} ↗
-    </a>
+    </WorkDetailLink>
   ) : null;
 }
 export function Archive({

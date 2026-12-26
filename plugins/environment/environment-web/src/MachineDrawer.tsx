@@ -1,3 +1,4 @@
+import { WorkDetailLink } from '@fasrun/ui';
 import {
   DEFAULT_CONCURRENCY_LIMITS,
   MemberLabelsSchema,
@@ -181,11 +182,23 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
             <div key={r.id} className="exec-row">
               <div className="exec-row-left">
                 <strong className="exec-id mono" title={r.id}>
-                  {r.executionCode ?? '—'}
+                  {r.executionCode ? (
+                    <WorkDetailLink workId={r.workId} runId={r.id}>
+                      {r.executionCode}
+                    </WorkDetailLink>
+                  ) : (
+                    '—'
+                  )}
                 </strong>
                 <span className="exec-desc">
                   <span className="mono" title={r.workId}>
-                    {r.workKey ?? '—'}
+                    {r.workKey ? (
+                      <WorkDetailLink workId={r.workId} runId={r.id}>
+                        {r.workKey}
+                      </WorkDetailLink>
+                    ) : (
+                      '—'
+                    )}
                   </span>{' '}
                   · {r.title || r.executor}
                   {r.model && ' · ' + r.model}

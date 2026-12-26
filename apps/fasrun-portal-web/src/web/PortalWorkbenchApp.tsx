@@ -337,6 +337,10 @@ function navigationPermissions(grants: Iterable<string>) {
   if (keys.has('env_template.manage') || keys.has('member.manage')) keys.add('env_template.view');
   return keys;
 }
+// Reuse the registered adapter page and its permission checks for inbox links.
+function workspaceRoute(path: string) {
+  return path === '/admin/adapters' ? '/admin/plugins' : path;
+}
 function Workspace({
   initialPath = '/',
   initialDirty = false,
@@ -404,7 +408,7 @@ function Workspace({
   const landingPath =
     authSession && rolePreset === 'platform_admin' && initialPath === '/' ? '/admin/platform/orgs' : initialPath;
   const [destinationQuery, setDestinationQuery] = useState('');
-  const [currentPath, setCurrentPath] = useState(landingPath || '/');
+  const [currentPath, setCurrentPath] = useState(workspaceRoute(landingPath || '/'));
   const [activeSurface, setActiveSurface] = useState<FrontendSurface>(
     landingPath.startsWith('/admin') ? 'admin' : 'workbench',
   );
@@ -797,7 +801,7 @@ function Workspace({
   const navigate = useCallback(
     (nextPath: string, afterNavigation?: () => void) => {
       const [route = '', query] = (nextPath.startsWith('/') ? nextPath : `/${nextPath}`).split('?');
-      const normalized = route;
+      const normalized = workspaceRoute(route);
       const incoming = new URLSearchParams(query);
       guard(() => {
         setPure(false);
@@ -805,7 +809,14 @@ function Workspace({
         setCurrentPath(normalized);
         if (incoming.has('work')) {
           setSelectedWorkId(incoming.get('work'));
-          setSelectedWorkTab(incoming.has('run') ? 'executions' : 'spec');
+          const tab = incoming.get('tab');
+          setSelectedWorkTab(
+            incoming.has('run')
+              ? 'executions'
+              : tab === 'executions' || tab === 'plan' || tab === 'review' || tab === 'activity'
+                ? tab
+                : 'spec',
+          );
         }
         if (!isWorkPage(currentPath) || !isWorkPage(normalized)) progress('route', 320);
         dismiss();
@@ -842,7 +853,7 @@ function Workspace({
           }
           incoming.forEach((value, key) => params.set(key, value));
           const querySuffix = params.toString() ? `?${params.toString()}` : '';
-          window.history.replaceState(null, '', `${normalized}${querySuffix}`);
+          window.history.replaceState(null, '', `${route}${querySuffix}`);
         }
         afterNavigation?.();
       });
@@ -2923,6 +2934,7 @@ function Workspace({
                       workId={selectedWorkId}
                       syncBrowserUrl={syncBrowserUrl}
                       workTab={selectedWorkTab}
+                      destinationQuery={destinationQuery}
                       navigate={navigate}
                       openConnections={() => openSettings('connections')}
                       inbox={inbox}
@@ -2930,14 +2942,11 @@ function Workspace({
                       onSummary={setSummary}
                       onHomeReady={onHomeReady}
                       onDirtyChange={markDirty}
-                      openWork={(id, tab) => {
+                      openWork={(id, tab = 'spec', runId) => {
                         markDirty(false);
-                        if (syncBrowserUrl) {
-                          const url = new URL(window.location.href);
-                          url.searchParams.set('work', id);
-                          window.history.replaceState(null, '', url);
-                        }
-                        orchestrationActions.onOpenWorkDetail(id, tab);
+                        const params = new URLSearchParams({ work: id, tab });
+                        if (runId) params.set('run', runId);
+                        navigate('/works/detail?' + params.toString());
                       }}
                     />
                   ) : authSession &&

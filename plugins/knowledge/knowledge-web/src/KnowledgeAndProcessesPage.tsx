@@ -1,3 +1,4 @@
+import { WorkDetailLink, WorkNavigation } from '@fasrun/ui';
 import { useState, useEffect, useRef } from 'react';
 import { Workflow, Plus, ChevronDown } from '@fasrun/ui';
 import type { KnowledgeChangeProposalRecord as Proposal } from '@fasrun/plugin-knowledge-common';
@@ -8,6 +9,7 @@ import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
 import { Chain, FlowDetail, FlowEditor, Processes, total } from './Processes.js';
 import { Sheet, Source } from './KnowledgeControls.js';
 export interface KnowledgeAndProcessesPageProps {
+  readonly onOpenWork?: (workId: string) => void;
   readonly state: KnowledgeWebStateSnapshot;
   readonly actions: KnowledgeWebActions;
   readonly canEditKnowledge?: boolean;
@@ -44,7 +46,7 @@ function WorkOrigin({ id, load }: { id: string; load: LoadKey }) {
       .catch(() => undefined);
     return () => ctrl.abort();
   }, [load, key, id]);
-  return key ? <a href={'/works/detail?work=' + encodeURIComponent(key)}>{key} ↗</a> : <span>暂无可见工作编号</span>;
+  return key ? <WorkDetailLink workId={key}>{key} ↗</WorkDetailLink> : <span>暂无可见工作编号</span>;
 }
 const fields = new Map(
   Object.entries({
@@ -267,6 +269,7 @@ export function KnowledgeAndProcessesPage({
   actions,
   canEditKnowledge = false,
   teamName,
+  onOpenWork,
   onOpenRepo,
   loadWorkKey,
 }: KnowledgeAndProcessesPageProps) {
@@ -454,14 +457,16 @@ export function KnowledgeAndProcessesPage({
           chain={(flow) => <Chain flow={flow} mini />}
         />
       )}
-      <Proposals
-        flows={latest}
-        loadWorkKey={loadWorkKey}
-        items={proposals}
-        expanded={expanded}
-        toggle={() => toggle(!expanded)}
-        review={write.reviewProposal}
-      />
+      <WorkNavigation.Provider value={onOpenWork}>
+        <Proposals
+          flows={latest}
+          loadWorkKey={loadWorkKey}
+          items={proposals}
+          expanded={expanded}
+          toggle={() => toggle(!expanded)}
+          review={write.reviewProposal}
+        />
+      </WorkNavigation.Provider>
       {tabs.map(({ id, panel }) => (
         <div role="tabpanel" key={id} aria-labelledby={'tab-' + id} id={'panel-' + id} hidden={active !== id}>
           {panel}

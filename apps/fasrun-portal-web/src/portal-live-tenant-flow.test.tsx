@@ -53,6 +53,7 @@ it.each(['light', 'dark'] as const)(
     let todoKind = 'waiting_input';
     let conflict = false;
     let traceFailure = false;
+    let noSpecs = false;
     let failRead = true;
     let rejectConnection = true;
     let failList = false;
@@ -215,6 +216,22 @@ it.each(['light', 'dark'] as const)(
         if (path.endsWith('/me/analytics'))
           return respond({
             personal: { receivedWorkCount: 2, completedWorkCount: 1, mergedPrCount: 1, estimatedSavedHours: 2 },
+          });
+        if (path.endsWith('/machines/node-1/runs'))
+          return respond({
+            items: [
+              {
+                id: 'run_1',
+                executionCode: 'EXE-1002-1',
+                workKey: 'WRK-1066',
+                workId: 'wrk_2',
+                status: 'running',
+                createdAt: '2026-12-24T11:33:27.317Z',
+                executor: 'codex',
+                callMode: 'personal_subscription',
+                finishedAt: null,
+              },
+            ],
           });
         if (path.endsWith('/machines'))
           return respond({
@@ -426,7 +443,10 @@ it.each(['light', 'dark'] as const)(
             ],
           });
         if (path.endsWith('/repos/summary'))
-          return respond({ items: [{ repo, teamId: 'team-a', traceVerified: false }], totalRepos: 1 });
+          return respond({
+            items: noSpecs ? [] : [{ repo, teamId: 'team-a', traceVerified: false }],
+            totalRepos: noSpecs ? 0 : 1,
+          });
         if (path.endsWith('/catalog'))
           return respond({
             repo,
@@ -561,7 +581,7 @@ it.each(['light', 'dark'] as const)(
         root.render(
           <PortalWorkbenchApp
             key={++revision}
-            syncBrowserUrl={path === '/works' || path === '/knowledge'}
+            syncBrowserUrl={['/works', '/knowledge', '/specs', '/machines', '/todos'].includes(path)}
             initialPath={path}
             initialTheme={theme}
             authSession={active}
@@ -875,6 +895,12 @@ it.each(['light', 'dark'] as const)(
       await click('同步仓库 Issue');
       expect(el.textContent).toContain('新增 1 项工作');
       await accessible();
+      noSpecs = true;
+      await render('/specs');
+      expect(el.textContent).toContain('当前仓库尚无现行规格或尚未同步');
+      await click('前往仓库同步 / 发起存量接入');
+      expect(get('page-repositories')).toBeTruthy();
+      noSpecs = false;
       const beforeSpecs = called.length;
       await render('/specs');
       expect(called.slice(beforeSpecs).filter((path) => path.startsWith('/api/spec/'))).toEqual([
@@ -897,6 +923,21 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.adr-row')?.textContent).toContain('D-7');
       await press(el.querySelector('.fr-drawer-close'));
       const previousUrl = window.location.href;
+      await press(el.querySelector('.tree-pane-foot > .locate-link'));
+      expect(get('page-repositories')).toBeTruthy();
+      expect(new URLSearchParams(window.location.search).get('repo')).toBe(repo);
+      window.history.replaceState(null, '', previousUrl);
+      await render('/machines');
+      await press(el.querySelector('.machines-page .row-actions-cell .btn'));
+      await press(el.querySelector('.exec-id a'));
+      expect(window.location.pathname).toBe('/works/detail');
+      expect(Object.fromEntries(new URLSearchParams(window.location.search))).toMatchObject({
+        work: 'wrk_2',
+        tab: 'executions',
+        run: 'run_1',
+      });
+      expect(el.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1002-1');
+      window.history.replaceState(null, '', previousUrl);
       await render('/knowledge');
       expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
       await press(el.querySelector('.simulate-route'));
@@ -907,6 +948,18 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-repositories')).toBeTruthy();
       expect(new URLSearchParams(window.location.search).get('repo')).toBe(repo);
       expect(el.querySelector('[role="dialog"]')?.textContent).toContain(repo);
+      window.history.replaceState(null, '', previousUrl);
+      const beforeReview = active;
+      active = { ...active, roles: ['org_admin'], permissions: [...permissions, 'plugin.approve', 'plugin.request'] };
+      todoKind = 'plugin_review';
+      await render('/todos');
+      await press(el.querySelector('.ib-evidence button'));
+      expect(window.location.pathname).toBe('/admin/adapters');
+      expect(get('page-admin-plugins')).toBeTruthy();
+      await render('/admin/adapters');
+      expect(get('page-admin-plugins')).toBeTruthy();
+      active = beforeReview;
+      todoKind = 'waiting_input';
       window.history.replaceState(null, '', previousUrl);
       await render('/todos');
       expect(get('page-todo-inbox')?.textContent).toContain('确认订单受理');
@@ -1563,6 +1616,7 @@ it('scopes B8–B11 lists, caches and totals to the global team selection, inclu
         ['/specs', '/knowledge', '/repos', '/machines'].map(load),
       );
       expect(specs!.specs).toEqual(visible);
+      expect(specs!.repos).toEqual(visible);
       expect(knowledge!.repos).toEqual(visible);
       expect(knowledge!.caches).toEqual(visible);
       expect(knowledge!.guidelines).toEqual([...visible, { teamId: null }]);
@@ -1628,6 +1682,16 @@ it('requests the bound trunk by repository only and accepts an empty unbind resp
       ['/api/knowledge/v1/onboarding/draft', 'POST', JSON.stringify({ repo, gateTimeoutHours: 72 })],
       ['/api/knowledge/v1/repo-settings?repo=owner%2Frepo', 'DELETE', undefined],
     ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('preserves the trace unavailable conflict for the repository sync action', async () => {
+  const { specSource } = await import('./web/api/portal-api.js');
+  vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ code: 'spec.trace_unavailable' }, { status: 409 })));
+  try {
+    await expect(specSource.scan('owner/repo')).rejects.toMatchObject({ code: 'spec.trace_unavailable', status: 409 });
   } finally {
     vi.unstubAllGlobals();
   }

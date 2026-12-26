@@ -98,9 +98,11 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         excludedFileCount: 3,
       }),
     );
+    const openWork = vi.fn();
     const updateMap = vi.fn(() => Promise.resolve());
     const view = renderElement(
       <RepositoriesPage
+        onOpenWork={openWork}
         state={{
           ...state,
           repoSettings: [configured, legacy],
@@ -175,6 +177,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(find('.repo-choice')).toBeTruthy();
       click('[data-tab=runs]');
       expect(find('.rp-list').textContent).toContain('WRK-3001');
+      click('.rp-list a');
+      expect(openWork).toHaveBeenCalledWith('WRK-3001');
       await press('安全解绑仓库');
       expect(find('.rp-dialog').textContent).toContain('WRK-3001');
       expect(button('确认解绑')).toBeUndefined();
@@ -614,6 +618,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     }
   });
   it('shows review evidence, enforces a rejection note, and confirms a Fasfile PR draft only on submit', async () => {
+    const openWork = vi.fn();
     const reviewProposal = vi.fn().mockResolvedValue(undefined);
     const flow = state.processTemplates[0]!;
     const changeProposals = (['process_template', 'fasfile'] as const).map((targetKind) => ({
@@ -641,6 +646,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       <KnowledgeAndProcessesPage
         state={{ ...state, changeProposals }}
         actions={{ reviewProposal }}
+        onOpenWork={openWork}
         loadWorkKey={() => Promise.resolve('WRK-1001')}
         canEditKnowledge
       />,
@@ -655,6 +661,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       await click('.proposal-trigger');
       await click('.proposal-actions .btn-ghost');
       expect(get('dialog').textContent).toContain('WRK-1001');
+      await click('dialog a[href*="WRK-1001"]');
+      expect(openWork).toHaveBeenCalledWith('WRK-1001');
       expect(get('.diff-before').textContent).toContain(String(flow.gateTimeoutHours));
       expect(get('.diff-after').textContent).toContain('72');
       const submit = get('dialog .drawer-footer .btn-primary');
@@ -702,6 +710,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         container.querySelector<HTMLButtonElement>(selector)!.click();
         await Promise.resolve();
       });
+    const errors = vi.spyOn(console, 'error');
     try {
       const panel = container.querySelector('#panel-processes')!;
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(1);
@@ -715,6 +724,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(container.querySelector('dialog .process-source')?.textContent).toContain('version: v2.0');
       await click('.process-versions button:last-child');
       expect(container.querySelector('dialog .process-source')?.textContent).toContain('version: v1.0');
+      expect(errors.mock.calls.flat().join(' ')).not.toContain('Encountered two children with the same key');
       expect(container.querySelector('.drawer-footer .btn-primary')).toBeNull();
       await click('.drawer-footer .btn-secondary');
       await click('.filter-pill-btn:nth-child(2)');
@@ -750,6 +760,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         (await axe.run(container)).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
       ).toEqual([]);
     } finally {
+      errors.mockRestore();
       unmount();
     }
   }, 30000);

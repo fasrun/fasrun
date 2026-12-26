@@ -59,6 +59,7 @@ export interface TodoInboxPageProps {
   readonly onNotifications?: () => void;
   readonly onReload?: () => void;
   readonly getExecution?: ((id: string) => string | undefined) | undefined;
+  readonly onNavigate?: (path: string) => void;
   readonly onOpenWork?: ((id: string, tab?: 'executions' | 'review' | 'spec') => void) | undefined;
 }
 
@@ -204,6 +205,7 @@ export function TodoInboxPage({
   renderContext,
   onNotifications,
   onReload,
+  onNavigate,
   onOpenWork,
 }: TodoInboxPageProps) {
   const [historyOpen, setHistoryOpen] = useState(true);
@@ -866,7 +868,7 @@ export function TodoInboxPage({
                   )}
                 </section>
                 {notice}
-                <DecisionEvidence todo={todo} data={evidence} open={onOpenWork} />
+                <DecisionEvidence onNavigate={onNavigate} todo={todo} data={evidence} open={onOpenWork} />
                 {isPending && selfMerge && (
                   <div className="ib-notice ib-danger" role="alert">
                     职责分离红线：工作触发人不能单独批准自己的合并请求，请由独立审批人处理。
@@ -956,7 +958,7 @@ export function TodoInboxPage({
                     {leads && ' · 升级负责人 ' + leads}
                   </span>
                   {notice}
-                  <DecisionEvidence todo={todo} data={evidence} />
+                  <DecisionEvidence onNavigate={onNavigate} todo={todo} data={evidence} />
                   {evidence && <WorkActivity data={evidence} />}
                   {getExecution?.(todo.workId)}
                   {renderContext?.(todo.workId)}

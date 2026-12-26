@@ -200,6 +200,8 @@ export const machineStyles = `
 .machines-page .exec-list { display: flex; flex-direction: column; gap: 8px; }
 .machines-page .exec-row { padding: 11px 13px; border-radius: 10px; border: 1px solid var(--border-subtle); background: var(--bg-subtle); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .machines-page .exec-row-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.machines-page .exec-row-left a { color: var(--brand-600); text-decoration: none; }
+.machines-page .exec-row-left a:hover { text-decoration: underline; }
 .machines-page .exec-id { font-weight: 700; color: var(--text-primary); font-size: 13px; }
 .machines-page .exec-desc { color: var(--text-secondary); font-size: 13px; }
 .machines-page .exec-row-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
