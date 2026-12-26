@@ -795,6 +795,12 @@ export function TenantPage(props: Props) {
     if (path === '/knowledge')
       return (
         <KnowledgeAndProcessesPage
+          onOpenRepo={(repo) => navigate('/repos?repo=' + encodeURIComponent(repo))}
+          loadWorkKey={async (id, signal) =>
+            data.permissions.has('work.view')
+              ? (await portalApi.workSummary(session, data.member, id, signal)).workKey
+              : undefined
+          }
           teamName={session.teamName ?? msg('全部团队')}
           key={JSON.stringify([session.orgId, session.teamId])}
           state={state}

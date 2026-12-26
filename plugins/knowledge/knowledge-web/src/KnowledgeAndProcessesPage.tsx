@@ -4,13 +4,16 @@ import type { KnowledgeChangeProposalRecord as Proposal } from '@fasrun/plugin-k
 import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, ProcessTemplateView as Flow } from './types.js';
 import { knowledgeStyles } from './knowledge-styles.js';
 import { Constraints, Guidelines, Templates } from './KnowledgePanels.js';
-import { FlowDetail, FlowEditor, Processes, total } from './Processes.js';
+import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
+import { Chain, FlowDetail, FlowEditor, Processes, total } from './Processes.js';
 import { Sheet, Source } from './KnowledgeControls.js';
 export interface KnowledgeAndProcessesPageProps {
   readonly state: KnowledgeWebStateSnapshot;
   readonly actions: KnowledgeWebActions;
   readonly canEditKnowledge?: boolean;
   readonly teamName?: string;
+  readonly onOpenRepo?: (repo: string) => void;
+  readonly loadWorkKey?: (id: string, signal: AbortSignal) => Promise<string | undefined>;
 }
 function ProposalIcon() {
   return (
@@ -28,13 +31,98 @@ function ProposalIcon() {
     </svg>
   );
 }
+type LoadKey = KnowledgeAndProcessesPageProps['loadWorkKey'];
+function WorkOrigin({ id, load }: { id: string; load: LoadKey }) {
+  const [key, setKey] = useState(/^WRK-\d+$/.test(id) ? id : undefined);
+  useEffect(() => {
+    if (!load || key) return;
+    const ctrl = new AbortController();
+    void load(id, ctrl.signal)
+      .then((value) => {
+        if (!ctrl.signal.aborted) setKey(value);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [load, key, id]);
+  return key ? <a href={'/works/detail?work=' + encodeURIComponent(key)}>{key} ↗</a> : <span>暂无可见工作编号</span>;
+}
+const fields = new Map(
+  Object.entries({
+    name: '工作流名称',
+    applicableWorkTypes: '工单类型',
+    maxReplans: '最大重规划次数',
+    gateTimeoutHours: '关卡时限（小时）',
+    specFirst: '规格优先',
+    steps: '前段步骤',
+    stepExecutors: '阶段分工',
+    conditions: '匹配条件',
+    specLevels: '规格层级',
+    description: '工作流说明',
+  }),
+);
+function ProposalDiff({ item, flows }: { item: Proposal; flows: Flow[] }) {
+  const patch = item.proposedPayload;
+  if (item.targetKind === 'fasfile') {
+    const text = typeof patch['fasfilePatch'] === 'string' ? patch['fasfilePatch'] : JSON.stringify(patch, null, 2);
+    return (
+      <>
+        <strong>建议增量 · {item.targetRef}</strong>
+        <pre className="proposal-patch">
+          {text.split(/\r?\n/).map((line, i) => (
+            <span className={line.startsWith('-') || line.startsWith('@@') ? '' : 'diff-after'} key={i}>
+              {line}
+              {'\n'}
+            </span>
+          ))}
+        </pre>
+        <div className="info-banner">采纳仅生成待审 PR 草案，不直接改写主分支。</div>
+      </>
+    );
+  }
+  const base = flows.find((f) => f.templateKey === item.targetRef);
+  const before: Record<string, unknown> = { ...base?.frontPhaseDefinition, ...base };
+  const format = (v: unknown) => (v === undefined ? '未设置' : typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+  function row(k: string, prev: unknown, next: unknown, path = '') {
+    return (
+      <div className="proposal-field" key={path + k}>
+        <strong>{fields.get(k) ?? k}</strong>
+        <div className="proposal-values">
+          <div className="diff-before">
+            原值<pre>{format(prev)}</pre>
+          </div>
+          <span>→</span>
+          <div className="diff-after">
+            拟改<pre>{format(next)}</pre>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      <strong>工作流 · {base?.name ?? item.targetRef}</strong>
+      {Object.entries(patch).map(([k, v]) =>
+        k === 'frontPhaseDefinition' && v && typeof v === 'object' && !Array.isArray(v)
+          ? Object.entries(v as Record<string, unknown>).map(([prop, value]) =>
+              row(prop, base?.frontPhaseDefinition?.[prop], value, 'front.'),
+            )
+          : row(k, Object.hasOwn(before, k) ? before[k] : undefined, v),
+      )}
+      <small className="wf-sub">人工确认后生成新版本，不影响正在运行的工作。</small>
+    </>
+  );
+}
 function Proposals({
+  flows,
+  loadWorkKey,
   items,
   review,
   expanded,
   toggle,
 }: {
   items: readonly Proposal[];
+  flows: Flow[];
+  loadWorkKey: LoadKey;
   review: KnowledgeWebActions['reviewProposal'];
   expanded: boolean;
   toggle: () => void;
@@ -80,7 +168,8 @@ function Proposals({
                   {p.title}
                 </button>
                 <div className="proposal-meta">
-                  {p.targetRef} · {p.workId ?? '复盘'} · {p.createdAt.slice(0, 10)} · 提出人 {p.createdBy}
+                  {p.targetRef} · {p.workId?.startsWith('WRK-') ? p.workId : '复盘'} · {p.createdAt.slice(0, 10)} ·
+                  提出人 {p.createdBy}
                 </div>
               </div>
               <div className="proposal-actions">
@@ -132,17 +221,39 @@ function Proposals({
                   : '确认生成工作流新版本'
           }
           close={close}
+          disabled={decision === 'reject' && note.trim().length < 6}
           {...(decision && review
-            ? { submit: decision === 'approve' ? '确认采纳' : '确认驳回', save: () => review(item.id, decision, note) }
+            ? {
+                submit: decision === 'approve' ? (fasfile ? '确认生成 PR 草案' : '确认采纳并生成新版本') : '确认驳回',
+                save: async () => {
+                  if (decision === 'reject' && note.trim().length < 6) throw Error('驳回意见至少 6 字');
+                  await review(item.id, decision, note.trim());
+                },
+              }
             : {})}
         >
           <strong>{item.title}</strong>
-          <span>{item.rationale}</span>
-          <Source title={item.targetRef} value={JSON.stringify(item.appliedResult ?? item.proposedPayload, null, 2)} />
+          {item.status === 'proposed' && <span className="pill pill-orange">Agent 建议 · 需人工确认</span>}
+          <span>
+            来源工作 · {item.workId ? <WorkOrigin key={item.workId} id={item.workId} load={loadWorkKey} /> : '复盘汇总'}
+          </span>
+          <div className="info-strip">复盘依据 · {item.rationale}</div>
+          {item.status === 'proposed' && <ProposalDiff item={item} flows={flows} />}
+          <details>
+            <summary>原始 JSON</summary>
+            <Source title={item.targetRef} value={JSON.stringify(item.proposedPayload, null, 2)} />
+            {item.appliedResult && <Source title="处理结果" value={JSON.stringify(item.appliedResult, null, 2)} />}
+          </details>
           {decision && (
             <label className="form-field">
-              评审意见
-              <textarea className="textarea field-input" value={note} onChange={(e) => set(e.target.value)} />
+              评审意见{decision === 'reject' && '（必填，至少 6 字）'}
+              <textarea
+                className="textarea field-input"
+                maxLength={1000}
+                required={decision === 'reject'}
+                value={note}
+                onChange={(e) => set(e.target.value)}
+              />
             </label>
           )}
         </Sheet>
@@ -156,15 +267,32 @@ export function KnowledgeAndProcessesPage({
   actions,
   canEditKnowledge = false,
   teamName,
+  onOpenRepo,
+  loadWorkKey,
 }: KnowledgeAndProcessesPageProps) {
   const [active, tab] = useState('processes'),
     [expanded, toggle] = useState(false);
   const [creatingRule, createRule] = useState(false);
-  const [drawer, open] = useState<{ mode: 'edit' | 'detail'; flow?: Flow }>();
+  const [drawer, open] = useState<{ mode: 'edit' | 'detail' | 'clone'; flow?: Flow }>();
+  const [simulating, simulate] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function focus(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+      if (
+        e.key === '/' &&
+        !e.defaultPrevented &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        !(
+          e.target instanceof Element &&
+          e.target.closest(
+            'input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=combobox],[role=textbox]',
+          )
+        ) &&
+        !document.querySelector('dialog[open], [aria-modal=true]')
+      ) {
         const input = root.current?.querySelector<HTMLInputElement>('[role=tabpanel]:not([hidden]) input[type=search]');
         if (input) {
           e.preventDefault();
@@ -178,6 +306,7 @@ export function KnowledgeAndProcessesPage({
   }, []);
   const versions = Map.groupBy(state.processTemplates, (f) => f.templateKey);
   const flows = Array.from(versions.values(), (rows) => rows.sort((a, b) => b.templateVersion - a.templateVersion));
+  const latest = flows.map((rows) => rows[0]!);
   const repos = state.repoSettings.map((r) => r.repo),
     proposals = state.changeProposals ?? [],
     pending = proposals.filter((p) => p.status === 'proposed').length;
@@ -189,13 +318,27 @@ export function KnowledgeAndProcessesPage({
       id: 'processes',
       name: '工作流',
       count: flows.length,
-      panel: <Processes flows={flows} edit={edit} detail={(flow) => open({ mode: 'detail', flow })} />,
+      panel: (
+        <Processes
+          clone={edit ? (flow) => open({ mode: 'clone', flow }) : undefined}
+          flows={flows}
+          edit={edit}
+          detail={(flow) => open({ mode: 'detail', flow })}
+        />
+      ),
     },
     {
       id: 'fasfile',
       name: '项目约束',
       count: repos.length,
-      panel: <Constraints teamName={teamName ?? state.orgName} repos={repos} files={state.fasfiles} />,
+      panel: (
+        <Constraints
+          onOpenRepo={onOpenRepo}
+          teamName={teamName ?? state.orgName}
+          repos={repos}
+          files={state.fasfiles}
+        />
+      ),
     },
     {
       id: 'guidelines',
@@ -205,6 +348,7 @@ export function KnowledgeAndProcessesPage({
         <Guidelines
           creating={creatingRule}
           onClose={() => createRule(false)}
+          teams={state.repoSettings}
           items={state.guidelines}
           save={write.saveGuideline}
         />
@@ -238,6 +382,9 @@ export function KnowledgeAndProcessesPage({
             </div>
           </div>
           <div className="page-header-right" data-fasrun-page-actions="">
+            <button className="btn btn-secondary simulate-route" onClick={() => simulate(true)}>
+              路由试运行
+            </button>
             <button
               className="btn btn-secondary proposal-trigger"
               data-pending={pending > 0}
@@ -300,7 +447,21 @@ export function KnowledgeAndProcessesPage({
           </div>
         </div>
       </div>
-      <Proposals items={proposals} expanded={expanded} toggle={() => toggle(!expanded)} review={write.reviewProposal} />
+      {simulating && (
+        <WorkflowMatchSimulator
+          flows={latest}
+          close={() => simulate(false)}
+          chain={(flow) => <Chain flow={flow} mini />}
+        />
+      )}
+      <Proposals
+        flows={latest}
+        loadWorkKey={loadWorkKey}
+        items={proposals}
+        expanded={expanded}
+        toggle={() => toggle(!expanded)}
+        review={write.reviewProposal}
+      />
       {tabs.map(({ id, panel }) => (
         <div role="tabpanel" key={id} aria-labelledby={'tab-' + id} id={'panel-' + id} hidden={active !== id}>
           {panel}
@@ -314,12 +475,13 @@ export function KnowledgeAndProcessesPage({
           edit={edit ? () => edit(drawer.flow!) : undefined}
         />
       )}
-      {drawer?.mode === 'edit' && write.saveProcess && (
+      {(drawer?.mode === 'edit' || drawer?.mode === 'clone') && write.saveProcess && (
         <FlowEditor
           teamName={teamName ?? state.orgName}
           flow={drawer.flow}
-          back={drawer.flow ? () => open({ mode: 'detail', flow: drawer.flow! }) : undefined}
-          keys={[...versions.keys()]}
+          back={drawer.mode === 'edit' && drawer.flow ? () => open({ mode: 'detail', flow: drawer.flow! }) : undefined}
+          flows={latest}
+          clone={drawer.mode === 'clone'}
           editSteps={write.editSteps}
           save={write.saveProcess}
           close={close}

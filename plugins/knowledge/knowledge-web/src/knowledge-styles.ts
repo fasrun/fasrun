@@ -237,22 +237,13 @@ export const knowledgeStyles = `
 [data-theme=dark] .knowledge-page .mini-step-dot.agent,[data-theme=dark] .knowledge-page .step-node.agent{background:#312451;border-color:#584399;color:#ddd6fe}
 
 .knowledge-page .process-required{color:var(--fasrun-color-danger);margin-left:2px}
-.knowledge-page .process-edit-row{display:grid;grid-template-columns:116px minmax(0,1fr) 26px;align-items:start;gap:8px}
-.knowledge-page .process-step-row{grid-template-columns:116px minmax(0,1fr) 110px 26px}
-.knowledge-page .process-edit-row > *{min-width:0}
-.knowledge-page .process-edit-row > button:last-child{padding:0;align-self:start;margin-top:5px}
-.knowledge-page .process-rule-list{display:none;flex-wrap:wrap;gap:6px;margin-top:8px}
-.knowledge-page .process-rules:focus-within .process-rule-list{display:flex}
+.knowledge-page .process-rule-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .knowledge-page .process-rule-list button{background:var(--bg-subtle);border:1px solid var(--border-default);border-radius:6px;color:var(--text-secondary);padding:3px 6px;font-size:12px}
 .knowledge-page .process-rule-list button[aria-pressed=true]{background:var(--brand-soft);color:var(--brand);border-color:var(--brand-border)}
-.knowledge-page .process-parameters .form-field:first-child{grid-column:1/-1}
+.knowledge-page .process-parameters .form-field:last-child{grid-column:1/-1}
 .knowledge-page .process-advanced > summary{color:var(--text-muted);cursor:pointer;font-size:12px}
 .knowledge-page .process-advanced .d-card{margin-top:12px}
 @media(max-width:560px){
-  .knowledge-page .process-edit-row{grid-template-columns:minmax(0,1fr) 28px}
-  .knowledge-page .process-edit-row > button:last-child{grid-area:1/2}
-  .knowledge-page .process-edit-row > :not(button:last-child){grid-column:1}
-  .knowledge-page .process-edit-row + .process-edit-row{padding-top:12px;border-top:1px solid var(--border-subtle)}
 }
 
 .knowledge-page .proposal-strip-body{max-height:280px;overflow:auto}
@@ -260,6 +251,7 @@ export const knowledgeStyles = `
 .knowledge-page .textarea{width:100%}
 .knowledge-page .k-markdown{white-space:pre-wrap}
 .knowledge-page summary{cursor:pointer}
+.knowledge-page dialog:focus-visible{outline:none}
 .knowledge-page :focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
 @media(max-width:1080px){.knowledge-page .main-card.two-col{grid-template-columns:minmax(0,1fr)}.knowledge-page .tree-pane{max-height:240px;min-width:0}}
 @media(max-width:680px){.knowledge-page .form-grid{grid-template-columns:minmax(0,1fr)}.knowledge-page .search-wrap{width:100%}.knowledge-page .page-tabs-meta{flex-wrap:wrap}.knowledge-page .drawer-body{padding:12px}.knowledge-page .drawer-header{padding-inline:14px}}
@@ -390,4 +382,46 @@ export const knowledgeStyles = `
 .knowledge-page .templates-body > .btn{align-self:flex-start}
 .knowledge-page .table-toolbar>.k-row{flex-wrap:wrap}
 .knowledge-page .tree-pane{min-width:0}
+
+.knowledge-page .k-drawer:has(>.flow-lint){width:min(840px,100vw)}
+.knowledge-page .k-modal:has(.route-simulator){width:min(620px,96vw);max-height:92dvh}
+.knowledge-page .flow-stack:not([hidden]),.knowledge-page .repo-filter{display:flex;flex-direction:column;gap:12px}
+.knowledge-page .flow-stack[hidden]{display:none}
+.knowledge-page .flow-lint{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px 20px;border-top:1px solid var(--border-default);background:var(--bg-surface);max-height:20dvh;overflow:auto;flex:none}
+.knowledge-page .flow-policy,.knowledge-page .process-rules,.knowledge-page .step-editor,.knowledge-page .stage-grid .two-col-fields{padding:12px;border-radius:10px;border:1px solid var(--border-default);background:var(--bg-subtle)}
+.knowledge-page .flow-policy{display:flex;align-items:center;gap:8px;background:var(--brand-soft);color:var(--brand-700);border-color:var(--brand-border)}
+.knowledge-page .process-rule-list button{border-radius:20px;cursor:pointer;background:var(--bg-surface);padding:5px 10px}
+.knowledge-page .process-rule-list button:hover{border-color:var(--brand)}
+.knowledge-page .canvas{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px;border:1px dashed var(--border-strong);border-radius:12px;background:var(--bg-subtle)}
+.knowledge-page .canvas .step-node{cursor:pointer;text-align:left;max-width:172px;min-height:78px;align-content:center}
+.knowledge-page .canvas .system,.knowledge-page .step-library.system .btn{background:var(--brand-soft);border-color:var(--brand-border);color:var(--brand-700)}
+.knowledge-page .canvas .step-node[aria-pressed=true]{outline:2px solid var(--brand);outline-offset:2px}
+.knowledge-page .insert-step{width:24px;height:24px;border-radius:50%;background:var(--bg-surface);border:1px dashed var(--border-strong);color:var(--brand-700);display:grid;place-items:center;cursor:pointer}
+.knowledge-page .step-fields,.knowledge-page .stage-grid{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.knowledge-page .step-fields{grid-template-columns:1.3fr 1fr 1fr;margin-top:10px}
+.knowledge-page .step-library{display:grid;grid-template-columns:78px 1fr;align-items:baseline;font-size:12px}
+.knowledge-page .step-library.agent .btn{background:#f5f3ff;color:#6d28d9;border-color:#ddd6fe}
+[data-theme=dark] .knowledge-page .step-library.agent .btn{background:#312451;color:#ddd6fe;border-color:#584399}
+.knowledge-page .step-library.human .btn{background:var(--orange-50);color:var(--orange-700);border-color:var(--orange-200)}
+.knowledge-page :is(.step-library .btn,.insert-step,.canvas .step-node):hover{box-shadow:0 0 0 2px var(--brand-border)}
+.knowledge-page .stage-grid .two-col-fields,.knowledge-page .stage-grid .field-block{display:flex;flex-direction:column;min-width:0;gap:6px}
+.knowledge-page .stage-grid .field-label{font-size:12px;color:var(--text-secondary)}
+.knowledge-page .stage-grid .field-block>*,.knowledge-page .step-fields>*{min-width:0;max-width:100%}
+.knowledge-page .repo-filter{padding:10px 10px 0;gap:8px}
+.knowledge-page .repo-filter .search-wrap{width:100%;min-width:0}
+.knowledge-page .repo-filter .filter-pill-btn{padding:4px 7px;font-size:12px}
+.knowledge-page .open-repo{align-self:flex-start}
+.knowledge-page .proposal-values{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;margin-top:6px}
+.knowledge-page .proposal-values div,.knowledge-page .proposal-patch{border-radius:8px;padding:10px;font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap}
+.knowledge-page .proposal-values pre{margin:4px 0 0;white-space:pre-wrap;font-size:13px}
+.knowledge-page .proposal-patch{background:var(--bg-subtle);color:var(--text-secondary)}
+.knowledge-page .proposal-patch span{display:block}
+.knowledge-page .diff-before{background:var(--red-50);color:var(--red-700)}
+.knowledge-page .diff-after{background:var(--green-50);color:var(--green-700)}
+@media(max-width:680px){
+.knowledge-page .stage-grid,.knowledge-page .step-fields,.knowledge-page .step-library{grid-template-columns:minmax(0,1fr);gap:8px}
+.knowledge-page .flow-lint{padding:6px 10px}
+.knowledge-page .tree-pane:has(.repo-filter){max-height:310px}
+.knowledge-page .canvas{padding:10px}
+}
 `;

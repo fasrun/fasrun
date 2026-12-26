@@ -55,7 +55,7 @@ export function Find({
         onChange={(e) => change(e.target.value)}
       />
       <span className="kbd" aria-hidden>
-        ⌘K
+        /
       </span>
     </label>
   );
@@ -114,6 +114,8 @@ export function Sheet({
   title,
   badges,
   footerNote,
+  lint,
+  disabled = false,
   back,
   close,
   children,
@@ -127,6 +129,8 @@ export function Sheet({
   title: string;
   badges?: ReactNode;
   footerNote?: ReactNode;
+  lint?: ReactNode;
+  disabled?: boolean;
   back?: (() => void) | undefined;
   close: () => void;
   children: ReactNode;
@@ -198,6 +202,7 @@ export function Sheet({
       ) : (
         <div className="drawer-body">{children}</div>
       )}
+      {lint}
       {error && (
         <div className="k-error" role="alert">
           {error}
@@ -211,7 +216,7 @@ export function Sheet({
           </button>
           {actions}
           {save && (
-            <button className="btn btn-primary btn-sm" disabled={busy} type="submit" form={form}>
+            <button className="btn btn-primary btn-sm" disabled={busy || disabled} type="submit" form={form}>
               {busy ? '提交中…' : submit}
             </button>
           )}

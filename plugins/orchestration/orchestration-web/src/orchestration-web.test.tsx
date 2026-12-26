@@ -1,3 +1,4 @@
+import { TemplateAssignments } from './StepAssignments.js';
 import { SpecContent } from './WorkDetailSections.js';
 import { WorkPlan, type InspectorContext } from './WorkInspector.js';
 import { WorkRuns } from './WorkRuns.js';
@@ -77,6 +78,47 @@ function buildActions(): OrchestrationActions {
   };
 }
 
+it('applies stage presets using only online models permitted by the team', () => {
+  const change = vi.fn();
+  const nodes = (['agy', 'codex'] as const).map((executorKey) => ({
+    id: executorKey,
+    name: executorKey,
+    owned: false,
+    online: executorKey === 'codex',
+    teamApi: true,
+    personal: false,
+    active: 0,
+    capacity: 1,
+    executors: [{ executorKey, personalSubscriptionLoggedIn: false, models: [{ id: 'available' }] }],
+  }));
+  const { container, unmount } = renderElement(
+    <TemplateAssignments
+      value={{}}
+      change={change}
+      options={{ nodes, branch: null, knowledge: [], references: [], allowedModels: ['available'] }}
+    />,
+  );
+  try {
+    expect(container.querySelectorAll('.stage-grid .two-col-fields')).toHaveLength(4);
+    for (const [i, mapping] of [
+      ['auto', 'codex', 'auto', 'codex'],
+      ['auto', 'auto', 'auto', 'auto'],
+      ['codex', 'codex', 'codex', 'codex'],
+    ].entries()) {
+      act(() => container.querySelectorAll<HTMLButtonElement>('.k-row button')[i]!.click());
+      expect(change).toHaveBeenLastCalledWith(
+        Object.fromEntries(
+          ['spec_draft', 'code_execute', 'ai_review', 'ci_repair'].map((role, j) => [
+            role,
+            { executor: mapping[j], modelPolicy: 'auto' },
+          ]),
+        ),
+      );
+    }
+  } finally {
+    unmount();
+  }
+});
 describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
   it('renders B3 work list and preview drawer with failed-execution hint distinct from work status', () => {
     const state = buildState();

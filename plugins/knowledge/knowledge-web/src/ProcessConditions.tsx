@@ -56,102 +56,77 @@ export function RemoveRow({ label, disabled, remove }: { label: string; disabled
     </button>
   );
 }
-export type RuleDraft = { type: ProcessCondition['type']; text: string };
-export function ruleDrafts(flow?: ProcessTemplateView): RuleDraft[] {
-  const rows = processConditions(flow?.frontPhaseDefinition);
-  if (!flow) return [{ type: 'all', text: '' }];
-  return rows.map(({ type, rules }) => ({ type, text: rules.map((rule) => PROCESS_RULES[rule]).join('；') }));
+export function ruleDrafts(flow?: ProcessTemplateView): ProcessCondition[] {
+  return flow ? processConditions(flow.frontPhaseDefinition) : [{ type: 'all', rules: [] }];
 }
-const normalize = (text: string) => text.replace(/\s+/g, '').replaceAll('>=', '≥').replaceAll('＝', '=');
-const rulesByName = new Map(
-  (Object.keys(PROCESS_RULES) as (keyof typeof PROCESS_RULES)[]).map((key) => [normalize(PROCESS_RULES[key]), key]),
-);
-export function parseRules(rows: RuleDraft[]): ProcessCondition[] {
-  return rows
-    .filter((row) => row.text.trim())
-    .map(({ type, text }) => {
-      const entries = text.split(/[;；]/).map(normalize).filter(Boolean);
-      if (!entries.length) throw Error('请填写有效的适用条件');
-      const rules = entries.map((entry) => {
-        const rule = rulesByName.get(entry);
-        if (!rule) throw Error('无法识别条件「' + entry + '」，请从可用规则中选择');
-        return rule;
-      });
-      return { type, rules: [...new Set(rules)] };
-    });
-}
-export function ConditionEditor({ value, change }: { value: RuleDraft[]; change: (rows: RuleDraft[]) => void }) {
+export function ConditionEditor({
+  value,
+  change,
+  simulate,
+}: {
+  value: ProcessCondition[];
+  change: (rows: ProcessCondition[]) => void;
+  simulate: () => void;
+}) {
   return (
-    <section className="d-card">
+    <div className="flow-stack">
       <div className="k-between">
-        <h3 className="d-card-title">适用条件（自动匹配规则）</h3>
-        <button
-          type="button"
-          className="btn btn-secondary btn-xs"
-          disabled={value.length >= 8}
-          onClick={() => change([...value, { type: 'all', text: '' }])}
-        >
-          <Plus size={13} />
-          添加条件
-        </button>
+        <strong>适用条件 · 各组需同时满足</strong>
+        <div className="k-row">
+          <button type="button" className="btn btn-secondary btn-xs verify-route" onClick={simulate}>
+            🧪 试运行验证
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-xs"
+            disabled={value.length >= 8}
+            onClick={() => change([...value, { type: 'all', rules: [] }])}
+          >
+            <Plus size={13} />
+            添加条件组
+          </button>
+        </div>
       </div>
-      {value.map(({ type, text }, i) => {
-        const update = (next: string) => change(value.with(i, { type, text: next }));
-        return (
-          <div className="process-edit-row" key={i}>
+      {value.map(({ type, rules }, i) => (
+        <div key={i} className="process-rules">
+          <div className="k-between">
             <Select
-              className="select"
               aria-label={'条件组 ' + (i + 1)}
               value={type}
-              onValueChange={(next) => change(value.with(i, { type: next as ProcessCondition['type'], text }))}
+              onValueChange={(next) => change(value.with(i, { type: next as ProcessCondition['type'], rules }))}
             >
-              {Object.entries(PROCESS_GROUPS).map(([id, name]) => (
-                <option key={id} value={id}>
+              {Object.entries(PROCESS_GROUPS).map(([k, name]) => (
+                <option key={k} value={k}>
                   {name}
                 </option>
               ))}
             </Select>
-            <div className="process-rules">
-              <input
-                type="text"
-                aria-label={'适用条件 ' + (i + 1)}
-                className="input"
-                placeholder="例如：工单类型 = 缺陷；规模 = 标准"
-                value={text}
-                onChange={(e) => update(e.target.value)}
-              />
-              <div className="process-rule-list" role="group" aria-label="可用规则">
-                {Object.values(PROCESS_RULES).map((name) => {
-                  const items = text
-                    .split(/[;；]/)
-                    .map((r) => r.trim())
-                    .filter(Boolean);
-                  const selected = items.some((r) => normalize(r) === normalize(name));
-                  return (
-                    <button
-                      type="button"
-                      key={name}
-                      aria-pressed={selected}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() =>
-                        update(
-                          (selected ? items.filter((r) => normalize(r) !== normalize(name)) : [...items, name]).join(
-                            '；',
-                          ),
-                        )
-                      }
-                    >
-                      {name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <RemoveRow label={'删除条件组 ' + (i + 1)} remove={() => change(value.filter((_, j) => j !== i))} />
+            <RemoveRow label={'删除条件组 ' + (i + 1)} remove={() => change(value.filter((_, j) => i !== j))} />
           </div>
-        );
-      })}
-      {!value.length && <small className="wf-sub">未配置条件时按工单类型匹配。</small>}
-    </section>
+          <div className="process-rule-list" role="group" aria-label="可用规则">
+            {(Object.keys(PROCESS_RULES) as (keyof typeof PROCESS_RULES)[]).map((key) => {
+              const selected = rules.includes(key);
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  data-rule={key}
+                  aria-pressed={selected}
+                  onClick={() =>
+                    change(value.with(i, { type, rules: selected ? rules.filter((r) => r !== key) : [...rules, key] }))
+                  }
+                >
+                  {selected ? '✓ ' : ''}
+                  {PROCESS_RULES[key]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {!value.some((g) => g.rules.length) && (
+        <small className="wf-sub">未配置条件时按工单类型匹配，空组不会保存。</small>
+      )}
+    </div>
   );
 }

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Unit & accessibility tests for @fasrun/plugin-knowledge-web B9 & B10 pages (SF-8 T010, R-knowledge-001, TC-UI-005).
+import { parse } from 'yaml';
 import axe from 'axe-core';
-import { STANDARD_PROCESS_TEMPLATES } from '@fasrun/plugin-knowledge-common';
+import { PROCESS_STEPS, STANDARD_PROCESS_TEMPLATES } from '@fasrun/plugin-knowledge-common';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
@@ -322,13 +323,16 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(container.querySelector('dialog')?.textContent).toContain('AGY · 模型 neon · 推理强度 高');
       click('dialog .process-modes button:last-child');
       const lines = Array.from(container.querySelectorAll('.process-line code'), (n) => n.textContent);
-      expect(lines).toHaveLength(29);
       expect(lines[0]).toBe('# fasrun/workflows/small-change.yaml');
-      expect(lines[2]).toBe('version: v1.0');
-      expect(lines[7]).toBe('  - mode: all # 全部满足');
-      expect(lines[13]).toBe('    actor: "系统" # system');
-      expect(lines[24]).toBe('defaults:');
-      expect(container.querySelector('.process-source-bar')?.textContent).toContain('29 行');
+      expect(parse(lines.join('\n'))).toMatchObject({
+        version: 'v1.0',
+        match_rules: [{ type: 'all', rules: ['small', 'singleRepo'] }],
+
+        stage_executors: { spec_draft: { modelId: 'neon' } },
+        defaults: { gate_timeout_hours: processTemplates[0]!.gateTimeoutHours },
+      });
+      expect(parse(lines.join('\n'))).toHaveProperty('frontend_pipeline.0.actor', '系统');
+      expect(container.querySelector('.process-source-bar')?.textContent).toContain(lines.length + ' 行');
       click('.drawer-footer .btn-secondary');
       click('#panel-processes .filter-pill-btn:nth-child(3)');
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(3);
@@ -432,11 +436,17 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       await click('.page-header-right .btn-primary');
       expect(container.querySelector('.drawer-title')?.textContent).toBe('新建团队工作流');
       expect(container.querySelector<HTMLInputElement>('dialog input[readonly]')?.value).toBe('核心研发组');
-      expect(container.querySelectorAll('.process-step-row')).toHaveLength(4);
+      expect(container.querySelectorAll('.canvas .step-node')).toHaveLength(4);
       fill('dialog input[required]', '紧急修复');
-      fill('.process-rules input', '工单类型 = 缺陷；规模 = 标准');
-      fill('[aria-label="执行人 4"]', '项目负责人');
-      fill('.process-parameters input', '需求评审 12 小时');
+      await click('[data-rule="bug"]');
+      await click('[data-rule="standard"]');
+      await click('.canvas .step-node:last-child');
+      fill('.step-fields label:last-child input', '项目负责人');
+      fill('[name="gateTimeoutHours"]', '12');
+      fill('.process-parameters [placeholder="例如：需求评审 24 小时"]', '1 天');
+      expect(container.querySelectorAll('.flow-lint .pill-green')).toHaveLength(4);
+      await click('.drawer-tabs button:last-child');
+      expect(container.querySelector('.k-code')?.textContent).toContain('gate_timeout_hours: 12');
       await click('.drawer-footer .btn-primary');
       expect(saveProcess).toHaveBeenCalledOnce();
       const draft: unknown = saveProcess.mock.calls[0]![0];
@@ -447,6 +457,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         gateTimeoutHours: 12,
         maxReplans: 3,
         frontPhaseDefinition: {
+          gateNote: '1 天',
           teamName: '核心研发组',
           changeNote: '初始版本创建',
           conditions: [{ type: 'all', rules: ['bug', 'standard'] }],
@@ -454,6 +465,215 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         },
       });
       expect(draft).toHaveProperty('frontPhaseDefinition.stepDetails.3.actor', '项目负责人');
+    } finally {
+      unmount();
+    }
+  });
+  it('clones a complete draft, rearranges nodes and simulates its unpublished rules without writing', async () => {
+    const saveProcess = vi.fn().mockResolvedValue(undefined);
+    const flow = {
+      ...state.processTemplates[0]!,
+      applicableWorkTypes: ['feature' as const],
+      frontPhaseDefinition: {
+        steps: ['system.receive', 'human.confirm'],
+        stepExecutors: { spec_draft: { executor: 'agy' } },
+        conditions: [{ type: 'all', rules: ['scan'] }],
+        majorVersion: 2,
+        custom: 'keep',
+      },
+    };
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage
+        state={{ ...state, processTemplates: [flow] }}
+        actions={{ saveProcess }}
+        canEditKnowledge
+      />,
+    );
+    const get = (selector: string) => container.querySelector<HTMLButtonElement>(selector)!;
+    const click = async (selector: string) =>
+      act(async () => {
+        get(selector).click();
+        await Promise.resolve();
+      });
+    try {
+      await click('#panel-processes .filter-pill-btn:nth-child(4)');
+      await click('.clone-flow');
+      expect(get('dialog input[required]').value).toContain('（自定义副本）');
+      expect(get('[data-rule=scan]').getAttribute('aria-pressed')).toBe('true');
+      await click('.insert-step');
+      await click('[aria-label="右移步骤"]');
+      expect(get('.canvas .step-node:last-child').textContent).toContain('起草规格');
+      expect(get('.flow-lint .pill-orange').textContent).toContain('校验');
+      await click('[aria-label="左移步骤"]');
+      await click('[data-step="system.check_spec"]');
+      for (const step of Object.keys(PROCESS_STEPS))
+        expect(container.querySelector('[data-step="' + step + '"]')).toBeTruthy();
+      expect(container.querySelectorAll('.canvas .step-node')).toHaveLength(4);
+      await click('[aria-label="移除步骤 4"]');
+      await click('[data-rule=standard]');
+      await click('.verify-route');
+      expect(get('.route-simulator').textContent).toContain('回落兜底');
+      await click('.route-simulator input[type=checkbox]');
+      expect(get('.route-simulator .d-card').textContent).toContain('条件命中');
+      expect(get('.route-simulator .d-card').textContent).toContain('（草稿）');
+      expect(saveProcess).not.toHaveBeenCalled();
+      await click('.k-modal .fr-drawer-close');
+      await click('.drawer-footer .btn-primary');
+      const saved: unknown = saveProcess.mock.calls[0]?.[0];
+      expect(saved).toHaveProperty('templateKey', expect.stringMatching(/^flow-/));
+      expect(saved).toMatchObject({
+        expectedVersion: 0,
+        frontPhaseDefinition: {
+          steps: ['system.receive', 'agent.draft_spec', 'human.confirm'],
+          stepExecutors: flow.frontPhaseDefinition.stepExecutors,
+          conditions: [{ type: 'all', rules: ['scan', 'standard'] }],
+          custom: 'keep',
+        },
+      });
+    } finally {
+      unmount();
+    }
+  });
+  it('keeps historical object steps intact and rejects invalid numeric settings', async () => {
+    const saveProcess = vi.fn().mockResolvedValue(undefined);
+    const steps = [{ custom: { action: 'review' } }];
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage
+        state={{ ...state, processTemplates: [{ ...state.processTemplates[0]!, frontPhaseDefinition: { steps } }] }}
+        actions={{ saveProcess }}
+        canEditKnowledge
+      />,
+    );
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('.text-action-btn')!.click());
+      expect(container.querySelector('dialog')?.textContent).toContain('保存时保留原值');
+      expect(container.querySelector('.canvas')).toBeNull();
+      const max = container.querySelector<HTMLInputElement>('[name=maxReplans]')!;
+      const submit = container.querySelector<HTMLButtonElement>('.drawer-footer .btn-primary')!;
+      for (const v of ['', '-1', '11', '1.5', '0']) {
+        act(() => {
+          Reflect.set(HTMLInputElement.prototype, 'value', v, max);
+          max.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(submit.disabled).toBe(v !== '0');
+      }
+      await act(async () => {
+        submit.click();
+        await Promise.resolve();
+      });
+      expect(saveProcess.mock.calls[0]?.[0]).toMatchObject({ maxReplans: 0, frontPhaseDefinition: { steps } });
+    } finally {
+      unmount();
+    }
+  });
+  it('focuses only the active search with / and leaves typing and command palette shortcuts alone', () => {
+    const { container, unmount } = renderElement(<KnowledgeAndProcessesPage state={state} actions={{}} />);
+    try {
+      const key = (key: string) =>
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, metaKey: key === 'k' });
+      expect(window.dispatchEvent(key('k'))).toBe(true);
+      for (const tab of ['processes', 'guidelines', 'fasfile']) {
+        act(() => container.querySelector<HTMLButtonElement>('#tab-' + tab)!.click());
+        const input = container.querySelector<HTMLInputElement>('#panel-' + tab + ' input[type=search]')!;
+        expect(window.dispatchEvent(key('/'))).toBe(false);
+        expect(document.activeElement).toBe(input);
+        expect(input.dispatchEvent(key('/'))).toBe(true);
+      }
+      expect(container.querySelector('.clone-flow')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('filters the read-only Fasfile list and opens onboarding for the selected repo', () => {
+    const onOpenRepo = vi.fn();
+    const missing = { ...state.fasfiles[0]!, repo: state.repoSettings[1]!.repo, rawYaml: '' };
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage
+        state={{ ...state, fasfiles: [state.fasfiles[0]!, missing] }}
+        actions={{}}
+        onOpenRepo={onOpenRepo}
+      />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    try {
+      click('#tab-fasfile');
+      click('.repo-filter button:last-child');
+      expect(container.querySelectorAll('.repo-nav-btn')).toHaveLength(1);
+      click('.open-repo');
+      expect(onOpenRepo).toHaveBeenCalledWith(missing.repo);
+      click('.repo-filter button:first-child');
+      const input = container.querySelector<HTMLInputElement>('.repo-filter input')!;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', missing.repo, input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(container.querySelectorAll('.repo-nav-btn')).toHaveLength(1);
+      expect(container.querySelector('.repo-nav-btn')?.getAttribute('title')).toBe(missing.repo);
+    } finally {
+      unmount();
+    }
+  });
+  it('shows review evidence, enforces a rejection note, and confirms a Fasfile PR draft only on submit', async () => {
+    const reviewProposal = vi.fn().mockResolvedValue(undefined);
+    const flow = state.processTemplates[0]!;
+    const changeProposals = (['process_template', 'fasfile'] as const).map((targetKind) => ({
+      targetKind,
+      id: targetKind,
+      workId: 'wrk_1',
+      title: '更新',
+      orgId: state.orgId,
+      retrospectiveId: null,
+      targetRef: flow.templateKey,
+      rationale: '复盘记录',
+      proposedPayload: targetKind === 'fasfile' ? { fasfilePatch: '+ build: make' } : { gateTimeoutHours: 72 },
+      status: 'proposed' as const,
+      trust: 'untrusted' as const,
+      reviewedBy: null,
+      reviewedAt: null,
+      reviewNote: null,
+      appliedResult: null,
+      createdAt: '2026-12-12',
+      updatedAt: '2026-12-12',
+      createdBy: 'user',
+      version: 1,
+    }));
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage
+        state={{ ...state, changeProposals }}
+        actions={{ reviewProposal }}
+        loadWorkKey={() => Promise.resolve('WRK-1001')}
+        canEditKnowledge
+      />,
+    );
+    const get = (selector: string) => container.querySelector<HTMLButtonElement>(selector)!;
+    const click = async (selector: string) =>
+      act(async () => {
+        get(selector).click();
+        await Promise.resolve();
+      });
+    try {
+      await click('.proposal-trigger');
+      await click('.proposal-actions .btn-ghost');
+      expect(get('dialog').textContent).toContain('WRK-1001');
+      expect(get('.diff-before').textContent).toContain(String(flow.gateTimeoutHours));
+      expect(get('.diff-after').textContent).toContain('72');
+      const submit = get('dialog .drawer-footer .btn-primary');
+      const note = get('dialog textarea');
+      for (const value of ['短意见', '请补充时限依据']) {
+        act(() => {
+          Reflect.set(HTMLTextAreaElement.prototype, 'value', value, note);
+          note.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(submit.disabled).toBe(value.length < 6);
+      }
+      await click('dialog .drawer-footer .btn-primary');
+      expect(reviewProposal).toHaveBeenCalledWith('process_template', 'reject', '请补充时限依据');
+      await click('.proposal-row:nth-child(2) .btn-primary');
+      expect(get('.proposal-patch .diff-after').textContent).toContain('build: make');
+      expect(get('dialog').textContent).toContain('采纳仅生成待审 PR 草案');
+      expect(reviewProposal).toHaveBeenCalledOnce();
+      await click('dialog .drawer-footer .btn-primary');
+      expect(reviewProposal).toHaveBeenLastCalledWith('fasfile', 'approve', '');
     } finally {
       unmount();
     }
@@ -577,6 +797,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       try {
         click('#tab-spec_templates');
         expect(container.querySelectorAll('.chapter-list .chapter-chip')).toHaveLength(5);
+        expect(container.querySelector('#panel-spec_templates')?.textContent).toContain('锁定编号规则US-R-');
         expect(container.querySelectorAll('.custom-chapter')).toHaveLength(index);
         if (index === 0) {
           click('.chapter-add');
@@ -619,6 +840,11 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(container.querySelector(action)?.textContent).toContain('新建规范');
       click(action);
       expect(container.querySelector('dialog .drawer-title')?.textContent).toBe('新建规范');
+      expect(container.querySelector('dialog [role=combobox]')?.textContent).toContain('工程协作');
+      expect(container.querySelector('dialog')?.textContent).toContain('全组织');
+      click('dialog .drawer-tabs button:last-child');
+      expect(container.querySelector('dialog textarea')).toBeNull();
+      expect(container.querySelector('dialog .d-card')?.textContent).toContain('工程协作');
       click('dialog .fr-drawer-close');
       click('#panel-guidelines .row-actions-cell button');
       expect(container.querySelector('dialog .drawer-sub-row')?.textContent).toContain('组织规范 · 只读');

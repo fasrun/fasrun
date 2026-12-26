@@ -1,6 +1,6 @@
 import { RemoveRow } from './ProcessConditions.js';
 import { useState } from 'react';
-import { Plus, PenLine } from '@fasrun/ui';
+import { Plus, Select, PenLine } from '@fasrun/ui';
 import {
   REQUIRED_SPEC_TEMPLATE_SECTIONS as required,
   REQUIRED_SPEC_ID_RULES as rules,
@@ -127,12 +127,14 @@ function GuidelineDetail({ rule, close, edit }: { rule: Rule; close: () => void;
 }
 
 export function Guidelines({
+  teams,
   items,
   save,
   creating,
   onClose,
 }: {
   items: Data['guidelines'];
+  teams: Data['repoSettings'];
   save: Actions['saveGuideline'];
   creating: boolean;
   onClose: () => void;
@@ -226,6 +228,11 @@ export function Guidelines({
       {pager.footer}
       {(creating || editing) && save ? (
         <GuidelineEditor
+          scope={
+            creating || !selected?.teamId
+              ? '全组织'
+              : (teams.find((r) => r.teamId === selected.teamId)?.teamName ?? '所属团队')
+          }
           rule={creating ? undefined : selected}
           save={save}
           close={close}
@@ -239,7 +246,31 @@ export function Guidelines({
     </section>
   );
 }
+function GuidelinePreview({ body }: { body: string }) {
+  return body.split(/\r?\n/).map((line, i) => {
+    const heading = line.match(/^#{1,6}\s+(.+)/);
+    if (heading) return <strong key={i}>{heading[1]}</strong>;
+    if (!line.trim()) return null;
+    const text = line.replace(/^[-+*]\s+/, '• ');
+    return (
+      <div key={i}>
+        {text
+          .split(/(\*\*[^*]+\*\*|`[^`]+`)/)
+          .map((s, j) =>
+            s.startsWith('**') && s.endsWith('**') ? (
+              <b key={j}>{s.slice(2, -2)}</b>
+            ) : s.startsWith('`') && s.endsWith('`') && s.length > 1 ? (
+              <code key={j}>{s.slice(1, -1)}</code>
+            ) : (
+              s
+            ),
+          )}
+      </div>
+    );
+  });
+}
 function GuidelineEditor({
+  scope,
   rule,
   save,
   close,
@@ -253,7 +284,9 @@ function GuidelineEditor({
   dirty: boolean;
   mark: () => void;
   existing: Data['guidelines'];
+  scope: string;
 }) {
+  const [preview, show] = useState(false);
   const [data, set] = useState({
     slug: rule?.slug ?? '',
     title: rule?.title ?? '',
@@ -264,6 +297,22 @@ function GuidelineEditor({
   return (
     <Sheet
       title={rule ? '编辑规范' : '新建规范'}
+      disabled={!data.title.trim() || (!rule && !/^[a-z0-9-]{2,80}$/.test(data.slug)) || !data.contentMarkdown.trim()}
+      tabs={
+        <div className="drawer-tabs">
+          {['编辑', '渲染预览'].map((t, i) => (
+            <button
+              type="button"
+              className={'drawer-tab' + (preview === !!i ? ' active' : '')}
+              aria-pressed={preview === !!i}
+              key={t}
+              onClick={() => show(!!i)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      }
       close={close}
       dirty={dirty}
       submit="保存规范"
@@ -272,32 +321,62 @@ function GuidelineEditor({
         await save({ ...data, expectedVersion: rule ? rule.version : 0 });
       }}
     >
-      <section className="d-card" onChange={mark}>
-        {(['title', 'slug', 'category'] as const).map((k, i) => (
-          <label key={k} className="form-field">
-            {['规范名称', '规范标识', '分类'][i]}
-            <input
-              className="input field-input"
+      <div className="k-row">
+        作用域 <span className="pill pill-blue">{scope}</span>
+      </div>
+      {preview ? (
+        <section className="d-card">
+          <span className="pill pill-neutral">{categories.get(data.category) ?? data.category}</span>
+          <h3>{data.title}</h3>
+          <GuidelinePreview body={data.contentMarkdown} />
+        </section>
+      ) : (
+        <section className="d-card" onChange={mark}>
+          {(['title', 'slug'] as const).map((k, i) => (
+            <label key={k} className="form-field">
+              {['规范名称', '规范标识'][i]}
+              <input
+                className="input field-input"
+                required
+                placeholder={k === 'slug' ? '2–80 位小写字母、数字或连字符' : undefined}
+                readOnly={!!rule && k === 'slug'}
+                maxLength={i === 0 ? 160 : 80}
+                value={data[k]}
+                onChange={(e) => set({ ...data, [k]: e.target.value })}
+              />
+            </label>
+          ))}
+          <label className="form-field">
+            分类
+            <Select
+              aria-label="规范分类"
+              value={data.category}
+              onValueChange={(category) => {
+                mark();
+                set({ ...data, category });
+              }}
+            >
+              {!categories.has(data.category) && <option value={data.category}>{data.category}</option>}
+              {Array.from(categories, ([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="form-field">
+            Markdown 正文
+            <textarea
+              className="textarea field-input mono"
+              rows={12}
               required
-              readOnly={!!rule && k === 'slug'}
-              maxLength={i === 0 ? 160 : 80}
-              value={data[k]}
-              onChange={(e) => set({ ...data, [k]: e.target.value })}
+              maxLength={40000}
+              value={data.contentMarkdown}
+              onChange={(e) => set({ ...data, contentMarkdown: e.target.value })}
             />
           </label>
-        ))}
-        <label className="form-field">
-          Markdown 正文
-          <textarea
-            className="textarea field-input mono"
-            rows={12}
-            required
-            maxLength={40000}
-            value={data.contentMarkdown}
-            onChange={(e) => set({ ...data, contentMarkdown: e.target.value })}
-          />
-        </label>
-      </section>
+        </section>
+      )}
     </Sheet>
   );
 }
@@ -442,6 +521,15 @@ export function Templates({ items, save }: { items: Data['specTemplates']; save:
                       <strong>平台默认固定章节（不可修改或删除）</strong>
                     </div>
                     <span className="wf-sub">{required[layer].length} 个基础章节</span>
+                  </div>
+                  <div className="k-row">
+                    <Lock />
+                    锁定编号规则
+                    {rules[layer].map((id) => (
+                      <span className="pill pill-blue mono" key={id}>
+                        {id}
+                      </span>
+                    ))}
                   </div>
                   <div className="chapter-list">
                     {required[layer].map((h, i) => (

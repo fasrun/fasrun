@@ -1,3 +1,6 @@
+import { stringify } from 'yaml';
+import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
+import { CreateProcessTemplateInputSchema } from '@fasrun/plugin-knowledge-common';
 import { processMajor, processVersion } from './process-version.js';
 import { useState, Fragment } from 'react';
 import { Select, Workflow, Plus, Check, ChevronRight, Info, PenLine } from '@fasrun/ui';
@@ -12,8 +15,8 @@ import {
   type ProcessSpecLevel,
   type KnowledgeWorkType,
 } from '@fasrun/plugin-knowledge-common';
-import { Conditions, ConditionEditor, groupsFor, ruleDrafts, parseRules, RemoveRow } from './ProcessConditions.js';
-import { useTablePage, Sheet, Find, PreviewToolbar, NumberedSource } from './KnowledgeControls.js';
+import { Conditions, ConditionEditor, groupsFor, ruleDrafts, RemoveRow } from './ProcessConditions.js';
+import { useTablePage, Sheet, Source, Find, PreviewToolbar, NumberedSource } from './KnowledgeControls.js';
 import type { ProcessTemplateView as Flow, KnowledgeWebActions } from './types.js';
 const labels = { feature: '新功能', bug: '缺陷修复', maintenance: '维护', exploration: '技术调研' };
 const levelNames = { small: '小改动', standard: '标准', clarify: '先澄清' };
@@ -58,7 +61,7 @@ export function total(rows: readonly Flow[], key: 'usage30d' | 'activeCount') {
   return rows.every((r) => r[key] != null) ? rows.reduce((n, r) => n + r[key]!, 0) : undefined;
 }
 function stepActor(step: string) {
-  if (step.startsWith('system.')) return '系统';
+  if (stepKind(step) === 'system') return '系统';
   if (step === 'human.provide_info') return '提出人';
   if (step === 'human.security_review') return '安全评审人';
   if (step === 'human.confirm') return '代码评审人';
@@ -69,7 +72,11 @@ function setting(flow: Flow | undefined, key: string, fallback = '') {
   return typeof text === 'string' && text.trim() ? text : fallback;
 }
 function stepKind(key: string) {
-  return key.startsWith('human.') ? 'human' : key.startsWith('system.') ? 'system' : 'agent';
+  return key.startsWith('human.')
+    ? 'human'
+    : key.startsWith('system.') || key === 'knowledge.update_code_map'
+      ? 'system'
+      : 'agent';
 }
 function stepFields(key: string) {
   return { key, name: label(key), actor: stepActor(key) };
@@ -92,7 +99,45 @@ function stepRows(flow: Flow) {
     return stepFields(key);
   });
 }
-function Chain({ flow, mini = false }: { flow: Flow; mini?: boolean }) {
+function hasCustomSteps(flow?: Flow) {
+  const raw = flow?.frontPhaseDefinition?.['steps'];
+  return raw !== undefined && (!Array.isArray(raw) || !raw.every((v) => typeof v === 'string'));
+}
+
+function workflowYaml(flow: Flow, team: string) {
+  const d = flow.frontPhaseDefinition ?? {};
+  const pipeline = hasCustomSteps(flow)
+    ? d['steps']
+    : stepRows(flow).map((row, i) => ({ step: i + 1, kind: stepKind(row.key), ...row }));
+  return (
+    '# fasrun/workflows/' +
+    flow.templateKey +
+    '.yaml\n' +
+    stringify({
+      name: flow.name,
+      version: processVersion(flow),
+      team: setting(flow, 'teamName', team),
+      description: flow.description,
+      maintainer_role: d['maintainerRole'],
+      spec_first: d['specFirst'] === true,
+      spec_levels: processSpecLevels(d),
+      work_types: flow.applicableWorkTypes,
+      match_rules: d['conditions'] ?? [],
+      frontend_pipeline: pipeline,
+      stage_executors: d['stepExecutors'] ?? {},
+      defaults: {
+        gate_timeout_hours: flow.gateTimeoutHours,
+        max_replans: flow.maxReplans,
+        gate_note: d['gateNote'],
+        retry_note: d['retryNote'],
+        replan_note: d['replanNote'],
+        budget_note: d['budgetNote'],
+      },
+      change_note: d['changeNote'],
+    }).trimEnd()
+  );
+}
+export function Chain({ flow, mini = false }: { flow: Flow; mini?: boolean }) {
   const all = stepRows(flow),
     list = mini ? all.slice(0, 4) : all;
   return (
@@ -123,10 +168,12 @@ function Chain({ flow, mini = false }: { flow: Flow; mini?: boolean }) {
 }
 export function Processes({
   flows,
+  clone,
   edit,
   detail,
 }: {
   flows: Flow[][];
+  clone: ((f: Flow) => void) | undefined;
   edit: ((f: Flow) => void) | undefined;
   detail: (f: Flow) => void;
 }) {
@@ -154,6 +201,7 @@ export function Processes({
     items,
     items.filter((x) => (x.usage ?? 0) >= 20),
     items.filter((x) => groupsFor(x.flow).some((g) => g.type !== 'all')),
+    items.filter(({ flow }) => workflowStages(flow.frontPhaseDefinition?.['stepExecutors']).some((s) => s.configured)),
   ];
   const shown = groups[which]!.sort((a, b) =>
     sort === 'name'
@@ -167,7 +215,7 @@ export function Processes({
     <section className="main-card" data-testid="knowledge-processes-panel">
       <div className="table-toolbar">
         <div className="filter-pill-bar">
-          {['全部工作流', '高频使用（≥20次）', '含任一/排除规则'].map((v, i) => (
+          {['全部工作流', '高频使用（≥20次）', '含任一/排除规则', '已配多执行器分工'].map((v, i) => (
             <button
               key={v}
               aria-pressed={which === i}
@@ -275,6 +323,17 @@ export function Processes({
                     >
                       详情
                     </button>
+                    {clone && (
+                      <button
+                        className="btn btn-secondary btn-xs clone-flow"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clone(f);
+                        }}
+                      >
+                        克隆
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -307,35 +366,13 @@ export function FlowDetail({
   const version = processVersion(f);
   const team = setting(f, 'teamName', teamName);
   const defaults = [
-    ['gate_timeout', '关卡时限', setting(f, 'gateNote', f.gateTimeoutHours + ' 小时')],
+    ['gate_timeout', '关卡时限', [f.gateTimeoutHours + ' 小时', setting(f, 'gateNote')].filter(Boolean).join(' · ')],
     ['retry_limit', '重试上限', setting(f, 'retryNote', '按执行计划中各步骤的重试设置')],
-    ['replan_limit', '重新规划上限', setting(f, 'replanNote', f.maxReplans + ' 次')],
+    ['replan_limit', '重新规划上限', [f.maxReplans + ' 次', setting(f, 'replanNote')].filter(Boolean).join(' · ')],
     ['cost_cap', '单次执行上限', setting(f, 'budgetNote', '按适用的预算策略执行')],
   ] as const;
   const rows = stepRows(f);
-  const lines = [
-    '# ' + path,
-    'name: ' + JSON.stringify(f.name),
-    'version: ' + version,
-    'team: ' + JSON.stringify(team),
-    'maintainer: ' + JSON.stringify(maintainer(f)),
-    '',
-    'match_rules:',
-    ...groupsFor(f).flatMap(({ type, text }) => [
-      '  - mode: ' + type + ' # ' + PROCESS_GROUPS[type],
-      '    expr: ' + JSON.stringify(text),
-    ]),
-    '',
-    rows.length ? 'frontend_pipeline:' : 'frontend_pipeline: []',
-    ...rows.flatMap(({ key, name, actor }, i) => [
-      '  - step: ' + (i + 1),
-      '    name: ' + JSON.stringify(name),
-      '    actor: ' + JSON.stringify(actor) + ' # ' + stepKind(key),
-    ]),
-    '',
-    'defaults:',
-    ...defaults.map(([key, , value]) => '  ' + key + ': ' + JSON.stringify(value)),
-  ];
+  const lines = workflowYaml(f, teamName).split('\n');
   return (
     <Sheet
       title={f.name}
@@ -448,28 +485,192 @@ export function FlowDetail({
     </Sheet>
   );
 }
+
+const kinds = { system: '系统确定性', agent: 'Agent', human: '人工门禁' };
+type Step = ReturnType<typeof stepFields>;
+function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => void }) {
+  const [index, select] = useState(0);
+  const row = list[index];
+  function insert(at: number, key: string) {
+    change(list.toSpliced(at, 0, stepFields(key)));
+    select(at);
+  }
+  function move(by: number) {
+    if (!row) return;
+    change(list.toSpliced(index, 1).toSpliced(index + by, 0, row));
+    select(index + by);
+  }
+  return (
+    <div className="flow-stack">
+      <div className="canvas" aria-label="前段步骤">
+        {list.map((s, i) => (
+          <Fragment key={i}>
+            {i > 0 && (
+              <button
+                className="insert-step"
+                type="button"
+                aria-label={'在步骤 ' + i + ' 后插入'}
+                onClick={() => insert(i, 'agent.draft_spec')}
+              >
+                <Plus size={13} />
+              </button>
+            )}
+            <button
+              type="button"
+              className={'step-node ' + stepKind(s.key)}
+              aria-pressed={i === index}
+              onClick={() => select(i)}
+            >
+              <small>
+                {i + 1} · {kinds[stepKind(s.key)]}
+              </small>
+              {s.name || '未命名'}
+              <small>{s.actor}</small>
+            </button>
+          </Fragment>
+        ))}
+      </div>
+      {row && (
+        <div className="step-editor">
+          <div className="k-between">
+            <strong>编辑步骤 {index + 1}</strong>
+            <div className="k-row">
+              <button
+                className="btn btn-secondary btn-xs"
+                type="button"
+                aria-label="左移步骤"
+                disabled={!index}
+                onClick={() => move(-1)}
+              >
+                ←
+              </button>
+              <button
+                className="btn btn-secondary btn-xs"
+                type="button"
+                aria-label="右移步骤"
+                disabled={index === list.length - 1}
+                onClick={() => move(1)}
+              >
+                →
+              </button>
+              <RemoveRow
+                label={'移除步骤 ' + (index + 1)}
+                disabled={list.length === 1}
+                remove={() => {
+                  change(list.toSpliced(index, 1));
+                  select(Math.min(index, list.length - 2));
+                }}
+              />
+            </div>
+          </div>
+          <div className="step-fields">
+            <label className="form-field">
+              步骤类型
+              <Select
+                aria-label="步骤类型"
+                value={row.key}
+                onValueChange={(k) => change(list.with(index, stepFields(k)))}
+              >
+                {[...new Set([...Object.keys(steps), row.key])].map((k) => (
+                  <option key={k} value={k}>
+                    {kinds[stepKind(k)]} · {label(k)}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="form-field">
+              步骤名称
+              <input
+                className="input"
+                required
+                maxLength={80}
+                value={row.name}
+                onChange={(e) => change(list.with(index, { ...row, name: e.target.value }))}
+              />
+            </label>
+            <label className="form-field">
+              执行角色
+              <input
+                className="input"
+                required
+                maxLength={40}
+                value={row.actor}
+                onChange={(e) => change(list.with(index, { ...row, actor: e.target.value }))}
+              />
+            </label>
+          </div>
+        </div>
+      )}
+      <div className="k-between">
+        <strong>
+          预置步骤组件库 <small className="wf-sub">点击追加到末尾</small>
+        </strong>
+        <button
+          type="button"
+          className="btn btn-secondary btn-xs"
+          onClick={() => {
+            change([...list, { ...stepFields('agent.draft_spec'), name: '自定义步骤' }]);
+            select(list.length);
+          }}
+        >
+          + 添加自定义步骤
+        </button>
+      </div>
+      {Object.entries(kinds).map(([kind, title]) => (
+        <div className={'step-library ' + kind} key={kind}>
+          <strong>{title}</strong>
+          <div className="k-row">
+            {Object.entries({
+              ...PROCESS_STEPS,
+              'knowledge.update_code_map': steps['knowledge.update_code_map'],
+              'human.approve_spec_pr': steps['human.approve_spec_pr'],
+            })
+              .filter(([key]) => stepKind(key) === kind)
+              .map(([key, name]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="btn btn-xs"
+                  data-step={key}
+                  onClick={() => insert(list.length, key)}
+                >
+                  + {name}
+                </button>
+              ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function FlowEditor({
   editSteps,
   teamName,
   flow,
   back,
-  keys,
+  flows,
+  clone,
   save,
   close,
 }: {
   teamName: string;
   flow: Flow | undefined;
-  keys: string[];
+  flows: Flow[];
+  clone: boolean;
   back: (() => void) | undefined;
   editSteps?: KnowledgeWebActions['editSteps'];
   save: NonNullable<KnowledgeWebActions['saveProcess']>;
 
   close: () => void;
 }) {
+  const current = clone ? undefined : flow;
+  const [source, preview] = useState(false);
+  const [simulating, simulate] = useState(false);
   const [specFirst, setSpecFirst] = useState(flow?.frontPhaseDefinition?.['specFirst'] === true);
   const [roles, setRoles] = useState<unknown>(flow?.frontPhaseDefinition?.['stepExecutors'] ?? {});
-  const [key] = useState(() => flow?.templateKey ?? 'flow-' + crypto.randomUUID());
-  const [name, setName] = useState(flow?.name ?? '');
+  const [key, setKey] = useState(() => current?.templateKey ?? 'flow-' + crypto.randomUUID());
+  const [name, setName] = useState(clone && flow ? flow.name.slice(0, 113) + '（自定义副本）' : (flow?.name ?? ''));
   const [description, describe] = useState(
     flow?.description ?? '前段由本工作流直接给出可信控制流，执行段由规划 agent 按本工作流的指导生成。',
   );
@@ -484,16 +685,14 @@ export function FlowEditor({
           { ...stepFields('human.confirm'), actor: '需求评审人' },
         ],
   );
+  const [hours, setHours] = useState(String(flow?.gateTimeoutHours ?? 24));
+  const [max, setMax] = useState(String(flow?.maxReplans ?? 3));
   const [params, setParams] = useState(() => ({
-    gateNote: setting(
-      flow,
-      'gateNote',
-      flow ? flow.gateTimeoutHours + ' 小时' : '需求评审 24 小时 · 待验收 2 天；到期提醒团队负责人',
-    ),
-    retryNote: flow ? setting(flow, 'retryNote') : '每步 2 次（系统步骤）；agent 步骤 1 次',
-    replanNote: flow ? setting(flow, 'replanNote', flow.maxReplans + ' 次') : '3 次；超过后转为需人处理',
-    budgetNote: flow ? setting(flow, 'budgetNote') : '¥20，超过时暂停并询问触发人',
-    changeNote: flow ? '' : '初始版本创建',
+    gateNote: setting(flow, 'gateNote'),
+    retryNote: setting(flow, 'retryNote'),
+    replanNote: setting(flow, 'replanNote'),
+    budgetNote: setting(flow, 'budgetNote'),
+    changeNote: setting(flow, 'changeNote', flow ? '' : '初始版本创建'),
   }));
   const [dirty, mark] = useState(false);
   const [levels, setLevels] = useState<ReturnType<typeof processSpecLevels>>(() =>
@@ -510,327 +709,354 @@ export function FlowEditor({
   const [conditions, setConditions] = useState(() => ruleDrafts(flow));
   const originalRole = flow?.frontPhaseDefinition?.['maintainerRole'];
   const [role, setRole] = useState(typeof originalRole === 'string' ? originalRole : '');
-  const raw = flow?.frontPhaseDefinition?.['steps'];
-  const locked = raw !== undefined && (!Array.isArray(raw) || !raw.every((v) => typeof v === 'string'));
+  const locked = hasCustomSteps(flow);
+  const rules = conditions.filter((group) => group.rules.length);
+  const definition: Record<string, unknown> = { ...flow?.frontPhaseDefinition, specLevels: levels };
+  if (current) definition['majorVersion'] = processMajor(current);
+  else {
+    delete definition['majorVersion'];
+    definition['teamName'] = teamName;
+  }
+  if (editSteps) definition['stepExecutors'] = roles;
+  if (specFirst || 'specFirst' in definition) definition['specFirst'] = specFirst;
+  if (rules.length) definition['conditions'] = rules;
+  else delete definition['conditions'];
+  if (!locked) {
+    definition['steps'] = list.map((s) => s.key);
+    if (!current || JSON.stringify(list) !== JSON.stringify(stepRows(current))) definition['stepDetails'] = list;
+  }
+  for (const [k, v] of Object.entries({ ...params, maintainerRole: role })) {
+    if (v.trim()) definition[k] = v.trim();
+    else delete definition[k];
+  }
+  const payload = {
+    expectedVersion: current?.templateVersion ?? 0,
+    templateKey: key,
+    name: name.trim(),
+    description,
+    applicableWorkTypes: [...types],
+    frontPhaseDefinition: definition,
+    gateTimeoutHours: Number(hours),
+    maxReplans: Number(max),
+  };
+  const draft: Flow = {
+    ...payload,
+    id: current?.id ?? key,
+    templateVersion: payload.expectedVersion + 1,
+    isBuiltinDefault: false,
+  };
+  const version = processVersion(draft);
+  const duplicate = !current && flows.some((f) => f.templateKey === key);
+  const valid =
+    !duplicate &&
+    key === key.trim() &&
+    !!hours &&
+    !!max &&
+    CreateProcessTemplateInputSchema.safeParse(payload).success &&
+    (locked || (list.length > 0 && list.every((s) => s.name.trim() && s.actor.trim())));
+  const unmatchedTypes = KNOWLEDGE_WORK_TYPES.filter(
+    (t) => !types.includes(t) && rules.some((g) => g.type !== 'none' && g.rules.includes(t)),
+  );
+  const guards = [
+    [valid, '基础字段与数字参数'],
+    [!!list[0]?.key.startsWith('system.receive'), '首步系统接收'],
+    [list.some((s) => stepKind(s.key) === 'human'), '人工确认门禁'],
+    [
+      list.every(
+        (s, i) =>
+          stepKind(s.key) !== 'agent' ||
+          list.slice(i + 1).some((n) => stepKind(n.key) === 'human' || n.key.startsWith('system.check_')),
+      ),
+      'Agent 产出后校验或确认',
+    ],
+  ] as const;
   return (
-    <Sheet
-      title={flow?.name ?? '新建团队工作流'}
-      back={back}
-      badges={
-        flow ? (
+    <>
+      <Sheet
+        title={clone ? '克隆工作流' : (flow?.name ?? '新建团队工作流')}
+        close={close}
+        back={back}
+        dirty={dirty}
+        badges={
           <>
-            <span className="pill pill-orange">编辑工作流（将生成新版本）</span>
-            <span className="pill pill-neutral mono">
-              {processVersion(flow)} → {processVersion(flow, true)}
+            <span className="pill pill-blue">
+              {current ? processVersion(current) + ' → ' : ''}
+              {version}
             </span>
+            {dirty && <span className="pill pill-orange">未保存</span>}
           </>
-        ) : (
-          <span className="pill pill-blue">新建工作流</span>
-        )
-      }
-      close={close}
-      dirty={dirty}
-      footerNote={flow ? '保存后生成新版本，不影响进行中的工作' : '保存后立即启用为 v1.0'}
-      submit={
-        <>
-          <Check size={14} />
-          {flow ? '发布新版本' : '创建工作流'}
-        </>
-      }
-      save={async () => {
-        if (!flow && keys.includes(key.trim())) throw Error('工作流标识已存在，请更换标识或编辑已有工作流');
-        if (!types.length) throw Error('请至少选择一种工单类型');
-        if (!name.trim()) throw Error('请填写工作流名称');
-        const rules = parseRules(conditions);
-        const hours = Number(params.gateNote.trim().match(/^[^0-9.-]*(\d+)\s*(?:小时|$)/)?.[1]);
-        const max = Number(params.replanNote.trim().match(/^(\d+)\s*(?:次|$)/)?.[1]);
-        if (!Number.isInteger(hours) || hours < 1 || hours > 720) throw Error('关卡时限请填写 1 至 720 小时');
-        if (!Number.isInteger(max) || max < 0 || max > 10) throw Error('重新规划上限请填写 0 至 10 次');
-        const definition = { ...flow?.frontPhaseDefinition };
-        if (editSteps) definition['stepExecutors'] = roles;
-        if (specFirst || 'specFirst' in definition) definition['specFirst'] = specFirst;
-        if (rules.length) definition['conditions'] = rules;
-        else delete definition['conditions'];
-        if (!flow) definition['teamName'] = teamName;
-        else definition['majorVersion'] = processMajor(flow);
-        if (!locked && (!flow || JSON.stringify(list) !== JSON.stringify(stepRows(flow)))) {
-          if (!list.length || list.some((s) => !s.name.trim() || !s.actor.trim()))
-            throw Error('请填写每个步骤的名称和执行人');
-          definition['stepDetails'] = list;
         }
-        for (const [k, v] of Object.entries(params)) {
-          const text = v.trim();
-          // Numeric fields are canonical. Keep additional guidance only when it adds information.
-          if (!text || (k === 'gateNote' && text === hours + ' 小时') || (k === 'replanNote' && text === max + ' 次'))
-            delete definition[k];
-          else definition[k] = text;
-        }
-        if (role.trim()) definition['maintainerRole'] = role.trim();
-        else delete definition['maintainerRole'];
-        await save({
-          expectedVersion: flow?.templateVersion ?? 0,
-          templateKey: key.trim(),
-          name: name.trim(),
-          description,
-          applicableWorkTypes: [...types],
-          frontPhaseDefinition: {
-            ...definition,
-            specLevels: levels,
-            ...(locked ? {} : { steps: list.map((s) => s.key) }),
-          },
-          gateTimeoutHours: hours,
-          maxReplans: max,
-        });
-      }}
-    >
-      <div className="d-card" onChange={() => mark(true)}>
-        {editSteps?.(roles, setRoles)}
-        <label>
-          <input type="checkbox" checked={specFirst} onChange={(event) => setSpecFirst(event.currentTarget.checked)} />{' '}
-          规格优先（先合入规格 PR，再编码）
-        </label>
-        <h3 className="d-card-title">基础信息</h3>
-        <div className="form-grid">
-          <label className="form-field">
-            <span>
-              工作流名称<span className="process-required">*</span>
-            </span>
-            <input
-              className="input field-input"
-              placeholder="例如：缺陷修复（紧急热修）"
-              required
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <label className="form-field">
-            所属团队
-            <input className="input field-input" readOnly value={setting(flow, 'teamName', teamName)} />
-          </label>
-        </div>
-        <label className="form-field">
-          工作流说明
-          <textarea
-            className="textarea field-input"
-            maxLength={500}
-            value={description}
-            onChange={(e) => describe(e.target.value)}
-          />
-        </label>
-      </div>
-      <ConditionEditor
-        value={conditions}
-        change={(rows) => {
-          mark(true);
-          setConditions(rows);
-        }}
-      />
-
-      <section className="d-card">
-        <div className="k-between">
-          <h3 className="d-card-title">前段步骤 ({list.length})</h3>
-          {!locked && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              onClick={() => {
-                mark(true);
-                setList([...list, stepFields('agent.draft_spec')]);
-              }}
-            >
-              <Plus size={13} />
-              添加步骤
-            </button>
-          )}
-        </div>
-        {locked
-          ? '当前步骤包含自定义配置，保存时保留原值。'
-          : list.map((row, i) => {
-              const update = (next: typeof row) => {
-                mark(true);
-                setList(list.with(i, next));
-              };
-              return (
-                <div key={i} className="process-edit-row process-step-row">
-                  <Select
-                    className="select"
-                    aria-label={'步骤类型 ' + (i + 1)}
-                    value={stepKind(row.key)}
-                    onValueChange={(kind) =>
-                      update(
-                        stepFields(
-                          kind === 'human' ? 'human.confirm' : kind === 'agent' ? 'agent.draft_spec' : 'system.receive',
-                        ),
-                      )
-                    }
-                  >
-                    <option value="system">系统步骤</option>
-                    <option value="agent">agent 步骤</option>
-                    <option value="human">人工确认</option>
-                  </Select>
-                  <input
-                    className="input"
-                    required
-                    maxLength={80}
-                    aria-label={'步骤名称 ' + (i + 1)}
-                    value={row.name}
-                    onChange={(e) => {
-                      const text = e.target.value;
-                      const match = Object.keys(steps).find(
-                        (k) => stepKind(k) === stepKind(row.key) && steps[k] === text,
-                      );
-                      update({ ...row, name: text, key: match ?? row.key });
-                    }}
-                  />
-                  <input
-                    className="input"
-                    required
-                    maxLength={40}
-                    aria-label={'执行人 ' + (i + 1)}
-                    value={row.actor}
-                    onChange={(e) => update({ ...row, actor: e.target.value })}
-                  />
-                  <RemoveRow
-                    label={'移除步骤 ' + (i + 1)}
-                    disabled={list.length === 1}
-                    remove={() => {
-                      mark(true);
-                      setList(list.filter((_, j) => i !== j));
-                    }}
-                  />
-                </div>
-              );
-            })}
-      </section>
-      <section className="d-card" onChange={() => mark(true)}>
-        <h3 className="d-card-title">默认参数与变更备注</h3>
-        <div className="form-grid process-parameters">
-          {(
-            [
-              ['gateNote', '关卡时限', '例如：需求评审 24 小时'],
-              ['retryNote', '重试上限', '按执行计划中各步骤的重试设置'],
-              ['replanNote', '重新规划上限', '例如：3 次'],
-              ['budgetNote', '单次执行上限', '按适用的预算策略执行'],
-              ['changeNote', '本次版本变更说明', '记录本次修改原因…'],
-            ] as const
-          ).map(([field, title, placeholder]) => (
-            <label className="form-field" key={field}>
-              {title}
-              <input
-                className="input"
-                value={params[field]}
-                placeholder={placeholder}
-                maxLength={180}
-                required={field === 'gateNote' || field === 'replanNote'}
-                onChange={(e) => setParams({ ...params, [field]: e.target.value })}
-              />
-            </label>
-          ))}
-        </div>
-      </section>
-      <details className="process-advanced">
-        <summary>高级设置</summary>
-        <div className="d-card" onChange={() => mark(true)}>
-          <label className="form-field">
-            维护人职责
-            <input
-              className="input"
-              maxLength={40}
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              placeholder="例如团队负责人"
-            />
-          </label>
-          <small className="wf-sub">重试和单次执行上限作为工作流说明保存。实际执行受步骤重试设置和预算策略约束。</small>
-        </div>
-        <section className="d-card" onChange={() => mark(true)}>
-          <h3 className="d-card-title">工单类型（任一满足）</h3>
-          <div className="k-row">
-            {KNOWLEDGE_WORK_TYPES.map((t) => (
-              <label key={t} className="chapter-chip">
-                <input
-                  type="checkbox"
-                  checked={types.includes(t)}
-                  onChange={(e) => setTypes(e.target.checked ? [...types, t] : types.filter((v) => v !== t))}
-                />
-                {labels[t]}
-              </label>
+        tabs={
+          <div className="drawer-tabs">
+            {['可视化编排', 'YAML 源码预览'].map((title, i) => (
+              <button
+                key={title}
+                type="button"
+                className={'drawer-tab' + (source === !!i ? ' active' : '')}
+                aria-pressed={source === !!i}
+                onClick={() => preview(!!i)}
+              >
+                {title}
+              </button>
             ))}
           </div>
-        </section>
-        <section className="d-card" data-testid="process-spec-levels">
-          <h3 className="d-card-title">规格层级</h3>
-          <div className="wf-sub">勾选新建工作时可用的层级，至少保留一项。保存后，新工作使用此工作流的最新版本。</div>
-          <table className="param-table level-options">
-            <thead>
-              <tr>
-                <th>可选层级</th>
-                <th>产出范围</th>
-                <th>默认层级</th>
-              </tr>
-            </thead>
-            <tbody>
-              {PROCESS_SPEC_LEVELS.map((l) => {
-                const enabled = levels.allowed.includes(l);
-                return (
-                  <tr key={l}>
-                    <td>
-                      <label className="k-row">
-                        <input
-                          type="checkbox"
-                          checked={enabled}
-                          disabled={enabled && levels.allowed.length === 1}
-                          onChange={(e) => toggleLevel(l, e.target.checked)}
-                        />
-                        {levelNames[l]}
-                      </label>
-                    </td>
-                    <td>{levelHelp[l]}</td>
-                    <td>
-                      <input
-                        aria-label={'默认层级 · ' + levelNames[l]}
-                        type="radio"
-                        name="process-default-level"
-                        disabled={!enabled}
-                        checked={l === levels.defaultLevel}
-                        onChange={() => {
-                          mark(true);
-                          setLevels({ ...levels, defaultLevel: l });
-                        }}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-
-        {!locked && (
-          <section className="d-card">
-            <h3 className="d-card-title">步骤对应操作</h3>
-            {list.map((row, i) => (
-              <Select
-                key={i}
-                className="select"
-                aria-label={'操作 ' + (i + 1)}
-                value={row.key}
-                onValueChange={(k) => {
-                  mark(true);
-                  setList(list.with(i, stepFields(k)));
-                }}
+        }
+        lint={
+          <div className="flow-lint" aria-live="polite">
+            {guards.map(([ok, label], i) => (
+              <span
+                key={label}
+                className={'pill pill-' + (locked && i ? 'neutral' : ok ? 'green' : i ? 'orange' : 'red')}
               >
-                {[...new Set([...Object.keys(steps), row.key])].map((k) => (
-                  <option key={k} value={k}>
-                    {label(k)} · {k}
-                  </option>
-                ))}
-              </Select>
+                {locked && i ? '未检测' : ok ? '✓' : i === 2 ? '⚠ 高风险' : '⚠'} {label}
+              </span>
             ))}
+          </div>
+        }
+        footerNote={current ? '保存后生成新版本，不影响进行中的工作' : '保存后立即启用为 v1.0'}
+        submit={
+          <>
+            <Check size={14} />
+            {current ? '发布新版本' : '创建工作流'}
+          </>
+        }
+        disabled={!valid}
+        save={async () => {
+          if (!valid) throw Error('请检查工作流名称、工单类型、步骤和数字参数');
+
+          await save(payload);
+        }}
+      >
+        {source && <Source title={'fasrun/workflows/' + key + '.yaml'} value={workflowYaml(draft, teamName)} />}
+        <div className="flow-stack" hidden={source} onChange={() => mark(true)}>
+          <section className="d-card">
+            <h3 className="d-card-title">01 · 基础信息与执行策略</h3>
+            <div className="form-grid">
+              <label className="form-field">
+                <span>
+                  工作流名称<span className="process-required">*</span>
+                </span>
+                <input
+                  className="input field-input"
+                  placeholder="例如：缺陷修复（紧急热修）"
+                  required
+                  maxLength={120}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              <label className="form-field">
+                所属团队
+                <input className="input field-input" readOnly value={setting(current, 'teamName', teamName)} />
+              </label>
+            </div>
+            {!current && (
+              <details className="process-advanced">
+                <summary>高级设置 · 工作流标识</summary>
+                <label className="form-field">
+                  工作流标识
+                  <input
+                    className="input mono"
+                    minLength={2}
+                    maxLength={80}
+                    pattern="[a-z0-9._\-]+"
+                    value={key}
+                    onChange={(e) => setKey(e.target.value.trim())}
+                  />
+                </label>
+                {duplicate && <span className="k-error">工作流标识已存在，请更换标识。</span>}
+              </details>
+            )}
+            {flows.some((f) => f.id !== current?.id && f.name === name.trim()) && (
+              <small className="wf-sub">已存在同名工作流，建议使用不同名称以便区分。</small>
+            )}
+            <label className="form-field">
+              工作流说明
+              <textarea
+                className="textarea field-input"
+                maxLength={500}
+                value={description}
+                onChange={(e) => describe(e.target.value)}
+              />
+            </label>
+            <label className="form-field">
+              维护人职责
+              <input
+                className="input"
+                maxLength={40}
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                placeholder="例如团队负责人"
+              />
+            </label>
+
+            <label className="flow-policy">
+              <input type="checkbox" checked={specFirst} onChange={(e) => setSpecFirst(e.target.checked)} />
+              规格优先（先合入规格 PR，再进入编码）
+            </label>
+            <div data-testid="process-spec-levels">
+              <strong>允许规格层级</strong>
+              <table className="param-table level-options">
+                <thead>
+                  <tr>
+                    <th>可选层级</th>
+                    <th>产出范围</th>
+                    <th>默认层级</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {PROCESS_SPEC_LEVELS.map((l) => {
+                    const enabled = levels.allowed.includes(l);
+                    return (
+                      <tr key={l}>
+                        <td>
+                          <label className="k-row">
+                            <input
+                              type="checkbox"
+                              checked={enabled}
+                              disabled={enabled && levels.allowed.length === 1}
+                              onChange={(e) => toggleLevel(l, e.target.checked)}
+                            />
+                            {levelNames[l]}
+                          </label>
+                        </td>
+                        <td>{levelHelp[l]}</td>
+                        <td>
+                          <input
+                            aria-label={'默认层级 · ' + levelNames[l]}
+                            type="radio"
+                            name="process-default-level"
+                            disabled={!enabled}
+                            checked={l === levels.defaultLevel}
+                            onChange={() => {
+                              mark(true);
+                              setLevels({ ...levels, defaultLevel: l });
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </section>
-        )}
-      </details>
-    </Sheet>
+          <section className="d-card">
+            <h3 className="d-card-title">02 · 自动匹配规则</h3>
+            <h3 className="d-card-title">工单类型（任一满足）</h3>
+            <div className="k-row">
+              {KNOWLEDGE_WORK_TYPES.map((t) => (
+                <label key={t} className="chapter-chip">
+                  <input
+                    type="checkbox"
+                    checked={types.includes(t)}
+                    onChange={(e) => setTypes(e.target.checked ? [...types, t] : types.filter((v) => v !== t))}
+                  />
+                  {labels[t]}
+                </label>
+              ))}
+            </div>
+
+            {unmatchedTypes.length > 0 && (
+              <small className="pill pill-orange">
+                条件涉及未勾选的工单类型 · {unmatchedTypes.map((t) => labels[t]).join('、')}
+              </small>
+            )}
+            <ConditionEditor
+              value={conditions}
+              change={(rows) => {
+                mark(true);
+                setConditions(rows);
+              }}
+              simulate={() => simulate(true)}
+            />
+          </section>
+          <section className="d-card">
+            <h3 className="d-card-title">03 · 前段可信控制流 {locked ? '' : ' · ' + list.length + ' 步'}</h3>
+            {locked ? (
+              '当前步骤包含自定义配置，保存时保留原值。'
+            ) : (
+              <StepCanvas
+                list={list}
+                change={(next) => {
+                  mark(true);
+                  setList(next);
+                }}
+              />
+            )}
+          </section>
+          {editSteps && (
+            <section className="d-card">
+              <h3 className="d-card-title">04 · 按阶段执行器与模型分工</h3>
+              {editSteps(roles, (next) => {
+                mark(true);
+                setRoles(next);
+              })}
+            </section>
+          )}
+          <section className="d-card">
+            <h3 className="d-card-title">{editSteps ? '05' : '04'} · 默认参数与变更备注</h3>
+            <div className="form-grid process-parameters">
+              <label className="form-field">
+                关卡时限（小时）
+                <input
+                  className="input"
+                  name="gateTimeoutHours"
+                  type="number"
+                  required
+                  min={1}
+                  max={720}
+                  value={hours}
+                  onChange={(e) => setHours(e.target.value)}
+                />
+              </label>
+              <label className="form-field">
+                最大重规划次数
+                <input
+                  className="input"
+                  name="maxReplans"
+                  type="number"
+                  required
+                  min={0}
+                  max={10}
+                  value={max}
+                  onChange={(e) => setMax(e.target.value)}
+                />
+              </label>
+              {(
+                [
+                  ['gateNote', '关卡时限说明', '例如：需求评审 24 小时'],
+                  ['retryNote', '重试上限', '按执行计划中各步骤的重试设置'],
+                  ['replanNote', '重新规划说明', '例如：3 次'],
+                  ['budgetNote', '单次执行上限', '按适用的预算策略执行'],
+                  ['changeNote', '本次版本变更说明', '记录本次修改原因…'],
+                ] as const
+              ).map(([field, title, placeholder]) => (
+                <label className="form-field" key={field}>
+                  {title}
+                  <input
+                    className="input"
+                    value={params[field]}
+                    placeholder={placeholder}
+                    maxLength={180}
+
+                    onChange={(e) => setParams({ ...params, [field]: e.target.value })}
+                  />
+                </label>
+              ))}
+            </div>
+            <small className="wf-sub">说明为选填项，重试和单次执行上限受执行计划及预算策略约束。</small>
+          </section>
+        </div>
+      </Sheet>
+      {simulating && (
+        <WorkflowMatchSimulator
+          draft={draft}
+          flows={flows}
+          close={() => simulate(false)}
+          chain={(flow) => <Chain flow={flow} mini />}
+        />
+      )}
+    </>
   );
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { FileText, GitBranch, Info } from '@fasrun/ui';
 import { parse } from 'yaml';
-import { CopyText, PreviewModes, Sheet, Source, NumberedSource } from './KnowledgeControls.js';
+import { CopyText, Find, PreviewModes, Sheet, Source, NumberedSource } from './KnowledgeControls.js';
 import type { FasfileCacheView } from './types.js';
 
 const labels = new Map(
@@ -139,28 +139,51 @@ function Fasfile({ file }: { file: FasfileCacheView }) {
 }
 
 export function Constraints({
+  onOpenRepo,
   repos,
   files,
   teamName,
 }: {
   repos: string[];
+  onOpenRepo: ((repo: string) => void) | undefined;
   files: readonly FasfileCacheView[];
   teamName: string;
 }) {
   const [selection, select] = useState('');
-  const active = repos.includes(selection) ? selection : repos[0];
+  const [q, search] = useState(''),
+    [filter, choose] = useState('全部');
   const map = new Map(files.map((f) => [f.repo, f]));
-  const file = active ? map.get(active) : undefined;
+
   const status = (repo: string) => (!map.has(repo) ? '未同步' : map.get(repo)?.rawYaml.trim() ? '已声明' : '未声明');
-  const names = repos.map((r) => r.split('/').at(-1));
+  const visible = repos.filter(
+    (repo) => repo.toLowerCase().includes(q.trim().toLowerCase()) && (filter === '全部' || filter === status(repo)),
+  );
+  const active = visible.includes(selection) ? selection : visible[0];
+  const file = active ? map.get(active) : undefined;
+  const names = visible.map((r) => r.split('/').at(-1));
   return (
     <section className="main-card two-col">
       <div className="tree-pane">
         <div className="tree-pane-head">
           仓库 Fasfile<span className="pill pill-neutral">只读</span>
         </div>
+        <div className="repo-filter">
+          <Find placeholder="搜索仓库" value={q} change={search} />
+          <div className="k-row">
+            {['全部', '已声明', '未声明'].map((s) => (
+              <button
+                key={s}
+                aria-pressed={s === filter}
+                className={'filter-pill-btn' + (s === filter ? ' active' : '')}
+                onClick={() => choose(s)}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="tree-pane-body">
-          {repos.map((r, i) => (
+          {visible.map((r, i) => (
             <button
               key={r}
               className={'repo-nav-btn' + (active === r ? ' active' : '')}
@@ -197,10 +220,17 @@ export function Constraints({
             <b>Fasfile 只能收紧组织的安全策略，不能放宽。</b>
           </span>
         </div>
+        {active && onOpenRepo && !file?.rawYaml.trim() && (
+          <button className="btn btn-secondary open-repo" onClick={() => onOpenRepo(active)}>
+            前往仓库发起存量接入 ↗
+          </button>
+        )}
         {file ? (
           <Fasfile key={file.repo} file={file} />
         ) : (
-          <p className="info-strip">{active ? active + ' · 暂无同步数据' : '暂无关联仓库'}</p>
+          <p className="info-strip">
+            {active ? active + ' · 暂无同步数据' : repos.length ? '没有匹配的仓库' : '暂无关联仓库'}
+          </p>
         )}
       </div>
     </section>

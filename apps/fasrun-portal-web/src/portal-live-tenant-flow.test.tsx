@@ -544,7 +544,7 @@ it.each(['light', 'dark'] as const)(
         root.render(
           <PortalWorkbenchApp
             key={++revision}
-            syncBrowserUrl={path === '/works'}
+            syncBrowserUrl={path === '/works' || path === '/knowledge'}
             initialPath={path}
             initialTheme={theme}
             authSession={active}
@@ -879,8 +879,18 @@ it.each(['light', 'dark'] as const)(
       ).toBe(true);
       expect(el.querySelector('.adr-row')?.textContent).toContain('D-7');
       await press(el.querySelector('.fr-drawer-close'));
+      const previousUrl = window.location.href;
       await render('/knowledge');
       expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
+      await press(el.querySelector('.simulate-route'));
+      expect(el.querySelector('.route-simulator')).toBeTruthy();
+      await press(el.querySelector('.fr-drawer-close'));
+      await press(el.querySelector('#tab-fasfile'));
+      await press(el.querySelector('.open-repo'));
+      expect(get('page-repositories')).toBeTruthy();
+      expect(new URLSearchParams(window.location.search).get('repo')).toBe(repo);
+      expect(el.querySelector('[role="dialog"]')?.textContent).toContain(repo);
+      window.history.replaceState(null, '', previousUrl);
       await render('/todos');
       expect(get('page-todo-inbox')?.textContent).toContain('确认订单受理');
       expect(el.querySelector('.ib-capacity')?.textContent).toContain('团队待决定 8 / 10');
