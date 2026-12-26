@@ -10,7 +10,7 @@ export function InboxSplitter({ orientation }: { orientation: 'horizontal' | 've
   const [value, setValue] = useState(0);
   const [bounds, setBounds] = useState({ min: 0, max: 100 });
   const min = vertical ? 20 : 8;
-  const max = vertical ? 60 : 80;
+  const max = vertical ? 55 : 80;
 
   function measure(handle: HTMLDivElement) {
     const axis = vertical ? 'width' : 'height';

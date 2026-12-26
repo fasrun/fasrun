@@ -477,7 +477,13 @@ export const M3_ENTRY_TODO_NOTIFICATION_HTTP_CONTRACTS: readonly HttpContractDef
     summary: 'List actionable todos assigned to the caller or team',
     permission: 'work.view',
     risk: { readOnly: true, destructive: false, idempotent: true },
-    responseSchema: z.object({ items: z.array(z.record(z.string(), z.unknown())), pendingCount: z.number().int() }),
+    responseSchema: z.object({
+      items: z.array(z.record(z.string(), z.unknown())),
+      pendingCount: z.number().int(),
+      teamPendingCapacity: z
+        .object({ pendingCount: z.number().int(), maxPendingDecisions: z.number().int(), pausedByLimit: z.boolean() })
+        .optional(),
+    }),
   },
   {
     id: 'entry.resolve_todo',

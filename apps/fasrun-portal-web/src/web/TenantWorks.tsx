@@ -20,9 +20,16 @@ import {
   type DetailedWorkModel,
   type OrchestrationActions,
 } from '@fasrun/plugin-orchestration-web';
-import { Button, ConfirmDialog, GitPullRequest, Inbox, SlideOverDrawer, Terminal } from '@fasrun/ui';
+import { Button, ConfirmDialog, SlideOverDrawer } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
-import { WorkArchived, portalApi, type WorkContext, type TenantData, type Work } from './api/portal-api.js';
+import {
+  TodoConflict,
+  WorkArchived,
+  portalApi,
+  type WorkContext,
+  type TenantData,
+  type Work,
+} from './api/portal-api.js';
 import { statusOf } from './TenantHome.js';
 
 // Allocate once per mounted draft. Show the same key that the POST and any retry use.
@@ -698,15 +705,38 @@ export function TenantWorks({
   if (path === '/todos')
     return (
       <TodoInboxPage
+        key={JSON.stringify([session.orgId, session.teamId, session.user.memberId])}
         state={state}
         memberId={session.user.memberId}
         canDecide={canAnswer}
         onOpenWork={openWork}
-        renderContext={(id) => <Activity id={id} />}
+        teamPendingCapacity={data.teamPendingCapacity}
+        loadWorkContext={canView ? portalApi.workContext : undefined}
         onNotifications={openConnections}
         onReload={refresh}
-        externalFeedback
-        actions={{ resolveTodo: resolve }}
+        actions={{
+          async resolveTodo(input) {
+            const todo = pending.find((item) => item.id === input.todoId);
+            if (!todo || !canAnswer) throw Error('当前待办不可操作');
+            const option = todo.decisionCard.options.find((o) => o.id === input.selectedOptionId);
+            try {
+              const result = await portalApi.resolve(
+                todo.id,
+                option?.id,
+                option?.value ?? 'answer',
+                input.freeTextAnswer,
+                input.confirmedRisk,
+              );
+              notify?.('待办已处理', 'success');
+              refresh();
+              return result ?? {};
+            } catch (error) {
+              if (!(error instanceof TodoConflict)) throw error;
+              refresh();
+              return { conflict: { resolvedByName: error.resolvedByName, resolvedChannel: error.resolvedChannel } };
+            }
+          },
+        }}
       />
     );
   const openTodos = () => navigate('/todos');
@@ -820,140 +850,6 @@ export function TenantWorks({
         </ConfirmDialog>
       )}
     </>
-  );
-}
-
-function Activity({ id, tab = '活动' }: { id: string; tab?: string }) {
-  const [result, setResult] = useState<WorkContext>();
-  const [failed, setFailed] = useState(false);
-  const [revision, retry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setFailed(false);
-    void portalApi
-      .workContext(id, controller.signal)
-      .then((r) => {
-        if (r?.id !== id || !Array.isArray(r.steps) || !Array.isArray(r.runs) || !Array.isArray(r.layers))
-          throw new Error('工作不匹配');
-        if (!controller.signal.aborted) setResult(r);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [id, revision]);
-  if (failed)
-    return (
-      <p role="alert">
-        工作上下文加载失败{' '}
-        <Button size="sm" onClick={() => retry((n) => n + 1)}>
-          重试
-        </Button>
-      </p>
-    );
-  if (result?.id !== id) return <p role="status">正在读取工作记录…</p>;
-  const log = tab === '活动' ? result.auditEvents : undefined;
-  const events = [
-    ...result.steps.map((s) => ({
-      id: s.stepId,
-      at: s.updatedAt,
-      kind: '计划',
-      label: s.stepId + ' · ' + s.catalogKey,
-      status: s.status,
-    })),
-    ...result.runs.map((r) => ({
-      id: r.id,
-      at: r.updatedAt,
-      kind: '执行',
-      label: r.executionCode ?? '第 ' + r.attemptNumber + ' 次执行',
-      status: r.status,
-    })),
-  ]
-    .filter((e) => tab === '活动' || e.kind === tab)
-    .sort((a, b) => b.at.localeCompare(a.at));
-  const layers = result.layers.filter((l) => tab === '规格' || tab === '活动' || (tab === '评审' && l.prUrl));
-  const empty =
-    tab === '评审'
-      ? {
-          Icon: GitPullRequest,
-          title: '尚未生成规格 PR 或代码 PR',
-          desc: '规格草案或代码提交生成 PR 后，可在这里查看评审状态。',
-        }
-      : tab === '执行'
-        ? { Icon: Terminal, title: '尚未发起任何执行', desc: '确认需求或规格基线并发起执行后，可在这里查看执行记录。' }
-        : {
-            Icon: Inbox,
-            title: tab === '活动' ? '暂无活动与审计记录' : '暂无' + tab + '记录',
-            desc: tab === '活动' ? '工作计划、执行与规格变更记录会显示在这里。' : '',
-          };
-  return (
-    <div style={{ display: 'grid', gap: 10, overflowWrap: 'anywhere' }}>
-      {!layers.length && !events.length && !log?.length && (
-        <section
-          style={{
-            textAlign: 'center',
-            background: 'var(--fasrun-bg-surface)',
-            border: '1px solid var(--fasrun-border-default)',
-            borderRadius: 12,
-            display: 'grid',
-            justifyItems: 'center',
-            gap: 10,
-            padding: '38px 20px',
-          }}
-        >
-          <span
-            style={{
-              width: 56,
-              height: 56,
-              display: 'grid',
-              placeItems: 'center',
-              borderRadius: 16,
-              border: '1px solid var(--fasrun-border-default)',
-              background: tab === '执行' ? 'var(--fasrun-brand-50)' : 'var(--fasrun-bg-canvas)',
-              color: tab === '执行' ? 'var(--fasrun-brand-500)' : 'var(--fasrun-color-text-muted)',
-            }}
-          >
-            <empty.Icon size={24} aria-hidden="true" />
-          </span>
-          <strong>{empty.title}</strong>
-          {empty.desc && (
-            <span style={{ fontSize: 13, maxWidth: 420, color: 'var(--fasrun-color-text-muted)' }}>{empty.desc}</span>
-          )}
-        </section>
-      )}
-      {log && log.length > 0 && (
-        <details>
-          <summary>审计日志（{log.length}）</summary>
-          {log.map((entry) => (
-            <div key={entry.id}>
-              {new Date(entry.createdAt).toLocaleString('zh-CN')} · {entry.action}
-            </div>
-          ))}
-        </details>
-      )}
-      {layers.map((l) => (
-        <div key={l.id}>
-          <strong>
-            {l.layer} · v{l.version}
-          </strong>{' '}
-          · {l.status}{' '}
-          {l.prUrl && (
-            <a href={l.prUrl} target="_blank" rel="noreferrer">
-              查看 PR ↗
-            </a>
-          )}
-        </div>
-      ))}
-      {events.map((e) => (
-        <div key={e.kind + e.id} style={{ borderBottom: '1px solid var(--fasrun-border-default)', paddingBlock: 10 }}>
-          <strong>{e.label}</strong> · {e.status}
-          <br />
-          <small>
-            {new Date(e.at).toLocaleString('zh-CN')} · {e.kind === '执行' ? e.label : e.id}
-          </small>
-        </div>
-      ))}
-    </div>
   );
 }
 

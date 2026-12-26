@@ -103,7 +103,7 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
               state={state}
               actions={options.actions}
               memberId={ctx.memberId}
-              canDecide={ctx.hasPermission('work.create')}
+              canDecide={ctx.hasPermission('work.answer')}
               onOpenWork={options.onOpenTodoWork}
               getExecution={options.getTodoExecution}
             />

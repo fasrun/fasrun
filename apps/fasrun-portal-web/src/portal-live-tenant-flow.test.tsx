@@ -51,6 +51,7 @@ it.each(['light', 'dark'] as const)(
       revision = 0;
     let pending = true;
     let todoKind = 'waiting_input';
+    let conflict = false;
     let traceFailure = false;
     let failRead = true;
     let rejectConnection = true;
@@ -269,6 +270,7 @@ it.each(['light', 'dark'] as const)(
         }
         if (path.endsWith('/todos'))
           return respond({
+            teamPendingCapacity: { pendingCount: 8, maxPendingDecisions: 10, pausedByLimit: false },
             items:
               works.length && pending
                 ? [
@@ -296,6 +298,19 @@ it.each(['light', 'dark'] as const)(
                 : [],
           });
         if (path.endsWith('/todos/td1/resolve')) {
+          if (conflict) {
+            pending = false;
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  code: 'entry.todo_already_resolved',
+                  resolvedByName: '陈默',
+                  resolvedChannel: 'feishu',
+                }),
+                { status: 409, headers: { 'content-type': 'application/problem+json' } },
+              ),
+            );
+          }
           if (body.answerText) {
             expect(body.answerText).toBe('保留订单备注');
             expect(body.selectedOptionId).toBeUndefined();
@@ -304,7 +319,7 @@ it.each(['light', 'dark'] as const)(
           expect(body.selectedOptionId).toBe(todoKind === 'waiting_input' ? 'confirm' : 'approve');
           if (todoKind !== 'waiting_input') expect(body.decision).toBe('approve');
           pending = false;
-          return respond({});
+          return respond({ syncResults: [{ channel: 'github', synced: false }] });
         }
         if (path.endsWith('/integrations/jira') || path.endsWith('/integrations/feishu')) {
           expect(body.repo).toBeUndefined();
@@ -835,6 +850,13 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
       await render('/todos');
       expect(get('page-todo-inbox')?.textContent).toContain('确认订单受理');
+      expect(el.querySelector('.ib-capacity')?.textContent).toContain('团队待决定 8 / 10');
+      expect(el.querySelector('.ib-evidence')?.textContent).toContain('EXE-1002-1');
+      const calls = called.filter((url) => url.includes('context=1')).length;
+      await press(el.querySelector('.ib-buttons [title="工作上下文"]'));
+      expect(el.querySelector('.fr-drawer')?.textContent).toContain('EXE-1002-1');
+      expect(called.filter((url) => url.includes('context=1'))).toHaveLength(calls);
+      await press(el.querySelector('.fr-drawer-close'));
       await press(get('topbar-notifications-btn'));
       const drawer = get('notifications-drawer')!;
       expect(drawer.textContent).toContain('全部 (3)');
@@ -1217,6 +1239,14 @@ it.each(['light', 'dark'] as const)(
         expect(called.some((url) => url.startsWith('/api/insight/v1/me/' + page + '?'))).toBe(true);
       }
       pending = true;
+      conflict = true;
+      await render('/todos');
+      await press(get('todo-adopt-btn-td1'));
+      await press(get('todo-submit-btn-td1'));
+      expect(el.querySelector('.ib-conflict')?.textContent).toContain('已由 陈默 在 飞书 处理');
+      expect(get('todo-submit-btn-td1')).toBeNull();
+      conflict = false;
+      pending = true;
       await render('/todos');
       await press(get('todo-adopt-btn-td1'));
       expect(pending).toBe(true);
@@ -1224,6 +1254,7 @@ it.each(['light', 'dark'] as const)(
       expect(pending).toBe(false);
       expect(get('todo-card-td1')).toBeNull();
       expect(get('toast-stack')?.textContent).toContain('待办已处理');
+      expect(el.querySelector('.ib-danger')?.textContent).toContain('GitHub 同步失败');
       await press(el.querySelector('.ib-foot button'));
       expect(get('settings-tab-connections')).toBeTruthy();
       await render('/');

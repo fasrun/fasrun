@@ -341,3 +341,41 @@ it('checks team, assignee, choice and required confirmation before resolving an 
     await app.close();
   }
 });
+
+it('uses the scoped team capacity, independent of the member queue, and masks credentials', async () => {
+  const app = Fastify();
+  app.addHook('onRequest', (req, _reply, done) => {
+    Object.assign(req, { fasrunPrincipal: { orgId: 'O', memberId: 'M1' } });
+    done();
+  });
+  const check = vi.fn(() => Promise.resolve({ pendingCount: 8, maxPendingDecisions: 8, allowed: false }));
+  const listTodos = vi.fn(() =>
+    Promise.resolve([{ status: 'pending', decisionCard: { blockingReason: 'Bearer privateKey' } }]),
+  );
+  registerEntryTodoNotificationRoutes(app, {
+    canViewTeam: (_request, teamId) => Promise.resolve(teamId === 'T1'),
+    teamScope: (req) => (req.headers['x-team'] === 'T1' ? 'T1' : undefined),
+    eventHub: createEntryEventStreamHub(),
+    todoNotificationService: {
+      listTodos,
+      checkTeamPendingDecisionCapacity: check,
+    } as unknown as TodoNotificationService,
+  });
+  try {
+    const all = await app.inject({ url: '/todos' });
+    expect(all.json()).not.toHaveProperty('teamPendingCapacity');
+    expect(all.body).not.toContain('privateKey');
+    expect((await app.inject({ url: '/todos?teamId=T2' })).statusCode).toBe(403);
+    expect(check).not.toHaveBeenCalled();
+    const scoped = await app.inject({ url: '/todos', headers: { 'x-team': 'T1' } });
+    expect(scoped.json()).toMatchObject({
+      pendingCount: 1,
+      teamPendingCapacity: { pendingCount: 8, maxPendingDecisions: 8, pausedByLimit: true },
+    });
+    expect(check).toHaveBeenCalledWith('O', 'T1', 'proactive');
+    expect((await app.inject({ url: '/todos?teamId=T2', headers: { 'x-team': 'T1' } })).statusCode).toBe(403);
+    expect(check).toHaveBeenCalledTimes(1);
+  } finally {
+    await app.close();
+  }
+});

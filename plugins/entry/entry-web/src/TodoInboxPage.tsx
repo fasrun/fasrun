@@ -1,3 +1,11 @@
+import {
+  DecisionEvidence,
+  externalLink,
+  relatedPr,
+  useInboxContext,
+  WorkActivity,
+  type LoadWorkContext,
+} from './DecisionEvidence.js';
 import { TicketBadge } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { TODO_CHANNEL_LABELS, type TodoItem, type TodoKind } from '@fasrun/plugin-entry-common';
@@ -26,6 +34,7 @@ import { todoInboxStyles } from './todo-inbox-styles.js';
 
 type TodoWork = Pick<WorkbenchWorkSummary, 'id' | 'key' | 'teamName' | 'repository' | 'triggerMemberName'> & {
   title?: string;
+  triggerMemberId?: string | undefined;
   latestExecutionCode?: string | null | undefined;
   latestRun?: { executionCode?: string; attemptNumber: number } | undefined;
   externalTicketKey?: string | null | undefined;
@@ -33,20 +42,28 @@ type TodoWork = Pick<WorkbenchWorkSummary, 'id' | 'key' | 'teamName' | 'reposito
   externalTicketProvider?: string | null | undefined;
   externalUrl?: string | null | undefined;
 };
+type Capacity = { pendingCount: number; maxPendingDecisions: number; pausedByLimit: boolean };
+type Conflict = Pick<TodoItem, 'resolvedByName' | 'resolvedChannel'>;
+type Receipt = { channel: string; synced: boolean };
+type Outcome = { conflict?: Conflict; syncResults?: readonly Receipt[]; resolvedTodos?: readonly TodoItem[] };
 export interface TodoInboxPageProps {
   readonly state: Pick<WorkbenchStateSnapshot, 'orgName' | 'teamName' | 'todos'> & { works: readonly TodoWork[] };
-  readonly actions: Pick<WorkbenchActions, 'resolveTodo'>;
-  readonly externalFeedback?: boolean;
+  readonly actions: {
+    resolveTodo: (input: Parameters<WorkbenchActions['resolveTodo']>[0]) => void | Promise<Outcome | void>;
+  };
+  readonly teamPendingCapacity?: Capacity | undefined;
+  readonly loadWorkContext?: LoadWorkContext | undefined;
   readonly memberId?: string;
   readonly canDecide?: boolean;
   readonly renderContext?: (id: string) => React.ReactNode;
   readonly onNotifications?: () => void;
   readonly onReload?: () => void;
   readonly getExecution?: ((id: string) => string | undefined) | undefined;
-  readonly onOpenWork?: ((id: string, tab?: 'executions') => void) | undefined;
+  readonly onOpenWork?: ((id: string, tab?: 'executions' | 'review' | 'spec') => void) | undefined;
 }
 
 const sorts = { urgency: '按紧急', updated: '按最新', wait: '等待最久' } as const;
+const soonWindow = 3 * 60 * 60 * 1000;
 const week = 7 * 24 * 60 * 60 * 1000;
 const emptyActionStyle = { height: 30, padding: '0 11px', fontSize: 12, borderRadius: 7 };
 function resolvedTime(todo: TodoItem) {
@@ -73,7 +90,7 @@ const labels: Record<TodoKind, string> = {
   policy_confirm: '策略确认',
   work_transfer: '工作转交',
 };
-const phrases = ['同意按推荐执行，请留意监控', '已同步相关方知悉', '优先保障稳定性，合入后回归观察 15 分钟'];
+const reviewPhrases = ['同意按推荐执行，请留意监控', '已同步相关方知悉', '优先保障稳定性，合入后回归观察 15 分钟'];
 type Draft = { option?: string; note?: string };
 function recommended(todo: TodoItem) {
   const { options, recommendedOptionId } = todo.decisionCard;
@@ -82,10 +99,11 @@ function recommended(todo: TodoItem) {
 function deadline(todo: TodoItem) {
   return todo.deadlineAt ? Date.parse(todo.deadlineAt) : Infinity;
 }
-function duration(ms: number) {
+function duration(ms: number, precise = false) {
   const minutes = Math.max(1, Math.floor(ms / 60000));
   if (minutes >= 1440) return Math.floor(minutes / 1440) + ' 天';
-  if (minutes >= 60) return Math.floor(minutes / 60) + ' 小时';
+  if (minutes >= 60)
+    return Math.floor(minutes / 60) + ' 小时' + (precise && minutes % 60 ? ' ' + (minutes % 60) + ' 分' : '');
   return minutes + ' 分钟';
 }
 function elapsed(todo: TodoItem, now: number) {
@@ -95,15 +113,15 @@ function elapsed(todo: TodoItem, now: number) {
 function Timing({ todo, now, brief = false }: { todo: TodoItem; now: number; brief?: boolean }) {
   const remaining = deadline(todo) - now;
   const overdue = remaining <= 0;
-  const soon = remaining <= 3 * 3600000;
+  const soon = remaining <= soonWindow;
   return (
     <span className={'sla-pill' + (overdue ? ' overdue' : soon ? ' soon' : '')}>
       {(!brief || soon) && <Clock size={12} />}
       {!brief && todo.remindedAt && '已提醒 · '}
       {overdue
-        ? '已超时'
+        ? '已超时' + (brief ? '' : ' ' + duration(-remaining, true))
         : Number.isFinite(remaining)
-          ? (brief ? '剩 ' : '剩余 ') + duration(remaining)
+          ? (brief ? '剩 ' : '剩余 ') + duration(remaining, true)
           : '等待 ' + duration(now - Date.parse(todo.createdAt))}
       {!brief && todo.escalationLevel > 0 && ' · L' + todo.escalationLevel + ' 升级待办'}
     </span>
@@ -125,15 +143,51 @@ function Tag({ kind }: { kind: TodoKind }) {
     </span>
   );
 }
-function shortRepo(w?: TodoWork) {
-  return w?.repository?.split('/').at(-1) || '—';
+function SyncReceipts({ items }: { items: readonly Receipt[] }) {
+  return (
+    <>
+      {items.map((r, i) => (
+        <strong key={i} className={r.synced ? 'ev-ok' : 'ib-danger'}>
+          {r.channel === 'github' ? 'GitHub' : r.channel === 'feishu' ? '飞书' : '其他渠道'}{' '}
+          {r.synced ? '已同步' : '同步失败'}
+        </strong>
+      ))}
+    </>
+  );
 }
-function workNumber(t: TodoItem, w?: TodoWork) {
-  const code = t.executionCode ?? w?.latestExecutionCode ?? w?.latestRun?.executionCode;
-  const key = [t.workKey ?? w?.key ?? '—', t.todoCode].filter(Boolean).join(' · ');
-  return code && ['waiting_input', 'needs_human', 'code_review', 'merge_approval', 'acceptance'].includes(t.kind)
-    ? key + ' · ' + code
-    : key;
+function CapacityBar({ capacity }: { capacity: Capacity }) {
+  const { pendingCount, maxPendingDecisions, pausedByLimit } = capacity;
+  const ratio = maxPendingDecisions > 0 ? pendingCount / maxPendingDecisions : 0;
+  const full = pausedByLimit || ratio >= 1;
+  return (
+    <div className="ib-capacity" data-level={full ? 'full' : ratio >= 0.8 ? 'warning' : 'normal'}>
+      <div className="ib-line">
+        <strong>
+          团队待决定 {pendingCount} / {maxPendingDecisions}
+        </strong>
+        {ratio >= 0.8 && !full && <span>接近上限</span>}
+      </div>
+      <div role="progressbar" aria-label="团队待决定水位" aria-valuenow={Math.min(100, Math.round(ratio * 100))}>
+        <div style={{ width: Math.min(100, ratio * 100) + '%' }} />
+      </div>
+      {full && <strong>已暂停定时与主动规则派单，人工发起不受限</strong>}
+    </div>
+  );
+}
+// An om_ message ID alone cannot address a chat. Only use a supplied chat ID or a validated Feishu link.
+function feishuChatLink(value?: string) {
+  if (!value) return;
+  if (/^oc_[a-zA-Z0-9_-]+$/.test(value))
+    return 'https://applink.feishu.cn/client/chat/open?openChatId=' + encodeURIComponent(value);
+  const safe = externalLink(value);
+  if (!safe || !/^https:\/\/(?:[\w-]+\.)*feishu\.cn\//i.test(safe)) return;
+  if (safe === 'https://applink.feishu.cn/client/chat/open') {
+    const chatId = new URL(value).searchParams.get('openChatId');
+    return chatId && /^oc_[a-zA-Z0-9_-]+$/.test(chatId)
+      ? safe + '?openChatId=' + encodeURIComponent(chatId)
+      : undefined;
+  }
+  if (!value.includes('?')) return safe;
 }
 function sourceName(t: TodoItem, w?: TodoWork) {
   if (t.kind === 'waiting_input' && w?.latestRun) return '执行 #' + w.latestRun.attemptNumber + ' 提问';
@@ -142,7 +196,8 @@ function sourceName(t: TodoItem, w?: TodoWork) {
 export function TodoInboxPage({
   state,
   actions,
-  externalFeedback,
+  teamPendingCapacity,
+  loadWorkContext,
   memberId,
   canDecide,
   getExecution,
@@ -159,6 +214,12 @@ export function TodoInboxPage({
   const [sort, setSort] = useState<keyof typeof sorts>('urgency');
 
   const [current, setCurrent] = useState(() => new URLSearchParams(window.location.search).get('todo') ?? '');
+  const [detail, setDetail] = useState(!!current);
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [conflict, setConflict] = useState<TodoItem>();
+  const [receipts, setReceipts] = useState<Record<string, readonly Receipt[]>>({});
+  const [lastReceipt, setLastReceipt] = useState<{ label: string; items: readonly Receipt[] }>();
+  const [busy, setBusy] = useState(false);
   const [context, setContext] = useState(false);
   const [confirm, setConfirm] = useState<{ id: string; action: 'submit' | 'replace' }>();
   const search = useRef<HTMLInputElement>(null);
@@ -170,7 +231,7 @@ export function TodoInboxPage({
   const list = useRef<HTMLDivElement>(null);
   const submitted = useRef(new Set<string>());
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000);
+    const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
@@ -178,8 +239,10 @@ export function TodoInboxPage({
     const timer = setTimeout(() => setFeedback(''), 4000);
     return () => clearTimeout(timer);
   }, [feedback]);
-  const pending = state.todos.filter((t) => t.status === 'pending');
-  const filtered = filter !== '全部' || Boolean(query.trim());
+  const urgent = (t: TodoItem) => t.escalationLevel > 0 || deadline(t) <= now;
+  const todos = state.todos.filter((t) => t.status !== 'pending' || !receipts[t.id]);
+  const pending = todos.filter((t) => t.status === 'pending');
+  const filtered = urgentOnly || filter !== '全部' || Boolean(query.trim());
   const cleared = pending.length === 0 && !filtered;
   const types = [
     ...new Set(['全部', '待评审', '待验收', '等待输入', '需人处理', ...pending.map((t) => labels[t.kind])]),
@@ -196,7 +259,7 @@ export function TodoInboxPage({
     .trim()
     .toLowerCase()
     .replace(/^run-(?=\d)/, 'exe-');
-  const matches = state.todos.filter((t) => {
+  const matches = todos.filter((t) => {
     if (filter !== '全部' && labels[t.kind] !== filter) return false;
     const work = works.get(t.workId);
     return (
@@ -216,6 +279,7 @@ export function TodoInboxPage({
         work?.latestExecutionCode,
         work?.latestRun?.executionCode,
         work?.title,
+        t.repository,
         work?.repository,
         work?.teamName,
       ].some((s) => s?.toLowerCase().includes(keyword))
@@ -225,9 +289,10 @@ export function TodoInboxPage({
   const recent = history.filter((t) => resolvedTime(t) >= now - week);
   const visibleHistory = olderOpen ? history : recent;
   const historyIndex = historyOpen ? visibleHistory.findIndex((t) => t.id === historyId) : -1;
-  const isPending = historyIndex < 0;
+  const isPending = historyIndex < 0 && !conflict;
+  const urgentCount = pending.filter(urgent).length;
   const visible = matches
-    .filter((t) => t.status === 'pending')
+    .filter((t) => t.status === 'pending' && (!urgentOnly || urgent(t)))
     .sort((a, b) => {
       if (sort === 'wait') return Date.parse(a.createdAt) - Date.parse(b.createdAt);
       if (sort === 'urgency') {
@@ -237,6 +302,7 @@ export function TodoInboxPage({
       return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
     });
   function resetSelection() {
+    setConflict(undefined);
     setHistoryId('');
     setCurrent('');
     lastPosition.current = 0;
@@ -244,8 +310,8 @@ export function TodoInboxPage({
   function allowed(todo: TodoItem) {
     return todo.status === 'pending' && !!canDecide && !!memberId && todo.assigneeMemberIds.includes(memberId);
   }
-  function submit(todo: TodoItem, option: string | undefined, note: string) {
-    if (!allowed(todo) || submitted.current.has(todo.id) || (!option && !note)) return;
+  async function submit(todo: TodoItem, option: string | undefined, note: string) {
+    if (!allowed(todo) || busy || blocked(option) || submitted.current.has(todo.id) || (!option && !note)) return;
     const input = {
       todoId: todo.id,
       ...(option ? { selectedOptionId: option } : {}),
@@ -253,14 +319,35 @@ export function TodoInboxPage({
       ...(todo.decisionCard.options.some((o) => o.id === option && o.danger) ? { confirmedRisk: true } : {}),
       adoptedRecommendation: !!option && option === recommended(todo)?.id,
     };
-    if (externalFeedback) return actions.resolveTodo(input);
     submitted.current.add(todo.id);
+    setBusy(true);
+    setFeedback('');
+    setLastReceipt(undefined);
     try {
-      actions.resolveTodo(input);
-      setFeedback('已提交「' + todo.title + '」');
+      const result = await actions.resolveTodo(input);
+      const ids = new Set([todo.id, ...(result?.resolvedTodos ?? []).map((t) => t.id)]);
+      const items = result?.syncResults ?? [];
+      setReceipts((previous) => ({ ...previous, ...Object.fromEntries([...ids].map((id) => [id, items])) }));
+      setDrafts((prev) => {
+        const next = { ...prev };
+        for (const id of ids) delete next[id];
+        return next;
+      });
+      if (result?.conflict) {
+        setConflict({ ...todo, ...result.conflict, status: 'completed' });
+        return;
+      }
+      if (items.length) setLastReceipt({ label: todo.todoCode ?? todo.workKey ?? todo.title, items });
+      else
+        setFeedback('已提交「' + todo.title + '」' + (todo.externalCardRefs?.length ? '，暂无外部渠道同步回执' : ''));
+      const next = [...visible.slice(index + 1), ...visible.slice(0, index)].find((t) => !ids.has(t.id));
+      setCurrent(next?.id ?? '');
+      lastPosition.current = 0;
     } catch {
       submitted.current.delete(todo.id);
-      setFeedback('提交失败，请稍后重试。');
+      setFeedback('提交失败，草稿已保留，请稍后重试。');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -268,20 +355,43 @@ export function TodoInboxPage({
   const pendingIndex = position >= 0 ? position : Math.max(0, Math.min(visible.length - 1, lastPosition.current));
   const index = isPending ? pendingIndex : historyIndex;
   const activeList = isPending ? visible : visibleHistory;
-  const todo = activeList[index];
+  const todo = conflict ?? activeList[index];
+  const { data: evidence, notice } = useInboxContext(todo, loadWorkContext);
   const work = todo && works.get(todo.workId);
-  const routeToChat = todo && inExecutor(todo);
+  const routeToChat =
+    todo &&
+    (inExecutor(todo) ||
+      (['waiting_input', 'needs_human'].includes(todo.kind) &&
+        !todo.gateId?.startsWith('intake:') &&
+        !!evidence?.runs?.length));
   const ticket = todo?.externalCardRefs?.find((ref) => ref.channel === 'github');
-  const chat = todo?.externalCardRefs?.some((ref) => ref.channel === 'feishu');
+  const chat = todo?.externalCardRefs?.find((ref) => ref.channel === 'feishu');
+  const feishuUrl = feishuChatLink(chat?.externalObjectId);
+  const pr = todo && relatedPr(todo, evidence);
   const issueLink =
     ticket?.issueNumber && ticket.repo && /^[\w.-]+\/[\w.-]+$/.test(ticket.repo)
       ? 'https://github.com/' + ticket.repo + '/issues/' + ticket.issueNumber
       : undefined;
-  const ticketLink = issueLink ?? (work?.externalUrl?.startsWith('https://') ? work.externalUrl : undefined);
+  const ticketLink = issueLink ?? externalLink(todo?.externalUrl ?? work?.externalUrl);
   const ticketKey = ticket?.externalObjectId?.match(/^[A-Z][A-Z0-9_]*-\d+$/i)?.[0];
   const issueNumber = ticket?.issueNumber ?? ticketLink?.match(/\/issues\/(\d+)(?:[/?#]|$)/)?.[1];
   const ticketLabel = ticketKey ? '工单 ' + ticketKey : issueNumber ? '工单 #' + issueNumber : '工单';
-  const channels = [...(chat ? ['飞书消息'] : []), ...(ticket || ticketLink ? [ticketLabel] : [])];
+  const channels = ['工作台', ...(chat ? ['飞书'] : []), ...(ticket ? ['GitHub'] : [])];
+  const selfMerge =
+    todo?.kind === 'merge_approval' && !!memberId && (todo.triggerMemberId ?? work?.triggerMemberId) === memberId;
+  const blocked = (id?: string) => {
+    const option = todo?.decisionCard.options.find((o) => o.id === id);
+    return !!(
+      selfMerge &&
+      option &&
+      (['approve', 'merge', 'approve_merge', 'adopt_recommendation'].includes(option.value) ||
+        option.id === 'approve' ||
+        /批准合并|确认合并/.test(option.label))
+    );
+  };
+  const assignees =
+    todo?.assigneeNames?.join('、') || (memberId && todo?.assigneeMemberIds.includes(memberId) ? '你' : '指定处理人');
+  const leads = todo?.escalatedToNames?.join('、');
   const draft = todo ? (drafts[todo.id] ?? {}) : {};
   const choice = todo?.decisionCard.options.find((o) => o.id === draft.option);
   const rec = todo && recommended(todo);
@@ -290,13 +400,25 @@ export function TodoInboxPage({
     if (todo) setDrafts((prev) => ({ ...prev, [todo.id]: { ...prev[todo.id], ...patch } }));
   };
   function adopt() {
-    if (rec) update({ option: rec.id, ...(rec.defaultNote ? { note: rec.defaultNote } : {}) });
+    if (rec && !blocked(rec.id)) update({ option: rec.id, ...(rec.defaultNote ? { note: rec.defaultNote } : {}) });
   }
   const canSubmit =
-    todo && allowed(todo) && (choice ? !choice.requireNote || !!note : !!note && todo.decisionCard.allowFreeTextAnswer);
+    todo &&
+    allowed(todo) &&
+    !busy &&
+    !blocked(choice?.id) &&
+    (choice ? !choice.requireNote || !!note : !!note && todo.decisionCard.allowFreeTextAnswer);
+  function recommend() {
+    if (!todo || !allowed(todo) || !rec || blocked(rec.id) || busy) return;
+    if ((choice && choice !== rec) || (draft.note && rec.defaultNote && draft.note !== rec.defaultNote))
+      setConfirm({ id: todo.id, action: 'replace' });
+    else adopt();
+  }
   function viewHistory(n: number) {
     const record = visibleHistory[n];
-    if (!record) return;
+    if (!record || busy) return;
+    setConflict(undefined);
+    setDetail(true);
     setHistoryOpen(true);
     setHistoryId(record.id);
     const item = list.current?.querySelectorAll<HTMLButtonElement>('.ib-history-row')[n];
@@ -309,7 +431,9 @@ export function TodoInboxPage({
   };
   function choosePending(n: number) {
     const t = visible[n];
-    if (!t) return;
+    if (!t || busy) return;
+    setConflict(undefined);
+    setDetail(true);
     setHistoryId('');
     lastPosition.current = n;
     setCurrent(t.id);
@@ -331,19 +455,55 @@ export function TodoInboxPage({
         document.querySelector('dialog[open],[role=dialog],[role=listbox]')
       )
         return;
+      const narrow = window.matchMedia('(max-width:1023px)').matches;
       if (e.metaKey || e.ctrlKey) {
-        if (e.key.toLowerCase() === 'k') {
+        if (
+          (!narrow || detail) &&
+          !e.repeat &&
+          e.key === 'Enter' &&
+          document.activeElement !== search.current &&
+          submitRef.current &&
+          !submitRef.current.disabled
+        ) {
           e.preventDefault();
-          search.current?.focus();
-        }
-        if (e.key === 'Enter' && list.current?.closest('.todo-inbox')?.contains(document.activeElement)) {
-          e.preventDefault();
-          submitRef.current?.click();
+          submitRef.current.click();
         }
         return;
       }
-      if (document.activeElement?.closest('input,textarea,select,[contenteditable=true],[role=separator]')) return;
-      const delta = ['j', 'ArrowDown'].includes(e.key) ? 1 : ['k', 'ArrowUp'].includes(e.key) ? -1 : 0;
+      if (
+        document.activeElement?.closest(
+          'input:not([type=radio]),textarea,select,[contenteditable=true],[role=separator]',
+        )
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if (key === '/') {
+        if (narrow && detail) {
+          setDetail(false);
+          requestAnimationFrame(() => search.current?.focus());
+          e.preventDefault();
+          return;
+        }
+        e.preventDefault();
+        search.current?.focus();
+        return;
+      }
+      if (conflict || busy) return;
+      if (todo && allowed(todo) && (!narrow || detail)) {
+        if (key === 'r') {
+          e.preventDefault();
+          recommend();
+          return;
+        }
+        const n = /^[1-4]$/.test(key) ? Number(key) - 1 : 'abcd'.indexOf(key);
+        const option = todo.decisionCard.options[n];
+        if (option) {
+          e.preventDefault();
+          if (!blocked(option.id)) update({ option: option.id });
+          return;
+        }
+      }
+      const delta = ['j', 'arrowdown'].includes(key) ? 1 : ['k', 'arrowup'].includes(key) ? -1 : 0;
       if (delta) {
         e.preventDefault();
         choose(index + delta);
@@ -374,19 +534,21 @@ export function TodoInboxPage({
             >
               <span className="ib-line">
                 <span className="ib-clip">
-                  <i data-alert={deadline(t) < now || t.escalationLevel > 0} />{' '}
-                  <b title={t.workId}>{workNumber(t, w)}</b> <TicketBadge ticket={w?.externalTicketKey ? w : t} /> ·{' '}
-                  {shortRepo(w)}
+                  <i data-alert={urgent(t)} data-soon={deadline(t) - now <= soonWindow} />{' '}
+                  <b title={t.workId}>{[t.workKey ?? w?.key, t.todoCode].filter(Boolean).join(' · ')}</b>{' '}
+                  <TicketBadge ticket={w?.externalTicketKey ? w : t} />
+                  {(t.repository || w?.repository) && ' · ' + (t.repository || w?.repository)?.split('/').at(-1)}
                 </span>
                 <span>{elapsed(t, now)}</span>
               </span>
               <strong className="ib-clip" data-testid={todo?.id === t.id ? undefined : 'todo-card-' + t.id}>
                 {w?.title || t.title}
               </strong>
-              <span className="ib-clip">{inExecutor(t) ? '在执行器对话中处理' : t.decisionCard.blockingReason}</span>
+              <span className="ib-clip">{t.decisionCard.blockingReason}</span>
               <span className="ib-line">
                 <Tag kind={t.kind} />
-                {t.escalationLevel > 0 && <b>L{t.escalationLevel} 升级待办</b>}
+                {t.escalationLevel > 0 && <span className="ib-redline">L{t.escalationLevel} 升级</span>}
+                {(drafts[t.id]?.option || drafts[t.id]?.note) && <small className="ib-draft">草稿</small>}
                 <Timing todo={t} now={now} brief />
               </span>
             </button>
@@ -419,7 +581,7 @@ export function TodoInboxPage({
           <>
             {visibleHistory.map((record, n) => {
               const invalid = record.status === 'invalidated';
-              const key = works.get(record.workId)?.key ?? '—';
+              const key = record.workKey ?? works.get(record.workId)?.key ?? '—';
               const who = memberId && record.resolvedBy === memberId ? '你' : (record.resolvedByName ?? '协作成员');
               const channel =
                 record.resolvedChannel === 'workbench'
@@ -469,7 +631,7 @@ export function TodoInboxPage({
     </div>
   );
   return (
-    <div className="todo-inbox" data-testid="page-todo-inbox">
+    <div className="todo-inbox" data-detail={detail} data-testid="page-todo-inbox">
       <style>{todoInboxStyles}</style>
       <aside aria-label="收件箱">
         <div className="ib-tools">
@@ -498,7 +660,7 @@ export function TodoInboxPage({
                   <X size={12} />
                 </button>
               ) : (
-                <kbd>⌘K</kbd>
+                <kbd>/</kbd>
               )}
             </label>
             <button
@@ -526,21 +688,44 @@ export function TodoInboxPage({
               </button>
             ))}
           </div>
+          <button
+            className="ib-urgent"
+            aria-pressed={urgentOnly}
+            onClick={() => {
+              setUrgentOnly(!urgentOnly);
+              resetSelection();
+            }}
+          >
+            仅看超时 / 升级 <b>{urgentCount}</b>
+          </button>
         </div>
         {queue}
         <div className="ib-line ib-foot">
+          {teamPendingCapacity && <CapacityBar capacity={teamPendingCapacity} />}
           <span>待办在对应事项处理后自动完成</span>
           {onNotifications && (
             <button type="button" onClick={onNotifications}>
-              个人设置 → 连接与通知
+              连接与通知 ↗
             </button>
           )}
         </div>
       </aside>
       <InboxSplitter orientation="vertical" />
       <div className="ib-main">
+        <button className="ib-back" onClick={() => setDetail(false)}>
+          ← 返回
+        </button>
+        {lastReceipt && (
+          <div className="ib-notice" role="status">
+            <strong>{lastReceipt.label} 已处理</strong>
+            <SyncReceipts items={lastReceipt.items} />
+            <button aria-label="关闭回执" onClick={() => setLastReceipt(undefined)}>
+              <X size={13} />
+            </button>
+          </div>
+        )}
         {feedback && (
-          <div role="status" data-testid="todo-feedback-banner">
+          <div role="status" className="ib-notice" data-testid="todo-feedback-banner">
             {feedback}
           </div>
         )}
@@ -548,26 +733,45 @@ export function TodoInboxPage({
           <>
             <header className="ib-line">
               <span className="ib-crumb">
-                <code className="ib-clip" title={work?.repository}>
-                  {shortRepo(work)}
+                <code className="ib-clip" title={todo.repository ?? work?.repository}>
+                  {todo.repository ?? work?.repository ?? '—'}
                 </code>
                 <span>/</span>
-                <b className="ib-clip" title={todo.workId}>
-                  {workNumber(todo, work)} <TicketBadge ticket={work?.externalTicketKey ? work : todo} />
+                <b title={todo.workId}>
+                  {[
+                    todo.workKey ?? work?.key,
+                    todo.todoCode,
+                    todo.executionCode ??
+                      work?.latestExecutionCode ??
+                      work?.latestRun?.executionCode ??
+                      evidence?.latestExecutionCode,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </b>
-                <span>·</span>
-                <span className="ib-clip">{sourceName(todo, work)}</span>
+                <TicketBadge ticket={work?.externalTicketKey ? work : todo} />
               </span>
               <div className="ib-buttons">
                 <button onClick={() => setContext(true)} title="工作上下文">
                   <House size={12} />
-                  工作台
+                  工作上下文
                 </button>
-                {chat && (
-                  <button onClick={() => setContext(true)} title="查看关联的飞书渠道">
-                    <MessageSquare size={12} />
-                    飞书
-                  </button>
+                {pr?.url && (
+                  <a href={pr.url} target="_blank" rel="noreferrer">
+                    PR {pr.number ? '#' + pr.number : ''} ↗
+                  </a>
+                )}
+                {feishuUrl ? (
+                  <a href={feishuUrl} target="_blank" rel="noreferrer">
+                    飞书 ↗
+                  </a>
+                ) : (
+                  chat && (
+                    <button onClick={() => setContext(true)} title="查看关联的飞书渠道">
+                      <MessageSquare size={12} />
+                      飞书
+                    </button>
+                  )
                 )}
                 {ticketLink ? (
                   <a href={ticketLink} target="_blank" rel="noreferrer">
@@ -583,12 +787,12 @@ export function TodoInboxPage({
                   )
                 )}
                 <span className="ib-nav">
-                  <button aria-label="上一项" disabled={!index} onClick={() => choose(index - 1)}>
+                  <button aria-label="上一项" disabled={busy || !!conflict || !index} onClick={() => choose(index - 1)}>
                     <ChevronDown size={14} style={{ transform: 'rotate(180deg)' }} />
                   </button>
                   <button
                     aria-label="下一项"
-                    disabled={index === activeList.length - 1}
+                    disabled={busy || !!conflict || index === activeList.length - 1}
                     onClick={() => choose(index + 1)}
                   >
                     <ChevronDown size={14} />
@@ -598,48 +802,77 @@ export function TodoInboxPage({
             </header>
             <div className="ib-scroll" key={todo.id}>
               <article data-testid={'todo-card-' + todo.id}>
-                <div className="ib-line">
-                  <h1>
-                    {workNumber(todo, work)} · {work?.title || todo.title}
-                  </h1>
+                {conflict && (
+                  <div className="ib-notice ib-conflict" role="alert">
+                    该待办已由 {conflict.resolvedByName ?? '其他成员'}{' '}
+                    {conflict.resolvedChannel ? '在 ' + TODO_CHANNEL_LABELS[conflict.resolvedChannel] + ' ' : ''}
+                    处理，已切换为只读
+                    <button
+                      onClick={() => {
+                        if (visible.length) choosePending(lastPosition.current % visible.length);
+                        else resetSelection();
+                      }}
+                    >
+                      {visible.length ? '下一条待办 →' : '返回收件箱'}
+                    </button>
+                  </div>
+                )}
+                <div className="ib-line ib-title">
+                  <h1>{work?.title || todo.title}</h1>
                   <Tag kind={todo.kind} />
+                  <span className="ib-role">
+                    {memberId && todo.escalatedToMemberIds?.includes(memberId)
+                      ? '升级负责人'
+                      : memberId && todo.assigneeMemberIds.includes(memberId)
+                        ? '指派给你'
+                        : '只读查看'}
+                  </span>
                 </div>
                 {isPending ? (
-                  <div className="ib-time ib-line">
+                  <div
+                    className="ib-time ib-line"
+                    data-alert={urgent(todo)}
+                    data-soon={deadline(todo) - now <= soonWindow}
+                  >
                     <Timing todo={todo} now={now} />
                     <span>
-                      来源：{sourceName(todo, work)} · {shortRepo(work)} · {elapsed(todo, now)}
+                      来源：{sourceName(todo, work)} · {elapsed(todo, now)}
+                      {leads && ' · 升级负责人 ' + leads}
                     </span>
                   </div>
                 ) : (
-                  <Resolution todo={todo} />
+                  !conflict && (
+                    <>
+                      <Resolution todo={todo} />
+                      <SyncReceipts items={receipts[todo.id] ?? []} />
+                    </>
+                  )
                 )}
-                {routeToChat ? (
-                  <section className="ib-block">
-                    <Button onClick={() => onOpenWork?.(todo.workId, 'executions')}>
-                      {todo.kind === 'waiting_input' ? '去回答' : '打开执行器对话'}
-                    </Button>
-                  </section>
-                ) : (
-                  <section className="ib-block">
-                    <div className="ib-line">
-                      <small>卡在哪里</small>
-                      <small>{sourceName(todo, work)}</small>
-                    </div>
-                    <strong>{todo.decisionCard.blockingReason || todo.title}</strong>
-                    {!!todo.changeSummarySinceLastView.length && (
-                      <details>
-                        <summary>自上次查看以来的变化摘要（{todo.changeSummarySinceLastView.length}）</summary>
-                        {todo.changeSummarySinceLastView.map((item, n) => (
-                          <p key={n}>
-                            {item.actor} {item.summary}
-                          </p>
-                        ))}
-                      </details>
-                    )}
-                  </section>
+                <section className="ib-block">
+                  <div className="ib-line">
+                    <small>卡在哪里</small>
+                    <small>{sourceName(todo, work)}</small>
+                  </div>
+                  <strong>{todo.decisionCard.blockingReason || todo.title}</strong>
+                  {!!todo.changeSummarySinceLastView.length && (
+                    <details>
+                      <summary>自上次查看以来的变化摘要（{todo.changeSummarySinceLastView.length}）</summary>
+                      {todo.changeSummarySinceLastView.map((item, n) => (
+                        <p key={n}>
+                          {item.actor} {item.summary}
+                        </p>
+                      ))}
+                    </details>
+                  )}
+                </section>
+                {notice}
+                <DecisionEvidence todo={todo} data={evidence} open={onOpenWork} />
+                {isPending && selfMerge && (
+                  <div className="ib-notice ib-danger" role="alert">
+                    职责分离红线：工作触发人不能单独批准自己的合并请求，请由独立审批人处理。
+                  </div>
                 )}
-                {isPending && !routeToChat && rec && (
+                {isPending && rec && !blocked(rec.id) && (
                   <section className="ib-rec ib-line">
                     <span className="ib-star">
                       <Sparkles size={14} />
@@ -649,32 +882,25 @@ export function TodoInboxPage({
                       <div>{todo.decisionCard.recommendationReason}</div>
                     </div>
                     {allowed(todo) && (
-                      <Button
-                        size="xs"
-                        data-testid={'todo-adopt-btn-' + todo.id}
-                        onClick={() => {
-                          if ((choice && choice !== rec) || (note && rec.defaultNote && note !== rec.defaultNote))
-                            setConfirm({ id: todo.id, action: 'replace' });
-                          else adopt();
-                        }}
-                      >
+                      <Button size="xs" data-testid={'todo-adopt-btn-' + todo.id} disabled={busy} onClick={recommend}>
                         采纳推荐
                       </Button>
                     )}
                   </section>
                 )}
-                {isPending && !routeToChat && (
+                {isPending && (
                   <section className="ib-choice">
                     <div className="ib-line">
                       <strong>你的决定</strong>
-                      <small>快捷键：↑/↓ 切换待办 · ⌘↵ 提交当前决定</small>
+                      <small>J/K 切换 · A–D 选方案 · R 采纳 · ⌘↵ 提交</small>
                     </div>
                     <Choices
                       todo={todo}
                       draft={draft}
                       selected={choice?.id}
                       update={update}
-                      editable={allowed(todo)}
+                      editable={allowed(todo) && !busy}
+                      blocked={blocked}
                       inDrawer={false}
                     />
                     {allowed(todo) ? (
@@ -685,31 +911,35 @@ export function TodoInboxPage({
                           disabled={!canSubmit}
                           data-testid={'todo-submit-btn-' + todo.id}
                           onClick={() => {
-                            if (choice?.danger || /删除|清空|销毁|强制|永久|撤销授权/.test(choice?.label ?? note))
+                            if (
+                              choice?.danger ||
+                              /删除|清空|销毁|强制|永久|撤销授权/.test([choice?.label, note].join(' '))
+                            )
                               setConfirm({ id: todo.id, action: 'submit' });
-                            else submit(todo, choice?.id, note);
+                            else void submit(todo, choice?.id, note);
                           }}
                         >
-                          ↑ 提交回答并继续 <kbd>⌘↵</kbd>
+                          {busy ? '正在提交…' : '↑ 提交回答并继续'} <kbd>⌘↵</kbd>
                         </button>
-                        {onOpenWork && work && (
+                        {onOpenWork && (work || evidence || routeToChat) && (
                           <button
                             className="ib-detail-link"
-                            onClick={() => (work.latestRun ? onOpenWork(work.id, 'executions') : onOpenWork(work.id))}
+                            onClick={() => onOpenWork(todo.workId, routeToChat ? 'executions' : undefined)}
                           >
-                            ↗ {work.latestRun ? '在执行详情中查看' : '查看工作详情'}
+                            {routeToChat ? '打开执行终端对话 ↗' : '查看工作详情 ↗'}
                           </button>
                         )}
                       </div>
                     ) : (
-                      <small>当前待办只读</small>
-                    )}
-                    {channels.length > 0 && (
-                      <div className="ib-sync">
-                        <RefreshCw size={14} />
-                        可在{channels.join('或')}中查看关联事项，处理结果将同步到已连接的渠道。
+                      <div className="ib-notice">
+                        当前待办指派给 {assignees} 处理{leads && '，升级负责人 ' + leads}，你处于只读查看模式。
                       </div>
                     )}
+                    <div className="ib-sync">
+                      <RefreshCw size={14} />
+                      关联渠道 {channels.join(' · ')}
+                      {channels.length > 1 && '，提交后同步处理结果'}
+                    </div>
                   </section>
                 )}
               </article>
@@ -718,13 +948,21 @@ export function TodoInboxPage({
               <SlideOverDrawer title="工作上下文" onClose={() => setContext(false)}>
                 <section className="ib-block">
                   <strong>{todo.title}</strong>
-                  <p>
-                    {work?.repository} · {work?.triggerMemberName}
-                  </p>
-                  {channels.length > 0 && <p>关联渠道 {channels.join(' · ')}</p>}
+                  <p>{[todo.repository ?? work?.repository, work?.triggerMemberName].filter(Boolean).join(' · ')}</p>
+                  <p>关联渠道 {channels.join(' · ')}</p>
+                  {chat && !feishuUrl && <small>飞书卡片已关联，当前记录未提供可直达的会话链接。</small>}
+                  <span>
+                    处理人 {assignees}
+                    {leads && ' · 升级负责人 ' + leads}
+                  </span>
+                  {notice}
+                  <DecisionEvidence todo={todo} data={evidence} />
+                  {evidence && <WorkActivity data={evidence} />}
                   {getExecution?.(todo.workId)}
                   {renderContext?.(todo.workId)}
-                  {onOpenWork && work && <Button onClick={() => onOpenWork(work.id)}>查看工作详情</Button>}
+                  {onOpenWork && (work || evidence) && (
+                    <Button onClick={() => onOpenWork(todo.workId)}>查看工作详情</Button>
+                  )}
                 </section>
               </SlideOverDrawer>
             )}
@@ -734,11 +972,11 @@ export function TodoInboxPage({
                 onClose={() => setConfirm(undefined)}
                 onConfirm={() => {
                   if (confirm.action === 'replace') adopt();
-                  else if (canSubmit) submit(todo, choice?.id, note);
+                  else if (canSubmit) void submit(todo, choice?.id, note);
                   setConfirm(undefined);
                 }}
               >
-                {confirm.action === 'replace' ? rec?.label : (choice?.label ?? note)}
+                {confirm.action === 'replace' ? rec?.label : [choice?.label, note].filter(Boolean).join(' · ')}
               </ConfirmDialog>
             )}
           </>
@@ -762,6 +1000,7 @@ export function TodoInboxPage({
                   style={emptyActionStyle}
                   onClick={() => {
                     setFilter('全部');
+                    setUrgentOnly(false);
                     setQuery('');
                     resetSelection();
                   }}
@@ -822,6 +1061,7 @@ function Choices({
   draft,
   update,
   editable,
+  blocked,
   selected,
   inDrawer,
 }: {
@@ -829,9 +1069,13 @@ function Choices({
   draft: Draft;
   update: (patch: Draft) => void;
   editable: boolean;
+  blocked: (id: string) => boolean;
   selected: string | undefined;
   inDrawer: boolean;
 }) {
+  const phrases = ['spec_review', 'code_review', 'merge_approval', 'acceptance', 'plugin_review'].includes(todo.kind)
+    ? reviewPhrases
+    : ['请补充复现步骤', '保留当前进度，等待进一步确认', '请先排查失败原因'];
   const card = todo.decisionCard;
   const rec = recommended(todo);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -842,13 +1086,17 @@ function Choices({
       {card.options.length > 0 && (
         <div role="radiogroup" aria-label="可选处理方案" className="opt-group">
           {card.options.map((option, n) => (
-            <label key={option.id} className={'opt-card' + (option.id === selected ? ' selected' : '')}>
+            <label
+              data-alert={!!option.danger}
+              key={option.id}
+              className={'opt-card' + (option.id === selected ? ' selected' : '')}
+            >
               <input
                 type="radio"
                 name={(inDrawer ? 'drawer-opt-' : 'todo-opt-') + todo.id}
                 value={option.id}
                 checked={option.id === selected}
-                disabled={!editable}
+                disabled={!editable || blocked(option.id)}
                 onChange={() => update({ option: option.id })}
               />
               <span className="ib-letter" aria-hidden="true">
@@ -857,7 +1105,7 @@ function Choices({
               <span className="opt-body">
                 <span className="opt-top">
                   <span className="opt-label">{option.label}</span>
-                  {option.id === rec?.id && (
+                  {!blocked(option.id) && option.id === rec?.id && (
                     <span className="rec-badge" aria-label="Agent 推荐">
                       ● 推荐
                     </span>

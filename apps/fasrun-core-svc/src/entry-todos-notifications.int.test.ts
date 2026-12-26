@@ -224,6 +224,17 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       await host.todoNotificationService.listNotifications({ orgId: orgB.id, recipientMemberId: alice.id }),
     ).toEqual([]);
 
+    const queue = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/entry/v1/todos?teamId=' + teamA.id,
+      headers: { authorization: 'Bearer tok-bob' },
+    });
+    expect(queue.statusCode).toBe(200);
+    expect(queue.json()).toMatchObject({
+      items: [{ id: todo.id, assigneeNames: ['林晓', '周明'] }],
+      teamPendingCapacity: { pendingCount: 1, pausedByLimit: false },
+    });
+
     // Concurrent resolution from Feishu (Alice) and Workbench (Bob): exactly ONE wins (200), the other MUST get 409 "已由他人处理"!
     const [resAlice, resBob] = await Promise.all([
       host.backend.server.inject({
@@ -250,6 +261,8 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
 
     expect(loserRes.json<{ code: string; detail: string }>()).toMatchObject({
       code: 'entry.todo_already_resolved',
+      resolvedByName: winnerName,
+      resolvedChannel: resAlice.statusCode === 200 ? 'feishu' : 'workbench',
     });
     expect(loserRes.json<{ detail: string }>().detail).toContain('已由他人处理');
     expect(winnerRes.json<{ resolvedTodos: TodoItem[] }>().resolvedTodos[0]?.status).toBe('completed');

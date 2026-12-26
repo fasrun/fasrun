@@ -1147,9 +1147,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return { ...fields, externalUrl: fields.externalTicketKey === fallback?.externalTicketKey ? externalUrl : null };
   }
   registerEntryTodoNotificationRoutes(assembled.server, {
+    async canViewTeam(request, teamId) {
+      const principal = request.fasrunPrincipal;
+      return (
+        !!principal &&
+        !!(
+          await wrappedHostAuth?.authorize?.({ principal, permission: 'work.view', scopeType: 'team', scopeId: teamId })
+        )?.allowed
+      );
+    },
     async decorateTodos(orgId, items) {
       const ids = items.map((t) => t.workId);
-      const [labels, latest, refs] = await Promise.all([
+      if (!ids.length) return [];
+      const [labels, latest, refs, members] = await Promise.all([
         orchestrationRepository.workLabels(orgId, ids),
         latestWorkRuns(
           envDb,
@@ -1157,13 +1167,29 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           items.map((t) => ({ id: t.workId, teamId: t.teamId })),
         ),
         tickets(orgId, ids),
+        identityDirectoryRepo.listMembers(orgId),
       ]);
+      const names = new Map(members.map((m) => [m.id, redactNodeText(m.name, 80)]));
+      const displayNames = (ids: readonly string[]) => ids.flatMap((id) => names.get(id) || []);
       return items.map((t) => {
         const work = labels.get(t.workId),
           run = latest.get(t.workId);
-        if (!work || work.teamId !== t.teamId) return t;
-        return {
+        const item = {
           ...t,
+          title: redactNodeText(t.title, 512),
+          decisionCard: { ...t.decisionCard, blockingReason: redactNodeText(t.decisionCard.blockingReason) },
+          changeSummarySinceLastView: t.changeSummarySinceLastView.map((change) => ({
+            ...change,
+            summary: redactNodeText(change.summary),
+          })),
+          assigneeNames: displayNames(t.assigneeMemberIds),
+          escalatedToNames: displayNames(t.escalatedToMemberIds),
+        };
+        if (!work || work.teamId !== t.teamId) return item;
+        return {
+          ...item,
+          triggerMemberId: work.triggerMemberId,
+          repository: work.repo,
           workKey: work.workKey,
           ...workTicket(work.sourceEventKey, refs.get(t.workId)),
           executionCode: run?.executionCode ?? null,
@@ -4987,7 +5013,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
         return reply.send({
           id: work.id,
-          goal: work.description,
+          goal: work.description ? redactNodeText(work.description) : work.description,
           specDirectory,
           referencedContext: referencedContext(metadata, guidelines, file?.rawContent ?? ''),
           canObserve: !!logAccess?.allowed,

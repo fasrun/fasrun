@@ -1,4 +1,5 @@
 // HTTP & SSE routes for separated todos, notifications, preferences, team pending limits, versioned docs, and real-time event stream (SF-7 T004, SF-8 T008, D-4, D-8, R-entry-004, R-entry-007).
+import { isFasrunError, toProblemDetails, redactSecrets, redactSecretString } from '@fasrun/contracts-core';
 import {
   DOC_CATEGORIES,
   formatDelegatedActorDisplay,
@@ -16,6 +17,7 @@ export interface RegisterEntryDocsRoutesOptions {
 }
 
 export interface RegisterEntryTodoNotificationRoutesOptions {
+  canViewTeam?: (request: FastifyRequest, teamId: string) => Promise<boolean>;
   decorateTodos?: (orgId: string, items: readonly TodoItem[]) => Promise<unknown[]>;
   readonly prefix?: string;
   readonly todoNotificationService: TodoNotificationService;
@@ -52,7 +54,10 @@ export function registerEntryTodoNotificationRoutes(
         mineOnly?: string;
       };
       const scope = options.teamScope?.(request);
-      if (scope && query.teamId && scope !== query.teamId)
+      if (
+        query.teamId &&
+        (scope ? scope !== query.teamId : options.canViewTeam && !(await options.canViewTeam(request, query.teamId)))
+      )
         return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
       const teamId = scope ?? query.teamId;
       const mineOnly = query.mineOnly !== 'false';
@@ -65,9 +70,23 @@ export function registerEntryTodoNotificationRoutes(
         ...(query.workId ? { workId: query.workId } : {}),
       });
       const pendingCount = items.filter((item) => item.status === 'pending').length;
-      return reply
-        .status(200)
-        .send({ items: (await options.decorateTodos?.(principal.orgId, items)) ?? items, pendingCount });
+      const [decorated, capacity] = await Promise.all([
+        options.decorateTodos?.(principal.orgId, items),
+        teamId ? svc.checkTeamPendingDecisionCapacity(principal.orgId, teamId, 'proactive') : undefined,
+      ]);
+      return reply.status(200).send({
+        items: (decorated ?? items).map((item) => redactSecrets(item)),
+        pendingCount,
+        ...(capacity
+          ? {
+              teamPendingCapacity: {
+                pendingCount: capacity.pendingCount,
+                maxPendingDecisions: capacity.maxPendingDecisions,
+                pausedByLimit: !capacity.allowed,
+              },
+            }
+          : {}),
+      });
     },
   );
 
@@ -98,7 +117,7 @@ export function registerEntryTodoNotificationRoutes(
       const actorId = principal.memberId ?? principal.principalId;
       const baseName =
         principal.actorDisplay || (await options.resolveActorName?.(principal.orgId, actorId)) || actorId;
-      const resolvedName = formatDelegatedActorDisplay(baseName, principal.clientName);
+      const resolvedName = redactSecretString(formatDelegatedActorDisplay(baseName, principal.clientName));
       const effectiveAnswerText = body.answerText ?? body.freeTextAnswer;
       const effectiveDecision = body.decision ?? (body.adoptedRecommendation ? 'adopt_recommendation' : undefined);
 
@@ -134,30 +153,49 @@ export function registerEntryTodoNotificationRoutes(
         return reply
           .status(400)
           .send({ status: 400, code: 'entry.invalid_answer', detail: '请检查处理选项、必填说明与风险确认。' });
-      const result = await svc.resolveTodo({
-        orgId: principal.orgId,
-        todoId: params.id,
-        actorId,
-        actorName: resolvedName,
-        channel: body.channel ?? 'workbench',
-        ...(choice ? { selectedOptionId: choice.id } : {}),
-        ...(note ? { answerText: note } : {}),
-        ...(effectiveDecision ? { decision: effectiveDecision } : {}),
-        requestId: String(request.id),
-      });
+      let result;
+      try {
+        result = await svc.resolveTodo({
+          orgId: principal.orgId,
+          todoId: params.id,
+          actorId,
+          actorName: resolvedName,
+          channel: body.channel ?? 'workbench',
+          ...(choice ? { selectedOptionId: choice.id } : {}),
+          ...(note ? { answerText: note } : {}),
+          ...(effectiveDecision ? { decision: effectiveDecision } : {}),
+          requestId: String(request.id),
+        });
+      } catch (error) {
+        if (!isFasrunError(error) || error.details.problemCode !== 'entry.todo_already_resolved') throw error;
+        const name = error.details.resolvedByName;
+        const problem = toProblemDetails(error, { reqId: request.id, plugin: 'entry' });
+        return reply
+          .status(409)
+          .type('application/problem+json')
+          .send({
+            ...problem,
+            detail: redactSecretString(problem.detail ?? '已由他人处理'),
+            resolvedByName: typeof name === 'string' ? redactSecretString(name) : null,
+            resolvedChannel: error.details.resolvedChannel ?? null,
+          });
+      }
       const primary = result.resolvedTodos.find((t) => t.id === params.id) ?? result.resolvedTodos[0];
       return reply.status(200).send({
         ...result,
+        resolvedTodos: result.resolvedTodos.map((item) => redactSecrets(item)),
         syncResults: result.syncResults.map(({ channel, synced }) => ({ channel, synced })),
         ...(primary
           ? {
-              todo: primary,
+              todo: redactSecrets(primary),
               todoId: primary.id,
               workId: primary.workId,
               gateId: primary.gateId,
-              title: primary.title,
+              title: redactSecretString(primary.title),
               status: primary.status,
-              resolvedBy: primary.resolvedByName ?? primary.resolvedBy ?? null,
+              resolvedBy: primary.resolvedByName
+                ? redactSecretString(primary.resolvedByName)
+                : (primary.resolvedBy ?? null),
               resolvedChannel: primary.resolvedChannel ?? body.channel ?? 'workbench',
               actorDisplay: resolvedName,
             }

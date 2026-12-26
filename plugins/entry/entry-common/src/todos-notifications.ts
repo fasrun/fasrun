@@ -73,6 +73,11 @@ export interface TodoExternalCardRef {
 }
 
 export interface TodoItem {
+  readonly assigneeNames?: readonly string[];
+  readonly escalatedToNames?: readonly string[];
+  readonly triggerMemberId?: string;
+  readonly repository?: string | null;
+  readonly externalUrl?: string | null;
   readonly workKey?: string;
   readonly executionCode?: string | null;
   readonly nodeCode?: string | null;

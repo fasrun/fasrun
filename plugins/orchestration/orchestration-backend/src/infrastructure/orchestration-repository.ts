@@ -209,7 +209,9 @@ export interface OrchestrationRepository {
   workLabels(
     orgId: string,
     ids: readonly string[],
-  ): Promise<Map<string, Pick<WorkRecord, 'workKey' | 'title' | 'teamId' | 'sourceEventKey'>>>;
+  ): Promise<
+    Map<string, Pick<WorkRecord, 'workKey' | 'title' | 'teamId' | 'sourceEventKey' | 'repo' | 'triggerMemberId'>>
+  >;
   findWorkByKey(orgId: string, workKey: string): Promise<WorkRecord | undefined>;
   findWorkById(orgId: string, workId: string): Promise<WorkRecord | undefined>;
   listWorks(orgId: string, options?: WorkListOptions): Promise<readonly WorkRecord[]>;
@@ -460,6 +462,8 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             id: work.id,
             workKey: work.workKey,
             title: work.title,
+            repo: work.repo,
+            triggerMemberId: work.triggerMemberId,
             teamId: work.teamId,
             sourceEventKey: work.sourceEventKey,
           })

@@ -2023,6 +2023,7 @@ function Workspace({
         e.ctrlKey ||
         e.metaKey ||
         e.key.toLowerCase() !== 'c' ||
+        document.querySelector('.todo-inbox .opt-card:nth-child(3)') ||
         document.querySelector('[role=dialog],dialog[open],[role=listbox]') ||
         [document.activeElement, e.target].some(
           (el) =>

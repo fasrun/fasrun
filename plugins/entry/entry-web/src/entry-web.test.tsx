@@ -479,7 +479,7 @@ describe('SF-10 T001 todo inbox', () => {
             separator.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
           });
         press('End');
-        expect(read()).toBe(vertical ? '60%' : '80%');
+        expect(read()).toBe(vertical ? '55%' : '80%');
         press('Home');
         expect(read()).toBe(vertical ? '20%' : '8%');
         press('Enter');
@@ -753,6 +753,7 @@ it('keeps the execution number and source channels scoped to the selected inbox 
               { channel: 'github', repo: 'demo/example', issueNumber: 2231, externalObjectId: 'PAY-2231' },
             ],
           },
+          { ...todo, id: 'linked', externalCardRefs: [{ channel: 'feishu', externalObjectId: 'oc_example' }] },
           { ...todo, id: 'unlinked', externalCardRefs: [] },
         ],
       }}
@@ -766,18 +767,22 @@ it('keeps the execution number and source channels scoped to the selected inbox 
     act(() => container.querySelector<HTMLButtonElement>('[data-testid="todo-row-' + id + '"]')!.click());
   try {
     click(todo.id);
-    expect(container.querySelector('.ib-choice')).toBeNull();
+    expect(container.querySelector('.ib-choice')).not.toBeNull();
     act(() =>
       Array.from(container.querySelectorAll('button'))
-        .find((el) => el.textContent === '去回答')!
+        .find((el) => el.textContent === '打开执行终端对话 ↗')!
         .click(),
     );
     expect(open).toHaveBeenCalledWith(todo.workId, 'executions');
     for (const code of ['WRK-1001', 'TDO-1001-4', 'EXE-1001-3']) expect(container.textContent).toContain(code);
-    expect(container.querySelector('.ib-crumb')?.textContent).toContain('执行 #3 提问');
+    expect(container.querySelector('.ib-time')?.textContent).toContain('执行 #3 提问');
     expect(container.querySelector('.ib-buttons')?.textContent).toContain('飞书工单 PAY-2231');
     expect(container.querySelector('.ib-buttons a')?.getAttribute('href')).toBe(
       'https://github.com/demo/example/issues/2231',
+    );
+    click('linked');
+    expect(container.querySelector('.ib-buttons a')?.getAttribute('href')).toBe(
+      'https://applink.feishu.cn/client/chat/open?openChatId=oc_example',
     );
     click('unlinked');
     expect(container.querySelector('.ib-buttons')?.textContent).not.toMatch(/飞书|PAY-2231/);
@@ -865,4 +870,211 @@ it('opens remote execution matches from the palette and the full search page', a
   } finally {
     unmount();
   }
+});
+
+describe('decision inbox', () => {
+  const state = buildMainOrgState();
+  const base = state.todos.find((t) => t.status === 'pending')!;
+  const sample = {
+    ...base,
+    assigneeMemberIds: ['me'],
+    assigneeNames: ['林晓'],
+    escalatedToNames: ['周明'],
+    escalationLevel: 0 as const,
+    deadlineAt: null,
+    decisionCard: {
+      ...base.decisionCard,
+      allowFreeTextAnswer: true,
+      recommendedOptionId: 'yes',
+      options: [
+        { id: 'yes', value: 'approve', label: '批准合并' },
+        { id: 'no', value: 'reject', label: '退回' },
+      ],
+    },
+  };
+  const first = {
+    ...sample,
+    id: 'first',
+    workId: 'w1',
+    todoCode: 'TDO-1',
+    kind: 'spec_review' as const,
+    escalationLevel: 1 as const,
+  };
+  const second = {
+    ...sample,
+    id: 'second',
+    workId: 'w2',
+    todoCode: 'TDO-2',
+    kind: 'merge_approval' as const,
+    triggerMemberId: 'me',
+  };
+  const data = { ...state, works: [], todos: [first, second] };
+  const loadWorkContext = (id: string) =>
+    Promise.resolve({
+      id,
+      specDirectory: 'fasrun/changes/SF-10',
+      layers: ['requirements', 'design', 'tasks'].map((layer) => ({
+        layer,
+        version: 2,
+        status: 'in_review',
+        prUrl: 'https://github.com/a/b/pull/11',
+        prNumber: 11,
+      })),
+      prChain: [
+        {
+          kind: 'code',
+          prNumber: 12,
+          prUrl: 'https://github.com/a/b/pull/12',
+          headBranch: 'feature',
+          baseBranch: 'main',
+          ciSummary: { passed: 3, total: 4, failed: 1 },
+        },
+      ],
+      deliverySummary: { changedFiles: ['index.ts'], diffStat: '1 file changed, 5 insertions(+), 2 deletions(-)' },
+      riskAssessment: { riskScore: 15, riskLevel: 'low', threshold: 30 },
+      aiReview: { counts: { blocking: 1, warning: 2, info: 3 } },
+      e2eEvidence: { steps: [{ screenshotRef: 'ref://private' }] },
+    });
+  const press = (key: string, metaKey = false) =>
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey, bubbles: true, cancelable: true }));
+    });
+  it.each(['light', 'dark'] as const)(
+    'shows actual spec, delivery and SLA data and blocks trigger approval (%s)',
+    async (theme) => {
+      const { container, unmount } = renderElement(
+        <FasrunThemeProvider theme={theme}>
+          <main>
+            <TodoInboxPage
+              state={data}
+              actions={buildMockActions()}
+              canDecide
+              memberId="me"
+              teamPendingCapacity={{ pendingCount: 10, maxPendingDecisions: 10, pausedByLimit: true }}
+              loadWorkContext={loadWorkContext}
+            />
+          </main>
+        </FasrunThemeProvider>,
+      );
+      try {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(container.textContent).toContain('已暂停定时与主动规则派单，人工发起不受限');
+        expect(container.querySelector('.ib-evidence')?.textContent).toContain('任务 v2 · 评审中');
+        expect(container.textContent).toContain('fasrun/changes/SF-10');
+        expect(container.querySelector('a[href$="/pull/11/files"]')).toBeTruthy();
+        const toggle = container.querySelector<HTMLButtonElement>('.ib-urgent')!;
+        act(() => toggle.click());
+        expect(container.querySelectorAll('.ib-row')).toHaveLength(1);
+        act(() => toggle.click());
+        press('j');
+        await act(async () => {
+          await Promise.resolve();
+        });
+        for (const text of [
+          'feature → main',
+          '1 文件 · +5 / -2',
+          '1/4 失败',
+          '风险分 15 · 低风险',
+          '1 阻塞 · 2 警告',
+          'AI 评审不计为批准',
+          '1 张截图',
+          '工作触发人不能单独批准',
+        ])
+          expect(container.textContent).toContain(text);
+        expect(container.textContent).not.toContain('ref://private');
+        expect(container.querySelector('input[value=yes]:disabled')).toBeTruthy();
+        press('1');
+        press('r');
+        expect(container.querySelector('.ib-submit:disabled')).toBeTruthy();
+        press('2');
+        expect(container.querySelector('input[value=no]:checked')).toBeTruthy();
+        expect(
+          (await axe.run(container)).violations.filter((v) => v.impact === 'critical' || v.impact === 'serious'),
+        ).toEqual([]);
+      } finally {
+        unmount();
+      }
+    },
+  );
+  it('keeps shell command search, protects drafts, advances with receipts and locks concurrent resolutions', async () => {
+    const resolveTodo = vi
+      .fn()
+      .mockResolvedValueOnce({
+        syncResults: [
+          { channel: 'github', synced: false },
+          { channel: 'feishu', synced: true },
+        ],
+      })
+      .mockResolvedValueOnce({ conflict: { resolvedByName: '周明', resolvedChannel: 'feishu' } });
+    const { container, unmount } = renderElement(
+      <TodoInboxPage
+        state={{ ...data, todos: [first, second, { ...sample, id: 'third', kind: 'policy_confirm' }] }}
+        actions={{ resolveTodo }}
+        canDecide
+        memberId="me"
+      />,
+    );
+    try {
+      const field = container.querySelector<HTMLInputElement>('input[type=search]')!;
+      press('k', true);
+      expect(document.activeElement).not.toBe(field);
+      press('/');
+      expect(document.activeElement).toBe(field);
+      field.blur();
+      press('A');
+      expect(container.querySelector('input[value=yes]:checked')).toBeTruthy();
+      press('B');
+      press('ArrowDown');
+      expect(container.querySelector('.ib-draft')).toBeTruthy();
+      press('k');
+      press('R');
+      expect(container.textContent).toContain('替换当前草稿？');
+      act(() => container.querySelector<HTMLButtonElement>('[role=dialog] footer button:last-child')!.click());
+      expect(container.querySelector('input[value=yes]:checked')).toBeTruthy();
+      press('Enter', true);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(resolveTodo).toHaveBeenCalledWith(expect.objectContaining({ todoId: 'first', selectedOptionId: 'yes' }));
+      expect(container.textContent).toContain('GitHub 同步失败');
+      expect(container.textContent).toContain('飞书 已同步');
+      expect(container.querySelector('article')?.dataset.testid).toBe('todo-card-second');
+      press('b');
+      press('Enter', true);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('.ib-conflict')?.textContent).toContain('已由 周明 在 飞书 处理');
+      expect(container.querySelector('.ib-submit')).toBeNull();
+      act(() => container.querySelector<HTMLButtonElement>('.ib-conflict button')!.click());
+      expect(container.querySelector('article')?.dataset.testid).toBe('todo-card-third');
+    } finally {
+      unmount();
+    }
+  });
+  it('aborts stale evidence and shows the responsible people in read-only mode', async () => {
+    let finish!: (v: { id: string; specDirectory: string }) => void;
+    const load = vi.fn(
+      (id: string, signal: AbortSignal) =>
+        new Promise<{ id: string; specDirectory: string }>((resolve) => {
+          if (id === 'w1' && !signal.aborted) finish = resolve;
+        }),
+    );
+    const { container, unmount } = renderElement(
+      <TodoInboxPage state={data} actions={buildMockActions()} memberId="other" loadWorkContext={load} />,
+    );
+    try {
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain('当前待办指派给 林晓 处理，升级负责人 周明');
+      press('ArrowDown');
+      expect(load.mock.calls[0]?.[1].aborted).toBe(true);
+      await act(() => Promise.resolve(finish({ id: 'w1', specDirectory: 'stale' })));
+      expect(container.textContent).not.toContain('stale');
+      expect(container.querySelector('.ib-submit')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
 });

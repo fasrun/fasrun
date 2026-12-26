@@ -27,6 +27,7 @@ import type {
   ExternalIntegrationView,
   McpClientView,
 } from '@fasrun/plugin-connect-web';
+import { TODO_CHANNELS, type TodoResolutionChannel } from '@fasrun/plugin-entry-common';
 import type {
   NotificationItem,
   TodoItem,
@@ -88,7 +89,18 @@ export interface WorkbenchSummary {
   onlineNodes: number;
   totalNodes: number;
 }
-export class TodoConflict extends Error {}
+export class TodoConflict extends Error {
+  constructor(
+    readonly resolvedByName: string | null,
+    readonly resolvedChannel: TodoResolutionChannel | null,
+  ) {
+    super('该待办已由其他渠道处理，正在刷新。');
+  }
+}
+type TodoPage = {
+  items: TodoItem[];
+  teamPendingCapacity?: { pendingCount: number; maxPendingDecisions: number; pausedByLimit: boolean };
+};
 export class WorkEditConflict extends Error {}
 export class WorkArchived extends WorkEditConflict {}
 export type WorkContext = InspectorContext;
@@ -239,8 +251,14 @@ async function request<T>(
         throw new WorkArchived('已结束的工作已封存，不可编辑。');
       throw new WorkEditConflict('工作已更新。当前草稿已保留，请重新打开编辑窗口核对最新内容。');
     }
-    if (response.status === 409 && url.endsWith('/resolve'))
-      throw new TodoConflict('该待办已由其他渠道处理，正在刷新。');
+    if (response.status === 409 && url.endsWith('/resolve') && response.headers.get('content-type')?.includes('json')) {
+      const problem = JSON.parse(text) as { code?: string; resolvedByName?: unknown; resolvedChannel?: string };
+      if (problem.code === 'entry.todo_already_resolved')
+        throw new TodoConflict(
+          typeof problem.resolvedByName === 'string' ? (personName(problem.resolvedByName) ?? null) : null,
+          TODO_CHANNELS.find((channel) => channel === problem.resolvedChannel) ?? null,
+        );
+    }
     if (response.status === 403) throw Error('当前账号无此操作权限。');
     const detail = response.headers.get('content-type')?.includes('json')
       ? (JSON.parse(text) as { detail?: string }).detail
@@ -662,7 +680,9 @@ export const portalApi = {
       view && path === '/works/detail' && id
         ? get<Work>(works + '/' + encodeURIComponent(id) + '?summary=1')
         : undefined,
-      list<TodoItem>(entry + 'todos' + team, view && ['/', '/works', '/works/detail', '/todos'].includes(path)),
+      view && ['/', '/works', '/works/detail', '/todos'].includes(path)
+        ? get<TodoPage>(entry + 'todos' + team)
+        : undefined,
       list<KnowledgeWebStateSnapshot['processTemplates'][number]>(
         knowledge + 'processes' + (path === '/knowledge' ? '?usage=30d' : ''),
         view && catalog,
@@ -772,11 +792,12 @@ export const portalApi = {
       workScopeVersion: workPage?.scopeVersion,
       firstCursor: workPage?.nextCursor ?? null,
       firstPageSize: workList.length,
+      teamPendingCapacity: session.teamId ? todos?.teamPendingCapacity : undefined,
       ...workRows(
         session,
         member,
         path === '/repos' && session.teamId ? workList.filter((w) => w.teamId === session.teamId) : workList,
-        todos,
+        todos?.items ?? [],
         work,
         summary,
       ),
@@ -955,7 +976,7 @@ export const portalApi = {
     answerText?: string,
     confirmedRisk = false,
   ) =>
-    request<{ syncResults?: { channel: string; synced: boolean }[] }>(
+    request<{ resolvedTodos?: TodoItem[]; syncResults?: { channel: string; synced: boolean }[] }>(
       entry + 'todos/' + encodeURIComponent(id) + '/resolve',
       undefined,
       {
