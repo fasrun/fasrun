@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
 import { LoginRedirect, redirectToLogin } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
-import { QuickComposer, WizardLeaveDialog, type Draft } from './WorkComposer.js';
+import { QuickComposer, WizardLeaveDialog, type Draft, readWizard, persistWizard } from './WorkComposer.js';
 import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from './TenantPage.js';
 import { GettingStarted, firstVisit, useGettingStarted } from './shell/GettingStarted.js';
 import { portalApi, createAssistantClient, livePaths, type WorkbenchSummary } from './api/portal-api.js';
@@ -450,6 +450,7 @@ function Workspace({
   const [settingsTab, setSettingsTab] = useState('');
   const settingsRoot = useRef<HTMLDivElement>(null);
   const signOut = useCallback(() => {
+    persistWizard('');
     if (onLogoutConfirmed) {
       void Promise.resolve(onLogoutConfirmed()).catch(() => notify(msg('退出失败，请重试。'), 'error'));
       return;
@@ -1944,12 +1945,23 @@ function Workspace({
   const draftScope = JSON.stringify([orgId, teamId, persona.memberId]);
   const quickSnapshot = useRef<Draft | undefined>(undefined);
   const wizardSnapshot = useRef<Draft | undefined>(undefined);
-  const [retained, setRetained] = useState<{ scope: string; draft: Draft }>();
+  const [retained, setRetained] = useState(() => readWizard(draftScope));
+  const lastDraftScope = useRef(draftScope);
+  const rememberWizard = useCallback(
+    (value: Draft | undefined, dirty = true) => {
+      wizardSnapshot.current = value;
+      persistWizard(draftScope, dirty ? value : undefined);
+      if (!value) setRetained(undefined);
+    },
+    [draftScope],
+  );
   const retainedDraft = retained?.scope === draftScope ? retained.draft : undefined;
   useEffect(() => {
+    if (lastDraftScope.current === draftScope) return;
+    lastDraftScope.current = draftScope;
     quickSnapshot.current = undefined;
-    wizardSnapshot.current = undefined;
     setRetained(undefined);
+    if (!readWizard(draftScope)) persistWizard(draftScope);
   }, [draftScope]);
   const [composer, setComposer] = useState<{
     scope: string;
@@ -2874,10 +2886,7 @@ function Workspace({
                   ) : live && livePaths.includes(currentPath) ? (
                     <TenantPage
                       {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
-                      rememberWizard={(value) => {
-                        wizardSnapshot.current = value;
-                        if (!value) setRetained(undefined);
-                      }}
+                      rememberWizard={rememberWizard}
                       startWizard={startWizard}
                       openAssistant={() => shell.open('assistant')}
                       onQuickJump={() => setCommandPaletteOpen(true)}
@@ -3079,6 +3088,7 @@ function Workspace({
             leave={(keep) => {
               const draft = wizardSnapshot.current;
               if (keep && !draft) return;
+              persistWizard(draftScope, keep ? draft : undefined);
               setRetained(keep && draft ? { scope: draftScope, draft } : undefined);
               setDialog(null);
               dialog.run();

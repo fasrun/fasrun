@@ -471,6 +471,7 @@ export function registerGithubOnboarding(
             provider: 'github',
             deliveryId: `github:issue:${repo}#${number}`,
             ...normalized,
+            payloadSummary: { ...normalized.payloadSummary, manualPull: true },
           });
           if (result.intake === 'accepted') stats.accepted++;
           else if (result.intake === 'pending') stats.pending++;

@@ -225,11 +225,14 @@ export function registerConnectStoreInternalRoutes(
     });
 
     const issue =
-      body.provider === 'github' &&
-      body.eventType === 'issues' &&
       body.workItem?.kind === 'issue' &&
       body.workItem.state === 'open' &&
-      ['opened', 'reopened'].includes(String(body.action));
+      ((body.provider === 'github' &&
+        ((body.eventType === 'issues' && ['opened', 'reopened', 'labeled', 'assigned'].includes(body.action ?? '')) ||
+          (body.eventType === 'issue_comment' &&
+            body.action === 'created' &&
+            /(?:^|\s)@fasrun(?:-bot)?\b/i.test(body.message?.bodyText ?? '')))) ||
+        (body.provider === 'jira' && ['jira:issue_created', 'jira:issue_updated'].includes(body.eventType)));
     if (!inboxRes.inserted) {
       const pending = inboxRes.pending;
       if (pending && issue && options.onIssue) {

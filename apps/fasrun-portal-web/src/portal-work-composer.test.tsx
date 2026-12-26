@@ -9,9 +9,45 @@ import { FasrunThemeProvider } from '@fasrun/ui';
 import { AdminProactiveWorkPage, CreateWorkPage, type CreateWorkPageProps } from '@fasrun/plugin-orchestration-web';
 import { adminData } from './web/api/admin.js';
 import { portalApi } from './web/api/portal-api.js';
-import { QuickComposer, ComposerModal } from './web/WorkComposer.js';
+import { QuickComposer, ComposerModal, persistWizard, readWizard } from './web/WorkComposer.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+it('isolates wizard drafts and restores the provider and replan limit without caching ticket details', () => {
+  const scope = 'org/member/team';
+  persistWizard(scope, {
+    title: '草稿',
+    goal: '验收',
+    repo: 'org/repo',
+    maxReplans: 4,
+    editorState: {
+      direct: false,
+      kind: 'ticket',
+      provider: 'Jira',
+      query: '',
+      replans: '4',
+      choice: '',
+      customId: '',
+      levelOverride: undefined,
+      reference: {
+        id: 'item',
+        repo: 'org/repo',
+        kind: 'ticket',
+        title: 'private',
+        label: 'private',
+        summary: 'private',
+      },
+    },
+  });
+  expect(readWizard('org/other/team')).toBeUndefined();
+  expect(readWizard(scope)?.draft).toMatchObject({
+    maxReplans: 4,
+    editorState: { provider: 'Jira', reference: { id: 'item' } },
+  });
+  expect(JSON.stringify(readWizard(scope))).not.toContain('private');
+  persistWizard(scope);
+  expect(readWizard(scope)).toBeUndefined();
+});
 
 it.each(['light', 'dark'] as const)(
   'work composer %s preserves the base branch and limits edits by stage',
@@ -31,7 +67,8 @@ it.each(['light', 'dark'] as const)(
       openAssistant: vi.fn(),
       teams: [{ teamId: 'team', teamName: '交付组' }],
       repos: [{ repo, teamId: 'team', defaultProcessKey: '', defaultAutonomyLevel: 'L1' }],
-      loadOptions: () => Promise.resolve({ branch: 'main', knowledge: [], nodes: [], references: [] }),
+      loadOptions: () =>
+        Promise.resolve({ branch: 'main', canManageAutomation: true, knowledge: [], nodes: [], references: [] }),
       onSubmit: vi.fn(),
       loadSpecs: vi.fn(() => Promise.resolve([{ id: 'R-sync-001', title: '节点同步' }])),
       onCancel: vi.fn(),
@@ -137,6 +174,10 @@ it.each(['light', 'dark'] as const)(
                         Promise.resolve({
                           branch: 'main',
                           knowledge: [],
+                          canManageIntegrations: true,
+                          canManageKnowledge: true,
+                          specPrAvailable: true,
+                          specFirst: true,
                           ticketProviders: ['github'],
                           ticketIntegrations: [
                             {
@@ -456,17 +497,17 @@ it.each(['light', 'dark'] as const)(
         click(md?.querySelector('.md-empty button'));
         const inserted = input.value;
         expect(inserted).toContain('### 验收清单');
-        expect(inserted).toContain('interface SchedulePolicy');
-        expect(inserted).toContain('吸顶分组 + 640px 抽屉');
-        expect(md?.querySelector('.md-footer-stats')?.textContent).toContain('2/3');
+        expect(inserted).toContain('### 范围与边界');
+        expect(inserted).not.toContain('#SPEC-');
+        expect(md?.querySelector('.md-footer-stats')?.textContent).toContain('0/3');
         click(md?.querySelector('.md-preview input:not(:checked)'));
-        expect(md?.querySelector('.md-footer-stats')?.textContent).toContain('3/3');
+        expect(md?.querySelector('.md-footer-stats')?.textContent).toContain('1/3');
         key('z', true);
         expect(input.value).toBe(inserted);
         key('z', true);
         click(md?.querySelector('.md-footer button'));
         expect(input.value).toBe(inserted);
-        expect(md?.querySelector('table')).toBeTruthy();
+        expect(md?.querySelectorAll('.md-preview input')).toHaveLength(3);
         key('z', true);
         expect(input.value).toBe('');
         const sample = [
@@ -520,7 +561,6 @@ it.each(['light', 'dark'] as const)(
         expect([...providers].map((n) => n.textContent)).toEqual([
           'GitHub · 已接入 (1)',
           'Jira · 未接入',
-          'Linear · 未接入',
           '飞书 · 未接入',
         ]);
         expect(summary()).toBe('GitHub · 未选工单');
@@ -608,14 +648,42 @@ it.each(['light', 'dark'] as const)(
       await act(async () => {
         root.render(
           <FasrunThemeProvider theme={theme}>
-            <CreateWorkPage {...base} key="empty-rules" composer="wizard" initialTitle="每日巡检" />
+            <CreateWorkPage
+              {...base}
+              key="empty-rules"
+              loadOptions={() =>
+                Promise.resolve({
+                  branch: 'main',
+                  canManageAutomation: true,
+                  canManageIntegrations: true,
+                  teamApiReady: false,
+                  knowledge: [],
+                  nodes: [],
+                  references: [],
+                })
+              }
+              composer="wizard"
+              initialTitle="每日巡检"
+            />
           </FasrunThemeProvider>,
         );
         await Promise.resolve();
       });
       expect(container.textContent).toContain('无预算查看权限，不影响发起');
       const sourceTabs = container.querySelectorAll('[aria-label=来源] button');
+      expect(container.textContent).toContain('团队 API 凭据未就绪');
+      expect(container.textContent).toContain('仅产出站内规格草案');
+      expect(container.querySelector('a[href="/knowledge"]')).toBeNull();
+      click(sourceTabs[1]);
+      const platformRow = container.querySelector('[aria-label=工单平台]');
+      expect(platformRow?.lastElementChild?.getAttribute('href')).toBe('/admin/integrations');
+      expect(platformRow?.lastElementChild?.textContent).toContain('去连接器配置');
+      expect(platformRow?.textContent).not.toContain('Linear');
+      expect(container.querySelector('.wc-ticket-guide')?.textContent).toContain('立即配置 GitHub 连接器');
+      expect(container.querySelector<HTMLInputElement>('[aria-label=搜索工单]')?.disabled).toBe(true);
+      await check();
       click(sourceTabs[2]);
+      expect(container.querySelector('.wc-source-primary kbd')?.textContent).toBe('⌘J');
       click([...container.querySelectorAll('button')].find((n) => n.textContent?.includes('打开 AI 助手发起新对话')));
       expect(base.openAssistant).toHaveBeenCalledOnce();
       await check();
@@ -631,6 +699,32 @@ it.each(['light', 'dark'] as const)(
       click(container.querySelector('[data-testid=create-work-submit]'));
       expect(base.onSubmit).toHaveBeenCalledTimes(calls + 1);
       expect(vi.mocked(base.onSubmit).mock.lastCall?.[0].launch?.reference).toBeUndefined();
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          <FasrunThemeProvider theme={theme}>
+            <CreateWorkPage
+              {...base}
+              key="restricted"
+              composer="wizard"
+              loadOptions={() => Promise.resolve({ branch: 'main', knowledge: [], nodes: [], references: [] })}
+            />
+          </FasrunThemeProvider>,
+        );
+      });
+      const restrictedTabs = container.querySelectorAll('[aria-label=来源] button');
+      click(restrictedTabs[1]);
+      expect(container.querySelector('a[href="/admin/integrations"]')).toBeNull();
+      expect(container.textContent).toContain('请联系管理员完成授权配置');
+      click(restrictedTabs[3]);
+      expect(container.querySelector('a[href="/admin/proactive"]')).toBeNull();
+      const ruleEmpty = container.querySelector('.wc-rule-field .wc-source-empty');
+      expect(ruleEmpty?.querySelector('p')?.textContent).toContain('请联系团队管理员');
+      expect([...ruleEmpty!.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+        '刷新规则列表',
+        '切回站内直提',
+      ]);
+      await check();
     } finally {
       act(() => root.unmount());
       container.remove();

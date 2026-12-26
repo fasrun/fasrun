@@ -96,6 +96,8 @@ export const assistantStyles = /* CSS */ `
   flex-direction: column;
   overflow: hidden;
   padding: 0;
+  gap: 0;
+  min-height: 0;
 }
 .fr-drawer[data-testid='context-assistant-drawer'] .as-logo {
   width: 26px;

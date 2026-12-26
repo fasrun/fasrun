@@ -109,6 +109,7 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       },
       entryClock: () => new Date('2026-07-05T01:15:43Z'),
       env: {
+        FASRUN_CORE_INTERNAL_TOKEN: 'test-inbox-token'.repeat(3),
         FASRUN_CORE_SCHEDULE_TICK_MS: '100',
         FASRUN_CORE_DATABASE_URL: db.appUrl,
         FASRUN_CORE_HOST: '127.0.0.1',
@@ -134,6 +135,8 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       return result.json<WorkCreateOptions>();
     };
     expect(await getOptions()).toMatchObject({
+      teamApiReady: false,
+      specPrAvailable: false,
       ticketProviders: [],
       references: [],
       repairPolicy: { autoRepair: false, maxRepairs: 2 },
@@ -162,17 +165,22 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       url,
       method: 'POST',
       headers,
-      payload: { teamId, repo, projectId, title: '新增查询', goal: '按月份查询', launch },
+      payload: { teamId, repo, projectId, title: '新增查询', goal: '  按月份查询  ', launch },
     });
     expect(created.statusCode, created.body).toBe(201);
     const { work } = created.json<{ work: { id: string; version: number } }>();
+    expect(work).toMatchObject({ status: 'waiting_human_gate', description: '按月份查询' });
+    expect(
+      (await host.todoNotificationService.listTodos({ orgId, memberId, workId: work.id, status: 'pending' }))[0]
+        ?.decisionCard.blockingReason,
+    ).toBe('按月份查询');
     const path = url + '/' + work.id;
     const get = async () =>
       (await server.inject({ url: path + '?edit=1', method: 'GET', headers })).json<{
         configurationStage: string;
         launch: unknown;
       }>();
-    expect(await get()).toMatchObject({ configurationStage: 'open', launch });
+    expect(await get()).toMatchObject({ description: '按月份查询', configurationStage: 'open', launch });
     const configuration = {
       launch: { ...launch, poolScope: 'personal', specLevel: 'small', endMode: 'spec_only' },
       workType: 'maintenance',
@@ -407,7 +415,7 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
     const store = createConnectStoreRepository(connect);
     const inbox = createConnectInboxRepository(connect);
     const keyring = parseMasterKeyring('v1:' + Buffer.alloc(32, 3).toString('base64'));
-    const items = [];
+    const items: Awaited<ReturnType<typeof inbox.upsertWorkItem>>[] = [];
     let feishuId = '';
     for (const provider of ['github', 'jira', 'feishu'] as const) {
       const scope = provider === 'jira' ? 'PAY' : provider === 'feishu' ? 'oc_test' : repo;
@@ -490,11 +498,141 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
         ticketWriteback?: string;
         sourceChat?: { source: 'chat'; title: string; excerpt: string };
       }>();
+    expect(await contextFor(linkedId)).toMatchObject({
+      externalTicketKey: repo + '#456',
+      externalTicketLabel: '#456',
+      externalTicketProvider: 'github',
+      externalUrl: 'https://github.com/' + repo + '/issues/456',
+    });
+    expect(JSON.stringify(await contextFor(linkedId))).not.toContain('hidden-value');
     await expect
       .poll(async () => (await contextFor(byJira.json<{ work: { id: string } }>().work.id)).ticketWriteback)
       .toContain('回写失败');
     expect(writes).toHaveLength(2);
     expect(writes[1]?.payload).toMatchObject({ repo: 'PAY', issueKey: 'PAY-456' });
+    const knowledge = createKnowledgeRepository(createDatabaseService(pool, 'knowledge'));
+    const guideline = await knowledge.upsertGuideline({
+      orgId,
+      teamId,
+      category: 'general',
+      slug: 'work-style',
+      title: '交付规范',
+      contentMarkdown: '复核边界条件。',
+      createdBy: memberId,
+    });
+    await knowledge.upsertFasfileCache({
+      orgId,
+      repo,
+      branch: 'main',
+      commitSha: 'c'.repeat(40),
+      createdBy: memberId,
+      syncedAt: new Date(),
+      parsedSummary: {
+        integrationId: items[0]!.integrationId,
+        specFiles: {
+          'fasrun/specs/orders/spec.md':
+            '## Requirements\n### Requirement: R-orders-001 订单校验\n订单必须校验。\n#### Scenario: R-orders-001.S1 校验\n- WHEN 输入合法\n- THEN 创建订单\n',
+        },
+      },
+      sourceUrl: 'https://github.com/team/composer/blob/main/Fasfile',
+      prReviewUrl: null,
+      rawContent: 'version: 1\n',
+    });
+    const incoming = async (provider: 'github' | 'jira', n: number, deliveryId: string) => {
+      const isJira = provider === 'jira';
+      const result = await server.inject({
+        url: '/internal/connect/v1/inbox',
+        method: 'POST',
+        headers: { 'x-fasrun-internal-token': 'test-inbox-token'.repeat(3) },
+        payload: {
+          orgId,
+          provider,
+          deliveryId,
+          integrationId: items[isJira ? 1 : 0]!.integrationId,
+          eventType: isJira ? 'jira:issue_created' : 'issues',
+          action: 'opened',
+          payloadSummary: {},
+          workItem: {
+            repo: isJira ? 'PAY' : repo,
+            kind: 'issue',
+            state: 'open',
+            externalId: isJira ? 'PAY-' + n : String(n),
+            externalNumber: n,
+            title: '入站 ' + n + ' token=never-show',
+            bodyText: 'private body',
+            assignees: [],
+            labels: ['bug'],
+            authorExternalId: 'test',
+          },
+        },
+      });
+      expect(result.statusCode, result.body).toBeLessThan(300);
+      return result.json<{ intake: string }>();
+    };
+    const mode = async (mode: 'observe' | 'off' | 'auto') =>
+      post(
+        proactive + 'policy',
+        { scopeType: 'organization', scopeRefId: orgId, mode, orgAdminConfirmed: true },
+        'PUT',
+      );
+    await mode('off');
+    expect((await incoming('github', 501, 'off')).intake).toBe('unmanaged');
+    await mode('observe');
+    await incoming('github', 502, 'observe');
+    const observations = await server.inject({ url: '/api/' + proactive + 'observations', method: 'GET', headers });
+    expect(observations.body).toContain('入站 502');
+    expect(observations.body).not.toMatch(/入站 501|never-show|private body/);
+    await mode('auto');
+    await post(proactive + 'rules', {
+      teamId,
+      projectId,
+      repoPattern: repo,
+      sourceSystem: 'jira',
+      name: 'Jira 缺陷',
+      matchLabels: ['bug'],
+    });
+    expect((await incoming('jira', 503, 'jira-auto')).intake).toBe('accepted');
+    expect((await incoming('github', 504, 'gh-auto')).intake).toBe('accepted');
+    await incoming('github', 504, 'gh-again');
+    const received = (await repository.listWorks(orgId)).filter((w) => w.title.startsWith('入站 '));
+    expect(received).toHaveLength(2);
+    expect(
+      received.every(
+        (w) =>
+          w.status === 'waiting_human_gate' &&
+          w.repo === repo &&
+          w.teamId === teamId &&
+          !w.title.includes('never-show'),
+      ),
+    ).toBe(true);
+    const draft = await post<{ work: { id: string } }>('orchestration/v1/works', {
+      teamId,
+      projectId,
+      repo,
+      title: '订单测试',
+      goal: '检查 #R-orders-001 和 「交付规范」及「无权引用」',
+      launch: { ...launch, endMode: 'spec_only' },
+    });
+    const resolveNext = async (workId: string, selectedOptionId: string) => {
+      const [todo] = await host!.todoNotificationService.listTodos({ orgId, workId, memberId, status: 'pending' });
+      expect(todo).toBeDefined();
+      await post('entry/v1/todos/' + todo!.id + '/resolve', {
+        channel: 'workbench',
+        decision: selectedOptionId === 'approve' ? 'approve' : 'answer',
+        selectedOptionId,
+      });
+      return todo!;
+    };
+    await resolveNext(draft.work.id, 'confirm');
+    const [draftStep] = await repository.listStepRunsByWork(orgId, draft.work.id);
+    expect(draftStep?.metadata).toMatchObject({
+      referencedSpecs: ['R-orders-001'],
+      referencedGuidelines: [guideline.id],
+    });
+    const approval = await resolveNext(draft.work.id, 'approve');
+    expect(approval.decisionCard.blockingReason).toContain('复核边界条件');
+    expect(approval.decisionCard.blockingReason).toContain('订单必须校验');
+    expect((await repository.findWorkById(orgId, draft.work.id))?.status).toBe('completed');
     await store.recordIntegrationHealth(orgId, items[0]!.integrationId, 'degraded');
     expect((await submitSource(linkedItem, 'stale')).statusCode).toBe(403);
     const assistant = createEntryAssistantRepository(createDatabaseService(pool, 'entry'));

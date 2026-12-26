@@ -130,6 +130,12 @@ export function normalizeGitHubWebhookPayload(
         repo,
         number,
         githubUserId: asIdString(asRecord(issue.user).id, ''),
+        ...(action === 'assigned'
+          ? {
+              assignedBy: asIdString(asRecord(rawPayload.sender).id, ''),
+              assignedTo: extractLogin(rawPayload.assignee),
+            }
+          : {}),
         kind: 'issue',
         action: action ?? 'unknown',
       },

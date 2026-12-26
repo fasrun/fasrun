@@ -18,7 +18,7 @@ export function pinnedExecutorIssue(
   memberId: string,
   executor: WorkExecutor,
   personal: boolean,
-  template: ExecutionEnvTemplateRecord,
+  template: Pick<ExecutionEnvTemplateRecord, 'callModePreference'>,
 ) {
   if (!node || node.certRevokedAt || node.status === 'revoked') return '所选机器不可用，请重新选择执行节点。';
   const installed = node.executors.find((e) => e.executor === executor);

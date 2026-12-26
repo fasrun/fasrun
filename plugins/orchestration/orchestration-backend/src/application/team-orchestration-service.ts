@@ -55,6 +55,7 @@ export interface CreateTeamOrchestrationServiceOptions {
   ) => Promise<WorkflowDecision | undefined>;
   readonly validateLaunch?: (payload: CreateWorkbenchWorkPayload) => Promise<string | WorkflowDecision | undefined>;
   readonly decideBudgetRelease?: BudgetReleaseDeciderHook;
+  readonly onTriageCompleted?: (work: WorkRecord, actorId: string, requestId: string) => Promise<void>;
   readonly onBudgetReleaseApproved?: (input: {
     readonly orgId: string;
     readonly releaseId: string;
@@ -154,7 +155,7 @@ export function createTeamOrchestrationService(
           ...(onlyTriage &&
           !enteredClarificationLoop &&
           !existing.pendingHumanItems.length &&
-          existing.status === 'front_running'
+          (existing.status === 'front_running' || existing.status === 'waiting_human_gate')
             ? { status: 'completed' as const }
             : {}),
           ...(enteredClarificationLoop
@@ -162,6 +163,8 @@ export function createTeamOrchestrationService(
             : {}),
         })) ?? existing;
 
+      if (onlyTriage && updated.status === 'completed')
+        await options.onTriageCompleted?.(updated, input.actorId, input.requestId);
       await options.audit.record(
         { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
         'orchestration.triage_confidence.recorded',
@@ -319,13 +322,14 @@ export function createTeamOrchestrationService(
           projectId: parsed.projectId,
           sourceEventKey,
           title: parsed.title,
+          description: parsed.goal.trim() || null,
           workType: parsed.workType,
           source: 'workbench',
           callMode: parsed.callMode,
           teamId: parsed.teamId,
           repo: parsed.repo,
           processTemplateId,
-          status: 'front_running',
+          status: 'waiting_human_gate',
           phase: 'front',
           triggerMemberId: input.triggerMemberId,
           authorizationRecordId: authRecord.id,

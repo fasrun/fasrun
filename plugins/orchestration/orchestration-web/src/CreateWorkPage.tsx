@@ -45,6 +45,7 @@ export interface CreateWorkPageProps {
   readonly wizardDefaults?: Partial<Pick<CreateWorkFormValues, 'teamId' | 'repo' | 'callMode'>>;
   readonly seed?: Partial<CreateWorkFormValues> & {
     editorState?: {
+      provider?: string;
       direct: boolean;
       kind: WorkCreateOptions['references'][number]['kind'];
       reference: WorkCreateOptions['references'][number] | undefined;
@@ -55,7 +56,7 @@ export interface CreateWorkPageProps {
       levelOverride: WorkLaunch['specLevel'] | undefined;
     };
   };
-  readonly rememberWizard?: (draft: NonNullable<CreateWorkPageProps['seed']>) => void;
+  readonly rememberWizard?: (draft: NonNullable<CreateWorkPageProps['seed']>, dirty?: boolean) => void;
   readonly loadBudget?: (
     teamId: string,
     signal: AbortSignal,

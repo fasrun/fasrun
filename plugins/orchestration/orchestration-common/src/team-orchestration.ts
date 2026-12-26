@@ -204,6 +204,12 @@ export interface WorkCreateOptions {
   };
   branch: string | null;
   supportsPoolScope?: boolean;
+  teamApiReady?: boolean;
+  canManageAutomation?: boolean;
+  canManageIntegrations?: boolean;
+  canManageKnowledge?: boolean;
+  specPrAvailable?: boolean;
+  specFirst?: boolean;
   ticketProviders?: string[];
   ticketIntegrations?: {
     id: string;

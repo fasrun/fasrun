@@ -1,4 +1,5 @@
 import {
+  referenceContext,
   saveFeishuExchange,
   feishuTickets,
   conversationReferences,
@@ -869,21 +870,86 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
       async onIssue(body, discussionId) {
         const { orgId, workItem } = body;
-        const repo = githubRepo.safeParse(workItem?.repo);
-        if (!repo.success || !workItem) return 'unmanaged';
+        if (!workItem || workItem.kind !== 'issue' || workItem.state !== 'open') return 'unmanaged';
         const integration = await connectRepo.findIntegrationById(orgId, body.integrationId);
-        const setting = await knowledgeRepo.getRepoSetting(orgId, repo.data);
-        const cache = await knowledgeRepo.getLatestFasfileCache(orgId, repo.data);
         if (
-          !setting?.teamId ||
-          integration?.disabledAt ||
           !integration ||
-          !matchesIntegrationScope(integration.scope, repo.data) ||
-          cache?.parsedSummary.integrationId !== body.integrationId
+          integration.orgId !== orgId ||
+          integration.provider !== body.provider ||
+          integration.disabledAt ||
+          integration.healthStatus !== 'healthy'
         )
           return 'unmanaged';
-        const sourceEventKey = `github:issue:${repo.data}#${workItem.externalNumber}`;
-        const externalId = body.payloadSummary.githubUserId;
+        const jira = body.provider === 'jira';
+        if (!jira && body.provider !== 'github') return 'unmanaged';
+        // A Jira project key is not a git repository. Never fan an ambiguous event out across teams.
+        let targetRepo = workItem.repo;
+        if (jira) {
+          if (
+            !integration.scope.includes(workItem.repo) ||
+            integration.config.projectKey !== workItem.repo ||
+            workItem.externalId !== workItem.repo + '-' + workItem.externalNumber
+          )
+            return 'unmanaged';
+          const rules = await proactiveWorkRepository.listRules(orgId);
+          const targets = (await knowledgeRepo.listRepoSettings(orgId)).filter(
+            (s) =>
+              s.teamId &&
+              ticketIntegration(integration, s.repo, s.teamId) &&
+              rules.some(
+                (r) =>
+                  r.enabled &&
+                  r.sourceSystem.toLowerCase() === 'jira' &&
+                  r.teamId === s.teamId &&
+                  r.projectId === s.id &&
+                  matchesRepoPattern(r.repoPattern, s.repo),
+              ),
+          );
+          if (targets.length !== 1) return 'unmanaged';
+          targetRepo = targets[0]!.repo;
+        }
+        const repo = githubRepo.safeParse(targetRepo);
+        if (!repo.success) return 'unmanaged';
+        const setting = await knowledgeRepo.getRepoSetting(orgId, repo.data);
+        if (!setting?.teamId || !ticketIntegration(integration, repo.data, setting.teamId)) return 'unmanaged';
+        if (
+          !jira &&
+          (await knowledgeRepo.getLatestFasfileCache(orgId, repo.data))?.parsedSummary.integrationId !==
+            body.integrationId
+        )
+          return 'unmanaged';
+        const sourceEventKey = 'github:issue:' + repo.data + '#' + workItem.externalNumber;
+        const manualPull = body.payloadSummary.manualPull === true && body.deliveryId === sourceEventKey;
+        const assignment =
+          body.action === 'assigned' &&
+          typeof body.payloadSummary.assignedTo === 'string' &&
+          /^(?:fasrun|fasrun-bot)(?:\[bot\])?$/i.test(body.payloadSummary.assignedTo);
+        const mention = /(?:^|\s)@fasrun(?:-bot)?\b/i.test(
+          body.eventType === 'issue_comment' ? (body.message?.bodyText ?? '') : workItem.bodyText,
+        );
+        const explicit =
+          !jira &&
+          (manualPull || assignment || (mention && (body.eventType === 'issue_comment' || body.action === 'opened')));
+        if (!explicit) {
+          const result = await proactiveWorkService.evaluateIncomingEvent({
+            orgId,
+            requestId: body.deliveryId,
+            payload: {
+              teamId: setting.teamId,
+              projectId: setting.id,
+              repo: repo.data,
+              sourceSystem: body.provider,
+              externalEventId:
+                body.integrationId + ':' + (jira ? workItem.externalId : repo.data + '#' + workItem.externalNumber),
+              title: sourceText(workItem.title) || '外部工单',
+              labels: workItem.labels.slice(0, 100).map((label) => sourceText(label, 100)),
+              fields: { eventType: body.eventType, action: body.action ?? '', state: workItem.state },
+              confidence: 'medium',
+            },
+          });
+          return result.decision === 'auto_work_created' ? 'accepted' : 'unmanaged';
+        }
+        const externalId = assignment ? body.payloadSummary.assignedBy : body.payloadSummary.githubUserId;
         const link =
           typeof externalId === 'string' && /^\d+$/.test(externalId)
             ? await identityDirectoryRepo.findExternalAccountLink(orgId, 'github', externalId)
@@ -939,7 +1005,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 ? 'github_sync'
                 : 'github_webhook',
             sourceEventKey,
-            title: workItem.title,
+            title: sourceText(workItem.title),
             projectId: setting.id,
             teamId,
             repo: repo.data,
@@ -2100,6 +2166,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
 
   const teamOrchestrationService = createTeamOrchestrationService({
+    async onTriageCompleted(work, actorId, requestId) {
+      const { orgId } = work;
+      for (const todo of await todoNotificationService.listTodos({ orgId, workId: work.id, status: 'pending' })) {
+        await todoNotificationService.invalidateGateTodos({
+          orgId,
+          gateId: todo.gateId,
+          actorId,
+          requestId,
+          reason: 'triage_completed',
+        });
+      }
+    },
     resolveWorkflow,
     repository: orchestrationRepository,
     authzService: identityAuthzService,
@@ -2387,13 +2465,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return workflowDecision(catalog, { workType: payload.workType, ...context });
   }
 
+  const executionKeys = createExecutionKeyClient(connectGatewayUrl, internalToken);
   async function workCreateOptions(request: FastifyRequest, teamId: string, repo: string): Promise<WorkCreateOptions> {
     const principal = request.fasrunPrincipal!;
     if (principal.kind === 'service') throw new FasrunError(ErrorCodes.FORBIDDEN, '仅成员可读取发起选项');
     const { orgId, memberId, visibleIds } = await machineScope(request);
     if (!visibleIds.includes(teamId)) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权访问该团队');
-    const can = async (permission: 'automation.manage' | 'work.view' | 'work.create') =>
-      (await wrappedHostAuth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: teamId }))?.allowed;
+    const can = async (
+      permission: 'automation.manage' | 'work.view' | 'work.create' | 'knowledge.edit' | 'knowledge.manage',
+    ) => (await wrappedHostAuth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: teamId }))?.allowed;
     const [read, create, schedule, settings] = await Promise.all([
       can('work.view'),
       can('work.create'),
@@ -2417,7 +2497,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         schedule ? proactiveWorkRepository.listPolicies(orgId) : [],
         inbox.listWorkItems(orgId),
       ]);
-    const { autoRepair, maxRepairs } = policyFor(snapshot?.rawContent ?? '');
+    const { autoRepair, maxRepairs, specFirst } = policyFor(snapshot?.rawContent ?? '');
     const links = integrations.filter((i) => i.orgId === orgId && ticketIntegration(i, repo, teamId));
     const ticketIntegrations = links.map((i) => ({
       id: i.id,
@@ -2452,7 +2532,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     }
     for (const w of works) {
       const externalUrl = githubIssueUrl(w.sourceEventKey);
-      if (!w.repo || bindings.get(w.repo) !== w.projectId || !externalUrl) continue;
+      if (w.repo !== repo || bindings.get(repo) !== w.projectId || !externalUrl) continue;
       const label = w.sourceEventKey.slice('github:issue:'.length);
       const existing = githubItems.get(label);
       if (existing) {
@@ -2463,7 +2543,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (w.specLevel === 'small' || w.specLevel === 'standard' || w.specLevel === 'clarify')
           existing.specLevel = w.specLevel;
       }
-      if (existing === undefined)
+      if (existing === undefined && ticketProviders.includes('github'))
         references.push({
           kind: 'ticket',
           provider: 'github',
@@ -2596,6 +2676,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       branch: snapshot?.branch || null,
       ...modelOptions,
       supportsPoolScope: true,
+      teamApiReady: await executionKeys.ready(orgId),
+      canManageAutomation: !!schedule,
+      canManageKnowledge: !!((await can('knowledge.manage')) || (await can('knowledge.edit'))),
+      canManageIntegrations: !!(
+        await wrappedHostAuth?.authorize?.({
+          principal,
+          permission: 'integration.manage',
+          scopeType: 'organization',
+          scopeId: orgId,
+        })
+      )?.allowed,
+      specPrAvailable: await githubEnabled(orgId, repo, snapshot?.parsedSummary.integrationId),
+      specFirst,
       ticketProviders,
       ticketIntegrations,
       repairPolicy: { autoRepair, maxRepairs },
@@ -2642,10 +2735,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         !linked.writebackSupported
       )
         throw new FasrunError(ErrorCodes.FORBIDDEN, '当前工单不支持回写');
+    }
+    if (linked?.kind === 'ticket' && linked.externalKey && linked.provider) {
       capture?.({
         source: 'ticket',
+        writeback: launch.reference?.writeback === true,
+        externalTicketKey: linked.externalKey,
+        externalTicketLabel: linked.externalKey.match(/#\d+$/)?.[0] ?? linked.externalKey,
+        externalTicketProvider: linked.provider,
+        externalUrl: linked.externalUrl ?? null,
+        summary: sourceText(linked.summary ?? linked.title),
         id: linked.workItemId ?? linked.id,
-        integrationId: linked.integrationId,
+        ...(linked.integrationId ? { integrationId: linked.integrationId } : {}),
         externalKey: linked.externalKey,
         provider: linked.provider,
       });
@@ -2655,6 +2756,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const id = requested ?? decision?.id;
     const process = choices.processes?.items.find((p) => p.id === id);
     const inherited = process?.stepExecutors;
+    const pinned = launch.placement === 'auto' ? null : launch.placement.nodeId;
     for (const step of Object.values(
       launch.overrideWorkflowExecutors ? {} : { ...inherited, ...launch.stepExecutors },
     )) {
@@ -2662,7 +2764,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (step.modelPolicy === 'cli_default' && (callMode !== 'personal_subscription' || choices.modelRestricted))
         throw new FasrunError(ErrorCodes.CONFLICT, '当前策略下不可使用本机默认模型');
       const key = step.executor === 'auto' ? choices.executorKey : step.executor;
-      const models = key ? eligibleModels(poolNodes, key, null, callMode === 'personal_subscription') : undefined;
+      const models = key ? eligibleModels(poolNodes, key, pinned, callMode === 'personal_subscription') : undefined;
       if (
         !models?.length ||
         (step.modelId &&
@@ -2692,6 +2794,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     }
     if (selection?.mode === 'explicit') {
       const model = selection.model;
+      const strict =
+        (choices.specPrAvailable &&
+          (process?.specFirst || choices.specFirst || inherited?.spec_draft || launch.stepExecutors?.spec_draft)) ||
+        (!launch.overrideWorkflowExecutors &&
+          (inherited?.ai_review ||
+            launch.stepExecutors?.ai_review ||
+            inherited?.code_execute ||
+            launch.stepExecutors?.code_execute));
+      if (
+        strict &&
+        launch.endMode !== 'clarify_only' &&
+        (!executor ||
+          !eligibleModels(poolNodes, executor, pinned, callMode === 'personal_subscription')?.some(
+            (m) => m.id === model,
+          ))
+      )
+        throw new FasrunError(ErrorCodes.CONFLICT, '所选执行器的在线节点未上报该模型，请刷新选项或更换模型。');
       if (
         executor &&
         !modelMatchesExecutor(executor, model) &&
@@ -2945,21 +3064,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           if (!result.deduplicated) {
             if (source)
               await saveSource(createOrchestrationRepository(db('orchestration')), sourceRefs, result.work, source);
-            const goal = payload.launch
-              ? [
-                  payload.goal,
-                  repo + (payload.launch.branch ? '@' + payload.launch.branch : ''),
-                  payload.launch.endMode === 'spec_only' ? '只产出规格，不进入执行' : '按仓库策略提交评审',
-                ]
-                  .filter(Boolean)
-                  .join('\n')
-              : payload.goal;
-            await notifyIntake(db('entry'), result.work, payload.teamId, input.requestId, goal);
+            await notifyIntake(db('entry'), result.work, payload.teamId, input.requestId, result.work.description);
           }
           return result;
         },
       );
-      if (!created.deduplicated && source?.source === 'ticket') queueWriteback(created.work, 'created');
+      if (!created.deduplicated && source?.source === 'ticket' && source.writeback)
+        queueWriteback(created.work, 'created');
       return created;
     },
     prefix: '/api/orchestration/v1',
@@ -4686,10 +4797,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           work.source === 'workbench' && work.triggerMemberId === (principal.memberId ?? principal.principalId)
             ? WorkLaunchSchema.safeParse(lastFront?.planDocument.metadata?.['launch']).data
             : undefined;
-        const chat =
-          ownLaunch?.reference?.kind === 'chat'
-            ? await readSource(orchestrationRepository, lifecycleStorage, work)
-            : undefined;
+        const chat = await authorizedSource(work, ownLaunch?.reference);
         const pinned = ownLaunch && ownLaunch.placement !== 'auto' ? ownLaunch.placement.nodeId : undefined;
         const nodes =
           pinned || visibleRuns.some((r) => r.nodeId) ? await environmentRepository.listNodes(principal.orgId) : [];
@@ -4862,6 +4970,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             : [],
           paused: steps.some((s) => s.cfvId === work.currentCfvId && s.metadata['paused'] === true),
           ...(chat?.source === 'chat' ? { sourceChat: chat } : {}),
+          ...(chat?.source === 'ticket' && chat.externalTicketKey
+            ? {
+                externalTicketKey: chat.externalTicketKey,
+                externalTicketLabel: chat.externalTicketLabel,
+                externalTicketProvider: chat.externalTicketProvider,
+                externalUrl: chat.externalUrl,
+                externalTicketSummary: chat.summary,
+              }
+            : {}),
           ...(ownLaunch?.reference?.writeback ? { ticketWriteback: await writebackStatus(work) } : {}),
           planned: ownLaunch
             ? {
@@ -5370,7 +5487,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (launch.specLevel === 'clarify') throw new FasrunError(ErrorCodes.CONFLICT, '仅澄清工作不能调度执行');
       if (launch.endMode === 'spec_only' && work.phase !== 'front')
         throw new FasrunError(ErrorCodes.CONFLICT, '只产出规格的工作不能调度执行');
-      if (launch.placement === 'auto' || input.independentPlacement) return;
+      if (launch.placement === 'auto') return;
       if (work.teamId !== input.teamId || work.triggerMemberId !== input.triggerMemberId || !work.callMode)
         throw new FasrunError(ErrorCodes.FORBIDDEN, '调度请求与工作归属不匹配');
       return { nodeId: launch.placement.nodeId, callMode: work.callMode };
@@ -5398,7 +5515,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const task = (pendingWrites.get(key) ?? Promise.resolve())
       .then(async () => {
         const source = await readSource(orchestrationRepository, lifecycleStorage, work);
-        if (source?.source !== 'ticket') return;
+        if (source?.source !== 'ticket' || !source.integrationId || source.writeback === false) return;
         const link = await connectRepo.findIntegrationById(orgId, source.integrationId);
         const feishu =
           link?.provider === 'feishu'
@@ -5462,10 +5579,70 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       matchesIntegrationScope(link.scope, repo)
     );
   }
+  async function authorizedSource(work: WorkRecord, reference: { kind: string; id: string } | undefined) {
+    const { orgId, triggerMemberId: memberId, teamId, repo } = work;
+    if (!teamId || !repo || work.createdBy !== memberId) return;
+    if (reference?.kind === 'chat') {
+      const chat = await assistantRepo.getConversationById(orgId, reference.id);
+      if (
+        chat?.orgId === orgId &&
+        chat.ownerMemberId === memberId &&
+        chat.surface === 'workbench' &&
+        chat.contextRef.teamId === teamId &&
+        (!chat.contextRef.repo || chat.contextRef.repo === repo) &&
+        Date.parse(chat.retentionExpiresAt) > Date.now()
+      )
+        return readSource(orchestrationRepository, lifecycleStorage, work);
+    } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
+  }
   const lifecycle = createWorkLifecycle({
     queueWriteback,
+    async launchContext(work, launch) {
+      const { orgId, teamId, repo, triggerMemberId: memberId } = work;
+      const goal = work.description ?? '';
+      const empty = referenceContext('', [], []);
+      if (work.source !== 'workbench' || !repo || !teamId || !launch || (!launch.reference && !/#R-|「/.test(goal)))
+        return empty;
+      const binding = await knowledgeRepo.getRepoSetting(orgId, repo);
+      if (binding?.teamId !== teamId || binding.id !== work.projectId || work.createdBy !== memberId) return empty;
+      const member = await identityDirectoryRepo.getMemberById(orgId, memberId);
+      if (
+        !member ||
+        member.deactivatedAt !== null ||
+        !(
+          await identityAuthzService.check({
+            orgId,
+            principalKind: 'member',
+            principalId: memberId,
+            permission: 'work.view',
+            scope: { orgId, teamId, projectId: work.projectId },
+            requestId: newId('req'),
+          })
+        ).allowed
+      )
+        return empty;
+      const source = await authorizedSource(work, launch.reference);
+      const guidelines = goal.includes('「')
+        ? (await knowledgeRepo.listGuidelines(orgId)).filter((g) => !g.teamId || g.teamId === teamId)
+        : [];
+      const files = goal.includes('#R-')
+        ? options.resolveRepoSpecSnapshot
+          ? (await options.resolveRepoSpecSnapshot(orgId, repo)).specFiles
+          : ((await knowledgeRepo.getLatestFasfileCache(orgId, repo))?.parsedSummary.specFiles as
+              Record<string, string> | undefined)
+        : undefined;
+      const catalog = files
+        ? await specDriftDetectionService.getSpecCatalog({ orgId, repo, specFiles: files })
+        : undefined;
+      // The current index contains paths, not bodies. Resolve them against the same scoped snapshot as the catalog.
+      const index = catalog ? await specRepo.listCurrentSpecIndex(orgId, repo) : [];
+      const paths = new Set(index.map((row) => row.specPath));
+      const selected = catalog?.capabilities.filter((c) => !paths.size || paths.has(c.specPath));
+      const refs = referenceContext(goal, selected?.flatMap((c) => c.requirements) ?? [], guidelines);
+      return { ...refs, ...(source ? { source } : {}) };
+    },
     github,
-    gateway: createExecutionKeyClient(connectGatewayUrl, internalToken),
+    gateway: executionKeys,
     risk: riskGradedMergeService,
     async mergeApprovers(work) {
       const roles = await rbacRepo.listAllActiveRoleAssignments(work.orgId);

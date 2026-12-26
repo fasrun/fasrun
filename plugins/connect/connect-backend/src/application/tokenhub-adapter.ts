@@ -100,6 +100,7 @@ export interface TokenHubAdapterDeps {
 }
 
 export interface TokenHubModelGatewayService extends ModelGatewayService {
+  hasCredential(): boolean;
   /** Runs `fn` with a short-lived scoped key and guarantees revocation + usage writeback in `finally`. */
   withScopedKey<T>(
     input: IssueScopedModelKeyInput,
@@ -364,6 +365,7 @@ export function createTokenHubAdapter(deps: TokenHubAdapterDeps): TokenHubModelG
   };
 
   return {
+    hasCredential: () => !!gatewayBaseUrl && !!decryptAdminToken().trim(),
     issueScopedKey,
     revokeScopedKey,
     listModelCallRecords(orgId, workId) {

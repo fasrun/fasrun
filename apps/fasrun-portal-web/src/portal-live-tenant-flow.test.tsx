@@ -907,8 +907,8 @@ it.each(['light', 'dark'] as const)(
       expect(wouldWarnOnLeave()).toBe(false);
       await press(el.querySelector<HTMLElement>('[aria-label=来源] button:nth-child(3)'));
       expect(el.textContent).toContain('当前团队和仓库暂无本人可关联的授权对话');
-      expect(el.textContent).toContain('打开 AI 助手发起新对话（⌘J）');
-      await press([...el.querySelectorAll('button')].find((b) => b.textContent === '↻ 刷新对话列表'));
+      expect(el.querySelector('.wc-source-primary kbd')?.textContent).toBe('⌘J');
+      await press([...el.querySelectorAll('button')].find((b) => b.textContent === '刷新对话列表'));
       expect(el.textContent).toContain('切回站内直提');
       expect(wouldWarnOnLeave()).toBe(false);
       await press(el.querySelector<HTMLElement>('.wc-page-title button'));

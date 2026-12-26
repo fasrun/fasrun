@@ -114,10 +114,74 @@ const sourceDetails = {
     empty: '暂无可关联的 Webhook 事件',
   },
 };
+function SourceActions({
+  children,
+  label,
+  reload,
+  back,
+}: {
+  children: ReactNode;
+  label: '工单' | '对话' | '规则';
+  reload: () => void;
+  back: () => void;
+}) {
+  return (
+    <div className="wc-source-actions">
+      {children}
+      <button type="button" onClick={reload}>
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M21 10a9 9 0 1 0 -1 7M21 4v6h-6" />
+        </svg>
+        刷新{label}列表
+      </button>
+      <button type="button" onClick={back}>
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M20 7H4l4-4M4 17h16l-4 4" />
+        </svg>
+        切回站内直提
+      </button>
+    </div>
+  );
+}
+
+function SourceArt({ rule }: { rule: boolean }) {
+  return (
+    <svg
+      className="wc-source-art"
+      width="50"
+      height="50"
+      viewBox="0 0 50 50"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="25" cy="25" r="22" strokeDasharray="1.2 3" opacity=".45" strokeWidth="1.2" />
+      <path d="M10 38L11 41L14 42L11 43L10 46L9 43L6 42L9 41Z" stroke="#8177e9" />
+      <path d="M39 4Q40 9 44 9Q40 10 39 14Q38 10 34 9Q38 9 39 4Z" />
+      {rule ? (
+        <>
+          <circle cx="24" cy="25" r="11" />
+          <path d="M24 19v6l4 3" />
+          <path stroke="#8177e9" d="M32 14a14 14 0 0 1 6 10m-4-3 4 4 3-5" />
+        </>
+      ) : (
+        <>
+          <path d="M25 31Q29 36 34 34L39 36L37 31Q39 27 36 24" stroke="#8177e9" />
+          <path d="M15 27Q10 15 23 15C36 15 36 31 23 31L19 30L13 32Z" />
+          <path d="M19 23h.2m3.8 0h.2m3.8 0h.2" strokeWidth="2" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function sourceText(r: Reference) {
   return r.kind === 'chat' ? '来自 Fasrun 对话 · ' + r.title : r.label;
 }
-const providers = ['GitHub', 'Jira', 'Linear', '飞书'];
+const providers = ['GitHub', 'Jira', '飞书'];
 function providerName(id: string) {
   return (
     [...providers, 'GitLab', 'Gitee'].find((name) => name.toLowerCase() === id.toLowerCase()) ??
@@ -560,10 +624,15 @@ function NewWorkForm({
     ) ?? [];
   // The select and the submitted reference must agree, even if the catalog arrived after switching tabs.
   const selectSource = ruleSource || (wizard && sourceKind === 'chat');
-  const reference = chosen ?? (selectSource ? choices[0] : undefined);
+  const selectedSource = chosen
+    ? choices.find((r) => ruleKey(r) === ruleKey(chosen))
+    : selectSource
+      ? choices[0]
+      : undefined;
+  // Rehydrate only from the current authorized catalog. Keep stale IDs for submit validation.
+  const reference = selectedSource ?? chosen;
   const kind = reference?.kind ?? sourceKind;
-  const selectedSource = reference && choices.find((r) => ruleKey(r) === ruleKey(reference));
-  const [preferredProvider, setProvider] = useState(ticketProvider(restored?.reference));
+  const [preferredProvider, setProvider] = useState(restored?.provider ?? ticketProvider(restored?.reference));
   const connected = [
     ...new Set(
       integrations?.map((i) => providerName(i.provider)) ??
@@ -813,11 +882,21 @@ function NewWorkForm({
 
   const branch = (edit && saved?.branch) || data?.branch || '默认分支';
   const location = repo + '@' + branch;
+  const specPr =
+    !!data?.specPrAvailable &&
+    !!(
+      data.specFirst ||
+      activeFlow?.specFirst ||
+      activeFlow?.stepExecutors?.spec_draft ||
+      saved?.stepExecutors?.spec_draft
+    );
+  const specLabel = specPr ? '仅产出规格 PR' : '仅产出站内规格草案';
+  const teamApiWarning = !personal && data?.teamApiReady === false && !clarify && (end !== 'spec_only' || specPr);
   const endLabel = wizard
     ? clarify
       ? '仅澄清输出结论'
       : end === 'spec_only'
-        ? '仅产出规格 PR'
+        ? specLabel
         : '打开 PR 并等待合并'
     : clarify
       ? '澄清分级后结束'
@@ -964,24 +1043,62 @@ function NewWorkForm({
   useEffect(() => {
     if (quick) quick.remember(compactDraft);
     if (composer === 'wizard' && rememberWizard) {
-      rememberWizard({
-        ...compactDraft,
-        processTemplateKey: process,
-        editorState: { direct, kind, reference, query, replans, choice, customId, levelOverride },
-        launch: {
-          ...compactDraft.launch,
-          modelSelection:
-            selection === 'explicit'
-              ? { mode: 'explicit', model, ...(chosenEffort ? { reasoningEffort: chosenEffort } : {}) }
-              : { mode: selection },
-          executor,
-          ...placement,
-          endMode: end,
-          overrideWorkflowExecutors: override,
+      rememberWizard(
+        {
+          ...compactDraft,
+          processTemplateKey: process,
+          maxReplans: Number(replans),
+          editorState: { provider, direct, kind, reference, query, replans, choice, customId, levelOverride },
+          launch: {
+            ...compactDraft.launch,
+            modelSelection:
+              selection === 'explicit'
+                ? { mode: 'explicit', model, ...(chosenEffort ? { reasoningEffort: chosenEffort } : {}) }
+                : { mode: selection },
+            executor,
+            ...placement,
+            endMode: end,
+            overrideWorkflowExecutors: override,
+          },
         },
-      });
+        dirty || !direct,
+      );
     }
-  });
+  }, [
+    dirty,
+    quick,
+    composer,
+    rememberWizard,
+    teamId,
+    repo,
+    title,
+    goal,
+    workType,
+    callMode,
+    level,
+    clarify,
+    process,
+    provider,
+    direct,
+    kind,
+    reference,
+    query,
+    replans,
+    choice,
+    customId,
+    levelOverride,
+    selection,
+    model,
+    chosenEffort,
+    executor,
+    nodeId,
+    pool,
+    saved?.poolScope,
+    data?.supportsPoolScope,
+    end,
+    override,
+    edit,
+  ]);
   function reset() {
     setCarried(false);
     setRefQuery('');
@@ -1175,6 +1292,16 @@ function NewWorkForm({
       );
       return;
     }
+    if (
+      single &&
+      selection === 'explicit' &&
+      !clarify &&
+      (specPr || (!override && roles?.ai_review)) &&
+      !reported?.some((m) => m.id === model)
+    ) {
+      fail(4, '所选执行器的在线节点未上报该模型，请刷新选项或更换模型。', '[aria-label="模型 ID"],[aria-label=模型]');
+      return;
+    }
     // Coalesce synchronous submissions. The host owns the in-flight lock and
     // may batch its busy updates if the request fails immediately.
     submitting.current = true;
@@ -1244,6 +1371,7 @@ function NewWorkForm({
     setKind('ticket');
   }
   const tickets = choices.filter((r) => connected.includes(provider) && ticketProvider(r) === provider);
+  const disconnected = !connected.includes(provider) && !!data && !loading && !failed;
   const shownTickets = query.trim() ? tickets.filter((r) => matches.includes(r)) : tickets;
   async function syncPlatform() {
     if (!syncTickets || syncing) return;
@@ -1310,28 +1438,30 @@ function NewWorkForm({
       ) : wizard && kind === 'ticket' ? (
         <div className="wc-ticket-picker">
           <div role="group" aria-label="工单平台">
-            {[...new Set([...providers, ...connected])].map((name) => (
-              <button
-                type="button"
-                key={name}
-                disabled={!connected.includes(name)}
-                aria-pressed={connected.includes(name) && provider === name}
-                onClick={() => {
-                  if (provider === name) return;
-                  setProvider(name);
-                  setReference(undefined);
-                  setQuery('');
-                  setError('');
-                }}
-              >
-                {name}
-                {connected.includes(name) ? (
-                  <small> · 已接入 ({choices.filter((r) => ticketProvider(r) === name).length})</small>
-                ) : (
-                  ' · 未接入'
-                )}
-              </button>
-            ))}
+            <div className="wc-ticket-platforms">
+              {[...new Set([...providers, ...connected])].map((name) => (
+                <button
+                  type="button"
+                  key={name}
+                  disabled={!connected.includes(name)}
+                  aria-pressed={connected.includes(name) && provider === name}
+                  onClick={() => {
+                    if (provider === name) return;
+                    setProvider(name);
+                    setReference(undefined);
+                    setQuery('');
+                    setError('');
+                  }}
+                >
+                  {name}
+                  {connected.includes(name) ? (
+                    <small> · 已接入 ({choices.filter((r) => ticketProvider(r) === name).length})</small>
+                  ) : (
+                    ' · 未接入'
+                  )}
+                </button>
+              ))}
+            </div>
             {syncTickets && syncable.length > 0 && (
               <button
                 type="button"
@@ -1341,6 +1471,11 @@ function NewWorkForm({
               >
                 {syncing ? '同步中…' : '↻ 同步最新工单'}
               </button>
+            )}
+            {data?.canManageIntegrations && (
+              <a className="wc-ticket-settings" href="/admin/integrations" target="_blank" rel="noreferrer">
+                去连接器配置 ↗
+              </a>
             )}
           </div>
           {syncStatus && <span role="status">{syncStatus}</span>}
@@ -1352,43 +1487,76 @@ function NewWorkForm({
               </button>
             </div>
           )}
-          <a href="/admin/integrations" target="_blank" rel="noreferrer">
-            去连接器配置 ↗
-          </a>
-          <input
-            type="search"
-            className="field-input"
-            aria-label="搜索工单"
-            placeholder="输入工单号或关键词"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <div role="group" aria-label="关联工单">
-            {loading ? (
-              '正在加载仓库选项…'
-            ) : failed ? (
-              <button type="button" onClick={reload}>
-                重新加载
-              </button>
-            ) : !shownTickets.length ? (
-              <span role="status">{tickets.length ? '没有匹配的工单' : provider + ' 暂无可关联工单'}</span>
+          <div className={disconnected ? 'wc-ticket-offline' : undefined}>
+            <div className="wc-ticket-search">
+              <Search size={16} aria-hidden />
+              <input
+                type="search"
+                className="field-input"
+                aria-label="搜索工单"
+                placeholder="输入工单号或关键词"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                disabled={disconnected}
+              />
+              {disconnected && <span>需先接入</span>}
+            </div>
+            {disconnected ? (
+              <div className="wc-ticket-guide">
+                <div aria-hidden="true" className="wc-ticket-mark">
+                  <ProviderLogo
+                    platform={provider === 'Jira' ? 'jira' : provider === '飞书' ? 'feishu' : 'github'}
+                    size={23}
+                  />
+                  <svg viewBox="0 0 70 70" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.6">
+                    <path d="M61 5l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM15 54l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" />
+                  </svg>
+                </div>
+                <div>
+                  <strong>{provider} 暂无可关联工单</strong>
+                  <p>
+                    当前团队尚未接入 {provider} 连接器，
+                    {data?.canManageIntegrations ? '完成授权配置后即可检索并关联工单。' : '请联系管理员完成授权配置。'}
+                  </p>
+                  <SourceActions label="工单" reload={reload} back={backToDirect}>
+                    {data?.canManageIntegrations && (
+                      <a className="wc-source-primary" href="/admin/integrations" target="_blank" rel="noreferrer">
+                        <Plug size={14} aria-hidden />
+                        立即配置 {provider} 连接器 ↗
+                      </a>
+                    )}
+                  </SourceActions>
+                </div>
+              </div>
             ) : (
-              shownTickets.map((r) => (
-                <button
-                  type="button"
-                  key={ruleKey(r)}
-                  aria-pressed={reference?.id === r.id}
-                  title={r.title}
-                  onClick={() => {
-                    if (reference?.id === r.id) {
-                      setReference(undefined);
-                      setQuery('');
-                    } else chooseReference(r);
-                  }}
-                >
-                  {ticketLabel(r, repo)}
-                </button>
-              ))
+              <div role="group" aria-label="关联工单">
+                {loading ? (
+                  '正在加载仓库选项…'
+                ) : failed ? (
+                  <button type="button" onClick={reload}>
+                    重新加载
+                  </button>
+                ) : !shownTickets.length ? (
+                  <span role="status">{tickets.length ? '没有匹配的工单' : provider + ' 暂无可关联工单'}</span>
+                ) : (
+                  shownTickets.map((r) => (
+                    <button
+                      type="button"
+                      key={ruleKey(r)}
+                      aria-pressed={reference?.id === r.id}
+                      title={r.title}
+                      onClick={() => {
+                        if (reference?.id === r.id) {
+                          setReference(undefined);
+                          setQuery('');
+                        } else chooseReference(r);
+                      }}
+                    >
+                      {ticketLabel(r, repo)}
+                    </button>
+                  ))
+                )}
+              </div>
             )}
           </div>
           {selectedSource && (
@@ -1422,36 +1590,44 @@ function NewWorkForm({
             </label>
           )}
         </div>
-      ) : wizard && kind === 'chat' && data && !choices.length && !loading && !failed ? (
-        <div className="wc-rule-field">
-          <span>当前团队和仓库暂无本人可关联的授权对话。</span>
-          <div className="wc-rule-info">
-            {openAssistant && (
-              <button type="button" onClick={openAssistant}>
-                打开 AI 助手发起新对话（⌘J）
-              </button>
-            )}
-            <button type="button" onClick={reload}>
-              ↻ 刷新对话列表
-            </button>
-            <button type="button" onClick={backToDirect}>
-              切回站内直提
-            </button>
-          </div>
-        </div>
-      ) : ruleSource && data && !choices.length && !loading && !failed ? (
-        <div className="wc-rule-field">
-          <span>当前仓库暂无已启用的定时规则、Webhook 规则或已受理的 Webhook 事件。</span>
-          <div className="wc-rule-info">
-            <a href="/admin/proactive" target="_blank" rel="noreferrer">
-              前往配置定时 / Webhook 规则 ↗
-            </a>
-            <button type="button" className="mini-chip" onClick={reload}>
-              ↻ 刷新规则列表
-            </button>
-            <button type="button" className="mini-chip" onClick={backToDirect}>
-              切回站内直提
-            </button>
+      ) : (ruleSource || (wizard && kind === 'chat')) && data && !choices.length && !loading && !failed ? (
+        <div className={ruleSource ? 'wc-rule-field' : undefined}>
+          <div className="wc-source-empty">
+            <SourceArt rule={ruleSource} />
+            <div>
+              {ruleSource ? (
+                <>
+                  <strong>当前仓库暂无可关联的规则或事件。</strong>
+                  <p>
+                    {data.canManageAutomation
+                      ? '当前仓库暂无已启用的定时规则、Webhook 规则或已受理的 Webhook 事件。'
+                      : '你没有规则管理权限，请联系团队管理员。'}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <strong>当前团队和仓库暂无本人可关联的授权对话。</strong>
+                  <p>{openAssistant && '请通过 AI 助手发起新对话，或'}刷新列表、切回站内直提方式。</p>
+                </>
+              )}
+              <SourceActions label={ruleSource ? '规则' : '对话'} reload={reload} back={backToDirect}>
+                {ruleSource
+                  ? data.canManageAutomation && (
+                      <a className="wc-source-primary" href="/admin/proactive" target="_blank" rel="noreferrer">
+                        <Settings size={13} aria-hidden />
+                        前往配置定时 / Webhook 规则 ↗
+                      </a>
+                    )
+                  : openAssistant && (
+                      <button className="wc-source-primary" type="button" onClick={openAssistant}>
+                        <svg aria-hidden="true" viewBox="0 0 24 24">
+                          <path d="M14 4Q15 12 22 13Q15 14 14 22Q13 14 6 13Q13 12 14 4ZM5 2V8M2 5H8" />
+                        </svg>
+                        打开 AI 助手发起新对话 <kbd>⌘J</kbd>
+                      </button>
+                    )}
+              </SourceActions>
+            </div>
           </div>
         </div>
       ) : selectSource ? (
@@ -1884,22 +2060,24 @@ function NewWorkForm({
         <button type="button" className="mini-chip" disabled={loading} onClick={reload}>
           {loading ? '刷新中…' : '↻ 刷新选项'}
         </button>
-        <a href="/knowledge" target="_blank" rel="noreferrer">
-          去知识与工作流调整{' '}
-          <svg
-            aria-hidden="true"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M7 17 17 7M7 7h10v10" />
-          </svg>
-        </a>
+        {data?.canManageKnowledge && (
+          <a href="/knowledge" target="_blank" rel="noreferrer">
+            去知识与工作流调整{' '}
+            <svg
+              aria-hidden="true"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M7 17 17 7M7 7h10v10" />
+            </svg>
+          </a>
+        )}
       </div>
     </div>
   ) : (
@@ -1957,6 +2135,11 @@ function NewWorkForm({
   const executionFields = (
     <>
       {wizard && billingFields}
+      {wizard && teamApiWarning && (
+        <div role="status" className="policy-note">
+          团队 API 凭据未就绪。请联系管理员为当前组织配置模型网关凭据后刷新选项，或切换到个人订阅。
+        </div>
+      )}
       {wizard && showOverride && (
         <label className="wc-single-toggle">
           <span>
@@ -1978,7 +2161,7 @@ function NewWorkForm({
             <br />
             {workflowSummary(activeFlow.stepExecutors, ' → ')}
             <br />
-            <a href="/knowledge">前往知识与工作流调整</a>
+            {data?.canManageKnowledge && <a href="/knowledge">前往知识与工作流调整</a>}
           </div>
           <label>
             <input type="checkbox" checked={override} onChange={(event) => setOverride(event.currentTarget.checked)} />{' '}
@@ -2207,7 +2390,7 @@ function NewWorkForm({
         {(
           [
             ['open_pr', '打开 PR 并等待合并', '默认 · 按仓库审批策略合并'],
-            ['spec_only', '仅产出规格 PR', '停在规格阶段，不编码'],
+            ['spec_only', specLabel, specPr ? '规格 PR 合入后结束，不编码' : '人工确认后结束，不开 PR、不编码'],
             ['clarify_only', '仅澄清输出结论', '不产生代码改动'],
           ] as const
         ).map(([value, title, detail]) => {
@@ -2801,7 +2984,8 @@ function NewWorkForm({
                       editing={!!edit}
                       branch={branch}
                       selectedNode={nodeId ? (machine?.online ?? false) : undefined}
-                      specFirst={!!activeFlow?.specFirst || !!checks?.includes('spec-first')}
+                      specFirst={specPr}
+                      teamApiWarning={teamApiWarning}
                       teamId={teamId}
                       loadBudget={personal ? undefined : loadBudget}
                       personal={personal}

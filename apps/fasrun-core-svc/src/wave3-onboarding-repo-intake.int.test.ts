@@ -758,7 +758,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(
       (await request<{ authorizationRecordId: string }>(works + '/' + created.work.id)).authorizationRecordId,
     ).toMatch(/^auth_/);
-    const raw = JSON.stringify({ action: 'opened', repository: { full_name: repo }, issue: issue(1) });
+    const raw = JSON.stringify({
+      action: 'opened',
+      repository: { full_name: repo },
+      issue: { ...issue(1), body: '@fasrun 请处理' },
+    });
     const webhook = (signature: string) =>
       connect!.server.inject({
         url: '/webhooks/github?orgId=' + orgId + '&integrationId=' + id,
@@ -1697,6 +1701,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         wave4 = true;
         const dual = {
           ...pinned(nodeId),
+          maxReplans: 2,
           launch: {
             ...pinned(nodeId).launch,
             reference: { ...launch.reference, writeback: true },
@@ -1720,6 +1725,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           memberId,
           409,
         );
+        const invalidModel = await request(
+          works,
+          {
+            ...dual,
+            launch: {
+              ...dual.launch,
+              executor: 'codex',
+              modelSelection: { mode: 'explicit', model: 'gpt-custom-unreported' },
+            },
+          },
+          memberId,
+          409,
+        );
+        expect(JSON.stringify(invalidModel)).toContain('在线节点未上报该模型');
         const self = (await request<{ work: { id: string } }>(works, dual, memberId, 201)).work.id;
         const key = (await request<{ workKey: string }>(works + '/' + self)).workKey;
         const path = works + '/' + self;
@@ -1917,7 +1936,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           );
         }
         await request(path + '/repair-pr', {});
-        expect(await request(path)).toMatchObject({ status: 'needs_human' });
+        expect(await request(path)).toMatchObject({ status: 'needs_human', replanCount: 2 });
+        expect((await context(self)).availableActions).not.toContain('retry');
         expect(stages).toHaveLength(7);
         expect(prs.size).toBe(2);
         const restorePolicy = new pg.Pool({ connectionString: db.ownerUrl });
@@ -2039,6 +2059,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         201,
       );
       await resolveGate(clarification.work.id, 'waiting_input', 'confirm');
+      const clarificationTodos = await request<{
+        items: { workId: string; decisionCard: { blockingReason: string } }[];
+      }>('entry/v1/todos?status=pending');
+      expect(
+        clarificationTodos.items.find((t) => t.workId === clarification.work.id)?.decisionCard.blockingReason,
+      ).toContain('待补项');
       await resolveGate(clarification.work.id, 'acceptance', 'approve');
       expect(await request(works + '/' + clarification.work.id)).toMatchObject({ status: 'completed' });
       expect((await context(clarification.work.id)).runs).toHaveLength(0);

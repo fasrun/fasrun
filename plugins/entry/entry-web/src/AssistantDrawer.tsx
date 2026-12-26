@@ -719,6 +719,7 @@ export function ContextAssistantDrawer({
   return (
     <SlideOverDrawer
       title="Fasrun 助手"
+      layout="panel"
       onClose={onClose}
       testId="context-assistant-drawer"
       actions={

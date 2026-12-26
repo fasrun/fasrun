@@ -14,6 +14,7 @@ import {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const options: ComponentProps<typeof StepAssignments>['options'] = {
   branch: 'main',
+  canManageKnowledge: true,
   references: [],
   knowledge: [],
   nodes: [

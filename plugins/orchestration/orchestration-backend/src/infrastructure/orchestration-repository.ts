@@ -201,6 +201,7 @@ export interface OrchestrationRepository {
   listWorks(orgId: string, options?: { readonly sort?: WorkSortMode | undefined }): Promise<readonly WorkRecord[]>;
   listActiveWorksByTriggerMember(orgId: string, triggerMemberId: string): Promise<readonly WorkRecord[]>;
   insertWork(input: {
+    readonly description?: string | null;
     readonly orgId: string;
     readonly projectId: string;
     readonly sourceEventKey: string;
@@ -568,6 +569,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             projectId: input.projectId,
             sourceEventKey: input.sourceEventKey,
             title: input.title,
+            description: input.description ?? null,
             ...(input.workType ? { workType: input.workType } : {}),
             ...(input.source ? { source: input.source } : {}),
             ...(input.callMode ? { callMode: input.callMode } : {}),

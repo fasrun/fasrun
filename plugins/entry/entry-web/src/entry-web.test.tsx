@@ -281,7 +281,9 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     );
     try {
       expect(container.textContent).toContain('飞书 · 未送达');
-      expect(container.querySelector('[data-testid="context-assistant-drawer"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="context-assistant-drawer"]')?.getAttribute('data-layout')).toBe(
+        'panel',
+      );
       expect(container.textContent).toContain('周景行 经助手');
       expect(container.textContent).not.toContain('需要平台管理员接入模型网关');
 

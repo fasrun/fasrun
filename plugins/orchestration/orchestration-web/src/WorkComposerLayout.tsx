@@ -110,6 +110,7 @@ export function ComposerSummary({
   loadBudget,
   personal,
   credentialReady,
+  teamApiWarning,
   flowName,
   gates,
   level,
@@ -133,6 +134,7 @@ export function ComposerSummary({
   loadBudget: CreateWorkPageProps['loadBudget'];
   personal: boolean;
   credentialReady: boolean;
+  teamApiWarning?: boolean;
   flowName: string;
   gates: ReactNode;
   level: WorkLaunch['specLevel'];
@@ -217,6 +219,11 @@ export function ComposerSummary({
           {personal && !editing && (
             <div className="wc-credential">
               本地凭据状态：<b data-alert={!credentialReady}>{credentialReady ? '已就绪' : '暂不可用'}</b>
+            </div>
+          )}
+          {teamApiWarning && (
+            <div className="wc-credential">
+              <b data-alert>团队 API 凭据未就绪，请联系管理员配置模型网关。</b>
             </div>
           )}
           {!personal && !editing && <BudgetSummary key={teamId} teamId={teamId} load={loadBudget} />}
@@ -519,7 +526,7 @@ export const composerStyles = `
    & .step-card:is(:first-child,:nth-child(3),:nth-child(4)) .seg-tab.active{color:var(--fasrun-brand-600);font-weight:600}
    & .ticket-match-bar{color:var(--wizard-secondary);padding:9px 11px;font:400 12px/1.5 var(--composer-font)}
    & .step-card:first-child .seg-tab:focus:not(:focus-visible){box-shadow:none;outline:none}
-   & .wc-ticket-picker{display:grid;gap:8px;color:var(--wizard-secondary);font-size:12px}
+   & .wc-ticket-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;color:var(--wizard-secondary);font-size:12px}
    & .wc-ticket-picker [role=group]{display:flex;gap:6px;flex-wrap:wrap;max-height:120px;overflow:auto}
    & .wc-ticket-picker button{background:transparent;color:inherit;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font:400 11.5px/16px var(--composer-font);cursor:pointer;max-width:100%;overflow-wrap:anywhere}
    & .wc-ticket-picker [role=group]:not(:first-child) button{font:400 12px/16px var(--wizard-mono);padding:3px 8px;border-radius:6px;color:var(--fasrun-color-text-primary)}
@@ -527,10 +534,46 @@ export const composerStyles = `
    & .wc-ticket-picker button:disabled{cursor:not-allowed;color:var(--wizard-hint)}
    & .wc-ticket-picker label{display:flex;align-items:center;gap:7px;font:400 12px/20px var(--composer-font)}
    & .wc-ticket-picker input[type=checkbox]{width:14px;height:14px;margin:3px 3px 3px 4px}
-   & .wc-ticket-picker .wc-ticket-sync{margin-left:auto;color:var(--fasrun-brand-600)}
+   & .wc-ticket-picker [aria-label=工单平台]{align-items:flex-start;max-height:none;overflow:visible;flex-wrap:nowrap;min-width:0;gap:10px}
+   & .wc-ticket-platforms{display:flex;align-items:center;gap:6px;flex-wrap:wrap;white-space:nowrap;min-width:0}
+   & .wc-ticket-platforms button{flex:none}
+   & .wc-ticket-picker .wc-ticket-sync{margin-left:auto;white-space:nowrap;color:var(--fasrun-brand-600)}
    & .wc-ticket-picker label,& .wc-ticket-picker input[type=checkbox]{cursor:pointer}
+   & .wc-ticket-settings{line-height:26px;margin-left:auto;text-decoration:none;color:var(--fasrun-color-accent);white-space:nowrap}
+   & .wc-ticket-sync + .wc-ticket-settings{margin-left:0}
+   @media(max-width:540px){
+    & .wc-ticket-picker [aria-label=工单平台]{flex-wrap:wrap;row-gap:6px}
+    & .wc-ticket-picker .wc-ticket-sync{order:1;margin-left:0}
+    & .wc-ticket-platforms{flex:1;gap:4px}
+    & .wc-ticket-picker .wc-ticket-platforms button{padding-inline:5px;font-size:11px}
+    & .wc-ticket-picker .wc-ticket-settings{margin-left:auto}
+   }
+   & .wc-ticket-search{position:relative;display:flex;align-items:center;color:var(--wizard-hint)}
+   & .wc-ticket-search>svg{position:absolute;left:10px;width:14px;height:14px;pointer-events:none}
+   & .wc-ticket-search input.field-input,& .wc-source-actions :is(button,a){box-sizing:border-box;height:28px;min-height:28px}
+   & .wc-ticket-search input.field-input{padding:0 10px 0 32px;width:100%;font-size:12px;border-radius:6px}
+   & .wc-ticket-search span{position:absolute;right:16px;font-size:11px}
+   & .wc-ticket-offline{border:1px solid var(--line);border-radius:10px;padding:16px;background:var(--fasrun-bg-canvas)}
+   & .wc-ticket-offline .wc-ticket-search input.field-input{padding-right:74px;background:var(--fasrun-bg-subtle);border-color:var(--line)}
+   & .wc-ticket-guide{display:flex;align-items:center;gap:20px;margin-top:14px;background:var(--fasrun-color-surface);border:1px solid var(--line);border-radius:12px;padding:20px 22px;color:var(--fasrun-color-text-primary)}
+   & .wc-ticket-guide strong{font:600 14px/1.5 var(--composer-font)}
+   & .wc-ticket-guide p{font:400 13px/1.5 var(--composer-font);margin:5px 0 14px;color:var(--wizard-hint)}
+   & .wc-ticket-mark{position:relative;flex:none;width:60px;height:60px;border-radius:50%;display:grid;place-items:center;border:1.5px dashed color-mix(in srgb,var(--fasrun-color-accent) 35%,transparent);background:color-mix(in srgb,var(--fasrun-color-accent) 5%,transparent)}
+   & .wc-ticket-mark svg:last-child{position:absolute;width:70px;left:-4px;top:-5px;color:#68abff;overflow:visible}
+   @media(max-width:540px){& .wc-ticket-mark{display:none}& .wc-ticket-guide{padding:12px}}
    & .wc-ticket-picker [aria-label=已关联工单]{max-height:none}
    & .wc-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;flex-basis:100%;line-height:1.65}
+   & .wc-source-empty{display:flex;align-items:center;gap:18px;padding:12px 18px;border:1px solid var(--line);border-radius:8px;background:var(--fasrun-bg-canvas);font:400 12px/1.5 var(--composer-font)}
+   & .wc-source-art{flex:none;color:#639bf4}
+   & .wc-source-empty strong{font-size:13px;font-weight:600}
+   & .wc-source-empty p{margin:2px 0 7px;color:var(--wizard-hint);font-size:11px}
+   & .wc-source-actions{display:flex;flex-wrap:wrap;gap:8px}
+   & .wc-source-actions :is(button,a){text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;background:var(--fasrun-color-surface);font:500 11px/1.4 var(--composer-font);color:var(--wizard-secondary);border:1px solid var(--line);box-shadow:0 1px 2px #0f172a12;border-radius:6px;padding:4px 8px}
+   & .wc-source-actions svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+   & .wc-source-actions .wc-source-primary{color:white;background:var(--fasrun-brand-600);border-color:transparent}
+   & .wc-source-actions :is(button,a):hover{border-color:var(--fasrun-color-accent);filter:brightness(.95)}
+   & .wc-source-actions kbd{border:1px solid #ffffff65;background:#ffffff20;border-radius:4px;padding:0 4px;font:inherit}
+   @media(max-width:540px){& .wc-source-art{display:none}}
    & .wc-chat-info{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:8px;font-size:12px;color:var(--fasrun-color-warning);background:color-mix(in srgb,var(--fasrun-color-warning-bg) 37%,transparent)}
    & .wc-chat-info svg{flex:none}
    & .wc-rule-info small{margin-left:auto;font-size:11px;color:var(--wizard-hint)}

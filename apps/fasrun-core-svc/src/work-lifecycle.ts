@@ -1,4 +1,10 @@
-import { readSource, withChatContext, type WriteEvent } from './work-sources.js';
+import {
+  clarificationReport,
+  type referenceContext,
+  type SourceSnapshot,
+  withChatContext,
+  type WriteEvent,
+} from './work-sources.js';
 import { createConnectInboxRepository, type githubClient, type GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
 import { assertHumanApprovalActor } from '@fasrun/plugin-orchestration-backend';
 import { stepRoute, pinnedExecutorIssue } from './work-executors.js';
@@ -85,6 +91,10 @@ type Deps = {
   scheduler: Omit<ExecutionSchedulerDeps, 'repository' | 'onDispatch'>;
   transport: () => NodeGrpcServer | undefined;
   githubEnabled: (orgId: string, repo: string, id: unknown) => Promise<boolean>;
+  launchContext: (
+    work: WorkRecord,
+    launch: ReturnType<typeof WorkLaunchSchema.parse> | undefined,
+  ) => Promise<ReturnType<typeof referenceContext> & { source?: SourceSnapshot }>;
   queueWriteback: (work: WorkRecord, event: WriteEvent) => void;
   completed: (work: WorkRecord) => Promise<void>;
 };
@@ -131,6 +141,7 @@ export function availableActions(
 ): Action[] {
   if (ended(work)) return [];
   const activeSteps = steps.filter((s) => s.cfvId === work.currentCfvId);
+  if (work.replanCount >= work.maxReplans && activeSteps.some((s) => s.metadata['replanExhausted'])) return ['cancel'];
   if (activeSteps.some((s) => s.metadata['paused'] === true)) return ['resume', 'cancel'];
   if (
     work.status === 'executing' &&
@@ -198,6 +209,7 @@ export function createWorkLifecycle(deps: Deps) {
     branch: string | undefined,
     configuredModel: string | undefined,
     stage: Record<string, unknown> = {},
+    suppliedContext?: Awaited<ReturnType<Deps['launchContext']>>,
   ) {
     const { nodeId, run, template, callMode, orgId } = event;
     const repo = work.repo ?? '';
@@ -209,10 +221,25 @@ export function createWorkLifecycle(deps: Deps) {
       if (!(await deps.modelAllowed(work, provider, run.resolvedModel ?? 'cli-default')))
         return '当前模型不符合组织安全策略，请检查模型白名单。';
     }
-    const context =
-      work.source === 'workbench'
-        ? await readSource(createOrchestrationRepository(deps.db), deps.storage, work)
-        : undefined;
+    let context = suppliedContext;
+    if (!context) {
+      const versions = await createOrchestrationRepository(deps.db).listControlFlowVersions(orgId, work.id);
+      const front = versions.findLast((v) => v.phase === 'front');
+      const launch = WorkLaunchSchema.safeParse(front?.planDocument.metadata?.['launch']).data;
+      if (launch && launch.placement !== 'auto') {
+        if (launch.placement.nodeId !== nodeId) return '派工节点与指定节点不一致。';
+        const node = await createEnvironmentRepository(deps.db).findNodeById(orgId, nodeId);
+        const problem = pinnedExecutorIssue(
+          node,
+          work.triggerMemberId,
+          run.executorKey,
+          callMode === 'personal_subscription',
+          template,
+        );
+        if (problem) return problem;
+      }
+      context = await deps.launchContext(work, launch);
+    }
     const key = callMode === 'team_api' ? await issue(event, work, run.resolvedModel ?? configuredModel) : undefined;
     if (typeof key === 'string') return key;
     return (traceId: string, parentSpanId: string, answer = '') => {
@@ -241,7 +268,7 @@ export function createWorkLifecycle(deps: Deps) {
           branchName: run.branchName,
           repo,
           title: redactNodeText(work.title),
-          goal: withChatContext(goal, context),
+          goal: withChatContext(goal, context.source) + context.suffix,
           baseBranch: branch ?? cache?.branch ?? 'main',
           fasfileSummary: redactNodeText(cache?.rawContent, 8192),
           reviewRequested: true,
@@ -446,6 +473,7 @@ export function createWorkLifecycle(deps: Deps) {
         kind: 'spec_review' | 'merge_approval' | 'acceptance' | 'waiting_input' | 'needs_human',
         reason: string,
         ref: string,
+        exhausted = false,
       ) => {
         const question = kind === 'waiting_input';
         const choice = kind === 'needs_human' ? 'retry' : 'approve';
@@ -471,11 +499,13 @@ export function createWorkLifecycle(deps: Deps) {
           decisionCard: {
             blockingReason: redactNodeText(reason),
             allowFreeTextAnswer: question,
-            ...(question ? {} : { recommendedOptionId: choice }),
+            ...(question || exhausted ? {} : { recommendedOptionId: choice }),
             options: question
               ? []
               : [
-                  { id: choice, value: choice, label: choice === 'retry' ? '重试' : '批准', recommended: true },
+                  ...(exhausted
+                    ? []
+                    : [{ id: choice, value: choice, label: choice === 'retry' ? '重试' : '批准', recommended: true }]),
                   { id: 'cancel', value: 'cancel', label: '取消工作', danger: true },
                 ],
           },
@@ -543,6 +573,8 @@ export function createWorkLifecycle(deps: Deps) {
         if (launch?.reference?.kind === 'ticket' && launch.reference.writeback)
           after.push(() => deps.queueWriteback(work, event));
       };
+      let launchContext: ReturnType<Deps['launchContext']> | undefined;
+      const getContext = () => (launchContext ??= deps.launchContext(work, launch));
       const routedLevel = front?.planDocument.metadata?.['specLevel'];
       const specLevel =
         launch?.specLevel ?? (routedLevel === 'small' || routedLevel === 'clarify' ? routedLevel : 'standard');
@@ -556,7 +588,8 @@ export function createWorkLifecycle(deps: Deps) {
         : undefined;
       const defaults = StepExecutorsSchema.parse(definition?.['stepExecutors'] ?? {});
       let specPr = draftStep?.metadata['pr'] as GithubPrSnapshot | undefined;
-      const separateReview = !!(specPr || defaults.ai_review || launch?.stepExecutors?.ai_review);
+      const separateReview =
+        !launch?.overrideWorkflowExecutors && !!(specPr || defaults.ai_review || launch?.stepExecutors?.ai_review);
       const scheduler = createExecutionScheduler({
         ...deps.scheduler,
         isNodeReady: (nodeId) => deps.transport()?.isNodeConnected(nodeId) ?? false,
@@ -581,15 +614,45 @@ export function createWorkLifecycle(deps: Deps) {
         }
         await stopGates();
       };
-      const needHuman = async (s: StepRunRecord, reason: string) => {
-        await setStep(s, 'failed', { paused: false, queueReason: null, summary: reason });
+      const needHuman = async (s: StepRunRecord, reason: string, replanExhausted = false) => {
+        await setStep(s, 'failed', {
+          paused: false,
+          queueReason: null,
+          summary: reason,
+          ...(replanExhausted ? { replanExhausted } : {}),
+        });
         await update({
           phase: s.cfvId === front?.id ? 'front' : 'execution',
           currentCfvId: s.cfvId,
           status: 'needs_human',
         });
-        await gate('needs_human', reason, newId('evt'));
+        await gate('needs_human', reason, newId('evt'), replanExhausted);
       };
+      // One shared work limit for review returns and CI repairs. Queue retries,
+      // transport failures and the initial dispatch do not constitute replans.
+      async function consumeReplan(target: StepRunRecord, reason: string) {
+        const { maxReplans, replanCount } = work!;
+        if (replanCount >= maxReplans) {
+          if (target.metadata['replanExhausted'] && work!.status === 'needs_human') return false;
+          await stopGates();
+          await deps.audit.record(actor, 'orchestration.replan.limit_reached', {
+            workId,
+            maxReplans,
+            replanCount,
+            reason,
+          });
+          await needHuman(target, '已达到最大重规划次数（' + maxReplans + ' 次），请人工处理。', true);
+          return false;
+        }
+        await orch.updateWork({ orgId, workId, replanCount: replanCount + 1 });
+        await deps.audit.record(actor, 'orchestration.replan.consumed', {
+          workId,
+          maxReplans,
+          replanCount: replanCount + 1,
+          reason,
+        });
+        return true;
+      }
       async function dispatch(
         s: StepRunRecord,
         index: number,
@@ -597,11 +660,14 @@ export function createWorkLifecycle(deps: Deps) {
         repair = s.metadata['repair'] as RepairTarget | undefined,
         override?: StepExecutor,
       ) {
+        if (s.metadata['replanExhausted'] && work!.replanCount >= work!.maxReplans)
+          throw new FasrunError(ErrorCodes.CONFLICT, '已达到最大重规划次数，请人工处理。');
         const spec = s.stepId === 'front_draft_spec';
         const reviewing = s.stepId === 'ai_review';
         if (repair && !queued && s.metadata['repair'] === repair) {
           const next = count(s.metadata['repairAttempts']) + 1;
           if (next > policy.maxRepairs) return needHuman(s, '已达到原分支续修上限，请人工处理。');
+          if (!(await consumeReplan(s, 'repair_retry'))) return;
           repair = { ...repair, attempt: next };
         }
         const stageRole: StepExecutorRole = reviewing
@@ -649,7 +715,7 @@ export function createWorkLifecycle(deps: Deps) {
         }
         if (routeConfig.step?.modelPolicy === 'cli_default' && work!.callMode !== 'personal_subscription')
           return needHuman(s, '仅个人订阅可使用本机默认模型');
-        if (requested && launch && launch.placement !== 'auto' && !routeConfig.step) {
+        if (launch && launch.placement !== 'auto') {
           const node = await env.findNodeById(orgId, launch.placement.nodeId);
           const reason = pinnedExecutorIssue(
             node,
@@ -703,7 +769,7 @@ export function createWorkLifecycle(deps: Deps) {
         let result;
         try {
           result = await scheduler.dispatchExecutionRun({
-            independentPlacement: !!routeConfig.step,
+            independentPlacement: !!routeConfig.step && (!launch || launch.placement === 'auto'),
             ...(launch?.placement === 'auto' && launch.poolScope ? { poolScope: launch.poolScope } : {}),
             // Resolve against the same locked node snapshot used to reserve capacity.
             routeCandidates(candidates) {
@@ -832,6 +898,7 @@ export function createWorkLifecycle(deps: Deps) {
               ...(repair ? { resumeBranch: repair.targetBranch, headSha: repair.headSha, diagnostics: repair } : {}),
               ...(specPr?.merged && !spec ? { fetchBaseBeforeAttempt: true } : {}),
             },
+            await getContext(),
           );
           if (typeof send === 'string') {
             await scheduler.completeRunAndRelease({ ...actor, runId: run.id, finalStatus: 'failed' });
@@ -872,6 +939,7 @@ export function createWorkLifecycle(deps: Deps) {
         await setStep(s, result.dispatched ? 'running' : 'pending', {
           traceId,
           rootSpanId,
+          ...(await getContext()).metadata,
           ...assignment,
           assignment,
           ['assignment:' + run.id]: assignment,
@@ -1037,6 +1105,7 @@ export function createWorkLifecycle(deps: Deps) {
         if (previous) {
           const attempt = count(current.metadata['repairAttempts']) + 1;
           if (attempt > policy.maxRepairs) return needHuman(current, '原分支续修已达上限，请人工处理。');
+          if (!(await consumeReplan(current, 'review_return'))) return;
           const target = repairTarget(previous, attempt);
           target.diagnostics.unshift(answer);
           answer = '';
@@ -1050,7 +1119,7 @@ export function createWorkLifecycle(deps: Deps) {
           });
           await setStep(current, 'pending', { diagnosticsRef: data.ref, lastRepairSha: previous.commitSha });
           await dispatch(current, 0, undefined, target);
-        } else await dispatch(current, 0);
+        } else if (await consumeReplan(current, 'review_return')) await dispatch(current, 0);
         return;
       }
       const repair = codeStep?.metadata['repair'] as RepairTarget | undefined;
@@ -1074,6 +1143,10 @@ export function createWorkLifecycle(deps: Deps) {
           (!event.repair && target.metadata['lastRepairSha'] === pr.commitSha)
         )
           return;
+        if (work!.replanCount >= work!.maxReplans) {
+          await consumeReplan(target, 'pr_repair');
+          return;
+        }
         if (attempt > policy.maxRepairs) {
           if (work!.status !== 'needs_human') {
             await stopGates();
@@ -1092,6 +1165,7 @@ export function createWorkLifecycle(deps: Deps) {
           }
           return;
         }
+        if (!(await consumeReplan(target, 'pr_repair'))) return;
         const data = await deps.refs.write!({
           orgId,
           plugin: 'orchestration',
@@ -1367,6 +1441,7 @@ export function createWorkLifecycle(deps: Deps) {
         const fail = async (s: StepRunRecord, reason: string) => {
           await setStep(s, 'failed', { summary: reason });
           answer = reason;
+          if (!(await consumeReplan(current, 'review_rejected'))) return;
           await dispatch(current, count(current.metadata['chainIndex']) + 1);
         };
         if (scope.status === 'running') {
@@ -1869,14 +1944,12 @@ export function createWorkLifecycle(deps: Deps) {
         const clarify = specLevel === 'clarify';
         const needsSpec =
           front.planDocument.steps.some((s) => s.catalogKey === 'gate.spec_review') || launch?.endMode === 'spec_only';
-        const summary = [
-          work.title,
-          repo,
-          launch?.reference?.kind === 'chat' ? withChatContext(goal, await readSource(orch, deps.storage, work)) : goal,
-          redactNodeText(answerText),
-        ]
-          .filter(Boolean)
-          .join('\n');
+        const context = await getContext();
+        const summary = clarify
+          ? clarificationReport(work, goal, context.metadata)
+          : [work.title, repo, withChatContext(goal, context.source) + context.suffix, redactNodeText(answerText)]
+              .filter(Boolean)
+              .join('\n');
         if (
           !clarify &&
           (policy.specFirst ||
@@ -1887,7 +1960,7 @@ export function createWorkLifecycle(deps: Deps) {
         ) {
           let draft: StepRunRecord | undefined;
           for (const item of front.planDocument.steps) {
-            const row = await step(front.id, item, 'pending');
+            const row = await step(front.id, item, 'pending', context.metadata);
             if (item.id === 'front_draft_spec') draft = row;
           }
           if (!draft) return conflict('工作流缺少规格起草步骤');
@@ -1945,7 +2018,8 @@ export function createWorkLifecycle(deps: Deps) {
           const spanId = recorder.generateSpanId();
           const created = await step(front.id, s, pending ? 'waiting_gate' : 'completed', {
             spanId,
-            ...(clarify ? { clarification: summary } : { specRefs: refs, specKeys }),
+            ...context.metadata,
+            ...(clarify ? { clarification: summary, summary } : { specRefs: refs, specKeys }),
           });
           await recorder.recordStepRun({
             ...chain(created),
@@ -1961,8 +2035,7 @@ export function createWorkLifecycle(deps: Deps) {
         await update({ status: 'waiting_human_gate' });
         await gate(
           clarify ? 'acceptance' : 'spec_review',
-          summary +
-            (clarify ? '\n仅澄清，不执行代码。' : '\n待审规格：' + (layers.length === 1 ? '需求' : '需求、设计、任务')),
+          clarify ? summary : summary + '\n待审规格：' + (layers.length === 1 ? '需求' : '需求、设计、任务'),
           front.id,
         );
         return;

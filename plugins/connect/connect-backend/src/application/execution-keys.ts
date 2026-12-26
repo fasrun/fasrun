@@ -38,6 +38,7 @@ export function registerExecutionKeyRoutes(
     const { orgId, workId, executionRunId, actorId } = body;
     const requestId = newId('req');
     try {
+      if (action === 'ready') return { ready: gateway.hasCredential() };
       if (action === 'issue') {
         const { provider, model, ttlSeconds } = body;
         if (!provider || !model || !Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 3600)
@@ -78,7 +79,7 @@ export function registerExecutionKeyRoutes(
   });
 }
 export function createExecutionKeyClient(connectUrl: string | undefined, internalToken: string | undefined) {
-  async function post(action: string, input: Issue | Revoke) {
+  async function post(action: string, input: Issue | Revoke | { orgId: string }) {
     if (!connectUrl || !internalToken) return;
     const response = await fetch(connectUrl.replace(/\/$/, '') + route + '/' + action, {
       method: 'POST',
@@ -92,6 +93,14 @@ export function createExecutionKeyClient(connectUrl: string | undefined, interna
     return response.json();
   }
   return {
+    async ready(orgId: string) {
+      try {
+        const status = (await post('ready', { orgId })) as { ready?: boolean } | undefined;
+        return status?.ready === true;
+      } catch {
+        return false;
+      }
+    },
     async issue(input: Issue): Promise<ExecutionKey | undefined> {
       const result = (await post('issue', input)) as ExecutionKey | undefined;
       if (!result) return;
