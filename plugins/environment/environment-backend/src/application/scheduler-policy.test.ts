@@ -84,6 +84,33 @@ function makeRequest(overrides: Partial<ExecutionDispatchRequest> = {}): Executi
 }
 
 describe('Scheduler policy: personal subscription isolation, quota fallback, and 3-tier concurrency (R-environment-003)', () => {
+  it('applies automatic pool preferences inside the permitted pool, falling back only for soft preferences', () => {
+    const owned = makeNode({ id: 'mine', maxConcurrency: 2, activeRuns: 1 });
+    const shared = makeNode({ id: 'shared', ownerMemberId: 'other' });
+    const dispatch = (poolScope: 'team' | 'personal' | 'all', nodes = [owned, shared]) =>
+      selectNodeForExecution({
+        request: makeRequest({ poolScope, requestedCallMode: 'team_api' }),
+        nodes,
+        concurrency: { orgActiveRuns: 0, activeRunsByTeam: {} },
+        now: NOW,
+      });
+    expect(dispatch('all')).toMatchObject({ dispatched: true, node: { id: 'shared' } });
+    expect(dispatch('personal')).toMatchObject({ dispatched: true, node: { id: 'mine' } });
+    expect(dispatch('personal', [{ ...owned, activeRuns: 2 }, shared])).toMatchObject({
+      dispatched: true,
+      node: { id: 'shared' },
+    });
+    expect(dispatch('team')).toMatchObject({ dispatched: true, node: { id: 'shared' }, callMode: 'team_api' });
+    expect(dispatch('team', [owned, { ...shared, teamIds: ['other-team'] }])).toMatchObject({
+      dispatched: false,
+      queueReason: 'no_online_node',
+    });
+    expect(dispatch('team', [owned, { ...shared, activeRuns: shared.maxConcurrency }])).toMatchObject({
+      dispatched: false,
+      queueReason: 'concurrency_full',
+    });
+  });
+
   it('honors pinned login mode and never falls back to a different node or credential', () => {
     const dispatch = (node: ExecutionNodeRecord, callMode: 'personal_subscription' | 'team_api') =>
       selectNodeForExecution({

@@ -95,7 +95,7 @@ it('retains launch revisions, rejects stale or locked edits and accepts text-onl
       }>();
     expect(await get()).toMatchObject({ configurationStage: 'open', launch });
     const configuration = {
-      launch: { ...launch, specLevel: 'small', endMode: 'spec_only' },
+      launch: { ...launch, poolScope: 'personal', specLevel: 'small', endMode: 'spec_only' },
       workType: 'maintenance',
       callMode: 'team_api',
       processTemplateId: null,
@@ -108,6 +108,17 @@ it('retains launch revisions, rejects stale or locked edits and accepts text-onl
         headers,
         payload: { version, title: '修改查询', description: '按自然月查询', ...patch },
       });
+    expect(
+      (
+        await put(work.version, {
+          configuration: {
+            ...configuration,
+            callMode: 'personal_subscription',
+            launch: { ...launch, poolScope: 'team' },
+          },
+        })
+      ).statusCode,
+    ).toBe(409);
     expect(
       (await put(work.version, { configuration: { ...configuration, launch: { ...launch, branch: 'other' } } }))
         .statusCode,

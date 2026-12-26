@@ -4,9 +4,9 @@ export const markdownStyles = `
     .md-editor :where(button) { border:0; background:none; padding:0; font:inherit; color:inherit; }
     .md-editor :focus-visible:not(textarea) { outline:2px solid var(--accent); outline-offset:-2px; }
     .md-toolbar { color:var(--muted);font-size:11.5px; }
-    .md-modes { display:flex;gap:2px;padding:2px;height:28px;border-radius:7px;background:var(--tint); }
+    .md-modes { display:flex;gap:2px;padding:2px;height:28px;border:1px solid var(--line);border-radius:8px;background:var(--fasrun-bg-canvas); }
     .md-modes button { padding:0 9px;font-weight:500;border-radius:5px; }
-    .md-modes [aria-pressed=true] { color:var(--accent);background:var(--surface);box-shadow:var(--fasrun-shadow-xs); }
+    .md-modes [aria-pressed=true] { font-weight:600;color:var(--fasrun-brand-600);background:var(--surface);box-shadow:var(--fasrun-shadow-xs); }
     .md-tools :is([data-fmt=ul],[data-fmt=ref]) { margin-left:10px;position:relative; }
     .md-tools :is([data-fmt=ul],[data-fmt=ref])::before { content:"";position:absolute;left:-6px;width:1px;height:14px;background:var(--line); }
     .md-editor {
@@ -250,7 +250,11 @@ export const markdownStyles = `
     .md-editor .md-textarea { min-height:0;height:auto;box-shadow:none;border-radius:0; }
     .md-preview,.md-task-text,.md-ref-badge { overflow-wrap:anywhere;min-width:0;max-width:100%; }
     .md-preview .md-task-item input[type=checkbox] { flex:none;width:14px;height:14px;min-height:0; }
-    .md-footer button,.md-empty button { margin-left:6px;color:var(--accent);font-weight:600; }
+    .md-toolbar,.md-empty,.md-footer,.md-textarea::placeholder { color:var(--wizard-hint,var(--fasrun-color-text-muted)); }
+    .md-modes button:not([aria-pressed=true]),.md-tools button:not(:hover) {color:var(--wizard-secondary,var(--muted));}
+    .md-footer button { margin-left:8px;padding:1px 6px;color:var(--fasrun-brand-600);font-weight:600; }
+    .md-empty button { border:1px solid var(--line);border-radius:6px;padding:3px 8px;color:var(--fasrun-color-text-primary);background:var(--surface);font:600 11.5px/16px var(--composer-font); }
+    .md-empty button:hover { background:var(--fasrun-bg-hover); }
     .md-footer-stats { font-variant-numeric:tabular-nums;min-height:19px; }
     .md-footer-stats [data-complete] { line-height:18.5px;padding:2px 6px;color:var(--accent);background:var(--tint);border-radius:6px; }
     .md-footer-stats [data-complete=true] { color:var(--fasrun-color-success,var(--accent)); }

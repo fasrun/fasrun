@@ -2768,7 +2768,13 @@ function Workspace({
             className="app-content-slot"
             key={orgId + teamId}
             onInput={(e) => {
-              if (currentPath === '/works/new' && e.target instanceof Element && e.target.closest('form'))
+              // The wizard compares the draft with its defaults, including changes made without typing.
+              if (
+                currentPath === '/works/new' &&
+                e.target instanceof Element &&
+                e.target.closest('form') &&
+                !e.target.closest('.composer-wizard')
+              )
                 markDirty(true);
             }}
           >

@@ -2383,6 +2383,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return {
       branch: snapshot?.branch || null,
       ...modelOptions,
+      supportsPoolScope: true,
       processes: await workflowCatalog(orgId, binding.defaultProcessTemplateId, processes),
       references,
       knowledge: guidelines.filter((g) => !g.teamId || g.teamId === teamId).map(({ id, title }) => ({ id, title })),
@@ -2399,6 +2400,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     if (setting.autonomyLevel > (await resolveOrgMaxAutonomyLevel(setting.orgId)))
       throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
     const choices = await workCreateOptions(request, teamId, repo);
+    if (launch.poolScope === 'team' && callMode !== 'team_api')
+      throw new FasrunError(ErrorCodes.CONFLICT, '仅团队共享节点需要使用团队 API，不能使用个人订阅。');
+    const poolNodes = launch.poolScope === 'team' ? choices.nodes.filter((n) => !n.owned && n.teamApi) : choices.nodes;
     const decision = workflowDecision(choices.processes, {
       workType: payload.workType,
       specLevel: launch.specLevel,
@@ -2414,7 +2418,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (step.modelPolicy === 'cli_default' && (callMode !== 'personal_subscription' || choices.modelRestricted))
         throw new FasrunError(ErrorCodes.CONFLICT, '当前策略下不可使用本机默认模型');
       const key = step.executor === 'auto' ? choices.executorKey : step.executor;
-      const models = key ? eligibleModels(choices.nodes, key, null, callMode === 'personal_subscription') : undefined;
+      const models = key ? eligibleModels(poolNodes, key, null, callMode === 'personal_subscription') : undefined;
       if (
         !models?.length ||
         (step.modelId &&
@@ -2435,7 +2439,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const executor = launch.executor && launch.executor !== 'auto' ? launch.executor : choices.executorKey;
     if (launch.executor && launch.executor !== 'auto') {
       const reason = executorUnavailable(
-        choices.nodes,
+        poolNodes,
         launch.placement === 'auto' ? null : launch.placement.nodeId,
         launch.executor,
         callMode === 'personal_subscription',
@@ -2448,7 +2452,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         executor &&
         !modelMatchesExecutor(executor, model) &&
         !eligibleModels(
-          choices.nodes,
+          poolNodes,
           executor,
           launch.placement === 'auto' ? null : launch.placement.nodeId,
           callMode === 'personal_subscription',

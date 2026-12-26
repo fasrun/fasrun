@@ -62,6 +62,7 @@ export const WorkLaunchSchema = z
       .strict()
       .optional(),
     branch: z.string().min(1).max(256).optional(),
+    poolScope: z.enum(['all', 'personal', 'team']).optional(),
     placement: z.union([z.literal('auto'), z.object({ nodeId: z.string().trim().min(1).max(128) }).strict()]),
     modelSelection: z
       .discriminatedUnion('mode', [
@@ -85,6 +86,7 @@ export const WorkLaunchSchema = z
     endMode: z.enum(['open_pr', 'spec_only', 'clarify_only']),
   })
   .strict()
+  .refine((l) => !l.poolScope || l.placement === 'auto', '指定节点时不能同时设置自动池范围')
   .refine((l) => (l.specLevel === 'clarify') === (l.endMode === 'clarify_only'), '先澄清只能在澄清分级后结束');
 export type WorkLaunch = z.input<typeof WorkLaunchSchema> & {
   specLevel: z.output<typeof WorkLaunchSchema>['specLevel'];
@@ -200,6 +202,7 @@ export interface WorkCreateOptions {
     }[];
   };
   branch: string | null;
+  supportsPoolScope?: boolean;
   references: {
     kind: NonNullable<WorkLaunch['reference']>['kind'];
     workType?: WorkType;

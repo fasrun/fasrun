@@ -113,6 +113,8 @@ it.each(['light', 'dark'] as const)(
               <CreateWorkPage
                 {...base}
                 composer={mode}
+                requestKey="request-42"
+                loadScheduleAccount={() => Promise.resolve('svc-runner')}
                 loadBudget={() => Promise.resolve({ used: 32, warning: false, organization: false })}
                 loadRequiredChecks={loadRequiredChecks}
                 key={mode}
@@ -144,9 +146,82 @@ it.each(['light', 'dark'] as const)(
                               },
                             ],
                           },
-                          nodes: [],
+                          supportsPoolScope: true,
+                          nodes: [
+                            {
+                              id: 'self',
+                              owned: true,
+                              name: 'local',
+                              online: true,
+                              personal: true,
+                              teamApi: true,
+                              active: 0,
+                              capacity: 2,
+                              executors: [
+                                {
+                                  executorKey: 'codex',
+                                  personalSubscriptionLoggedIn: true,
+                                  models: [
+                                    {
+                                      id: 'reported-codex',
+                                      supportedEfforts: ['medium', 'high'],
+                                      defaultEffort: 'medium',
+                                    },
+                                  ],
+                                },
+                                { executorKey: 'agy', personalSubscriptionLoggedIn: true },
+                                { executorKey: 'claude-code', personalSubscriptionLoggedIn: false },
+                              ],
+                            },
+                            {
+                              id: 'shared',
+                              owned: false,
+                              name: 'runner-02',
+                              online: true,
+                              teamApi: true,
+                              personal: false,
+                              active: 0,
+                              capacity: 4,
+                            },
+                            {
+                              id: 'full',
+                              name: 'busy',
+                              owned: true,
+                              online: true,
+                              teamApi: true,
+                              personal: false,
+                              active: 2,
+                              capacity: 2,
+                            },
+                            {
+                              id: 'offline',
+                              name: 'offline',
+                              owned: false,
+                              online: false,
+                              teamApi: true,
+                              personal: false,
+                              active: 0,
+                              capacity: 2,
+                            },
+                          ],
                           references: [
-                            { repo, kind: 'schedule' as const, label: '夜间巡检', title: '巡检', id: 'same' },
+                            { repo, kind: 'ticket' as const, label: repo + '#214', title: '修复重试', id: 'issue' },
+                            { repo, kind: 'chat' as const, label: '飞书群 · 研发值班', title: '研发值班', id: 'chat1' },
+                            { repo, kind: 'chat' as const, label: '值班交接', title: '值班交接', id: 'chat2' },
+                            {
+                              repo: 'other/repo',
+                              kind: 'chat' as const,
+                              label: '其他项目',
+                              title: '其他项目',
+                              id: 'other',
+                            },
+                            {
+                              repo,
+                              kind: 'schedule' as const,
+                              label: '0 3 * * *（Asia/Taipei · 夜间巡检）',
+                              title: '夜间巡检',
+                              id: 'same',
+                            },
                             { repo, kind: 'webhook' as const, label: '入站通知', title: '通知', id: 'same' },
                           ],
                         }),
@@ -266,7 +341,54 @@ it.each(['light', 'dark'] as const)(
             input.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
           });
         expect(container.querySelector('.wc-summary')?.textContent).toContain('68%');
+        expect(container.querySelector('.wc-placement .wc-stats')?.textContent).toContain('3/4 在线 · 6 空闲槽位');
+        click(container.querySelector('.wc-placement-mode:last-child'));
+        const inline = container.querySelector('[data-testid=create-work-node-self]');
+        expect(inline).toBeTruthy();
+        click(container.querySelector('.wc-pool-expand'));
+        const drawer = container.querySelector('.wc-pool-drawer');
+        expect(container.querySelector('[data-testid=create-work-node-self]')).toBe(inline);
+        expect(drawer?.querySelector('.wc-pool-foot')).toBeNull();
+        expect([...drawer!.querySelectorAll('.wc-pool-group')].map((n) => n.textContent)).toEqual([
+          '我的机器2/2 在线',
+          '团队共享节点1/2 在线',
+        ]);
+        expect([...drawer!.querySelectorAll('.wc-pool-name')].map((n) => n.textContent)).toEqual([
+          'local',
+          'busy',
+          'runner-02',
+          'offline',
+        ]);
+        const local = drawer?.querySelector('[data-testid=drawer-node-self]');
+        expect(local?.getAttribute('aria-pressed')).toBe('true');
+        expect([...local!.querySelectorAll('.wc-pool-badges small')].map((n) => n.textContent)).toEqual([
+          'Claude Code',
+          'Codex',
+          'AGY',
+        ]);
+        expect(drawer?.querySelector('[data-testid=drawer-node-full]')?.textContent).toContain('满载');
+        expect(drawer?.querySelector<HTMLElement>('[data-testid=drawer-node-full] .wc-pool-load i')?.style.width).toBe(
+          '100%',
+        );
+        expect(drawer?.querySelector('[data-testid=drawer-node-offline]:disabled')?.textContent).toContain('离线');
+        click(drawer?.querySelector('[data-testid=drawer-node-shared]'));
+        expect(local?.getAttribute('aria-pressed')).toBe('false');
+        expect(drawer?.querySelector('.wc-stats strong')?.textContent).toBe('runner-02');
+        click(drawer?.querySelector('.wc-stats button'));
+        expect(container.querySelector('[data-testid=create-work-node-self]')).toBe(inline);
+        click(container.querySelector('[data-testid=create-work-node-auto]'));
+        click(container.querySelector('[data-testid=create-work-callmode-personal]'));
+        expect(container.querySelector('.wc-credential')?.textContent).toContain('已就绪');
         click(container.querySelector('.wc-single-toggle input'));
+        expect(container.querySelector('.wc-single-fields [aria-label=模型]')?.textContent).toContain(
+          'reported-codex（节点实报）',
+        );
+        expect(container.querySelector('.wc-single-fields [aria-label=推理强度]')?.textContent).toContain('均衡');
+        click(container.querySelector('[data-testid=create-work-callmode-team]'));
+        click(container.querySelector('[aria-label=自动池范围偏好] button:last-child'));
+        expect(container.querySelector('[aria-label=自动池范围偏好] [aria-pressed=true]')?.textContent).toBe(
+          '仅团队共享节点',
+        );
         expect(container.querySelector('.wc-single-fields')).toBeTruthy();
         click(container.querySelector('.wc-single-toggle input'));
         expect(container.querySelector('.wc-single-fields')).toBeNull();
@@ -276,13 +398,29 @@ it.each(['light', 'dark'] as const)(
         expect(input.value).toBe('');
         click(container.querySelector('.wc-delivery-options button:last-child'));
         expect(container.querySelector('.wc-summary ol')?.textContent).not.toContain('编码');
+        expect([...container.querySelectorAll('.wc-summary ol li')].map((n) => n.firstChild?.textContent)).toEqual([
+          '接收与路由',
+          '上下文澄清',
+          '输出澄清结论',
+        ]);
         click(container.querySelector('.wc-delivery-options button:first-child'));
         expect(container.querySelector('.wc-summary ol')?.textContent).toContain('编码');
         expect(md?.querySelector('.mode-edit')).toBeTruthy();
         click(md?.querySelector('.md-modes button:nth-child(2)'));
         expect(md?.querySelector('.mode-split')).toBeTruthy();
         click(md?.querySelector('.md-empty button'));
-        expect(input.value).toContain('### 验收清单');
+        const inserted = input.value;
+        expect(inserted).toContain('### 验收清单');
+        expect(inserted).toContain('interface SchedulePolicy');
+        expect(inserted).toContain('吸顶分组 + 640px 抽屉');
+        expect(md?.querySelector('.md-footer-stats')?.textContent).toContain('2/3');
+        click(md?.querySelector('.md-preview input:not(:checked)'));
+        expect(md?.querySelector('.md-footer-stats')?.textContent).toContain('3/3');
+        key('z', true);
+        expect(input.value).toBe(inserted);
+        key('z', true);
+        click(md?.querySelector('.md-footer button'));
+        expect(input.value).toBe(inserted);
         expect(md?.querySelector('table')).toBeTruthy();
         key('z', true);
         expect(input.value).toBe('');
@@ -330,7 +468,40 @@ it.each(['light', 'dark'] as const)(
         });
         click(container.querySelector('[data-testid=create-work-submit]'));
         expect(base.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ goal: '引用 #R-sync-001' }));
-        click(tabs[3]);
+        expect(vi.mocked(base.onSubmit).mock.lastCall?.[0].launch?.poolScope).toBe('team');
+        const summary = () => container.querySelector('.step-card .step-summary')?.textContent;
+        click(tabs[1]);
+        const providers = container.querySelectorAll('[aria-label=工单平台] button');
+        expect([...providers].map((n) => n.textContent)).toEqual(['GitHub', 'Jira', 'Linear', '飞书']);
+        expect(summary()).toBe('GitHub · 未选工单');
+        expect(container.querySelector('[aria-label=关联工单]')?.textContent).toBe('GitHub #214');
+        click(providers[2]);
+        expect(summary()).toBe('Linear · 未选工单');
+        expect(container.querySelector('[aria-label=关联工单] button')).toBeNull();
+        expect(container.querySelector('.wc-ticket-picker input:disabled')).toBeTruthy();
+        await check();
+        click(tabs[2]);
+        expect(summary()).toBe('飞书群 · 研发值班');
+        expect(container.querySelector('.wc-chat-info')?.textContent).toContain('仅读取已授权会话上下文');
+        click(container.querySelector('[aria-label=关联对话上下文]'));
+        expect([...container.querySelectorAll('[role=option]')].map((o) => o.textContent)).toEqual([
+          '飞书群 · 研发值班',
+          '值班交接',
+        ]);
+        click([...container.querySelectorAll('[role=option]')].find((o) => o.textContent === '值班交接'));
+        expect(summary()).toBe('值班交接');
+        await check();
+        click(container.querySelector('[data-testid=create-work-submit]'));
+        expect(vi.mocked(base.onSubmit).mock.lastCall?.[0].launch?.reference).toEqual({ kind: 'chat', id: 'chat2' });
+        await act(async () => {
+          click(tabs[3]);
+          await Promise.resolve();
+        });
+        expect(container.querySelector('[aria-label="定时 / Webhook 规则"][role=combobox]')?.textContent).toContain(
+          '[Cron] 夜间巡检 (0 3 * * *)',
+        );
+        expect(container.querySelector('.wc-rule-info')?.textContent).toContain('svc-runner');
+        expect(container.querySelector('.wc-rule-info')?.textContent).toContain('request-42');
         await check();
         for (const [kind, label] of [
           ['schedule', '夜间巡检'],
@@ -347,7 +518,44 @@ it.each(['light', 'dark'] as const)(
         await Promise.resolve();
         click(container.querySelector('[data-testid=create-work-submit]'));
         expect(vi.mocked(base.onSubmit).mock.lastCall?.[0].launch?.reference).toBeUndefined();
+        click(tabs[1]);
+        click(container.querySelector('[aria-label=工单平台] button'));
+        click(container.querySelector('[aria-label=关联工单] button'));
+        click([...document.querySelectorAll('button')].find((n) => n.textContent === '确认更新'));
+        expect(summary()).toBe('GitHub #214');
+        await Promise.resolve();
+        click(container.querySelector('[data-testid=create-work-submit]'));
+        expect(vi.mocked(base.onSubmit).mock.lastCall?.[0]).toMatchObject({
+          title: '修复重试',
+          launch: { reference: { kind: 'ticket', id: 'issue' } },
+        });
       }
+      await act(async () => {
+        root.render(
+          <FasrunThemeProvider theme={theme}>
+            <CreateWorkPage {...base} key="rule-example" composer="wizard" initialTitle="每日巡检" />
+          </FasrunThemeProvider>,
+        );
+        await Promise.resolve();
+      });
+      const sourceTabs = container.querySelectorAll('[aria-label=来源] button');
+      click(sourceTabs[3]);
+      expect(container.querySelector('.wc-rule-field')?.textContent).toContain(
+        '[Cron] 每日 03:00 依赖安全巡检 (0 3 * * *)',
+      );
+      expect(container.querySelector('.wc-rule-info')?.textContent).toContain('cron:sec-audit:20261225');
+      click(container.querySelector('.wc-rule-field [role=combobox]'));
+      click([...container.querySelectorAll('[role=option]')].find((n) => n.textContent?.includes('Sentry')));
+      expect(container.querySelector('.wc-rule-info')?.textContent).toContain('wh:sentry:issue_98421');
+      await check();
+      const calls = vi.mocked(base.onSubmit).mock.calls.length;
+      click(container.querySelector('[data-testid=create-work-submit]'));
+      expect(container.textContent).toContain('示例规则仅供预览');
+      expect(base.onSubmit).toHaveBeenCalledTimes(calls);
+      click(sourceTabs[0]);
+      click(container.querySelector('[data-testid=create-work-submit]'));
+      expect(base.onSubmit).toHaveBeenCalledTimes(calls + 1);
+      expect(vi.mocked(base.onSubmit).mock.lastCall?.[0].launch?.reference).toBeUndefined();
     } finally {
       act(() => root.unmount());
       container.remove();

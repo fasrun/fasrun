@@ -1,32 +1,90 @@
 import { useState, useEffect } from 'react';
 import { List, Search, SlideOverDrawer } from '@fasrun/ui';
-import type { WorkCreateOptions, WorkExecutor } from '@fasrun/plugin-orchestration-common';
+import type { WorkCreateOptions, WorkExecutor, WorkLaunch } from '@fasrun/plugin-orchestration-common';
 import type { CreateWorkPageProps } from './CreateWorkPage.js';
 
 type NodeItem = WorkCreateOptions['nodes'][number];
 type Details = NonNullable<CreateWorkPageProps['loadMachineDetails']>;
 const names: Record<WorkExecutor, string> = { 'claude-code': 'Claude Code', codex: 'Codex', agy: 'AGY' };
+const executorOrder = Object.keys(names) as WorkExecutor[];
 const selectable = (n: NodeItem) => n.online && (n.teamApi || n.personal);
 const available = (n: NodeItem) => selectable(n) && n.active < n.capacity;
 const rank = (n: NodeItem) => (available(n) ? 0 : n.online ? 1 : 2);
 const owner = (n: NodeItem) => (n.owned ? '我的机器' : '团队共享节点');
 const free = (n: NodeItem) => n.capacity - n.active;
 
+type Scope = NonNullable<WorkLaunch['poolScope']>;
+const scopes = { all: '全部可用池', personal: '优先我的机器', team: '仅团队共享节点' } as const;
+export function PoolScope({
+  scope,
+  change,
+  personal,
+}: {
+  scope: Scope;
+  change: (next: Scope) => void;
+  personal: boolean;
+}) {
+  return (
+    <div className="wc-scope" role="group" aria-label="自动池范围偏好">
+      <strong>自动池范围偏好：</strong>
+      <div>
+        {(Object.keys(scopes) as Scope[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={scope === k}
+            disabled={k === 'team' && personal}
+            title={k === 'team' && personal ? '个人订阅仅能使用自己的机器，请先切换到团队 API。' : undefined}
+            onClick={() => change(k)}
+          >
+            {scopes[k]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+function platform(value?: string) {
+  if (!value) return '';
+  const [os, arch] = value.split('/');
+  if (!os || !arch) return value;
+  const label = ({ darwin: 'macOS', linux: 'Linux', win32: 'Windows' } as Record<string, string>)[os] ?? os;
+  return label + ' ' + (arch === 'x64' ? 'x86_64' : arch);
+}
 export function ComposerNodes({
   nodes,
   selected,
   choose,
   required,
   load,
+  scope,
+  change,
+  personal,
 }: {
   nodes: readonly NodeItem[];
   selected: NodeItem | undefined;
   choose: (node?: NodeItem) => void;
   required: WorkExecutor[];
   load: Details | undefined;
+  scope: Scope;
+  change: (next: Scope) => void;
+  personal: boolean;
 }) {
   const [picking, setPicking] = useState(false);
   const specific = picking || !!selected;
+  const [lastId, setLastId] = useState<string>();
+  const candidates = nodes.filter(
+    (n) =>
+      available(n) &&
+      (personal ? n.personal : n.teamApi) &&
+      required.every(
+        (key) =>
+          !n.executors ||
+          n.executors.some((e) => e.executorKey === key && (!personal || e.personalSubscriptionLoggedIn)),
+      ),
+  );
+  const preview =
+    selected ?? candidates.find((n) => n.id === lastId) ?? candidates.find((n) => n.owned) ?? candidates[0];
   const online = nodes.filter((n) => n.online);
   const status = online.length + '/' + nodes.length + ' 在线';
   const slots = nodes.filter(available).reduce((s, n) => s + free(n), 0);
@@ -35,7 +93,7 @@ export function ComposerNodes({
     <div className="wc-placement">
       <div className="wc-stats">
         <strong>执行机器与调度模式</strong>
-        <small>{summary}</small>
+        <span>{summary}</span>
       </div>
       <div className="wc-placement-options">
         <button
@@ -44,6 +102,7 @@ export function ComposerNodes({
           aria-pressed={!specific}
           data-testid="create-work-node-auto"
           onClick={() => {
+            if (selected) setLastId(selected.id);
             choose();
             setPicking(false);
           }}
@@ -53,16 +112,24 @@ export function ComposerNodes({
           </span>
           按团队策略与实时负载自动路由至健康节点。
         </button>
-        <button type="button" className="wc-placement-mode" aria-pressed={specific} onClick={() => setPicking(true)}>
+        <button
+          type="button"
+          className="wc-placement-mode"
+          aria-pressed={specific}
+          onClick={() => {
+            setPicking(true);
+            if (!selected && preview) choose(preview);
+          }}
+        >
           <span>
             指定执行节点<small>{nodes.length} 台</small>
           </span>
-          {selected ? (
+          {preview ? (
             <>
-              <strong>{selected.name}</strong> · {owner(selected)}
+              <strong>{preview.name}</strong> · {owner(preview)}
             </>
           ) : (
-            '选择后生效，未选时自动调度'
+            '未选'
           )}
         </button>
       </div>
@@ -77,7 +144,7 @@ export function ComposerNodes({
           poolStatus={online.length + ' 在线 · ' + slots + ' 空闲槽位'}
         />
       ) : (
-        <div className="wc-route">自动池范围由团队策略决定，暂不支持指定个人或共享节点池。</div>
+        <PoolScope scope={scope} change={change} personal={personal} />
       )}
     </div>
   );
@@ -91,16 +158,11 @@ function NodePicker({
   required,
   summary,
   poolStatus,
-}: Parameters<typeof ComposerNodes>[0] & { summary: string; poolStatus: string }) {
-  const [query, setQuery] = useState('');
-  const [scope, setScope] = useState('全部');
-  const [idle, setIdle] = useState(false);
-  const [cards, setCards] = useState(false);
+}: Omit<Parameters<typeof ComposerNodes>[0], 'scope' | 'personal' | 'change'> & {
+  summary: string;
+  poolStatus: string;
+}) {
   const [drawer, setDrawer] = useState(false);
-  const [panelHeight, setPanelHeight] = useState(0);
-  const [arch, setArch] = useState('');
-  const [executor, setExecutor] = useState('');
-  const [sort, setSort] = useState('smart');
   const [meta, setMeta] = useState<Map<string, Awaited<ReturnType<Details>>[number]>>();
   useEffect(() => {
     if (!load || !nodes.length) return;
@@ -116,18 +178,95 @@ function NodePicker({
       });
     return () => controller.abort();
   }, [load, nodes]);
-  const architectures = [...new Set(nodes.map((n) => meta?.get(n.id)?.osArch).filter((s): s is string => !!s))];
+  const missing = selected?.executors
+    ? required.filter((key) => !selected.executors?.some((e) => e.executorKey === key))
+    : [];
+  return (
+    <>
+      <NodePanel
+        nodes={nodes}
+        selected={selected}
+        choose={choose}
+        required={required}
+        meta={meta}
+        poolStatus={poolStatus}
+        open={() => setDrawer(true)}
+      />
+      {drawer && (
+        <div className="wc-pool-drawer" onKeyDown={(e) => e.stopPropagation()}>
+          <SlideOverDrawer
+            title={'执行节点全览（' + nodes.length + ' 台）'}
+            subtitle={summary + ' · 点击在线节点即回填第 2 步'}
+            layout="panel"
+            onClose={() => setDrawer(false)}
+          >
+            <NodePanel
+              nodes={nodes}
+              selected={selected}
+              choose={choose}
+              required={required}
+              meta={meta}
+              poolStatus={poolStatus}
+              drawer
+            />
+            <div className="wc-stats">
+              <span aria-live="polite">
+                当前已选：<strong>{selected?.name ?? '自动调度'}</strong>
+              </span>
+              <button type="button" onClick={() => setDrawer(false)}>
+                完成选择
+              </button>
+            </div>
+          </SlideOverDrawer>
+        </div>
+      )}
+      {missing.length > 0 && (
+        <div className="wc-route" role="status">
+          所选节点缺少所需执行器：{missing.map((key) => names[key]).join('、')}。可切换回自动调度。
+        </div>
+      )}
+    </>
+  );
+}
+
+// Keep the inline list mounted so its filters, focus target and scroll position survive the drawer.
+function NodePanel({
+  nodes,
+  selected,
+  choose,
+  required,
+  meta,
+  poolStatus,
+  drawer = false,
+  open,
+}: Pick<Parameters<typeof ComposerNodes>[0], 'nodes' | 'selected' | 'choose' | 'required'> & {
+  meta: Map<string, Awaited<ReturnType<Details>>[number]> | undefined;
+  poolStatus: string;
+  drawer?: boolean;
+  open?: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [scope, setScope] = useState('全部');
+  const [idle, setIdle] = useState(false);
+  const [cards, setCards] = useState(false);
+  const [arch, setArch] = useState('');
+  const [executor, setExecutor] = useState('');
+  const [sort, setSort] = useState('smart');
+  const architectures = [
+    ...new Set(nodes.map((n) => platform(meta?.get(n.id)?.osArch)).filter((s): s is string => !!s)),
+  ];
   const shown = nodes
     .filter((n) => {
       if (idle && !available(n)) return false;
       if (scope !== '全部' && !owner(n).startsWith(scope)) return false;
       const info = meta?.get(n.id);
-      if (drawer && arch && info?.osArch !== arch) return false;
+      if (drawer && arch && platform(info?.osArch) !== arch) return false;
       if (drawer && executor && !n.executors?.some((e) => e.executorKey === executor)) return false;
       return [
         n.name,
         owner(n),
         info?.osArch,
+        platform(info?.osArch),
         info?.version,
         ...(n.executors ?? []).map((e) => e.executorKey + ' ' + names[e.executorKey]),
       ]
@@ -138,10 +277,7 @@ function NodePicker({
     .sort((a, b) =>
       drawer && sort === 'name' ? a.name.localeCompare(b.name) : rank(a) - rank(b) || free(b) - free(a),
     );
-  const missing = selected?.executors
-    ? required.filter((key) => !selected.executors?.some((e) => e.executorKey === key))
-    : [];
-  const panel = (
+  return (
     <div className="wc-pool">
       <div className="wc-pool-tools">
         <div>
@@ -176,50 +312,49 @@ function NodePicker({
                   </svg>
                 </button>
               </div>
-              <button
-                type="button"
-                className="wc-pool-expand"
-                onClick={(e) => {
-                  setPanelHeight(e.currentTarget.closest('.wc-pool')?.getBoundingClientRect().height ?? 0);
-                  setDrawer(true);
-                }}
-              >
+              <button type="button" className="wc-pool-expand" onClick={open}>
                 在抽屉中全览 ↗
               </button>
             </div>
           )}
         </div>
-        <div>
-          <div className="wc-pool-tabs">
-            {['全部', '我的机器', '团队共享'].map((v) => (
-              <button key={v} type="button" aria-pressed={scope === v} onClick={() => setScope(v)}>
-                {v === '全部' ? '全部 (' + nodes.length + ')' : v}
-              </button>
-            ))}
-          </div>
+        <div className="wc-pool-filters">
+          {!drawer && (
+            <div className="wc-pool-tabs">
+              {['全部', '我的机器', '团队共享'].map((v) => (
+                <button key={v} type="button" aria-pressed={scope === v} onClick={() => setScope(v)}>
+                  {v === '全部' ? '全部 (' + nodes.length + ')' : v}
+                </button>
+              ))}
+            </div>
+          )}
+          {drawer && (
+            <>
+              <select aria-label="架构" value={arch} onChange={(e) => setArch(e.target.value)}>
+                <option value="">全部架构</option>
+                {architectures.map((a) => (
+                  <option key={a}>{a}</option>
+                ))}
+              </select>
+              <select aria-label="按执行器筛选" value={executor} onChange={(e) => setExecutor(e.target.value)}>
+                <option value="">全部执行器</option>
+                {Object.entries(names).map(([k, v]) => (
+                  <option value={k} key={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <button className="wc-pool-idle" type="button" aria-pressed={idle} onClick={() => setIdle(!idle)}>
-            仅看可调度 ({nodes.filter(available).length})
+            仅看可调度{!drawer && ' (' + nodes.filter(available).length + ')'}
           </button>
+          {drawer && (
+            <span role="status">
+              匹配 <strong>{shown.length}</strong> 台
+            </span>
+          )}
         </div>
-        {drawer && (
-          <div>
-            <select aria-label="架构" value={arch} onChange={(e) => setArch(e.target.value)}>
-              <option value="">全部架构</option>
-              {architectures.map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </select>
-            <select aria-label="按执行器筛选" value={executor} onChange={(e) => setExecutor(e.target.value)}>
-              <option value="">全部执行器</option>
-              {Object.entries(names).map(([k, v]) => (
-                <option value={k} key={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-            匹配 {shown.length} 台
-          </div>
-        )}
       </div>
       <div className="wc-pool-scroll" role="group" aria-label="执行机器">
         {!shown.length && <p>未找到符合条件的节点</p>}
@@ -238,8 +373,9 @@ function NodePicker({
                 {group.map((n) => {
                   const info = meta?.get(n.id);
                   const keys = n.executors?.map((e) => e.executorKey);
+                  const installed = executorOrder.filter((key) => keys?.includes(key));
                   const full = n.online && free(n) <= 0;
-                  const sub = [info?.osArch, info?.version?.replace(/^v?/, 'v')].filter(Boolean).join(' · ');
+                  const sub = [platform(info?.osArch), info?.version?.replace(/^v?/, 'v')].filter(Boolean).join(' · ');
                   return (
                     <button
                       className="wc-pool-node"
@@ -248,9 +384,8 @@ function NodePicker({
                       aria-pressed={selected?.id === n.id}
                       disabled={!selectable(n)}
                       data-full={full}
-                      data-testid={'create-work-node-' + n.id}
+                      data-testid={(drawer ? 'drawer-node-' : 'create-work-node-') + n.id}
                       onClick={() => {
-                        setDrawer(false);
                         choose(n);
                       }}
                     >
@@ -266,12 +401,12 @@ function NodePicker({
                       </span>
                       <span className="wc-pool-badges">
                         {keys &&
-                          [...new Set([...keys, ...required])].map((k) => (
+                          [...installed, ...required.filter((key) => !installed.includes(key))].map((k) => (
                             <small
                               key={k}
-                              data-tone={!keys.includes(k) ? 'missing' : required.includes(k) ? 'ready' : 'normal'}
+                              data-tone={!installed.includes(k) ? 'missing' : required.includes(k) ? 'ready' : 'normal'}
                             >
-                              {!keys.includes(k) && '缺 '}
+                              {!installed.includes(k) && '缺 '}
                               {names[k]}
                             </small>
                           ))}
@@ -298,61 +433,36 @@ function NodePicker({
           );
         })}
       </div>
-      <div className="wc-pool-foot">
-        <span>
-          显示 {shown.length} / {nodes.length} 台节点 · {poolStatus}
-        </span>
-        {!drawer && <span>在线空闲排前 · 离线沉底</span>}
-      </div>
+      {!drawer && (
+        <div className="wc-pool-foot">
+          <span>
+            显示 {shown.length} / {nodes.length} 台节点 · {poolStatus}
+          </span>
+          <span>在线空闲排前 · 离线沉底</span>
+        </div>
+      )}
     </div>
   );
-  return (
-    <>
-      {drawer ? (
-        <div
-          className="wc-pool-drawer"
-          style={{ height: panelHeight, marginTop: 10 }}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <SlideOverDrawer
-            title={'执行节点全览（' + nodes.length + ' 台）'}
-            subtitle={summary + ' · 点击在线节点即回填第 2 步'}
-            layout="panel"
-            onClose={() => setDrawer(false)}
-          >
-            {panel}
-            <div className="wc-stats">
-              当前已选：{selected?.name ?? '自动调度'}
-              <button type="button" onClick={() => setDrawer(false)}>
-                完成选择
-              </button>
-            </div>
-          </SlideOverDrawer>
-        </div>
-      ) : (
-        panel
-      )}
-      {missing.length > 0 && (
-        <div className="wc-route" role="status">
-          所选节点缺少所需执行器：{missing.map((key) => names[key]).join('、')}。可切换回自动调度。
-        </div>
-      )}
-    </>
-  );
+}
+export const nodeStyles = `
+.composer-surface .wc-form[data-fasrun-form] .wc-step-body .wc-scope{
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--fasrun-bg-canvas);padding:9px 11px;font-size:12px;color:var(--fasrun-color-text-primary);
+ &>div{display:flex;gap:6px;flex-wrap:wrap}
+ & button{padding:4px 10px;color:var(--wizard-secondary,var(--muted));background:var(--surface);border:1px solid var(--line);border-radius:99px;font:400 11.5px/16px var(--composer-font)}
+ & button[aria-pressed=true]{background:var(--fasrun-brand-50);border-color:var(--fasrun-brand-600);color:var(--fasrun-brand-600);font-weight:600}
 }
 
-export const nodeStyles = `
 .composer-wizard .wc-form[data-fasrun-form] .wc-placement{
  --ok:var(--fasrun-color-success);--bad:var(--fasrun-color-danger);--warn:var(--fasrun-color-warning);
  --ink:var(--fasrun-color-text-primary);--blue:var(--fasrun-brand-600);--soft:var(--fasrun-brand-50);--paper:var(--fasrun-bg-canvas);
  --info:var(--wizard-secondary);--hint:var(--wizard-hint);
  font:400 12px/1.5 var(--composer-font);font-variant-numeric:tabular-nums;
  & button{background:none;border:none;font:inherit;color:inherit;padding:0}
- & button:hover:not(:disabled){background:var(--fasrun-bg-hover)}
+ & button:hover:not(:disabled):not([aria-pressed=true]){background:var(--fasrun-bg-hover)}
  & button:disabled{opacity:.58;cursor:not-allowed}
  & button[aria-pressed=true]{color:var(--blue);background:var(--soft);border-color:var(--blue)}
  &>.wc-stats{margin-bottom:6px;font-weight:600}
- &>.wc-stats small{font-size:11px;color:var(--hint)}
+ &>.wc-stats span{font-size:11px;color:var(--hint)}
  & .wc-placement-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
  & .wc-placement-mode{min-width:0;text-align:left;min-height:64px;padding:10px 11px;border-radius:8px;border:1px solid var(--line);color:var(--info);font-size:11.5px}
  & .wc-placement-mode[aria-pressed=true]{box-shadow:0 0 0 1px var(--blue);color:var(--info)}
@@ -386,11 +496,15 @@ export const nodeStyles = `
  & .wc-pool-node{width:100%;padding:8px 11px;display:grid;grid-template-columns:16px minmax(0,1fr) auto 86px;align-items:center;gap:9px;text-align:left;line-height:normal}
  & .wc-pool-node:not(:last-child){border-bottom:1px solid var(--line)}
  & .wc-pool-node:focus-visible{outline-offset:-3px}
- & .wc-pool-node[aria-pressed=true]{color:var(--info)}
+ & .wc-pool-node[aria-pressed=true]{color:var(--info);background:var(--soft)}
+ & .wc-pool-node:disabled{opacity:.52;background:var(--paper)}
+ & .wc-pool-scroll>section+section{border-top:1px solid var(--line)}
  & .wc-ring{height:14px;width:14px;display:grid;place-items:center;border:1.5px solid var(--fasrun-border-strong);border-radius:50%}
  & [aria-pressed=true]>.wc-ring{border-color:var(--blue)}
  & [aria-pressed=true]>.wc-ring:before{content:"";height:6px;width:6px;border-radius:50%;background:var(--blue)}
  & .wc-pool-identity{color:var(--hint);min-width:0}
+ & .wc-pool-identity small[data-tone=full]{font-family:var(--composer-font);line-height:1.5}
+ [data-theme=light] & .wc-pool{--ok:#059669;--warn:#d97706;--fasrun-color-success-bg:#ecfdf5;--fasrun-color-warning-bg:#fffbeb;--fasrun-border-strong:#d1d5db}
  & .wc-pool-identity>span{display:flex;align-items:center;gap:6px}
  & .wc-pool-identity>span:first-child:before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--ok)}
  & .wc-pool-name{color:var(--ink);font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -402,18 +516,32 @@ export const nodeStyles = `
  & .wc-pool-load i{display:block;height:100%;border-radius:inherit;background:var(--blue)}
  & [data-full=true] .wc-pool-load i{background:var(--warn)}
  & [data-full=true] .wc-pool-identity>span:first-child:before{background:var(--warn)}
- & :disabled .wc-pool-identity>span:first-child:before{background:var(--hint)}
+ & :disabled .wc-pool-identity>span:first-child:before{background:var(--fasrun-border-strong)}
  & .wc-pool-foot{padding:7px 11px;border-top:1px solid var(--line);border-bottom:none;color:var(--hint);font-size:11px}
  & .wc-pool-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:9px 11px}
  & .wc-pool-cards .wc-pool-node{grid-template-columns:16px minmax(0,1fr);border-radius:8px;border:1px solid var(--line)}
  & .wc-pool-cards .wc-pool-node[aria-pressed=true]{border-color:var(--blue)}
  & .wc-pool-cards .wc-pool-badges{grid-column:1/-1}
  & .wc-pool-cards .wc-pool-load{display:flex;grid-column:1/-1;align-items:center}
- & .wc-pool-drawer .fr-drawer{width:min(640px,100vw)}
+ & .wc-pool-drawer .fr-drawer{width:min(640px,100vw);max-width:100vw}
+ & .wc-pool-drawer .fr-drawer>header:has(.fr-drawer-heading){padding:12px 15px;min-height:66px;box-sizing:border-box;gap:10px;border-bottom:1px solid var(--line)}
+ & .wc-pool-drawer .fr-drawer-heading strong{font:600 15px/21px var(--composer-font)}
+ & .wc-pool-drawer .fr-drawer-heading p{margin:2px 0 0;font:400 12px/18px var(--composer-font);color:var(--hint)}
+ & .wc-pool-drawer .wc-pool-tools{padding:12px 15px}
+ & .wc-pool-drawer .wc-pool-filters{justify-content:flex-start;gap:6px}
+ & .wc-pool-drawer .wc-pool-filters select{height:25px;padding-left:7px;font-size:11.5px}
+ & .wc-pool-drawer .wc-pool-filters span{margin-left:auto;color:var(--hint)}
+ & .wc-pool-group span{font-weight:600}
+ & .wc-pool-drawer .wc-stats{background:var(--paper);border-top:1px solid var(--line);color:var(--hint);flex:none}
+ & .wc-pool-drawer .wc-stats strong{font:600 12px var(--wizard-mono);color:var(--ink)}
+ & .wc-placement-mode{overflow-wrap:anywhere}
+ & .wc-placement-mode small{line-height:15px}
+ & .wc-scope{margin-top:9px}
+
  & .wc-pool-drawer .wc-pool{margin:0;border:0;border-radius:0;flex:1}
  & .wc-pool-drawer .wc-pool-scroll{max-height:none;flex:1}
- & .wc-pool-drawer .wc-stats{padding:14px 16px}
- & .wc-pool-drawer .wc-stats button{background:var(--blue);border-radius:7px;color:var(--surface);padding:6px 12px;flex:none}
+ & .wc-pool-drawer .wc-stats{padding:10px 15px}
+ & .wc-pool-drawer .wc-stats button{background:var(--blue);border-radius:7px;color:white;padding:5px 10px;flex:none;font-weight:600}
  @container(max-width:940px){
   & .wc-pool-node{grid-template-columns:16px minmax(0,1fr) 64px}
   & .wc-pool-badges{grid-row:2;grid-column:2/-1}

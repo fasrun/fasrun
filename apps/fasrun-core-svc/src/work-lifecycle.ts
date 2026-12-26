@@ -690,6 +690,7 @@ export function createWorkLifecycle(deps: Deps) {
         try {
           result = await scheduler.dispatchExecutionRun({
             independentPlacement: !!routeConfig.step,
+            ...(launch?.placement === 'auto' && launch.poolScope ? { poolScope: launch.poolScope } : {}),
             // Resolve against the same locked node snapshot used to reserve capacity.
             routeCandidates(candidates) {
               let rejected: ModelRoutingError | undefined;

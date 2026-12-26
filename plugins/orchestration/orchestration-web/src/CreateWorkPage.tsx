@@ -56,6 +56,7 @@ export interface CreateWorkPageProps {
   ) => Promise<
     { used: number; organization: boolean; warning?: boolean | undefined; blocked?: boolean | undefined } | undefined
   >;
+  readonly requestKey?: string;
   readonly loadScheduleAccount?: (
     teamId: string,
     repo: string,

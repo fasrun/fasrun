@@ -392,7 +392,23 @@ it.each(['light', 'dark'] as const)(
             branch: 'main',
             nodes: [],
             knowledge: [{ id: 'guideline1', title: '接口规范' }],
-            references: [],
+            processes: {
+              defaultId: 'flow',
+              items: [
+                {
+                  id: 'flow',
+                  version: 1,
+                  name: '标准工作流',
+                  defaultLevel: 'standard',
+                  allowed: ['standard', 'small'],
+                  conditions: [{ type: 'all', rules: ['feature'] }],
+                  stepExecutors: { ai_review: { executor: 'codex' } },
+                },
+              ],
+            },
+            references: [
+              { repo, kind: 'schedule', id: 'rule-1', title: '巡检', label: '0 3 * * *（Asia/Taipei · 巡检）' },
+            ],
           });
         if (path.endsWith('/works') && options.method === 'POST') {
           workKeys.push(new Headers(options.headers).get('idempotency-key'));
@@ -877,6 +893,22 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('C 快捷发起工作');
       expect(el.textContent).toContain('⌘↵ 快捷弹窗直接提交');
       await keyDown('Escape');
+      const wouldWarnOnLeave = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      await press(get('topbar-create-work'));
+      await press(el.querySelector<HTMLElement>('.composer-quick .wc-link'));
+      expect(wouldWarnOnLeave()).toBe(false);
+      await press(get('create-work-level-standard'));
+      expect(wouldWarnOnLeave()).toBe(false);
+      const toggleOverride = () => press(el.querySelector<HTMLElement>('.wc-single-toggle input'));
+      await toggleOverride();
+      expect(wouldWarnOnLeave()).toBe(true);
+      await toggleOverride();
+      expect(wouldWarnOnLeave()).toBe(false);
+      await press(el.querySelector<HTMLElement>('[aria-label=来源] button:nth-child(3)'));
+      expect(el.querySelector('[aria-label=关联对话上下文]')?.textContent).toContain('暂无可关联的对话');
+      expect(wouldWarnOnLeave()).toBe(false);
+      await press(el.querySelector<HTMLElement>('.wc-page-title button'));
+      expect(get('shell-confirm')).toBeFalsy();
       await keyDown('c', { isComposing: true });
       expect(el.querySelector('.composer-quick')).toBeNull();
       await keyDown('c');
@@ -901,6 +933,7 @@ it.each(['light', 'dark'] as const)(
       expect((get('create-work-title') as HTMLInputElement).value).toBe('展开后沿用标题');
       await press(el.querySelector<HTMLElement>('.composer-quick .wc-link'));
       expect(el.querySelector('.composer-wizard')).toBeTruthy();
+      expect(wouldWarnOnLeave()).toBe(true);
       expect((get('create-work-title') as HTMLInputElement).value).toBe('展开后沿用标题');
       await press(el.querySelector<HTMLElement>('.wc-page-title button'));
       expect(get('shell-confirm')?.textContent).toContain('离开新建工作向导？');
@@ -949,10 +982,14 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-create-work')).toBeFalsy();
       expect(el.querySelector('.wl-grid')).toBe(list);
       await click('新建工作');
+      await press(el.querySelector<HTMLElement>('[aria-label=来源] button:last-child'));
+      const previewKey = el.querySelector('.wc-rule-info span:last-child strong')?.textContent;
+      expect(previewKey).toBeTruthy();
       await submit('title', '确认订单状态');
       expect((get('create-work-title') as HTMLInputElement).value).toBe('确认订单状态');
       await submit('title', '确认订单状态');
-      expect(workKeys[0]).toBeTruthy();
+      expect(wouldWarnOnLeave()).toBe(false);
+      expect(workKeys[0]).toBe(previewKey);
       expect(workKeys).toEqual([workKeys[0], workKeys[0]]);
       expect(el.querySelector('.wl-grid')).toBe(list);
       expect(get('page-work-detail')?.textContent).toContain('auth_1');

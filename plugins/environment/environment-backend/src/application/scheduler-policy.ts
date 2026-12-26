@@ -29,6 +29,8 @@ export interface ActiveConcurrencySnapshot {
 }
 
 export interface ExecutionDispatchRequest {
+  /** Unspecified preserves the owner-first ordering of older launches. */
+  readonly poolScope?: 'all' | 'personal' | 'team';
   readonly requestedCallMode?: CallMode;
   readonly runId?: string;
   readonly orgId: string;
@@ -233,6 +235,8 @@ export function selectNodeForExecution(input: {
             (!node.teamIds.length &&
               node.enabledCallModes.includes('team_api') &&
               !node.enabledCallModes.includes('personal_subscription'))))) &&
+      (request.poolScope !== 'team' ||
+        (node.ownerMemberId !== request.triggerMemberId && node.enabledCallModes.includes('team_api'))) &&
       node.status === 'online' &&
       node.labels['fasrun.paused'] !== 'true' &&
       node.certRevokedAt === null &&
@@ -327,7 +331,7 @@ export function selectNodeForExecution(input: {
   nodesWithCapacity.sort((a, b) => {
     const ownerRankA = a.node.ownerMemberId === request.triggerMemberId ? 0 : 1;
     const ownerRankB = b.node.ownerMemberId === request.triggerMemberId ? 0 : 1;
-    if (ownerRankA !== ownerRankB) return ownerRankA - ownerRankB;
+    if (request.poolScope !== 'all' && ownerRankA !== ownerRankB) return ownerRankA - ownerRankB;
 
     const teamRankA = request.teamId !== null && a.node.teamIds.includes(request.teamId) ? 0 : 1;
     const teamRankB = request.teamId !== null && b.node.teamIds.includes(request.teamId) ? 0 : 1;

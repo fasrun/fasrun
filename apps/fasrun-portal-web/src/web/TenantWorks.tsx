@@ -1,10 +1,11 @@
 import { ComposerModal, optionsFor, createFromDraft, type Draft } from './WorkComposer.js';
 import { repositoryAddress } from '@fasrun/plugin-knowledge-web';
 import { personName } from './member-display.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { TodoInboxPage } from '@fasrun/plugin-entry-web';
 import {
   CreateWorkPage,
+  type CreateWorkPageProps,
   WorkInspector,
   WorkListPage,
   type WorkDetailTabKey,
@@ -15,6 +16,17 @@ import { Button, ConfirmDialog, GitPullRequest, Inbox, SlideOverDrawer, Terminal
 import type { PortalAuthSession } from '../auth.js';
 import { WorkArchived, portalApi, type WorkContext, type TenantData, type Work } from './api/portal-api.js';
 import { statusOf } from './TenantHome.js';
+
+// Allocate once per mounted draft. Show the same key that the POST and any retry use.
+function WorkWizard({
+  submit,
+  ...props
+}: Omit<CreateWorkPageProps, 'onSubmit'> & {
+  submit: (values: Parameters<CreateWorkPageProps['onSubmit']>[0], key: string) => void;
+}) {
+  const [requestKey] = useState(() => crypto.randomUUID());
+  return <CreateWorkPage {...props} requestKey={requestKey} onSubmit={(values) => submit(values, requestKey)} />;
+}
 
 interface Props {
   wizard?: Draft;
@@ -207,11 +219,6 @@ export function TenantWorks({
     },
     [data.repos, session.orgId],
   );
-  // Keep retries idempotent only for the lifetime of the route draft.
-  const routeDraftKey = useRef<string | null>(null);
-  useEffect(() => {
-    routeDraftKey.current = null;
-  }, [path]);
   const [draft, setDraft] = useState<{
     edit: Omit<Work, 'launch'>;
     rejected?: { title: string; description: string };
@@ -398,7 +405,7 @@ export function TenantWorks({
         </section>
       );
     return (
-      <CreateWorkPage
+      <WorkWizard
         {...props}
         key={JSON.stringify(wizard)}
         inDrawer
@@ -411,10 +418,9 @@ export function TenantWorks({
         busy={busy}
         onDraftChange={(dirty = false) => onDirtyChange(dirty)}
         onCancel={() => navigate('/works')}
-        onSubmit={(values) =>
+        submit={(values, key) =>
           run(async () => {
-            const result = await createFromDraft(data, values, (routeDraftKey.current ??= crypto.randomUUID()));
-            routeDraftKey.current = null;
+            const result = await createFromDraft(data, values, key);
             rememberWizard?.(undefined);
             onDirtyChange(false);
             openWork(result.work.id);

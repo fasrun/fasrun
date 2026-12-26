@@ -101,6 +101,7 @@ export function ComposerSummary({
   teamId,
   loadBudget,
   personal,
+  credentialReady,
   flowName,
   gates,
   level,
@@ -123,6 +124,7 @@ export function ComposerSummary({
   teamId: string;
   loadBudget: CreateWorkPageProps['loadBudget'];
   personal: boolean;
+  credentialReady: boolean;
   flowName: string;
   gates: ReactNode;
   level: WorkLaunch['specLevel'];
@@ -154,8 +156,10 @@ export function ComposerSummary({
     if (specFirst) stages.push(['规格 PR 合入', 'Gate']);
     if (includeCode)
       stages.push(['编码', byRole('code_execute')], ['评审', byRole('ai_review')], ['续修', byRole('ci_repair')]);
+    stages.push([includeCode && !editing ? '合并与交付' : end, '终点']);
+  } else {
+    stages.push(['上下文澄清', byRole('spec_draft')], ['输出澄清结论', '终点']);
   }
-  stages.push([includeCode && !editing ? '合并与交付' : end, '终点']);
   return (
     <aside className="wc-summary" aria-label="工作摘要与预估">
       <section>
@@ -202,6 +206,11 @@ export function ComposerSummary({
         <div className="wc-stats">预计调用与预算状态</div>
         <div className="wc-route">
           <strong>{strategy}</strong>
+          {personal && !editing && (
+            <div className="wc-credential">
+              本地凭据状态：<b data-alert={!credentialReady}>{credentialReady ? '已就绪' : '暂不可用'}</b>
+            </div>
+          )}
           {!personal && !editing && <BudgetSummary key={teamId} teamId={teamId} load={loadBudget} />}
         </div>
       </section>
@@ -501,8 +510,20 @@ export const composerStyles = `
    & .step-card:is(:first-child,:nth-child(3),:nth-child(4)) .seg-tab:not(:hover,:active,.active){color:var(--wizard-secondary)}
    & .step-card:is(:first-child,:nth-child(3),:nth-child(4)) .seg-tab.active{color:var(--fasrun-brand-600);font-weight:600}
    & .ticket-match-bar{color:var(--wizard-secondary);padding:9px 11px;font:400 12px/1.5 var(--composer-font)}
+   & .step-card:first-child .seg-tab:focus:not(:focus-visible){box-shadow:none;outline:none}
+   & .wc-ticket-picker{display:grid;gap:8px;color:var(--wizard-secondary);font-size:12px}
+   & .wc-ticket-picker [role=group]{display:flex;gap:6px;flex-wrap:wrap;max-height:120px;overflow:auto}
+   & .wc-ticket-picker button{background:transparent;color:inherit;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font:400 11.5px/16px var(--composer-font);cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+   & .wc-ticket-picker [role=group]:not(:first-child) button{font:400 12px/16px var(--wizard-mono);padding:3px 8px;border-radius:6px;color:var(--fasrun-color-text-primary)}
+   & .wc-ticket-picker [role=group] button:is(:hover,[aria-pressed=true]){border-color:var(--fasrun-brand-600);background:var(--fasrun-brand-50);color:var(--fasrun-brand-600);font-weight:600}
+   & .wc-ticket-picker label{display:flex;align-items:center;gap:7px;font:400 12px/20px var(--composer-font)}
+   & .wc-ticket-picker input[type=checkbox]{width:14px;height:14px;margin:3px 3px 3px 4px}
+   & .wc-chat-info{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:8px;font-size:12px;color:var(--fasrun-color-warning);background:color-mix(in srgb,var(--fasrun-color-warning-bg) 37%,transparent)}
+   & .wc-chat-info svg{flex:none}
+   & .wc-rule-info small{margin-left:auto;font-size:11px;color:var(--wizard-hint)}
+   & .wc-rule-info span{min-width:0;overflow-wrap:anywhere}
    & .wc-rule-field{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-   & .wc-rule-field button.fr-select[role=combobox]{height:34px;padding:7px 1px 7px 14px;font:400 13px/normal var(--composer-font);border-radius:8px;color:inherit}
+   & .wc-rule-field button.fr-select[role=combobox]{height:33px;padding:7px 1px 7px 14px;font:400 13px/normal var(--composer-font);border-radius:8px;color:inherit}
    & .wc-rule-field button.fr-select:not(:hover,:focus){border-color:var(--line)}
    & .wc-rule-field button.fr-select:disabled{background:var(--fasrun-bg-canvas);color:var(--wizard-secondary);opacity:1}
    & .wc-rule-info{display:flex;align-items:center;gap:14px;row-gap:4px;flex-wrap:wrap;background:var(--fasrun-bg-canvas);border:1px solid var(--line);padding:9px 11px;border-radius:8px;color:var(--wizard-secondary);font-size:12px}

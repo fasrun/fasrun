@@ -1,5 +1,5 @@
 import { wizardStyles } from './WorkComposerWizardStyles.js';
-import { ComposerNodes, nodeStyles } from './WorkComposerNodes.js';
+import { ComposerNodes, PoolScope, nodeStyles } from './WorkComposerNodes.js';
 import { QuickDescription } from './QuickDescription.js';
 import { WorkComposerMarkdown } from './WorkComposerMarkdown.js';
 import { matchWorkflowTemplate, workflowStages, workflowSummary } from '@fasrun/plugin-knowledge-common';
@@ -30,6 +30,7 @@ import {
   X,
   Plug,
   Search,
+  Shield,
   Server,
   ProviderLogo,
   Settings,
@@ -115,6 +116,15 @@ const sourceDetails = {
 };
 function sourceText(r: Reference) {
   return r.kind === 'chat' ? '来自 Fasrun 对话 · ' + r.title : r.label;
+}
+const providers = ['GitHub', 'Jira', 'Linear', '飞书'] as const;
+function ticketProvider(r?: Reference) {
+  return providers.find((name) => r?.label.startsWith(name + ' ')) ?? 'GitHub';
+}
+function ticketLabel(r: Reference, repo: string) {
+  // The current GitHub catalog returns owner/repo#N. Keep cross-repository tickets unambiguous.
+  if (r.label.startsWith(repo + '#')) return 'GitHub ' + r.label.slice(repo.length);
+  return r.label;
 }
 function ruleLabel(r: Reference) {
   if (r.kind === 'webhook') return '[Webhook] ' + r.title + ' (' + r.label + ')';
@@ -280,7 +290,46 @@ function MachineChoices({
   );
 }
 
-function RuleInfo({ rule, teamId, load }: { rule: Reference; teamId: string; load: Props['loadScheduleAccount'] }) {
+// Preview only. Keep examples outside the catalog, draft and authorization path.
+const ruleExamples = [
+  { label: '[Cron] 每日 03:00 依赖安全巡检 (0 3 * * *)', key: 'cron:sec-audit:20261225' },
+  { label: '[Webhook] Sentry P1 告警入站 Webhook (POST /hooks/sentry-p1)', key: 'wh:sentry:issue_98421' },
+] as const;
+function RuleExample() {
+  const [example, setExample] = useState<string>(ruleExamples[0].key);
+  return (
+    <div className="wc-rule-field">
+      <Select aria-label="定时 / Webhook 规则" value={example} onValueChange={setExample}>
+        {ruleExamples.map((r) => (
+          <option value={r.key} key={r.key}>
+            {r.label}
+          </option>
+        ))}
+      </Select>
+      <div className="wc-rule-info" role="status">
+        <span>
+          服务账号：<strong>svc-fasrun-bot</strong>
+        </span>
+        <span>
+          幂等去重：<strong>{example}</strong>
+        </span>
+        <small>示例 · 仅供预览</small>
+      </div>
+    </div>
+  );
+}
+
+function RuleInfo({
+  rule,
+  teamId,
+  load,
+  requestKey,
+}: {
+  rule: Reference;
+  teamId: string;
+  load: Props['loadScheduleAccount'];
+  requestKey: Props['requestKey'];
+}) {
   const [account, setAccount] = useState<string | null>();
   const { kind, id, repo } = rule;
   useEffect(() => {
@@ -306,7 +355,7 @@ function RuleInfo({ rule, teamId, load }: { rule: Reference; teamId: string; loa
         </strong>
       </span>
       <span>
-        幂等去重：<strong>同一草稿提交重试复用请求键</strong>
+        幂等去重：<strong title="本次手动发起的请求键，重试时复用">{requestKey ?? '同一草稿提交重试复用请求键'}</strong>
       </span>
     </>
   );
@@ -478,6 +527,7 @@ function NewWorkForm({
   loadRequiredChecks,
   loadBudget,
   loadScheduleAccount,
+  requestKey,
   loadMachineDetails,
   loadOptions,
   processOptions,
@@ -494,8 +544,21 @@ function NewWorkForm({
   const teamId = target.teamId ?? defaultTeamId ?? teams[0]?.teamId ?? '';
   const teamName = teams.find((t) => t.teamId === teamId)?.teamName ?? '';
   const { data, loading, failed, reload } = useCatalog(loadOptions, teamId, repo);
-  const [kind, setKind] = useState<Reference['kind']>(restored?.kind ?? saved?.reference?.kind ?? 'ticket');
-  const [reference, setReference] = useState<Reference | undefined>(restored?.reference);
+  const wizard = composer === 'wizard';
+  const [sourceKind, setKind] = useState<Reference['kind']>(restored?.kind ?? saved?.reference?.kind ?? 'ticket');
+  const [chosen, setReference] = useState<Reference | undefined>(restored?.reference);
+  const ruleSource = wizard && (sourceKind === 'schedule' || sourceKind === 'webhook');
+  const choices =
+    data?.references.filter(
+      (r) => r.repo === repo && (ruleSource ? r.kind === 'schedule' || r.kind === 'webhook' : r.kind === sourceKind),
+    ) ?? [];
+  // The select and the submitted reference must agree, even if the catalog arrived after switching tabs.
+  const selectSource = ruleSource || (wizard && sourceKind === 'chat');
+  const previewRule = ruleSource && !choices.length && !!data && !loading && !failed && !chosen;
+  const reference = chosen ?? (selectSource ? choices[0] : undefined);
+  const kind = reference?.kind ?? sourceKind;
+  const selectedSource = reference && choices.find((r) => ruleKey(r) === ruleKey(reference));
+  const [provider, setProvider] = useState(ticketProvider(restored?.reference));
   const [direct, setDirect] = useState(restored?.direct ?? (!!composer && !saved?.reference));
   const [query, setQuery] = useState(restored?.query ?? '');
   const [title, setTitle] = useState((seed?.title ?? initialTitle).slice(0, 500));
@@ -517,7 +580,8 @@ function NewWorkForm({
       repoFallbackWorkflowId: catalog?.repoFallbackWorkflowId ?? catalog?.defaultId ?? null,
     });
   // Preview the same level that will be sent, including a non-standard default from a fallback.
-  const initialRoute = routeAt(levelOverride ?? 'standard');
+  const standardRoute = routeAt('standard');
+  const initialRoute = !levelOverride || levelOverride === 'standard' ? standardRoute : routeAt(levelOverride);
   const automaticLevel = levelOverride ?? initialRoute.matched?.defaultLevel ?? 'standard';
   const routing = levelOverride || automaticLevel === 'standard' ? initialRoute : routeAt(automaticLevel);
   const defaultProcessId = routed
@@ -527,7 +591,6 @@ function NewWorkForm({
       : target.defaultProcessKey;
   const processId = process || defaultProcessId;
   const activeFlow = catalog?.items.find((item) => item.id === processId);
-  const wizard = composer === 'wizard';
   const grouped = !!activeFlow?.stepExecutors && Object.keys(activeFlow.stepExecutors).length > 0;
   const showOverride = grouped || (wizard && !!activeFlow);
   const single = !showOverride || override;
@@ -556,6 +619,7 @@ function NewWorkForm({
   }
 
   const [replans, setReplans] = useState(restored?.replans ?? String(seed?.maxReplans ?? 2));
+  const defaultMode = wizard && !restored ? (seed?.callMode ?? 'team_api') : 'team_api';
   const [preferredMode, setCallMode] = useState<ModelCallMode>(seed?.callMode ?? 'team_api');
   const hasPersonal = data?.nodes.some((n) => n.online && n.personal);
   const hasTeam = data?.nodes.some((n) => n.online && n.teamApi);
@@ -582,6 +646,17 @@ function NewWorkForm({
   const [nodeId, setNodeId] = useState<string | null>(
     saved?.placement && saved.placement !== 'auto' ? saved.placement.nodeId : null,
   );
+  const [poolScope, setPoolScope] = useState<NonNullable<WorkLaunch['poolScope']>>(saved?.poolScope ?? 'all');
+  const pool = nodeId ? 'all' : poolScope;
+  const poolNodes = pool === 'team' ? (data?.nodes ?? []).filter((n) => !n.owned && n.teamApi) : (data?.nodes ?? []);
+  const placement = nodeId
+    ? { placement: { nodeId } }
+    : {
+        placement: 'auto' as const,
+        ...((wizard || edit) && (pool !== 'all' || saved?.poolScope || data?.supportsPoolScope)
+          ? { poolScope: pool }
+          : {}),
+      };
   const [executor, setExecutor] = useState<WorkExecutor | 'auto'>(saved?.executor ?? 'auto');
 
   const originalModel = saved?.modelSelection;
@@ -600,10 +675,12 @@ function NewWorkForm({
   const fixedModel = preview?.fixed ?? (activeExecutor === data?.executorKey ? data.fixedModel : undefined);
   const localAllowed = personal && !restricted && !fixedModel;
   function modelsFor(id: string | null, subscription: boolean): WorkModel[] {
-    const nodes = data?.nodes ?? [];
+    const nodes = id ? (data?.nodes ?? []) : poolNodes;
     const catalog = eligibleModels(nodes, activeExecutor, id, subscription);
     const suggestions =
-      eligibleModels(nodes, activeExecutor, null) === undefined ? data?.modelsByExecutor?.[activeExecutor] : [];
+      eligibleModels(data?.nodes ?? [], activeExecutor, null) === undefined
+        ? data?.modelsByExecutor?.[activeExecutor]
+        : [];
     const options =
       catalog ?? suggestions ?? (restricted ? (data?.allowedModels ?? []) : workExecutorModels[activeExecutor]);
     return options
@@ -637,7 +714,8 @@ function NewWorkForm({
     balanced: /(?:^|[._:/-])(?:medium|sonnet)(?:$|[._:/-])/i,
     frontier: /(?:^|[._:/-])(?:high|xhigh|opus|pro)(?:$|[._:/-])/i,
   }[tier];
-  const predicted = eligibleModels(data?.nodes ?? [], activeExecutor, nodeId, personal)
+  const reported = eligibleModels(poolNodes, activeExecutor, nodeId, personal);
+  const predicted = reported
     ? (models.find((m) => m.id === preview?.[tier]) ?? models.find((m) => match.test(m.id)) ?? models[0])?.id
     : preview
       ? preview[tier]
@@ -669,16 +747,31 @@ function NewWorkForm({
     if (selection === 'explicit' && !modelsFor(id, mode === 'personal_subscription').some((m) => m.id === model))
       resetModel();
     if (mode !== 'personal_subscription' && choice === 'cli_default') resetModel();
-    if (executor !== 'auto' && executorUnavailable(data?.nodes ?? [], id, executor, mode === 'personal_subscription')) {
+    if (
+      executor !== 'auto' &&
+      executorUnavailable(id ? (data?.nodes ?? []) : poolNodes, id, executor, mode === 'personal_subscription')
+    ) {
       chooseExecutor('auto');
     }
   }
   const machine = data?.nodes.find((n) => n.id === nodeId);
   const machineName = machine?.name ?? '自动调度';
-  const personalAvailable = quick ? hasPersonal : machine ? machine.personal : data?.nodes.some((n) => n.personal);
+  const personalAvailable = quick ? hasPersonal : machine ? machine.personal : poolNodes.some((n) => n.personal);
+  function changeScope(next: NonNullable<WorkLaunch['poolScope']>) {
+    if (next === poolScope || (personal && next === 'team')) return;
+    setError('');
+    setPoolScope(next);
+    if (next === 'team') {
+      const shared = (data?.nodes ?? []).filter((n) => !n.owned && n.teamApi);
+      if (executor !== 'auto' && executorUnavailable(shared, null, executor, false)) chooseExecutor('auto');
+      if (selection === 'explicit' && !eligibleModels(shared, activeExecutor, null, false)?.some((m) => m.id === model))
+        resetModel();
+    }
+  }
   function chooseMachine(n?: Machine) {
     const mode = !n ? callMode : personal && !n.personal ? 'team_api' : !n.teamApi ? 'personal_subscription' : callMode;
     const apply = () => {
+      if (n) setPoolScope('all');
       setNodeId(n?.id ?? null);
       selectMode(mode, n?.id ?? null);
     };
@@ -714,9 +807,6 @@ function NewWorkForm({
   );
   const suggestions = kind === 'ticket' && !matches.length ? candidates : matches;
   const checks = useRequiredChecks(repo, wizard ? loadRequiredChecks : undefined, !!data);
-  const ruleSource = wizard && (kind === 'schedule' || kind === 'webhook');
-  const rules = wizard ? (data?.references.filter((r) => r.kind === 'schedule' || r.kind === 'webhook') ?? []) : [];
-  const selectedRule = ruleSource && reference ? rules.find((r) => ruleKey(r) === ruleKey(reference)) : undefined;
   type Specs = Awaited<ReturnType<NonNullable<Props['loadSpecs']>>>;
   const [specCatalog, setSpecCatalog] = useState(() => new Map<string, Specs>());
   const [failedCatalog, setFailedCatalog] = useState<string>();
@@ -763,7 +853,9 @@ function NewWorkForm({
     workType !== seed?.workType && '工作类型',
     level !== saved?.specLevel && '规格层级',
     process !== (seed?.processTemplateKey ?? '') && '工作流',
-    nodeId !== (saved?.placement && saved.placement !== 'auto' ? saved.placement.nodeId : null) && '执行节点',
+    (nodeId !== (saved?.placement && saved.placement !== 'auto' ? saved.placement.nodeId : null) ||
+      pool !== (saved?.poolScope ?? 'all')) &&
+      '执行节点',
     callMode !== seed?.callMode && '调用方式',
     (executor !== (saved?.executor ?? 'auto') || override !== !!saved?.overrideWorkflowExecutors) && '执行器',
     (selection !== (originalModel?.mode ?? 'auto') ||
@@ -782,20 +874,20 @@ function NewWorkForm({
       : !!(
           (seed && title) ||
           reference ||
-          query ||
+          (!wizard && query) ||
           title !== initialTitle.slice(0, 500) ||
           goal ||
-          kind !== 'ticket' ||
+          (!wizard && kind !== 'ticket') ||
           repoKey(initial) !== repoKey(target) ||
-          executor !== 'auto' ||
-          selection !== 'auto' ||
+          (single && (executor !== 'auto' || selection !== 'auto')) ||
           workType !== 'feature' ||
           override ||
           !!process ||
-          (routed ? levelOverride !== undefined : level !== defaultLevel) ||
+          level !== (routed && !process ? (standardRoute.matched?.defaultLevel ?? 'standard') : defaultLevel) ||
           replans !== '2' ||
           nodeId ||
-          personal ||
+          pool !== 'all' ||
+          callMode !== defaultMode ||
           end !== 'open_pr'
         );
   useEffect(() => {
@@ -830,7 +922,7 @@ function NewWorkForm({
               ? { mode: 'explicit', model, ...(chosenEffort ? { reasoningEffort: chosenEffort } : {}) }
               : { mode: selection },
           executor,
-          placement: nodeId ? { nodeId } : 'auto',
+          ...placement,
           endMode: end,
           overrideWorkflowExecutors: override,
         },
@@ -840,10 +932,12 @@ function NewWorkForm({
   function reset() {
     setDirect(!!composer);
     setNodeId(null);
+    setPoolScope('all');
     setExecutor('auto');
     resetModel();
     setTarget(initial);
     setKind('ticket');
+    setProvider('GitHub');
     setReference(undefined);
     setQuery('');
     setTitle(initialTitle.slice(0, 500));
@@ -852,7 +946,7 @@ function NewWorkForm({
     resetWorkflow();
     setLevelOverride(undefined);
     setReplans('2');
-    setCallMode('team_api');
+    setCallMode(defaultMode);
     setEnd('open_pr');
     setAdvanced(false);
     setError('');
@@ -865,6 +959,7 @@ function NewWorkForm({
     const apply = () => {
       if (changed) {
         setNodeId(null);
+        setPoolScope('all');
         setExecutor('auto');
         resetModel();
         setTarget(next);
@@ -878,6 +973,7 @@ function NewWorkForm({
       setQuery(ref?.label ?? '');
       setError('');
       if (ref?.kind === 'ticket') {
+        setProvider(ticketProvider(ref));
         if (ref.workType) {
           setWorkType(ref.workType);
           setLevelOverride(ref.specLevel);
@@ -931,11 +1027,15 @@ function NewWorkForm({
       return;
     }
     if (single && executor !== 'auto') {
-      const reason = executorUnavailable(data?.nodes ?? [], nodeId, executor, personal);
+      const reason = executorUnavailable(poolNodes, nodeId, executor, personal);
       if (reason) return setError(reason);
     }
     if (personal && !personalAvailable) {
       setError('个人订阅节点不可用，请重新加载或明确选择团队 API。');
+      return;
+    }
+    if (previewRule && !direct) {
+      setError('示例规则仅供预览，请切换到「站内直提」发起工作。');
       return;
     }
     if (reference && !data?.references.some((r) => r.kind === kind && r.id === reference.id && r.repo === repo)) {
@@ -1011,7 +1111,7 @@ function NewWorkForm({
               ...(saved?.stepExecutors ? { stepExecutors: saved.stepExecutors } : {}),
               ...(reference ? { reference: { kind, id: reference.id } } : {}),
               ...(edit ? (saved?.branch ? { branch: saved.branch } : {}) : data.branch ? { branch: data.branch } : {}),
-              placement: nodeId ? { nodeId } : 'auto',
+              ...placement,
               executor: single ? executor : 'auto',
               ...(showOverride && override ? { overrideWorkflowExecutors: true } : {}),
               permission: 'policy',
@@ -1041,6 +1141,8 @@ function NewWorkForm({
     if (next) changeRepo(next, r);
     else setError('来源对应仓库不可用。');
   }
+  const tickets = candidates.filter((r) => ticketProvider(r) === provider);
+  const shownTickets = query.trim() && !reference ? tickets.filter((r) => matches.includes(r)) : tickets;
   const sourceFields = (
     <>
       <div className="seg-bar" role="group" aria-label="来源">
@@ -1072,11 +1174,11 @@ function NewWorkForm({
                 if (active) return;
                 setDirect(false);
                 setQuery('');
-                const choices = groupedRules ? rules : (data?.references.filter((r) => r.kind === value) ?? []);
-                const selected =
-                  value !== 'ticket' && choices.length === 1 && choices[0]?.repo === repo ? choices[0] : undefined;
-                setKind(selected?.kind ?? value);
-                setReference(selected);
+                const only = data?.references.filter((r) => r.kind === value) ?? [];
+                setKind(value);
+                setReference(
+                  !wizard && value !== 'ticket' && only.length === 1 && only[0]?.repo === repo ? only[0] : undefined,
+                );
                 setError('');
               }}
             >
@@ -1088,52 +1190,128 @@ function NewWorkForm({
       </div>
       {direct ? (
         <div className="ticket-match-bar">默认空来源，无需关联外部系统即可直接发起工作。</div>
-      ) : ruleSource ? (
-        <div className="wc-rule-field" title={selectedRule?.label}>
+      ) : wizard && kind === 'ticket' ? (
+        <div className="wc-ticket-picker">
+          <div role="group" aria-label="工单平台">
+            {providers.map((name) => (
+              <button
+                type="button"
+                key={name}
+                aria-pressed={provider === name}
+                onClick={() => {
+                  if (provider === name) return;
+                  setProvider(name);
+                  setReference(undefined);
+                  setQuery('');
+                  setError('');
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          {tickets.length > 6 && !reference && (
+            <input
+              type="search"
+              className="field-input"
+              aria-label="搜索工单"
+              placeholder="输入工单号或关键词"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          )}
+          <div role="group" aria-label="关联工单">
+            {loading ? (
+              '正在加载仓库选项…'
+            ) : failed ? (
+              <button type="button" onClick={reload}>
+                重新加载
+              </button>
+            ) : !shownTickets.length ? (
+              <span role="status">{tickets.length ? '没有匹配的工单' : provider + ' 暂无可关联工单'}</span>
+            ) : (
+              shownTickets.map((r) => (
+                <button
+                  type="button"
+                  key={ruleKey(r)}
+                  aria-pressed={reference?.id === r.id}
+                  title={r.title}
+                  onClick={() => {
+                    if (reference?.id === r.id) {
+                      setReference(undefined);
+                      setQuery('');
+                    } else chooseReference(r);
+                  }}
+                >
+                  {ticketLabel(r, repo)}
+                </button>
+              ))
+            )}
+          </div>
+          <label title="当前仅支持关联工单，尚不支持状态与 PR 链接回写">
+            <input type="checkbox" disabled />
+            状态与 PR 链接回写源工单
+            <small>暂不支持</small>
+          </label>
+        </div>
+      ) : previewRule ? (
+        <RuleExample key={repoKey(target)} />
+      ) : selectSource ? (
+        <div className="wc-rule-field" title={selectedSource?.label}>
           <Select
-            aria-label="定时 / Webhook 规则"
-            value={selectedRule ? ruleKey(selectedRule) : ''}
-            disabled={loading || !rules.length}
+            aria-label={ruleSource ? '定时 / Webhook 规则' : '关联对话上下文'}
+            value={selectedSource ? ruleKey(selectedSource) : ''}
+            disabled={loading || !choices.length}
             onValueChange={(key) => {
-              const rule = rules.find((r) => ruleKey(r) === key);
-              if (rule) chooseReference(rule);
+              const selected = choices.find((r) => ruleKey(r) === key);
+              if (selected) chooseReference(selected);
             }}
           >
-            <option value="" disabled>
-              {loading
-                ? '正在加载仓库选项…'
-                : failed
-                  ? '选项加载失败，请重试。'
-                  : rules.length
-                    ? '请选择规则'
-                    : '暂无可关联的规则'}
-            </option>
-            {rules.map((r) => (
+            {!selectedSource && (
+              <option value="" disabled>
+                {loading
+                  ? '正在加载仓库选项…'
+                  : failed
+                    ? '选项加载失败，请重试。'
+                    : choices.length
+                      ? '请重新选择来源'
+                      : ruleSource
+                        ? '暂无可关联的规则'
+                        : '暂无可关联的对话'}
+              </option>
+            )}
+            {choices.map((r) => (
               <option key={ruleKey(r)} value={ruleKey(r)}>
-                {ruleLabel(r)}
+                {ruleSource ? ruleLabel(r) : r.label}
               </option>
             ))}
           </Select>
-          <div className="wc-rule-info" role="status">
-            {loading ? (
-              '正在读取当前仓库的授权来源…'
-            ) : failed ? (
-              <button className="mini-chip" type="button" onClick={() => reload()}>
-                重新加载
-              </button>
-            ) : selectedRule ? (
-              <RuleInfo
-                key={teamId + ruleKey(selectedRule)}
-                rule={selectedRule}
-                teamId={teamId}
-                load={loadScheduleAccount}
-              />
-            ) : !rules.length ? (
-              '仅显示当前仓库中有权查看的已启用定时规则和已受理的 Webhook 事件。'
-            ) : (
-              '选择规则后可查看服务账号与幂等去重方式。'
-            )}
-          </div>
+          {failed ? (
+            <button className="mini-chip" type="button" onClick={reload}>
+              重新加载
+            </button>
+          ) : ruleSource ? (
+            <div className="wc-rule-info" role="status">
+              {loading ? (
+                '正在读取当前仓库的授权来源…'
+              ) : selectedSource ? (
+                <RuleInfo
+                  key={teamId + ruleKey(selectedSource)}
+                  rule={selectedSource}
+                  teamId={teamId}
+                  load={loadScheduleAccount}
+                  requestKey={requestKey}
+                />
+              ) : (
+                '选择规则后可查看服务账号与幂等去重方式。'
+              )}
+            </div>
+          ) : (
+            <div className="wc-chat-info">
+              <Shield size={14} aria-hidden />
+              仅读取已授权会话上下文，绝不越权读取未授权历史。
+            </div>
+          )}
         </div>
       ) : (
         <div className="field-block">
@@ -1390,12 +1568,26 @@ function NewWorkForm({
   );
   const singleLabel = executor === 'auto' ? '自动' : executor === 'agy' ? 'AGY' : executorName;
   const assignments = workflowStages(activeFlow?.stepExecutors);
+  const matchHint =
+    routing.matchedRules.includes('feature') &&
+    workType === 'feature' &&
+    routing.matchedRules.every((r) => r === 'feature' || r === 'standard')
+      ? '工单类型 = 需求 / 新功能'
+      : routing.reason;
+  function toggleOverride(enabled: boolean) {
+    setOverride(enabled);
+    // Only preselect a real model offered by the current pool. Keep organization defaults for older nodes.
+    if (enabled && choice === 'auto' && !fixedModel && predicted && reported?.some((m) => m.id === predicted)) {
+      setChoice('id:' + predicted);
+      setEffort(undefined);
+    }
+  }
   const flowField = wizard ? (
     <div className="wc-flow" data-testid="workflow-stages">
       <div>
         <span role="status">
           <small title={routing.reason}>
-            {process ? '手动指定' : routing.fallbackUsed ? '兜底匹配' : '自动匹配 · ' + routing.reason}
+            {process ? '手动指定' : routing.fallbackUsed ? '兜底匹配' : '自动匹配 · ' + matchHint}
           </small>
           <strong>{activeFlow?.name ?? '自动匹配工作流'}</strong>
         </span>
@@ -1418,7 +1610,20 @@ function NewWorkForm({
           </strong>
         </span>
         <a href="/knowledge" target="_blank" rel="noreferrer">
-          去知识与工作流调整 ↗
+          去知识与工作流调整{' '}
+          <svg
+            aria-hidden="true"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M7 17 17 7M7 7h10v10" />
+          </svg>
         </a>
       </div>
     </div>
@@ -1452,9 +1657,11 @@ function NewWorkForm({
             ? wizard
               ? '本机订阅，不计入团队预算。凭据保留在自己的机器上。'
               : '仅用于你发起的工作，凭据保留在自己的机器上，不计入团队预算。'
-            : machine
-              ? '所选节点不支持使用你的个人订阅。'
-              : '暂无在线且支持个人订阅的自有节点。'}
+            : pool === 'team'
+              ? '仅团队共享节点需要使用团队 API。'
+              : machine
+                ? '所选节点不支持使用你的个人订阅。'
+                : '暂无在线且支持个人订阅的自有节点。'}
         </Choice>
         <Choice
           testId="create-work-callmode-team"
@@ -1481,7 +1688,7 @@ function NewWorkForm({
             role="switch"
             aria-label="仅本次改用单一执行器"
             checked={override}
-            onChange={(e) => setOverride(e.currentTarget.checked)}
+            onChange={(e) => toggleOverride(e.currentTarget.checked)}
           />
         </label>
       )}
@@ -1507,7 +1714,7 @@ function NewWorkForm({
               ? (['auto', 'claude-code', 'codex', 'agy'] as const)
               : (['claude-code', 'codex', 'agy', 'auto'] as const)
             ).map((key) => {
-              const reason = key === 'auto' ? undefined : executorUnavailable(data?.nodes ?? [], nodeId, key, personal);
+              const reason = key === 'auto' ? undefined : executorUnavailable(poolNodes, nodeId, key, personal);
               return (
                 <button
                   type="button"
@@ -1558,12 +1765,7 @@ function NewWorkForm({
                 {models.map((m) => (
                   <option key={m.id} value={'id:' + m.id}>
                     {m.label && m.label !== m.id ? m.label + ' · ' + m.id : m.id}
-                    {wizard &&
-                    eligibleModels(data?.nodes ?? [], activeExecutor, nodeId, personal)?.some(
-                      (item) => item.id === m.id,
-                    )
-                      ? '（节点实报）'
-                      : ''}
+                    {wizard && reported?.some((item) => item.id === m.id) ? '（节点实报）' : ''}
                   </option>
                 ))}
                 <option value="custom">自定义模型 ID…</option>
@@ -1597,7 +1799,7 @@ function NewWorkForm({
                   {efforts.map((value) => (
                     <option key={value} value={value}>
                       {wizard
-                        ? '推理强度：' + { low: '低', medium: '均衡', high: '高', xhigh: '超高' }[value]
+                        ? '推理强度：' + { low: '快速', medium: '均衡', high: '高强度', xhigh: '超高' }[value]
                         : { low: '低', medium: '中', high: '高', xhigh: '超高' }[value]}
                     </option>
                   ))}
@@ -1826,7 +2028,25 @@ function NewWorkForm({
   if (composer) {
     const isQuick = composer === 'quick';
     const nodes = data?.nodes ?? [];
-    const online = nodes.filter((n) => n.online);
+    const online = poolNodes.filter((n) => n.online);
+    const roles = activeFlow?.stepExecutors;
+    const requiredExecutors: WorkExecutor[] = single
+      ? executor === 'auto'
+        ? []
+        : [executor]
+      : [
+          ...new Set(
+            (clarify || end === 'spec_only' ? [roles?.spec_draft] : Object.values(roles ?? {}))
+              .map((stage) => stage?.executor)
+              .filter((key): key is WorkExecutor => !!key && key !== 'auto'),
+          ),
+        ];
+    const localNodes = online.filter((n) => n.personal && n.owned && (!nodeId || n.id === nodeId));
+    const credentialReady = requiredExecutors.length
+      ? requiredExecutors.every((key) =>
+          localNodes.some((n) => n.executors?.some((e) => e.executorKey === key && e.personalSubscriptionLoggedIn)),
+        )
+      : localNodes.length > 0;
     const capacity = online.reduce((sum, n) => sum + Math.max(0, n.capacity - n.active), 0);
     const flowName =
       locked && !saved ? '未记录工作流' : (activeFlow?.name ?? (locked ? '未记录工作流' : '自动匹配工作流'));
@@ -1839,7 +2059,15 @@ function NewWorkForm({
       locked && !saved
         ? '原工作来源'
         : (saved?.reference?.id ??
-          (direct ? '站内直提' : ruleSource ? '定时 / Webhook' : (reference?.label ?? source[1])));
+          (direct
+            ? '站内直提'
+            : ruleSource
+              ? '定时 / Webhook'
+              : wizard && kind === 'ticket'
+                ? reference
+                  ? ticketLabel(reference, repo)
+                  : provider + ' · 未选工单'
+                : (selectedSource?.label ?? source[1])));
     const resetDraft = () =>
       dirty
         ? setConfirm({ title: '重置草稿', label: '重置', text: '将清空本次修改并恢复默认设置。', apply: reset })
@@ -1931,7 +2159,7 @@ function NewWorkForm({
     const lockedSummary = locked ? '配置已锁定' : undefined;
     return (
       <div className={'composer-surface composer-' + composer} data-testid="page-create-work">
-        <style>{workCreateStyles + composerStyles + (wizard ? nodeStyles + wizardStyles : '')}</style>
+        <style>{workCreateStyles + composerStyles + nodeStyles + (wizard ? wizardStyles : '')}</style>
         <form
           className="wc-form"
           data-fasrun-form=""
@@ -2183,21 +2411,12 @@ function NewWorkForm({
                               key={repoKey(target)}
                               nodes={nodes}
                               selected={machine}
+                              scope={poolScope}
+                              change={changeScope}
+                              personal={personal}
                               choose={chooseMachine}
                               load={loadMachineDetails}
-                              required={
-                                single
-                                  ? executor === 'auto'
-                                    ? []
-                                    : [executor]
-                                  : [
-                                      ...new Set(
-                                        Object.values(activeFlow.stepExecutors ?? {})
-                                          .map((s) => s.executor)
-                                          .filter((key): key is WorkExecutor => key !== 'auto'),
-                                      ),
-                                    ]
-                              }
+                              required={requiredExecutors}
                             />
                           ) : (
                             <>
@@ -2230,9 +2449,7 @@ function NewWorkForm({
                                 </Choice>
                               </div>
                               {showNodes && nodeFields}
-                              {!nodeId && (
-                                <div className="wc-route">自动池范围由团队策略决定，暂不支持指定个人或共享节点池。</div>
-                              )}
+                              {!nodeId && <PoolScope scope={poolScope} change={changeScope} personal={personal} />}
                             </>
                           )}
                         </>
@@ -2304,15 +2521,16 @@ function NewWorkForm({
                       teamId={teamId}
                       loadBudget={personal ? undefined : loadBudget}
                       personal={personal}
+                      credentialReady={credentialReady}
                       flow={activeFlow}
                       gates={gates}
                       flowName={flowName}
                       level={level}
                       end={endLabel}
                       includeCode={!clarify && end === 'open_pr'}
-                      machine={machineLabel}
+                      machine={pool === 'team' ? '仅团队共享节点' : pool === 'personal' ? '优先我的机器' : machineLabel}
                       online={online.length}
-                      total={nodes.length}
+                      total={poolNodes.length}
                       capacity={capacity}
                       strategy={
                         locked
