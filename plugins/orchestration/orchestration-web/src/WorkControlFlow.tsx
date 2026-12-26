@@ -61,6 +61,38 @@ function KindBadge({ kind }: { kind: Kind }) {
 }
 const source = (value: string) =>
   (({ planner: '规划器', workflow: '工作流', cache: '缓存' }) as Record<string, string>)[value] ?? value;
+export function workflowTitle(template: Flow['processTemplate']) {
+  if (!template) return '—';
+  const version = String(template.version).replace(/^v/i, '');
+  return template.name + ' v' + version + (/^\d+$/.test(version) ? '.0' : '');
+}
+
+function versions(flow: Flow) {
+  const history = [...flow.history];
+  if (!history.some((v) => v.versionNumber === flow.versionNumber)) {
+    history.push({
+      versionNumber: flow.versionNumber,
+      phase: flow.steps.some((s) => s.phase === 'execution') ? 'execution' : 'front',
+      stepCount: flow.steps.length,
+      changeReason: flow.changeReason,
+      createdAt: flow.createdAt,
+      source: flow.source,
+    });
+  }
+  return history.sort((a, b) => b.versionNumber - a.versionNumber);
+}
+
+function reason(value: string) {
+  return value === 'initial_workbench_submission' ? '站内发起工作' : value;
+}
+
+const checkNames: Record<string, string> = {
+  structure: '结构无环（DAG 拓扑校验）',
+  permission: '权限与 Agent 禁批红线',
+  budget: '预算限额与订阅隔离',
+  spec_coverage: '三层规格覆盖率校验',
+  gate: '人工关卡与超时兜底',
+};
 export function ControlFlow({
   flow,
   context,
@@ -92,22 +124,19 @@ export function ControlFlow({
           </summary>
           <div>
             历史版本仅提供摘要
-            {flow.history.map((v) => (
+            {versions(flow).map((v) => (
               <p key={v.versionNumber}>
-                v{v.versionNumber} · {v.stepCount} 步 · {v.changeReason}
+                v{v.versionNumber} · {v.stepCount} 步 · {reason(v.changeReason)}
               </p>
             ))}
-            {!flow.history.length && <p>暂无历史记录</p>}
           </div>
         </details>
         <span className="wd-pill">
           共 {steps.length} 步 · 系统 {count('system')} · Agent {count('agent')} · 人工关卡 {count('human_gate')}
         </span>
-        {flow.source === 'cache' && (
-          <span className="wd-pill" data-ok="true">
-            已复用缓存控制流
-          </span>
-        )}
+        <span className="wd-pill" data-ok={flow.source === 'cache'}>
+          {flow.source === 'cache' ? '已复用缓存控制流' : '未复用缓存控制流'}
+        </span>
       </div>
       <div className="wi-flow-info">
         <ShieldCheck size={15} /> 数据按不可变引用 <code>ref://</code> 传递，读取原文受权限与审计约束。
@@ -204,12 +233,13 @@ export function ControlFlow({
 }
 export function PlanSide({ flow }: { flow: Flow }) {
   const checks = flow.validation.checks;
+  const missing = !checks.length;
   const template = flow.processTemplate;
   return (
     <>
       <section className="wi-card wi-flow">
         <div className="wi-line">
-          <h3>{checks.length === 5 ? '执行前五项确定性校验' : '执行前校验'}</h3>
+          <h3>{missing || checks.length === 5 ? '执行前五项确定性校验' : '执行前校验'}</h3>
           <strong className="wi-right wd-pill" data-ok={flow.validation.ok}>
             {checks.length
               ? checks.filter((c) => c.passed).length + ' / ' + checks.length + ' 通过'
@@ -218,45 +248,64 @@ export function PlanSide({ flow }: { flow: Flow }) {
                 : '未通过'}
           </strong>
         </div>
+        {missing && (
+          <div className="wd-no-checks">
+            <small>此版本仅有总结果，未记录分项明细。</small>
+            {Object.entries(checkNames).map(([key, label]) => (
+              <div className="wi-line" key={key}>
+                <span aria-hidden="true">—</span>
+                {label}
+              </div>
+            ))}
+          </div>
+        )}
         {checks.map((c) => (
           <div key={c.key} title={c.detail}>
             <div className="wi-line">
               {c.passed ? <Check color="#059669" size={14} /> : <XCircle color="#dc2626" size={14} />}
-              {c.label}
+              {checkNames[c.key] ?? c.label}
             </div>
             {!c.passed && <small>{c.detail}</small>}
           </div>
         ))}
       </section>
-      <section className="wi-card wi-flow">
+      <section className="wi-card wi-flow wd-history">
         <h3>所属工作流与版本历史</h3>
         {template && (
           <div className="wd-template">
-            <strong>
-              {template.name} {String(template.version).startsWith('v') ? '' : 'v'}
-              {template.version}
-            </strong>
+            <strong>{workflowTitle(template)}</strong>
             <br />
             <small>
-              {[template.teamName && '维护团队：' + template.teamName, flow.cacheSummary].filter(Boolean).join(' · ')}
+              {[
+                template.teamName && '维护团队：' + template.teamName,
+                flow.source === 'cache' ? flow.cacheSummary : undefined,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </small>
           </div>
         )}
         {!template && <small>{flow.cacheSummary}</small>}
-        {!flow.history.some((v) => v.versionNumber === flow.versionNumber) && (
-          <div>
-            <b>v{flow.versionNumber}</b> · {flow.steps.some((s) => s.phase === 'execution') ? '执行段' : '前段'} ·{' '}
-            {flow.steps.length} 步 · {source(flow.source)}
-            <br />
-            <small>{[new Date(flow.createdAt).toLocaleString(), flow.changeReason].filter(Boolean).join(' · ')}</small>
-          </div>
-        )}
-        {flow.history.map((v) => (
+        {versions(flow).map((v) => (
           <div key={v.versionNumber}>
             <b>v{v.versionNumber}</b> · {v.phase === 'front' ? '前段' : '执行段'} · {v.stepCount} 步 ·{' '}
             {source(v.source)}
             <br />
-            <small>{[new Date(v.createdAt).toLocaleString(), v.changeReason].filter(Boolean).join(' · ')}</small>
+            <small>
+              {[
+                new Date(v.createdAt).toLocaleString('zh-CN', {
+                  year: 'numeric',
+                  month: '2-digit',
+                  day: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: false,
+                }),
+                reason(v.changeReason),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
           </div>
         ))}
       </section>

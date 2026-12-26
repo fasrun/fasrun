@@ -1093,7 +1093,8 @@ it.each(['light', 'dark'] as const)(
         expect(el.querySelector('.wl-pop')?.textContent).toContain('复制并新建工作');
         await press(row.querySelector('.wl-key'));
         expect(get('edit-work-btn')).toBeNull();
-        expect(el.textContent).toContain('历史配置（只读）');
+        expect(el.querySelector('.wd-snapshot')?.textContent).toContain('历史配置快照');
+        expect(el.querySelectorAll('.wd-snapshot dt')).toHaveLength(5);
         expect(get('copy-work-btn')).toBeTruthy();
       }
       await press(get('copy-work-btn'));

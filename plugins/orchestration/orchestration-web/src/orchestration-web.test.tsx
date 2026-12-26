@@ -2084,6 +2084,124 @@ it('TC-UI-014 switches workflow versions manually then returns to rule matching 
   }
 });
 
+it('keeps archived configuration, linked issue and spec evidence visible for partial workflows', async () => {
+  const work = {
+    ...buildState().works[0]!,
+    status: 'completed' as const,
+    externalUrl: null,
+    externalTicketKey: null,
+    externalTicketLabel: null,
+  };
+  const context: InspectorContext = {
+    id: work.id,
+    steps: [],
+    runs: [],
+    externalTicketKey: 'org/project#42',
+    externalTicketProvider: 'github',
+    archivedConfiguration: { workType: 'feature', callMode: 'personal_subscription', maxReplans: 0 },
+    layers: [{ id: 'req', layer: 'requirements', version: 1, status: 'approved', prUrl: null }],
+    deliverySummary: {
+      changedFiles: ['fasrun/changes/SF-example/requirements.md'],
+      commitSha: '1234567',
+      branchName: 'other',
+      diffStat: '',
+      scopePassed: true,
+      accepted: true,
+    },
+    prChain: [
+      {
+        kind: 'spec',
+        layerLabel: '需求',
+        order: 1,
+        prUrl: 'https://github.com/org/project/pull/7',
+        prNumber: 7,
+        title: '规格',
+        status: 'merged',
+        reviewers: [],
+      },
+    ],
+    controlFlow: {
+      versionNumber: 2,
+      createdAt: '2026-12-24',
+      source: 'planner',
+      changeReason: '已确认',
+      cacheSummary: '未复用缓存的控制流',
+      processTemplate: { name: '小改动', version: 1, teamName: '研发组' },
+      history: [
+        {
+          versionNumber: 1,
+          phase: 'front',
+          changeReason: 'initial_workbench_submission',
+          source: 'workflow',
+          stepCount: 1,
+          createdAt: '2026-12-23',
+        },
+      ],
+      validation: { ok: true, checks: [] },
+      steps: [
+        {
+          stepId: 'execute_work',
+          title: '执行',
+          kind: 'agent',
+          phase: 'execution',
+          catalogKey: 'execution.run',
+          status: 'completed',
+          dependsOn: [],
+          inputRefs: ['ref://knowledge/guide@123', 'ref://spec/R-test-001', 'ref://fasfile/DCO'],
+          outputRefs: [],
+          artifacts: [],
+        },
+      ],
+    },
+  };
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={work}
+      close={() => {}}
+      loadContext={() => Promise.resolve(context)}
+      todos={undefined}
+      decision={undefined}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.wi-title .wi-ticket')?.getAttribute('href')).toBe(
+      'https://github.com/org/project/issues/42',
+    );
+    expect(container.querySelector('.wi-section code')?.textContent).toBe('fasrun/changes/SF-example');
+    expect(container.querySelector('.wd-spec-pr')?.textContent).toContain('规格 PR #7 · 已合并');
+    expect(container.querySelector('.wi-section .wd-button')?.getAttribute('href')).toBe(
+      'https://github.com/org/project/pull/7/files',
+    );
+    expect(container.querySelectorAll('.wd-links button')).toHaveLength(4);
+    expect(container.querySelectorAll('.wd-links button:disabled')).toHaveLength(3);
+    expect(container.querySelectorAll('.wd-group button')).toHaveLength(3);
+    expect(Array.from(container.querySelectorAll('.wd-config dd'), (item) => item.textContent)).toEqual([
+      work.repository,
+      '小改动 v1.0',
+      '功能迭代',
+      '本机个人订阅',
+      '0 次',
+    ]);
+  } finally {
+    unmount();
+  }
+  const side = renderElement(<PlanSide flow={context.controlFlow!} />);
+  try {
+    expect(side.container.querySelectorAll('.wd-no-checks .wi-line')).toHaveLength(5);
+    expect(side.container.textContent).not.toContain('5 / 5 通过');
+    expect(side.container.textContent).toContain('站内发起工作');
+    expect(Array.from(side.container.querySelectorAll('.wd-history b'), (item) => item.textContent)).toEqual([
+      'v2',
+      'v1',
+    ]);
+  } finally {
+    side.unmount();
+  }
+});
+
 it('uses the authorized source link and shell toast when switching between detail and quick preview', async () => {
   const notify = vi.fn();
   const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);

@@ -112,6 +112,21 @@ export function SpecContent({
     ),
   );
   const remaining = refs.filter((ref) => !layers.some((l) => ref.startsWith('ref://spec/' + l.layer + '/')));
+  const knowledge = remaining.filter((ref) => /^ref:\/\/(knowledge|workflow|guideline)\//.test(ref));
+  const specs = remaining.filter((ref) => ref.startsWith('ref://spec/'));
+  const constraints = remaining.filter((ref) => ref.startsWith('ref://fasfile/'));
+  const other = remaining.filter(
+    (ref) => !knowledge.includes(ref) && !specs.includes(ref) && !constraints.includes(ref),
+  );
+  const groups = [
+    { key: 'knowledge', name: '知识与工作流', values: knowledge },
+    {
+      key: 'fasfile',
+      name: 'Fasfile 约束',
+      values: [...new Set([...constraints, ...(context.aiReview?.matchedRules ?? [])])],
+    },
+    { key: 'spec', name: '现行规格能力域', values: specs },
+  ];
   function jump(target: string) {
     setCurrent(target);
     const section = document.getElementById(prefix + target);
@@ -120,25 +135,31 @@ export function SpecContent({
   }
   return (
     <>
-      {(layers.length > 0 || conversations.length > 0) && (
-        <nav className="wd-links" aria-label="规格目录">
-          {layers.map((l) => (
+      <nav className="wd-links" aria-label="规格目录">
+        {Object.entries(layerNames).map(([kind, name]) => {
+          const layer = layers.find((l) => l.layer === kind);
+          return (
             <button
-              key={l.id}
-              aria-current={(current ?? layers[0]?.layer) === l.layer ? 'location' : undefined}
-              onClick={() => jump(l.layer)}
+              key={kind}
+              disabled={!layer}
+              title={layer ? undefined : '暂无' + name + '规格'}
+              aria-current={current === kind ? 'location' : undefined}
+              onClick={() => jump(kind)}
             >
-              # {layerNames[l.layer]} v{l.version}
-              {l.layer === 'tasks' && tasks.length > 0 && ' (' + (known ? done + '/' : '') + tasks.length + ')'}
+              # {name}
+              {layer && ' v' + layer.version}
+              {layer && kind === 'tasks' && tasks.length > 0 && ' (' + (known ? done + '/' : '') + tasks.length + ')'}
             </button>
-          ))}
-          {!!conversations.length && (
-            <button aria-current={current === 'qa' ? 'location' : undefined} onClick={() => jump('qa')}>
-              # 澄清问答 ({conversations.length})
-            </button>
-          )}
-        </nav>
-      )}
+          );
+        })}
+        <button
+          disabled={!conversations.length}
+          aria-current={current === 'qa' ? 'location' : undefined}
+          onClick={() => jump('qa')}
+        >
+          # 澄清问答 ({conversations.length})
+        </button>
+      </nav>
       {layers.map((l) => (
         <section key={l.id} id={prefix + l.layer} tabIndex={-1} className="wi-card wi-layer" data-state={l.status}>
           <div className="wi-line wd-card-head">
@@ -238,16 +259,37 @@ export function SpecContent({
           ))}
         </section>
       )}
-      {!!remaining.length && (
-        <section className="wi-card">
-          <h3>上下文引用（只读）</h3>
-          {remaining.map((ref) => (
-            <div className="wd-ref" key={ref}>
-              <CopyValue text={ref} label="引用" />
+      <section className="wi-card wd-context">
+        <h3>上下文引用（只读）</h3>
+        {groups.map((group) => (
+          <div key={group.key} className="wd-group" data-kind={group.key}>
+            <span>{group.name}</span>
+            <div>
+              {group.values.length
+                ? group.values.map((value) =>
+                    value.startsWith('ref://') ? (
+                      <CopyValue
+                        key={value}
+                        text={value}
+                        display={value.split('/').pop()?.split('@')[0] || value}
+                        label="引用"
+                      />
+                    ) : (
+                      <span className="wd-pill" key={value}>
+                        {value}
+                      </span>
+                    ),
+                  )
+                : '暂无记录'}
             </div>
-          ))}
-        </section>
-      )}
+          </div>
+        ))}
+        {other.map((ref) => (
+          <div className="wd-ref" key={ref}>
+            <CopyValue text={ref} label="引用" />
+          </div>
+        ))}
+      </section>
     </>
   );
 }

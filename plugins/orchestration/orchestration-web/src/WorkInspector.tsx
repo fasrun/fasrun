@@ -1,5 +1,5 @@
 import type { WorkExecutor } from '@fasrun/plugin-orchestration-common';
-import { ControlFlow, PlanSide, type Flow } from './WorkControlFlow.js';
+import { ControlFlow, PlanSide, workflowTitle, type Flow } from './WorkControlFlow.js';
 import { runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
 import { isLiveRun, runStatus } from './RunStatus.js';
@@ -25,7 +25,6 @@ import {
   Bell,
   MessageSquare,
   Check,
-  FileText,
   SlideOverDrawer,
   Terminal,
   X,
@@ -599,11 +598,16 @@ export function WorkInspector({
 }) {
   const [loaded, setContext] = useState<InspectorContext>();
   const context = loaded?.id === inputWork.id ? loaded : undefined;
-  const ticket = context?.externalTicketKey || context?.externalUrl ? context : inputWork;
+  const ticket =
+    context?.externalTicketKey || context?.externalTicketLabel || context?.externalUrl ? context : inputWork;
+  const githubKey =
+    ticket.externalTicketProvider === 'github'
+      ? ticket.externalTicketKey?.match(/^([\w.-]+\/[\w.-]+)#(\d+)$/)
+      : undefined;
   const externalUrl =
     ticket.externalUrl ??
     (ticket.externalTicketKey === inputWork.externalTicketKey ? inputWork.externalUrl : null) ??
-    null;
+    (githubKey ? 'https://github.com/' + githubKey[1] + '/issues/' + githubKey[2] : null);
   const issue = externalUrl?.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)\/?(?:[?#].*)?$/i);
   const work = {
     ...inputWork,
@@ -724,8 +728,16 @@ export function WorkInspector({
       );
     });
   }
-  const prs = layers.filter((l) => l.prUrl);
-  const specPr = prs[0];
+  const specPr =
+    layers.find((l) => l.prUrl?.startsWith('https://')) ??
+    context?.prChain?.find((pr) => pr.kind === 'spec' && pr.prUrl.startsWith('https://')) ??
+    work.specPrs?.find((pr) => pr.prUrl.startsWith('https://'));
+  const directories = new Set(
+    context?.deliverySummary?.changedFiles.flatMap(
+      (file) => file.match(/^fasrun\/changes\/[\w.-]+(?=\/(?:requirements|design|tasks)\.md$)/)?.[0] ?? [],
+    ),
+  );
+  const specDirectory = directories.size === 1 ? [...directories][0] : undefined;
   const diff = specPr?.prUrl
     ?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/)?.[0]
     .replace(/\/?$/, '/files');
@@ -764,6 +776,8 @@ export function WorkInspector({
       (context?.conversations?.length ?? 0),
   };
   const template = context?.controlFlow?.processTemplate;
+  const workflowName = workflowTitle(template);
+  const snapshot = context?.archivedConfiguration;
   const trace = context?.canObserve ? (inRun ? run?.traceId : (latest?.traceId ?? work.latestTraceId)) : undefined;
   const branch = latest?.branchName || context?.planned?.branch || work.launch?.branch;
   const timestamp = Date.now();
@@ -787,10 +801,7 @@ export function WorkInspector({
     ['仓库', [work.repository, work.launch?.branch].filter(Boolean).join(' @ ')],
     ...(full
       ? [
-          [
-            '工作流',
-            template ? template.name + ' ' + (/^v/i.test(String(template.version)) ? '' : 'v') + template.version : '—',
-          ],
+          ['工作流', workflowName],
           ['来源', channel || work.sourceChannel || source],
         ]
       : []),
@@ -835,7 +846,11 @@ export function WorkInspector({
       {full && (
         <>
           <Badge work={work} showIcon />
-          <QuickTicket work={work} />
+          {work.externalTicketKey || work.externalTicketLabel ? (
+            <QuickTicket work={work} />
+          ) : (
+            context && <span className="wi-ticket">{ref?.kind === 'ticket' ? '已关联工单' : '暂无关联工单'}</span>
+          )}
         </>
       )}
     </div>
@@ -1105,8 +1120,8 @@ export function WorkInspector({
                         layers.length
                       : specLabel(work)}
                   </small>
-                  {branch && <code title={branch}>{displayRunBranch(branch, work.id, work.key)}</code>}
-                  {specPr?.prNumber && specPr.prUrl?.startsWith('https://') && (
+                  {!!layers.length && <code title={specDirectory}>{specDirectory ?? '未记录规格目录'}</code>}
+                  {specPr?.prNumber && specPr.prUrl?.startsWith('https://') ? (
                     <a
                       className="wd-spec-pr"
                       data-status={specState}
@@ -1115,20 +1130,20 @@ export function WorkInspector({
                       rel="noreferrer"
                     >
                       规格 PR #{specPr.prNumber}
-                      {specState && detailPrStatus[specState] ? ' · ' + detailPrStatus[specState] : ''} ↗
+                      {specState && detailPrStatus[specState] ? ' · ' + detailPrStatus[specState] : ''}{' '}
+                      <ExternalLinkIcon size={11} />
                     </a>
+                  ) : (
+                    <span className="wd-pill">暂无规格 PR</span>
                   )}
                   {diff ? (
                     <a className="wi-right wd-button" target="_blank" rel="noreferrer" href={diff}>
                       查看规格变更 Diff
                     </a>
                   ) : (
-                    !!layers.length && (
-                      <button className="wi-right" onClick={() => returnTo(prs.length ? 'review' : 'activity')}>
-                        <FileText size={13} />
-                        查看变更
-                      </button>
-                    )
+                    <button type="button" className="wi-right" onClick={() => returnTo(specPr ? 'review' : 'activity')}>
+                      {specPr ? '查看规格评审' : '查看变更记录'}
+                    </button>
                   )}
                 </div>
               )}
@@ -1323,40 +1338,41 @@ export function WorkInspector({
                       历史配置快照 <span className="wi-right wd-pill">已封存</span>
                     </h3>
                     <div className="wi-flow-info">{archivedWorkMessage}</div>
-                    <details className="wi-auth">
-                      <summary>历史配置（只读）</summary>
-
-                      <p>仓库 · {work.repository}</p>
-                      {context?.controlFlow?.processTemplate && (
-                        <p>
-                          工作流 · {context.controlFlow.processTemplate.name} v
-                          {context.controlFlow.processTemplate.version}
-                        </p>
-                      )}
-                      {context?.archivedConfiguration && (
-                        <>
-                          <p>
-                            工作类型 ·{' '}
-                            {(
+                    <dl className="wd-config">
+                      <dt>仓库</dt>
+                      <dd className="wd-mono">{work.repository || '—'}</dd>
+                      <dt>工作流</dt>
+                      <dd>{workflowName}</dd>
+                      <dt>工作类型</dt>
+                      <dd>
+                        {snapshot
+                          ? ((
                               {
-                                feature: '新功能',
+                                feature: '功能迭代',
                                 bug: '缺陷修复',
                                 maintenance: '维护',
                                 exploration: '探索',
                               } as Record<string, string>
-                            )[context.archivedConfiguration.workType] ?? context.archivedConfiguration.workType}
-                          </p>
-                          <p>
-                            调用方式 ·{' '}
-                            {context.archivedConfiguration.callMode === 'personal_subscription'
-                              ? '个人订阅'
-                              : '团队 API'}
-                          </p>
-                          <p>最大重规划次数 · {context.archivedConfiguration.maxReplans}</p>
-                        </>
-                      )}
-                      {context?.goal && <p>目标与验收标准 · {context.goal}</p>}
-                    </details>
+                            )[snapshot.workType] ?? snapshot.workType)
+                          : '—'}
+                      </dd>
+                      <dt>调用方式</dt>
+                      <dd>
+                        {snapshot?.callMode === 'personal_subscription'
+                          ? '本机个人订阅'
+                          : snapshot?.callMode === 'team_api'
+                            ? '团队 API'
+                            : '—'}
+                      </dd>
+                      <dt>最大重规划</dt>
+                      <dd>{snapshot ? snapshot.maxReplans + ' 次' : '—'}</dd>
+                    </dl>
+                    {context?.goal && (
+                      <details className="wi-auth">
+                        <summary>目标与验收标准</summary>
+                        <p>{context.goal}</p>
+                      </details>
+                    )}
                   </section>
                 )}
               </div>
