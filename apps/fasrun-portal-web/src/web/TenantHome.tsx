@@ -16,19 +16,23 @@ export function statusOf(status: string): WorkStatusCode {
 
 interface TenantHomeProps {
   refreshedAt?: number | undefined;
-  onQuickJump?: (() => void) | undefined;
+  onRefresh: () => void;
+  openAssistant?: (() => void) | undefined;
+  onOpenQuickCreate?: (() => void) | undefined;
   session: PortalAuthSession;
   data: TenantData;
   notifications: HomeState['notifications'];
   navigate: (path: string) => void;
-  openWork: (id: string) => void;
+  openWork: (id: string, tab?: 'executions') => void;
   onDirtyChange: (dirty: boolean) => void;
   resolve: (todoId: string, optionId: string | undefined, value: string, answer?: string) => void;
   busy: boolean;
 }
 export function TenantHome({
   refreshedAt,
-  onQuickJump,
+  onRefresh,
+  openAssistant,
+  onOpenQuickCreate,
   session,
   data,
   notifications,
@@ -63,7 +67,7 @@ export function TenantHome({
       teamName: data.teams.find((team) => team.teamId === work.teamId)?.name ?? teamName,
       repository: work.repo ?? '',
       triggerMemberName: work.triggerMemberName ?? '—',
-      status: status ?? statusOf(work.status),
+      status: status ?? (runs.has(work.id) && !isArchivedWork(work.status) ? 'executing' : statusOf(work.status)),
       lastExecutionFailed:
         !isArchivedWork(work.status) && (work.latestRun?.status === 'failed' || work.status === 'failed'),
     };
@@ -71,23 +75,51 @@ export function TenantHome({
   const repos = data.repos.map((repo) => ({
     id: repo.id,
     name: repo.repo,
+    currentSpecsCount: overview?.repoStats?.[repo.repo]?.currentSpecs,
+    openDriftsCount: overview?.repoStats?.[repo.repo]?.openDrifts,
     integrationName: { github: 'GitHub', gitlab: 'GitLab', gitee: 'Gitee', custom: 'Git' }[
       data.providers[repo.repo] ?? 'github'
     ],
     healthStatus: data.connections.find((item) => item.id === data.bindings[repo.repo])?.healthStatus ?? 'unknown',
-    activeWorksCount: works.filter(
-      (w) => w.repository === repo.repo && w.status !== 'completed' && w.status !== 'cancelled',
-    ).length,
+    activeWorksCount:
+      data.repositoryActivity[repo.repo]?.count ??
+      works.filter((w) => w.repository === repo.repo && !isArchivedWork(w.status)).length,
   }));
-  const nodes: HomeState['nodes'] = (data.nodes ?? [])
-    .filter((n) => n.status !== 'revoked')
-    .map((n) => ({
-      id: n.nodeId,
-      hostname: n.name,
-      ownerName: data.member,
-      version: n.version,
-      status: n.status === 'online' || n.status === 'busy' ? n.status : 'offline',
-    }));
+  const visibleNodes = (data.machines?.items ?? []).filter((n) => n.status !== 'revoked');
+  const nodes: HomeState['nodes'] = visibleNodes.map((n) => ({
+    id: n.nodeId,
+    hostname: n.hostname,
+    ownerName: n.orgShared ? msg('组织共享') : n.ownerName || msg('团队共享'),
+    version: n.version,
+    status: n.status === 'online' || n.status === 'busy' ? n.status : 'offline',
+  }));
+  const machines = new Map(
+    visibleNodes.map((n) => [
+      n.nodeId,
+      {
+        nodeCode: n.nodeCode,
+        teams: n.servedTeams.join('、'),
+        running: n.activeRuns ?? 0,
+        max: n.maxConcurrency,
+        paused: n.paused,
+        versionState: n.status === 'incompatible' ? 'incompatible' : 'compatible',
+        expiry: n.mtlsCertExpiresAt,
+      },
+    ]),
+  );
+  const completed = recent
+    .filter((w) => w.status === 'completed')
+    .map((w) => {
+      const merged = w.progress?.mergedPr ?? w.reviewPrs?.find((pr) => pr.status === 'merged');
+      return {
+        id: w.id,
+        key: w.workKey ?? msg('编号待同步'),
+        title: w.title,
+        pr: merged?.prNumber,
+        mergedAt: merged?.mergedAt ?? undefined,
+        mergeMethod: merged?.mergeMethod ?? undefined,
+      };
+    });
   const state: HomeState = {
     orgId: session.orgId,
     orgName: session.orgName,
@@ -98,23 +130,33 @@ export function TenantHome({
     todos: data.todos,
     notifications,
   };
-  const costs = data.costs?.map((row) => ({ repo: row.key, usd: row.teamApiCostUsd })) ?? null;
+  const canSeeCost = data.permissions.has('cost.view') && data.permissions.has('insight.usage_view');
+  const costs = canSeeCost ? (data.costs?.map((row) => ({ repo: row.key, usd: row.teamApiCostUsd })) ?? null) : null;
+  const budget = canSeeCost ? data.budget : undefined;
   const canAnswer = data.permissions.has('work.answer');
   return (
     <WorkbenchHomePage
       state={state}
       refreshedAt={refreshedAt}
-      onQuickJump={onQuickJump}
+      onRefresh={onRefresh}
+      openAssistant={openAssistant}
+      onOpenQuickCreate={onOpenQuickCreate}
       getRun={(workId) => {
         const run = runs.get(workId);
         if (!run) return undefined;
         const progress = data.workList.find((w) => w.id === workId)?.progress;
         return {
           id: run.id,
+          executor: run.executor,
+          executionCode: run.executionCode,
+          nodeCode: run.nodeCode,
+          modelLabel: run.modelLabel,
+          callMode: run.callMode,
+          stageProgress: progress?.total ? { completed: progress.completed, total: progress.total } : undefined,
           durationMs: run.durationMs || (run.startedAt ? Math.max(0, Date.now() - Date.parse(run.startedAt)) : 0),
           progress: progress?.total ? progress.completed + '/' + progress.total : msg('执行中'),
           usage: '',
-          open: () => openWork(workId),
+          open: () => openWork(workId, 'executions'),
         };
       }}
       busy={busy}
@@ -122,15 +164,27 @@ export function TenantHome({
       memberName={data.member === '我' ? '' : data.member}
       onDirtyChange={onDirtyChange}
       onNavigate={navigate}
-      canNavigate={(path) => livePaths.includes(path)}
+      canNavigate={(path) =>
+        livePaths.includes(path.split('?')[0]!) &&
+        (!path.startsWith('/insights/') || data.permissions.has('insight.usage_view')) &&
+        (path !== '/insights/costs' || canSeeCost)
+      }
       onOpenWork={openWork}
       cards={{
         costs,
+        machines,
+        completed,
+        personalSubscriptionCalls: overview?.personalSubscriptionCalls,
+        monthBudget: budget?.policy.monthlyLimit,
+        monthSpent: budget?.teamApiSpendUsd,
+        monthPercent: budget?.usagePct,
+        openDrifts: data.summary?.openDrifts,
+        activeWorks: data.summary?.activeWorks,
         overview: overview ?? null,
         activity: data.activity?.items?.filter((i) => !session.teamId || i.teamId === session.teamId).slice(0, 4),
         online: data.summary && { online: data.summary.onlineNodes, total: data.summary.totalNodes },
-        machinesUnavailable: !data.nodes,
-        costsUnavailable: data.permissions.has('insight.usage_view') && !data.costs,
+        machinesUnavailable: !data.machines,
+        costsUnavailable: canSeeCost && !data.costs,
       }}
       actions={
         canAnswer

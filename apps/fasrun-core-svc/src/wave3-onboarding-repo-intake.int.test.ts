@@ -1071,6 +1071,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       expect(summaryWithCapacity).toMatchObject({
         overview: {
           failed24h: 1,
+          personalSubscriptionCalls: 0,
+          incompatibleNodes: 0,
+          repoStats: { [repo]: { currentSpecs: 1, openDrifts: expect.any(Number) as unknown } },
           runs: [],
           completedThisWeek: 0,
         },
@@ -1078,6 +1081,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       expect((await scoped(overviewPath, secondTeam.id)).json()).toMatchObject({
         overview: { failed24h: 0, runs: [] },
       });
+      const allTeams = (await scoped(overviewPath)).json<{
+        overview: { backlog: { limit: number; pending: number; highestTeam: { teamId: string } } };
+      }>();
+      expect(allTeams.overview.backlog.limit).toBeGreaterThan(summaryWithCapacity.overview.backlog.limit);
+      expect(allTeams.overview.backlog.pending).toBeGreaterThanOrEqual(summaryWithCapacity.overview.backlog.pending);
+      expect(allTeams.overview.backlog.highestTeam.teamId).toBe(teamId);
+      expect(summaryWithCapacity.overview.backlog).not.toHaveProperty('highestTeam');
       expect((await scoped(overviewPath, undefined, other)).statusCode).toBe(403);
       expect((await scoped('entry/v1/workbench-summary', teamId)).json()).not.toHaveProperty('overview');
       expect((await readSummary())?.latestRun).toMatchObject({ status: 'completed', attemptNumber: 2 });
@@ -1105,6 +1115,40 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         for (const field of ['tokens', 'costCents', 'promptTokens', 'completionTokens'])
           expect(run).not.toHaveProperty(field);
       }
+      const personal = await core.environmentRepository.createRun({
+        orgId,
+        workId: work.id,
+        teamId,
+        stepRunId: newId('stp'),
+        attemptNumber: 4,
+        executorKey: 'agy',
+        callMode: 'personal_subscription',
+        branchName: 'personal',
+        status: 'completed',
+        createdBy: memberId,
+      });
+      await calls.createRecord({
+        orgId,
+        workId: work.id,
+        executionRunId: personal.id,
+        provider: 'test',
+        model: 'test',
+        scopedKeyId: null,
+        callMode: 'personal_subscription',
+        status: 'completed',
+        createdBy: memberId,
+      });
+      hideUsage = true;
+      const privateSummary = (await scoped(overviewPath, teamId)).json<{ overview: unknown }>();
+      hideUsage = false;
+      expect(privateSummary.overview).toMatchObject({ personalSubscriptionCalls: 1 });
+      expect(privateSummary.overview).not.toHaveProperty('tokens');
+      expect((await scoped('entry/v1/workbench-summary?overview=1', teamId)).json()).toMatchObject({
+        overview: { personalSubscriptionCalls: 1 },
+      });
+      expect((await scoped(overviewPath, secondTeam.id)).json()).toMatchObject({
+        overview: { personalSubscriptionCalls: 0, repoStats: {} },
+      });
       const otherNode = await register('other-team', 'a', secondTeam.id);
       const spare = await register('spare', 'b', teamId);
       const chosen = await register('chosen', 'c', teamId);
@@ -1182,6 +1226,27 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       // A spare node is idle. A pinned attempt must nevertheless wait for its selected node.
       expect(await dispatch(2)).toMatchObject({ dispatched: false, run: { nodeId: null } });
 
+      const liveRun = (await core.environmentRepository.listRunsByWork(orgId, placed.work.id)).find(
+        (r) => r.nodeId === chosen,
+      )!;
+      await core.environmentRepository.recordRunProgress(orgId, liveRun.id, chosen, {
+        status: 'running',
+        actualModel: 'gemini-2.5-pro',
+      });
+      expect((await scoped(overviewPath, teamId)).json()).toMatchObject({
+        overview: {
+          runs: [
+            {
+              workId: placed.work.id,
+              executor: 'agy',
+              modelLabel: 'gemini-2.5-pro',
+              callMode: 'team_api',
+              repo,
+              nodeCode: assigned.runs[0]!.nodeCode,
+            },
+          ],
+        },
+      });
       // Resolve real workbench and connector admissions through the public APIs.
       const resolveGate = async (workId: string, kind: string, option: string) => {
         const pending = await request<{ items: { id: string; workId: string; kind: string }[] }>(

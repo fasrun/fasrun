@@ -188,7 +188,9 @@ export function WorkListPage({
     () => new URLSearchParams(syncListUrl && typeof window !== 'undefined' ? window.location.search : ''),
   );
   const initialScope = initial.get('scope');
-  const selectedTab = initial.get('listTab') ?? initial.get('tab') ?? 'all';
+  const status = initial.get('status');
+  const selectedTab =
+    initial.get('listTab') ?? initial.get('tab') ?? (status === 'pending_review' ? 'review' : (status ?? 'all'));
   const [query, setQuery] = useState(initial.get('q') ?? '');
   useEffect(() => {
     onSearch?.(query.trim());
@@ -196,7 +198,7 @@ export function WorkListPage({
   const [tab, setTab] = useState<Tab>(Object.hasOwn(tabs, selectedTab) ? (selectedTab as Tab) : 'all');
   const defaultMine = Boolean(memberId || memberName);
   const defaultGrouped = Boolean(memberId);
-  const [mine, setMine] = useState(initialScope !== 'all' && defaultMine);
+  const [mine, setMine] = useState((initialScope ?? (status ? 'all' : 'mine')) !== 'all' && defaultMine);
   const [source, setSource] = useState(initial.get('source') ?? '');
   const [author, setAuthor] = useState(mine ? '' : (initial.get('initiator') ?? ''));
   const [hideEnded, setHideEnded] = useState(initial.get('hideEnded') === '1');
@@ -221,6 +223,7 @@ export function WorkListPage({
     if (!syncListUrl || window.location.pathname !== '/works') return;
     const url = new URL(window.location.href);
     url.searchParams.delete('listTab');
+    url.searchParams.delete('status');
     const values = {
       scope: mine === defaultMine ? '' : 'all',
       tab: tab === 'all' ? '' : tab,

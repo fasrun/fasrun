@@ -35,7 +35,7 @@ interface Props {
   openAssistant?: () => void;
   rememberWizard?: (value: Draft | undefined) => void;
   startWizard?: (title: string, copy?: Draft) => void;
-  onQuickJump?: () => void;
+  onOpenQuickCreate?: (() => void) | undefined;
   notify: Notify;
   onDirtyChange: (dirty: boolean) => void;
   session: PortalAuthSession;
@@ -576,7 +576,9 @@ export function TenantPage(props: Props) {
     return (
       <TenantHome
         refreshedAt={refreshedAt}
-        onQuickJump={props.onQuickJump}
+        onRefresh={refresh}
+        openAssistant={props.openAssistant}
+        onOpenQuickCreate={data.permissions.has('work.create') ? props.onOpenQuickCreate : undefined}
         session={session}
         data={data}
         notifications={inbox.notifications}

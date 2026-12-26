@@ -158,6 +158,118 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       }
     }
   });
+  it('switches all three presets without persisting an unconfirmed edit', () => {
+    const memberId = 'preset-test';
+    const key = 'fasrun.workbench.layout.v2:' + memberId;
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage memberId={memberId} state={buildMainOrgState()} actions={{}} onNavigate={vi.fn()} />,
+    );
+    const ids = (selector: string) =>
+      Array.from(container.querySelectorAll<HTMLElement>(selector + ' .hb-card'), (el) => el.dataset.card);
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    try {
+      expect(ids('.hb-main')).toEqual(['running', 'recent_works', 'completed']);
+      expect(ids('.hb-side')).toEqual(['machines', 'cost', 'connected_repos']);
+      click('[data-testid=workbench-edit-toggle]');
+      for (const [index, count] of [
+        [2, 8],
+        [3, 12],
+        [1, 6],
+        [2, 8],
+      ] as const) {
+        click('.hb-presets button:nth-child(' + index + ')');
+        expect(ids('.hb-grid')).toHaveLength(count);
+        expect(localStorage.getItem(key)).toBeNull();
+      }
+      click('[data-testid=workbench-edit-toggle]');
+      expect(ids('.hb-side')[0]).toBe('pending_limit');
+      expect(ids('.hb-main')).toContain('activity');
+      expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(8);
+    } finally {
+      unmount();
+      localStorage.removeItem(key);
+    }
+  });
+  it('routes machine, merge and drift links and keeps personal usage separate without cost access', () => {
+    const state = buildMainOrgState();
+    const node = state.nodes[0]!;
+    const onNavigate = vi.fn(),
+      onOpenWork = vi.fn(),
+      onRefresh = vi.fn();
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage
+        state={{
+          ...state,
+          todos: [],
+          repos: [{ ...state.repos[0]!, name: 'team/tools', openDriftsCount: 2, currentSpecsCount: 5 }],
+        }}
+        actions={{}}
+        onRefresh={onRefresh}
+        onNavigate={onNavigate}
+        onOpenWork={onOpenWork}
+        cards={{
+          costs: null,
+          monthBudget: 250,
+          monthSpent: 25,
+          personalSubscriptionCalls: 7,
+          machines: new Map([
+            [node.id, { teams: '研发', running: 1, max: 2, paused: true, expiry: undefined, nodeCode: 'NOD-099' }],
+          ]),
+          completed: [{ id: 'work', key: 'WRK-42', title: '交付', pr: 16, mergedAt: new Date().toISOString() }],
+          openDrifts: 2,
+          overview: { failed24h: 1, incompatibleNodes: 1, knowledge: [], backlog: { pending: 8, limit: 10 } },
+        }}
+      />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    try {
+      expect(container.querySelector('.hb-cost')?.textContent).toContain('7 次调用 · 不计金额');
+      expect(container.querySelector('.hb-cost')?.textContent).not.toMatch(/[$¥￥]|月度预算/);
+      expect(container.querySelector('.hb-launch')).toBeNull();
+      expect(container.querySelector('.hb-attention')?.textContent).toContain('80%');
+      click('.hb-completed');
+      expect(onOpenWork).toHaveBeenCalledWith('work');
+      for (const [selector, path] of [
+        ['.hb-machine', '/machines?node=NOD-099'],
+        ['.hb-repo .hb-line', '/repos?repo=team%2Ftools'],
+        ['.hb-drift', '/specs?repo=team%2Ftools&tab=drifts'],
+        ['[data-testid=kpi-failed] .hb-metric', '/works?status=failed'],
+        ['[data-testid=kpi-completed] .hb-metric', '/works?status=completed'],
+      ] as const) {
+        click(selector);
+        expect(onNavigate).toHaveBeenLastCalledWith(path);
+      }
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
+      });
+      expect(onRefresh).toHaveBeenCalledOnce();
+    } finally {
+      unmount();
+    }
+  });
+  it('shows three onboarding steps without a false alert for a quiet workspace', () => {
+    const onOpenQuickCreate = vi.fn(),
+      onNavigate = vi.fn();
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage
+        state={{ ...buildMainOrgState(), nodes: [], repos: [], todos: [], works: [] }}
+        actions={{}}
+        cards={{ costs: null, overview: { knowledge: [], failed24h: 0, completedThisWeek: 0 } }}
+        onNavigate={onNavigate}
+        onOpenQuickCreate={onOpenQuickCreate}
+      />,
+    );
+    try {
+      expect(container.querySelector('.hb-attention')).toBeNull();
+      const steps = container.querySelectorAll<HTMLButtonElement>('.hb-launch button');
+      expect(steps).toHaveLength(3);
+      act(() => steps.forEach((btn) => btn.click()));
+      expect(onNavigate.mock.calls).toEqual([['/repos'], ['/machines']]);
+      expect(onOpenQuickCreate).toHaveBeenCalledOnce();
+    } finally {
+      unmount();
+    }
+  });
   it('renders the live overview cards and switches the inbox layout without losing metrics', () => {
     const { container, unmount } = renderElement(
       <WorkbenchHomePage
@@ -171,7 +283,7 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       />,
     );
     try {
-      expect(container.querySelectorAll('.hb-card')).toHaveLength(12);
+      expect(container.querySelectorAll('.hb-card')).toHaveLength(6);
       expect(container.querySelector('.hb-kpis')?.textContent).toContain('23');
       expect(container.querySelector('.hb-kpis')?.textContent).toContain('42');
       const buttons = container.querySelectorAll<HTMLButtonElement>('.hb-view button');

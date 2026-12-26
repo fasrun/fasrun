@@ -41,11 +41,7 @@ import type {
 import { unauthorized } from './login.js';
 import type { PortalAuthSession } from '../../auth.js';
 
-import type {
-  AboutFasrunResponse,
-  MemberPermissionsResponse,
-  MemberProfileResponse,
-} from '@fasrun/plugin-identity-common';
+import type { MemberPermissionsResponse, MemberProfileResponse } from '@fasrun/plugin-identity-common';
 
 export const livePaths = [
   '/',
@@ -67,13 +63,25 @@ export interface WorkbenchSummary {
     failed24h: number;
     completedThisWeek?: number;
     tokens?: number;
-    backlog?: { pending: number; limit: number };
+    backlog?: {
+      pending: number;
+      limit: number;
+      highestTeam?: { teamId: string; teamName: string; pending: number; limit: number };
+    };
+    personalSubscriptionCalls?: number;
+    incompatibleNodes?: number;
+    repoStats?: Record<string, { currentSpecs: number; openDrifts: number }>;
     knowledge: { id: string; title: string; updatedAt: string }[];
     runs: {
       id: string;
       workId: string;
       workKey?: string;
       executionCode?: string;
+      nodeCode?: string | null;
+      executor?: string | null;
+      modelLabel?: string | null;
+      callMode?: 'personal_subscription' | 'team_api' | null;
+      repo?: string | null;
       durationMs: number;
       startedAt: string | null;
     }[];
@@ -128,6 +136,7 @@ export interface Work extends TicketReference {
   triggerMemberName?: string;
   dispatchPriority?: number;
   progress?: {
+    mergedPr?: { prNumber: number; mergedAt: string | null; mergeMethod: string | null } | null;
     paused?: boolean;
     retryable?: boolean;
     workKey?: string;
@@ -683,7 +692,7 @@ export const portalApi = {
       caches,
       overview,
       mcpClients,
-      about,
+      budget,
       machines,
       costs,
       summary,
@@ -737,9 +746,16 @@ export const portalApi = {
         '/api/connect/v1/mcp-clients',
         permissions.has('integration.manage') && path === '/admin/open-access',
       ),
-      home ? get<AboutFasrunResponse>('/api/identity/v1/about').catch(() => undefined) : undefined,
-      path === '/machines' && view ? get<MachineList>('/api/environment/v1/machines') : undefined,
-      (home || path === '/insights/costs') && insights
+      home && insights && permissions.has('cost.view')
+        ? portalApi.quota(session, signal).catch(() => undefined)
+        : undefined,
+      view && (path === '/machines' || home)
+        ? get<MachineList>('/api/environment/v1/machines').catch((error: unknown) => {
+            if (!home) throw error;
+            return undefined;
+          })
+        : undefined,
+      insights && (path === '/insights/costs' || (home && permissions.has('cost.view')))
         ? get<PersonalCostsPageProps['report']>(insightUrl('costs')).catch((error: unknown) => {
             if (!home) throw error;
             return undefined;
@@ -813,7 +829,7 @@ export const portalApi = {
       activity,
       costReport: costs,
       ...repositories,
-      nodes: about?.memberNodes,
+      budget,
       machines:
         machines && session.teamId
           ? { ...machines, items: machines.items.filter((n) => n.orgShared || n.teamIds?.includes(session.teamId!)) }

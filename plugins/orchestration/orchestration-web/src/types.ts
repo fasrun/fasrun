@@ -40,6 +40,8 @@ export interface ControlFlowStep {
 }
 
 export interface ReviewPrItem {
+  readonly mergedAt?: string | null;
+  readonly mergeMethod?: string | null;
   readonly headBranch?: string;
   readonly baseBranch?: string;
   readonly ready?: boolean;

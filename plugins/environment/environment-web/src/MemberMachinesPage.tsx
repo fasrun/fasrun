@@ -190,12 +190,16 @@ function MachinePool(props: MemberMachinesPageProps) {
   const warning = (m: MemberMachineItem) => !!versionWarning(m, target);
   const [group, setGroup] = useState(0),
     [team, setTeam] = useState<string>(),
-    [filter, setFilter] = useState(0),
+    [filter, setFilter] = useState(() =>
+      new URLSearchParams(window.location.search).get('filter') === 'abnormal' ? 3 : 0,
+    ),
     [q, query] = useState(''),
     [sort, order] = useState('load'),
     [alerts, toggle] = useState(true);
   const [drawer, open] = useState<Selection | 'join' | undefined>(() => {
-    const node = props.machines.find((n) => n.nodeId === new URLSearchParams(window.location.search).get('node'));
+    const target = new URLSearchParams(window.location.search).get('node');
+    if (!target) return undefined;
+    const node = props.machines.find((n) => n.nodeId === target || n.nodeCode === target);
     return node ? { node } : undefined;
   });
   const search = useRef<HTMLInputElement>(null);

@@ -171,7 +171,9 @@ function Overview({
   const [term, setTerm] = useState('');
   const [sort, setSort] = useState('drifts');
   const [team, setTeam] = useState('');
-  const [filter, setFilter] = useState(0);
+  const [filter, setFilter] = useState(() =>
+    new URLSearchParams(window.location.search).get('tab') === 'drifts' ? 1 : 0,
+  );
   const verified = rows.filter((r) => r.traceVerified);
   const sum = (
     key: 'scenarioCount' | 'requirementCount' | 'openDriftCount' | 'highDriftCount' | 'coveredScenarioCount',

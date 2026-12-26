@@ -400,6 +400,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       {
         workKey: string;
         specLevel: string | null;
+        mergedPr: { prNumber: number; mergedAt: string | null; mergeMethod: string | null } | null;
         referenceKind: string | null;
         paused: boolean;
         retryable: boolean;
@@ -520,6 +521,18 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             >`max(${controlFlowVersion.planDocument}#>>'{metadata,launch,reference,kind}')`,
             paused: sql<boolean>`${paused}`,
             retryable: sql<boolean>`not (${exhausted}) and coalesce(bool_or(${stepRun.stepId} in ('execute_work','front_draft_spec')), false)`,
+            // Project only merged code PR facts, never expose the step metadata.
+            mergedPr: sql<{
+              prNumber: number;
+              mergedAt: string | null;
+              mergeMethod: string | null;
+            } | null>`(jsonb_agg(jsonb_build_object(
+             'prNumber', ${stepRun.metadata}#>'{pr,prNumber}',
+             'mergedAt', ${stepRun.metadata}#>>'{pr,mergedAt}',
+             'mergeMethod',coalesce(${stepRun.metadata}#>>'{pr,mergeMethod}',case when ${stepRun.metadata}#>>'{riskAssessment,autoMerged}'='true' then 'auto' end))
+             order by ${stepRun.updatedAt} desc) filter(where ${stepRun.stepId}='open_code_pr'
+              and (${stepRun.metadata}#>>'{pr,status}'='merged' or ${stepRun.metadata}#>>'{pr,merged}'='true')
+              and jsonb_typeof(${stepRun.metadata}#>'{pr,prNumber}')='number'))->0`,
             // Use the latest front PR until the current execution has its own checks.
             prChecks: sql<unknown[] | null>`(select candidate.checks
               from orchestration.step_run s

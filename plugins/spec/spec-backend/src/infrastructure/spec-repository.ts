@@ -120,6 +120,7 @@ export interface SpecRepository {
     readonly createdBy: string;
   }): Promise<CurrentSpecIndexRecord>;
 
+  countCurrentSpecsByRepo(orgId: string, repos: readonly string[]): Promise<ReadonlyMap<string, number>>;
   countCurrentSpecs(orgId: string, repos: readonly string[]): Promise<number>;
   listCurrentSpecIndex(orgId: string, repo: string): Promise<readonly CurrentSpecIndexRecord[]>;
 }
@@ -321,6 +322,17 @@ export function createSpecRepository(database: OrgScopedDatabaseService): SpecRe
       });
     },
 
+    async countCurrentSpecsByRepo(orgId, repos) {
+      if (!repos.length) return new Map();
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({ repo: currentSpecIndex.repo, total: count() })
+          .from(currentSpecIndex)
+          .where(and(eq(currentSpecIndex.orgId, orgId), inArray(currentSpecIndex.repo, [...repos])))
+          .groupBy(currentSpecIndex.repo);
+        return new Map(rows.map((row) => [row.repo, row.total]));
+      });
+    },
     async countCurrentSpecs(orgId, repos) {
       if (repos.length === 0) return 0;
       return database.withOrg(orgId, async (tx) => {

@@ -444,7 +444,9 @@ function SpecsContent({
   const [sort, setSort] = useState('issue');
   const [query, setQuery] = useState('');
   const [source, setSource] = useState('');
-  const [expanded, setExpanded] = useState(!state.repo);
+  const [expanded, setExpanded] = useState(
+    () => !state.repo || new URLSearchParams(window.location.search).get('tab') === 'drifts',
+  );
   const [showHistory, setShowHistory] = useState(false);
   const [evidence, setEvidence] = useState<SpecDriftFindingView>();
   const [inspector, setInspector] = useState<{ id: string; tab: InspectorTab }>();

@@ -3045,12 +3045,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const principal = request.fasrunPrincipal!;
     const { orgId } = principal;
     const teamId = request.fasrunScope?.teamId;
-    const canViewCost = await wrappedHostAuth?.authorize?.({
-      principal,
-      permission: 'cost.view',
-      scopeType: teamId ? 'team' : 'organization',
-      scopeId: teamId ?? orgId,
-    });
+    const hasPermission = async (permission: 'cost.view' | 'insight.usage_view') =>
+      (
+        await wrappedHostAuth?.authorize?.({
+          principal,
+          permission,
+          scopeType: teamId ? 'team' : 'organization',
+          scopeId: teamId ?? orgId,
+        })
+      )?.allowed;
+    const canViewCost = (await hasPermission('cost.view')) && (await hasPermission('insight.usage_view'));
     const [progress, members, calls] = await Promise.all([
       orchestrationRepository.listProgress(
         orgId,
@@ -3058,7 +3062,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         items.map((w) => w.id),
       ),
       identityDirectoryRepo.listMembers(orgId),
-      canViewCost?.allowed
+      canViewCost
         ? modelCallRepo.listRecords(
             orgId,
             items.filter((w) => w.callMode === 'team_api').map((w) => w.id),
@@ -4896,34 +4900,41 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const { orgId } = principal;
       const memberId = principal.memberId ?? principal.principalId;
       const teamId = request.fasrunScope?.teamId;
-      const [todos, repos, drifts, nodes, teams, roles] = await Promise.all([
+      const [todos, repos, drifts, nodes, scope] = await Promise.all([
         todoNotificationService.listTodos({ orgId, memberId, status: 'pending', ...(teamId ? { teamId } : {}) }),
         knowledgeService.listRepoSettings(orgId),
         specDriftDetectionService.listDrifts(orgId, { status: 'open' }),
         environmentRepository.listNodes(orgId),
-        resolveMemberTeams(orgId, memberId),
-        rbacRepo.listActiveRoleAssignments(orgId, memberId),
+        machineScope(request),
       ]);
-      const visibleRepos = new Set(repos.filter((r) => !teamId || r.teamId === teamId).map((r) => r.repo));
-      const organizationAdmin = roles.some(
-        (role) => role.scopeType === 'organization' && role.roleCode === 'org_admin',
+      const { admin: organizationAdmin, visibleIds: teams } = scope;
+      const visibleRepos = new Set(
+        repos
+          .filter((r) =>
+            teamId ? r.teamId === teamId : organizationAdmin || (r.teamId !== null && teams.includes(r.teamId)),
+          )
+          .map((r) => r.repo),
       );
-      const visibleNodes = nodes.filter(
-        (node) =>
-          node.status !== 'revoked' &&
-          (teamId
-            ? node.teamIds.includes(teamId)
-            : organizationAdmin || node.ownerMemberId === memberId || node.teamIds.some((id) => teams.includes(id))),
-      );
+      const visibleNodes = nodes.filter(scope.visible);
+      const nowMs = nodeGrpcCfg?.clock?.().getTime() ?? Date.now();
+      const compatible = visibleNodes.filter((n) => evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy).compatible);
       const workScope = { teamId, memberId, visibleTeamIds: organizationAdmin ? undefined : teams };
       // The shell only needs counts. Load the extra read models on the overview route.
       const query = request.query as { overview?: string; weekStart?: string };
-      async function loadOverview() {
+      const driftCounts = new Map<string, number>();
+      for (const d of drifts) if (visibleRepos.has(d.repo)) driftCounts.set(d.repo, (driftCounts.get(d.repo) ?? 0) + 1);
+      const counts =
+        query.overview === '1' ? await specRepo.countCurrentSpecsByRepo(orgId, [...visibleRepos]) : undefined;
+      async function loadOverview(specCounts: ReadonlyMap<string, number>) {
         const now = Date.now();
-        const start = Number(query.weekStart);
+        // Browser clients supply local Monday. Direct callers use the server's week.
+        const monday = new Date(now);
+        monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+        monday.setHours(0, 0, 0, 0);
+        const start = query.weekStart === undefined ? monday.getTime() : Number(query.weekStart);
         const validWeek = Number.isSafeInteger(start) && start <= now && start >= now - 8 * 86400000;
         const visible = await orchestrationRepository.listWorks(orgId, workScope);
-        const workKeys = new Map(visible.map((w) => [w.id, w.workKey]));
+        const workById = new Map(visible.map((w) => [w.id, w]));
         const byWork = new Map(visible.map((w) => [w.id, w.teamId ?? null]));
         const allowed = async (permission: 'insight.usage_view' | 'cost.view') =>
           (
@@ -4935,19 +4946,53 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             })
           )?.allowed;
         const usage = validWeek && (await allowed('insight.usage_view')) && (await allowed('cost.view'));
-        const [attempts, capacity, guidelines, calls] = await Promise.all([
-          visible.length ? environmentRepository.listRunsByWork(orgId, [...byWork.keys()]) : [],
-          teamId ? todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, 'human') : undefined,
-          knowledgeService.listGuidelines(orgId),
-          usage ? modelCallRepo.listRecords(orgId) : [],
-        ]);
-        const runs = attempts.filter((r) => byWork.get(r.workId) === r.teamId);
         const visibleByMember = new Set(visible.filter((w) => w.triggerMemberId === memberId).map((w) => w.id));
+        const [attempts, capacities, guidelines, calls] = await Promise.all([
+          visible.length ? environmentRepository.listRunsByWork(orgId, [...byWork.keys()]) : [],
+          Promise.all(
+            scope.teams
+              .filter((team) => !teamId || team.id === teamId)
+              .map(async (team) => {
+                const capacity = await todoNotificationService.checkTeamPendingDecisionCapacity(
+                  orgId,
+                  team.id,
+                  'human',
+                );
+                return {
+                  teamId: team.id,
+                  teamName: team.name,
+                  pending: capacity.pendingCount,
+                  limit: capacity.maxPendingDecisions,
+                };
+              }),
+          ),
+          knowledgeService.listGuidelines(orgId),
+          validWeek ? modelCallRepo.listRecords(orgId, [...visibleByMember]) : [],
+        ]);
+        const highestTeam = capacities.toSorted(
+          (a, b) => b.pending / Math.max(1, b.limit) - a.pending / Math.max(1, a.limit),
+        )[0];
+        const backlog = {
+          pending: capacities.reduce((sum, t) => sum + t.pending, 0),
+          limit: capacities.reduce((sum, t) => sum + t.limit, 0),
+          ...(!teamId && highestTeam ? { highestTeam } : {}),
+        };
+        const runs = attempts.filter((r) => byWork.get(r.workId) === r.teamId);
         const runCodes = await environmentRepository.runLabels(
           orgId,
           runs.map((r) => r.id),
         );
-        const ownRuns = new Map(runs.filter((r) => visibleByMember.has(r.workId)).map((r) => [r.id, r.workId]));
+        const ownRuns = new Map(runs.filter((r) => visibleByMember.has(r.workId)).map((r) => [r.id, r]));
+        const weekly = calls.filter((c) => {
+          const run = ownRuns.get(c.executionRunId);
+          return (
+            run?.workId === c.workId &&
+            run.callMode === c.callMode &&
+            (c.status === 'completed' || c.status === 'revoked') &&
+            Date.parse(c.createdAt) >= start &&
+            Date.parse(c.createdAt) <= now
+          );
+        });
         return {
           failed24h: runs.filter((r) => {
             const end = Date.parse(r.finishedAt ?? r.updatedAt);
@@ -4957,7 +5002,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             .filter((r) => r.status === 'running')
             .map((r) => ({
               workId: r.workId,
-              workKey: workKeys.get(r.workId),
+              workKey: workById.get(r.workId)?.workKey,
+              repo: workById.get(r.workId)?.repo,
+              executor: r.executorKey,
+              modelLabel: r.actualModel ?? r.resolvedModel ?? r.requestedModel ?? null,
+              callMode: r.callMode,
               nodeCode: runCodes.get(r.id)?.nodeCode ?? null,
               executionCode: r.executionCode,
               id: r.id,
@@ -4970,17 +5019,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               ).length
             : undefined,
           tokens: usage
-            ? calls
-                .filter(
-                  (c) =>
-                    c.callMode === 'team_api' &&
-                    ownRuns.get(c.executionRunId) === c.workId &&
-                    Date.parse(c.createdAt) >= start &&
-                    Date.parse(c.createdAt) <= now,
-                )
+            ? weekly
+                .filter((c) => c.callMode === 'team_api')
                 .reduce((sum, c) => sum + c.promptTokens + c.completionTokens, 0)
             : undefined,
-          backlog: capacity ? { pending: capacity.pendingCount, limit: capacity.maxPendingDecisions } : undefined,
+          personalSubscriptionCalls: validWeek
+            ? weekly.filter((c) => c.callMode === 'personal_subscription').length
+            : undefined,
+          incompatibleNodes: visibleNodes.length - compatible.length,
+          repoStats: Object.fromEntries(
+            [...visibleRepos].map((repo) => [
+              repo,
+              { currentSpecs: specCounts.get(repo) ?? 0, openDrifts: driftCounts.get(repo) ?? 0 },
+            ]),
+          ),
+          backlog,
           knowledge: guidelines
             .filter((g) => !g.teamId || (teamId ? g.teamId === teamId : organizationAdmin || teams.includes(g.teamId)))
             .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
@@ -4992,13 +5045,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         orgId,
         memberId,
         teamId: teamId ?? null,
-        ...(query.overview === '1' ? { overview: await loadOverview() } : {}),
+        ...(counts ? { overview: await loadOverview(counts) } : {}),
         activeWorks: await orchestrationRepository.countActiveWorks(orgId, workScope),
         pendingTodos: todos.length,
         openDrifts: drifts.filter((d) => visibleRepos.has(d.repo)).length,
-        currentSpecs: await specRepo.countCurrentSpecs(orgId, [...visibleRepos]),
+        currentSpecs: counts
+          ? [...counts.values()].reduce((a, b) => a + b, 0)
+          : await specRepo.countCurrentSpecs(orgId, [...visibleRepos]),
         repositories: visibleRepos.size,
-        onlineNodes: visibleNodes.filter((n) => n.status === 'online').length,
+        onlineNodes: compatible.filter(
+          (n) =>
+            n.status === 'online' &&
+            nowMs - Date.parse(n.lastSeenAt) <= (nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS),
+        ).length,
         totalNodes: visibleNodes.length,
       };
     },

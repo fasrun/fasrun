@@ -111,6 +111,7 @@ it.each(['light', 'dark'] as const)(
               {
                 policy: { orgId: 'org-a', scopeType: 'team', scopeRefId: 'team-a', monthlyLimit: 100 },
                 usagePct: 47,
+                teamApiSpendUsd: 47,
                 teamApiCallCount: 15,
                 personalSubscriptionCallCount: 2,
                 personalSubscriptionTokens: 150,
@@ -205,6 +206,31 @@ it.each(['light', 'dark'] as const)(
             memberId: active.user.memberId,
             teamId: active.teamId,
             activeWorks,
+            ...(url.includes('overview=1')
+              ? {
+                  overview: {
+                    runs: activeWorks
+                      ? [
+                          {
+                            id: 'run_1',
+                            workId: 'wrk_2',
+                            executionCode: 'EXE-1066-1',
+                            nodeCode: 'NOD-001',
+                            executor: 'codex',
+                            modelLabel: 'gpt-5-codex',
+                            callMode: 'personal_subscription',
+                            durationMs: 2000,
+                          },
+                        ]
+                      : [],
+                    failed24h: 0,
+                    completedThisWeek: 0,
+                    personalSubscriptionCalls: 12,
+                    knowledge: [],
+                    repoStats: { [repo]: { currentSpecs: 7, openDrifts: 0 } },
+                  },
+                }
+              : {}),
             pendingTodos: activeWorks && pending ? 1 : 0,
             currentSpecs: matching ? repos.length : 0,
             openDrifts: 0,
@@ -262,7 +288,7 @@ it.each(['light', 'dark'] as const)(
                       ],
                       teamIds: ['team-a'],
                       owned: true,
-                      ownerName: '本人',
+                      ownerName: '节点维护人',
                       version: '1.2.0',
                       status: 'online',
                       osArch: 'linux',
@@ -581,7 +607,7 @@ it.each(['light', 'dark'] as const)(
         root.render(
           <PortalWorkbenchApp
             key={++revision}
-            syncBrowserUrl={['/works', '/knowledge', '/specs', '/machines', '/todos'].includes(path)}
+            syncBrowserUrl={['/', '/works', '/knowledge', '/specs', '/machines', '/todos'].includes(path)}
             initialPath={path}
             initialTheme={theme}
             authSession={active}
@@ -1308,7 +1334,16 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.fr-intro')).toBeNull();
       expect(localStorage.getItem(welcomeKey)).toBeNull();
       expect(get('workbench-card-running')?.textContent).toContain('修复订单校验');
-      expect(get('workbench-card-machines')?.textContent).toContain('runner-orders');
+      for (const name of ['runner-orders', '节点维护人', '排空中', '1/3', 'NOD-001'])
+        expect(get('workbench-card-machines')?.textContent).toContain(name);
+      for (const name of ['EXE-1066-1', 'NOD-001', 'codex', 'gpt-5-codex', '个人订阅'])
+        expect(get('workbench-card-running')?.textContent).toContain(name);
+      expect(get('workbench-card-connected_repos')?.textContent).toContain('现行规格 7');
+      expect(get('workbench-card-cost')?.textContent).toContain('12 次调用 · 不计金额');
+      expect(get('workbench-card-cost')?.textContent).toContain('47%');
+      await press(get('home-quick-create'));
+      expect(el.querySelector('.composer-quick')).toBeTruthy();
+      await press(el.querySelector<HTMLElement>('[aria-label="关闭发起工作"]'));
       expect(get('workbench-card-cost')?.textContent).toContain('$3.25');
       expect(get('kpi-pending-todos-value')?.textContent).toBe('1');
       await accessible();
@@ -1376,8 +1411,14 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.hb-brand')).toBeNull();
       expect(get('workbench-count-definition')?.textContent).toContain('每 60 秒自动刷新');
       expect(el.querySelector('.hb-greeting .hb-online')).toBeTruthy();
+      await press(get('kpi-running')!.querySelector<HTMLButtonElement>('.hb-metric'));
+      expect(el.querySelector('.wl-grid')).toBeTruthy();
+      expect(new URLSearchParams(location.search).get('tab')).toBe('executing');
+      await render('/');
       await press(get('home-open-agent'));
-      expect(get('agent-page')).toBeTruthy();
+      expect(get('context-assistant-drawer')).toBeTruthy();
+      await keyDown('Escape');
+      expect(get('context-assistant-drawer')).toBeNull();
       await press(get('agent-entry'));
       expect(get('agent-page')?.textContent).toContain('团队尚未接入模型网关');
       expect(get('agent-page')?.textContent).toContain('修复订单校验');
@@ -1476,7 +1517,16 @@ it.each(['light', 'dark'] as const)(
       const key = JSON.stringify([other.orgId, 'read-only']);
       localStorage.setItem('fasrun.welcome.' + key, 'seen');
       localStorage.setItem('fasrun.welcome.progress.' + key, '{"index":-1,"done":[98]}');
-      active = { ...active, user: { ...active.user, memberId: 'read-only' }, permissions: ['work.view'] };
+      for (const permission of ['cost.view', 'insight.usage_view']) {
+        active = { ...active, user: { ...active.user, memberId: 'read-only' }, permissions: ['work.view', permission] };
+        const start = called.length;
+        await render('/');
+        expect(get('home-quick-create')).toBeNull();
+        expect(get('workbench-card-cost')?.textContent).toContain('当前权限不显示团队 API 成本');
+        expect(get('workbench-card-cost')?.textContent).not.toMatch(/[$¥￥]/);
+        expect(called.slice(start).some((path) => path.includes('/me/costs') || path.endsWith('/budgets'))).toBe(false);
+      }
+      active = { ...active, permissions: ['work.view'] };
       await render('/');
       expect(el.querySelector('.fr-intro')).toBeNull();
       act(() => get('help-trigger')!.click());

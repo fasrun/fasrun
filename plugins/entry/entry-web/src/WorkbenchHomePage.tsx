@@ -19,7 +19,7 @@ import {
   X,
   Plus,
   History,
-  Search,
+  RefreshCw,
   SlideOverDrawer,
   WorkStatusBadge,
   formatDurationChinese,
@@ -43,7 +43,7 @@ export const OPTIONAL_WORKBENCH_CARDS: readonly OptionalWorkbenchCardConfig[] = 
   { id: 'knowledge', title: '知识库更新', description: '查看知识与工作流' },
   { id: 'activity', title: '团队动态', description: '查看近期活动' },
   { id: 'recent_works', title: '近期工作进展', description: '工作状态和耗时' },
-  { id: 'connected_repos', title: '关联代码仓健康度', description: '托管仓库和活跃工作' },
+  { id: 'connected_repos', title: '关联代码仓与规格健康', description: '托管仓库和活跃工作' },
   { id: 'pending_limit', title: '团队待决定水位', description: '当前未处理待办与上限' },
   { id: 'metrics', title: '更多指标', description: '活跃工作、未读通知和在线节点' },
 ];
@@ -51,8 +51,25 @@ type Layout = readonly { id: string; wide: boolean }[];
 const mainCards = ['recent_works', 'running', 'completed', 'reviews', 'specs', 'knowledge', 'activity'];
 const sideCards = ['pending_limit', 'machines', 'connected_repos', 'metrics', 'cost'];
 const overviewLayout: Layout = [...mainCards, ...sideCards].map((id) => ({ id, wide: id === 'recent_works' }));
-const demoLayout: Layout = ['running', 'machines', 'completed', 'cost'].map((id) => ({ id, wide: false }));
+const preset = (ids: string[]): Layout => ids.map((id) => ({ id, wide: id === 'recent_works' }));
+const devMain = ['running', 'recent_works', 'completed'];
+const devSide = ['machines', 'cost', 'connected_repos'];
+const presets = [
+  { title: '研发精简', main: devMain.length, layout: preset([...devMain, ...devSide]) },
+  {
+    title: '团队负责人',
+    main: devMain.length + 1,
+    layout: preset([...devMain, 'activity', 'pending_limit', ...devSide]),
+  },
+  { title: '全景视图', main: mainCards.length, layout: overviewLayout },
+] as const;
 interface HomeRun {
+  executionCode?: string | null | undefined;
+  nodeCode?: string | null | undefined;
+  executor?: string | null | undefined;
+  modelLabel?: string | null | undefined;
+  callMode?: string | null | undefined;
+  stageProgress?: { completed: number; total: number } | undefined;
   readonly id: string;
   readonly durationMs: number;
   readonly progress: string;
@@ -60,29 +77,55 @@ interface HomeRun {
   readonly open: () => void;
 }
 interface HomeCards {
+  activeWorks?: number | undefined;
+  openDrifts?: number | undefined;
+  personalSubscriptionCalls?: number | undefined;
+  monthBudget?: number | null | undefined;
+  monthSpent?: number | null | undefined;
+  monthPercent?: number | null | undefined;
   readonly overview?: {
     failed24h: number;
     completedThisWeek?: number;
     tokens?: number;
-    backlog?: { pending: number; limit: number };
+    incompatibleNodes?: number;
+    backlog?: {
+      pending: number;
+      limit: number;
+      highestTeam?: { teamId: string; teamName: string; pending: number; limit: number };
+    };
     knowledge: readonly { id: string; title: string; updatedAt: string }[];
   } | null;
   readonly activity?: readonly { id: string; summary: string; occurredAt: string }[] | undefined;
   readonly online?: { online: number; total: number } | undefined;
   readonly machinesUnavailable?: boolean;
   readonly costsUnavailable?: boolean;
-  readonly machines?: ReadonlyMap<string, { teams: string; running: number; expiry: string | undefined }>;
+  readonly machines?: ReadonlyMap<
+    string,
+    {
+      teams: string;
+      running: number;
+      nodeCode?: string | null | undefined;
+      max?: number | undefined;
+      paused?: boolean | undefined;
+      versionState?: string | undefined;
+      expiry: string | undefined;
+    }
+  >;
   readonly completed?: readonly {
     id: string;
     key: string;
     title: string;
     pr: number | undefined;
     mergedAt: string | undefined;
+    mergeMethod?: string | undefined;
   }[];
   readonly costs: readonly { repo: string; usd: number }[] | null;
 }
 export interface WorkbenchHomePageProps {
   readonly refreshedAt?: number | undefined;
+  onRefresh?: (() => void) | undefined;
+  openAssistant?: (() => void) | undefined;
+  onOpenQuickCreate?: (() => void) | undefined;
   readonly onQuickJump?: (() => void) | undefined;
   readonly busy?: boolean | undefined;
   readonly decisionError?: string;
@@ -96,10 +139,12 @@ export interface WorkbenchHomePageProps {
     >[];
     readonly repos: readonly (Omit<WorkbenchStateSnapshot['repos'][number], 'orgId' | 'healthStatus'> & {
       healthStatus?: string;
+      currentSpecsCount?: number | undefined;
+      openDriftsCount?: number | undefined;
     })[];
   };
   readonly actions: Partial<Pick<WorkbenchActions, 'resolveTodo'>>;
-  readonly onOpenWork?: ((id: string) => void) | undefined;
+  readonly onOpenWork?: ((id: string, tab?: 'executions') => void) | undefined;
   readonly canNavigate?: ((path: string) => boolean) | undefined;
   readonly onNavigate: (path: string) => void;
   readonly memberName?: string;
@@ -109,15 +154,121 @@ export interface WorkbenchHomePageProps {
   readonly saveLayout?: (layout: Layout) => void;
 }
 
+function Launch({ state, cards, onNavigate, onOpenQuickCreate, total }: WorkbenchHomePageProps & { total: number }) {
+  const msg = messages(useFasrunLocale());
+  const steps = [
+    { title: msg('连接代码仓库'), done: state.repos.length > 0, open: () => onNavigate('/repos') },
+    { title: msg('接入执行节点'), done: total > 0, open: () => onNavigate('/machines') },
+    {
+      title: msg('发起第一项工作'),
+      done: state.works.length > 0 || !!cards?.overview?.completedThisWeek,
+      open: onOpenQuickCreate,
+    },
+  ];
+  const done = steps.filter((step) => step.done).length;
+  if (done === 3) return null;
+  return (
+    <details open className="hb-launch">
+      <summary>
+        {msg('3 步极速启航')} · {done}/3
+      </summary>
+      <div>
+        {steps.map((step, i) => (
+          <button type="button" key={step.title} disabled={!step.open} onClick={step.open}>
+            {step.done ? <CheckCircle2 size={16} aria-label={msg('已完成')} /> : i + 1} {step.title}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function Attention({ state, cards, onNavigate, memberId }: WorkbenchHomePageProps) {
+  const msg = messages(useFasrunLocale());
+  const key = 'fasrun.home.attention:' + JSON.stringify([memberId, state.orgId, state.teamName]);
+  const [closed, setClosed] = useState(() => {
+    try {
+      return sessionStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  });
+  if (closed) return null;
+  const overview = cards?.overview;
+  const backlog = overview?.backlog;
+  const peak = backlog?.highestTeam ?? backlog;
+  const alerts = [
+    {
+      value: state.todos.filter((t) => t.status === 'pending' && t.escalationLevel > 0).length,
+      label: msg('升级待办'),
+      path: '/todos',
+    },
+    { value: overview?.incompatibleNodes, label: msg('版本不兼容'), path: '/machines?filter=abnormal' },
+    { value: overview?.failed24h, label: msg('近 24h 执行失败'), path: '/works?status=failed' },
+    { value: cards?.openDrifts, label: msg('开放漂移'), path: '/specs?tab=drifts' },
+    {
+      value:
+        peak && peak.limit > 0 && peak.pending >= peak.limit * 0.8
+          ? Math.round((100 * peak.pending) / peak.limit) + '%'
+          : null,
+      label: msg('待决定水位'),
+      path: '/todos',
+    },
+  ].filter((a) => a.value);
+  if (!alerts.length) return null;
+  return (
+    <aside className="hb-attention hb-row" aria-label={msg('异常聚焦')}>
+      <AlertTriangle size={16} />
+      {alerts.map((a) => (
+        <button type="button" key={a.label} onClick={() => onNavigate(a.path)}>
+          {a.label} {a.value}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="hb-end"
+        onClick={() => {
+          setClosed(true);
+          try {
+            sessionStorage.setItem(key, '1');
+          } catch {
+            /* Session storage may be disabled. */
+          }
+        }}
+      >
+        {msg('收起')}
+      </button>
+    </aside>
+  );
+}
+
 function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const [info, setInfo] = useState('');
+  useEffect(() => {
+    if (!info) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInfo('');
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [info]);
   const live = cards?.overview !== undefined;
+  const overdue = state.todos.filter(
+    (t) => t.status === 'pending' && t.deadlineAt && Date.parse(t.deadlineAt) <= Date.now(),
+  ).length;
+  const week = new Date();
+  week.setHours(0, 0, 0, 0);
+  week.setDate(week.getDate() - ((week.getDay() + 6) % 7));
+  const merged = cards?.completed?.filter((w) => w.pr && w.mergedAt && Date.parse(w.mergedAt) >= week.getTime()).length;
   const items = [
     {
       id: 'pending-todos',
-      hint: state.todos.filter((t) => t.status === 'pending' && t.kind === 'waiting_input').length + msg(' 等回复'),
+      hint:
+        state.todos.filter((t) => t.status === 'pending' && t.kind === 'waiting_input').length +
+        msg(' 等回复') +
+        (overdue ? ' · ' + overdue + msg(' 已超时') : ''),
       title: msg('待我处理'),
       count: state.todos.filter((t) => t.status === 'pending').length,
       description: msg('等待你回复、评审或确认的事项。'),
@@ -143,8 +294,8 @@ function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
     },
     {
       id: 'completed',
-      hint: live ? msg('本周完成') : msg('累计完成'),
-      title: msg('已完成'),
+      hint: live ? (merged ? merged + msg(' 个 PR 已合并') : msg('本周完成')) : msg('累计完成'),
+      title: live ? msg('本周已完成') : msg('已完成'),
       count: live
         ? (cards?.overview?.completedThisWeek ?? '—')
         : state.works.filter((w) => w.status === 'completed').length,
@@ -160,7 +311,9 @@ function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
             <button
               type="button"
               className="hb-metric"
-              onClick={() => onNavigate(id === 'pending-todos' ? '/todos' : '/works')}
+              onClick={() =>
+                onNavigate(id === 'pending-todos' ? '/todos' : '/works?status=' + (id === 'running' ? 'executing' : id))
+              }
             >
               <span className="hb-row">
                 <span className="hb-dot" style={{ backgroundColor: `var(--fasrun-color-${tone})` }} />
@@ -236,11 +389,11 @@ function mergeTime(value: string, locale: ReturnType<typeof useFasrunLocale>) {
   return String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
 }
 const moreLinks: Record<string, { path: string; label: string }> = {
-  running: { path: '/works', label: '查看更多执行中的工作' },
+  running: { path: '/works?status=executing', label: '查看更多执行中的工作' },
   machines: { path: '/machines', label: '查看执行机器' },
-  completed: { path: '/works', label: '查看最近完成的工作' },
+  completed: { path: '/works?status=completed', label: '查看最近完成的工作' },
   cost: { path: '/insights/costs', label: '查看成本与用量' },
-  reviews: { path: '/works', label: '查看评审工作' },
+  reviews: { path: '/works?status=pending_review', label: '查看评审工作' },
   specs: { path: '/works', label: '查看规格待确认工作' },
   recent_works: { path: '/works', label: '查看工作列表' },
   connected_repos: { path: '/repos', label: '查看仓库' },
@@ -263,6 +416,9 @@ function Content({
 >) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
+  const open = (workId: string) =>
+    onOpenWork ? onOpenWork(workId) : onNavigate('/works/detail?work=' + encodeURIComponent(workId));
+  const activityPath = canNavigate && !canNavigate('/insights/activity') ? '/works' : '/insights/activity';
   const link = (path: string, label: string) => (
     <button type="button" className="hb-link" onClick={() => onNavigate(path)}>
       {label} →
@@ -290,62 +446,104 @@ function Content({
             type="button"
             className="hb-run"
             key={work.id}
-            onClick={run?.open ?? (() => (onOpenWork ? onOpenWork(work.id) : onNavigate('/works')))}
+            onClick={
+              run?.open ??
+              (() =>
+                onOpenWork
+                  ? onOpenWork(work.id, 'executions')
+                  : onNavigate('/works/detail?work=' + encodeURIComponent(work.id) + '&tab=executions'))
+            }
           >
             <span className="hb-run-name">
-              <span>{work.key}</span>
+              <span>
+                {work.key}
+                {run?.executionCode && ' · ' + run.executionCode}
+              </span>
               <b title={work.title}>{work.title}</b>
+              {run && (
+                <small className="hb-runtime">
+                  {[
+                    run.executor,
+                    run.modelLabel,
+                    run.callMode === 'team_api'
+                      ? msg('团队 API')
+                      : run.callMode === 'personal_subscription'
+                        ? msg('个人订阅')
+                        : null,
+                    run.nodeCode,
+                  ].map((value, index) => value && <span key={index}>{value}</span>)}
+                </small>
+              )}
             </span>
             <span className="hb-run-stats">
-              <span>{run?.progress ?? msg('执行中')}</span>
+              <span>
+                {run?.stageProgress
+                  ? run.stageProgress.completed + '/' + run.stageProgress.total
+                  : (run?.progress ?? msg('执行中'))}
+              </span>
               {run ? (
                 <RunTimer key={run.id + ':' + run.durationMs} durationMs={run.durationMs} />
               ) : (
                 work.activeDurationMs !== undefined && formatTime(work.activeDurationMs, locale)
               )}
-              {run?.usage && <span className="hb-usage">{run.usage}</span>}
+              {cards?.costs && run?.callMode !== 'personal_subscription' && run?.usage && (
+                <span className="hb-usage">{run.usage}</span>
+              )}
             </span>
           </button>
         );
       });
     }
     case 'cost': {
-      if (cards?.costsUnavailable) return <small>{msg('成本加载失败，请刷新重试')}</small>;
       const rows = cards?.costs;
-      if (!rows) return <small>{msg('当前权限不显示团队 API 成本')}</small>;
-
-      if (!rows.length && cards?.overview !== undefined)
-        return (
-          <div className="hb-empty-cost">
-            <small>{msg('本周暂无团队 API 成本记录')}</small>
-            <small>
-              $0.00
-              {cards.overview?.tokens !== undefined && ' · ' + cards.overview.tokens.toLocaleString(locale) + ' Tokens'}
-            </small>
-          </div>
-        );
-      const total = rows.reduce((sum, row) => sum + row.usd, 0);
+      const total = rows?.reduce((sum, row) => sum + row.usd, 0) ?? 0;
+      const budget = cards?.monthBudget;
+      const spent = cards?.monthSpent;
+      const percent = budget && budget > 0 && spent != null ? (spent * 100) / budget : cards?.monthPercent;
       return (
         <div className="hb-cost">
-          <div>
-            <strong>${total.toFixed(2)}</strong>
+          {!rows ? (
             <small>
-              {rows.length ? msg('本周团队 API · 按仓库') : msg('本周暂无团队 API 成本记录')}
-              {cards?.overview?.tokens !== undefined &&
-                ' · ' + cards.overview.tokens.toLocaleString(locale) + ' Tokens'}
+              {cards?.costsUnavailable ? msg('成本加载失败，请刷新重试') : msg('当前权限不显示团队 API 成本')}
             </small>
-          </div>
-          <div className="hb-cost-bar" aria-hidden="true">
-            {total > 0 && rows.map((row) => row.usd > 0 && <span key={row.repo} style={{ flex: row.usd }} />)}
-          </div>
-          <div>
-            {rows.map((row) => (
-              <div key={row.repo} className="hb-cost-row">
-                <span title={row.repo}>{row.repo}</span>
-                <b>${row.usd.toFixed(2)}</b>
+          ) : (
+            <>
+              <div>
+                <strong>${total.toFixed(2)}</strong>
+                <small>
+                  {rows.length ? msg('本周团队 API · 按仓库') : msg('本周暂无团队 API 成本记录')}
+                  {cards?.overview?.tokens !== undefined &&
+                    ' · ' + cards.overview.tokens.toLocaleString(locale) + ' Tokens'}
+                </small>
               </div>
-            ))}
-          </div>
+              {budget != null && budget > 0 && percent != null && (
+                <>
+                  <small>
+                    {msg('月度预算')} {spent != null ? '$' + spent.toFixed(2) + ' / ' : ''}${budget} ·{' '}
+                    {Math.round(percent)}%
+                  </small>
+                  <progress aria-label={msg('月度预算')} max={100} value={percent} />
+                </>
+              )}
+              <div className="hb-cost-bar" aria-hidden="true">
+                {total > 0 && rows.map((row) => row.usd > 0 && <span key={row.repo} style={{ flex: row.usd }} />)}
+              </div>
+              <div>
+                {rows.map((row) => (
+                  <div key={row.repo} className="hb-cost-row">
+                    <span title={row.repo}>{row.repo}</span>
+                    <b>${row.usd.toFixed(2)}</b>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <small className="hb-personal">
+            {msg('个人订阅（本机）')}
+            {'：'}
+            {cards?.personalSubscriptionCalls ?? '—'}
+            {msg(' 次调用 · 不计金额')}
+          </small>
         </div>
       );
     }
@@ -354,33 +552,34 @@ function Content({
         cards?.completed ??
         state.works
           .filter((work) => work.status === 'completed')
-          .map((work) => ({ ...work, pr: undefined, mergedAt: undefined }));
+          .map((work) => ({ ...work, pr: undefined, mergedAt: undefined, mergeMethod: undefined }));
       if (!rows.length) return empty;
       return rows.map((row) => (
-        <div key={row.id} className="hb-completed">
+        <button type="button" onClick={() => open(row.id)} key={row.id} className="hb-completed">
           <span className="hb-run-name">
             <span>{row.key}</span>
             <b title={row.title}>{row.title}</b>
           </span>
           <span className="hb-result">
             <span>{row.pr ? `PR #${row.pr} ${msg('已合并')}` : msg('已完成')}</span>
+            {row.mergeMethod && <small>{row.mergeMethod}</small>}
             {row.mergedAt && (
               <time dateTime={row.mergedAt} title={new Date(row.mergedAt).toLocaleString(locale)}>
                 {mergeTime(row.mergedAt, locale)}
               </time>
             )}
           </span>
-        </div>
+        </button>
       ));
     }
     case 'activity':
       return (
         <>
           {cards?.activity?.map((item) => (
-            <div key={item.id} className="hb-line">
+            <button type="button" onClick={() => onNavigate(activityPath)} key={item.id} className="hb-line">
               {item.summary}
               <small>{new Date(item.occurredAt).toLocaleDateString(locale)}</small>
-            </div>
+            </button>
           ))}
           {canNavigate && !canNavigate('/insights/activity')
             ? link('/works', msg('查看团队工作'))
@@ -391,17 +590,18 @@ function Content({
       return (
         <>
           {cards?.overview?.knowledge.map((item) => (
-            <div key={item.id} className="hb-line">
+            <button type="button" onClick={() => onNavigate('/knowledge')} key={item.id} className="hb-line">
               {item.title}
               <small>{new Date(item.updatedAt).toLocaleDateString(locale)}</small>
-            </div>
+            </button>
           ))}
           {link('/knowledge', msg('查看知识与工作流'))}
         </>
       );
     case 'pending_limit': {
       if (!cards?.overview?.backlog) return empty;
-      const { pending, limit } = cards.overview.backlog;
+      const { pending, limit, highestTeam } = cards.overview.backlog;
+      if (!limit) return <small>{msg('暂无可见团队')}</small>;
       return (
         <>
           <div className="hb-row">
@@ -410,7 +610,17 @@ function Content({
             </strong>
             <small className="hb-end">{Math.round((pending * 100) / limit)}%</small>
           </div>
-          <progress aria-label={msg('团队待决定水位')} value={pending} max={limit} />
+          <progress
+            aria-label={msg('团队待决定水位')}
+            data-tone={pending >= limit ? 'danger' : pending >= limit * 0.8 ? 'warning' : undefined}
+            value={pending}
+            max={limit}
+          />
+          {highestTeam && (
+            <small>
+              {msg('最高水位')} · {highestTeam.teamName} {highestTeam.pending}/{highestTeam.limit}
+            </small>
+          )}
           <small>{msg('达到上限时仅暂停主动或定时工作，人工发起不受限。')}</small>
         </>
       );
@@ -418,13 +628,26 @@ function Content({
     case 'metrics':
       return (
         <>
-          <div data-testid="kpi-active-works">
-            {msg('活跃工作')} <b>{state.works.filter((w) => !['completed', 'cancelled'].includes(w.status)).length}</b>
-          </div>
-          <div data-testid="kpi-unread-notifications">
+          <button type="button" className="hb-line" onClick={() => onNavigate('/works')} data-testid="kpi-active-works">
+            {msg('活跃工作')}{' '}
+            <b>
+              {cards?.activeWorks ?? state.works.filter((w) => !['completed', 'cancelled'].includes(w.status)).length}
+            </b>
+          </button>
+          <button
+            type="button"
+            className="hb-line"
+            onClick={() => onNavigate('/notifications')}
+            data-testid="kpi-unread-notifications"
+          >
             {msg('未读通知')} <b>{state.notifications.filter((n) => !n.readAt).length}</b>
-          </div>
-          <div data-testid="kpi-online-nodes">
+          </button>
+          <button
+            type="button"
+            className="hb-line"
+            onClick={() => onNavigate('/machines')}
+            data-testid="kpi-online-nodes"
+          >
             {msg('执行节点在线')}{' '}
             <b data-online={Boolean(cards?.online?.online ?? state.nodes.some((n) => n.status !== 'offline'))}>
               {cards?.machinesUnavailable && !cards.online
@@ -433,41 +656,72 @@ function Content({
                   '/' +
                   (cards?.online?.total ?? state.nodes.length)}
             </b>
-          </div>
+          </button>
         </>
       );
     case 'machines':
       if (cards?.machinesUnavailable) return <small>{msg('执行机器加载失败，请刷新重试')}</small>;
-      if (!state.nodes.length) return empty;
+      if (!state.nodes.length) return link('/machines', msg('+ 接入第一台机器'));
       return state.nodes.map((node) => {
-        const details = cards?.machines?.get(node.id);
-        const status = { online: msg('在线'), busy: msg('忙碌'), offline: msg('离线') }[node.status];
+        const d = cards?.machines?.get(node.id);
+        const status =
+          d?.versionState === 'incompatible'
+            ? 'incompatible'
+            : node.status === 'offline'
+              ? 'offline'
+              : d?.paused
+                ? d.running
+                  ? 'draining'
+                  : 'paused'
+                : node.status;
+        const label = msg(
+          {
+            incompatible: '版本不兼容',
+            offline: '离线',
+            draining: '排空中',
+            paused: '已暂停',
+            online: '在线',
+            busy: '忙碌',
+          }[status],
+        );
+        const expiry = d?.expiry;
+        const warning = expiry && (!d.max || Date.parse(expiry) <= Date.now() + 30 * 86400000);
         return (
-          <div key={node.id} className="hb-machine">
-            <span className="hb-machine-dot" data-status={node.status} role="img" aria-label={status} title={status} />
-            <div className="hb-machine-name">
-              <div title={node.hostname}>{node.hostname}</div>
-              <small title={details?.teams}>
-                {details?.teams ? msg('服务 ') + details.teams : node.ownerName}
-                {details?.running ? msg(' · 执行中 ') + details.running : ''}
+          <button
+            type="button"
+            key={node.id}
+            className="hb-machine"
+            onClick={() => onNavigate(d?.nodeCode ? '/machines?node=' + encodeURIComponent(d.nodeCode) : '/machines')}
+          >
+            <span className="hb-machine-dot" data-status={status} title={label} />
+            <span className="hb-machine-name">
+              <strong title={node.hostname}>
+                {d?.nodeCode} {node.hostname}
+              </strong>
+              <small>
+                {node.ownerName}
+                {d?.teams ? ' · ' + msg('服务 ') + d.teams : ''}
+                {d?.running ? msg(' · 执行中 ') + d.running : ''}
               </small>
-            </div>
-            {details?.expiry ? (
-              <button
-                type="button"
-                className="hb-machine-expiry"
-                data-shell-tip={msg('查看节点证书')}
-                onClick={() => onNavigate('/admin/nodes')}
-              >
-                <AlertTriangle size={13} aria-hidden="true" />
-                {msg('节点')} {node.version} · {details.expiry.slice(5)} {msg('到期')}
-              </button>
-            ) : (
-              <span className="hb-version">
-                {msg('节点')} {node.version}
-              </span>
-            )}
-          </div>
+              {warning && (
+                <small className="hb-machine-expiry">
+                  <AlertTriangle size={12} />
+                  {expiry.slice(5, 10)} {msg('到期')}
+                </small>
+              )}
+            </span>
+            <span className="hb-slots">
+              <small>
+                {label} · {node.version}
+              </small>
+              {!!d?.max && (
+                <small>
+                  <progress aria-label={msg('并发槽位')} max={d.max} value={d.running} />
+                  {d.running}/{d.max}
+                </small>
+              )}
+            </span>
+          </button>
         );
       });
     case 'connected_repos':
@@ -475,18 +729,34 @@ function Content({
       return (
         <>
           {state.repos.map((r) => (
-            <div className="hb-line" key={r.id}>
-              <strong>{r.name}</strong>
-              <small>
-                {r.integrationName} {msg('· 活跃')} {r.activeWorksCount}
-              </small>
-              <span className="hb-end" data-health={r.healthStatus}>
-                {r.healthStatus === 'healthy'
-                  ? msg('健康')
-                  : r.healthStatus === 'degraded'
-                    ? msg('异常')
-                    : msg('未检查')}
-              </span>
+            <div className="hb-repo" key={r.id}>
+              <button
+                type="button"
+                className="hb-line"
+                onClick={() => onNavigate('/repos?repo=' + encodeURIComponent(r.name))}
+              >
+                <strong>{r.name}</strong>
+                <small>
+                  {r.integrationName} {msg('· 活跃')} {r.activeWorksCount}
+                  {r.currentSpecsCount != null && msg(' · 现行规格 ') + r.currentSpecsCount}
+                </small>
+                <span className="hb-end" data-health={r.healthStatus}>
+                  {r.healthStatus === 'healthy'
+                    ? msg('健康')
+                    : r.healthStatus === 'degraded'
+                      ? msg('异常')
+                      : msg('未检查')}
+                </span>
+              </button>
+              {!!r.openDriftsCount && (
+                <button
+                  type="button"
+                  className="hb-drift"
+                  onClick={() => onNavigate('/specs?repo=' + encodeURIComponent(r.name) + '&tab=drifts')}
+                >
+                  {r.openDriftsCount} {msg('漂移')}
+                </button>
+              )}
             </div>
           ))}
         </>
@@ -501,15 +771,15 @@ function Content({
         <>
           {works.length
             ? works.map((w) => (
-                <div className="hb-line" key={w.id}>
+                <button
+                  type="button"
+                  className="hb-line"
+                  key={w.id}
+                  data-failed={w.lastExecutionFailed}
+                  onClick={() => open(w.id)}
+                >
                   <b>{w.key}</b>
-                  {onOpenWork ? (
-                    <button type="button" className="hb-link" onClick={() => onOpenWork(w.id)}>
-                      {w.title}
-                    </button>
-                  ) : (
-                    w.title
-                  )}
+                  <span>{w.title}</span>
                   <small>
                     {w.teamName} · {w.repository} · {w.triggerMemberName}{' '}
                     {w.activeDurationMs ? formatTime(w.activeDurationMs, locale) : ''}{' '}
@@ -518,7 +788,7 @@ function Content({
                   <span className="hb-end">
                     <WorkStatusBadge status={w.status} />
                   </span>
-                </div>
+                </button>
               ))
             : empty}
         </>
@@ -560,11 +830,10 @@ function readLayout(key: string, memberId: string, orgId: string, defaults: Layo
     }
     // Recognize the old “show all” preset without overwriting custom arrangements in storage.
     if (
-      defaults === overviewLayout &&
       result.length === OPTIONAL_WORKBENCH_CARDS.length &&
       result.every((item, i) => !item.wide && item.id === OPTIONAL_WORKBENCH_CARDS[i]?.id)
     )
-      return defaults;
+      return overviewLayout;
     return result;
   } catch {
     return defaults;
@@ -580,7 +849,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const { state, memberName, onDirtyChange, initialLayout, saveLayout, onNavigate } = props;
-  const defaults = props.cards?.overview !== undefined ? overviewLayout : demoLayout;
+  const defaults = presets[0].layout;
   const [saved, setSaved] = useState(
     () =>
       initialLayout ??
@@ -635,11 +904,51 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
     update(next);
   };
   const now = new Date();
-  const split =
-    !editing &&
-    layout.length === overviewLayout.length &&
-    layout.every((item, i) => item.id === overviewLayout[i]?.id && item.wide === overviewLayout[i]?.wide);
-  const columns = split ? [layout.slice(0, mainCards.length), layout.slice(mainCards.length)] : [layout];
+  const current = presets.find(
+    (p) =>
+      p.layout.length === layout.length &&
+      layout.every((item, i) => item.id === p.layout[i]?.id && item.wide === p.layout[i]?.wide),
+  );
+  const split = !editing && current?.main;
+  const columns = split ? [layout.slice(0, split), layout.slice(split)] : [layout];
+  const online = props.cards?.online ?? {
+    online: state.nodes.filter((n) => n.status !== 'offline').length,
+    total: state.nodes.length,
+  };
+  const toggleEditing = () => {
+    if (editing) finish(true);
+    else {
+      setDraft(saved);
+      setCatalog(true);
+    }
+  };
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.repeat ||
+        (event.target instanceof Element &&
+          event.target.closest('input,textarea,select,[contenteditable=true],[role=textbox]'))
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key === 'escape' && catalog) {
+        setCatalog(false);
+        return;
+      }
+      if (document.querySelector('[role=dialog],dialog[open]') && !(catalog && key === 'e')) return;
+      if (key === 'e') toggleEditing();
+      else if (key === 'r' && props.onRefresh) props.onRefresh();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', handle);
+    return () => window.removeEventListener('keydown', handle);
+  });
   const greeting = now.getHours() < 12 ? msg('上午好') : now.getHours() < 18 ? msg('下午好') : msg('晚上好');
   return (
     <div className="hb-home" data-testid="page-workbench-home">
@@ -654,15 +963,19 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                   ? greeting + (locale === 'en' ? ', ' : '，') + memberName
                   : greeting}
             </h1>
-            {props.cards?.online && (
-              <span className="hb-online">
-                {props.cards.online.online}/{props.cards.online.total}
-                {msg(' 节点在线')}
-              </span>
-            )}
+            <button
+              type="button"
+              className="hb-online"
+              data-tone={!online.total ? 'neutral' : online.online ? 'success' : 'danger'}
+              onClick={() => onNavigate('/machines')}
+            >
+              {online.online}/{online.total}
+              {msg(' 节点在线')}
+            </button>
           </div>
           <div className="hb-row" data-testid="workbench-count-definition">
-            {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })}
+            {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })} ·{' '}
+            {state.teamName || state.orgName}
             {props.refreshedAt && (
               <span className="hb-refresh">
                 {msg('最近刷新')}{' '}
@@ -672,16 +985,15 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 · {msg('每 60 秒自动刷新')}
               </span>
             )}
+            {props.onRefresh && (
+              <button className="hb-link" type="button" onClick={props.onRefresh} aria-keyshortcuts="R">
+                <RefreshCw size={13} />
+                {msg('刷新')}
+              </button>
+            )}
           </div>
         </div>
         <div className="hb-end hb-row" data-fasrun-page-actions="">
-          {!editing && props.onQuickJump && (
-            <button type="button" onClick={props.onQuickJump}>
-              <Search size={13} aria-hidden="true" />
-              {msg('快速跳转')}
-              <kbd>⌘K</kbd>
-            </button>
-          )}
           {editing && (
             <>
               <Button
@@ -734,26 +1046,36 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                   }
             }
             data-testid="workbench-edit-toggle"
-            onClick={() => {
-              if (editing) finish(true);
-              else {
-                setDraft(saved);
-                setCatalog(true);
-              }
-            }}
+            aria-keyshortcuts="E"
+            onClick={toggleEditing}
           >
             <LayoutDashboard size={14} />
             {editing ? msg('完成编辑') : msg('编辑卡片')}
           </Button>
-          <Button variant="primary" data-testid="home-open-agent" onClick={() => onNavigate('/agent')}>
-            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fillRule="evenodd"
-                d="M10 1a9 9 0 1 1-4.9 16.55L1 19l1.3-4.35A9 9 0 0 1 10 1ZM5.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM10 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM14.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2Z"
-              />
-            </svg>
-            {msg('进入对话')}
-          </Button>
+          {!editing && (
+            <>
+              <Button
+                variant="secondary"
+                data-testid="home-open-agent"
+                onClick={props.openAssistant ?? (() => onNavigate('/agent'))}
+              >
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="currentColor">
+                  <path
+                    fillRule="evenodd"
+                    d="M10 1a9 9 0 1 1-4.9 16.55L1 19l1.3-4.35A9 9 0 0 1 10 1ZM5.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM10 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2ZM14.5 9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2Z"
+                  />
+                </svg>
+                {props.openAssistant ? msg('问助手') : msg('进入对话')}
+              </Button>
+              {props.onOpenQuickCreate && (
+                <Button variant="primary" data-testid="home-quick-create" onClick={props.onOpenQuickCreate}>
+                  <Plus size={14} />
+                  {msg('发起工作')}
+                  <kbd>C</kbd>
+                </Button>
+              )}
+            </>
+          )}
         </div>
       </header>
       {editing && (
@@ -762,7 +1084,9 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
         </div>
       )}
       {saveError && <div role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</div>}
+      <Launch {...props} total={online.total} />
       <Metrics {...props} />
+      <Attention key={JSON.stringify([props.memberId, state.orgId, state.teamName])} {...props} />
       <HomeInbox key={state.orgId} {...props} editing={editing} />
       <div className={split ? 'hb-dashboard' : 'hb-grid'}>
         {columns.map((column, i) => (
@@ -985,6 +1309,13 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
         <SlideOverDrawer title={msg('编辑卡片')} onClose={() => setCatalog(false)} testId="home-card-editor">
           <div className="hb-editor" data-fasrun-form="">
             <div className="hb-editor-fields">
+              <div className="hb-row hb-presets">
+                {presets.map((p) => (
+                  <button key={p.title} type="button" aria-pressed={current === p} onClick={() => update(p.layout)}>
+                    {msg(p.title)} · {p.layout.length} {msg('卡')}
+                  </button>
+                ))}
+              </div>
               <p className="hint-muted">{msg('选择卡片和宽度，返回工作台后可拖动排序。')}</p>
               <div className="hb-row hb-edit-item">
                 <strong className="field-label">{msg('「需要你处理」与计数卡')}</strong>

@@ -826,7 +826,20 @@ function Workspace({
         setDrawerOpen(false);
         if (syncBrowserUrl && typeof window !== 'undefined') {
           const params = new URLSearchParams(window.location.search);
-          for (const key of ['run', 'node', 'drift', 'connector', 'todo', 'template', 'capability', 'repo', 'q', 'tab'])
+          for (const key of [
+            'run',
+            'node',
+            'drift',
+            'connector',
+            'todo',
+            'template',
+            'capability',
+            'repo',
+            'q',
+            'tab',
+            'status',
+            'filter',
+          ])
             params.delete(key);
           if (normalized === '/works' || normalized === '/works/new') params.delete('work');
           if (isWorkPage(currentPath) && !isWorkPage(normalized)) {
@@ -1399,15 +1412,14 @@ function Workspace({
         (scopeMode !== 'member' || row.triggerMemberId === persona.memberId),
     );
     const spend = new Map<string, number>();
-    if (persona.permissions.has('cost.view')) {
+    const showCost = persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view');
+    if (showCost) {
       for (const row of rows) {
         if (row.metricDate < monday || row.metricDate > today) continue;
         spend.set(row.repo, (spend.get(row.repo) ?? 0) + row.teamApiCostUsd);
       }
     }
-    const costs = persona.permissions.has('cost.view')
-      ? Array.from(spend, ([repo, usd]) => ({ repo, usd })).sort((a, b) => b.usd - a.usd)
-      : null;
+    const costs = showCost ? Array.from(spend, ([repo, usd]) => ({ repo, usd })).sort((a, b) => b.usd - a.usd) : null;
     const merges = rows.flatMap((row) => row.activityEntries).filter((event) => event.kind === 'pr_merged');
     const completed = scopedState.works
       .filter((work) => work.status === 'completed')
@@ -2072,7 +2084,8 @@ function Workspace({
   const latency = health === 'offline' || latencyMs === undefined ? '—' : latencyMs + ' ms';
   const healthText = { healthy: msg('正常'), offline: msg('离线'), degraded: msg('降级'), pending: ' —' };
   const healthLabel = (admin ? msg('集群') : msg('执行节点')) + healthText[health];
-  const canSeeBudget = !platformOnly && persona.permissions.has('cost.view');
+  const canSeeBudget =
+    !platformOnly && persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view');
   const [usage, setUsage] = useState<{
     session: PortalAuthSession;
     row: Awaited<ReturnType<typeof portalApi.quota>>;
@@ -2923,7 +2936,7 @@ function Workspace({
                       rememberWizard={rememberWizard}
                       startWizard={startWizard}
                       openAssistant={() => shell.open('assistant')}
-                      onQuickJump={() => setCommandPaletteOpen(true)}
+                      onOpenQuickCreate={canQuickCreate ? handleCreateWork : undefined}
                       key={
                         isWorkPage(currentPath)
                           ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
@@ -2999,8 +3012,15 @@ function Workspace({
                     <WorkbenchHomePage
                       memberId={persona.memberId}
                       cards={homeCards}
+                      onOpenWork={(id, tab) => orchestrationActions.onOpenWorkDetail(id, tab)}
+                      onOpenQuickCreate={showCreateWork ? handleCreateWork : undefined}
                       memberName={persona.displayName}
-                      getRun={(id) => getHomeRun(id, persona.permissions.has('cost.view'))}
+                      getRun={(id) =>
+                        getHomeRun(
+                          id,
+                          persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view'),
+                        )
+                      }
                       onDirtyChange={markDirty}
                       state={scopedState}
                       actions={actions}

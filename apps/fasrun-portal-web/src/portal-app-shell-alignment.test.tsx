@@ -59,6 +59,24 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     }
   });
 
+  it('keeps the home editor shortcut separate from the shell command palette', () => {
+    const { find, container, unmount } = mount();
+    try {
+      expect(container.querySelector('.hb-heading')?.textContent).not.toContain('⌘K');
+      key('e');
+      expect(find('home-card-editor')).toBeTruthy();
+      key('Escape');
+      expect(find('home-card-editor')).toBeNull();
+      key('e');
+      expect(find('workbench-edit-panel')).toBeNull();
+      key('k', true);
+      expect(find('command-palette-modal')).toBeTruthy();
+      key('e', false, find('command-palette-input')!);
+      expect(find('workbench-edit-panel')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
   it('shares saved layouts across organizations but isolates accounts', () => {
     const rolePreset = 'team_lead';
     const first = mount({ rolePreset });
