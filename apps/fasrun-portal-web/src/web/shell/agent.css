@@ -76,7 +76,8 @@
     animation: agent-breathe 3s ease-in-out infinite;
   }
   @keyframes agent-breathe {
-    0%, 100% {
+    0%,
+    100% {
       transform: scale(0.8);
       opacity: 0.08;
     }
