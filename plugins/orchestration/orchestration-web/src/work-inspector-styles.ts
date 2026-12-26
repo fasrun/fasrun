@@ -88,8 +88,6 @@ ${terminalStyles}
 .wi .wi-run-table button.wi-open-terminal{border:0;box-shadow:none;background:transparent;color:light-dark(#475569,#b5c3d4);font-weight:600}
 .wi .wi-run-table button.wi-open-terminal:is(:hover,:focus-visible){color:var(--ink);background:light-dark(#f1f5f9,#263347)}
 .wi .wi-run-table button.wi-run-link{padding:0;border:0;box-shadow:none;color:var(--fasrun-brand-600);font-size:12.5px;font-weight:600}
-.wi-run-note{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;background:var(--fasrun-brand-50);color:var(--fasrun-brand-600);border:1px solid light-dark(#bfdbfe,#1e40af);border-radius:10px;padding:10px 13px}
-.wi-run-note svg{flex:none;margin-top:2px}
 @container(max-width:460px){.wi .wi-run-stats>div:nth-child(n+3){grid-column:1/-1}}
 @container(max-width:720px){.wi .wi-run-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.wi-content[data-full=true] .wi-foot{padding-inline:12px}}
 @media(max-width:760px){.wi-heading[data-full=true]:not(.wr-heading){padding-inline:12px}.wi-heading[data-full=true]:not(.wr-heading) .wi-top{flex-wrap:wrap}.wi-heading[data-full=true]:not(.wr-heading) .wi-title{flex-basis:100%}.wi-heading[data-full=true]:not(.wr-heading) .wi-actions{flex-shrink:1;margin-left:0}}

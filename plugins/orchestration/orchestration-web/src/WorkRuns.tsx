@@ -1,6 +1,6 @@
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { RunStatusBadge } from './RunStatus.js';
-import { Info, Terminal, formatDurationChinese } from '@fasrun/ui';
+import { Terminal, formatDurationChinese } from '@fasrun/ui';
 import { formatRunTokens, runElapsed, runSummary } from './RunInspector.js';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
@@ -190,13 +190,6 @@ export function WorkRuns({
           </tbody>
         </table>
       </div>
-      <details className="wi-run-note">
-        <summary>
-          <Info size={14} />
-          执行记录说明
-        </summary>
-        每次执行是一次独立尝试，失败或取消后重新执行会生成新的执行编号。工作状态还会受检查、审批等后续步骤影响。
-      </details>
     </>
   );
 }

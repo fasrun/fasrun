@@ -181,8 +181,6 @@ export const inspectorDetailStyles = `
  & .wd-diagnostics{margin-top:10px;padding:12px;border:1px solid light-dark(#fecaca,#7f1d1d);border-radius:8px;background:light-dark(#fef2f2,#341822)}
  & .wd-diagnostics summary{color:var(--wd-danger);font-weight:600;cursor:pointer}
  & .wd-diagnostics>div,& .wd-diagnostics>p{padding:8px 10px;margin:8px 0 0;border:1px solid var(--line);border-radius:6px;background:var(--paper);white-space:pre-wrap}
- & .wi-run-note{display:block;border:0;background:none;padding:0;color:var(--muted)}
- & .wi-run-note summary{cursor:pointer;display:flex;align-items:center;gap:5px;font-size:11.5px}
  & .wi-run-table .wi-run-status{border-radius:16px;padding:2px 8px}
  & .wi-run-table .wi-run-status svg{display:none}
  & .wi-run-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}

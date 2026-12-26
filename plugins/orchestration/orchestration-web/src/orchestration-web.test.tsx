@@ -501,7 +501,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(container.querySelector('.wi-run-stats dd')?.textContent).toBe('2');
       expect(container.querySelectorAll('.wi-run-stats dd')).toHaveLength(4);
       expect(container.querySelectorAll('.wi-run-stats dd')[2]?.textContent).toContain(' · 173K tokens');
-      expect(container.querySelector('.wi-run-note')?.textContent).toContain('独立尝试');
+      expect(container.textContent).not.toContain('执行记录说明');
       expect(container.querySelector('.wi-content[data-runs=true] .wi-side')).toBeNull();
       expect(container.querySelector('.wi-run-table')?.textContent).toContain('¥1.37 · 45k tokens');
       expect(container.querySelector('.wi-run-table tbody tr:first-child td:last-child')?.textContent).toBe('去回答');
