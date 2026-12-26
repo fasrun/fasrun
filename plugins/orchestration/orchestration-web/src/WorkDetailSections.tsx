@@ -1,5 +1,9 @@
 import { useId, useState, type ReactNode } from 'react';
-import { ChevronDown, MessageSquare, Search } from '@fasrun/ui';
+import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
+import { ExternalLinkIcon } from './WorkListPanels.js';
+import { relativeTime } from './work-stages.js';
+import { stageLabel, runModel } from './run-model.js';
+import { ChevronDown, MessageSquare, Check, Terminal, ShieldCheck, GitPullRequest } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 import { CopyValue } from './WorkQuickPreview.js';
 import { displayRunBranch } from './RunInspector.js';
@@ -28,7 +32,7 @@ export function DetailActions({ controls, trace }: { controls: ReactNode; trace:
           const rect = event.currentTarget.getBoundingClientRect();
           const panel = document.getElementById(id);
           if (panel) {
-            panel.style.top = rect.bottom + 5 + 'px';
+            panel.style.top = rect.bottom + 6 + 'px';
             panel.style.right = Math.max(8, window.innerWidth - rect.right) + 'px';
           }
         }}
@@ -50,6 +54,33 @@ export function DetailActions({ controls, trace }: { controls: ReactNode; trace:
   );
 }
 
+function SpecGoal({ goal }: { goal: string }) {
+  const chunks = goal.split(/\n\s*\n/);
+  return (
+    <div className="wi-goal">
+      {chunks.map((chunk, i) => {
+        const lines = chunk.split('\n');
+        const scenario = lines.some((line) => /^\s*(?:[-*]\s+)?GIVEN\b/i.test(line));
+        if (!scenario) return <div key={i}>{chunk}</div>;
+        return (
+          <div className="wd-scenario" key={i}>
+            {lines.map((line, j) => {
+              const match = line.match(/^\s*(?:[-*]\s+)?(GIVEN|WHEN|THEN)\s+(.+)$/i);
+              return match ? (
+                <div key={j}>
+                  <code data-key={match[1]!.toUpperCase()}>{match[1]}</code> {match[2]}
+                </div>
+              ) : (
+                <strong key={j}>{line}</strong>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SpecContent({
   context,
   layers,
@@ -60,13 +91,29 @@ export function SpecContent({
   children: ReactNode;
 }) {
   const prefix = useId();
+  const [current, setCurrent] = useState<string>();
+  const tasks = (context.planTasks ?? []).map((text) => {
+    const match = text.match(/^\s*(?:[-*+]\s+)?(?:\[([ xX])\]\s+)?(T\d+\b)?\s*(.*)$/s);
+    return {
+      code: match?.[2],
+      label: match?.[3] ?? text,
+      done: match?.[1] === undefined ? undefined : match[1] !== ' ',
+    };
+  });
+  const known = tasks.length > 0 && tasks.every((t) => t.done !== undefined);
+  const done = tasks.filter((t) => t.done).length;
   const conversations = context.conversations ?? [];
   const refs = Array.from(
     new Set(
-      context.controlFlow?.steps.flatMap((s) => s.inputRefs?.filter((ref) => ref.startsWith('ref://')) ?? []) ?? [],
+      context.controlFlow?.steps.flatMap((s) => [
+        ...s.inputRefs.filter((ref) => ref.startsWith('ref://')),
+        ...s.outputRefs.filter((ref) => ref.startsWith('ref://spec/')),
+      ]) ?? [],
     ),
   );
+  const remaining = refs.filter((ref) => !layers.some((l) => ref.startsWith('ref://spec/' + l.layer + '/')));
   function jump(target: string) {
+    setCurrent(target);
     const section = document.getElementById(prefix + target);
     section?.focus({ preventScroll: true });
     section?.scrollIntoView?.({ block: 'start' });
@@ -76,11 +123,20 @@ export function SpecContent({
       {(layers.length > 0 || conversations.length > 0) && (
         <nav className="wd-links" aria-label="规格目录">
           {layers.map((l) => (
-            <button key={l.id} onClick={() => jump(l.layer)}>
+            <button
+              key={l.id}
+              aria-current={(current ?? layers[0]?.layer) === l.layer ? 'location' : undefined}
+              onClick={() => jump(l.layer)}
+            >
               # {layerNames[l.layer]} v{l.version}
+              {l.layer === 'tasks' && tasks.length > 0 && ' (' + (known ? done + '/' : '') + tasks.length + ')'}
             </button>
           ))}
-          {!!conversations.length && <button onClick={() => jump('qa')}># 澄清问答 ({conversations.length})</button>}
+          {!!conversations.length && (
+            <button aria-current={current === 'qa' ? 'location' : undefined} onClick={() => jump('qa')}>
+              # 澄清问答 ({conversations.length})
+            </button>
+          )}
         </nav>
       )}
       {layers.map((l) => (
@@ -92,8 +148,14 @@ export function SpecContent({
             <b>{l.layer}.md</b>
             <small>v{l.version}</small>
             <span className="wi-status wi-right" data-state={l.status}>
+              {l.status === 'approved' && <Check size={13} />}
               {layerStatus(l.status)}
             </span>
+            {l.layer === 'tasks' && known && (
+              <small>
+                已完成 {done} / {tasks.length} 项
+              </small>
+            )}
             {l.reviewers?.map((r, i) => (
               <small key={i} title={layerNames[l.layer] + '评审人 · ' + (r.approved ? '已确认' : '待确认')}>
                 <span className="wi-avatar" data-tone={l.layer}>
@@ -103,22 +165,63 @@ export function SpecContent({
               </small>
             ))}
           </div>
-          {l.layer === 'requirements' && context.goal && <div className="wi-goal">{context.goal}</div>}
-          {l.layer === 'tasks' && !!context.planTasks?.length && (
-            <ol>
-              {context.planTasks.map((task, i) => (
-                <li key={i}>{task}</li>
+          {l.layer === 'requirements' && context.goal && <SpecGoal goal={context.goal} />}
+          {l.layer === 'tasks' && !!tasks.length && (
+            <div className="wd-tasks">
+              {known && <progress value={done} max={tasks.length} aria-label="任务完成进度" />}
+              {tasks.map((task, i) => (
+                <div key={i} className="wd-task" data-done={task.done}>
+                  {task.done !== undefined && (
+                    <input aria-label={'任务 ' + (i + 1)} type="checkbox" checked={task.done} disabled />
+                  )}
+                  {task.code && <code>{task.code}</code>} <span>{task.label}</span>
+                </div>
               ))}
-            </ol>
-          )}
-          {l.prUrl?.startsWith('https://') && (
-            <div className="wi-line wd-ref">
-              <a target="_blank" rel="noreferrer" href={l.prUrl}>
-                {l.prNumber ? '规格 PR #' + l.prNumber + ' · ' : ''}
-                {l.status === 'in_review' ? '在 PR 中评审' : '查看规格 PR'} ↗
-              </a>
             </div>
           )}
+          {l.layer === 'design' && (
+            <table className="wd-design">
+              <caption>设计变更对照</caption>
+              <thead>
+                <tr>
+                  <th scope="col">维度</th>
+                  <th scope="col">旧实现 / 边界</th>
+                  <th scope="col">新设计约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td colSpan={3}>
+                    设计正文暂未同步{l.prUrl?.startsWith('https://') ? '，请在规格 PR 中查看。' : '。'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          )}
+          {((l.layer === 'tasks' && !tasks.length) || (l.layer === 'requirements' && !context.goal)) && (
+            <p>
+              {layerNames[l.layer]}正文暂未同步{l.prUrl?.startsWith('https://') ? '，请在规格 PR 中查看。' : '。'}
+            </p>
+          )}
+          {refs
+            .filter((ref) => ref.startsWith('ref://spec/' + l.layer + '/'))
+            .map((ref) => (
+              <div className="wi-line wd-ref" key={ref}>
+                <CopyValue text={ref} label="引用" />
+                <small>
+                  <ShieldCheck size={13} /> 权限审计锁定
+                </small>
+              </div>
+            ))}
+          {l.prUrl?.startsWith('https://') &&
+            (l.layer === 'design' || l.status === 'in_review' || l.prUrl !== layers[0]?.prUrl || !l.prNumber) && (
+              <div className="wi-line wd-ref">
+                <a target="_blank" rel="noreferrer" href={l.prUrl}>
+                  {l.prNumber ? '规格 PR #' + l.prNumber + ' · ' : ''}
+                  {l.status === 'in_review' ? '在 PR 中评审' : '查看规格 PR'} <ExternalLinkIcon />
+                </a>
+              </div>
+            )}
         </section>
       ))}
       {children}
@@ -135,10 +238,10 @@ export function SpecContent({
           ))}
         </section>
       )}
-      {!!refs.length && (
+      {!!remaining.length && (
         <section className="wi-card">
           <h3>上下文引用（只读）</h3>
-          {refs.map((ref) => (
+          {remaining.map((ref) => (
             <div className="wd-ref" key={ref}>
               <CopyValue text={ref} label="引用" />
             </div>
@@ -180,6 +283,7 @@ export function ActivityRecords({
     title: string;
     at: string;
     status: string;
+    actor?: string | undefined;
     detail?: string | undefined;
     layer?: InspectorContext['layers'][number];
     run?: InspectorContext['runs'][number];
@@ -189,7 +293,7 @@ export function ActivityRecords({
       key: c.id,
       title: c.question,
       detail: c.answer,
-      status: c.resolvedAt ? '已回答' : '待回答',
+      status: c.resolvedAt || c.answer ? '已回答' : '待回答',
       at: c.resolvedAt ?? c.createdAt,
     })),
     ...context.layers.map((l) => ({
@@ -199,10 +303,17 @@ export function ActivityRecords({
       status: layerStatus(l.status),
       at: l.approvedAt ?? l.createdAt ?? '',
       layer: l,
+      actor:
+        l.status === 'approved'
+          ? l.reviewers
+              ?.filter((r) => r.approved)
+              .map((r) => r.name)
+              .join('、')
+          : undefined,
     })),
     ...context.steps.map((s) => ({
-      category: s.stepKind === 'human_gate' ? '审批与门禁' : '步骤',
-      key: s.stepId,
+      category: s.stepKind === 'human_gate' ? '审批与门禁' : '执行与续修',
+      key: 'step:' + s.stepId,
       title: s.title ?? s.catalogKey,
       status: runStatus(s.status)?.label ?? s.status,
       at: s.updatedAt,
@@ -218,11 +329,17 @@ export function ActivityRecords({
       status: runStatus(r.status)?.label ?? r.status,
       at: r.updatedAt,
       run: r,
+      actor:
+        r.executorKey && Object.hasOwn(workExecutorNames, r.executorKey)
+          ? workExecutorNames[r.executorKey]
+          : r.executorKey,
+      detail: [stageLabel(r.stageRole), runModel(r).description].filter(Boolean).join(' · '),
     })),
     ...(context.auditEvents ?? []).map((e) => ({
       category: /^(?:github|jira|connect|webhook)\./.test(e.action) ? '外部同步' : '审计',
       key: e.id,
       title: e.action,
+      actor: e.action.startsWith('github.') ? 'GitHub' : e.action.startsWith('jira.') ? 'Jira' : undefined,
       status: '',
       at: e.createdAt,
     })),
@@ -234,18 +351,27 @@ export function ActivityRecords({
   const filtered = events.filter(
     (e) =>
       (category === '全部' || category === e.category) &&
-      [e.title, e.status, e.category, e.detail, e.at].join(' ').toLowerCase().includes(search),
+      [e.title, e.actor || '系统', e.status, e.category, e.detail, e.at, e.layer?.prNumber]
+        .join(' ')
+        .toLowerCase()
+        .includes(search),
   );
   return (
     <>
       <div className="wd-filter wi-line">
-        {['全部', '审批与门禁', '执行与续修', '外部同步', '人机问答', '步骤', '审计'].map((c) => (
+        {[
+          '全部',
+          '审批与门禁',
+          '执行与续修',
+          '外部同步',
+          '人机问答',
+          ...(events.some((e) => e.category === '审计') ? ['审计'] : []),
+        ].map((c) => (
           <button key={c} aria-pressed={category === c} onClick={() => setCategory(c)}>
             {c}
           </button>
         ))}
         <label className="wi-right">
-          <Search size={14} />
           <input
             type="search"
             aria-label="检索事件"
@@ -259,48 +385,68 @@ export function ActivityRecords({
         </button>
         {trace && (
           <div className="wd-trace wi-line">
-            全链路追踪 <CopyValue text={trace} label="追踪链路 ID" />
+            全链路追踪： <CopyValue text={trace} label="追踪链路 ID" />
             <a
               className="wi-right"
               href={'/admin/traces?' + new URLSearchParams({ work: context.workKey ?? context.id, trace }).toString()}
             >
-              在管理控制台查看链路 ↗
+              在管理控制台查看 Span 瀑布图 <ExternalLinkIcon />
             </a>
           </div>
         )}
       </div>
       <div className="wd-events">
-        {filtered.map((e) => (
-          <article key={e.category + e.key} className={'wi-card' + (e.layer ? ' wi-layer' : '')}>
-            <div className="wi-line">
-              <span className="wi-kind">{e.category}</span>
-              {e.run ? (
-                <button className="wd-link" onClick={() => openRun(e.key)}>
+        {filtered.map((e) => {
+          const actor = e.actor || (e.run ? '执行器' : '系统');
+          const role = e.run ? 'Agent' : e.layer && e.actor ? '评审人' : '系统';
+          return (
+            <article key={e.category + e.key} className={'wi-card' + (e.layer ? ' wi-layer' : '')}>
+              <span aria-hidden="true" className="wd-initial" data-role={role}>
+                {actor[0]}
+              </span>
+              <div className="wi-line">
+                <b>{actor}</b>
+                <small className="wi-kind">{role}</small>
+                <span>
                   {e.title}
-                </button>
-              ) : (
-                <b>{e.title}</b>
-              )}
-              {e.status && <small>{e.status}</small>}
-              {e.at && (
-                <time dateTime={e.at} className="wi-right">
-                  {new Date(e.at).toLocaleString('zh-CN')}
-                </time>
-              )}
-            </div>
-            {e.detail && <p>{e.detail}</p>}
-            {e.layer && (
-              <p>
-                {e.layer.reviewers?.map((r) => r.name + ' · ' + (r.approved ? '已确认' : '待确认')).join('、')}{' '}
-                {e.layer.prUrl?.startsWith('https://') && (
-                  <a href={e.layer.prUrl} target="_blank" rel="noreferrer">
-                    查看规格 PR ↗
-                  </a>
+                  {e.status && ' · ' + e.status}
+                </span>
+                {e.at && (
+                  <time dateTime={e.at} className="wi-right" title={new Date(e.at).toLocaleString()}>
+                    {relativeTime(e.at)} · {new Date(e.at).toLocaleTimeString('zh-CN', { hour12: false })}
+                  </time>
                 )}
-              </p>
-            )}
-          </article>
-        ))}
+              </div>
+              {e.detail && <p>{e.detail}</p>}
+              {!!e.layer?.reviewers?.length && (
+                <p>{e.layer.reviewers.map((r) => r.name + ' · ' + (r.approved ? '已确认' : '待确认')).join('、')}</p>
+              )}
+              {e.run && (
+                <div className="wi-line wd-tags">
+                  <button className="wd-link" onClick={() => openRun(e.key)}>
+                    <Terminal size={12} />
+                    {e.run.executionCode ?? '执行 #' + e.run.attemptNumber}
+                  </button>
+                  {context.canObserve && e.run.traceId && (
+                    <CopyValue
+                      text={e.run.traceId}
+                      display={'trace:' + e.run.traceId.slice(0, 10) + '…'}
+                      label="执行追踪 ID"
+                    />
+                  )}
+                </div>
+              )}
+              {e.layer?.prUrl?.startsWith('https://') && (
+                <div className="wd-tags">
+                  <a className="wd-pill" href={e.layer.prUrl} target="_blank" rel="noreferrer">
+                    <GitPullRequest size={12} />
+                    {e.layer.prNumber ? 'PR #' + e.layer.prNumber : '查看规格 PR'}
+                  </a>
+                </div>
+              )}
+            </article>
+          );
+        })}
         {!filtered.length && (
           <div role="status" className="wi-empty">
             {events.length ? '没有匹配的事件' : '暂无活动记录'}

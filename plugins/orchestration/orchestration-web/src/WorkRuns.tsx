@@ -50,28 +50,49 @@ export function WorkRuns({
   const latestCode = latest.run.executionCode ?? context.latestExecutionCode ?? work.latestExecutionCode ?? '—';
   return (
     <>
-      <dl className="wi-run-stats">
+      <div className="wi-run-stats">
         <div>
-          <dt>执行次数</dt>
-          <dd>{rows.length}</dd>
+          <dl>
+            <dt>执行次数</dt>
+            <dd>{rows.length}</dd>
+          </dl>
+          <small>
+            含 {context.repairAttempts ?? rows.filter(({ run }) => run.stageRole === 'ci_repair').length} 次原分支续修
+          </small>
         </div>
         <div>
-          <dt>累计活跃耗时</dt>
-          <dd>
-            {rows.some((r) => r.elapsed != null)
-              ? formatDurationChinese(rows.reduce((sum, r) => sum + (r.elapsed ?? 0), 0))
-              : '—'}
-          </dd>
+          <dl>
+            <dt>累计活跃耗时</dt>
+            <dd>
+              {work.activeDurationMs > 0
+                ? formatDurationChinese(work.activeDurationMs)
+                : rows.some((r) => r.elapsed != null)
+                  ? formatDurationChinese(rows.reduce((sum, r) => sum + (r.elapsed ?? 0), 0))
+                  : '—'}
+            </dd>
+          </dl>
+          <small>{work.activeDurationMs > 0 ? '工作累计活跃时间' : '按已上报执行耗时累计'}</small>
         </div>
         <div>
-          <dt>累计用量 / 成本</dt>
-          <dd title={cost.title}>{cost.text}</dd>
+          <dl>
+            <dt>累计用量 / 成本</dt>
+            <dd title={cost.title}>{cost.text}</dd>
+          </dl>
+          <small>{work.callMode === 'personal_subscription' ? '个人订阅 · 不计团队预算' : '团队 API 用量'}</small>
         </div>
         <div>
-          <dt>最新执行状态</dt>
-          <dd title={latest.run.id}>{latestCode + ' · ' + latest.status}</dd>
+          <dl>
+            <dt>最新执行状态</dt>
+            <dd title={latest.run.id}>
+              {latestCode}
+              <small>
+                <span className="wd-sr"> · </span>
+                {latest.status}
+              </small>
+            </dd>
+          </dl>
         </div>
-      </dl>
+      </div>
       <div className="wi-run-table">
         <table aria-label="执行记录">
           <thead>
@@ -114,7 +135,7 @@ export function WorkRuns({
                   </td>
                   <td className="wi-run-machine">
                     <div>
-                      <span>{agent} ·</span>
+                      <span title={agent}>{r.executorKey === 'agy' ? 'AGY' : agent} ·</span>
                       <code title={machineTitle || machine}>{machine}</code>
                       <span>· {mode}</span>
                     </div>
@@ -122,10 +143,12 @@ export function WorkRuns({
                       style={{ display: 'block', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}
                       title={runModel(r).description}
                     >
-                      {runModel(r).description}
+                      {[runModel(r).description, r.modelSource && sourceLabel(r.modelSource)]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </small>
                   </td>
-                  <td>{index === 0 && work.phase === 'execution' ? stage : '—'}</td>
+                  <td>{index === 0 ? stage : r.stageRole ? stageLabel(r.stageRole) : '—'}</td>
                   <td>{elapsed == null ? '—' : formatDurationChinese(elapsed)}</td>
                   <td title={usageTitle}>{usage || '—'}</td>
                   <td title={r.startedAt ?? undefined}>
@@ -144,7 +167,14 @@ export function WorkRuns({
                       aria-label={waiting ? '去回答' : '执行器'}
                       onClick={() => openRun(r.id)}
                     >
-                      {waiting ? '去回答' : <Terminal size={14} className="wi-terminal" />}
+                      {waiting ? (
+                        '去回答'
+                      ) : (
+                        <>
+                          <Terminal size={13} className="wi-terminal" />
+                          打开终端
+                        </>
+                      )}
                     </button>
                   </td>
                 </tr>
@@ -153,10 +183,13 @@ export function WorkRuns({
           </tbody>
         </table>
       </div>
-      <div className="wi-run-note">
-        <Info size={14} />
+      <details className="wi-run-note">
+        <summary>
+          <Info size={14} />
+          执行记录说明
+        </summary>
         每次执行是一次独立尝试，失败或取消后重新执行会生成新的执行编号。工作状态还会受检查、审批等后续步骤影响。
-      </div>
+      </details>
     </>
   );
 }

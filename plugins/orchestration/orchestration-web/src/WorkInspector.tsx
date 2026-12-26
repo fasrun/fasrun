@@ -32,7 +32,7 @@ import {
 } from '@fasrun/ui';
 import type { DetailedWorkModel } from './types.js';
 import type { WorkDetailTabKey } from './WorkDetailPage.js';
-import { useWorkAnswer, type WorkDecision } from './WorkListPanels.js';
+import { ExternalLinkIcon, useWorkAnswer, type WorkDecision } from './WorkListPanels.js';
 import { Badge, rowData, type Row } from './work-list-row.js';
 import { relativeTime, specLabel, stepStage } from './work-stages.js';
 import { workListStyles } from './work-list-styles.js';
@@ -480,8 +480,16 @@ const planTitles = new Map([
   ['spec.draft', '起草规格'],
   ['spec.validate', '校验规格'],
 ]);
-export function WorkPlan({ work, context }: { work: DetailedWorkModel; context: InspectorContext }) {
-  if (context.controlFlow) return <ControlFlow flow={context.controlFlow} context={context} />;
+export function WorkPlan({
+  work,
+  context,
+  openRun,
+}: {
+  openRun?: (id: string) => void;
+  work: DetailedWorkModel;
+  context: InspectorContext;
+}) {
+  if (context.controlFlow) return <ControlFlow openRun={openRun} flow={context.controlFlow} context={context} />;
   const steps = context.steps.length
     ? context.steps.map((step) => ({
         ...step,
@@ -701,6 +709,9 @@ export function WorkInspector({
   }
   const prs = layers.filter((l) => l.prUrl);
   const specPr = prs[0];
+  const diff = specPr?.prUrl
+    ?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/)?.[0]
+    .replace(/\/?$/, '/files');
   const specState = context?.prChain?.find(
     (pr) => pr.prNumber === specPr?.prNumber && pr.prUrl === specPr?.prUrl,
   )?.status;
@@ -752,7 +763,7 @@ export function WorkInspector({
     : undefined;
   const flowSource = context?.controlFlow?.source;
   const origin = flowSource
-    ? ({ planner: '规划器', workflow: '工作流', cache: '缓存' } as Record<string, string>)[flowSource]
+    ? ({ planner: '规划器生成', workflow: '工作流模板', cache: '复用缓存' } as Record<string, string>)[flowSource]
     : undefined;
   const meta = [
     ['负责人', work.triggerMemberName + ' · 触发人'],
@@ -1086,11 +1097,17 @@ export function WorkInspector({
                       {specState && detailPrStatus[specState] ? ' · ' + detailPrStatus[specState] : ''} ↗
                     </a>
                   )}
-                  {!!layers.length && (
-                    <button className="wi-right" onClick={() => returnTo(prs.length ? 'review' : 'activity')}>
-                      <FileText size={13} />
-                      查看变更
-                    </button>
+                  {diff ? (
+                    <a className="wi-right wd-button" target="_blank" rel="noreferrer" href={diff}>
+                      查看规格变更 Diff
+                    </a>
+                  ) : (
+                    !!layers.length && (
+                      <button className="wi-right" onClick={() => returnTo(prs.length ? 'review' : 'activity')}>
+                        <FileText size={13} />
+                        查看变更
+                      </button>
+                    )
                   )}
                 </div>
               )}
@@ -1123,9 +1140,15 @@ export function WorkInspector({
                       openRun={openRun}
                     />
                   ) : tab === 'plan' ? (
-                    <WorkPlan work={work} context={context} />
+                    <WorkPlan openRun={openRun} work={work} context={context} />
                   ) : tab === 'review' ? (
-                    <ReviewList onRefresh={() => retry((n) => n + 1)} context={context} work={work} layers={layers} />
+                    <ReviewList
+                      openRun={openRun}
+                      onRefresh={() => retry((n) => n + 1)}
+                      context={context}
+                      work={work}
+                      layers={layers}
+                    />
                   ) : tab === 'activity' ? (
                     <ActivityRecords context={context} openRun={openRun} trace={trace || undefined} />
                   ) : (
@@ -1210,10 +1233,11 @@ export function WorkInspector({
                       <h3>关联资源</h3>
                       {sourcePreview}
                       <p className="wi-related">
-                        <span>{ref?.kind === 'ticket' || work.externalUrl ? '工单' : '来源'}</span>
+                        <span>{ref?.kind === 'ticket' || work.externalUrl ? '来源工单' : '来源'}</span>
                         {work.externalUrl?.startsWith('https://') ? (
                           <a href={work.externalUrl} target="_blank" rel="noreferrer">
-                            {work.externalTicketKey || work.externalTicketLabel || ref?.id || source}
+                            {work.externalTicketKey || work.externalTicketLabel || ref?.id || source}{' '}
+                            <ExternalLinkIcon />
                           </a>
                         ) : ref?.kind === 'ticket' ? (
                           ref.id
@@ -1254,59 +1278,65 @@ export function WorkInspector({
                           '—'
                         )}
                       </div>
+                      {work.authorizationRecordId && (
+                        <div className="wi-related wd-auth">
+                          <span>不可变授权</span>
+                          <code title={work.authorizationRecordId}>{work.authorizationRecordId}</code>
+                        </div>
+                      )}
                       {trace && (
-                        <div className="wi-related">
+                        <div className="wi-related wd-resource-trace">
                           <span>追踪链路</span>
                           <CopyValue text={trace} label="追踪链路 ID" />
                         </div>
-                      )}
-                      {archived && (
-                        <details className="wi-auth">
-                          <summary>历史配置（只读）</summary>
-                          <p>{archivedWorkMessage}</p>
-                          <p>仓库 · {work.repository}</p>
-                          {context?.controlFlow?.processTemplate && (
-                            <p>
-                              工作流 · {context.controlFlow.processTemplate.name} v
-                              {context.controlFlow.processTemplate.version}
-                            </p>
-                          )}
-                          {context?.archivedConfiguration && (
-                            <>
-                              <p>
-                                工作类型 ·{' '}
-                                {(
-                                  {
-                                    feature: '新功能',
-                                    bug: '缺陷修复',
-                                    maintenance: '维护',
-                                    exploration: '探索',
-                                  } as Record<string, string>
-                                )[context.archivedConfiguration.workType] ?? context.archivedConfiguration.workType}
-                              </p>
-                              <p>
-                                调用方式 ·{' '}
-                                {context.archivedConfiguration.callMode === 'personal_subscription'
-                                  ? '个人订阅'
-                                  : '团队 API'}
-                              </p>
-                              <p>最大重规划次数 · {context.archivedConfiguration.maxReplans}</p>
-                            </>
-                          )}
-                          {context?.goal && <p>目标与验收标准 · {context.goal}</p>}
-                        </details>
-                      )}
-                      {work.authorizationRecordId && (
-                        <details className="wi-auth">
-                          <summary>授权记录</summary>
-                          <code>{work.authorizationRecordId}</code>
-                        </details>
                       )}
                     </section>
                   </>
                 )}
                 {full && tab !== 'plan' && (
                   <People work={work} context={context} layers={layers} review={tab === 'review'} />
+                )}
+                {full && (tab === 'activity' || tab === 'spec') && archived && (
+                  <section className="wi-card wd-snapshot">
+                    <h3>
+                      历史配置快照 <span className="wi-right wd-pill">已封存</span>
+                    </h3>
+                    <div className="wi-flow-info">{archivedWorkMessage}</div>
+                    <details className="wi-auth">
+                      <summary>历史配置（只读）</summary>
+
+                      <p>仓库 · {work.repository}</p>
+                      {context?.controlFlow?.processTemplate && (
+                        <p>
+                          工作流 · {context.controlFlow.processTemplate.name} v
+                          {context.controlFlow.processTemplate.version}
+                        </p>
+                      )}
+                      {context?.archivedConfiguration && (
+                        <>
+                          <p>
+                            工作类型 ·{' '}
+                            {(
+                              {
+                                feature: '新功能',
+                                bug: '缺陷修复',
+                                maintenance: '维护',
+                                exploration: '探索',
+                              } as Record<string, string>
+                            )[context.archivedConfiguration.workType] ?? context.archivedConfiguration.workType}
+                          </p>
+                          <p>
+                            调用方式 ·{' '}
+                            {context.archivedConfiguration.callMode === 'personal_subscription'
+                              ? '个人订阅'
+                              : '团队 API'}
+                          </p>
+                          <p>最大重规划次数 · {context.archivedConfiguration.maxReplans}</p>
+                        </>
+                      )}
+                      {context?.goal && <p>目标与验收标准 · {context.goal}</p>}
+                    </details>
+                  </section>
                 )}
               </div>
             )}

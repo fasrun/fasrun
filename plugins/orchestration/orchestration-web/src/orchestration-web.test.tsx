@@ -1,3 +1,4 @@
+import { SpecContent } from './WorkDetailSections.js';
 import { WorkPlan, type InspectorContext } from './WorkInspector.js';
 import { WorkRuns } from './WorkRuns.js';
 import { PlanSide } from './WorkControlFlow.js';
@@ -1712,6 +1713,50 @@ it('finds the work by key, earlier attempts, latest code or raw run ID', () => {
   }
 });
 
+it('keeps the specification directory and read-only task counts tied to supplied evidence', () => {
+  const layers = ['requirements', 'design', 'tasks'].map((layer) => ({
+    layer,
+    id: layer,
+    version: 3,
+    status: 'approved',
+    prUrl: null,
+  }));
+  const context: InspectorContext = {
+    id: 'work',
+    steps: [],
+    runs: [],
+    layers,
+    goal: '场景 1\nGIVEN 输入\nWHEN 受理\nTHEN 输出',
+    planTasks: ['- [x] T001 校验', '- [ ] T002 发布'],
+  };
+  const render = (data: InspectorContext) =>
+    renderElement(
+      <SpecContent context={data} layers={layers}>
+        {null}
+      </SpecContent>,
+    );
+  const view = render(context);
+  try {
+    expect(view.container.querySelectorAll('.wd-scenario code')).toHaveLength(3);
+    expect(view.container.querySelector('.wd-design')?.textContent).toContain('设计正文暂未同步');
+    const button = view.container.querySelector<HTMLButtonElement>('.wd-links button:nth-child(3)')!;
+    expect(button.textContent).toContain('1/2');
+    act(() => button.click());
+    expect(button.getAttribute('aria-current')).toBe('location');
+    expect(view.container.querySelector('progress')?.value).toBe(1);
+    expect(view.container.querySelectorAll('.wd-task input:disabled')).toHaveLength(2);
+  } finally {
+    view.unmount();
+  }
+  const unknown = render({ ...context, planTasks: ['T001 状态未上报'] });
+  try {
+    expect(unknown.container.querySelector('progress')).toBeNull();
+    expect(unknown.container.querySelector('.wd-task')?.textContent).toContain('状态未上报');
+  } finally {
+    unknown.unmount();
+  }
+});
+
 it('renders the planner, actual model, local acceptance and synchronized PR gates', async () => {
   const work = { ...buildState().works[0]!, reviewPrs: [] };
   const layers = [{ id: 'spec', layer: 'requirements', version: 1, status: 'approved', prUrl: null }];
@@ -1821,8 +1866,14 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
   } finally {
     view.unmount();
   }
+  const openRun = vi.fn();
   const expanded: InspectorContext = {
     ...context,
+    deliverySummary: {
+      ...deliverySummary,
+      diffStat: '4\t2\tREADME.md\n1 file changed, 4 insertions(+), 2 deletions(-)',
+    },
+    runs: [{ ...context.runs[0]!, executionCode: 'EXE-1001-1' }],
     controlFlow: {
       versionNumber: 2,
       source: 'planner',
@@ -1885,6 +1936,7 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
         order: 2,
         prUrl: pr.prUrl,
         prNumber: 215,
+        generatedByExecutionCode: 'EXE-1001-1',
         title: pr.title,
         status: 'pending_review',
         reviewers: [{ name: 'B', role: '独立评审人', status: '已批准' }],
@@ -1925,9 +1977,9 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
   };
   const full = renderElement(
     <>
-      <WorkPlan {...props} context={expanded} />
+      <WorkPlan {...props} context={expanded} openRun={openRun} />
       <PlanSide flow={expanded.controlFlow!} />
-      <ReviewList {...remote} context={expanded} />
+      <ReviewList {...remote} context={expanded} openRun={openRun} />
       <MergeConditions {...remote} context={expanded} />
       <ExecutionChecks context={expanded} />
     </>,
@@ -1951,6 +2003,14 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
       '查看截图',
     ])
       expect(full.container.textContent).toContain(text);
+    expect(full.container.querySelector('.wd-versions')?.textContent).toContain('历史版本仅提供摘要');
+    expect(full.container.querySelector('.wd-files meter')?.getAttribute('max')).toBe('6');
+    expect(full.container.querySelector('.wd-finding')?.textContent).toContain('增加示例');
+    for (const selector of ['.wd-pr .wd-link', '.wd-step .wd-link']) {
+      act(() => full.container.querySelector<HTMLButtonElement>(selector)!.click());
+      expect(openRun).toHaveBeenLastCalledWith('a');
+    }
+    expect(openRun).toHaveBeenCalledTimes(2);
   } finally {
     full.unmount();
   }
@@ -2141,6 +2201,11 @@ it.each(['light', 'dark'] as const)(
       tab(5);
       expect(panel.querySelector('.wi-progress')).toBeTruthy();
       expect(panel.querySelectorAll('.wd-events article')).toHaveLength(4);
+      expect(panel.querySelector('.wd-trace')).toBeNull();
+      click('.wd-filter button:nth-child(4)');
+      expect(panel.querySelectorAll('.wd-events article')).toHaveLength(1);
+      expect(panel.querySelector('.wd-events b')?.textContent).toBe('GitHub');
+      click('.wd-filter button:first-child');
       const input = panel.querySelector<HTMLInputElement>('.wd-filter input')!;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', 'EXE-42', input);
@@ -2155,6 +2220,8 @@ it.each(['light', 'dark'] as const)(
       click('.wi-shrink');
       click('.wr-heading .wi-actions .wr-link');
       expect(panel.querySelector('.wi-run-table')?.textContent).toContain('阶段角色');
+      expect(panel.querySelector('.wi-open-terminal')?.textContent).toBe('打开终端');
+      await check();
       click('.wi-foot .wi-right');
       expect(panel.querySelector('[data-testid=work-list-right-preview]')).toBeTruthy();
       expect(load).toHaveBeenCalledTimes(1);

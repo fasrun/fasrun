@@ -1,5 +1,5 @@
 import { stageLabel, sourceLabel } from './run-model.js';
-import { CheckCircle2, XCircle, ShieldCheck, formatDurationChinese } from '@fasrun/ui';
+import { Check, Terminal, ChevronDown, XCircle, ShieldCheck, formatDurationChinese } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 
 type Kind = 'system' | 'agent' | 'human_gate';
@@ -61,7 +61,15 @@ function KindBadge({ kind }: { kind: Kind }) {
 }
 const source = (value: string) =>
   (({ planner: '规划器', workflow: '工作流', cache: '缓存' }) as Record<string, string>)[value] ?? value;
-export function ControlFlow({ flow, context }: { flow: Flow; context: InspectorContext }) {
+export function ControlFlow({
+  flow,
+  context,
+  openRun,
+}: {
+  openRun?: ((id: string) => void) | undefined;
+  flow: Flow;
+  context: InspectorContext;
+}) {
   const steps = flow.steps;
   const lanes: { phase: string; start: number; items: Flow['steps'] }[] = [];
   for (const [i, step] of steps.entries()) {
@@ -74,21 +82,40 @@ export function ControlFlow({ flow, context }: { flow: Flow; context: InspectorC
   return (
     <>
       <div className="wi-line wi-section">
-        <h3>本工作的控制流 v{flow.versionNumber}</h3>
-        <small>
-          · {steps.length} 步 · 系统 {count('system')} · agent {count('agent')} · 人工关卡 {count('human_gate')}
-        </small>
-        <span className="wi-right">
-          <KindBadge kind="system" /> <KindBadge kind="agent" /> <KindBadge kind="human_gate" />
+        <h3>
+          本工作的控制流 <span className="wd-sr">v{flow.versionNumber}</span>
+        </h3>
+        <details className="wd-versions">
+          <summary>
+            v{flow.versionNumber} · {steps.some((s) => s.phase === 'execution') ? '执行' : '前段'}控制流 ({steps.length}{' '}
+            步) <ChevronDown size={13} />
+          </summary>
+          <div>
+            历史版本仅提供摘要
+            {flow.history.map((v) => (
+              <p key={v.versionNumber}>
+                v{v.versionNumber} · {v.stepCount} 步 · {v.changeReason}
+              </p>
+            ))}
+            {!flow.history.length && <p>暂无历史记录</p>}
+          </div>
+        </details>
+        <span className="wd-pill">
+          共 {steps.length} 步 · 系统 {count('system')} · Agent {count('agent')} · 人工关卡 {count('human_gate')}
         </span>
+        {flow.source === 'cache' && (
+          <span className="wd-pill" data-ok="true">
+            已复用缓存控制流
+          </span>
+        )}
       </div>
       <div className="wi-flow-info">
-        <ShieldCheck size={15} /> 数据按引用传递（ref://...），查看内容需要相应权限并记录审计。
+        <ShieldCheck size={15} /> 数据按不可变引用 <code>ref://</code> 传递，读取原文受权限与审计约束。
       </div>
       {lanes.map(({ phase, start, items }, lane) => (
         <section className="wi-card wd-lane" key={start}>
           <h3>
-            泳道 {lane + 1} ·{' '}
+            泳道{new Intl.NumberFormat('zh-CN-u-nu-hanidec').format(lane + 1)} ·{' '}
             {phase === 'front' ? '前段规格与澄清' : phase === 'execution' ? '执行、评审与交付' : phase}
             <span className="wi-right">{items.length} 步</span>
           </h3>
@@ -96,64 +123,78 @@ export function ControlFlow({ flow, context }: { flow: Flow; context: InspectorC
             <section className="wi-card wi-flow wd-step" data-status={s.status} key={s.phase + s.stepId}>
               <div className="wi-line">
                 <b className="wi-number">{start + i + 1}</b>
-                <h3>{s.title}</h3>
+                <h3 title={s.catalogKey}>{s.title}</h3>
+                <KindBadge kind={s.kind} />
                 {s.executor && (
-                  <span className="wi-status" title={sourceLabel(s.modelSource)}>
+                  <span className="wd-pill wd-mono" title={sourceLabel(s.modelSource)}>
                     {[stageLabel(s.stageRole), s.executor, s.modelId].filter(Boolean).join(' · ')}
                   </span>
                 )}
-                <KindBadge kind={s.kind} />
-                <span className="wi-right wi-run-status" data-state={s.status}>
-                  {s.status ? (states[s.status] ?? s.status) : '未调度'}
-                </span>
-              </div>
-              <small>
-                {s.dependsOn.length
-                  ? '依赖：' + s.dependsOn.map((id) => '步骤 ' + (index.get(id) ?? id)).join('、')
-                  : '无前置依赖'}{' '}
-                · {s.catalogKey}
-                {s.startedAt &&
-                  s.updatedAt &&
-                  ' · ' +
+                <small className="wi-right">
+                  {s.startedAt &&
+                    s.updatedAt &&
                     formatDurationChinese(
                       Math.max(
                         0,
                         (s.status === 'running' ? Date.now() : Date.parse(s.updatedAt)) - Date.parse(s.startedAt),
                       ),
                     )}
+                </small>
+                <span className="wi-run-status" data-state={s.status}>
+                  {s.status ? (states[s.status] ?? s.status) : '未调度'}
+                </span>
+              </div>
+              <small>
+                {s.dependsOn.length
+                  ? '依赖' + s.dependsOn.map((id) => '步骤 ' + (index.get(id) ?? id)).join('、')
+                  : '无前置依赖'}{' '}
                 {s.status === 'waiting_gate' && s.gateRoleLabel ? ' · ' + s.gateRoleLabel : ''}
               </small>
-              {s.kind === 'agent' && s.dataScope && <div className="wi-flow-scope">数据范围 {s.dataScope}</div>}
+              {s.kind === 'agent' && s.dataScope && (
+                <div className="wi-flow-scope">
+                  <ShieldCheck size={13} />
+                  <strong>数据范围隔离</strong> {s.dataScope}
+                </div>
+              )}
               <div className="wi-refs">
                 <span>输入</span>
                 {s.inputRefs.length ? s.inputRefs.map((r) => <code key={r}>{r}</code>) : '—'}
                 <span>› 输出</span>
                 {s.outputRefs.length ? s.outputRefs.map((r) => <code key={r}>{r}</code>) : '—'}
+                {!!s.artifacts.length && (
+                  <div className="wi-line wi-right">
+                    {s.artifacts.map((item, j) => {
+                      if (item.kind === 'execution') {
+                        const run = item.code && context.runs.find((r) => r.executionCode === item.code);
+                        return run && openRun ? (
+                          <button key={j} className="wd-link" onClick={() => openRun(run.id)}>
+                            <Terminal size={12} />
+                            {item.code}
+                          </button>
+                        ) : (
+                          <span key={j} className="wd-pill">
+                            {item.code}
+                          </span>
+                        );
+                      }
+                      return item.url?.startsWith('https://') ? (
+                        <a className="wd-pill" key={j} href={item.url} target="_blank" rel="noreferrer">
+                          PR #{item.number} ↗
+                        </a>
+                      ) : null;
+                    })}
+                  </div>
+                )}
               </div>
               {s.stepId === 'execute_work' && !!context.planTasks?.length && (
-                <details open>
-                  <summary>规格任务 · {context.planTasks.length}</summary>
+                <details>
+                  <summary>展开关联规格任务清单 ({context.planTasks.length})</summary>
                   {context.planTasks.map((t) => (
                     <p key={t}>{t}</p>
                   ))}
                 </details>
               )}
               {s.summary && <small>{s.summary}</small>}
-              {!!s.artifacts.length && (
-                <div>
-                  {s.artifacts.map((a) =>
-                    a.kind === 'execution' ? (
-                      <span key={a.code} className="wi-kind">
-                        {a.code}
-                      </span>
-                    ) : a.url?.startsWith('https://') ? (
-                      <a key={a.number} href={a.url} target="_blank" rel="noreferrer">
-                        PR #{a.number} ↗
-                      </a>
-                    ) : null,
-                  )}
-                </div>
-              )}
             </section>
           ))}
         </section>
@@ -169,7 +210,7 @@ export function PlanSide({ flow }: { flow: Flow }) {
       <section className="wi-card wi-flow">
         <div className="wi-line">
           <h3>{checks.length === 5 ? '执行前五项确定性校验' : '执行前校验'}</h3>
-          <strong className="wi-right">
+          <strong className="wi-right wd-pill" data-ok={flow.validation.ok}>
             {checks.length
               ? checks.filter((c) => c.passed).length + ' / ' + checks.length + ' 通过'
               : flow.validation.ok
@@ -178,44 +219,46 @@ export function PlanSide({ flow }: { flow: Flow }) {
           </strong>
         </div>
         {checks.map((c) => (
-          <div key={c.key}>
+          <div key={c.key} title={c.detail}>
             <div className="wi-line">
-              {c.passed ? <CheckCircle2 color="#059669" size={14} /> : <XCircle color="#dc2626" size={14} />}
+              {c.passed ? <Check color="#059669" size={14} /> : <XCircle color="#dc2626" size={14} />}
               {c.label}
             </div>
-            <small>{c.detail}</small>
+            {!c.passed && <small>{c.detail}</small>}
           </div>
         ))}
       </section>
       <section className="wi-card wi-flow">
         <h3>所属工作流与版本历史</h3>
-        <strong>
-          v{flow.versionNumber} · {source(flow.source)}
-        </strong>
-        <small>{new Date(flow.createdAt).toLocaleString()}</small>
-        <div>{flow.changeReason}</div>
         {template && (
-          <div>
-            工作流 · {template.name} v{template.version} {template.teamName}
+          <div className="wd-template">
+            <strong>
+              {template.name} {String(template.version).startsWith('v') ? '' : 'v'}
+              {template.version}
+            </strong>
+            <br />
+            <small>
+              {[template.teamName && '维护团队：' + template.teamName, flow.cacheSummary].filter(Boolean).join(' · ')}
+            </small>
           </div>
         )}
-        <small>{flow.cacheSummary}</small>
-        <details open>
-          <summary>版本历史</summary>
-          {flow.history.map((v) => (
-            <p key={v.versionNumber}>
-              v{v.versionNumber} · {v.phase === 'front' ? '前段' : '执行段'} · {v.stepCount} 步 · {source(v.source)}
-              <br />
-              {v.changeReason}
-              <br />
-              <small>{new Date(v.createdAt).toLocaleString()}</small>
-            </p>
-          ))}
-        </details>
-      </section>
-      <section className="wi-card wi-flow">
-        <h3>数据传递说明</h3>
-        <small>Agent 仅可读取数据范围内的引用。查看引用内容需要权限，并记入审计。</small>
+        {!template && <small>{flow.cacheSummary}</small>}
+        {!flow.history.some((v) => v.versionNumber === flow.versionNumber) && (
+          <div>
+            <b>v{flow.versionNumber}</b> · {flow.steps.some((s) => s.phase === 'execution') ? '执行段' : '前段'} ·{' '}
+            {flow.steps.length} 步 · {source(flow.source)}
+            <br />
+            <small>{[new Date(flow.createdAt).toLocaleString(), flow.changeReason].filter(Boolean).join(' · ')}</small>
+          </div>
+        )}
+        {flow.history.map((v) => (
+          <div key={v.versionNumber}>
+            <b>v{v.versionNumber}</b> · {v.phase === 'front' ? '前段' : '执行段'} · {v.stepCount} 步 ·{' '}
+            {source(v.source)}
+            <br />
+            <small>{[new Date(v.createdAt).toLocaleString(), v.changeReason].filter(Boolean).join(' · ')}</small>
+          </div>
+        ))}
       </section>
     </>
   );
