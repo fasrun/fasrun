@@ -2,6 +2,7 @@ import { flowContext, reviewContext, evidenceFiles } from './work-context.js';
 import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
 
 import { launchModelOptions } from './work-executors.js';
+import { policyFor } from './work-delivery.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
@@ -246,6 +247,9 @@ import {
   createRiskGradedMergeService,
   createRiskMergeRepository,
   createScheduleRuleService,
+  scheduleDue,
+  matchesRepoPattern,
+  resolveEffectiveProactiveMode,
   createTeamOrchestrationService,
   githubIssueUrl,
   createWorkIntakeService,
@@ -2083,33 +2087,86 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     onBudgetReleaseApproved: () => Promise.resolve(true),
   });
 
-  const scheduleRuleService = createScheduleRuleService({
-    repository: orchestrationRepository,
-    authorizationService: identityAuthorizationService,
-    audit,
-    verifyActiveServiceAccount: async (orgId, serviceAccountId) => {
-      const sa = await serviceAccountService.getServiceAccount(orgId, serviceAccountId);
-      return sa !== undefined && sa.deactivatedAt === null;
+  function schedules(repository: OrchestrationRepository, entry: OrgScopedDatabaseService, requestId: string) {
+    return createScheduleRuleService({
+      repository,
+      resolveWorkflow: async (rule) =>
+        (await resolveWorkflow(rule.orgId, { ...rule, workType: 'maintenance' }, { source: 'schedule' }))?.id,
+      // The service account triggers the work. Only the human authorizer receives its intake gate.
+      onWorkCreated: async (work, rule) => {
+        await notifyIntake(entry, { ...work, triggerMemberId: rule.preAuthorizedBy }, rule.teamId, requestId);
+      },
+      authorizationService: identityAuthorizationService,
+      audit,
+      verifyActiveServiceAccount: async (orgId, serviceAccountId, teamId) => {
+        const sa = await serviceAccountService.getServiceAccount(orgId, serviceAccountId);
+        return (
+          sa !== undefined &&
+          sa.deactivatedAt === null &&
+          (sa.scopeType === 'organization' ? sa.scopeRefId === orgId : sa.scopeRefId === teamId)
+        );
+      },
+      checkTeamPendingCapacity: (orgId, teamId, triggerSource) =>
+        todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource),
+      ...(options.entryClock ? { clock: options.entryClock } : {}),
+    });
+  }
+  type TriggerInput = Parameters<ScheduleRuleService['triggerScheduledRule']>[0];
+  function triggerRule(input: TriggerInput, dueAt?: Date) {
+    return withOrganizationLock(orchestrationDb, input.orgId, 'schedule:' + input.ruleId, async (db) => {
+      const service = schedules(createOrchestrationRepository(db('orchestration')), db('entry'), input.requestId);
+      if (dueAt) {
+        const fresh = await service.getRule(input.orgId, input.ruleId);
+        if (!fresh || !scheduleDue(fresh, dueAt)) return;
+      }
+      return service.triggerScheduledRule(input);
+    });
+  }
+  const scheduleRuleService: ScheduleRuleService = {
+    ...schedules(orchestrationRepository, entryDb, 'schedule'),
+    async triggerScheduledRule(input) {
+      return (await triggerRule(input))!;
     },
-    checkTeamPendingCapacity: (orgId, teamId, triggerSource) =>
-      todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource),
-    ...(options.entryClock ? { clock: options.entryClock } : {}),
-  });
-
+  };
   const proactiveWorkRepository = createProactiveWorkRepository(orchestrationDb);
-  const proactiveWorkService: ProactiveWorkService = createProactiveWorkService({
-    proactiveRepository: proactiveWorkRepository,
-    orchestrationRepository,
-    authorizationService: identityAuthorizationService,
-    audit,
-    resolveIsOrgAdmin: async (orgId, actorId) => {
-      const roles = await rbacRepo.listActiveRoleAssignments(orgId, actorId);
-      return roles.some((r) => r.roleCode === 'org_admin');
+  function proactive(db: OrgScopedDatabaseService, entry: OrgScopedDatabaseService) {
+    return createProactiveWorkService({
+      proactiveRepository: createProactiveWorkRepository(db),
+      resolveWorkflow: async (orgId, event) =>
+        (await resolveWorkflow(orgId, { ...event, workType: 'feature' }, { source: 'webhook' }))?.id,
+      onWorkCreated: (work, teamId, requestId) => notifyIntake(entry, work, teamId, requestId),
+      orchestrationRepository: createOrchestrationRepository(db),
+      authorizationService: identityAuthorizationService,
+      audit,
+      resolveIsOrgAdmin: async (orgId, actorId) => {
+        const roles = await rbacRepo.listActiveRoleAssignments(orgId, actorId);
+        return roles.some((r) => r.roleCode === 'org_admin');
+      },
+      checkTeamPendingCapacity: (orgId, teamId, triggerSource) =>
+        todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource),
+      ...(options.entryClock ? { clock: options.entryClock } : {}),
+    });
+  }
+  const proactiveWorkService: ProactiveWorkService = {
+    ...proactive(orchestrationDb, entryDb),
+    evaluateIncomingEvent(input) {
+      const { orgId, payload } = input;
+      const key = 'proactive:' + payload.sourceSystem + ':' + payload.externalEventId;
+      return withOrganizationLock(orchestrationDb, orgId, key, (db) =>
+        proactive(db('orchestration'), db('entry')).evaluateIncomingEvent(input),
+      );
     },
-    checkTeamPendingCapacity: (orgId, teamId, triggerSource) =>
-      todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource),
-    ...(options.entryClock ? { clock: options.entryClock } : {}),
-  });
+    convertObservation(input) {
+      return withOrganizationLock(orchestrationDb, input.orgId, 'observation:' + input.observationId, (db) =>
+        proactive(db('orchestration'), db('entry')).convertObservation(input),
+      );
+    },
+    ignoreObservation(input) {
+      return withOrganizationLock(orchestrationDb, input.orgId, 'observation:' + input.observationId, (db) =>
+        proactive(db('orchestration'), db('entry')).ignoreObservation(input),
+      );
+    },
+  };
 
   const riskMergeRepository = createRiskMergeRepository(orchestrationDb);
   const riskGradedMergeService: RiskGradedMergeService = createRiskGradedMergeService({
@@ -2281,22 +2338,44 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     if (!read || !create) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权在本团队查看或创建工作');
     const bindings = new Map(settings.filter((s) => s.teamId === teamId).map((s) => [s.repo, s.id]));
     if (!bindings.has(repo)) throw new FasrunError(ErrorCodes.FORBIDDEN, '目标仓库不属于当前团队');
-    const [snapshot, works, chats, rules, guidelines, nodes, processes] = await Promise.all([
-      knowledgeRepo.getLatestFasfileCache(orgId, repo),
-      orchestrationRepository.listLaunchTickets(orgId, teamId),
-      assistantRepo.listConversationsForOwner(orgId, memberId, new Date()),
-      schedule ? scheduleRuleService.listRules(orgId, { teamId }) : [],
-      knowledgeRepo.listGuidelines(orgId),
-      environmentRepository.listNodes(orgId),
-      knowledgeService.listProcessTemplates(orgId),
-    ]);
+    const [snapshot, works, chats, rules, guidelines, nodes, processes, integrations, hooks, policies] =
+      await Promise.all([
+        knowledgeRepo.getLatestFasfileCache(orgId, repo),
+        orchestrationRepository.listLaunchTickets(orgId, teamId),
+        assistantRepo.listConversationsForOwner(orgId, memberId, new Date()),
+        schedule ? scheduleRuleService.listRules(orgId, { teamId }) : [],
+        knowledgeRepo.listGuidelines(orgId),
+        environmentRepository.listNodes(orgId),
+        knowledgeService.listProcessTemplates(orgId),
+        connectRepo.listIntegrations(orgId),
+        schedule ? proactiveWorkRepository.listRules(orgId, { teamId }) : [],
+        schedule ? proactiveWorkRepository.listPolicies(orgId) : [],
+      ]);
+    const { autoRepair, maxRepairs } = policyFor(snapshot?.rawContent ?? '');
+    const ticketProviders = [
+      ...new Set(
+        integrations
+          .filter(
+            (i) =>
+              !i.disabledAt &&
+              i.healthStatus === 'healthy' &&
+              (i.provider === 'jira' ||
+                i.provider === 'feishu' ||
+                (['github', 'gitlab', 'gitee'].includes(i.provider) && matchesIntegrationScope(i.scope, repo))),
+          )
+          .map((i) => i.provider),
+      ),
+    ];
     const binding = settings.find((r) => r.id === bindings.get(repo))!;
     const references: WorkCreateOptions['references'] = [];
     for (const w of works) {
-      if (!w.repo || bindings.get(w.repo) !== w.projectId || !githubIssueUrl(w.sourceEventKey)) continue;
+      const externalUrl = githubIssueUrl(w.sourceEventKey);
+      if (!w.repo || bindings.get(w.repo) !== w.projectId || !externalUrl) continue;
       const label = w.sourceEventKey.slice('github:issue:'.length);
       references.push({
         kind: 'ticket',
+        provider: 'github',
+        externalUrl,
         id: w.id,
         label,
         title: w.title,
@@ -2318,10 +2397,39 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (rule.enabled && rule.teamId === teamId && rule.repo === repo && rule.projectId === bindings.get(repo))
         references.push({
           kind: 'schedule',
+          serviceAccountId: rule.serviceAccountId,
+          cronExpr: rule.cronExpr,
+          timezone: rule.timezone,
+          processTemplateId: rule.processTemplateId,
+          dedupKey: 'schedule:' + rule.id,
           id: rule.id,
           label: rule.cronExpr + '（' + rule.timezone + ' · ' + rule.name + '）',
           title: rule.name,
           repo,
+        });
+    }
+    const receiveMode = resolveEffectiveProactiveMode(
+      policies.find((p) => p.scopeType === 'organization' && p.scopeRefId === orgId)?.mode,
+      policies.find((p) => p.scopeType === 'team' && p.scopeRefId === teamId)?.mode,
+    );
+    for (const rule of hooks) {
+      if (
+        rule.enabled &&
+        rule.teamId === teamId &&
+        rule.projectId === binding.id &&
+        matchesRepoPattern(rule.repoPattern, repo)
+      )
+        references.push({
+          kind: 'webhook',
+          id: rule.id,
+          label: rule.sourceSystem + ' · ' + rule.name,
+          title: rule.name,
+          repo,
+          sourceSystem: rule.sourceSystem,
+          matchLabels: rule.matchLabels,
+          receiveMode,
+          dedupKey: 'proactive:' + rule.sourceSystem + ':<externalEventId>',
+          processTemplateId: rule.processTemplateId,
         });
     }
     const environmentId = settings.find((s) => s.repo === repo && s.teamId === teamId)?.defaultEnvTemplateId;
@@ -2384,6 +2492,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       branch: snapshot?.branch || null,
       ...modelOptions,
       supportsPoolScope: true,
+      ticketProviders,
+      repairPolicy: { autoRepair, maxRepairs },
       processes: await workflowCatalog(orgId, binding.defaultProcessTemplateId, processes),
       references,
       knowledge: guidelines.filter((g) => !g.teamId || g.teamId === teamId).map(({ id, title }) => ({ id, title })),
@@ -2408,7 +2518,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       specLevel: launch.specLevel,
       source: launch.reference?.kind ?? 'workbench',
     });
-    const id = processTemplateId ?? decision?.id;
+    const linked =
+      launch.reference &&
+      choices.references.find(
+        (r) => r.repo === repo && r.kind === launch.reference?.kind && r.id === launch.reference.id,
+      );
+    if (launch.reference && !linked) throw new FasrunError(ErrorCodes.FORBIDDEN, '来源不可用或不属于当前仓库');
+    const requested = processTemplateId ?? linked?.processTemplateId;
+    const id = requested ?? decision?.id;
     const process = choices.processes?.items.find((p) => p.id === id);
     const inherited = process?.stepExecutors;
     for (const step of Object.values(
@@ -2487,13 +2604,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       throw new FasrunError(ErrorCodes.FORBIDDEN, '当前策略不允许跟随本机 CLI 默认。');
     if ((launch.branch ?? null) !== choices.branch)
       throw new FasrunError(ErrorCodes.CONFLICT, '仓库分支已更新，请重新加载');
-    if (
-      launch.reference &&
-      !choices.references.some(
-        (r) => r.repo === repo && r.kind === launch.reference?.kind && r.id === launch.reference.id,
-      )
-    )
-      throw new FasrunError(ErrorCodes.FORBIDDEN, '来源不可用或不属于当前仓库');
     const placement = launch.placement;
     if (placement !== 'auto') {
       const selected = choices.nodes.find((n) => n.id === placement.nodeId);
@@ -2505,7 +2615,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     if (id && !process) throw new FasrunError(ErrorCodes.CONFLICT, '工作流已更新，请重新加载后选择');
     if (!(process?.allowed ?? ['standard']).includes(launch.specLevel))
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '所选规格层级未在工作流中启用');
-    return processTemplateId ?? decision;
+    return requested ?? decision;
   }
 
   async function configurationStage(work: WorkRecord, actor: string) {
@@ -5222,6 +5332,27 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     onDispatch: lifecycle.onDispatch,
   });
 
+  let scheduleTimer: ReturnType<typeof setInterval> | undefined;
+  let scanning: Promise<void> | undefined;
+  async function scanSchedules() {
+    const now = options.entryClock?.() ?? new Date();
+    for (const org of await platformAdminService.listOrganizations()) {
+      if (!scheduleTimer) return;
+      if (org.status !== 'active') continue;
+      const orgId = org.orgId;
+      const rules = await scheduleRuleService.listRules(orgId).catch(() => {
+        logger.warn({ orgId }, 'Schedule lookup failed');
+        return [];
+      });
+      for (const rule of rules) {
+        if (!scheduleTimer) return;
+        if (!scheduleDue(rule, now)) continue;
+        await triggerRule({ orgId, ruleId: rule.id, requestId: newId('evt') }, now).catch(() =>
+          logger.warn({ orgId, ruleId: rule.id }, 'Scheduled trigger failed'),
+        );
+      }
+    }
+  }
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let polling: Promise<void> | undefined;
   const pollOpenPrs = async () => {
@@ -5248,6 +5379,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     add: (feature) => assembled.add(feature),
     start: async () => {
       await assembled.start();
+      const tick = Number(env['FASRUN_CORE_SCHEDULE_TICK_MS'] ?? 30000);
+      if (Number.isFinite(tick) && tick > 0 && !scheduleTimer) {
+        scheduleTimer = setInterval(() => {
+          scanning ??= scanSchedules()
+            .catch(() => logger.warn('Schedule scan failed'))
+            .finally(() => {
+              scanning = undefined;
+            });
+        }, tick).unref();
+      }
       const interval = Number(process.env.FASRUN_CORE_PR_SYNC_INTERVAL_MS ?? 180000);
       if (Number.isFinite(interval) && interval > 0)
         pollTimer = setInterval(
@@ -5274,9 +5415,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
     },
     stop: async () => {
+      clearInterval(scheduleTimer);
+      scheduleTimer = undefined;
       clearInterval(pollTimer);
       pollTimer = undefined;
-      await polling;
+      await Promise.all([scanning, polling]);
       await lan?.stop();
       if (nodeGrpcServer) {
         await nodeGrpcServer.stop();

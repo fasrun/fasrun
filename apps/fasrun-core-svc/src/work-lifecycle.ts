@@ -419,6 +419,10 @@ export function createWorkLifecycle(deps: Deps) {
       const repo = work.repo ?? '';
       const actor = { orgId, actorId, requestId };
       const member = work.triggerMemberId;
+      // Keep the machine identity for dispatch, but route human gates to its authorizer.
+      const reviewer = work.scheduleRuleId
+        ? ((await orch.getScheduleRuleById(orgId, work.scheduleRuleId))?.preAuthorizedBy ?? member)
+        : member;
       const update = async (patch: Partial<Pick<WorkRecord, 'status' | 'phase'>> & { currentCfvId?: string }) => {
         await orch.updateWork({ orgId, workId, ...patch });
         await deps.audit.record(actor, 'orchestration.work.transitioned', {
@@ -457,7 +461,7 @@ export function createWorkLifecycle(deps: Deps) {
             }[kind] +
             ' · ' +
             work.title,
-          assigneeMemberIds: approvers.length ? approvers : [member],
+          assigneeMemberIds: approvers.length ? approvers : [reviewer],
           decisionCard: {
             blockingReason: redactNodeText(reason),
             allowFreeTextAnswer: question,
@@ -747,7 +751,9 @@ export function createWorkLifecycle(deps: Deps) {
             stepRunId: s.id,
             teamId: work!.teamId ?? null,
             triggerMemberId: member,
-            ...(work!.source === 'workbench' && work!.callMode ? { requestedCallMode: work!.callMode } : {}),
+            ...(['workbench', 'scheduled', 'proactive'].includes(work!.source ?? '') && work!.callMode
+              ? { requestedCallMode: work!.callMode }
+              : {}),
             executorKey: executor,
             template,
             repoFullName: repo,
@@ -1066,7 +1072,7 @@ export function createWorkLifecycle(deps: Deps) {
               orgId,
               actorId,
               workId,
-              recipientMemberId: member,
+              recipientMemberId: reviewer,
               topic: 'ci_repair.' + workId,
               severity: 'warning',
               title: 'CI 续修超限需人工介入',
@@ -1724,7 +1730,7 @@ export function createWorkLifecycle(deps: Deps) {
               layer,
               contentDataRef: ref.ref,
               createdBy: actorId,
-              requiredApprovers: [member],
+              requiredApprovers: [reviewer],
             });
             await specs.updateSpecLayerReviewState({
               orgId,
@@ -1910,7 +1916,7 @@ export function createWorkLifecycle(deps: Deps) {
             layer,
             contentDataRef: data.ref,
             createdBy: actorId,
-            requiredApprovers: [member],
+            requiredApprovers: [reviewer],
           });
           await specs.updateSpecLayerReviewState({ orgId, specLayerId: draft.id, status: 'in_review' });
         }

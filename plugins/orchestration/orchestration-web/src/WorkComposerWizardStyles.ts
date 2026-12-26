@@ -6,6 +6,12 @@ export const wizardStyles = `
  --flow-line:color-mix(in srgb,var(--blue) 20%,var(--soft));
  --ink:var(--fasrun-color-text-primary);--blue:var(--fasrun-brand-600);--soft:var(--fasrun-brand-50);
  --paper:var(--fasrun-bg-canvas);--success:var(--fasrun-color-success);
+ & .wc-carried{background:var(--soft);color:var(--ink);padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:12px}
+ & .wc-carried button{border:none;background:none;color:var(--blue);cursor:pointer}
+ & .wc-node-warning{padding:10px;border-radius:8px;background:var(--fasrun-color-warning-bg);color:var(--ink);border-left:3px solid var(--fasrun-color-warning);font-size:13px;font-weight:600}
+ & .wc-ref-filter{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ & .wc-ref-filter input{max-width:340px;min-height:30px;height:30px;font-size:12px}
+ & .wc-context-chips{max-height:156px;overflow:auto}
  & .wc-steps{
   & .step-card:nth-child(n+3) .field-block{gap:6px;min-width:0}
   & .field-label{color:var(--ink);font:600 12px/18px var(--composer-font)}

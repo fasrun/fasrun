@@ -191,33 +191,34 @@ export function registerProactiveWorkRoutes(
     },
   );
 
-  server.post(
-    `${prefix}/proactive/events/evaluate`,
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'automation.manage',
-          risk: { readOnly: false, destructive: false, idempotent: false },
-          summary: 'Evaluate an incoming external event against proactive work rules and reception mode',
+  for (const route of ['/proactive/events/evaluate', '/proactive/evaluate'])
+    server.post(
+      prefix + route,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'automation.manage',
+            risk: { readOnly: false, destructive: false, idempotent: false },
+            summary: 'Evaluate an incoming external event against proactive work rules and reception mode',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      try {
-        const payload = EvaluateProactiveEventInputSchema.parse(request.body);
-        const evaluation = await svc.evaluateIncomingEvent({
-          orgId: principal.orgId,
-          payload,
-          requestId: String(request.headers['x-request-id'] ?? newId('req')),
-        });
-        return reply.status(200).send(evaluation);
-      } catch (error) {
-        return sendProactiveError(reply, error);
-      }
-    },
-  );
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const payload = EvaluateProactiveEventInputSchema.parse(request.body);
+          const evaluation = await svc.evaluateIncomingEvent({
+            orgId: principal.orgId,
+            payload,
+            requestId: String(request.headers['x-request-id'] ?? newId('req')),
+          });
+          return reply.status(200).send(evaluation);
+        } catch (error) {
+          return sendProactiveError(reply, error);
+        }
+      },
+    );
 
   server.get(
     `${prefix}/proactive/observations`,

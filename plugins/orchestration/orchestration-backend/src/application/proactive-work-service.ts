@@ -7,11 +7,14 @@ import type { TeamPendingCapacityResult, WorkTriggerSource } from '@fasrun/plugi
 import { PERMISSION_MATRIX_VERSION } from '@fasrun/plugin-identity-common';
 import type { AuthorizationService } from '@fasrun/plugin-identity-node';
 import {
+  computeStructureSignature,
   PROACTIVE_MODE_RANK,
   type EvaluateProactiveEventPayload,
+  type WorkRecord,
   type ProactiveMode,
   type ProactiveRuleRecord,
 } from '@fasrun/plugin-orchestration-common';
+import { buildDefaultFrontPhasePlan } from './intake-service.js';
 import type { ProactiveWorkService } from '@fasrun/plugin-orchestration-node';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
 import type { ProactiveWorkRepository } from '../infrastructure/proactive-work-repository.js';
@@ -49,6 +52,8 @@ export function resolveEffectiveProactiveMode(
 }
 
 export interface CreateProactiveWorkServiceOptions {
+  readonly resolveWorkflow?: (orgId: string, payload: EvaluateProactiveEventPayload) => Promise<string | undefined>;
+  readonly onWorkCreated?: (work: WorkRecord, teamId: string, requestId: string) => Promise<void>;
   readonly proactiveRepository: ProactiveWorkRepository;
   readonly orchestrationRepository: OrchestrationRepository;
   readonly authorizationService: AuthorizationService;
@@ -64,6 +69,34 @@ export interface CreateProactiveWorkServiceOptions {
 
 export function createProactiveWorkService(options: CreateProactiveWorkServiceOptions): ProactiveWorkService {
   const clock = options.clock ?? (() => new Date());
+  async function admit(work: WorkRecord, ruleId: string, teamId: string, requestId: string) {
+    const { processTemplateId, orgId } = work;
+    if (options.onWorkCreated) {
+      const planDocument = buildDefaultFrontPhasePlan(processTemplateId ?? 'wf-front-1.0.0');
+      const cfv = await options.orchestrationRepository.appendControlFlowVersion({
+        orgId,
+        workId: work.id,
+        phase: 'front',
+        source: 'workflow',
+        planDocument,
+        validationOk: true,
+        validationIssues: [],
+        structureSignature: computeStructureSignature(planDocument),
+        changeReason: 'proactive:' + ruleId,
+        createdBy: work.triggerMemberId,
+      });
+      work =
+        (await options.orchestrationRepository.updateWork({
+          orgId,
+          workId: work.id,
+          status: 'waiting_human_gate',
+          currentCfvId: cfv.id,
+        })) ?? work;
+      await options.onWorkCreated(work, teamId, requestId);
+    }
+
+    return work;
+  }
 
   return {
     listPolicies: (orgId) => options.proactiveRepository.listPolicies(orgId),
@@ -247,7 +280,9 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       }
 
       const rules = await options.proactiveRepository.listRules(orgId, { teamId: payload.teamId });
-      const matched = rules.find((r) => matchesProactiveRule(r, payload));
+      const matched = rules.find(
+        (r) => (!payload.projectId || payload.projectId === r.projectId) && matchesProactiveRule(r, payload),
+      );
       if (!matched) {
         return { decision: 'unmatched', reason: 'No enabled proactive rule matched the incoming event' };
       }
@@ -260,12 +295,40 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         return { decision: 'ignored_mode_off', matchedRuleId: matched.id, effectiveMode: 'off' };
       }
 
+      const sourceEventKey = 'proactive:' + payload.sourceSystem + ':' + payload.externalEventId;
+      if (effectiveMode === 'auto') {
+        const previous = await options.orchestrationRepository.findWorkBySourceEventKey(orgId, sourceEventKey);
+        if (previous) {
+          if (
+            previous.teamId !== matched.teamId ||
+            previous.repo !== payload.repo ||
+            previous.projectId !== matched.projectId ||
+            previous.authorizationRecordId !== matched.preAuthorizationRecordId
+          )
+            throw new FasrunError(ErrorCodes.CONFLICT, '事件标识已被其他来源使用');
+          return {
+            decision: 'auto_work_created',
+            matchedRuleId: matched.id,
+            effectiveMode: 'auto',
+            work: previous,
+            authorizationRecordId: previous.authorizationRecordId,
+          };
+        }
+      }
+      const processTemplateId = matched.processTemplateId ?? (await options.resolveWorkflow?.(orgId, payload)) ?? null;
       if (effectiveMode === 'observe') {
         const existingObs = await options.proactiveRepository.getObservationByEvent(
           orgId,
           payload.sourceSystem,
           payload.externalEventId,
         );
+        if (
+          existingObs &&
+          (existingObs.teamId !== payload.teamId ||
+            existingObs.repo !== payload.repo ||
+            existingObs.ruleId !== matched.id)
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '事件标识已被其他来源使用');
         const observation =
           existingObs ??
           (await options.proactiveRepository.insertObservation({
@@ -277,7 +340,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
             externalEventId: payload.externalEventId,
             repo: payload.repo,
             title: payload.title,
-            predictedProcessTemplateId: matched.processTemplateId,
+            predictedProcessTemplateId: processTemplateId,
             confidence: payload.confidence,
             payload: { labels: payload.labels, fields: payload.fields, projectId: matched.projectId },
             createdBy: 'system:proactive',
@@ -311,17 +374,17 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         }
       }
 
-      const work = await options.orchestrationRepository.insertWork({
+      let work = await options.orchestrationRepository.insertWork({
         orgId,
-        projectId: payload.projectId ?? matched.projectId,
-        sourceEventKey: `proactive:${payload.sourceSystem}:${payload.externalEventId}`,
+        projectId: matched.projectId,
+        sourceEventKey,
         title: payload.title,
         workType: 'feature',
         source: 'proactive',
         callMode: 'team_api',
         teamId: payload.teamId,
         repo: payload.repo,
-        processTemplateId: matched.processTemplateId,
+        processTemplateId,
         status: 'pending',
         phase: 'front',
         triggerMemberId: matched.preAuthorizedBy,
@@ -329,6 +392,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         createdBy: matched.preAuthorizedBy,
       });
 
+      work = await admit(work, matched.id, matched.teamId, requestId);
       await options.audit.record(
         { orgId, actorId: matched.preAuthorizedBy, requestId },
         'orchestration.proactive.work_created',
@@ -396,7 +460,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           ? obs.payload['projectId']
           : `prj_${obs.teamId}`;
 
-      const work = await options.orchestrationRepository.insertWork({
+      let work = await options.orchestrationRepository.insertWork({
         orgId,
         projectId,
         sourceEventKey: `proactive-obs:${obs.id}`,
@@ -414,6 +478,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         createdBy: actorId,
       });
 
+      work = await admit(work, obs.ruleId, obs.teamId, requestId);
       const updated = (await options.proactiveRepository.updateObservationDecision({
         orgId,
         observationId: obs.id,

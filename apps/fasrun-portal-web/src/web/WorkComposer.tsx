@@ -163,7 +163,17 @@ export function WizardLeaveDialog({
   );
 }
 
-function quickPreferences(session: PortalAuthSession, data: TenantData): Draft {
+export function saveWorkPreference(
+  session: PortalAuthSession,
+  teamId: string,
+  repo: string,
+  mode: CreateWorkFormValues['callMode'],
+) {
+  const base = preferenceKey(session) + '.quick.';
+  storePreference(base + 'repo.' + teamId, repo);
+  storePreference(base + 'callMode', mode);
+}
+export function quickPreferences(session: PortalAuthSession, data: TenantData): Draft {
   const base = preferenceKey(session) + '.quick.';
   const teamId = data.repos.some((r) => r.teamId === session.teamId) ? session.teamId : data.repos[0]?.teamId;
   try {
@@ -203,13 +213,10 @@ export function QuickComposer({
   const [confirm, setConfirm] = useState(false);
   const [keepOpen, setKeepOpen] = useState(false);
   const [key, setKey] = useState(() => crypto.randomUUID());
-  const preferenceBase = preferenceKey(session) + '.quick.';
   const savePreference = useCallback(
-    (teamId: string, repo: string, mode: CreateWorkFormValues['callMode']) => {
-      storePreference(preferenceBase + 'repo.' + teamId, repo);
-      storePreference(preferenceBase + 'callMode', mode);
-    },
-    [preferenceBase],
+    (teamId: string, repo: string, mode: CreateWorkFormValues['callMode']) =>
+      saveWorkPreference(session, teamId, repo, mode),
+    [session],
   );
   const [restored, setRestored] = useState(!!seed);
   const [initial, setInitial] = useState<Draft>(seed ?? {});

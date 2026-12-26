@@ -317,7 +317,9 @@ export function WorkComposerMarkdown({ value, change, knowledge, repo, loadSpecs
               验收清单 {done}/{total}
             </span>
           )}
-          <span>{value.length} 字符</span>
+          <span style={value.length > 3200 ? { color: 'var(--fasrun-color-warning)' } : undefined}>
+            {value.length} / 4000
+          </span>
         </div>
       </div>
       {warning && <div role="alert">{warning}</div>}

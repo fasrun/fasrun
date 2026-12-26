@@ -6,6 +6,14 @@ import type { CreateWorkPageProps } from './CreateWorkPage.js';
 type NodeItem = WorkCreateOptions['nodes'][number];
 type Details = NonNullable<CreateWorkPageProps['loadMachineDetails']>;
 const names: Record<WorkExecutor, string> = { 'claude-code': 'Claude Code', codex: 'Codex', agy: 'AGY' };
+export function missingExecutorWarning(selected: NodeItem | undefined, required: readonly WorkExecutor[]) {
+  const missing = selected?.executors
+    ? required.filter((key) => !selected.executors?.some((e) => e.executorKey === key))
+    : [];
+  return missing.length
+    ? '所选节点缺少所需执行器（' + missing.map((k) => names[k]).join('、') + '），请切换回自动调度或更换节点。'
+    : '';
+}
 const executorOrder = Object.keys(names) as WorkExecutor[];
 const selectable = (n: NodeItem) => n.online && (n.teamApi || n.personal);
 const available = (n: NodeItem) => selectable(n) && n.active < n.capacity;
@@ -178,9 +186,7 @@ function NodePicker({
       });
     return () => controller.abort();
   }, [load, nodes]);
-  const missing = selected?.executors
-    ? required.filter((key) => !selected.executors?.some((e) => e.executorKey === key))
-    : [];
+  const warning = missingExecutorWarning(selected, required);
   return (
     <>
       <NodePanel
@@ -220,9 +226,9 @@ function NodePicker({
           </SlideOverDrawer>
         </div>
       )}
-      {missing.length > 0 && (
-        <div className="wc-route" role="status">
-          所选节点缺少所需执行器：{missing.map((key) => names[key]).join('、')}。可切换回自动调度。
+      {warning && (
+        <div className="wc-node-warning" role="alert" tabIndex={-1}>
+          {warning}
         </div>
       )}
     </>

@@ -6,7 +6,8 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import axe from 'axe-core';
 import { FasrunThemeProvider } from '@fasrun/ui';
-import { CreateWorkPage, type CreateWorkPageProps } from '@fasrun/plugin-orchestration-web';
+import { AdminProactiveWorkPage, CreateWorkPage, type CreateWorkPageProps } from '@fasrun/plugin-orchestration-web';
+import { adminData } from './web/api/admin.js';
 import { portalApi } from './web/api/portal-api.js';
 import { QuickComposer, ComposerModal } from './web/WorkComposer.js';
 
@@ -134,6 +135,8 @@ it.each(['light', 'dark'] as const)(
                         Promise.resolve({
                           branch: 'main',
                           knowledge: [],
+                          ticketProviders: ['github'],
+                          repairPolicy: { autoRepair: true, maxRepairs: 3 },
                           processes: {
                             defaultId: 'flow',
                             items: [
@@ -205,7 +208,15 @@ it.each(['light', 'dark'] as const)(
                             },
                           ],
                           references: [
-                            { repo, kind: 'ticket' as const, label: repo + '#214', title: '修复重试', id: 'issue' },
+                            {
+                              provider: 'github',
+                              externalUrl: 'https://github.com/team/project/issues/214',
+                              repo,
+                              kind: 'ticket' as const,
+                              label: repo + '#214',
+                              title: '修复重试',
+                              id: 'issue',
+                            },
                             { repo, kind: 'chat' as const, label: '飞书群 · 研发值班', title: '研发值班', id: 'chat1' },
                             { repo, kind: 'chat' as const, label: '值班交接', title: '值班交接', id: 'chat2' },
                             {
@@ -341,6 +352,8 @@ it.each(['light', 'dark'] as const)(
             input.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
           });
         expect(container.querySelector('.wc-summary')?.textContent).toContain('68%');
+        expect(container.textContent).toContain('最多 3 次 · CI 失败自动续修');
+        expect(container.querySelector('.md-footer-stats')?.textContent).toContain('/ 4000');
         expect(container.querySelector('.wc-placement .wc-stats')?.textContent).toContain('3/4 在线 · 6 空闲槽位');
         click(container.querySelector('.wc-placement-mode:last-child'));
         const inline = container.querySelector('[data-testid=create-work-node-self]');
@@ -472,13 +485,18 @@ it.each(['light', 'dark'] as const)(
         const summary = () => container.querySelector('.step-card .step-summary')?.textContent;
         click(tabs[1]);
         const providers = container.querySelectorAll('[aria-label=工单平台] button');
-        expect([...providers].map((n) => n.textContent)).toEqual(['GitHub', 'Jira', 'Linear', '飞书']);
+        expect([...providers].map((n) => n.textContent)).toEqual([
+          'GitHub',
+          'Jira · 未接入',
+          'Linear · 未接入',
+          '飞书 · 未接入',
+        ]);
         expect(summary()).toBe('GitHub · 未选工单');
         expect(container.querySelector('[aria-label=关联工单]')?.textContent).toBe('GitHub #214');
-        click(providers[2]);
-        expect(summary()).toBe('Linear · 未选工单');
-        expect(container.querySelector('[aria-label=关联工单] button')).toBeNull();
-        expect(container.querySelector('.wc-ticket-picker input:disabled')).toBeTruthy();
+        expect(providers[2]?.hasAttribute('disabled')).toBe(true);
+        expect(container.querySelector('input[aria-label=搜索工单]')).toBeTruthy();
+        expect(container.querySelector('.wc-ticket-picker input:disabled')).toBeNull();
+        expect(container.querySelector('.wc-ticket-picker a')?.getAttribute('href')).toBe('/admin/integrations');
         await check();
         click(tabs[2]);
         expect(summary()).toBe('飞书群 · 研发值班');
@@ -523,36 +541,35 @@ it.each(['light', 'dark'] as const)(
         click(container.querySelector('[aria-label=关联工单] button'));
         click([...document.querySelectorAll('button')].find((n) => n.textContent === '确认更新'));
         expect(summary()).toBe('GitHub #214');
+        expect(container.querySelector('[aria-label=已关联工单] a')?.getAttribute('href')).toContain('issues/214');
         await Promise.resolve();
         click(container.querySelector('[data-testid=create-work-submit]'));
         expect(vi.mocked(base.onSubmit).mock.lastCall?.[0]).toMatchObject({
           title: '修复重试',
           launch: { reference: { kind: 'ticket', id: 'issue' } },
         });
+        click(container.querySelector('[aria-label=已关联工单] button'));
+        expect(container.querySelector('[aria-label=已关联工单]')).toBeNull();
       }
       await act(async () => {
         root.render(
           <FasrunThemeProvider theme={theme}>
-            <CreateWorkPage {...base} key="rule-example" composer="wizard" initialTitle="每日巡检" />
+            <CreateWorkPage {...base} key="empty-rules" composer="wizard" initialTitle="每日巡检" />
           </FasrunThemeProvider>,
         );
         await Promise.resolve();
       });
+      expect(container.textContent).toContain('无预算查看权限，不影响发起');
       const sourceTabs = container.querySelectorAll('[aria-label=来源] button');
       click(sourceTabs[3]);
-      expect(container.querySelector('.wc-rule-field')?.textContent).toContain(
-        '[Cron] 每日 03:00 依赖安全巡检 (0 3 * * *)',
-      );
-      expect(container.querySelector('.wc-rule-info')?.textContent).toContain('cron:sec-audit:20261225');
-      click(container.querySelector('.wc-rule-field [role=combobox]'));
-      click([...container.querySelectorAll('[role=option]')].find((n) => n.textContent?.includes('Sentry')));
-      expect(container.querySelector('.wc-rule-info')?.textContent).toContain('wh:sentry:issue_98421');
+      expect(container.querySelector('.wc-rule-field')?.textContent).toContain('当前仓库暂无已启用的定时规则');
+      expect(container.querySelector('.wc-rule-field a')?.getAttribute('href')).toBe('/admin/proactive');
       await check();
       const calls = vi.mocked(base.onSubmit).mock.calls.length;
       click(container.querySelector('[data-testid=create-work-submit]'));
-      expect(container.textContent).toContain('示例规则仅供预览');
+      expect(container.textContent).toContain('请选择已授权来源');
       expect(base.onSubmit).toHaveBeenCalledTimes(calls);
-      click(sourceTabs[0]);
+      click([...container.querySelectorAll('button')].find((n) => n.textContent === '切回站内直提'));
       click(container.querySelector('[data-testid=create-work-submit]'));
       expect(base.onSubmit).toHaveBeenCalledTimes(calls + 1);
       expect(vi.mocked(base.onSubmit).mock.lastCall?.[0].launch?.reference).toBeUndefined();
@@ -777,6 +794,284 @@ it.each(['light', 'dark'] as const)(
         localStorage.removeItem(base + 'repo.t1');
         localStorage.removeItem(base + 'callMode');
       }
+    }
+  },
+);
+
+it.each(['light', 'dark'] as const)(
+  'wizard %s searches references, restores defaults and locates invalid workflow nodes after refresh',
+  async (theme) => {
+    const el = document.createElement('main');
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    const teamId = 't';
+    const loadOptions = vi.fn<NonNullable<CreateWorkPageProps['loadOptions']>>().mockResolvedValue({
+      branch: 'main',
+      knowledge: [{ id: 'doc', title: '研发约定' }],
+      references: [],
+      repairPolicy: { autoRepair: false, maxRepairs: 4 },
+      processes: {
+        defaultId: 'flow',
+        items: [
+          {
+            id: 'flow',
+            version: 1,
+            name: '评审流',
+            allowed: ['standard'],
+            defaultLevel: 'standard',
+            stepExecutors: { code_execute: { executor: 'agy' } },
+          },
+        ],
+      },
+      nodes: [
+        {
+          id: 'one',
+          name: '开发机',
+          owned: true,
+          online: true,
+          teamApi: true,
+          personal: false,
+          active: 0,
+          capacity: 1,
+          executors: [{ executorKey: 'codex', personalSubscriptionLoggedIn: false }],
+        },
+      ],
+    });
+    const submit = vi.fn();
+    const click = async (selector: string) => {
+      await act(async () => {
+        el.querySelector<HTMLElement>(selector)!.click();
+        await Promise.resolve();
+      });
+    };
+    const change = (selector: string, value: string) =>
+      act(() => {
+        const input = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
+        Reflect.set(
+          input instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype,
+          'value',
+          value,
+          input,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          <FasrunThemeProvider theme={theme}>
+            <CreateWorkPage
+              composer="wizard"
+              inDrawer
+              orgName="组织"
+              teams={[{ teamId, teamName: '研发' }]}
+              repos={['team/a', 'team/b'].map((repo) => ({
+                teamId,
+                repo,
+                defaultProcessKey: '',
+                defaultAutonomyLevel: 'L1',
+              }))}
+              wizardDefaults={{ teamId, repo: 'team/b', callMode: 'team_api' }}
+              seed={{ goal: '已带入 #R-10，待确认' }}
+              loadOptions={loadOptions}
+              loadBudget={() => Promise.resolve(undefined)}
+              loadSpecs={() =>
+                Promise.resolve(
+                  Array.from({ length: 75 }, (_, index) => ({
+                    id: 'R-' + (index + 1),
+                    title: '第' + (index + 1) + '条',
+                  })),
+                )
+              }
+              onCancel={vi.fn()}
+              onSubmit={submit}
+            />
+          </FasrunThemeProvider>,
+        );
+      });
+      expect(loadOptions.mock.calls[0]?.[1]).toBe('team/b');
+      expect(el.textContent).toContain('已带入草稿');
+      expect(el.textContent).toContain('未设置硬性预算限额');
+      expect(el.textContent).toContain('最多 4 次 · 手动触发原分支续修');
+      expect(el.querySelectorAll('[aria-label=已选引用] button')).toHaveLength(1);
+      expect(el.querySelectorAll('[aria-label=可选引用] button')).toHaveLength(7);
+      await click('.wc-ref-filter button');
+      expect(el.querySelectorAll('[aria-label=可选引用] button')).toHaveLength(75);
+      change('.wc-ref-filter input', '第75条');
+      expect(el.querySelectorAll('[aria-label=可选引用] button')).toHaveLength(1);
+      await click('[aria-label=可选引用] button');
+      expect(el.querySelector<HTMLTextAreaElement>('#wc-goal')!.value).toContain('#R-75');
+      await click('[aria-label=已选引用] button');
+      expect(el.querySelector<HTMLTextAreaElement>('#wc-goal')!.value).not.toContain('#R-10');
+      change('#wc-goal', '字'.repeat(3201));
+      expect(el.textContent).toContain('3201 / 4000');
+      const steps = el.querySelectorAll<HTMLDetailsElement>('.wc-steps > details');
+      steps[2]!.open = false;
+      await click('[data-testid=create-work-submit]');
+      expect(steps[2]!.open).toBe(true);
+      expect(document.activeElement?.id).toBe('wc-title');
+      change('#wc-title', '刷新后保留');
+      await act(async () => {
+        [...el.querySelectorAll('button')].find((n) => n.textContent === '↻ 刷新选项')!.click();
+        await Promise.resolve();
+      });
+      expect(loadOptions).toHaveBeenCalledTimes(2);
+      expect(el.querySelector<HTMLInputElement>('#wc-title')!.value).toBe('刷新后保留');
+      await click('.wc-placement-mode:last-child');
+      await click('[data-testid=create-work-node-one]');
+      expect(el.querySelector('.wc-node-warning')?.textContent).toContain('AGY');
+      steps[1]!.open = false;
+      await click('[data-testid=create-work-submit]');
+      expect(steps[1]!.open).toBe(true);
+      expect(submit).not.toHaveBeenCalled();
+      expect(
+        (await axe.run(el)).violations
+          .filter((r) => r.impact === 'critical' || r.impact === 'serious')
+          .map((r) => r.id),
+      ).toEqual([]);
+      await click('[data-testid=create-work-node-auto]');
+      change('[data-testid=create-work-max-replans]', '11');
+      steps[4]!.open = false;
+      await click('[data-testid=create-work-submit]');
+      expect(steps[4]!.open).toBe(true);
+      expect(el.querySelector<HTMLDetailsElement>('.wc-delivery-policy')?.open).toBe(true);
+      expect(document.activeElement?.getAttribute('data-testid')).toBe('create-work-max-replans');
+      change('[data-testid=create-work-max-replans]', '2');
+      await click('[data-testid=create-work-submit]');
+      expect(submit).toHaveBeenCalledTimes(1);
+      loadOptions.mockResolvedValueOnce({
+        branch: 'main',
+        knowledge: [],
+        references: [],
+        nodes: [
+          {
+            id: 'local',
+            name: '本机',
+            owned: true,
+            online: true,
+            teamApi: false,
+            personal: true,
+            active: 0,
+            capacity: 2,
+          },
+        ],
+      });
+      await act(async () => {
+        [...el.querySelectorAll('button')].find((n) => n.textContent === '↻ 刷新选项')!.click();
+        await Promise.resolve();
+      });
+      await click('[data-testid=create-work-submit]');
+      expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ callMode: 'personal_subscription' }));
+    } finally {
+      act(() => root.unmount());
+      el.remove();
+    }
+  },
+);
+
+it.each(['light', 'dark'] as const)(
+  'admin automation %s lists real scoped options, writes rules, triggers and re-reads observations',
+  async (theme) => {
+    const el = document.createElement('main');
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    const orgId = 'org',
+      teamId = 'one',
+      repo = 'team/repo';
+    const session: PortalAuthSession = {
+      authMode: 'oidc',
+      provider: 'feishu',
+      user: { name: '负责人', email: 'user@example.org', memberId: 'admin', sub: 'test' },
+      orgId,
+      orgName: '组织',
+      teamId,
+      teamName: '团队',
+      roles: ['org_admin'],
+      permissions: [],
+      scopes: { currentOrgId: orgId, currentTeamId: teamId, adminScopes: [], workbenchScopes: [] },
+    };
+    const base = '/api/orchestration/v1/';
+    const accounts = '/api/identity/v1/service-accounts';
+    const records: Record<string, object[]> = { '/api/knowledge/v1/repo-settings': [{ teamId, repo, id: 'project' }] };
+    const get = <T,>(url: string) => Promise.resolve({ items: records[url.split('?')[0]!] ?? [] } as T);
+    const writes: { url: string; body: object; method: string }[] = [];
+    const write = <T,>(url: string, body: object, method: string) => {
+      writes.push({ url, body, method });
+      const row = { orgId, ...body, id: 'created' };
+      if (url === accounts) {
+        records[url] = [row];
+        return Promise.resolve({ serviceAccount: row } as T);
+      }
+      if (url.endsWith('/trigger')) return Promise.resolve({ status: 'triggered', work: { workKey: 'WRK-123' } } as T);
+      if (url.endsWith('/evaluate')) {
+        const observation = { orgId, teamId, ruleName: '告警', title: '受理的事件', id: 'obs', status: 'pending' };
+        records[base + 'proactive/observations'] = [observation];
+        return Promise.resolve({ decision: 'observed', observation } as T);
+      }
+      if (method === 'POST') records[url] = [row];
+      return Promise.resolve({} as T);
+    };
+    const props = await adminData(
+      session,
+      '/admin/proactive',
+      new Set(['automation.manage', 'service_account.manage']),
+      get,
+      write,
+    );
+    const click = async (label: string) => {
+      await act(async () => {
+        const button = [...el.querySelectorAll('button')].find((n) => n.textContent === label);
+        expect(button, label).toBeTruthy();
+        button!.click();
+        await Promise.resolve();
+      });
+    };
+    const save = async (value: string) => {
+      el.querySelector<HTMLInputElement>('input[name=name]')!.value = value;
+      await click('保存规则');
+    };
+    const check = async () =>
+      expect(
+        (await axe.run(el)).violations
+          .filter((r) => r.impact === 'critical' || r.impact === 'serious')
+          .map((r) => r.id),
+      ).toEqual([]);
+    try {
+      await act(async () => {
+        await Promise.resolve();
+        root.render(
+          <FasrunThemeProvider theme={theme}>
+            <AdminProactiveWorkPage {...props.proactive} />
+          </FasrunThemeProvider>,
+        );
+      });
+      await click('+ 新建定时规则');
+      await click('一键生成默认服务账号');
+      await check();
+      await save('巡检');
+      expect(writes.at(-1)).toMatchObject({
+        method: 'POST',
+        url: base + 'schedules',
+        body: { repo, teamId, projectId: 'project', serviceAccountId: 'created', cronExpr: '0 3 * * *' },
+      });
+      await click('立即触发一次');
+      expect(el.textContent).toContain('WRK-123');
+      await click('停用');
+      expect(writes.at(-1)).toMatchObject({ method: 'PUT', body: { enabled: false } });
+      await click('+ 新建 Webhook 规则');
+      await save('告警');
+      expect(writes.at(-1)).toMatchObject({
+        method: 'POST',
+        url: base + 'proactive/rules',
+        body: { sourceSystem: 'GitHub', repoPattern: repo },
+      });
+      await click('模拟发送测试事件');
+      expect(writes.at(-1)).toMatchObject({ method: 'POST', url: base + 'proactive/evaluate', body: { repo, teamId } });
+      expect(el.textContent).toContain('受理的事件');
+      await check();
+    } finally {
+      act(() => root.unmount());
+      el.remove();
     }
   },
 );

@@ -171,6 +171,8 @@ function createInMemoryProactiveRepo(): ProactiveWorkRepository {
 function createFakeOrchRepo(): { repo: OrchestrationRepository; works: WorkRecord[] } {
   const works: WorkRecord[] = [];
   const repo = {
+    findWorkBySourceEventKey: (orgId: string, key: string) =>
+      Promise.resolve(works.find((w) => w.orgId === orgId && w.sourceEventKey === key)),
     insertWork(input: Parameters<OrchestrationRepository['insertWork']>[0]): Promise<WorkRecord> {
       const now = new Date().toISOString();
       const rec: WorkRecord = {

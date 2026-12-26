@@ -193,7 +193,7 @@ async function request<T>(
   signal?: AbortSignal,
   body?: object,
   key?: string,
-  method: 'POST' | 'PUT' | 'DELETE' = 'POST',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'POST',
 ): Promise<T> {
   const response = await fetch(url, {
     cache: 'no-store',
@@ -690,7 +690,9 @@ export const portalApi = {
         : [];
     return {
       permissions,
-      admin: await adminData(session, path, permissions, get),
+      admin: await adminData(session, path, permissions, get, (url, body, method) =>
+        request(url, undefined, body, undefined, method),
+      ),
       securityProposals: proposals
         .filter((r) => r.scopeType !== 'organization' || r.scopeRefId === session.orgId)
         .map((r) => ({

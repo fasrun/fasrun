@@ -1,4 +1,11 @@
-import { ComposerModal, optionsFor, createFromDraft, type Draft } from './WorkComposer.js';
+import {
+  quickPreferences,
+  saveWorkPreference,
+  ComposerModal,
+  optionsFor,
+  createFromDraft,
+  type Draft,
+} from './WorkComposer.js';
 import { repositoryAddress } from '@fasrun/plugin-knowledge-web';
 import { personName } from './member-display.js';
 import { useCallback, useEffect, useState } from 'react';
@@ -391,7 +398,17 @@ export function TenantWorks({
     }
     if (!canCreate || !props.repos.length)
       return (
-        <section>
+        <section
+          style={{
+            maxWidth: 520,
+            margin: '64px auto',
+            padding: 32,
+            border: '1px solid var(--fasrun-color-border)',
+            borderRadius: 12,
+            background: 'var(--fasrun-color-surface)',
+            textAlign: 'center',
+          }}
+        >
           <h1>新建工作</h1>
           {canCreate ? (
             <>
@@ -414,13 +431,15 @@ export function TenantWorks({
         {...(data.permissions.has('automation.manage') ? { loadScheduleAccount } : {})}
         {...(data.permissions.has('work.view') ? { loadMachineDetails: portalApi.pollMachines } : {})}
         {...(rememberWizard ? { rememberWizard } : {})}
-        seed={wizard ?? {}}
+        wizardDefaults={quickPreferences(session, data)}
+        {...(wizard ? { seed: wizard } : {})}
         busy={busy}
         onDraftChange={(dirty = false) => onDirtyChange(dirty)}
         onCancel={() => navigate('/works')}
         submit={(values, key) =>
           run(async () => {
             const result = await createFromDraft(data, values, key);
+            saveWorkPreference(session, values.teamId, values.repo, values.callMode);
             rememberWizard?.(undefined);
             onDirtyChange(false);
             openWork(result.work.id);

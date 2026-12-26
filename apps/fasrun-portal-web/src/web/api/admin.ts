@@ -47,11 +47,11 @@ interface Trace {
   durationMs: number;
   startTimeMs: number;
 }
-type Rule = Row<AdminProactiveWorkPageProps['initialRules']>;
-type Observation = Row<AdminProactiveWorkPageProps['initialObservations']>;
 type Merge = Row<AdminMergeRulesPageProps['initialRules']>;
 type Assessment = Row<AdminMergeRulesPageProps['initialAssessments']>;
-type Mode = NonNullable<AdminProactiveWorkPageProps['initialOrgMode']>;
+type Automation = NonNullable<AdminProactiveWorkPageProps['automation']>;
+type Write = <T>(url: string, body: object, method: 'POST' | 'PATCH' | 'PUT') => Promise<T>;
+
 export interface AdminData {
   members?: OrgMemberView[];
   budgets?: BudgetPolicyView[];
@@ -159,6 +159,7 @@ export async function adminData(
   path: string,
   permissions: ReadonlySet<string>,
   get: Get,
+  write: Write,
 ): Promise<AdminData> {
   const { orgId, teamId, label, team, governance, orch, list } = adminScope(session, get);
   switch (path) {
@@ -224,49 +225,65 @@ export async function adminData(
     }
     case '/admin/proactive': {
       if (!permissions.has('automation.manage')) break;
-      const [policies, rules, observations] = await Promise.all([
-        list<{ orgId: string; scopeType: string; scopeRefId: string; mode: Mode }>(orch + 'proactive/policy'),
-        list<
-          Rule & {
-            orgId: string;
-            sourceSystem: string;
-            repoPattern: string;
-            matchLabels: string[];
-            processTemplateId: string;
-          }
-        >(orch + 'proactive/rules' + team),
-        list<
-          Observation & {
-            orgId: string;
-            externalEventId: string;
-            repo: string;
-            ruleName: string;
-            predictedProcessTemplateId: string;
-            createdAt: string;
-          }
-        >(orch + 'proactive/observations' + team),
-      ]);
-      const mode = policies.find((p) => p.scopeType === 'organization' && p.scopeRefId === orgId)?.mode ?? 'off';
-      return {
-        proactive: {
-          initialOrgMode: mode,
-          initialTeamMode: policies.find((p) => p.scopeType === 'team' && p.scopeRefId === teamId)?.mode ?? mode,
-          initialRules: rules.map((r) => ({
-            ...r,
-            sourcePattern: r.sourceSystem + ' · ' + r.repoPattern,
-            conditionExpr: r.matchLabels.join(', '),
-            targetProcessTemplate: r.processTemplateId,
-          })),
-          initialObservations: observations.map((r) => ({
-            ...r,
-            sourceEventRef: r.externalEventId,
-            repository: r.repo,
-            matchedRuleName: r.ruleName,
-            estimatedProcess: r.predictedProcessTemplateId,
-            observedAt: r.createdAt,
-          })),
+      const canCreate = permissions.has('service_account.manage');
+      const identity = '/api/identity/v1/service-accounts';
+      const automation: Automation = {
+        scope: JSON.stringify([orgId, session.user.memberId, teamId]),
+        orgId,
+        teamId,
+        label,
+        canCreate,
+        admin: session.roles.includes('org_admin'),
+        async load(signal) {
+          type Data = Awaited<ReturnType<Automation['load']>>;
+          const [schedules, rules, observations, policies, accounts, settings, flows] = await Promise.all([
+            list<Data['schedules'][number]>(orch + 'schedules' + team),
+            list<Data['rules'][number]>(orch + 'proactive/rules' + team),
+            list<Data['observations'][number]>(orch + 'proactive/observations' + team),
+            list<Data['policies'][number]>(orch + 'proactive/policy'),
+            canCreate ? list<Data['accounts'][number]>(identity) : [],
+            get<{ items: Data['repos'] }>('/api/knowledge/v1/repo-settings'),
+            get<{ items: Data['flows'] }>('/api/knowledge/v1/processes'),
+          ]);
+          signal.throwIfAborted();
+          return {
+            schedules,
+            rules,
+            observations,
+            policies,
+            accounts: accounts.filter((a) => !a.deactivatedAt),
+            repos: settings.items.filter((r) => !teamId || r.teamId === teamId),
+            flows: flows.items,
+          };
         },
+        async createAccount(id) {
+          const { serviceAccount } = await write<{ serviceAccount: { id: string } }>(
+            identity,
+            {
+              scopeType: 'team',
+              scopeRefId: id,
+              name: '定时执行 · ' + label(id),
+              description: '仅用于定时工作预授权（work.create、work.view）',
+            },
+            'POST',
+          );
+          return serviceAccount.id;
+        },
+        createSchedule: (body) => write(orch + 'schedules', body, 'POST'),
+        createRule: (body) => write(orch + 'proactive/rules', body, 'POST'),
+        toggle: (kind, id, enabled) =>
+          write(orch + kind + '/' + encodeURIComponent(id), { enabled }, kind === 'schedules' ? 'PUT' : 'PATCH'),
+        trigger: (id) => write(orch + 'schedules/' + encodeURIComponent(id) + '/trigger', {}, 'POST'),
+        evaluate: (body) => write(orch + 'proactive/evaluate', body, 'POST'),
+        policy: (body) => write(orch + 'proactive/policy', body, 'PUT'),
+        decide: (id, action) =>
+          write(
+            orch + 'proactive/observations/' + encodeURIComponent(id) + '/' + action,
+            action === 'ignore' ? { reason: '管理台忽略' } : {},
+            'POST',
+          ),
       };
+      return { proactive: { automation } };
     }
     case '/admin/merge-rules': {
       if (!permissions.has('merge.auto_rule')) break;

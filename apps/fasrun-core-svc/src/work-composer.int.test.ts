@@ -6,6 +6,7 @@ import {
   runMigrations,
 } from '@fasrun/backend-defaults';
 import {
+  createPlatformAdminRepository,
   createAuthorizationRepository,
   createAuthzService,
   createIdentityDirectoryRepository,
@@ -13,13 +14,14 @@ import {
 } from '@fasrun/plugin-identity-backend';
 import { createKnowledgeRepository } from '@fasrun/plugin-knowledge-backend';
 import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
+import type { WorkCreateOptions } from '@fasrun/plugin-orchestration-common';
 import { createTestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import { pino } from 'pino';
 import { expect, inject, it } from 'vitest';
 import { createCoreHost, type CoreHost } from './host.js';
 
-it('retains launch revisions, rejects stale or locked edits and accepts text-only edits after dispatch', async () => {
+it('validates work edits, admits scheduled and proactive work, and links real rules to wizard launches', async () => {
   const db = await createTestDatabase(inject('fasrunPostgres'));
   const pool = new pg.Pool({ connectionString: db.appUrl });
   let host: CoreHost | undefined;
@@ -67,7 +69,13 @@ it('retains launch revisions, rejects stale or locked edits and accepts text-onl
     });
     let denied = '';
     host = createCoreHost({
-      env: { FASRUN_CORE_DATABASE_URL: db.appUrl, FASRUN_CORE_HOST: '127.0.0.1', FASRUN_CORE_PORT: '0' },
+      entryClock: () => new Date('2026-07-05T01:15:43Z'),
+      env: {
+        FASRUN_CORE_SCHEDULE_TICK_MS: '100',
+        FASRUN_CORE_DATABASE_URL: db.appUrl,
+        FASRUN_CORE_HOST: '127.0.0.1',
+        FASRUN_CORE_PORT: '0',
+      },
       logger: pino({ level: 'silent' }),
       auth: {
         authenticate: () => Promise.resolve({ principalId: memberId, memberId, orgId, kind: 'member' }),
@@ -78,7 +86,40 @@ it('retains launch revisions, rejects stale or locked edits and accepts text-onl
     const server = host.backend.server;
     const headers = { authorization: 'Bearer composer-test' };
     const url = '/api/orchestration/v1/works';
-    const launch = { specLevel: 'standard', placement: 'auto', permission: 'policy', endMode: 'open_pr' };
+    const getOptions = async () => {
+      const result = await server.inject({
+        method: 'GET',
+        url: '/api/orchestration/v1/work-create-options?' + new URLSearchParams({ teamId, repo }).toString(),
+        headers,
+      });
+      expect(result.statusCode).toBe(200);
+      return result.json<WorkCreateOptions>();
+    };
+    expect(await getOptions()).toMatchObject({
+      ticketProviders: [],
+      references: [],
+      repairPolicy: { autoRepair: false, maxRepairs: 2 },
+    });
+    await createKnowledgeRepository(createDatabaseService(pool, 'knowledge')).upsertFasfileCache({
+      orgId,
+      repo,
+      branch: 'main',
+      commitSha: 'a'.repeat(40),
+      createdBy: memberId,
+      syncedAt: new Date(),
+      parsedSummary: {},
+      sourceUrl: 'https://github.com/team/composer/blob/main/Fasfile',
+      prReviewUrl: null,
+      rawContent: 'version: 1\nautoRepairOnCiFailure: true\nmaxCiRepairAttempts: 3\n',
+    });
+    expect((await getOptions()).repairPolicy).toEqual({ autoRepair: true, maxRepairs: 3 });
+    const launch = {
+      branch: 'main',
+      specLevel: 'standard',
+      placement: 'auto',
+      permission: 'policy',
+      endMode: 'open_pr',
+    };
     const created = await server.inject({
       url,
       method: 'POST',
@@ -179,6 +220,151 @@ it('retains launch revisions, rejects stale or locked edits and accepts text-onl
         archivedConfiguration: { workType: 'maintenance', maxReplans: 3 },
       });
     }
+    async function post<T>(path: string, payload: object, method: 'PUT' | 'POST' = 'POST') {
+      const result = await server.inject({ url: '/api/' + path, headers, method, payload });
+      expect(result.statusCode, result.body).toBeGreaterThanOrEqual(200);
+      expect(result.statusCode, result.body).toBeLessThan(300);
+      return result.json<T>();
+    }
+    const { serviceAccount } = await post<{ serviceAccount: { id: string } }>('identity/v1/service-accounts', {
+      scopeType: 'team',
+      scopeRefId: teamId,
+      name: '定时执行',
+    });
+    const schedules = 'orchestration/v1/schedules';
+    const proactive = 'orchestration/v1/proactive/';
+    const createRule = async (cronExpr: string) =>
+      (
+        await post<{ rule: { id: string } }>(schedules, {
+          teamId,
+          projectId,
+          repo,
+          serviceAccountId: serviceAccount.id,
+          cronExpr,
+          timezone: 'Asia/Taipei',
+          name: '巡检 ' + cronExpr,
+        })
+      ).rule;
+    const manual = await createRule('0 1 * * *');
+    const triggered = await post<{ work: { id: string } }>(schedules + '/' + manual.id + '/trigger', {});
+    expect(triggered).toMatchObject({
+      status: 'triggered',
+      work: {
+        status: 'waiting_human_gate',
+        callMode: 'team_api',
+        processTemplateId: expect.any(String) as string,
+        triggerMemberId: serviceAccount.id,
+      },
+    });
+    const todos = await host.todoNotificationService.listTodos({
+      orgId,
+      workId: triggered.work.id,
+      memberId,
+      status: 'pending',
+    });
+    expect(todos[0]?.gateId).toBe('intake:' + triggered.work.id);
+    await post('entry/v1/todos/' + todos[0]!.id + '/resolve', {
+      channel: 'workbench',
+      decision: 'answer',
+      selectedOptionId: 'confirm',
+    });
+    expect((await repository.listStepRunsByWork(orgId, triggered.work.id)).length).toBeGreaterThan(0);
+    await createPlatformAdminRepository(createDatabaseService(pool, 'identity')).upsertPlatformSetting({
+      settingKey: 'organization_registry',
+      actorId: memberId,
+      now: new Date(),
+      payload: { items: [{ orgId, status: 'active' }] },
+    });
+    const timed = await createRule('15 9 * * 0');
+    await expect
+      .poll(async () => (await repository.getScheduleRuleById(orgId, timed.id))?.lastWorkId, { timeout: 5000 })
+      .toBeTruthy();
+    const timedWork = (await repository.listWorks(orgId)).filter((w) => w.scheduleRuleId === timed.id);
+    expect(timedWork).toHaveLength(1);
+    expect(timedWork[0]).toMatchObject({
+      callMode: 'team_api',
+      status: 'waiting_human_gate',
+      processTemplateId: expect.any(String) as string,
+    });
+    const { rule } = await post<{ rule: { id: string } }>(proactive + 'rules', {
+      teamId,
+      projectId,
+      repoPattern: repo,
+      sourceSystem: 'github',
+      name: '缺陷分诊',
+      matchLabels: ['bug'],
+    });
+    const event = {
+      teamId,
+      projectId,
+      repo,
+      sourceSystem: 'github',
+      labels: ['bug'],
+      title: '测试缺陷',
+      externalEventId: 'event-1',
+    };
+    expect(await post(proactive + 'evaluate', event)).toMatchObject({ decision: 'observed', matchedRuleId: rule.id });
+    const options = await getOptions();
+    expect(options.references.find((r) => r.kind === 'webhook' && r.id === rule.id)).toMatchObject({
+      receiveMode: 'observe',
+      matchLabels: ['bug'],
+    });
+    expect(options.references.find((r) => r.kind === 'schedule' && r.id === manual.id)?.serviceAccountId).toBe(
+      serviceAccount.id,
+    );
+    for (const reference of [
+      { kind: 'schedule', id: manual.id },
+      { kind: 'webhook', id: rule.id },
+    ]) {
+      const linked = await post<{ work: { id: string } }>('orchestration/v1/works', {
+        teamId,
+        projectId,
+        repo,
+        title: '关联 ' + reference.kind,
+        goal: '复查',
+        launch: { ...launch, reference },
+      });
+      const history = await repository.listControlFlowVersions(orgId, linked.work.id);
+      expect(history[0]?.planDocument.metadata?.['launch']).toMatchObject({ reference });
+    }
+    await post(schedules + '/' + manual.id, { enabled: false }, 'PUT');
+    expect((await getOptions()).references.some((r) => r.id === manual.id)).toBe(false);
+    const stale = await server.inject({
+      method: 'POST',
+      url,
+      headers,
+      payload: {
+        teamId,
+        projectId,
+        repo,
+        title: '过期规则',
+        goal: '不可发起',
+        launch: { ...launch, reference: { kind: 'schedule', id: manual.id } },
+      },
+    });
+    expect(stale.statusCode).toBe(403);
+    await post(
+      proactive + 'policy',
+      { scopeType: 'organization', scopeRefId: orgId, mode: 'auto', orgAdminConfirmed: true },
+      'PUT',
+    );
+    await host.todoNotificationService.configureTeamPendingLimit({
+      orgId,
+      teamId,
+      memberCount: 10,
+      maxPendingDecisions: 20,
+      actorId: memberId,
+      requestId: 'raise-limit',
+    });
+    const sendEvent = () =>
+      post<{ work: { id: string } }>(proactive + 'evaluate', { ...event, externalEventId: 'event-2' });
+    const [auto, retry] = await Promise.all([sendEvent(), sendEvent()]);
+    expect(auto.work.id).toBe(retry.work.id);
+    expect(auto).toMatchObject({
+      decision: 'auto_work_created',
+      work: { processTemplateId: expect.any(String) as string, currentCfvId: expect.any(String) as string },
+    });
+    expect((await repository.getScheduleRuleById(orgId, timed.id))?.lastSkipReason).toBeNull();
   } finally {
     await host?.stop();
     await pool.end();

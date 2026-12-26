@@ -893,12 +893,16 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     // workbench trigger and the original issue remain independent.
     {
       const catalogPath = 'orchestration/v1/work-create-options?' + new URLSearchParams({ teamId, repo }).toString();
-      const catalog = await request<{ branch: string; references: { kind: string; id: string; repo: string }[] }>(
-        catalogPath,
-      );
+      const catalog = await request<{
+        branch: string;
+        ticketProviders: string[];
+        references: { kind: string; id: string; repo: string; provider?: string; externalUrl?: string }[];
+      }>(catalogPath);
       expect(catalog.branch).toBeTruthy();
       const ticket = catalog.references.find((r) => r.kind === 'ticket' && r.repo === repo)!;
-      expect(ticket).toBeDefined();
+      expect(catalog.ticketProviders).toContain('github');
+      expect(ticket.provider).toBe('github');
+      expect(ticket.externalUrl).toContain('https://github.com/' + repo + '/issues/');
       expect(catalog.references.filter((r) => r.kind === 'webhook')).toHaveLength(1);
       expect(catalog.references.filter((r) => r.kind === 'ticket').length).toBeGreaterThan(1);
       await request(

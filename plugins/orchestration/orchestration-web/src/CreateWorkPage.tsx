@@ -37,6 +37,7 @@ export interface CreateWorkRepoOption {
 
 export interface CreateWorkPageProps {
   readonly composer?: 'quick' | 'wizard' | 'edit';
+  readonly wizardDefaults?: Partial<Pick<CreateWorkFormValues, 'teamId' | 'repo' | 'callMode'>>;
   readonly seed?: Partial<CreateWorkFormValues> & {
     editorState?: {
       direct: boolean;

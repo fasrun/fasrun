@@ -1,5 +1,5 @@
 import { wizardStyles } from './WorkComposerWizardStyles.js';
-import { ComposerNodes, PoolScope, nodeStyles } from './WorkComposerNodes.js';
+import { missingExecutorWarning, ComposerNodes, PoolScope, nodeStyles } from './WorkComposerNodes.js';
 import { QuickDescription } from './QuickDescription.js';
 import { WorkComposerMarkdown } from './WorkComposerMarkdown.js';
 import { matchWorkflowTemplate, workflowStages, workflowSummary } from '@fasrun/plugin-knowledge-common';
@@ -117,9 +117,17 @@ const sourceDetails = {
 function sourceText(r: Reference) {
   return r.kind === 'chat' ? '来自 Fasrun 对话 · ' + r.title : r.label;
 }
-const providers = ['GitHub', 'Jira', 'Linear', '飞书'] as const;
+const providers = ['GitHub', 'Jira', 'Linear', '飞书'];
+function providerName(id: string) {
+  return (
+    [...providers, 'GitLab', 'Gitee'].find((name) => name.toLowerCase() === id.toLowerCase()) ??
+    (id.toLowerCase() === 'feishu' ? '飞书' : id)
+  );
+}
 function ticketProvider(r?: Reference) {
-  return providers.find((name) => r?.label.startsWith(name + ' ')) ?? 'GitHub';
+  return r?.provider
+    ? providerName(r.provider)
+    : (providers.find((name) => r?.label.startsWith(name + ' ')) ?? 'GitHub');
 }
 function ticketLabel(r: Reference, repo: string) {
   // The current GitHub catalog returns owner/repo#N. Keep cross-repository tickets unambiguous.
@@ -290,35 +298,6 @@ function MachineChoices({
   );
 }
 
-// Preview only. Keep examples outside the catalog, draft and authorization path.
-const ruleExamples = [
-  { label: '[Cron] 每日 03:00 依赖安全巡检 (0 3 * * *)', key: 'cron:sec-audit:20261225' },
-  { label: '[Webhook] Sentry P1 告警入站 Webhook (POST /hooks/sentry-p1)', key: 'wh:sentry:issue_98421' },
-] as const;
-function RuleExample() {
-  const [example, setExample] = useState<string>(ruleExamples[0].key);
-  return (
-    <div className="wc-rule-field">
-      <Select aria-label="定时 / Webhook 规则" value={example} onValueChange={setExample}>
-        {ruleExamples.map((r) => (
-          <option value={r.key} key={r.key}>
-            {r.label}
-          </option>
-        ))}
-      </Select>
-      <div className="wc-rule-info" role="status">
-        <span>
-          服务账号：<strong>svc-fasrun-bot</strong>
-        </span>
-        <span>
-          幂等去重：<strong>{example}</strong>
-        </span>
-        <small>示例 · 仅供预览</small>
-      </div>
-    </div>
-  );
-}
-
 function RuleInfo({
   rule,
   teamId,
@@ -333,7 +312,7 @@ function RuleInfo({
   const [account, setAccount] = useState<string | null>();
   const { kind, id, repo } = rule;
   useEffect(() => {
-    if (kind !== 'schedule' || !load) return;
+    if (kind !== 'schedule' || rule.serviceAccountId || !load) return;
     const controller = new AbortController();
     void load(teamId, repo, id, controller.signal)
       .catch(() => null)
@@ -341,48 +320,61 @@ function RuleInfo({
         if (!controller.signal.aborted) setAccount(value);
       });
     return () => controller.abort();
-  }, [kind, load, teamId, repo, id]);
+  }, [kind, load, teamId, repo, id, rule.serviceAccountId]);
   return (
     <>
       <span title="仅关联来源，本次仍由当前成员发起">
         服务账号：
         <strong>
-          {kind === 'webhook'
-            ? '不适用（仅关联事件）'
-            : !load || account === null
-              ? '暂不可用'
-              : (account ?? '读取中…')}
+          {rule.serviceAccountId ??
+            (kind === 'webhook'
+              ? '不适用（仅关联事件）'
+              : !load || account === null
+                ? '暂不可用'
+                : (account ?? '读取中…'))}
         </strong>
       </span>
+      {rule.cronExpr && (
+        <span>
+          Cron：{rule.cronExpr} · {rule.timezone}
+        </span>
+      )}
+      {rule.sourceSystem && (
+        <span>
+          来源：{rule.sourceSystem} · {rule.matchLabels?.join('、') || '不限标签'} · {rule.receiveMode}
+        </span>
+      )}
+      <span>规则工作流：{rule.processTemplateId || '自动路由'}</span>
+      {rule.dedupKey && <span>规则防重：{rule.dedupKey}</span>}
       <span>
-        幂等去重：<strong title="本次手动发起的请求键，重试时复用">{requestKey ?? '同一草稿提交重试复用请求键'}</strong>
+        本次幂等键：<strong>{requestKey ?? '同一草稿提交重试复用请求键'}</strong>
       </span>
     </>
   );
 }
 function useCatalog(load: Props['loadOptions'], teamId: string, repo: string) {
   const [attempt, retry] = useState(0);
-  const [result, setResult] = useState<{ key: string; data?: WorkCreateOptions }>();
-  const key = JSON.stringify([teamId, repo, attempt]);
+  const [result, setResult] = useState<{ key: string; attempt: number; failed?: boolean; data?: WorkCreateOptions }>();
+  const key = JSON.stringify([teamId, repo]);
   useEffect(() => {
     if (!load) return;
-    setResult(undefined);
     const controller = new AbortController();
     void load(teamId, repo, controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setResult({ key, data });
+        if (!controller.signal.aborted) setResult({ key, attempt, data });
       },
       () => {
-        if (!controller.signal.aborted) setResult({ key });
+        if (!controller.signal.aborted)
+          setResult((prev) => ({ ...(prev?.key === key ? prev : {}), key, attempt, failed: true }));
       },
     );
     return () => controller.abort();
-  }, [load, key, repo, teamId]);
-  const ready = result?.key === key;
+  }, [load, key, repo, teamId, attempt]);
+  const ready = result?.key === key && result.attempt === attempt;
   return {
     loading: !!load && !ready,
-    failed: ready && !result?.data,
-    data: ready ? result?.data : undefined,
+    failed: ready && !!result.failed,
+    data: result?.key === key ? result.data : undefined,
     reload: () => retry((n) => n + 1),
   };
 }
@@ -508,6 +500,7 @@ export function WorkCreateDrawer(props: Props) {
 
 function NewWorkForm({
   composer,
+  wizardDefaults,
   seed,
   edit,
   quick,
@@ -535,8 +528,11 @@ function NewWorkForm({
   const saved = seed?.launch;
   const restored = seed?.editorState;
   const locked = !!edit && edit.stage !== 'drafted' && edit.stage !== 'open';
+  const [carried, setCarried] = useState(!!seed && Object.keys(seed).length > 0);
+  const [defaults] = useState(wizardDefaults);
   const initial =
     repos.find((r) => r.repo === seed?.repo && r.teamId === seed.teamId) ??
+    repos.find((r) => r.repo === defaults?.repo && r.teamId === defaults.teamId) ??
     repos.find((r) => r.teamId === defaultTeamId) ??
     repos[0]!;
   const [target, setTarget] = useState(initial);
@@ -554,11 +550,16 @@ function NewWorkForm({
     ) ?? [];
   // The select and the submitted reference must agree, even if the catalog arrived after switching tabs.
   const selectSource = ruleSource || (wizard && sourceKind === 'chat');
-  const previewRule = ruleSource && !choices.length && !!data && !loading && !failed && !chosen;
   const reference = chosen ?? (selectSource ? choices[0] : undefined);
   const kind = reference?.kind ?? sourceKind;
   const selectedSource = reference && choices.find((r) => ruleKey(r) === ruleKey(reference));
-  const [provider, setProvider] = useState(ticketProvider(restored?.reference));
+  const [preferredProvider, setProvider] = useState(ticketProvider(restored?.reference));
+  const connected = [
+    ...new Set(
+      data?.ticketProviders?.map(providerName) ?? choices.filter((r) => r.kind === 'ticket').map(ticketProvider),
+    ),
+  ];
+  const provider = connected.includes(preferredProvider) ? preferredProvider : (connected[0] ?? preferredProvider);
   const [direct, setDirect] = useState(restored?.direct ?? (!!composer && !saved?.reference));
   const [query, setQuery] = useState(restored?.query ?? '');
   const [title, setTitle] = useState((seed?.title ?? initialTitle).slice(0, 500));
@@ -589,7 +590,8 @@ function NewWorkForm({
     : catalog
       ? (catalog.defaultId ?? '')
       : target.defaultProcessKey;
-  const processId = process || defaultProcessId;
+  const ruleFlow = ruleSource && !direct ? selectedSource?.processTemplateId : null;
+  const processId = process || ruleFlow || defaultProcessId;
   const activeFlow = catalog?.items.find((item) => item.id === processId);
   const grouped = !!activeFlow?.stepExecutors && Object.keys(activeFlow.stepExecutors).length > 0;
   const showOverride = grouped || (wizard && !!activeFlow);
@@ -598,10 +600,10 @@ function NewWorkForm({
     catalog?.items.filter((item) => !item.applicableWorkTypes?.length || item.applicableWorkTypes.includes(workType)) ??
     [];
   const allowed: readonly WorkLaunch['specLevel'][] =
-    routed && !process
+    routed && !process && !ruleFlow
       ? [...new Set(applicable.flatMap((item) => item.allowed))]
       : (activeFlow?.allowed ?? ['standard']);
-  const defaultLevel = routed && !process ? automaticLevel : (activeFlow?.defaultLevel ?? 'standard');
+  const defaultLevel = routed && !process && !ruleFlow ? automaticLevel : (activeFlow?.defaultLevel ?? 'standard');
   const level = levelOverride ?? defaultLevel;
   const levelSummary = specLevels.find((l) => l.id === level)!.summary;
   const clarify = level === 'clarify';
@@ -619,12 +621,16 @@ function NewWorkForm({
   }
 
   const [replans, setReplans] = useState(restored?.replans ?? String(seed?.maxReplans ?? 2));
-  const defaultMode = wizard && !restored ? (seed?.callMode ?? 'team_api') : 'team_api';
-  const [preferredMode, setCallMode] = useState<ModelCallMode>(seed?.callMode ?? 'team_api');
+  const [nodeId, setNodeId] = useState<string | null>(
+    saved?.placement && saved.placement !== 'auto' ? saved.placement.nodeId : null,
+  );
+  const [poolScope, setPoolScope] = useState<NonNullable<WorkLaunch['poolScope']>>(saved?.poolScope ?? 'all');
+  const defaultMode = wizard ? (defaults?.callMode ?? 'team_api') : 'team_api';
+  const [preferredMode, setCallMode] = useState<ModelCallMode>(seed?.callMode ?? defaultMode);
   const hasPersonal = data?.nodes.some((n) => n.online && n.personal);
   const hasTeam = data?.nodes.some((n) => n.online && n.teamApi);
   const callMode =
-    !quick || !data
+    (!quick && (!wizard || !!nodeId || poolScope === 'team')) || !data
       ? preferredMode
       : hasPersonal && !hasTeam
         ? 'personal_subscription'
@@ -643,10 +649,6 @@ function NewWorkForm({
   const submitting = useRef(false);
 
   const personal = callMode === 'personal_subscription';
-  const [nodeId, setNodeId] = useState<string | null>(
-    saved?.placement && saved.placement !== 'auto' ? saved.placement.nodeId : null,
-  );
-  const [poolScope, setPoolScope] = useState<NonNullable<WorkLaunch['poolScope']>>(saved?.poolScope ?? 'all');
   const pool = nodeId ? 'all' : poolScope;
   const poolNodes = pool === 'team' ? (data?.nodes ?? []).filter((n) => !n.owned && n.teamApi) : (data?.nodes ?? []);
   const placement = nodeId
@@ -803,7 +805,9 @@ function NewWorkForm({
         : '开 PR，等待评审';
   const candidates = data?.references.filter((r) => r.kind === kind) ?? [];
   const matches = candidates.filter((r) =>
-    (sourceText(r) + ' ' + r.title + ' ' + r.id).toLowerCase().includes(query.trim().toLowerCase()),
+    (sourceText(r) + ' ' + r.title + ' ' + r.id + ' ' + ticketProvider(r))
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
   );
   const suggestions = kind === 'ticket' && !matches.length ? candidates : matches;
   const checks = useRequiredChecks(repo, wizard ? loadRequiredChecks : undefined, !!data);
@@ -831,19 +835,35 @@ function NewWorkForm({
     ...(data?.knowledge ?? []).map((k) => ({ token: '「' + k.title + '」', label: '知识与工作流 · ' + k.title })),
     ...(currentSpecs ?? []).map((s) => ({ token: '#' + s.id, label: '现行规格 · ' + s.title })),
   ];
-  const selectedReferences = new Set(goal.split(/\s+/));
-  const selectedLines = new Set(goal.split('\n'));
-  const selectedToken = (token: string) =>
-    selectedLines.has('参考规范：' + token) ||
-    (token.startsWith('#') ? selectedReferences.has(token) : goal.includes(token));
+  const [refQuery, setRefQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const specToken = /#[\p{L}\p{N}_./:-]+/gu;
+  const mentioned = new Set(goal.match(specToken));
+  const selectedToken = (token: string) => (token.startsWith('#') ? mentioned.has(token) : goal.includes(token));
+  const picked = references.filter((r) => selectedToken(r.token));
+  const filter = refQuery.trim().toLowerCase();
+  const visibleReferences = references.filter((r, index) =>
+    filter
+      ? (r.label + ' ' + r.token).toLowerCase().includes(filter)
+      : expanded || index < (data?.knowledge.length ?? 0) + 6,
+  );
   function toggleReference(token: string) {
     const row = '参考规范：' + token;
-    const lines = goal.split('\n');
-    if (lines.includes(row)) {
-      setGoal(lines.filter((line) => line !== row).join('\n'));
-    } else if (goal.length + (goal ? '\n' : '').length + row.length <= 4000) {
-      setGoal(goal ? goal + '\n' + row : row);
-    } else return setError('插入后描述将超过 4000 字。');
+    if (selectedToken(token)) {
+      const remaining = goal
+        .split('\n')
+        .filter((line) => line !== row)
+        .join('\n');
+      setGoal(
+        token.startsWith('#')
+          ? remaining.replace(specToken, (s) => (s === token ? '' : s))
+          : remaining.replaceAll(token, ''),
+      );
+    } else {
+      const next = goal ? goal + '\n' + row : row;
+      if (next.length > 4000) return setError('插入后描述将超过 4000 字。');
+      setGoal(next);
+    }
     setError('');
   }
   const source = sources.find((s) => s[0] === kind)!;
@@ -887,7 +907,7 @@ function NewWorkForm({
           replans !== '2' ||
           nodeId ||
           pool !== 'all' ||
-          callMode !== defaultMode ||
+          preferredMode !== defaultMode ||
           end !== 'open_pr'
         );
   useEffect(() => {
@@ -930,6 +950,9 @@ function NewWorkForm({
     }
   });
   function reset() {
+    setCarried(false);
+    setRefQuery('');
+    setExpanded(false);
     setDirect(!!composer);
     setNodeId(null);
     setPoolScope('all');
@@ -973,6 +996,7 @@ function NewWorkForm({
       setQuery(ref?.label ?? '');
       setError('');
       if (ref?.kind === 'ticket') {
+        if (wizard) setQuery('');
         setProvider(ticketProvider(ref));
         if (ref.workType) {
           setWorkType(ref.workType);
@@ -1005,6 +1029,38 @@ function NewWorkForm({
     setGoal(text);
     setError('');
   }
+  const roles = activeFlow?.stepExecutors;
+  const requiredExecutors: WorkExecutor[] = single
+    ? executor === 'auto'
+      ? []
+      : [executor]
+    : [
+        ...new Set(
+          (clarify || end === 'spec_only' ? [roles?.spec_draft] : Object.values(roles ?? {}))
+            .map((stage) => stage?.executor)
+            .filter((key): key is WorkExecutor => !!key && key !== 'auto'),
+        ),
+      ];
+  function fail(step: number, message: string, selector?: string) {
+    setError(message);
+    if (!wizard) return;
+    const card = body.current?.querySelectorAll<HTMLDetailsElement>('.wc-steps > details')[step - 1];
+    if (!card) return;
+    card.open = true;
+    const field =
+      card.querySelector<HTMLElement>(
+        selector ??
+          (step === 1
+            ? '[aria-label=搜索工单],[role=combobox],.wc-rule-info button'
+            : step === 2
+              ? '[aria-label=仓库]'
+              : '[aria-label=工作流]'),
+      ) ?? card.querySelector('summary');
+    const details = field?.closest('details');
+    if (details) details.open = true;
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || submitting.current || confirm) return;
@@ -1014,42 +1070,44 @@ function NewWorkForm({
     }
     if (loading || failed) return;
     if (!title.trim()) {
-      setError('请填写工作标题。');
-      body.current?.querySelector<HTMLInputElement>('#wc-title')?.focus();
+      fail(3, '请填写工作标题。', '#wc-title');
+      if (!wizard) body.current?.querySelector<HTMLInputElement>('#wc-title')?.focus();
       return;
     }
+    if (goal.length > 4000) return fail(3, '说明不能超过 4000 字。', '#wc-goal');
+    const warning = missingExecutorWarning(machine, requiredExecutors);
+    if (wizard && !single && warning) return fail(2, warning, '.wc-node-warning');
     if (!repos.some((r) => repoKey(r) === repoKey(target)) || !teamName) {
-      setError('当前仓库已不可用，请重新选择。');
+      fail(2, '当前仓库已不可用，请重新选择。');
       return;
     }
     if (autonomyLevel > orgMaxAutonomyLevel) {
-      setError('仓库自主等级超过组织上限，请先更新仓库设置。');
+      fail(2, '仓库自主等级超过组织上限，请先更新仓库设置。');
       return;
     }
     if (single && executor !== 'auto') {
       const reason = executorUnavailable(poolNodes, nodeId, executor, personal);
-      if (reason) return setError(reason);
+      if (reason) return fail(4, reason, '[aria-label=执行器] button[aria-pressed=true]');
     }
     if (personal && !personalAvailable) {
-      setError('个人订阅节点不可用，请重新加载或明确选择团队 API。');
+      fail(4, '个人订阅节点不可用，请重新加载或明确选择团队 API。');
       return;
     }
-    if (previewRule && !direct) {
-      setError('示例规则仅供预览，请切换到「站内直提」发起工作。');
-      return;
-    }
+    if (wizard && !direct && reference?.kind === 'ticket' && !connected.includes(ticketProvider(reference)))
+      return fail(1, '工单平台未接入，请重新选择。');
     if (reference && !data?.references.some((r) => r.kind === kind && r.id === reference.id && r.repo === repo)) {
-      setError('关联来源已失效，请重新选择。');
+      fail(1, '关联来源已失效，请重新选择。');
       return;
     }
     if (!edit && !reference && (query.trim() || kind !== 'ticket' || (composer && !direct))) {
-      setError(
+      fail(
+        1,
         wizard ? '请选择已授权来源，或切回「站内直提」。' : '请选择已授权来源，或切回工单并清空检索内容以直接发起。',
       );
       return;
     }
     if (nodeId && (!machine?.online || !(personal ? machine.personal : machine.teamApi))) {
-      setError('所选执行节点已不可用，请重新选择或切换到自动调度。');
+      fail(2, '所选执行节点已不可用，请重新选择或切换到自动调度。', '.wc-placement-mode');
       return;
     }
     if (
@@ -1057,15 +1115,15 @@ function NewWorkForm({
       !allowed.includes(level) ||
       (catalog && processId && !activeFlow)
     ) {
-      setError('工作流或规格层级已更新，请重新选择。');
+      fail(4, '工作流或规格层级已更新，请重新选择。');
       return;
     }
     if (!data && end !== 'open_pr') {
-      setError('请先加载仓库选项。');
+      fail(4, '请先加载仓库选项。');
       return;
     }
     if (!replans || !Number.isInteger(Number(replans)) || Number(replans) < 0 || Number(replans) > 10) {
-      setError('重规划次数应为 0 到 10 的整数。');
+      fail(5, '重规划次数应为 0 到 10 的整数。', '[data-testid=create-work-max-replans]');
       return;
     }
     setError('');
@@ -1077,7 +1135,11 @@ function NewWorkForm({
         (!selectedModel && !modelMatchesExecutor(activeExecutor, model)) ||
         (restricted && !data?.allowedModels?.includes(model)))
     ) {
-      setError('请输入与当前执行器匹配且符合白名单的模型 ID。');
+      fail(
+        4,
+        '请输入与当前执行器匹配且符合白名单的模型 ID。',
+        choice === 'custom' ? '[aria-label="模型 ID"]' : '[aria-label=模型]',
+      );
       return;
     }
     // Coalesce synchronous submissions. The host owns the in-flight lock and
@@ -1093,7 +1155,7 @@ function NewWorkForm({
       title: title.trim(),
       goal: goal.trim(),
       workType,
-      processTemplateKey: routed ? process : processId,
+      processTemplateKey: routed ? process || ruleFlow || '' : processId,
       autonomyLevel,
       maxReplans: Number(replans),
       callMode,
@@ -1141,8 +1203,13 @@ function NewWorkForm({
     if (next) changeRepo(next, r);
     else setError('来源对应仓库不可用。');
   }
-  const tickets = candidates.filter((r) => ticketProvider(r) === provider);
-  const shownTickets = query.trim() && !reference ? tickets.filter((r) => matches.includes(r)) : tickets;
+  function backToDirect() {
+    setDirect(true);
+    changeRepo(target);
+    setKind('ticket');
+  }
+  const tickets = choices.filter((r) => connected.includes(provider) && ticketProvider(r) === provider);
+  const shownTickets = query.trim() ? tickets.filter((r) => matches.includes(r)) : tickets;
   const sourceFields = (
     <>
       <div className="seg-bar" role="group" aria-label="来源">
@@ -1151,11 +1218,7 @@ function NewWorkForm({
             type="button"
             className={'seg-tab' + (direct ? ' active' : '')}
             aria-pressed={direct}
-            onClick={() => {
-              setDirect(true);
-              changeRepo(target);
-              setKind('ticket');
-            }}
+            onClick={backToDirect}
           >
             站内直提
           </button>
@@ -1193,11 +1256,12 @@ function NewWorkForm({
       ) : wizard && kind === 'ticket' ? (
         <div className="wc-ticket-picker">
           <div role="group" aria-label="工单平台">
-            {providers.map((name) => (
+            {[...new Set([...providers, ...connected])].map((name) => (
               <button
                 type="button"
                 key={name}
-                aria-pressed={provider === name}
+                disabled={!connected.includes(name)}
+                aria-pressed={connected.includes(name) && provider === name}
                 onClick={() => {
                   if (provider === name) return;
                   setProvider(name);
@@ -1207,19 +1271,21 @@ function NewWorkForm({
                 }}
               >
                 {name}
+                {!connected.includes(name) && ' · 未接入'}
               </button>
             ))}
           </div>
-          {tickets.length > 6 && !reference && (
-            <input
-              type="search"
-              className="field-input"
-              aria-label="搜索工单"
-              placeholder="输入工单号或关键词"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          )}
+          <a href="/admin/integrations" target="_blank" rel="noreferrer">
+            去连接器配置 ↗
+          </a>
+          <input
+            type="search"
+            className="field-input"
+            aria-label="搜索工单"
+            placeholder="输入工单号或关键词"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
           <div role="group" aria-label="关联工单">
             {loading ? (
               '正在加载仓库选项…'
@@ -1248,14 +1314,46 @@ function NewWorkForm({
               ))
             )}
           </div>
-          <label title="当前仅支持关联工单，尚不支持状态与 PR 链接回写">
-            <input type="checkbox" disabled />
-            状态与 PR 链接回写源工单
-            <small>暂不支持</small>
-          </label>
+          {selectedSource && (
+            <div className="wc-rule-info" aria-label="已关联工单" role="group">
+              <strong>
+                已关联工单 · {ticketProvider(selectedSource)} · {selectedSource.label}
+              </strong>
+              <span>{selectedSource.title}</span>
+              {selectedSource.externalUrl && /^https?:\/\//i.test(selectedSource.externalUrl) && (
+                <a href={selectedSource.externalUrl} rel="noopener noreferrer" target="_blank">
+                  查看源工单 ↗
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setReference(undefined);
+                  setQuery('');
+                  setError('');
+                }}
+              >
+                取消关联
+              </button>
+            </div>
+          )}
+          <small>仅关联工单，暂不回写状态与 PR 链接。</small>
         </div>
-      ) : previewRule ? (
-        <RuleExample key={repoKey(target)} />
+      ) : ruleSource && data && !choices.length && !loading && !failed ? (
+        <div className="wc-rule-field">
+          <span>当前仓库暂无已启用的定时规则、Webhook 规则或已受理的 Webhook 事件。</span>
+          <div className="wc-rule-info">
+            <a href="/admin/proactive" target="_blank" rel="noreferrer">
+              前往配置定时 / Webhook 规则 ↗
+            </a>
+            <button type="button" className="mini-chip" onClick={reload}>
+              ↻ 刷新规则列表
+            </button>
+            <button type="button" className="mini-chip" onClick={backToDirect}>
+              切回站内直提
+            </button>
+          </div>
+        </div>
       ) : selectSource ? (
         <div className="wc-rule-field" title={selectedSource?.label}>
           <Select
@@ -1501,22 +1599,51 @@ function NewWorkForm({
       </div>
       <div className="field-block">
         <span className="field-label">上下文引用（知识与工作流 / 现行规格）</span>
-        <div className="wc-context-chips">
-          {references.map(({ token, label }) => {
-            const inline = selectedToken(token) && !selectedLines.has('参考规范：' + token);
-            return (
+        {picked.length > 0 && (
+          <div role="group" aria-label="已选引用" className="wc-context-chips">
+            {picked.map(({ token, label }) => (
               <button
                 type="button"
                 key={token}
-                title={inline ? '正文已引用，请在正文中修改' : token}
-                aria-pressed={selectedToken(token)}
-                disabled={inline}
+                aria-pressed="true"
+                aria-label={'移除引用 ' + label}
+                onClick={() => toggleReference(token)}
+              >
+                {label} ×
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="wc-ref-filter">
+          <input
+            className="field-input"
+            type="search"
+            aria-label="搜索上下文引用"
+            placeholder="搜索组织规范、规格编号或标题"
+            value={refQuery}
+            onChange={(e) => setRefQuery(e.target.value)}
+          />
+          {!filter && (currentSpecs?.length ?? 0) > 6 && (
+            <button type="button" className="mini-chip" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? '收起' : '展开全部 ' + references.length + ' 项'}
+            </button>
+          )}
+        </div>
+        <div className="wc-context-chips" role="group" aria-label="可选引用">
+          {visibleReferences
+            .filter((r) => !selectedToken(r.token))
+            .map(({ token, label }) => (
+              <button
+                type="button"
+                key={token}
+                title={token}
+                aria-pressed="false"
                 onClick={() => toggleReference(token)}
               >
                 {label}
               </button>
-            );
-          })}
+            ))}
+          {filter && !visibleReferences.length && '没有匹配的引用'}
           {currentSpecs === null
             ? '现行规格暂不可用'
             : loadSpecs && !currentSpecs
@@ -1560,7 +1687,7 @@ function NewWorkForm({
       >
         {flows?.map((p) => (
           <option key={p.key} value={p.key}>
-            {wizard && !p.key ? '自动匹配（推荐）' : p.label}
+            {wizard && !p.key ? (ruleFlow ? '跟随来源规则' : '自动匹配（推荐）') : p.label}
           </option>
         ))}
       </Select>
@@ -1587,7 +1714,13 @@ function NewWorkForm({
       <div>
         <span role="status">
           <small title={routing.reason}>
-            {process ? '手动指定' : routing.fallbackUsed ? '兜底匹配' : '自动匹配 · ' + matchHint}
+            {process
+              ? '手动指定'
+              : ruleFlow
+                ? '来源规则指定'
+                : routing.fallbackUsed
+                  ? '兜底匹配'
+                  : '自动匹配 · ' + matchHint}
           </small>
           <strong>{activeFlow?.name ?? '自动匹配工作流'}</strong>
         </span>
@@ -1609,6 +1742,9 @@ function NewWorkForm({
               .join(' → ')}
           </strong>
         </span>
+        <button type="button" className="mini-chip" disabled={loading} onClick={reload}>
+          {loading ? '刷新中…' : '↻ 刷新选项'}
+        </button>
         <a href="/knowledge" target="_blank" rel="noreferrer">
           去知识与工作流调整{' '}
           <svg
@@ -1668,7 +1804,11 @@ function NewWorkForm({
           icon={Plug}
           title="团队 API"
           selected={!personal}
-          onClick={machine && !machine.teamApi ? undefined : () => selectMode('team_api')}
+          onClick={
+            (machine ? !machine.teamApi : hasPersonal && !hasTeam && poolScope !== 'team')
+              ? undefined
+              : () => selectMode('team_api')
+          }
         >
           经模型网关调用，计入团队预算。执行器只拿短时令牌。
         </Choice>
@@ -1960,7 +2100,16 @@ function NewWorkForm({
           </div>
           <div>
             CI 失败最大原分支续修次数：
-            <strong>{clarify || end === 'spec_only' ? '不涉及代码续修' : '按仓库策略（系统默认 2 次）'}</strong>
+            <strong>
+              {clarify
+                ? '不涉及代码续修'
+                : data?.repairPolicy
+                  ? '最多 ' +
+                    data.repairPolicy.maxRepairs +
+                    ' 次 · ' +
+                    (data.repairPolicy.autoRepair ? 'CI 失败自动续修' : '手动触发原分支续修')
+                  : '暂未读取续修策略'}
+            </strong>
           </div>
         </summary>
         <label>
@@ -2029,18 +2178,6 @@ function NewWorkForm({
     const isQuick = composer === 'quick';
     const nodes = data?.nodes ?? [];
     const online = poolNodes.filter((n) => n.online);
-    const roles = activeFlow?.stepExecutors;
-    const requiredExecutors: WorkExecutor[] = single
-      ? executor === 'auto'
-        ? []
-        : [executor]
-      : [
-          ...new Set(
-            (clarify || end === 'spec_only' ? [roles?.spec_draft] : Object.values(roles ?? {}))
-              .map((stage) => stage?.executor)
-              .filter((key): key is WorkExecutor => !!key && key !== 'auto'),
-          ),
-        ];
     const localNodes = online.filter((n) => n.personal && n.owned && (!nodeId || n.id === nodeId));
     const credentialReady = requiredExecutors.length
       ? requiredExecutors.every((key) =>
@@ -2074,7 +2211,7 @@ function NewWorkForm({
         : reset();
     const blocked =
       busy ||
-      goal.length > 4000 ||
+      (!wizard && goal.length > 4000) ||
       ((!edit || configChanged) && (loading || failed)) ||
       (edit && (!dirty || !title.trim()));
     const notices = (
@@ -2166,7 +2303,7 @@ function NewWorkForm({
           data-testid={edit ? 'edit-work-form' : 'create-work-form'}
           aria-busy={!!busy}
           onSubmit={submit}
-          noValidate={isQuick}
+          noValidate={isQuick || wizard}
           onKeyDown={(e) => {
             if (!e.nativeEvent.isComposing && !confirm && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               e.preventDefault();
@@ -2377,6 +2514,14 @@ function NewWorkForm({
                     <ArrowLeft size={14} aria-hidden /> 返回我的工作
                   </button>
                   <h1>新建工作</h1>
+                </div>
+              )}
+              {wizard && carried && (
+                <div className="wc-carried" role="status">
+                  已带入草稿 ·{' '}
+                  <button type="button" onClick={resetDraft}>
+                    重置
+                  </button>
                 </div>
               )}
               <div className="wc-scroll" ref={body} inert={!!busy}>

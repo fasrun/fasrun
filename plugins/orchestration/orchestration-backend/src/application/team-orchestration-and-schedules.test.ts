@@ -12,6 +12,8 @@ import { registerOrchestrationRoutes } from './orchestration-routes.js';
 import {
   createScheduleRuleService,
   isValidCronExpression,
+  matchesCronAt,
+  scheduleDue,
   registerDbosScheduledRuleTrigger,
 } from './schedule-rule-service.js';
 import { createTeamOrchestrationService } from './team-orchestration-service.js';
@@ -1317,4 +1319,27 @@ describe('registerOrchestrationRoutes HTTP contract & error mapping', () => {
     expect(lowRes.enteredClarificationLoop).toBe(true);
     expect(lowRes.work.status).toBe('waiting_human_gate');
   });
+});
+
+it('matches local Cron minutes including lists, ranges, DST and Sunday, rejects invalid inputs and suppresses repeat scans', () => {
+  const now = new Date('2026-07-05T01:15:43Z');
+  expect(matchesCronAt('*/15 7-9 * 1,7 7', now, 'Asia/Taipei')).toBe(true);
+  expect(matchesCronAt('15 9 * * 0', now, 'UTC')).toBe(false);
+  expect(matchesCronAt('15 21 4 7 *', now, 'America/New_York')).toBe(true);
+  for (const bad of [
+    '*/0 * * * *',
+    '60 9 * * *',
+    '1 25 * * *',
+    '1 2 0 * *',
+    '* * * 13 *',
+    '* * * * 8',
+    '* * * *',
+    '5-1 * * * *',
+  ])
+    expect(matchesCronAt(bad, now, 'UTC')).toBe(false);
+  expect(matchesCronAt('* * * * *', now, 'Invalid/timezone')).toBe(false);
+  const rule = { enabled: true, cronExpr: '* * * * *', timezone: 'UTC', lastTriggeredAt: '2026-07-05T01:15:00Z' };
+  expect(scheduleDue(rule, now)).toBe(false);
+  expect(scheduleDue(rule, new Date('2026-07-05T01:16:00Z'))).toBe(true);
+  expect(scheduleDue({ ...rule, enabled: false, lastTriggeredAt: null }, now)).toBe(false);
 });

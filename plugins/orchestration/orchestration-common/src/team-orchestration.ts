@@ -203,8 +203,20 @@ export interface WorkCreateOptions {
   };
   branch: string | null;
   supportsPoolScope?: boolean;
+  ticketProviders?: string[];
+  repairPolicy?: { autoRepair: boolean; maxRepairs: number };
   references: {
     kind: NonNullable<WorkLaunch['reference']>['kind'];
+    provider?: string;
+    externalUrl?: string;
+    serviceAccountId?: string;
+    cronExpr?: string;
+    timezone?: string;
+    sourceSystem?: string;
+    matchLabels?: readonly string[];
+    receiveMode?: 'off' | 'observe' | 'auto';
+    dedupKey?: string;
+    processTemplateId?: string | null;
     workType?: WorkType;
     specLevel?: WorkLaunch['specLevel'];
     id: string;

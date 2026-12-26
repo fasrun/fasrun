@@ -1,4 +1,5 @@
 // C10 Proactive Work Management Page: proactive work rules, org/team 3-tier receive modes (off/observe/auto) with org_admin confirmation dialog & audit notice, and observation records convert-to-work / ignore loop (SF-9 T009, D-3, D-8, R-orchestration-011, R-entry-010, TC-UI-009).
+import { AutomationPanel, type AutomationApi } from './AutomationPanel.js';
 import { useState } from 'react';
 import { Activity, AlertTriangle, Button, Card, CheckCircle2, ShieldCheck, TabularNumber } from '@fasrun/ui';
 
@@ -29,6 +30,7 @@ export interface ProactiveObservationView {
 }
 
 export interface AdminProactiveWorkPageProps {
+  readonly automation?: AutomationApi;
   readonly readOnly?: boolean;
   readonly orgName?: string;
   readonly teamName?: string;
@@ -109,7 +111,11 @@ export const XINGHE_PROACTIVE_OBSERVATIONS: readonly ProactiveObservationView[] 
   },
 ];
 
-export function AdminProactiveWorkPage({
+export function AdminProactiveWorkPage(props: AdminProactiveWorkPageProps) {
+  if (props.automation) return <AutomationPanel key={props.automation.scope} api={props.automation} />;
+  return <ProactiveOverview {...props} />;
+}
+function ProactiveOverview({
   readOnly = false,
   orgName = '星河科技',
   teamName = '业务研发组',

@@ -61,20 +61,28 @@ export function ComposerStep({
 }
 
 function BudgetSummary({ teamId, load }: { teamId: string; load: CreateWorkPageProps['loadBudget'] }) {
+  const [state, setState] = useState<'loading' | 'error' | 'ready'>('loading');
   const [budget, setBudget] = useState<Awaited<ReturnType<NonNullable<typeof load>>>>();
   useEffect(() => {
     if (!load) return;
+    setState('loading');
     const controller = new AbortController();
     void load(teamId, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setBudget(value);
+        if (!controller.signal.aborted) {
+          setBudget(value);
+          setState('ready');
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setBudget(undefined);
+        if (!controller.signal.aborted) setState('error');
       });
     return () => controller.abort();
   }, [teamId, load]);
-  if (!load || !budget) return <div>预算预估暂不可用</div>;
+  if (!load) return <div>无预算查看权限，不影响发起</div>;
+  if (state === 'loading') return <div>正在读取预算…</div>;
+  if (state === 'error') return <div>预算读取失败，不影响发起</div>;
+  if (!budget) return <div>未设置硬性预算限额</div>;
   const remaining = Math.max(0, Math.min(100, 100 - Math.round(budget.used)));
   return (
     <>
@@ -515,7 +523,8 @@ export const composerStyles = `
    & .wc-ticket-picker [role=group]{display:flex;gap:6px;flex-wrap:wrap;max-height:120px;overflow:auto}
    & .wc-ticket-picker button{background:transparent;color:inherit;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font:400 11.5px/16px var(--composer-font);cursor:pointer;max-width:100%;overflow-wrap:anywhere}
    & .wc-ticket-picker [role=group]:not(:first-child) button{font:400 12px/16px var(--wizard-mono);padding:3px 8px;border-radius:6px;color:var(--fasrun-color-text-primary)}
-   & .wc-ticket-picker [role=group] button:is(:hover,[aria-pressed=true]){border-color:var(--fasrun-brand-600);background:var(--fasrun-brand-50);color:var(--fasrun-brand-600);font-weight:600}
+   & .wc-ticket-picker [role=group] button:is(:enabled:hover,[aria-pressed=true]){border-color:var(--fasrun-brand-600);background:var(--fasrun-brand-50);color:var(--fasrun-brand-600);font-weight:600}
+   & .wc-ticket-picker button:disabled{cursor:not-allowed;color:var(--wizard-hint)}
    & .wc-ticket-picker label{display:flex;align-items:center;gap:7px;font:400 12px/20px var(--composer-font)}
    & .wc-ticket-picker input[type=checkbox]{width:14px;height:14px;margin:3px 3px 3px 4px}
    & .wc-chat-info{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:8px;font-size:12px;color:var(--fasrun-color-warning);background:color-mix(in srgb,var(--fasrun-color-warning-bg) 37%,transparent)}

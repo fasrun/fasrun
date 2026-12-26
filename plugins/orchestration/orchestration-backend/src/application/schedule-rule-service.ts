@@ -9,6 +9,7 @@ import {
   computeStructureSignature,
   CreateScheduleRuleInputSchema,
   UpdateScheduleRuleInputSchema,
+  type WorkRecord,
   type ScheduleRuleRecord,
   type ScheduleTriggerOutcome,
 } from '@fasrun/plugin-orchestration-common';
@@ -17,21 +18,91 @@ import type { OrchestrationRepository } from '../infrastructure/orchestration-re
 import { buildDefaultFrontPhasePlan } from './intake-service.js';
 
 const TERMINAL_WORK_STATUSES = new Set(['completed', 'failed', 'cancelled']);
-const CRON_FIELD_PATTERN = /^(\*|\d+|\d+-\d+|\*\/\d+|\d+\/\d+|\d+(,\d+)+)$/;
 
-/** Validates standard 5-field cron expressions (`min hour dom mon dow`). */
-export function isValidCronExpression(expr: string): boolean {
-  const parts = expr.trim().split(/\s+/);
-  if (parts.length !== 5) return false;
-  return parts.every((field) => CRON_FIELD_PATTERN.test(field));
+function parseCron(expr: string) {
+  const fields = expr.trim().split(/\s+/);
+  if (fields.length !== 5) return;
+  const sets: Set<number>[] = [];
+  const bounds = [
+    [0, 59],
+    [0, 23],
+    [1, 31],
+    [1, 12],
+    [0, 7],
+  ] as const;
+  for (const [index, [min, max]] of bounds.entries()) {
+    const values = new Set<number>();
+    for (const part of fields[index]!.split(',')) {
+      const match = /^(\*|\d+)(?:-(\d+))?(?:\/(\d+))?$/.exec(part);
+      if (!match || (match[1] === '*' && match[2])) return;
+      const start = match[1] === '*' ? min : Number(match[1]);
+      const end = Number(match[2] ?? (match[1] === '*' || match[3] ? max : start));
+      const step = Number(match[3] ?? 1);
+      if (start < min || start > end || end > max || step < 1 || !Number.isSafeInteger(step)) return;
+      for (let v = start; v <= end; v += step) values.add(index === 4 && v === 7 ? 0 : v);
+    }
+    sets.push(values);
+  }
+  return { sets, fields };
+}
+export function isValidCronExpression(expr: string) {
+  return !!parseCron(expr);
+}
+function formatter(timeZone: string) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  });
+}
+export function matchesCronAt(expr: string, date: Date, timezone: string) {
+  const parsed = parseCron(expr);
+  if (!parsed || !Number.isFinite(date.getTime())) return false;
+  try {
+    const parts = Object.fromEntries(
+      formatter(timezone)
+        .formatToParts(date)
+        .map((p) => [p.type, Number(p.value)]),
+    );
+    const dow = new Date(Date.UTC(parts['year']!, parts['month']! - 1, parts['day'])).getUTCDay();
+    const { sets, fields } = parsed;
+    const domOk = sets[2]!.has(parts['day']!),
+      dowOk = sets[4]!.has(dow);
+    // Cron uses OR when both day fields are restricted.
+    return (
+      sets[0]!.has(parts['minute']!) &&
+      sets[1]!.has(parts['hour']!) &&
+      sets[3]!.has(parts['month']!) &&
+      (fields[2]!.startsWith('*') || fields[4]!.startsWith('*') ? domOk && dowOk : domOk || dowOk)
+    );
+  } catch {
+    return false;
+  }
+}
+export function scheduleDue(
+  rule: Pick<ScheduleRuleRecord, 'enabled' | 'lastTriggeredAt' | 'cronExpr' | 'timezone'>,
+  now: Date,
+) {
+  return (
+    rule.enabled &&
+    (!rule.lastTriggeredAt ||
+      Math.floor(Date.parse(rule.lastTriggeredAt) / 60000) !== Math.floor(now.getTime() / 60000)) &&
+    matchesCronAt(rule.cronExpr, now, rule.timezone)
+  );
 }
 
 export interface CreateScheduleRuleServiceOptions {
+  readonly onWorkCreated?: (work: WorkRecord, rule: ScheduleRuleRecord) => Promise<void>;
+  readonly resolveWorkflow?: (rule: ScheduleRuleRecord) => Promise<string | undefined>;
   readonly repository: OrchestrationRepository;
   readonly authorizationService: AuthorizationService;
   readonly audit: AuditService;
   /** Verifies that `serviceAccountId` exists and is active in `orgId`. */
-  readonly verifyActiveServiceAccount?: (orgId: string, serviceAccountId: string) => Promise<boolean>;
+  readonly verifyActiveServiceAccount?: (orgId: string, serviceAccountId: string, teamId: string) => Promise<boolean>;
   /** Checks whether `teamId` still has pending-decision capacity for scheduled works. */
   readonly checkTeamPendingCapacity?: (
     orgId: string,
@@ -45,14 +116,25 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
   const clock = options.clock ?? (() => new Date());
   const verifyActiveServiceAccount = options.verifyActiveServiceAccount ?? (() => Promise.resolve(true));
 
-  const assertCronAndServiceAccount = async (orgId: string, cronExpr: string, serviceAccountId: string) => {
+  const assertCronAndServiceAccount = async (
+    orgId: string,
+    cronExpr: string,
+    serviceAccountId: string,
+    teamId: string,
+    timezone: string,
+  ) => {
+    try {
+      formatter(timezone);
+    } catch {
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无效时区');
+    }
     if (!isValidCronExpression(cronExpr)) {
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `Invalid 5-field cron expression "${cronExpr}"`, {
         cronExpr,
         problemCode: 'orchestration.invalid_cron_expr',
       });
     }
-    const saActive = await verifyActiveServiceAccount(orgId, serviceAccountId);
+    const saActive = await verifyActiveServiceAccount(orgId, serviceAccountId, teamId);
     if (!saActive) {
       throw new FasrunError(
         ErrorCodes.VALIDATION_FAILED,
@@ -68,7 +150,13 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
   return {
     async createRule(input): Promise<ScheduleRuleRecord> {
       const parsed = CreateScheduleRuleInputSchema.parse(input.payload);
-      await assertCronAndServiceAccount(input.orgId, parsed.cronExpr, parsed.serviceAccountId);
+      await assertCronAndServiceAccount(
+        input.orgId,
+        parsed.cronExpr,
+        parsed.serviceAccountId,
+        parsed.teamId,
+        parsed.timezone,
+      );
 
       // Creating a schedule rule by a team lead serves as explicit pre-authorization (R-orchestration-010.S1).
       const preAuth = await options.authorizationService.createRecord({
@@ -140,8 +228,14 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
       const parsed = UpdateScheduleRuleInputSchema.parse(input.payload);
       const nextCron = parsed.cronExpr ?? existing.cronExpr;
       const nextSa = parsed.serviceAccountId ?? existing.serviceAccountId;
-      if (parsed.cronExpr !== undefined || parsed.serviceAccountId !== undefined) {
-        await assertCronAndServiceAccount(input.orgId, nextCron, nextSa);
+      if (parsed.timezone !== undefined || parsed.cronExpr !== undefined || parsed.serviceAccountId !== undefined) {
+        await assertCronAndServiceAccount(
+          input.orgId,
+          nextCron,
+          nextSa,
+          existing.teamId,
+          parsed.timezone ?? existing.timezone,
+        );
       }
 
       const updated = (await options.repository.updateScheduleRule({
@@ -255,7 +349,7 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
       }
 
       // 3) Verify service account is still active before triggering.
-      const saActive = await verifyActiveServiceAccount(input.orgId, rule.serviceAccountId);
+      const saActive = await verifyActiveServiceAccount(input.orgId, rule.serviceAccountId, rule.teamId);
       if (!saActive) {
         throw new FasrunError(
           ErrorCodes.CONFLICT,
@@ -270,6 +364,7 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
 
       // 4) Create scheduled work triggered by service account, strictly using team_api, citing pre-authorization record.
       const now = clock();
+      const processTemplateId = rule.processTemplateId ?? (await options.resolveWorkflow?.(rule)) ?? null;
       const createdWork = await options.repository.insertWork({
         orgId: input.orgId,
         projectId: rule.projectId,
@@ -280,16 +375,16 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
         callMode: 'team_api',
         teamId: rule.teamId,
         repo: rule.repo,
-        processTemplateId: rule.processTemplateId,
+        processTemplateId,
         scheduleRuleId: rule.id,
-        status: 'front_running',
+        status: options.onWorkCreated ? 'waiting_human_gate' : 'front_running',
         phase: 'front',
         triggerMemberId: rule.serviceAccountId,
         authorizationRecordId: rule.preAuthorizationRecordId,
         createdBy: rule.serviceAccountId,
       });
 
-      const frontPlan = buildDefaultFrontPhasePlan(rule.processTemplateId ?? 'wf-front-1.0.0');
+      const frontPlan = buildDefaultFrontPhasePlan(processTemplateId ?? 'wf-front-1.0.0');
       const frontCfv = await options.repository.appendControlFlowVersion({
         orgId: input.orgId,
         workId: createdWork.id,
@@ -331,6 +426,7 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
         },
       );
 
+      await options.onWorkCreated?.(updatedWork, updatedRule);
       return {
         status: 'triggered',
         rule: updatedRule,

@@ -43,6 +43,8 @@ export {
 export {
   createScheduleRuleService,
   isValidCronExpression,
+  matchesCronAt,
+  scheduleDue,
   registerDbosScheduledRuleTrigger,
   type CreateScheduleRuleServiceOptions,
 } from './application/schedule-rule-service.js';

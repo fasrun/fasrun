@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { PortalAuthSession } from './auth.js';
+import { preferenceKey } from './web/shell/language.js';
 import { PortalWorkbenchApp } from './web/PortalWorkbenchApp.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -933,6 +934,7 @@ it.each(['light', 'dark'] as const)(
       expect((get('create-work-title') as HTMLInputElement).value).toBe('展开后沿用标题');
       await press(el.querySelector<HTMLElement>('.composer-quick .wc-link'));
       expect(el.querySelector('.composer-wizard')).toBeTruthy();
+      expect(el.querySelector('.wc-carried')?.textContent).toContain('已带入草稿 · 重置');
       expect(wouldWarnOnLeave()).toBe(true);
       expect((get('create-work-title') as HTMLInputElement).value).toBe('展开后沿用标题');
       await press(el.querySelector<HTMLElement>('.wc-page-title button'));
@@ -951,6 +953,7 @@ it.each(['light', 'dark'] as const)(
       await click('新建工作');
       expect((get('create-work-title') as HTMLInputElement).value).toBe('展开后沿用标题');
       expect((get('create-work-goal') as HTMLTextAreaElement).value).toBe('- [x] 保留验收条件');
+      expect(el.querySelector('.wc-carried')?.textContent).toContain('已带入草稿');
       await press(el.querySelector<HTMLElement>('.wc-page-title button'));
       await click('放弃并离开');
       expect(el.querySelector('.wl-grid')).toBe(list);
@@ -985,11 +988,17 @@ it.each(['light', 'dark'] as const)(
       await press(el.querySelector<HTMLElement>('[aria-label=来源] button:last-child'));
       const previewKey = el.querySelector('.wc-rule-info span:last-child strong')?.textContent;
       expect(previewKey).toBeTruthy();
+      const preference = preferenceKey(active) + '.quick.';
+      const repoKey = preference + 'repo.' + repos.find((r) => r.repo === repo)!.teamId;
+      localStorage.removeItem(repoKey);
+      localStorage.removeItem(preference + 'callMode');
       await submit('title', '确认订单状态');
       expect((get('create-work-title') as HTMLInputElement).value).toBe('确认订单状态');
       await submit('title', '确认订单状态');
       expect(wouldWarnOnLeave()).toBe(false);
       expect(workKeys[0]).toBe(previewKey);
+      expect(localStorage.getItem(repoKey)).toBe(repo);
+      expect(localStorage.getItem(preference + 'callMode')).toBe('team_api');
       expect(workKeys).toEqual([workKeys[0], workKeys[0]]);
       expect(el.querySelector('.wl-grid')).toBe(list);
       expect(get('page-work-detail')?.textContent).toContain('auth_1');
