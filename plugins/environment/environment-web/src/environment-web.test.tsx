@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  type MemberMachineItem,
   AdminNodesPage,
   MemberMachinesPage,
   XINGHE_MEMBER_OWNED_MACHINES,
@@ -151,8 +152,10 @@ it('B11 filters visible machines, paginates, loads bounded history and only edit
     await click('.text-action-btn');
     await click('.btn-danger-soft');
     expect(onRemove).not.toHaveBeenCalled();
+    expect(container.querySelector<HTMLButtonElement>('.k-modal .btn-danger-soft')?.disabled).toBe(true);
+    await click('.k-modal .pool-tags button');
     await click('.k-modal .btn-danger-soft');
-    expect(onRemove).toHaveBeenCalledWith('m0', 3);
+    expect(onRemove).toHaveBeenCalledWith('m0', 3, '设备退役');
     expect(
       (await axe.run(container)).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
     ).toEqual([]);
@@ -681,6 +684,186 @@ it('shows the persisted template code instead of the primary key', () => {
   try {
     expect(container.textContent).toContain('模板标识：ENV-001');
     expect(container.textContent).not.toContain(item.id);
+  } finally {
+    unmount();
+  }
+});
+
+function poolFixture(extra: Partial<MemberMachineItem> = {}) {
+  const onRemove = vi.fn(async () => {}),
+    onSave = vi.fn(async () => {});
+  const { container, unmount } = renderElement(
+    <MemberMachinesPage
+      memberDisplayName="甲"
+      orgName="组织"
+      availableTeams={['研发']}
+      policy={{ minSupportedVersion: '0.1.0' }}
+      machines={[
+        {
+          ...XINGHE_MEMBER_OWNED_MACHINES[0]!,
+          nodeCode: 'NOD-041',
+          nodeId: 'node41',
+          servedTeams: ['研发'],
+          owned: true,
+          revision: 3,
+          maxConcurrency: 2,
+          activeRuns: 1,
+          labels: { os: 'darwin', gpu: 'm4' },
+          cachedRepos: ['org/project'],
+          certFingerprint: 'sha256:abc',
+          offlineSpoolPendingCount: 3,
+          lastAckSeq: 42,
+          executorDetails: [
+            {
+              executor: 'codex',
+              version: '1.0.0',
+              personalSubscriptionLoggedIn: true,
+              models: [{ id: 'gpt-5-codex', label: 'Coding', supportedEfforts: ['high'] }],
+            },
+          ],
+          ...extra,
+        },
+      ]}
+      onRemove={onRemove}
+      onSave={onSave}
+    />,
+  );
+  function click(selector: string) {
+    act(() => {
+      container.querySelector<HTMLElement>(selector)!.click();
+    });
+  }
+  function type(selector: string, value: string) {
+    const input = container.querySelector<HTMLInputElement>(selector)!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  return { container, unmount, onRemove, onSave, click, type };
+}
+it('按 / 搜索模型与能力，展示槽位与排空状态、目录和证书遥测', () => {
+  const { container, unmount, click, type } = poolFixture({ paused: true });
+  try {
+    expect(container.querySelectorAll('.pool-kpis article')).toHaveLength(4);
+    expect(container.querySelector('tbody')?.textContent).toContain('排空中');
+    expect(container.querySelector('.machine-slots')?.textContent).toBe('1/2');
+    const search = container.querySelector('input[type=search]')!;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }));
+    expect(document.activeElement).toBe(search);
+    for (const query of ['gpu=m4', 'gpt-5-codex', 'gpu=unknown']) {
+      type('input[type=search]', query);
+      expect(container.querySelectorAll('tbody tr')).toHaveLength(query === 'gpu=unknown' ? 0 : 1);
+    }
+    type('input[type=search]', '');
+    click('tbody tr');
+    for (const label of ['本机个人订阅已登录', 'Coding', 'high', 'org/project', '恢复接收新执行'])
+      expect(container.querySelector('dialog')?.textContent).toContain(label);
+    click('.drawer-tab:nth-child(3)');
+    for (const label of ['sha256:abc', '离线待补发 3 条', '42'])
+      expect(container.querySelector('dialog')?.textContent).toContain(label);
+  } finally {
+    unmount();
+  }
+});
+it('活跃时阻断解绑，排空只使用已保存设置', async () => {
+  const { container, unmount, click, onRemove, onSave, type } = poolFixture();
+  try {
+    click('.text-action-btn');
+    type('[aria-label="标签值 1"]', 'newgpu');
+    click('.btn-danger-soft');
+    expect(container.querySelector<HTMLButtonElement>('.k-modal .btn-danger-soft')?.disabled).toBe(true);
+    await act(async () => {
+      click('.k-modal .btn-primary');
+      await Promise.resolve();
+    });
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledWith('node41', {
+      revision: 3,
+      teamIds: ['研发'],
+      enabledCallModes: ['personal_subscription', 'team_api'],
+      paused: true,
+    });
+  } finally {
+    unmount();
+  }
+});
+it('编辑能力标签保留版本并拒绝系统键', async () => {
+  const { container, unmount, click, onSave, type } = poolFixture();
+  try {
+    click('.text-action-btn');
+    type('[aria-label="标签键 1"]', 'os');
+    expect(container.querySelector<HTMLButtonElement>('.drawer-footer .btn-primary')?.disabled).toBe(true);
+    type('[aria-label="标签键 1"]', 'chip');
+    await act(async () => {
+      click('.drawer-footer .btn-primary');
+      await Promise.resolve();
+    });
+    expect(onSave).toHaveBeenCalledWith('node41', expect.objectContaining({ revision: 3, labels: { chip: 'm4' } }));
+  } finally {
+    unmount();
+  }
+});
+it('预检复用路由策略，冷却降级、标签淘汰与预算挂起均可解释', () => {
+  const { container, unmount, click, type } = poolFixture({
+    personalQuotaCooldownUntil: new Date(Date.now() + 120000).toISOString(),
+  });
+  try {
+    click('.page-header-right .btn-secondary');
+    const result = () => container.querySelector('.pool-result')?.textContent;
+    expect(result()).toContain('冷却自动降级团队 API');
+    expect(result()).toContain('balanced');
+    click('.k-modal input[type=checkbox]');
+    expect(result()).toContain('quota_exhausted');
+    type('.k-modal input[placeholder]', 'os=linux');
+    expect(result()).toContain('no_matching_labels');
+    click('.k-modal label:last-child input[type=checkbox]');
+    expect(result()).toContain('budget_hold');
+  } finally {
+    unmount();
+  }
+});
+it.each([{ version: '0.0.1' }, { paused: true }, { activeRuns: 2 }])('预检阻断不兼容、排空与满载节点 %o', (extra) => {
+  const { container, unmount, click } = poolFixture(extra);
+  try {
+    click('.page-header-right button:nth-last-child(2)');
+    expect(container.querySelector('.pool-result')?.textContent).toContain(
+      'activeRuns' in extra ? 'concurrency_full' : 'no_online_node',
+    );
+  } finally {
+    unmount();
+  }
+});
+
+it('调度预检按签发人隔离个人订阅，重试时提升档位', () => {
+  const { container, unmount, click } = poolFixture();
+  try {
+    click('.page-header-right .btn-secondary');
+    const result = () => container.querySelector('.pool-result')?.textContent;
+    expect(result()).toContain('个人订阅');
+    const chooseSecond = (name: string) => {
+      click('.k-modal [role=combobox][aria-label="' + name + '"]');
+      click('.k-modal [role=option]:nth-child(2)');
+    };
+    chooseSecond('触发成员');
+    expect(result()).toContain('团队 API');
+    expect(result()).not.toContain('个人订阅');
+    chooseSecond('重试次序');
+    expect(result()).toContain('frontier');
+  } finally {
+    unmount();
+  }
+});
+it('暂停和排空状态独立显示，允许恢复无团队的签发人节点', async () => {
+  const { container, unmount, click, onSave } = poolFixture({ teamIds: [], activeRuns: 0, paused: true });
+  try {
+    expect(container.querySelector('tbody')?.textContent).toContain('已暂停接单');
+    click('tbody tr');
+    await act(async () => {
+      click('.drawer-footer .btn-secondary');
+      await Promise.resolve();
+    });
+    expect(onSave).toHaveBeenCalledWith('node41', expect.objectContaining({ paused: false, revision: 3 }));
   } finally {
     unmount();
   }

@@ -130,6 +130,7 @@ export {
 } from './infrastructure/node-grpc-server.js';
 export {
   createSchedulerRepository,
+  readActiveConcurrency,
   type ClaimAndUpsertRunInput,
   type SchedulerRepository,
   type SchedulerTxRepository,

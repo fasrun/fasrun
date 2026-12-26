@@ -376,8 +376,10 @@ describe('FASRUN-NODE-SVC mTLS gRPC stream, sequence resume, heartbeat timeout, 
     clients.push(first);
     await first.start();
     const nodeId = await first.waitForConnected();
-    for (let i = 0; i < 5; i++) first.sendFrame({ kind: 'heartbeat' });
+    for (let i = 0; i < 5; i++) first.sendFrame({ kind: 'heartbeat', payload: { offlineSpoolPendingCount: i } });
     await waitFor(() => received.length === 5 && first.getBufferState().unackedCount === 0);
+    expect(server.nodeTelemetry(options.orgId, nodeId)).toEqual({ lastAckSeq: 5, offlineSpoolPendingCount: 4 });
+    expect(server.nodeTelemetry(newId('org'), nodeId)).toBeUndefined();
     // A dispatch with a lost ACK belongs only to the old process.
     first.setDropNextAcks(1);
     server.sendToNode(nodeId, { kind: 'dispatch', runId: newId('run') });

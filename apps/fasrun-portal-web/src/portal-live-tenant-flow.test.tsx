@@ -218,6 +218,12 @@ it.each(['light', 'dark'] as const)(
           });
         if (path.endsWith('/machines'))
           return respond({
+            concurrencyLimits: {
+              teamMaxConcurrency: 7,
+              orgMaxConcurrency: 23,
+              orgActiveRuns: 3,
+              activeRunsByTeam: { 'team-a': 1 },
+            },
             items:
               active.orgId === org.orgId && works.length
                 ? [
@@ -226,6 +232,17 @@ it.each(['light', 'dark'] as const)(
                       nodeCode: 'NOD-001',
                       hostname: 'runner-orders',
                       executors: ['agy 1.2.3', 'codex 0.42.0'],
+                      activeRuns: 1,
+                      maxConcurrency: 3,
+                      paused: true,
+                      executorDetails: [
+                        {
+                          executor: 'codex',
+                          version: '0.42.0',
+                          models: [{ id: 'gpt-5-codex' }],
+                          personalSubscriptionLoggedIn: false,
+                        },
+                      ],
                       teamIds: ['team-a'],
                       owned: true,
                       ownerName: '本人',
@@ -1274,6 +1291,8 @@ it.each(['light', 'dark'] as const)(
         await Promise.resolve();
       });
       expect(get('page-member-machines')?.textContent).toContain('runner-orders');
+      for (const label of ['调度匹配预检', '排空中', 'Codex 1', '1/3', '3/23'])
+        expect(get('page-member-machines')?.textContent).toContain(label);
       for (const page of ['analytics', 'costs', 'activity']) {
         await act(async () => {
           get('nav-item-insight.nav.workbench.' + page)!.click();

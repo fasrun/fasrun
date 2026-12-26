@@ -7,7 +7,7 @@ import type {
 } from '@fasrun/plugin-identity-common';
 import { currentUserName, personName } from '../member-display.js';
 import type { CreateWorkFormValues, CreateWorkPageProps, InspectorContext } from '@fasrun/plugin-orchestration-web';
-import type { MachineList, MachineRun } from '@fasrun/plugin-environment-web';
+import type { MachineList, MachineRun, MemberMachinesPageProps } from '@fasrun/plugin-environment-web';
 import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
 import { adminData, adminLists, searchTraces, type Runtime } from './admin.js';
@@ -246,6 +246,8 @@ async function request<T>(
         code: typeof code === 'string' ? code : undefined,
       });
     }
+    if (response.status === 409 && url.startsWith('/api/environment/v1/machines/'))
+      throw Object.assign(Error('节点配置或执行状态已变更，请刷新后重试。'), { status: 409 });
     if (response.status === 409 && url.startsWith(works + '/') && url.endsWith('/details')) {
       if (
         response.headers.get('content-type')?.includes('json') &&
@@ -867,15 +869,23 @@ export const portalApi = {
   machineRuns: async (id: string, signal: AbortSignal) =>
     (await request<{ items: MachineRun[] }>('/api/environment/v1/machines/' + encodeURIComponent(id) + '/runs', signal))
       .items,
+  machinePool: (signal: AbortSignal) => request<MachineList>('/api/environment/v1/machines', signal),
   pollMachines: async (signal: AbortSignal) =>
     (await request<MachineList>('/api/environment/v1/machines', signal)).items,
   machineJoinToken: (teamId: string | null) =>
     request<{ token: string; expiresAt: string }>('/api/environment/v1/machines/join-token', undefined, { teamId }),
-  machineSave: (id: string, input: object) =>
-    request('/api/environment/v1/machines/' + encodeURIComponent(id) + '/settings', undefined, input),
-  machineRemove: (id: string, revision: number) =>
+  machineSave: (id: string, input: Parameters<NonNullable<MemberMachinesPageProps['onSave']>>[1]) =>
+    request(
+      '/api/environment/v1/machines/' + encodeURIComponent(id) + '/settings',
+      undefined,
+      input.paused === undefined ? input : { paused: input.paused, revision: input.revision },
+      undefined,
+      'PATCH',
+    ),
+  machineRemove: (id: string, revision: number, reason: string) =>
     request('/api/environment/v1/machines/' + encodeURIComponent(id) + '/remove', undefined, {
       confirmed: true,
+      reason,
       revision,
     }),
   saveProcess: (input: object) => request(knowledge + 'processes', undefined, input),

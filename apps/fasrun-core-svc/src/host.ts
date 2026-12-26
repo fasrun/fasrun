@@ -39,6 +39,7 @@ import { join } from 'node:path';
 import {
   evaluateNodeVersionPolicy,
   MemberNodeSettingsSchema,
+  isManagedNodeLabel,
   RemoveMemberNodeSchema,
   type ExecutionNodeRecord,
 } from '@fasrun/plugin-environment-common';
@@ -136,6 +137,8 @@ import {
 } from '@fasrun/plugin-entry-common';
 import {
   configureMemberNode,
+  readActiveConcurrency,
+  assertNoLocalCredentialFields,
   memberNodeRuns,
   latestWorkRuns,
   matchingExecutionWorkIds,
@@ -1497,9 +1500,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     assembled.server.get(listPath, machineAccess('List owned and shared execution nodes'), async (request, reply) => {
       if (!request.fasrunPrincipal) return reply.status(401).send();
       const { orgId, memberId, visible, teams, visibleIds } = await machineScope(request);
-      const [nodes, members] = await Promise.all([
+      const [nodes, members, usage] = await Promise.all([
         environmentRepository.listNodes(orgId),
         identityDirectoryRepo.listMembers(orgId),
+        readActiveConcurrency(envDb, orgId),
       ]);
       const names = new Map(members.map((m) => [m.id, m.name]));
       const visibleNodes = nodes.filter(visible);
@@ -1528,6 +1532,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           nodeId: n.id,
           nodeCode: n.nodeCode,
           hostname: n.name,
+          labels: Object.fromEntries(
+            Object.entries(n.labels).filter(([key]) => key === 'os' || key === 'arch' || isManagedNodeLabel(key)),
+          ),
+          executorDetails: n.executors.map((e) => ({
+            executor: e.executor,
+            version: e.version,
+            models: e.models ?? [],
+            personalSubscriptionLoggedIn: owned && e.personalSubscriptionLoggedIn,
+          })),
           runtimeLabels: Object.fromEntries(
             Object.entries(n.labels).filter(([key]) => ['node', 'go', 'postgres', 'chrome'].includes(key)),
           ),
@@ -1553,6 +1566,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           ...(owned
             ? {
                 revision: n.settingsRevision ?? 0,
+                customLabelKeys: n.labels['fasrun.memberLabels']?.split(',').filter(Boolean) ?? [],
+                personalQuotaCooldownUntil: n.personalQuotaCooldownUntil,
+                cachedRepos: n.cachedRepos.filter((path) => /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+$/.test(path)),
+                certFingerprint: 'sha256:' + createHash('sha256').update(n.certFingerprint).digest('hex').slice(0, 16),
+                ...(nodeGrpcServer?.nodeTelemetry(orgId, n.id) ?? { lastAckSeq: null, offlineSpoolPendingCount: null }),
                 executors: n.executors.map((x) => x.executor + ' ' + x.version),
                 executorModelCounts: Object.fromEntries(
                   n.executors.filter((x) => x.models).map((x) => [x.executor, x.models!.length]),
@@ -1565,6 +1583,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       });
       return {
         items,
+        concurrencyLimits: {
+          teamMaxConcurrency,
+          orgMaxConcurrency,
+          orgActiveRuns: usage.orgActiveRuns,
+          activeRunsByTeam: Object.fromEntries(visibleIds.map((id) => [id, usage.activeRunsByTeam[id] ?? 0])),
+        },
         teams: teams.map((t) => ({ teamId: t.id, name: t.name })),
         versionPolicy: (await distribution.release()).nodeVersionPolicy,
         npm: distribution.npm,
@@ -1598,9 +1622,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     );
   }
-  for (const remove of [false, true]) {
-    assembled.server.post(
-      machinePath + '/:id/' + (remove ? 'remove' : 'settings'),
+  const memberPatch = MemberNodeSettingsSchema.partial({ teamIds: true, enabledCallModes: true }).refine(
+    (input) => Object.keys(input).length > 1,
+  );
+  for (const [method, path, remove] of [
+    ['post', machinePath + '/:id/remove', true],
+    ['post', machinePath + '/:id/settings', false],
+    ['patch', machinePath + '/:id/settings', false],
+    ['patch', '/api/environment/v1/nodes/:id', false],
+    ['delete', '/api/environment/v1/nodes/:id', true],
+  ] as const) {
+    assembled.server[method](
+      path,
       machineAccess(
         remove ? 'Revoke an idle owned node' : 'Update team and call mode settings of an owned node',
         true,
@@ -1628,7 +1661,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         )
           return reply.status(403).send();
         const ctx = { orgId, actorId: memberId, requestId };
+        try {
+          assertNoLocalCredentialFields(request.body);
+        } catch {
+          return reply.status(422).send({ detail: '禁止提交本机凭据或凭据路径。' });
+        }
         if (remove) {
+          if (n.activeRuns > 0) return reply.status(409).send({ detail: '节点有活跃执行，请先暂停排空。' });
           const parsed = RemoveMemberNodeSchema.safeParse(request.body);
           if (!parsed.success) return reply.status(422).send({ detail: '请明确确认解绑节点。' });
           try {
@@ -1636,7 +1675,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               orgId,
               nodeId: n.id,
               certFingerprint: n.certFingerprint,
-              reason: '机器主人确认解绑',
+              reason: parsed.data.reason ?? '机器主人确认解绑',
               revokedBy: memberId,
               ownerRevision: parsed.data.revision,
               clearTeamIds: true,
@@ -1654,20 +1693,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             throw error;
           }
         }
-        const parsed = MemberNodeSettingsSchema.safeParse(request.body);
-        if (!parsed.success) return reply.status(422).send({ detail: '请至少选择一个团队和一种调用方式。' });
+        const parsed = (method === 'patch' ? memberPatch : MemberNodeSettingsSchema).safeParse(request.body);
+        if (!parsed.success) return reply.status(422).send({ detail: '请核对节点标签、团队与调用方式。' });
+        // A partial admission change must not turn a personal node into an organization-wide API node.
+        if (!n.teamIds.length && !parsed.data.teamIds && parsed.data.enabledCallModes)
+          return reply.status(422).send({ detail: '请先选择服务团队。' });
         const allowed = new Set(teams.map((t) => t.id));
-        if ([...parsed.data.teamIds, ...n.teamIds].some((id) => !allowed.has(id))) return reply.status(403).send();
+        if ([...(parsed.data.teamIds ?? []), ...n.teamIds].some((id) => !allowed.has(id)))
+          return reply.status(403).send();
         const patch = {
           ...parsed.data,
-          teamIds: [...new Set(parsed.data.teamIds)],
-          enabledCallModes: [...new Set(parsed.data.enabledCallModes)],
+          teamIds: [...new Set(parsed.data.teamIds ?? n.teamIds)],
+          enabledCallModes: [...new Set(parsed.data.enabledCallModes ?? n.enabledCallModes)],
         };
         const updated = await configureMemberNode(envDb, orgId, memberId, n.id, patch);
         if (!updated) return reply.status(409).send({ detail: '节点配置已变更，请刷新后重试。' });
         await audit.record(ctx, 'environment.node.settings_updated', {
           nodeId: n.id,
           ...patch,
+          labels: Object.keys(patch.labels ?? {}),
           revision: updated.revision,
         });
         return updated;

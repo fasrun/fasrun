@@ -290,8 +290,44 @@ export const NodeStreamFrameSchema = z
   .strict();
 export type NodeStreamFrame = z.infer<typeof NodeStreamFrameSchema>;
 
+const FORBIDDEN_CREDENTIAL_VALUE_PATTERNS = [
+  /(?:^|[\s"'=:])~\/\.claude(?:\/|$)/i,
+  /(?:^|[\s"'=:])~\/\.codex(?:\/|$)/i,
+  /(?:^|[\s"'=:])~\/\.gemini(?:\/|$)/i,
+  /\/\.claude\/(?:credentials|auth|\.credentials)/i,
+  /\/\.codex\/(?:auth|credentials)/i,
+  /\/\.gemini\/(?:oauth_creds|credentials)/i,
+  /\/\.ssh\/id_/i,
+  /\/\.aws\/credentials/i,
+];
+
+export function isLocalCredentialPath(value: string) {
+  return FORBIDDEN_CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(value));
+}
+// Reserve admission, attested platform and credential-related fields for the runtime.
+export function isManagedNodeLabel(key: string) {
+  return (
+    /^[a-z0-9._-]+$/.test(key) &&
+    !['os', 'arch', '__proto__', 'constructor', 'prototype'].includes(key) &&
+    !key.startsWith('fasrun.') &&
+    !/(?:password|token|secret|credential|cookie|auth|private.key|api.key|apikey)/i.test(key)
+  );
+}
+export const MemberLabelsSchema = z
+  .record(
+    z.string().max(64).refine(isManagedNodeLabel),
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(160)
+      .refine((value) => !isLocalCredentialPath(value))
+      .regex(/^[^\r\n]+$/),
+  )
+  .refine((labels) => Object.keys(labels).length <= 64);
 export const MemberNodeSettingsSchema = z
   .object({
+    labels: MemberLabelsSchema.optional(),
     paused: z.boolean().optional(),
     name: z.string().trim().min(1).max(120).optional(),
     maxConcurrency: z.number().int().min(1).max(64).optional(),
@@ -301,5 +337,15 @@ export const MemberNodeSettingsSchema = z
   })
   .strict();
 export const RemoveMemberNodeSchema = z
-  .object({ confirmed: z.literal(true), revision: z.number().int().nonnegative() })
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .refine((value) => !isLocalCredentialPath(value))
+      .optional(),
+    confirmed: z.literal(true),
+    revision: z.number().int().nonnegative(),
+  })
   .strict();

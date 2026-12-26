@@ -19,6 +19,8 @@ import type {
   NodeStatus,
   QueueReason,
 } from '@fasrun/plugin-environment-common';
+import { MemberLabelsSchema } from '@fasrun/plugin-environment-common';
+import { assertNoLocalCredentialFields } from '../application/scheduler-policy.js';
 import { and, asc, desc, eq, gte, or, inArray, isNull, sql } from 'drizzle-orm';
 import { executionEnvTemplate, executionNode, executionRun, nodeCertificateRevocation } from './schema/index.js';
 
@@ -362,6 +364,13 @@ export function createEnvironmentRepository(
         // Admission is an owner setting. A new hello must neither set nor clear it.
         const labels = { ...input.declaration.labels };
         delete labels['fasrun.paused'];
+        delete labels['fasrun.memberLabels'];
+        const managed = existing?.labels['fasrun.memberLabels'];
+        if (existing && managed) {
+          labels['fasrun.memberLabels'] = managed;
+          for (const key of managed.split(','))
+            if (existing.labels[key] !== undefined) labels[key] = existing.labels[key];
+        }
         // Trust only the issuer or the authenticated peer certificate, never a node-supplied label.
         const expiry = input.certExpiresAt?.toISOString() ?? existing?.labels['fasrun.certExpiresAt'];
         if (expiry) labels['fasrun.certExpiresAt'] = expiry;
@@ -845,21 +854,37 @@ export async function configureMemberNode(
     revision: number;
     name?: string | undefined;
     maxConcurrency?: number | undefined;
+    labels?: Record<string, string> | undefined;
     paused?: boolean | undefined;
   },
 ) {
   return db.withOrg(orgId, async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'env_sched:' + orgId}))`);
+    let labels: Record<string, string> | undefined;
+    if (settings.labels !== undefined || settings.paused !== undefined) {
+      const [node] = await tx
+        .select({ labels: executionNode.labels })
+        .from(executionNode)
+        .where(
+          and(eq(executionNode.orgId, orgId), eq(executionNode.id, nodeId), eq(executionNode.ownerMemberId, memberId)),
+        )
+        .for('update');
+      if (!node) return undefined;
+      labels = { ...node.labels };
+      if (settings.labels !== undefined) {
+        assertNoLocalCredentialFields(settings.labels);
+        const custom = MemberLabelsSchema.parse(settings.labels);
+        for (const key of labels['fasrun.memberLabels']?.split(',') ?? []) delete labels[key];
+        Object.assign(labels, custom);
+        labels['fasrun.memberLabels'] = Object.keys(custom).join(',');
+      }
+      if (settings.paused) labels['fasrun.paused'] = 'true';
+      else if (settings.paused === false) delete labels['fasrun.paused'];
+    }
     const [row] = await tx
       .update(executionNode)
       .set({
-        ...(settings.paused === undefined
-          ? {}
-          : {
-              labels: settings.paused
-                ? sql`${executionNode.labels} || '{"fasrun.paused":"true"}'::jsonb`
-                : sql`${executionNode.labels} - 'fasrun.paused'`,
-            }),
+        ...(labels ? { labels } : {}),
         ...(settings.name ? { name: settings.name } : {}),
         ...(settings.maxConcurrency ? { maxConcurrency: settings.maxConcurrency } : {}),
         teamIds: settings.teamIds,
@@ -890,6 +915,9 @@ export async function memberNodeRuns(db: OrgScopedDatabaseService, orgId: string
         workId: executionRun.workId,
         status: executionRun.status,
         executionCode: executionRun.executionCode,
+        infraRetryCount: executionRun.infraRetryCount,
+        modelTier: executionRun.modelTier,
+        branch: executionRun.branchName,
         attemptNumber: executionRun.attemptNumber,
         startedAt: executionRun.startedAt,
         executor: executionRun.executorKey,

@@ -618,6 +618,8 @@ export function TenantPage(props: Props) {
           session.controlPlane ?? document.querySelector<HTMLMetaElement>('meta[name="fasrun-control-plane"]')?.content
         }
         machines={machines.items}
+        concurrencyLimits={machines.concurrencyLimits}
+        pollPool={portalApi.machinePool}
         teamOptions={machines.teams}
         availableTeams={machines.teams.map((t) => t.name)}
         policy={machines.versionPolicy}
@@ -644,7 +646,7 @@ export function TenantPage(props: Props) {
         }
         onRuns={portalApi.machineRuns}
         onSave={(id, input) => saveAndRefresh(portalApi.machineSave(id, input))}
-        onRemove={(id, rev) => saveAndRefresh(portalApi.machineRemove(id, rev))}
+        onRemove={(id, rev, reason) => saveAndRefresh(portalApi.machineRemove(id, rev, reason))}
       />
     );
   }

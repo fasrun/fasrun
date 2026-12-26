@@ -1,7 +1,7 @@
 import type { ExecutionModelFields } from '@fasrun/plugin-environment-common';
 // Transactional PostgreSQL repository for 3-tier concurrency scheduling, node slot claims, and quota cooldowns (SF-6 T003, D-3, R-environment-003).
 import { executionCodeFor } from './environment-repository.js';
-import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import type {
   CallMode,
@@ -139,6 +139,20 @@ export interface SchedulerRepository {
 
 const ACTIVE_RUN_STATUSES: ExecutionRunStatus[] = ['preparing', 'running', 'waiting_input'];
 
+async function activeConcurrency(tx: DatabaseTransaction, orgId: string) {
+  const rows = await tx
+    .select({ teamId: executionRun.teamId, count: sql<number>`count(*)::int` })
+    .from(executionRun)
+    .where(and(eq(executionRun.orgId, orgId), inArray(executionRun.status, ACTIVE_RUN_STATUSES)))
+    .groupBy(executionRun.teamId);
+  return {
+    orgActiveRuns: rows.reduce((sum, row) => sum + row.count, 0),
+    activeRunsByTeam: Object.fromEntries(rows.flatMap((row) => (row.teamId ? [[row.teamId, row.count]] : []))),
+  };
+}
+export function readActiveConcurrency(database: OrgScopedDatabaseService, orgId: string) {
+  return database.withOrg(orgId, (tx) => activeConcurrency(tx, orgId));
+}
 export function createSchedulerRepository(database: OrgScopedDatabaseService): SchedulerRepository {
   return {
     async withOrgDispatchLock(orgId, fn) {
@@ -156,24 +170,7 @@ export function createSchedulerRepository(database: OrgScopedDatabaseService): S
             return rows.map(toNodeRecord);
           },
 
-          async getActiveConcurrency() {
-            const activeRows = await tx
-              .select({ teamId: executionRun.teamId })
-              .from(executionRun)
-              .where(and(eq(executionRun.orgId, orgId), inArray(executionRun.status, ACTIVE_RUN_STATUSES)));
-
-            const activeRunsByTeam: Record<string, number> = {};
-            for (const row of activeRows) {
-              if (row.teamId) {
-                activeRunsByTeam[row.teamId] = (activeRunsByTeam[row.teamId] ?? 0) + 1;
-              }
-            }
-            return {
-              orgActiveRuns: activeRows.length,
-              activeRunsByTeam,
-            };
-          },
-
+          getActiveConcurrency: () => activeConcurrency(tx, orgId),
           async claimNodeAndUpsertRun(input) {
             await tx
               .update(executionNode)

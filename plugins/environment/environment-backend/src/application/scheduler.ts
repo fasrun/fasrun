@@ -24,7 +24,7 @@ export interface DispatchExecutionInput extends ExecutionDispatchRequest {
   readonly workSeq?: number;
   readonly attemptNumber: number;
   readonly routing?: ExecutionModelFields | undefined;
-  readonly routeCandidates?: Parameters<typeof selectNodeForExecution>[0]['routeCandidates'];
+  readonly routeCandidates?: Parameters<typeof selectNodeForExecution<ExecutionNodeRecord>>[0]['routeCandidates'];
   readonly branchName: string;
   readonly actorId: string;
   readonly requestId: string;

@@ -377,6 +377,11 @@ export function JoinContent({
         </button>
       </header>
       <div className="drawer-body join-body">
+        <section className="d-card">
+          <h3 className="d-card-title">上线后自动探测与安全承诺</h3>
+          系统会探测操作系统、架构、执行器版本及可用模型。只上报订阅登录状态，不读取或上传本机凭据。个人订阅仅用于签发人本人发起的工作，其他成员只能使用团队
+          API。
+        </section>
         {online && (
           <div className="callout-success" role="status">
             <Check size={16} />

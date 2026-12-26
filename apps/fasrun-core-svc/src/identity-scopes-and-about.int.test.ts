@@ -280,10 +280,17 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
         name: 'alice-macbook-pro',
         nodeVersion: '0.5.0',
         teamIds: [teamB.id],
-        executors: [{ executor: 'claude-code', version: '1.0.0', personalSubscriptionLoggedIn: true }],
+        executors: [
+          {
+            executor: 'claude-code',
+            version: '1.0.0',
+            personalSubscriptionLoggedIn: true,
+            models: [{ id: 'claude-sonnet', label: 'Sonnet', defaultEffort: 'high', supportedEfforts: ['high'] }],
+          },
+        ],
         enabledCallModes: ['personal_subscription'],
         labels: { arch: 'arm64' },
-        cachedRepos: [],
+        cachedRepos: ['org/sample'],
         maxConcurrency: 2,
         certFingerprint: 'a'.repeat(32),
       },
@@ -296,7 +303,7 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
         ownerMemberId: aliceB.id,
         name: 'alice-old-linux',
         nodeVersion: '0.1.0',
-        teamIds: [teamB.id],
+        teamIds: [],
         executors: [{ executor: 'codex', version: '0.5.0', personalSubscriptionLoggedIn: false }],
         enabledCallModes: ['team_api'],
         labels: { os: 'linux' },
@@ -438,17 +445,69 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
         })
       ).statusCode,
     ).toBe(403);
-    expect(list.body).not.toContain('certFingerprint');
+    expect(list.body).not.toContain('a'.repeat(32));
+    expect(items.find((n) => n.nodeId === shared.id)).not.toHaveProperty('certFingerprint');
+    expect(items.find((n) => n.nodeId === shared.id)).toMatchObject({
+      executorDetails: [{ personalSubscriptionLoggedIn: false }],
+    });
+    expect(list.json()).toMatchObject({
+      concurrencyLimits: {
+        orgActiveRuns: 0,
+        teamMaxConcurrency: expect.any(Number) as unknown,
+        orgMaxConcurrency: expect.any(Number) as unknown,
+      },
+    });
+    expect(items.find((n) => n.hostname === 'alice-macbook-pro')).toMatchObject({
+      labels: { arch: 'arm64' },
+      executorDetails: [{ executor: 'claude-code', models: [{ id: 'claude-sonnet', supportedEfforts: ['high'] }] }],
+      cachedRepos: ['org/sample'],
+      personalQuotaCooldownUntil: null,
+      lastAckSeq: null,
+      offlineSpoolPendingCount: null,
+      certFingerprint: expect.stringMatching(/^sha256:/) as unknown,
+    });
     const nodeId = items.find((n) => n.hostname === 'alice-macbook-pro')!.nodeId;
     const path = machines + '/' + nodeId;
     const post = (action: string, payload: object) =>
       host.backend.server.inject({ method: 'POST', url: path + '/' + action, headers, payload });
     const settings = { revision: 0, teamIds: [teamB.id], enabledCallModes: ['team_api'] };
     expect((await post('settings', { ...settings, teamIds: [teamA.id] })).statusCode).toBe(403);
+    for (const labels of [
+      { os: 'x' },
+      { arch: 'y' },
+      { 'fasrun.paused': 'true' },
+      { 'bad key': 'x' },
+      { codexToken: 'value' },
+      { custom: '~/.codex/auth.json' },
+    ])
+      expect((await post('settings', { ...settings, labels })).statusCode).toBe(422);
     expect(
-      (await post('settings', { ...settings, paused: true, name: 'node-revised', maxConcurrency: 6 })).statusCode,
+      (
+        await host.backend.server.inject({
+          method: 'PATCH',
+          url: '/api/environment/v1/nodes/' + nodeId,
+          headers,
+          payload: { ...settings, paused: true, name: 'node-revised', maxConcurrency: 6, labels: { gpu: 'm4' } },
+        })
+      ).statusCode,
     ).toBe(200);
+    expect((await host.environmentRepository.findNodeById(orgB.id, nodeId))?.labels).toMatchObject({
+      arch: 'arm64',
+      gpu: 'm4',
+    });
+
     expect((await post('settings', settings)).statusCode).toBe(409);
+    const unassigned = items.find((n) => n.hostname === 'alice-old-linux')!;
+    const patchAdmission = () =>
+      host.backend.server.inject({
+        method: 'PATCH',
+        url: machines + '/' + unassigned.nodeId + '/settings',
+        headers,
+        payload: { revision: 0, paused: true },
+      });
+    expect((await patchAdmission()).statusCode).toBe(200);
+    expect((await patchAdmission()).statusCode).toBe(409);
+    expect((await host.environmentRepository.findNodeById(orgB.id, unassigned.nodeId))?.teamIds).toEqual([]);
     const reconnect = await host.environmentRepository.upsertNodeByCertFingerprint({
       orgId: orgB.id,
       declaration: {
@@ -469,7 +528,7 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     expect(reconnect).toMatchObject({
       name: 'node-revised',
       maxConcurrency: 6,
-      labels: { 'fasrun.paused': 'true' },
+      labels: { 'fasrun.paused': 'true', gpu: 'm4' },
       settingsRevision: 1,
       teamIds: [teamB.id],
       enabledCallModes: ['team_api'],
@@ -487,7 +546,24 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     const resumed = await host.environmentRepository.findNodeById(orgB.id, nodeId);
     expect(resumed?.labels['fasrun.paused']).toBeUndefined();
     expect((await post('remove', { confirmed: false, revision: 2 })).statusCode).toBe(422);
-    expect((await post('remove', { confirmed: true, revision: 2 })).statusCode).toBe(200);
+    for (const reason of ['  ', 'a'.repeat(501)])
+      expect((await post('remove', { confirmed: true, revision: 2, reason })).statusCode).toBe(422);
+    const fixture = await appPool.connect();
+    try {
+      await fixture.query("SELECT set_config('fasrun.org_id', $1, false)", [orgB.id]);
+      const setRuns = (count: number) =>
+        fixture.query('UPDATE environment.execution_node SET active_runs=$1 WHERE id=$2', [count, nodeId]);
+      expect((await setRuns(1)).rowCount).toBe(1);
+      expect((await post('remove', { confirmed: true, revision: 2, reason: '设备退役' })).statusCode).toBe(409);
+      await setRuns(0);
+      expect((await post('remove', { confirmed: true, revision: 2, reason: '设备退役' })).statusCode).toBe(200);
+      expect(
+        (await fixture.query('SELECT reason FROM environment.node_certificate_revocation WHERE node_id=$1', [nodeId]))
+          .rows,
+      ).toEqual([{ reason: '设备退役' }]);
+    } finally {
+      fixture.release(true);
+    }
     expect(await host.environmentRepository.isCertificateRevoked(orgB.id, 'a'.repeat(32))).toBe(true);
 
     // 7. Any authenticated role (including platform_auditor who does NOT hold work.view) can read B20 /about.
@@ -559,7 +635,7 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     } finally {
       await other.stop();
     }
-    const client = createNodeGrpcClient({ ...connection, heartbeatIntervalMs: 50 });
+    const client = createNodeGrpcClient({ ...connection, readSpoolPendingCount: () => 3, heartbeatIntervalMs: 50 });
     try {
       await client.start();
       expect(await client.waitForConnected(4000)).toBe(record.nodeId);
@@ -575,6 +651,8 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
           owned: true,
           status: 'online',
           executors: ['codex 1.0.0'],
+          lastAckSeq: expect.any(Number) as unknown,
+          offlineSpoolPendingCount: 3,
           mtlsCertExpiresAt: new Date(new X509Certificate(record.certificate).validTo).toISOString(),
         }),
       );

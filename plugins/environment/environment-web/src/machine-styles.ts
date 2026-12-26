@@ -363,5 +363,41 @@ export const machineStyles = `
 .machines-page .alert-item-left{min-width:min(260px,100%);overflow-wrap:anywhere}
 .machines-page .alert-item-row{border-color:var(--warn-bd)}
 .machines-page .dot-warn{border-radius:50%}
+
+.machines-page .pool-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;flex:none}
+.machines-page .pool-kpis article,.machines-page .machine-executor,.machines-page .pool-result{padding:14px 16px;border:1px solid var(--border);background:var(--bg-surface);border-radius:var(--radius-md);box-shadow:var(--shadow-xs);display:grid;gap:7px;font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere}
+.machines-page .pool-kpis strong,.machines-page .pool-kpis .machine-slots b{font-size:21px;line-height:1.2;color:var(--text-primary);font-variant-numeric:tabular-nums}
+.machines-page .pool-kpis small,.machines-page .machine-executor small{color:var(--text-muted);font-size:11px}
+.machines-page .pool-kpis header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.machines-page .pool-warn,.machines-page .pool-kpis strong.pool-warn{color:var(--warn-tx)}
+.machines-page .pool-kpis .pill{font-size:11px;padding:1px 7px}
+.machines-page .pool-kpis strong small{font-weight:400}
+.machines-page .d-card h4{margin:4px 0 0}
+.machines-page .pool-detail{color:var(--text-secondary)}
+.machines-page .k-modal .drawer-header[tabindex="-1"]:focus{outline:none}
+.machines-page .k-modal .drawer-body :is(.input,.select,[role=combobox]),.machines-page .pool-line .input{height:32px;justify-content:space-between}
+.machines-page .k-modal .drawer-footer{justify-content:flex-end}
+.machines-page .k-modal .drawer-body label{display:grid;gap:6px}
+.machines-page .k-modal .drawer-body .textarea{padding:8px;min-height:78px}
+.machines-page .k-modal .drawer-body .select{height:auto}
+.machines-page .pool-line .input{flex:1}
+.machines-page .pool-kpis strong.pool-warn{font-size:20px}
+.machines-page .machine-slots,.machines-page .pool-line,.machines-page .pool-tags{display:flex;align-items:center;gap:8px;min-width:0}
+.machines-page .pool-tags{flex-wrap:wrap;gap:5px;overflow-wrap:anywhere}
+.machines-page .pool-tags .pill{white-space:normal;max-width:100%;font-size:11px}
+.machines-page .node-table .pool-tags{margin-top:5px}
+.machines-page .pool-line{justify-content:space-between;padding:6px 0;font-size:12px;overflow-wrap:anywhere}
+.machines-page .pool-line+.pool-line{border-top:1px solid var(--border-subtle)}
+.machines-page .machine-slots{font-size:12px;width:100%;color:var(--text-secondary)}
+.machines-page .machine-slots progress{flex:1;min-width:36px;width:64px;height:7px;border:none;border-radius:6px;background:var(--bg-hover);overflow:hidden;accent-color:var(--brand)}
+.machines-page .machine-slots progress::-webkit-progress-bar{background:var(--bg-hover)}
+.machines-page .machine-slots progress::-webkit-progress-value{background:var(--brand);border-radius:6px}
+.machines-page .machine-executor{background:var(--bg-subtle);margin-top:10px;padding:8px 12px}
+.machines-page .pool-result{background:var(--info-bg);border-color:var(--info-bd);color:var(--info-tx);font-size:13px}
+.machines-page .k-modal{max-height:90dvh}
+.machines-page .k-modal .kv-grid label{font-size:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.machines-page .k-modal .drawer-footer{flex-wrap:wrap;gap:8px}
+@media(max-width:1040px){.machines-page .pool-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){.machines-page .pool-kpis article{padding:10px}.machines-page .pool-line{flex-wrap:wrap}.machines-page .k-modal .kv-grid{grid-template-columns:1fr}}
 ${joinStyles}
 `;

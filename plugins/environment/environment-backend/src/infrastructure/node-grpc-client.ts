@@ -23,6 +23,7 @@ export interface NodeGrpcClientOptions {
   readonly declaration: ExecutionNodeDeclaration;
   readonly refreshDeclaration?: () => Promise<ExecutionNodeDeclaration>;
   readonly tls: NodeGrpcClientTlsConfig;
+  readonly readSpoolPendingCount?: () => number;
   readonly heartbeatIntervalMs?: number;
   readonly reconnectInitialDelayMs?: number;
   readonly reconnectMaxDelayMs?: number;
@@ -175,7 +176,10 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
     if (heartbeatIntervalMs <= 0) return;
     heartbeatTimer = setInterval(() => {
       if (!connected || heartbeatPaused || stopped) return;
-      sendSequenced({ kind: 'heartbeat', payload: { ts: clock().toISOString() } });
+      sendSequenced({
+        kind: 'heartbeat',
+        payload: { ts: clock().toISOString(), offlineSpoolPendingCount: options.readSpoolPendingCount?.() },
+      });
     }, heartbeatIntervalMs);
     heartbeatTimer.unref();
   };

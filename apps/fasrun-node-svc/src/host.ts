@@ -115,6 +115,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const baseGrpcOptions = options.grpcClient ?? resolveGrpcClientFromEnv(config);
   const nodeGrpcClient = baseGrpcOptions
     ? createNodeGrpcClient({
+        readSpoolPendingCount: () => telemetrySpooler.getStats().bufferedCount,
         ...baseGrpcOptions,
         onConnected: (event) => {
           // Reuse existing mTLS gRPC stream to replay spooled offline telemetry upon connect/reconnect (R-insight-001.S2).

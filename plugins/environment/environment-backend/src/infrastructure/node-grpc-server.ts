@@ -75,6 +75,7 @@ export interface NodeGrpcServerOptions {
 }
 
 interface NodeSession {
+  offlineSpoolPendingCount?: number;
   readonly orgId: string;
   readonly nodeId: string;
   readonly certFingerprint: string;
@@ -90,6 +91,10 @@ export interface NodeGrpcServer {
   stop(): Promise<void>;
   getBoundPort(): number | undefined;
   isNodeConnected(nodeId: string): boolean;
+  nodeTelemetry(
+    orgId: string,
+    nodeId: string,
+  ): { lastAckSeq: number; offlineSpoolPendingCount: number | null } | undefined;
   disconnectRevoked(nodeId: string): void;
   getConnectedNodeIds(): readonly string[];
   sendToNode(nodeId: string, frame: Omit<OutboundFrameInput, 'nodeId'>): NodeStreamFrame;
@@ -423,6 +428,11 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
         return;
       }
 
+      if (frame.kind === 'heartbeat') {
+        const count = frame.payload['offlineSpoolPendingCount'];
+        if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0)
+          session.offlineSpoolPendingCount = count;
+      }
       if (frame.runId) {
         const owner = await options.repository.findRunById(session.orgId, frame.runId);
         if (owner && owner.nodeId !== session.nodeId) return;
@@ -579,6 +589,14 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
       return boundPort;
     },
 
+    nodeTelemetry(orgId, nodeId) {
+      const session = sessions.get(nodeId);
+      if (!session || session.orgId !== orgId) return undefined;
+      return {
+        lastAckSeq: session.buffer.getState().inboundLastProcessedSeq,
+        offlineSpoolPendingCount: session.offlineSpoolPendingCount ?? null,
+      };
+    },
     disconnectRevoked(nodeId) {
       const session = sessions.get(nodeId);
       if (!session) return;

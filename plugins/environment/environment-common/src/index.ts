@@ -66,3 +66,6 @@ export {
   type NodeVersionPolicy,
 } from './version.js';
 export { isPrivateIPv4, NODE_ENROLL_PATH } from './node-lan.js';
+export * from './scheduler-policy.js';
+export * from './model-router.js';
+export { MemberLabelsSchema, isManagedNodeLabel, isLocalCredentialPath } from './contracts.js';

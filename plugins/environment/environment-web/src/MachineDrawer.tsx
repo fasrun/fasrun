@@ -1,3 +1,9 @@
+import {
+  DEFAULT_CONCURRENCY_LIMITS,
+  MemberLabelsSchema,
+  isLocalCredentialPath,
+} from '@fasrun/plugin-environment-common';
+import { cooling, Cooldown, executorNames as shortNames, useMachineTime } from './MachinePresentation.js';
 import { JoinContent } from './JoinDrawer.js';
 import { UpgradeGuide, VerifyUpgrade, versionWarning } from './UpgradeGuide.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -28,7 +34,7 @@ export interface Selection {
   tab?: number;
   edit?: boolean;
 }
-function Dialog({
+export function Dialog({
   title,
   close,
   small = false,
@@ -45,7 +51,7 @@ function Dialog({
   useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
-    if (!small) el.querySelector<HTMLElement>('.drawer-header')?.focus({ preventScroll: true });
+    el.querySelector<HTMLElement>('.drawer-header')?.focus({ preventScroll: true });
     return () => {
       if (el.classList.contains('fr-drawer-motion')) animateDrawerExit(el);
       el.close();
@@ -118,7 +124,7 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
   const [rows, set] = useState<MachineRun[]>(),
     [failed, error] = useState(false),
     [retry, again] = useState(0);
-  const [now, tick] = useState(Date.now);
+  const now = useMachineTime();
   useEffect(() => {
     if (!load) return;
     const controller = new AbortController();
@@ -130,15 +136,10 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
         if (!controller.signal.aborted) error(true);
       });
     return () => controller.abort();
-  }, [load, node.nodeId, retry]);
+  }, [load, node.nodeId, node.activeRuns, retry]);
   const active = (r: MachineRun) => ['preparing', 'running', 'queued'].includes(r.status);
   const current = rows?.filter(active) ?? [],
     recent = rows?.filter((r) => !active(r)) ?? [];
-  useEffect(() => {
-    if (!current.length) return;
-    const timer = setInterval(() => tick(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [current.length]);
   function list(items: MachineRun[]) {
     if (!load) return '尚未接入执行记录';
     if (failed)
@@ -188,6 +189,10 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
                   </span>{' '}
                   · {r.title || r.executor}
                   {r.model && ' · ' + r.model}
+                  {!!r.infraRetryCount && ' · 基础设施故障重派 ' + r.infraRetryCount + ' 次'}
+                  {r.modelTier && ' · ' + r.modelTier}
+                  {r.branch && ' · ' + r.branch}
+                  {(r.attemptNumber ?? 0) > 1 && ' · 第 ' + r.attemptNumber + ' 次派工'}
                 </span>
                 <span className={'pill ' + (personal ? 'pill-purple' : 'pill-neutral')}>
                   {personal ? '个人订阅' : '团队 API'}
@@ -285,6 +290,13 @@ function Version({ node: n, policy, address }: { node: Node; policy: Options['po
     ],
     ['本机执行器', <InstalledExecutors entries={n.executors} counts={n.executorModelCounts} />],
     ['证书到期', expiryText || '—'],
+    ...(n.owned === false
+      ? []
+      : ([
+          ['证书指纹摘要', n.certFingerprint ?? '未上报'],
+          ['最近确认序号', n.lastAckSeq ?? '未上报'],
+          ['离线待补发', n.offlineSpoolPendingCount ?? '未上报'],
+        ] as [string, ReactNode][])),
   ];
   return (
     <>
@@ -349,6 +361,73 @@ function Version({ node: n, policy, address }: { node: Node; policy: Options['po
     </>
   );
 }
+function Catalog({ node: n }: { node: Node }) {
+  const now = useMachineTime();
+  return (
+    <section className="d-card">
+      <h3 className="d-card-title">已装执行器与实时模型目录</h3>
+      {cooling(n, now) && (
+        <div className="warn-callout">
+          <Cooldown node={n} now={now} />
+        </div>
+      )}
+      {n.executorDetails?.length ? (
+        n.executorDetails.map((e) => (
+          <article key={e.executor} className="machine-executor">
+            <div className="pool-line">
+              <strong>
+                {shortNames[e.executor]} · {e.version}
+              </strong>
+              <span className={'pill ' + (e.personalSubscriptionLoggedIn ? 'pill-green' : 'pill-neutral')}>
+                {e.personalSubscriptionLoggedIn ? '✓ 本机个人订阅已登录' : '仅团队 API 模式'}
+              </span>
+            </div>
+            {e.models?.length ? (
+              e.models.map((model) => (
+                <div key={model.id} className="pool-line">
+                  <span>
+                    <code>{model.id}</code> {model.label !== model.id && model.label}
+                  </span>
+                  <div className="pool-tags">
+                    {(model.supportedEfforts ?? (model.defaultEffort ? [model.defaultEffort] : [])).map((value) => (
+                      <span
+                        key={value}
+                        className={'pill ' + (value === model.defaultEffort ? 'pill-blue' : 'pill-neutral')}
+                      >
+                        {value}
+                        {value === model.defaultEffort ? ' · 默认' : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <small>尚未上报模型目录</small>
+            )}
+          </article>
+        ))
+      ) : (
+        <InstalledExecutors entries={n.executors} counts={n.executorModelCounts} />
+      )}
+      <h4>节点能力标签</h4>
+      <div className="pool-tags">
+        {Object.entries(n.labels ?? n.runtimeLabels ?? {}).map(([key, value]) => (
+          <code className="pill pill-neutral" key={key}>
+            {key}={value}
+          </code>
+        ))}
+      </div>
+      {n.owned !== false && (
+        <>
+          <h4>本地预热仓库缓存</h4>
+          <div className="pool-tags">
+            {n.cachedRepos?.length ? n.cachedRepos.map((repo) => <code key={repo}>{repo}</code>) : '暂无缓存记录'}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 export function MachineDrawer({
   selection,
   close,
@@ -368,7 +447,24 @@ export function MachineDrawer({
     [modal, confirm] = useState<'discard' | 'remove'>(),
     [busy, wait] = useState(false),
     [error, setError] = useState('');
-  const initial = n.teamIds ?? n.servedTeams;
+  const [base] = useState(n);
+  const initial = base.teamIds ?? base.servedTeams;
+  const [reason, setReason] = useState('');
+  const invalidReason = isLocalCredentialPath(reason);
+  const active = !!n.activeRuns || n.status === 'busy';
+  const caps = options.concurrencyLimits ?? DEFAULT_CONCURRENCY_LIMITS;
+  const initialLabels = Object.entries(base.labels ?? {}).filter(
+    ([key]) => base.customLabelKeys?.includes(key) ?? !['os', 'arch'].includes(key),
+  );
+  const lockedLabels = Object.entries(base.labels ?? {}).filter(([key]) => !initialLabels.some(([k]) => k === key));
+  const [labels, setLabels] = useState(initialLabels);
+  const labelPatch = Object.fromEntries(labels);
+  const labelsDirty = JSON.stringify(labels) !== JSON.stringify(initialLabels);
+  const validLabels =
+    MemberLabelsSchema.safeParse(labelPatch).success &&
+    Object.keys(labelPatch).length === labels.length &&
+    !lockedLabels.some(([k]) => Object.hasOwn(labelPatch, k));
+
   const [teams, setTeams] = useState([...initial]),
     [modes, setModes] = useState([...n.enabledCallModes]);
   const [name, rename] = useState(n.hostname),
@@ -389,19 +485,21 @@ export function MachineDrawer({
     return () => abort.abort();
   }, [loadBudget, n.teamIds, options.teamOptions]);
   const dirty =
-    name.trim() !== n.hostname ||
-    limit !== (n.maxConcurrency ?? 2) ||
-    JSON.stringify([teams, modes]) !== JSON.stringify([initial, n.enabledCallModes]);
+    labelsDirty ||
+    name.trim() !== base.hostname ||
+    limit !== (base.maxConcurrency ?? 2) ||
+    JSON.stringify([teams, modes]) !== JSON.stringify([initial, base.enabledCallModes]);
   const all = options.teamOptions ?? options.availableTeams.map((name) => ({ teamId: name, name }));
-  const revision = n.revision ?? 0;
+  const revision = base.revision ?? 0;
   const [returnToDetail, back] = useState(false);
   function exit() {
     if (busy) return;
     if (returnToDetail) {
-      rename(n.hostname);
-      setLimit(n.maxConcurrency ?? 2);
+      setLabels(initialLabels);
+      rename(base.hostname);
+      setLimit(base.maxConcurrency ?? 2);
       setTeams([...initial]);
-      setModes([...n.enabledCallModes]);
+      setModes([...base.enabledCallModes]);
       edit(false);
       back(false);
       confirm(undefined);
@@ -419,14 +517,15 @@ export function MachineDrawer({
     wait(true);
     setError('');
     try {
-      if (remove && options.onRemove) await options.onRemove(n.nodeId, revision);
+      if (remove && options.onRemove) await options.onRemove(n.nodeId, revision, reason.trim());
       else if (!remove && options.onSave)
         await options.onSave(n.nodeId, {
-          teamIds: teams,
-          enabledCallModes: modes,
+          teamIds: paused === undefined ? teams : [...initial],
+          enabledCallModes: paused === undefined ? modes : [...base.enabledCallModes],
+          ...(paused === undefined && labelsDirty ? { labels: labelPatch } : {}),
           revision,
-          ...(name.trim() !== n.hostname ? { name: name.trim() } : {}),
-          ...(limit !== (n.maxConcurrency ?? 2) ? { maxConcurrency: limit } : {}),
+          ...(paused === undefined && name.trim() !== base.hostname ? { name: name.trim() } : {}),
+          ...(paused === undefined && limit !== (base.maxConcurrency ?? 2) ? { maxConcurrency: limit } : {}),
           ...(paused === undefined ? {} : { paused }),
         });
       else if (!remove && options.onUpdateMachine)
@@ -435,7 +534,13 @@ export function MachineDrawer({
       close();
     } catch (e) {
       confirm(undefined);
-      setError(e instanceof Error ? e.message : '提交失败，请重试');
+      setError(
+        e instanceof Error && (('status' in e && e.status === 409) || e.message.includes('409'))
+          ? '节点配置或执行状态已变更，请刷新后重试。'
+          : e instanceof Error
+            ? e.message
+            : '提交失败，请重试',
+      );
       wait(false);
     }
   }
@@ -491,7 +596,7 @@ export function MachineDrawer({
         </div>
         {!editing && (
           <div className="drawer-tabs">
-            {['概览与模型调用', '当前与最近执行', '版本与安全边界'].map((v, i) => (
+            {['概览与执行器模型', '当前与最近执行', '版本、mTLS 与安全边界'].map((v, i) => (
               <button
                 key={v}
                 aria-pressed={tab === i}
@@ -531,6 +636,51 @@ export function MachineDrawer({
                 </div>
               </section>
             )}
+            {!editing && <Catalog node={n} />}
+            {editing && options.onSave && (
+              <section className="d-card">
+                <h3 className="d-card-title">节点能力标签</h3>
+                <div className="pool-tags">
+                  {lockedLabels.map(([key, value]) => (
+                    <code key={key} className="pill pill-neutral">
+                      {key}={value} · 只读
+                    </code>
+                  ))}
+                </div>
+                {labels.map(([key, value], i) => (
+                  <div className="pool-line" key={i}>
+                    <input
+                      className="input"
+                      aria-label={'标签键 ' + (i + 1)}
+                      value={key}
+                      placeholder="gpu"
+                      onChange={(e) => setLabels(labels.map((pair, j) => (i === j ? [e.target.value, value] : pair)))}
+                    />
+                    <input
+                      className="input"
+                      aria-label={'标签值 ' + (i + 1)}
+                      value={value}
+                      placeholder="m4"
+                      onChange={(e) => setLabels(labels.map((pair, j) => (i === j ? [key, e.target.value] : pair)))}
+                    />
+                    <button
+                      className="btn btn-secondary btn-xs"
+                      onClick={() => setLabels(labels.filter((_, j) => i !== j))}
+                    >
+                      删除
+                    </button>
+                  </div>
+                ))}
+                <button className="btn btn-secondary btn-xs" onClick={() => setLabels([...labels, ['', '']])}>
+                  添加标签
+                </button>
+                {!validLabels && (
+                  <p role="alert">
+                    请填写唯一的非保留键和标签值。键限小写字母、数字、点、下划线及连字符，禁止填写凭据。
+                  </p>
+                )}
+              </section>
+            )}
             {editing && (
               <section className="d-card">
                 <h3 className="d-card-title">基础标识与并发</h3>
@@ -547,6 +697,9 @@ export function MachineDrawer({
                   </label>
                   <div>
                     <span>最大并发执行数</span>
+                    <small>
+                      本机 {limit} · 团队上限 {caps.teamMaxConcurrency} · 组织上限 {caps.orgMaxConcurrency}
+                    </small>
                     <Select
                       className="select"
                       aria-label="最大并发执行数"
@@ -657,7 +810,8 @@ export function MachineDrawer({
               {!editing && (
                 <div className="info-callout">
                   <Info size={14} />
-                  个人订阅只用于你本人发起的工作；别人发起的工作在这台机器上运行时只能使用团队 API
+                  个人订阅只用于你本人发起的工作；别人发起的工作在这台机器上运行时只能使用团队
+                  API。不读取或上传本机凭据。
                 </div>
               )}
               {editing && (!teams.length || !modes.length) && (
@@ -669,7 +823,14 @@ export function MachineDrawer({
         ) : tab === 1 ? (
           <Runs node={n} load={options.onRuns} />
         ) : (
-          <Version node={n} policy={options.policy} address={options.controlPlane} />
+          <>
+            {!!n.offlineSpoolPendingCount && (
+              <div role="alert" className="warn-callout">
+                离线待补发 {n.offlineSpoolPendingCount} 条，连接恢复后自动补发。
+              </div>
+            )}
+            <Version node={n} policy={options.policy} address={options.controlPlane} />
+          </>
         )}
         {error && (
           <div className="k-error" role="alert">
@@ -679,18 +840,15 @@ export function MachineDrawer({
       </div>
       <footer className="drawer-footer">
         <span>
-          {!editing && editAllowed && options.onSave && n.canConfigure !== false && teams.length > 0 && (
+          {!editing && editAllowed && options.onSave && n.canConfigure !== false && (
             <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void submit(false, !n.paused)}>
+              {n.paused && <span>{active ? '排空中 · ' : '已暂停接单 · '}</span>}
               {n.paused ? <Play size={14} /> : <Pause size={14} />}
               {n.paused ? '恢复接收新执行' : '暂停接收新执行'}
             </button>
           )}
           {editing && options.onRemove && (
-            <button
-              className="btn btn-danger-soft btn-sm"
-              disabled={busy || !!n.activeRuns || n.status === 'busy'}
-              onClick={() => confirm('remove')}
-            >
+            <button className="btn btn-danger-soft btn-sm" disabled={busy} onClick={() => confirm('remove')}>
               解绑并移除
             </button>
           )}
@@ -702,7 +860,15 @@ export function MachineDrawer({
           {editing ? (
             <button
               className="btn btn-primary btn-sm"
-              disabled={busy || !name.trim() || !dirty || !teams.length || !modes.length || n.canConfigure === false}
+              disabled={
+                busy ||
+                !validLabels ||
+                !name.trim() ||
+                !dirty ||
+                !teams.length ||
+                !modes.length ||
+                n.canConfigure === false
+              }
               onClick={() => void submit(false)}
             >
               <Check size={14} />
@@ -726,21 +892,62 @@ export function MachineDrawer({
             if (!busy) confirm(undefined);
           }}
         >
-          <h2 className="drawer-header">
+          <h2 tabIndex={-1} className="drawer-header">
             {modal === 'remove' ? '确认解绑并移除 ' + n.hostname + '？' : '放弃未保存的配置？'}
           </h2>
           <div className="drawer-body">
-            {modal === 'remove'
-              ? '原节点证书将被吊销，重新接入需要再次授权。历史执行记录将保留。'
-              : '未保存的节点配置将丢失。'}
+            {modal === 'remove' ? (
+              active ? (
+                <p role="alert">
+                  当前仍有活跃执行，无法解绑。
+                  {n.paused ? '正在排空，请等待执行结束。' : '请先暂停接单，等待当前执行结束。'}
+                </p>
+              ) : (
+                <>
+                  <span>
+                    证书指纹摘要 <code>{n.certFingerprint ?? '未上报'}</code>
+                  </span>
+                  <strong>证书吊销不可逆，重新接入需要再次授权。历史执行记录将保留。</strong>
+                  <label>
+                    吊销原因（必填，1–500 字）
+                    <textarea
+                      className="textarea"
+                      maxLength={500}
+                      required
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </label>
+                  <div className="pool-tags">
+                    {invalidReason && <span role="alert">请勿填写本机凭据路径。</span>}
+                    {['设备退役', '人员交接', '证书轮换', '设备丢失'].map((value) => (
+                      <button key={value} className="btn btn-secondary btn-xs" onClick={() => setReason(value)}>
+                        {value}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )
+            ) : (
+              '未保存的节点配置将丢失。'
+            )}
           </div>
           <footer className="drawer-footer">
             <button className="btn btn-secondary" disabled={busy} onClick={() => confirm(undefined)}>
               取消
             </button>
+            {modal === 'remove' && active && !n.paused && options.onSave && (
+              <button
+                disabled={busy || n.canConfigure === false}
+                className="btn btn-primary"
+                onClick={() => void submit(false, true)}
+              >
+                先暂停排空 (Drain)
+              </button>
+            )}
             <button
               className="btn btn-danger-soft"
-              disabled={busy}
+              disabled={busy || (modal === 'remove' && (active || !reason.trim() || invalidReason))}
               onClick={() => (modal === 'remove' ? void submit(true) : exit())}
             >
               {modal === 'remove' ? '确认解绑移除' : '放弃修改'}
