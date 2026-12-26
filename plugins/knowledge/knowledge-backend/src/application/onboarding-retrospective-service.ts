@@ -15,6 +15,7 @@ import {
   type KnowledgeWorkType,
   type LegacyOnboardingCapabilityDraft,
   type LegacyRepoOnboardingResult,
+  type RepoCodeMapDocument,
   type RetrospectiveRecord,
   type ReviewChangeProposalInput,
   type RunLegacyOnboardingInput,
@@ -128,6 +129,8 @@ export interface OnboardingAndRetrospectiveService {
   runLegacyOnboarding(input: {
     readonly orgId: string;
     readonly payload: RunLegacyOnboardingInput;
+    readonly trunkMap?: RepoCodeMapDocument;
+    readonly gateTimeoutHours?: number;
     readonly actorId: string;
     readonly requestId: string;
   }): Promise<LegacyRepoOnboardingResult>;
@@ -203,14 +206,16 @@ export function createOnboardingAndRetrospectiveService(
   return {
     async runLegacyOnboarding(input): Promise<LegacyRepoOnboardingResult> {
       const parsed = RunLegacyOnboardingInputSchema.parse(input.payload);
-      const codeMap = buildOrUpdateCodeMapDocument({
-        repo: parsed.repo,
-        branch: 'main',
-        commitSha: parsed.commitSha,
-        files: parsed.files,
-        excludedPatterns: parsed.excludedPatterns,
-        generatedAt: clock().toISOString(),
-      });
+      const codeMap =
+        input.trunkMap ??
+        buildOrUpdateCodeMapDocument({
+          repo: parsed.repo,
+          branch: 'main',
+          commitSha: parsed.commitSha,
+          files: parsed.files,
+          excludedPatterns: parsed.excludedPatterns,
+          generatedAt: clock().toISOString(),
+        });
       const repoMeta = detectRepoLinterAndCi(parsed.files);
 
       const fasfileLines = [
@@ -301,7 +306,7 @@ export function createOnboardingAndRetrospectiveService(
       const result: LegacyRepoOnboardingResult = {
         repo: parsed.repo,
         processTemplateKey: 'legacy-repo-onboarding',
-        gateTimeoutHours: LEGACY_ONBOARDING_GATE_TIMEOUT_HOURS,
+        gateTimeoutHours: input.gateTimeoutHours ?? LEGACY_ONBOARDING_GATE_TIMEOUT_HOURS,
         fasfileDraftPr: {
           prTitle: `[存量接入] 初始化 ${parsed.repo} Fasfile 与 fasrun.yaml 草案`,
           prBranch: 'onboarding/fasfile-and-config',
@@ -320,7 +325,7 @@ export function createOnboardingAndRetrospectiveService(
         'knowledge.legacy_onboarding.drafted',
         {
           repo: parsed.repo,
-          gateTimeoutHours: LEGACY_ONBOARDING_GATE_TIMEOUT_HOURS,
+          gateTimeoutHours: result.gateTimeoutHours,
           capabilityCount: capabilitySpecPrs.length,
           missingTestCapabilities: capabilitySpecPrs
             .filter((c) => c.scenariosMissingTests.length > 0)

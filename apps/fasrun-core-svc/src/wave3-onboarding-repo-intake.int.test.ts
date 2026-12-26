@@ -36,6 +36,7 @@ import pg from 'pg';
 import { pino } from 'pino';
 import { it, expect, inject } from 'vitest';
 import { createCoreHost, type CoreHost } from './host.js';
+import { parseTrunk } from './trunk-parser.js';
 
 it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct and signed/pulled works once', async () => {
   const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -51,6 +52,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   let repositoryAvailable = true;
   let testReadable = false;
   let batchReads = 0;
+  let legacySnapshot = false;
+  const parse = vi.fn((files: Record<string, string>) =>
+    process.env.FASRUN_TRUNK_PARSER
+      ? parseTrunk(files)
+      : Promise.resolve(Object.fromEntries(Object.keys(files).map((path) => [path, []]))),
+  );
   let collaborationAvailable = true;
   const replacement = random();
   const token = random(),
@@ -444,6 +451,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       join(fixture, 'fasrun/specs/sample/spec.md'),
       '## Requirements\n### Requirement: R-sample-001 同步\n必须同步。\n#### Scenario: R-sample-001.S1 同步成功\n- WHEN 有变更\n- THEN 同步\n',
     );
+    writeFileSync(join(fixture, 'example.ts'), 'export function example() {}');
+    writeFileSync(join(fixture, '.env.ts'), 'export const omitted=1');
     writeFileSync(join(fixture, 'sample.test.ts'), '// R-sample-001.S1 TC-SAMPLE-001');
     const git = (...args: string[]) =>
       execFileSync('git', args, {
@@ -547,6 +556,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     let budgetChecks = 0;
     const outbound: ExecuteWritebackRequest[] = [];
     core = createCoreHost({
+      trunkParser: parse,
       connectStoreClient: createCoreConnectWritebackService({
         connectGatewayUrl: 'https://connect.test',
         internalToken: internal,
@@ -602,7 +612,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       },
       logger,
       localPublishRepo: 'file://' + publishRepo,
-      gitReader: (remote, basic, snapshot) => {
+      gitReader: (remote, basic, snapshot, trunk) => {
         if (!remote.startsWith('https://') || !remote.endsWith('.git')) throw new Error('Invalid Git URL');
         if (remote === 'https://github.com/fasrun/app-a.git') {
           batchReads++;
@@ -622,7 +632,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             ],
           });
         }
-        return readGitRemote(local + '/repo.git', basic, snapshot);
+        return readGitRemote(local + '/repo.git', basic, snapshot, trunk).then((data) =>
+          legacySnapshot ? { ...data, fasfile: '' } : data,
+        );
       },
       collaborationFetch: (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -2215,6 +2227,49 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         'R-sample-001',
       );
     }
+    const trunkRepo = 'git.example.test/org/repo';
+    const removeBinding = () =>
+      api.inject({
+        method: 'DELETE',
+        url: '/api/knowledge/v1/repo-settings?repo=' + encodeURIComponent(trunkRepo),
+        headers: { authorization: 'Bearer ' + memberId },
+      });
+    expect(await request('knowledge/v1/code-map/update', { repo: trunkRepo })).toMatchObject({
+      codeMap: { incremental: false },
+    });
+    expect(parse.mock.calls[0]?.[0]).toHaveProperty(['example.ts']);
+    expect(parse.mock.calls[0]?.[0]).not.toHaveProperty(['.env.ts']);
+    expect(await request('knowledge/v1/code-map?repo=' + encodeURIComponent(trunkRepo))).toMatchObject({
+      repo: trunkRepo,
+      branch: 'release',
+      generator: 'tree-sitter',
+      ...(process.env.FASRUN_TRUNK_PARSER ? { totalSymbols: 1 } : {}),
+    });
+    expect(await request('knowledge/v1/code-map/update', { repo: trunkRepo })).toMatchObject({
+      codeMap: { incremental: true },
+    });
+    expect(parse).toHaveBeenCalledTimes(1);
+    await request(
+      'knowledge/v1/code-map/update',
+      { repo: trunkRepo, branch: 'release', commitSha: 'aaaa0000', files: { 'forged.ts': 'export const forged=true' } },
+      memberId,
+      403,
+    );
+    expect((await removeBinding()).statusCode).toBe(204);
+    expect(await knowledge.getRepoSetting(orgId, trunkRepo)).toBeFalsy();
+    expect(await knowledge.getLatestFasfileCache(orgId, trunkRepo)).toBeFalsy();
+    await request('knowledge/v1/code-map?repo=' + encodeURIComponent(trunkRepo), undefined, memberId, 404);
+    legacySnapshot = true;
+    await request('knowledge/v1/repos/connect', { repo: trunkRepo, teamId, provider: 'custom' });
+    const legacy = { repo: trunkRepo, gateTimeoutHours: 48 };
+    const accepted = await request<{ workKey: string }>('knowledge/v1/onboarding/draft', legacy);
+    expect(accepted.workKey).toMatch(/^WRK-/);
+    expect(await request('knowledge/v1/onboarding/draft', legacy)).toMatchObject({ workKey: accepted.workKey });
+    legacySnapshot = false;
+    expect(await request('knowledge/v1/repo-settings')).toMatchObject({ activity: { [trunkRepo]: { count: 1 } } });
+    const blocked = await removeBinding();
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json()).toMatchObject({ code: 'knowledge.repo_has_active_works' });
     // TC-ONB-001: scope precedence, management RBAC and tenant-scoped credential lifecycle.
     const registerScope = async (scope: string | string[]) =>
       (await request<{ id: string }>(integrations + 'github', { scope, token }, memberId, 201)).id;

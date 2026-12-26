@@ -823,10 +823,12 @@ it.each(['light', 'dark'] as const)(
       await submit('repo', 'invalid');
       expect(el.textContent).toContain('请输入有效的 GitHub 仓库路径');
       await submit('repo', 'git@github.com:owner/other.git');
+      expect(el.querySelector('.rp-bad')?.textContent).toContain('授权范围未覆盖');
       expect(el.querySelector('.repo-path small')?.textContent).toBe('SSH');
       expect(el.textContent).toContain('所选连接器未覆盖此仓库');
       expect(called.slice(beforeConnect)).toEqual([]);
       await submit('repo', 'https://github.com/' + repo + '.git');
+      expect(el.querySelector('.rp-ok')?.textContent).toContain('已命中连接器授权 Scope');
       expect(get('toast-stack')?.textContent).toContain('仓库读取失败');
       expect(get('repo-editor-new')).toBe(repoDrawer);
       expect(el.querySelector<HTMLInputElement>('input[name=repo]')?.value).toBe(repo);
@@ -839,6 +841,7 @@ it.each(['light', 'dark'] as const)(
         '/api/knowledge/v1/repo-settings',
         '/api/knowledge/v1/fasfile',
         '/api/entry/v1/workbench-summary',
+        '/api/spec/v1/repos/summary',
       ]);
       expect(get('toast-stack')?.textContent).toContain('仓库已接入，已同步 1 份规格。');
       expect(get('page-repositories')).toBe(page);
@@ -1570,6 +1573,32 @@ it('loads all scoped activity batches once per refresh and rejects a changed tea
     expect(request.mock.calls[1]?.[0]).toContain('limit=200&offset=200');
     expect(request.mock.calls[1]?.[0]).not.toContain('details=');
     await expect(portalApi.activity(7, signal)).rejects.toThrow('活动范围已变更');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('requests the bound trunk by repository only and accepts an empty unbind response', async () => {
+  const { portalApi } = await import('./web/api/portal-api.js');
+  const calls: unknown[] = [];
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    calls.push([url, init.method ?? 'GET', init.body]);
+    return Promise.resolve(
+      init.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json({ repo: 'owner/repo' }),
+    );
+  });
+  try {
+    const repo = 'owner/repo';
+    await portalApi.codeMap(repo, new AbortController().signal);
+    await portalApi.updateMap(repo);
+    await portalApi.onboard(repo, 72);
+    await portalApi.unbind(repo);
+    expect(calls).toEqual([
+      ['/api/knowledge/v1/code-map?repo=owner%2Frepo', 'GET', undefined],
+      ['/api/knowledge/v1/code-map/update', 'POST', JSON.stringify({ repo })],
+      ['/api/knowledge/v1/onboarding/draft', 'POST', JSON.stringify({ repo, gateTimeoutHours: 72 })],
+      ['/api/knowledge/v1/repo-settings?repo=owner%2Frepo', 'DELETE', undefined],
+    ]);
   } finally {
     vi.unstubAllGlobals();
   }

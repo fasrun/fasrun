@@ -49,6 +49,139 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     repoSettings: XINGHE_REPO_SETTINGS,
   };
 
+  it('filters repository health, opens the four tabs and protects active work on unbind', async () => {
+    const configured = {
+      ...state.repoSettings[0]!,
+      repo: 'org/app',
+      activeWorksCount: 1,
+      activeWorksSample: [{ workKey: 'WRK-3001', title: '治理', phase: 'front' }],
+      teamName: 'Alpha',
+      teamId: 'a',
+      connector: { connectorCode: 'CON-099', healthStatus: 'healthy', name: 'GitHub', scope: ['org/*'] },
+    };
+    const legacy = {
+      ...state.repoSettings[1]!,
+      repo: 'org/legacy',
+      activeWorksCount: 0,
+      teamName: 'Beta',
+      teamId: 'b',
+    };
+    const file = {
+      ...state.fasfiles[0]!,
+      repo: configured.repo,
+      branch: 'main',
+      rawYaml: 'version: 1\nagent:\n  commands: [pnpm build]\nsecurity_overrides:\n  excluded_paths: [private/**]',
+    };
+    const onboard = vi.fn(() => Promise.resolve({ workKey: 'WRK-3002', onboarding: { capabilityCount: 1 } }));
+    const unbind = vi.fn(() => Promise.resolve());
+    const loadMap = vi.fn(() =>
+      Promise.resolve({
+        repo: configured.repo,
+        branch: 'main',
+        commitSha: '123abcd',
+        dataRef: 'ref://abc',
+        buildCommands: [],
+        testCommands: [],
+        modules: [
+          {
+            modulePath: 'src/payment',
+            directory: 'src',
+            exportedSymbols: [],
+            files: [],
+            imports: [],
+            testFiles: [],
+            specReferences: ['R-demo-001'],
+          },
+        ],
+        totalSymbols: 2,
+        excludedFileCount: 3,
+      }),
+    );
+    const updateMap = vi.fn(() => Promise.resolve());
+    const view = renderElement(
+      <RepositoriesPage
+        state={{
+          ...state,
+          repoSettings: [configured, legacy],
+          fasfiles: [file, { ...file, repo: legacy.repo, rawYaml: '' }],
+        }}
+        actions={{ updateRepoSetting: vi.fn() }}
+        operations={{ loadMap, updateMap, onboard, unbind }}
+        canEditRepoSettings
+      />,
+    );
+    const find = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+    const button = (label: string) =>
+      Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!;
+    const click = (selector: string) => act(() => find(selector).click());
+    const press = (label: string) =>
+      act(async () => {
+        button(label).click();
+        await Promise.resolve();
+      });
+    try {
+      expect(document.querySelectorAll('.repo-kpis article')).toHaveLength(4);
+      expect(find('.repo-kpis').textContent).toContain('1 已配 Fasfile · 1 待存量接入');
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }));
+      });
+      expect(document.activeElement).toBe(find('.repo-query input'));
+      expect(
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }),
+        ),
+      ).toBe(true);
+      click('[data-scope=legacy]');
+      expect(find('.repo-table').textContent).not.toContain('org/app');
+      await press('存量接入');
+      expect(find('.rp-dialog input').getAttribute('type')).toBe('number');
+      await press('发起接入工作');
+      expect(onboard).toHaveBeenCalledWith(legacy.repo, 72);
+      expect(find('.rp-dialog').textContent).toContain('WRK-3002');
+      await press('关闭');
+      await press('解绑');
+      expect(button('确认解绑').disabled).toBe(true);
+      const input = find('.rp-dialog input');
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, legacy.repo);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await press('确认解绑');
+      expect(unbind).toHaveBeenCalledWith(legacy.repo);
+      click('[data-scope=all]');
+      click('[aria-label="按默认团队筛选"]');
+      act(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+          .find((el) => el.textContent === 'Alpha')!
+          .click(),
+      );
+      expect(find('.repo-table').textContent).not.toContain('legacy');
+      expect(find('.repo-table').textContent).toContain('CON-099');
+      click('.repo-name');
+      expect(document.querySelectorAll('[data-tab]')).toHaveLength(4);
+      await act(async () => {
+        find('[data-tab=map]').click();
+        await Promise.resolve();
+      });
+      expect(document.body.textContent).toContain('private/**');
+      expect(document.body.textContent).toContain('src/payment');
+      await press('原始 YAML');
+      expect(find('pre').textContent).toContain('version: 1');
+      await press('增量更新地图');
+      expect(updateMap).toHaveBeenCalledWith(configured.repo);
+      expect(loadMap).toHaveBeenCalledTimes(2);
+      click('[data-tab=config]');
+      expect(find('.repo-choice')).toBeTruthy();
+      click('[data-tab=runs]');
+      expect(find('.rp-list').textContent).toContain('WRK-3001');
+      await press('安全解绑仓库');
+      expect(find('.rp-dialog').textContent).toContain('WRK-3001');
+      expect(button('确认解绑')).toBeUndefined();
+      expect(unbind).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+    }
+  });
   it('TC-UI-005 renders B9 guidelines/processes/add-only spec templates/read-only Fasfile and B10 org autonomy ceiling with 0 axe violations', async () => {
     const updateRepoSetting = vi.fn();
     const plugin = createKnowledgeWebPlugin({ getState: () => state, actions: { updateRepoSetting } });
@@ -531,10 +664,10 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       act(() => {
         container.querySelector<HTMLButtonElement>('.fr-drawer header button')!.click();
       });
-      expect(container.querySelector('.kpi-grid')).toBeNull();
+      expect(container.querySelectorAll('.repo-kpis article')).toHaveLength(4);
       const tabs = container.querySelectorAll<HTMLButtonElement>('.repo-tabs button');
       act(() => {
-        tabs[1]!.click();
+        container.querySelector<HTMLButtonElement>('[data-scope=l3]')!.click();
       });
       expect(container.querySelector('.inspector-card')).toBeNull();
       expect(container.querySelector('.empty')?.textContent).toContain('没有符合当前筛选条件的仓库');
@@ -566,7 +699,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       click('.repo-choice input[value=L1]');
       click('[data-tab=runs]');
       expect(drawer.querySelector('[data-tab=config] i')).not.toBeNull();
-      expect(drawer.textContent).toContain('最近 CI 状态');
+      expect(drawer.textContent).toContain('主干规格与追溯健康');
       click('.ins-foot button');
       expect(container.querySelector('.fr-dialog')).not.toBeNull();
       expect(specs).not.toHaveBeenCalled();
@@ -671,7 +804,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(container.querySelector('.repo-header-stats')?.textContent).toContain(
         '20 项进行中工作（分布在 10 个仓库）',
       );
-      expect(container.querySelector('.repo-tabs button:disabled')?.textContent).toContain('CI 运行异常—');
+      expect(container.querySelector('.repo-tabs button:disabled')).toBeNull();
+      expect(container.querySelectorAll('.repo-tabs button')).toHaveLength(5);
       expect(container.querySelector('.repo-tabs [data-scope=active] span')?.textContent).toBe('20');
       const prev = footer.querySelector<HTMLButtonElement>('[aria-label="上一页"]')!;
       const next = footer.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!;

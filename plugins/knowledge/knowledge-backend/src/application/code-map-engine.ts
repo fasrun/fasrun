@@ -286,6 +286,7 @@ export function buildOrUpdateCodeMapDocument(input: {
   readonly branch: string;
   readonly commitSha: string;
   readonly baseCommitSha?: string | null | undefined;
+  readonly parsedSymbols?: Readonly<Record<string, readonly CodeMapSymbol[]>> | undefined;
   readonly previousMap?: RepoCodeMapDocument | undefined;
   readonly files: Readonly<Record<string, string>>;
   readonly deletedFiles?: readonly string[] | undefined;
@@ -370,7 +371,9 @@ export function buildOrUpdateCodeMapDocument(input: {
       bucket.testFiles.add(filePath);
     } else {
       bucket.files.add(filePath);
-      const syms = extractExportedSymbols(filePath, content);
+      const syms = input.parsedSymbols
+        ? (input.parsedSymbols[filePath] ?? [])
+        : extractExportedSymbols(filePath, content);
       if (syms.length > 0) {
         bucket.symbolsByFile.set(filePath, syms);
       }
@@ -464,6 +467,11 @@ export function queryCodeMapDocument(
     testCommands: record.mapDocument.testCommands,
     modules,
     totalSymbols,
+    generatedAt: record.mapDocument.generatedAt,
+    generator: record.mapDocument.generator,
+    ...(record.mapDocument.excludedFileCount !== undefined
+      ? { excludedFileCount: record.mapDocument.excludedFileCount }
+      : {}),
   };
 }
 
@@ -471,6 +479,10 @@ export interface CodeMapService {
   updateCodeMap(input: {
     readonly orgId: string;
     readonly payload: UpdateCodeMapInput;
+    readonly trunk?: {
+      excludedCount: number;
+      parse: (files: Record<string, string>) => Promise<Record<string, CodeMapSymbol[]>>;
+    };
     readonly actorId: string;
     readonly requestId: string;
   }): Promise<RepoCodeMapRecord>;
@@ -497,17 +509,50 @@ export function createCodeMapService(options: CreateCodeMapServiceOptions): Code
       const mergedExcluded = [...new Set([...orgExcluded, ...parsed.excludedPatterns])];
       const previous = await options.repository.getLatestCodeMap(input.orgId, parsed.repo, parsed.branch);
 
-      const mapDocument = buildOrUpdateCodeMapDocument({
-        repo: parsed.repo,
-        branch: parsed.branch,
-        commitSha: parsed.commitSha,
-        baseCommitSha: parsed.baseCommitSha ?? previous?.commitSha ?? null,
-        previousMap: previous?.mapDocument,
-        files: parsed.files,
-        deletedFiles: parsed.deletedFiles,
-        excludedPatterns: mergedExcluded,
-        generatedAt: clock().toISOString(),
-      });
+      // The connector supplies a complete filtered inventory. Reuse unchanged AST results,
+      // but reaggregate references to drop deleted files and newly excluded content.
+      const hashes: Record<string, string> = {};
+      const symbols: Record<string, CodeMapSymbol[]> = {};
+      const changed: Record<string, string> = {};
+      if (input.trunk) {
+        const prior = previous?.mapDocument;
+        const cached = new Map<string, CodeMapSymbol[]>();
+        for (const mod of prior?.modules ?? [])
+          for (const sym of mod.exportedSymbols) {
+            const list = cached.get(sym.filePath) ?? [];
+            list.push(sym);
+            cached.set(sym.filePath, list);
+          }
+        for (const [path, source] of Object.entries(parsed.files)) {
+          if (matchesCodeMapExcludedPath(path, mergedExcluded)) continue;
+          hashes[path] = sha256Hex(new TextEncoder().encode(source));
+          if (prior?.fileHashes?.[path] === hashes[path]) symbols[path] = cached.get(path) ?? [];
+          else changed[path] = source;
+        }
+        if (Object.keys(changed).length) Object.assign(symbols, await input.trunk.parse(changed));
+      }
+      const mapDocument: RepoCodeMapDocument = {
+        ...buildOrUpdateCodeMapDocument({
+          repo: parsed.repo,
+          branch: parsed.branch,
+          commitSha: parsed.commitSha,
+          baseCommitSha: parsed.baseCommitSha ?? previous?.commitSha ?? null,
+          previousMap: input.trunk ? undefined : previous?.mapDocument,
+          parsedSymbols: input.trunk ? symbols : undefined,
+          files: parsed.files,
+          deletedFiles: parsed.deletedFiles,
+          excludedPatterns: mergedExcluded,
+          generatedAt: clock().toISOString(),
+        }),
+        ...(input.trunk
+          ? {
+              generator: 'tree-sitter',
+              fileHashes: hashes,
+              incremental: !!previous?.mapDocument.fileHashes,
+              excludedFileCount: input.trunk.excludedCount,
+            }
+          : {}),
+      };
 
       const canonicalBytes = new TextEncoder().encode(JSON.stringify(mapDocument));
       const digest = sha256Hex(canonicalBytes);

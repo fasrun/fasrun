@@ -76,6 +76,14 @@ export interface KnowledgeGovernanceService {
 
   getRepoSetting(orgId: string, repo: string): Promise<RepoSettingRecord | undefined>;
   listRepoSettings(orgId: string): Promise<readonly RepoSettingRecord[]>;
+  unbindRepo(input: {
+    orgId: string;
+    repo: string;
+    actorId: string;
+    requestId: string;
+    teamId?: string | null;
+    hasActiveWorks: () => Promise<boolean>;
+  }): Promise<void>;
   upsertRepoSetting(input: {
     readonly orgId: string;
     readonly payload: UpsertRepoSettingInput;
@@ -274,20 +282,23 @@ export function createKnowledgeGovernanceService(
     async syncFasfileCache(input) {
       const parsed = SyncFasfileCacheInputSchema.parse(input.payload);
       const fasfileResult = parseAndValidateFasfile(parsed.rawContent);
-      if (input.snapshot && !fasfileResult.ok) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Fasfile 校验失败');
+      if (input.snapshot && parsed.rawContent && !fasfileResult.ok)
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Fasfile 校验失败');
       const parsedSummary: Record<string, unknown> =
-        fasfileResult.ok && fasfileResult.document
-          ? {
-              valid: true,
-              ...input.snapshot,
-              maxAutonomyLevel: fasfileResult.document.security_overrides?.max_autonomy_level ?? null,
-              reviewRuleCount: fasfileResult.document.review_rules.length,
-              constraintsSummary: buildFasfileConstraintsSummary(fasfileResult.document),
-            }
-          : {
-              valid: false,
-              issues: fasfileResult.issues,
-            };
+        !parsed.rawContent && input.snapshot
+          ? { ...input.snapshot, missing: true }
+          : fasfileResult.ok && fasfileResult.document
+            ? {
+                valid: true,
+                ...input.snapshot,
+                maxAutonomyLevel: fasfileResult.document.security_overrides?.max_autonomy_level ?? null,
+                reviewRuleCount: fasfileResult.document.review_rules.length,
+                constraintsSummary: buildFasfileConstraintsSummary(fasfileResult.document),
+              }
+            : {
+                valid: false,
+                issues: fasfileResult.issues,
+              };
 
       const cached = await options.repository.upsertFasfileCache({
         orgId: input.orgId,
@@ -332,6 +343,21 @@ export function createKnowledgeGovernanceService(
       return options.repository.listRepoSettings(orgId);
     },
 
+    async unbindRepo({ orgId, actorId, requestId, repo, teamId, hasActiveWorks }) {
+      const setting = await options.repository.getRepoSetting(orgId, repo);
+      if (!setting || (teamId !== undefined && teamId !== setting.teamId))
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '仓库未绑定或不在当前团队范围');
+      if (await hasActiveWorks())
+        throw new FasrunError(ErrorCodes.CONFLICT, '该仓库仍有进行中工作，暂不能解绑。', {
+          problemCode: 'knowledge.repo_has_active_works',
+        });
+      await options.repository.deleteRepoSetting(setting);
+      await options.audit.record({ orgId, actorId, requestId }, 'knowledge.repo_unbound', {
+        repo,
+        id: setting.id,
+        teamId: setting.teamId,
+      });
+    },
     async upsertRepoSetting(input) {
       const parsed = UpsertRepoSettingInputSchema.parse(input.payload);
       const orgMaxAutonomy = await resolveOrgMaxAutonomyLevel(input.orgId);

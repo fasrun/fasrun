@@ -151,6 +151,7 @@ export interface TeamOrchestrationService {
     readonly canReduceRequiredGates: false;
   }>;
   createWorkFromWorkbench(input: {
+    readonly onboardingReviewHours?: number;
     readonly orgId: string;
     readonly payload: CreateWorkbenchWorkPayload;
     readonly triggerMemberId: string;

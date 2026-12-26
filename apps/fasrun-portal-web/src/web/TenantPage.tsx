@@ -721,6 +721,8 @@ export function TenantPage(props: Props) {
       ) : (
         empty
       );
+    const connections = new Map(data.connections.map((i) => [i.id, i]));
+    const health = new Map(data.specs.map((s) => [s.repo, s]));
     const state: KnowledgeWebStateSnapshot = {
       orgId: session.orgId,
       orgName: session.orgName,
@@ -738,23 +740,57 @@ export function TenantPage(props: Props) {
             ? f.prReviewUrl
             : (data.providers[f.repo] ?? 'github') === 'github'
               ? 'https://github.com/' + f.repo + '/compare'
-              : '',
+              : 'https://' + f.repo + (data.providers[f.repo] === 'gitlab' ? '/-/merge_requests/new' : '/compare'),
         })),
-      repoSettings: data.repos.map((r) => ({
-        repo: r.repo,
-        provider: data.providers[r.repo] ?? 'github',
-        teamId: r.teamId,
-        defaultProcessTemplateId: r.defaultProcessTemplateId,
-        defaultEnvTemplateId: r.defaultEnvTemplateId,
-        teamName: data.teams.find((t) => t.teamId === r.teamId)?.name ?? '—',
-        defaultProcessTemplateKey: data.processes.find((p) => p.id === r.defaultProcessTemplateId)?.templateKey ?? '',
-        defaultEnvTemplateName: data.envs.find((e) => e.id === r.defaultEnvTemplateId)?.name ?? '—',
-        autonomyLevel: r.autonomyLevel,
-        updatedAt: r.updatedAt,
-        activeWorksCount: data.workList.filter(
+      repoSettings: data.repos.map((r) => {
+        const bound = data.connectors[r.repo];
+        const connection = connections.get(data.bindings[r.repo] ?? '');
+        const spec = health.get(r.repo);
+        const sample = data.workList.filter(
           (w) => w.repo === r.repo && !['completed', 'cancelled', 'no_action_needed'].includes(w.status),
-        ).length,
-      })),
+        );
+        return {
+          connector: connection
+            ? {
+                name: connection.name,
+                scope: connection.scope,
+                connectorCode: connection.connectorCode,
+                healthStatus: connection.healthStatus,
+                authKind: bound?.authKind,
+                webhook: bound?.webhook,
+                lastSyncedAt: bound?.lastSyncedAt ?? connection.lastSyncedAt,
+                lastSyncSummary: bound?.lastSyncSummary ?? connection.lastSyncSummary,
+              }
+            : bound,
+          specHealth: spec
+            ? {
+                specCount: spec.requirementCount,
+                scenarioCount: spec.scenarioCount,
+                passingScenarios: spec.passingScenarios ?? 0,
+                failingScenarios: spec.failingScenarios ?? 0,
+                traceVerified: spec.traceVerified,
+                mainlineFailed: spec.mainlineFailed,
+                openDriftCount: spec.openDriftCount,
+              }
+            : undefined,
+          activeWorksSample:
+            data.repositoryActivity[r.repo]?.items ??
+            sample
+              .flatMap((w) => (w.workKey ? [{ workKey: w.workKey, title: w.title, phase: w.phase }] : []))
+              .slice(0, 10),
+          repo: r.repo,
+          provider: data.providers[r.repo] ?? 'github',
+          teamId: r.teamId,
+          defaultProcessTemplateId: r.defaultProcessTemplateId,
+          defaultEnvTemplateId: r.defaultEnvTemplateId,
+          teamName: data.teams.find((t) => t.teamId === r.teamId)?.name ?? '—',
+          defaultProcessTemplateKey: data.processes.find((p) => p.id === r.defaultProcessTemplateId)?.templateKey ?? '',
+          defaultEnvTemplateName: data.envs.find((e) => e.id === r.defaultEnvTemplateId)?.name ?? '—',
+          autonomyLevel: r.autonomyLevel,
+          updatedAt: r.updatedAt,
+          activeWorksCount: data.repositoryActivity[r.repo]?.count ?? sample.length,
+        };
+      }),
     };
     if (path === '/knowledge')
       return (
@@ -795,7 +831,43 @@ export function TenantPage(props: Props) {
     return (
       <>
         <RepositoriesPage
-          onSpecs={() => navigate('/specs')}
+          key={JSON.stringify([session.orgId, session.teamId])}
+          onSpecs={(repo) => navigate('/specs?repo=' + encodeURIComponent(repo))}
+          operations={{
+            loadMap: portalApi.codeMap,
+            ...(data.permissions.has('knowledge.edit')
+              ? {
+                  updateMap: portalApi.updateMap,
+                  ...(data.permissions.has('work.create')
+                    ? {
+                        onboard: async (repo: string, hours: number) => {
+                          const result = await portalApi.onboard(repo, hours);
+                          runRepository(() => Promise.resolve('已发起存量接入工作 ' + result.workKey));
+                          return result;
+                        },
+                      }
+                    : {}),
+                }
+              : {}),
+            ...(data.permissions.has('repo.settings')
+              ? {
+                  unbind: async (repo: string) => {
+                    await portalApi.unbind(repo);
+                    runRepository(() => Promise.resolve('已解绑 ' + repo));
+                  },
+                }
+              : {}),
+            ...(data.permissions.has('integration.manage')
+              ? {
+                  verify: async (repo: string) => {
+                    const id = data.bindings[repo];
+                    if (!id) throw Error('未绑定连接器');
+                    await portalApi.verify(id);
+                    refresh();
+                  },
+                }
+              : {}),
+          }}
           {...(data.permissions.has('policy.propose') ? { onPolicy: () => navigate('/admin/security-policies') } : {})}
           state={state}
           actions={{}}

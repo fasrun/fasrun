@@ -40,7 +40,9 @@ export interface RepoCodeMapDocument {
   readonly commitSha: string;
   readonly baseCommitSha: string | null;
   readonly incremental: boolean;
-  readonly generator: 'deterministic-ast-v1';
+  readonly generator: 'deterministic-ast-v1' | 'tree-sitter';
+  readonly fileHashes?: Readonly<Record<string, string>>;
+  readonly excludedFileCount?: number;
   /** Invariant: trunk code map generation NEVER invokes an LLM. */
   readonly llmInvoked: false;
   readonly generatedAt: string;
@@ -100,5 +102,8 @@ export interface CodeMapQueryResult {
   readonly buildCommands: readonly string[];
   readonly testCommands: readonly string[];
   readonly modules: readonly CodeMapModuleEntry[];
+  readonly excludedFileCount?: number;
+  readonly generatedAt?: string;
+  readonly generator?: string;
   readonly totalSymbols: number;
 }

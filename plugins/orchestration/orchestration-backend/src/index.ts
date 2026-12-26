@@ -161,6 +161,7 @@ export {
 export {
   createOrchestrationRepository,
   visibleTeamWorkIds,
+  repositoryActivity,
   listProcessUsage,
   repositoryWorkQuery,
   type OrchestrationRepository,

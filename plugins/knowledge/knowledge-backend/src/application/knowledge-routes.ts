@@ -18,6 +18,9 @@ const repositoryInput = UpsertRepoSettingInputSchema.partial().extend({
   provider: z.enum(['github', 'gitlab', 'gitee', 'custom']).optional(),
 });
 export interface RegisterKnowledgeRoutesOptions {
+  unbind?: (input: Omit<Parameters<KnowledgeGovernanceService['unbindRepo']>[0], 'hasActiveWorks'>) => Promise<void>;
+  redact?: (text: string) => string;
+  visibleTeams?: (request: FastifyRequest) => Promise<readonly string[] | undefined>;
   syncRepository?: (
     orgId: string,
     actorId: string,
@@ -25,6 +28,7 @@ export interface RegisterKnowledgeRoutesOptions {
     input: z.infer<typeof repositoryInput>,
     connect: boolean,
     team?: string | null,
+    visibleTeams?: readonly string[],
   ) => Promise<unknown>;
   processUsage?: (
     orgId: string,
@@ -262,17 +266,29 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const query = request.query as { repo?: string };
       const team = options.teamScope?.(request);
-      const allowed = team
-        ? new Set(
-            (await options.knowledgeService.listRepoSettings(principal.orgId))
-              .filter((r) => r.teamId === team)
-              .map((r) => r.repo),
-          )
-        : undefined;
+      const teams = await options.visibleTeams?.(request);
+      const allowed =
+        team || teams
+          ? new Set(
+              (await options.knowledgeService.listRepoSettings(principal.orgId))
+                .filter((r) => (!team || r.teamId === team) && (!teams || (r.teamId && teams.includes(r.teamId))))
+                .map((r) => r.repo),
+            )
+          : undefined;
       // Spec sources are provided by the current catalog, not the Fasfile view.
       const publicCache = (cache: Awaited<ReturnType<KnowledgeGovernanceService['listFasfileCaches']>>[number]) => ({
         ...cache,
-        parsedSummary: { ...cache.parsedSummary, specFiles: undefined, testTraces: undefined },
+        rawContent: options.redact?.(cache.rawContent) ?? cache.rawContent,
+        parsedSummary: {
+          missing: cache.parsedSummary.missing,
+          valid: cache.parsedSummary.valid,
+          maxAutonomyLevel: cache.parsedSummary.maxAutonomyLevel,
+          reviewRuleCount: cache.parsedSummary.reviewRuleCount,
+          constraintsSummary:
+            typeof cache.parsedSummary.constraintsSummary === 'string' && options.redact
+              ? options.redact(cache.parsedSummary.constraintsSummary)
+              : cache.parsedSummary.constraintsSummary,
+        },
       });
       if (query.repo) {
         const latest = await options.knowledgeService.getLatestFasfileCache(principal.orgId, query.repo);
@@ -319,6 +335,7 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
               repositoryInput.parse(request.body),
               action === 'connect',
               options.teamScope?.(request),
+              await options.visibleTeams?.(request),
             );
             return reply.send(result);
           } catch (error) {
@@ -343,9 +360,14 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const query = request.query as { repo?: string };
+      const teams = await options.visibleTeams?.(request);
       if (query.repo) {
         const setting = await options.knowledgeService.getRepoSetting(principal.orgId, query.repo);
-        if (!setting || (options.teamScope?.(request) && options.teamScope(request) !== setting.teamId)) {
+        if (
+          !setting ||
+          (teams && (!setting.teamId || !teams.includes(setting.teamId))) ||
+          (options.teamScope?.(request) && options.teamScope(request) !== setting.teamId)
+        ) {
           return sendKnowledgeError(
             reply,
             new FasrunError(ErrorCodes.NOT_FOUND, `Repository setting for "${query.repo}" not found`, {
@@ -358,7 +380,9 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       }
       const items = await options.knowledgeService.listRepoSettings(principal.orgId);
       const visible = items.filter(
-        (item) => !options.teamScope?.(request) || options.teamScope?.(request) === item.teamId,
+        (item) =>
+          (!teams || (item.teamId && teams.includes(item.teamId))) &&
+          (!options.teamScope?.(request) || options.teamScope?.(request) === item.teamId),
       );
       return reply.send({
         items: visible,
@@ -368,6 +392,45 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
     },
   );
 
+  server.delete(
+    prefix + '/repo-settings',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'repo.settings',
+          risk: { readOnly: false, destructive: true, idempotent: true },
+          summary: '安全解绑仓库及只读缓存',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      try {
+        const { repo } = z.object({ repo: z.string().trim().min(1).max(256) }).parse(request.query);
+        const teams = await options.visibleTeams?.(request);
+        const setting = await options.knowledgeService.getRepoSetting(principal.orgId, repo);
+        const team = options.teamScope?.(request);
+        if (
+          !setting ||
+          (team && setting.teamId !== team) ||
+          (teams && (!setting.teamId || !teams.includes(setting.teamId)))
+        )
+          return reply.status(404).send({ code: 'knowledge.repo_setting_not_found' });
+        if (!options.unbind) throw new FasrunError(ErrorCodes.FORBIDDEN, '无法核对在途工作');
+        await options.unbind({
+          orgId: principal.orgId,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+          teamId: setting.teamId,
+          repo,
+        });
+        return reply.status(204).send();
+      } catch (error) {
+        return sendKnowledgeError(reply, error);
+      }
+    },
+  );
   server.put(
     `${prefix}/repo-settings`,
     {
@@ -386,9 +449,12 @@ export function registerKnowledgeRoutes(server: FastifyInstance, options: Regist
       try {
         const payload = UpsertRepoSettingInputSchema.parse(request.body);
         const team = options.teamScope?.(request);
-        if (team) {
+        const teams = await options.visibleTeams?.(request);
+        if (team || teams) {
           const previous = await options.knowledgeService.getRepoSetting(principal.orgId, payload.repo);
-          if (payload.teamId !== team || (previous && previous.teamId !== team))
+          const allowed = (id: string | null | undefined) =>
+            !!id && (!team || team === id) && (!teams || teams.includes(id));
+          if (!allowed(payload.teamId) || (previous && !allowed(previous.teamId)))
             return reply.status(403).send({ code: 'knowledge.team_forbidden' });
         }
         const setting = await options.knowledgeService.upsertRepoSetting({

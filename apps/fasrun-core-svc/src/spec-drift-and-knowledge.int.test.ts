@@ -408,6 +408,12 @@ describe('Spec Drift Detection & Knowledge Governance with Real PostgreSQL RLS (
     expect(guideRes.statusCode).toBe(200);
     expect(guideRes.json<{ guideline: OrgGuidelineRecord }>().guideline.slug).toBe('billing-precision');
 
+    await host.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: 'system:git-sync',
+      requestId: 'req-bind',
+      payload: { repo: 'xinghe/billing', teamId: teamBilling.id, autonomyLevel: 'L1' },
+    });
     // Sync main-branch Fasfile cache -> read-only GET succeeds, PUT returns 404 (never directly editable in portal)
     await host.knowledgeService.syncFasfileCache({
       orgId: orgA.id,

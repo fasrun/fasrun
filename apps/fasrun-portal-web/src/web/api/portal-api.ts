@@ -16,7 +16,7 @@ import type {
   PersonalAnalyticsPageProps,
   PersonalCostsPageProps,
 } from '@fasrun/plugin-insight-web';
-import type { KnowledgeWebStateSnapshot, RepositoryProvider } from '@fasrun/plugin-knowledge-web';
+import type { CodeMapQueryResult, KnowledgeWebStateSnapshot, RepositoryProvider } from '@fasrun/plugin-knowledge-web';
 import type {
   ConnectorDetails,
   ConnectorMetrics,
@@ -169,7 +169,10 @@ interface Template {
   description?: string;
   bodyMarkdown?: string;
 }
+type RepoRow = KnowledgeWebStateSnapshot['repoSettings'][number];
 interface Options {
+  activity?: Record<string, { count: number; items: NonNullable<RepoRow['activeWorksSample']> }>;
+  connectors?: Record<string, NonNullable<RepoRow['connector']>>;
   orgMaxAutonomyLevel?: KnowledgeWebStateSnapshot['orgMaxAutonomyLevel'];
   items: Repository[];
   environments: Template[];
@@ -263,6 +266,12 @@ async function request<T>(
     const detail = response.headers.get('content-type')?.includes('json')
       ? (JSON.parse(text) as { detail?: string }).detail
       : undefined;
+    if (
+      response.status === 404 &&
+      url.startsWith(knowledge + 'code-map?') &&
+      text.includes('knowledge.code_map_not_found')
+    )
+      return null as T;
     throw Error(detail || '请求失败，请检查接入配置后重试。');
   }
   return (text ? JSON.parse(text) : undefined) as T;
@@ -285,6 +294,8 @@ function repositoryFields(settings: Options | undefined, caches: Cache[], teamId
     repos,
     orgMaxAutonomyLevel: settings?.orgMaxAutonomyLevel,
     envs: settings?.environments ?? [],
+    repositoryActivity: scoped(settings?.activity),
+    connectors: scoped(settings?.connectors),
     bindings: scoped(settings?.integrations),
     providers: scoped(settings?.providers),
     caches: caches.filter((f) => visible.has(f.repo)),
@@ -743,7 +754,7 @@ export const portalApi = {
     const repositories = repositoryFields(settings, caches, session.teamId);
     const { repos } = repositories;
     const specs =
-      view && path === '/specs'
+      view && (path === '/specs' || path === '/repos')
         ? (await specSource.summary(signal)).items.filter((r) => !session.teamId || r.teamId === session.teamId)
         : [];
     return {
@@ -838,13 +849,18 @@ export const portalApi = {
     request(integrations + '/' + encodeURIComponent(id) + '/mappings', undefined, input, undefined, 'PUT'),
   verify: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/verify', undefined, {}),
   async loadRepositories(session: PortalAuthSession, signal: AbortSignal) {
-    const [settings, caches, summary] = await Promise.all([
+    const [settings, caches, summary, health] = await Promise.all([
       request<Options>(knowledge + 'repo-settings', signal),
       request<{ items: Cache[] }>(knowledge + 'fasfile', signal),
       request<WorkbenchSummary>(entry + 'workbench-summary', signal),
+      specSource.summary(signal),
     ]);
     validateSummary(session, summary);
-    return { ...repositoryFields(settings, caches.items, session.teamId), summary };
+    return {
+      ...repositoryFields(settings, caches.items, session.teamId),
+      summary,
+      specs: health.items.filter((r) => !session.teamId || r.teamId === session.teamId),
+    };
   },
   connect: (input: object) =>
     request<{ specCount: number; traceVerified: boolean }>(knowledge + 'repos/connect', undefined, input),
@@ -870,6 +886,22 @@ export const portalApi = {
       knowledge + 'change-proposals/' + encodeURIComponent(id) + '/' + decision,
       undefined,
       reviewNote ? { reviewNote } : {},
+    ),
+  codeMap: (repo: string, signal: AbortSignal) =>
+    request<CodeMapQueryResult | null>(knowledge + 'code-map?' + new URLSearchParams({ repo }).toString(), signal),
+  updateMap: (repo: string) => request(knowledge + 'code-map/update', undefined, { repo }),
+  onboard: (repo: string, gateTimeoutHours: number) =>
+    request<{ workKey: string; onboarding: { capabilityCount: number } }>(knowledge + 'onboarding/draft', undefined, {
+      repo,
+      gateTimeoutHours,
+    }),
+  unbind: (repo: string) =>
+    request<void>(
+      knowledge + 'repo-settings?' + new URLSearchParams({ repo }).toString(),
+      undefined,
+      undefined,
+      undefined,
+      'DELETE',
     ),
   configure: (input: object) => request(knowledge + 'repo-settings', undefined, input, undefined, 'PUT'),
   sync: (repo: string) =>

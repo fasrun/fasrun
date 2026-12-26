@@ -1,4 +1,10 @@
 # Multi-stage container image for FASRUN-CORE-SVC (SF-1 T018, D-17, R-platform-013).
+FROM rust:1.94-bookworm AS parser
+WORKDIR /parser
+COPY tools/trunk-parser/Cargo.* ./
+COPY tools/trunk-parser/src ./src
+RUN cargo build --locked --release
+
 FROM node:24-bookworm-slim AS builder
 
 WORKDIR /workspace
@@ -19,6 +25,8 @@ FROM gcr.io/distroless/nodejs24-debian13:nonroot
 
 WORKDIR /app
 ENV NODE_ENV=production
+COPY --from=parser /parser/target/release/fasrun-trunk-parser /usr/local/bin/fasrun-trunk-parser
+ENV FASRUN_TRUNK_PARSER=/usr/local/bin/fasrun-trunk-parser
 ENV FASRUN_CORE_HOST=0.0.0.0
 ENV FASRUN_CORE_PORT=7010
 

@@ -1116,21 +1116,28 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
     // UC-31 (R-knowledge-002, R-knowledge-003, R-spec-010): Code map, read-only diagnostics, onboarding, retro & archived design index
     // ═════════════════════════════════════════════════════════════════════════
     // 1. Deterministic trunk code map update (no LLM, content exclusion) + MCP query
-    const cmRes = await server.inject({
-      method: 'POST',
-      url: '/api/knowledge/v1/code-map/update',
-      headers: { authorization: 'Bearer tok-team-lead' },
-      payload: {
-        repo: 'xinghe/billing-api',
-        branch: 'main',
-        commitSha: 'm5e2e001',
-        files: {
-          'package.json': JSON.stringify({ scripts: { build: 'tsc', test: 'vitest run' } }),
-          'src/billing/ledger.ts': 'export function settleLedger(n: number): number { return n; }',
-          'src/billing/ledger.test.ts': '// TC-KNW-001 R-billing-001.S1\nimport { settleLedger } from "./ledger.js";',
+    const updateMap = (repo: string) =>
+      server.inject({
+        method: 'POST' as const,
+        url: '/api/knowledge/v1/code-map/update',
+        headers: { authorization: 'Bearer tok-team-lead' },
+        payload: {
+          repo,
+          branch: 'main',
+          commitSha: 'm5e2e001',
+          files: {
+            'package.json': JSON.stringify({ scripts: { build: 'tsc', test: 'vitest run' } }),
+            'src/billing/ledger.ts': 'export function settleLedger(n: number): number { return n; }',
+            'src/billing/ledger.test.ts': '// TC-KNW-001 R-billing-001.S1\nimport { settleLedger } from "./ledger.js";',
+          },
         },
-      },
-    });
+      });
+
+    // A bound repository accepts only a default-branch connector snapshot.
+    expect((await updateMap(saWorkPayload.repo)).statusCode).toBe(403);
+    // Exercise the original M5 offline import and MCP query on a separate, unbound fixture.
+    const offlineRepo = 'xinghe/billing-offline';
+    const cmRes = await updateMap(offlineRepo);
     expect(cmRes.statusCode).toBe(200);
     const mcpCmRes = await server.inject({
       method: 'POST',
@@ -1145,7 +1152,7 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
         method: 'tools/call',
         params: {
           name: 'knowledge.query_code_map',
-          arguments: { repo: 'xinghe/billing-api', modulePath: 'src/billing' },
+          arguments: { repo: offlineRepo, modulePath: 'src/billing' },
         },
       },
     });

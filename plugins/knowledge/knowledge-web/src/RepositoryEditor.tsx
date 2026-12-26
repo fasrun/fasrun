@@ -22,7 +22,13 @@ import {
   KNOWLEDGE_AUTONOMY_LEVELS,
   type KnowledgeAutonomyLevel,
 } from '@fasrun/plugin-knowledge-common';
-import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, RepoSettingView, RepositoryManagement } from './types.js';
+import type {
+  KnowledgeWebActions,
+  KnowledgeWebStateSnapshot,
+  RepoSettingView,
+  RepositoryManagement,
+  RepositoryTools,
+} from './types.js';
 
 type Destination = 'close' | 'policy' | 'specs' | 'detail' | 'connectors';
 const descriptions = {
@@ -39,6 +45,8 @@ export function repositoryPath(input: string) {
 export function RepositoryEditor({
   item,
   initialTab,
+  operations,
+  showDialog,
   editable,
   extra,
   onSpecs,
@@ -51,6 +59,8 @@ export function RepositoryEditor({
   explain,
 }: {
   item: RepoSettingView | undefined;
+  operations: RepositoryTools | undefined;
+  showDialog: (kind: 'onboard' | 'unbind') => void;
   initialTab: 'overview' | 'config';
   editable: boolean;
   extra: React.ReactNode;
@@ -65,7 +75,7 @@ export function RepositoryEditor({
 }) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
-  const [tab, setTab] = useState<'overview' | 'config' | 'runs'>(item ? initialTab : 'config');
+  const [tab, setTab] = useState<'overview' | 'config' | 'map' | 'runs'>(item ? initialTab : 'config');
   const active = tab === 'config' && !editable ? 'overview' : tab;
   const [draft, setDraft] = useState<{ team?: string; process?: string; env?: string }>({});
   const [name, setName] = useState(item?.repo ?? '');
@@ -84,7 +94,9 @@ export function RepositoryEditor({
   const [addressError, setAddressError] = useState('');
   const [dirty, setDirty] = useState(false);
   const [discard, setDiscard] = useState<Destination | null>(null);
-  const [returnTab, setReturnTab] = useState<'overview' | 'runs' | null>(initialTab === 'overview' ? 'overview' : null);
+  const [returnTab, setReturnTab] = useState<'overview' | 'map' | 'runs' | null>(
+    initialTab === 'overview' ? 'overview' : null,
+  );
   const editing = !!item && active === 'config';
   const selectTab = (next: typeof tab) => {
     if (busy) return;
@@ -220,8 +232,9 @@ export function RepositoryEditor({
   const tabs = item
     ? ([
         { id: 'overview', label: msg('概览') },
+        { id: 'map', label: 'Fasfile 与代码地图' },
         ...(editable ? [{ id: 'config' as const, label: msg('默认配置') }] : []),
-        { id: 'runs', label: msg('运行与检查 (') + item.activeWorksCount + ')' },
+        { id: 'runs', label: msg('运行与连接检查 (') + item.activeWorksCount + ')' },
       ] as const)
     : [];
   const branch = state.fasfiles.find((f) => f.repo === repo)?.branch;
@@ -303,7 +316,10 @@ export function RepositoryEditor({
             <RepositoryDetails
               item={item}
               state={state}
-              runs={active === 'runs'}
+              tab={active}
+              operations={operations}
+              showDialog={showDialog}
+              dirty={dirty}
               editable={editable}
               extra={extra}
               busy={!!busy}
@@ -407,8 +423,13 @@ export function RepositoryEditor({
                           <option value="">{integrations.length ? msg('请选择连接器') : noCredentials}</option>
                           {integrations.map((i) => (
                             <option key={i.id} value={i.id}>
-                              {i.name}
-                              {i.connectorCode ? ' · ' + i.connectorCode : ''}
+                              {i.healthStatus === 'healthy'
+                                ? '● 在线'
+                                : i.healthStatus === 'degraded'
+                                  ? '● 降级'
+                                  : '○ 待核对'}{' '}
+                              · {i.name}
+                              {i.connectorCode ? ' · ' + i.connectorCode : ''} · {i.scope.join('、')}
                             </option>
                           ))}
                         </Select>
@@ -461,6 +482,41 @@ export function RepositoryEditor({
                       />
                       {protocol && <small>{protocol}</small>}
                     </div>
+                    {!item && name && (
+                      <div
+                        role="status"
+                        className={
+                          'rp-callout ' +
+                          (!addressInfo.valid
+                            ? 'rp-bad'
+                            : !credentials
+                              ? 'rp-warn'
+                              : matches.some((i) => i.id === integrationId)
+                                ? 'rp-ok'
+                                : 'rp-bad')
+                        }
+                      >
+                        {!addressInfo.valid ? (
+                          '请输入有效仓库路径或 HTTPS / SSH 地址'
+                        ) : (
+                          <>
+                            <b>{repo}</b> ·{' '}
+                            {!credentials ? (
+                              '提交时将按仓库授权范围核对'
+                            ) : matches.some((i) => i.id === integrationId) ? (
+                              '✓ 已命中连接器授权 Scope'
+                            ) : (
+                              <>
+                                当前连接器授权范围未覆盖此仓库。{' '}
+                                <button type="button" onClick={() => requestLeave('connectors')}>
+                                  前往连接器扩展范围 ↗
+                                </button>
+                              </>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                     {addressError && (
                       <p className="repo-error" role="alert" id={fieldId + '-error'}>
                         {addressError}
@@ -509,6 +565,7 @@ export function RepositoryEditor({
                           {(draft.process ?? processId) ? ' · ' + msg('已配置兜底工作流') : ''}
                         </summary>
                         <label className="field-group">
+                          <small>优先按组织与团队规则自动匹配，未命中时才使用以下工作流。</small>
                           <span className="field-label">{msg('兜底工作流（仅未命中规则时生效）')}</span>
                           <Select
                             onValueChange={remember('process')}

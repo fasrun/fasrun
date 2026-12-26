@@ -22,10 +22,11 @@ import {
   reviewContext,
   evidenceFiles,
 } from './work-context.js';
+import { parseTrunk } from './trunk-parser.js';
 import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
 
 import { launchModelOptions } from './work-executors.js';
-import { matchPreConfirmDomains, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
+import { matchesFasfilePathPattern, matchPreConfirmDomains, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
 import { policyFor } from './work-delivery.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
@@ -265,6 +266,7 @@ import {
 import type { ArchivedDesignIndexService, SpecDriftDetectionService } from '@fasrun/plugin-spec-node';
 import {
   visibleTeamWorkIds,
+  repositoryActivity,
   listProcessUsage,
   repositoryWorkQuery,
   createOrchestrationRepository,
@@ -342,6 +344,7 @@ export interface CoreHostNodeGrpcConfig {
 }
 
 export interface CoreHostOptions {
+  readonly trunkParser?: typeof parseTrunk;
   readonly githubDeviceFetch?: typeof fetch;
   env?: Readonly<Record<string, string | undefined>>;
   logger?: Logger;
@@ -3474,7 +3477,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
     ...(options.entryClock ? { clock: options.entryClock } : {}),
   });
+  async function repositoryTeams(request: FastifyRequest) {
+    const { admin, teams, teamId } = await machineScope(request);
+    return teamId ? teams.filter((t) => t.id === teamId).map((t) => t.id) : admin ? undefined : teams.map((t) => t.id);
+  }
   registerKnowledgeRoutes(assembled.server, {
+    visibleTeams: repositoryTeams,
+    redact: (text) => redactNodeText(text, 100000),
+    unbind: (input) =>
+      withOrganizationLock(knowledgeDb, input.orgId, 'repo:' + input.repo, async (db) => {
+        const service = createKnowledgeGovernanceService({
+          repository: createKnowledgeRepository(db('knowledge')),
+          audit,
+        });
+        await service.unbindRepo({
+          ...input,
+          hasActiveWorks: async () =>
+            (await repositoryActivity(db('orchestration'), input.orgId, [input.repo], true)).length > 0,
+        });
+      }),
     prefix: '/api/knowledge/v1',
     knowledgeService,
     teamScope: (request) => request.fasrunScope?.teamId,
@@ -3499,17 +3520,68 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           .filter((f) => repos.has(f.repo) && f.parsedSummary.integrationId)
           .map((f) => [f.repo, f.parsedSummary.integrationId]),
       );
-      const byId = new Map((await connectRepo.listIntegrations(orgId)).map((i) => [i.id, i.provider]));
-      const providers = Object.fromEntries(
-        Object.entries(integrations).map(([repo, id]) => [repo, byId.get(String(id))]),
+      const byId = new Map((await mcpClientRegistryService.getIntegrationsHealth(orgId)).items.map((i) => [i.id, i]));
+      const bindings = new Map((await knowledgeRepo.listRepoSettings(orgId)).map((r) => [r.repo, r.teamId]));
+      const activity: Record<string, { count: number; items: { title: string; workKey: string; phase: string }[] }> =
+        {};
+      for (const row of await repositoryActivity(orchestrationDb, orgId, [...repos])) {
+        const group = activity[row.repo] ?? (activity[row.repo] = { count: row.total, items: [] });
+        if (row.teamId === bindings.get(row.repo))
+          group.items.push({ workKey: row.workKey, title: redactNodeText(row.title, 250), phase: row.phase });
+      }
+      const connectors = Object.fromEntries(
+        Object.entries(integrations).flatMap(([repo, id]) => {
+          const item = byId.get(String(id));
+          if (!item) return [];
+          const lastSyncedAt = [item.lastSyncedAt, item.lastRepositorySyncAt, item.lastIssueSyncAt]
+            .filter((s): s is string => !!s)
+            .sort()
+            .at(-1);
+          const lastSyncSummary = !lastSyncedAt
+            ? null
+            : lastSyncedAt === item.lastSyncedAt
+              ? item.lastSyncStatus === 'failed'
+                ? '同步失败'
+                : '同步事件 ' + item.lastSyncEventsEmitted + ' 条'
+              : lastSyncedAt === item.lastIssueSyncAt
+                ? '已同步 Issue'
+                : '已同步仓库';
+          return [
+            [
+              repo,
+              {
+                connectorCode: item.connectorCode,
+                lastSyncedAt,
+                lastSyncSummary,
+                name: redactNodeText(item.name, 120),
+                healthStatus: item.disabledAt ? 'disabled' : item.healthStatus,
+                scope: item.scope.filter((scope) => matchesIntegrationScope([scope], repo)),
+                authKind: item.credentials?.some((c) => c.secretKind === 'private_key') ? 'GitHub App' : 'HTTPS',
+                webhook: !!item.credentials?.some((c) => c.secretKind === 'webhook_secret'),
+              },
+            ],
+          ];
+        }),
       );
-      return { environments, integrations, providers, orgMaxAutonomyLevel: await resolveOrgMaxAutonomyLevel(orgId) };
+      const providers = Object.fromEntries(
+        Object.entries(integrations).map(([repo, id]) => [repo, byId.get(String(id))?.provider]),
+      );
+      return {
+        activity,
+        connectors,
+        environments,
+        integrations,
+        providers,
+        orgMaxAutonomyLevel: await resolveOrgMaxAutonomyLevel(orgId),
+      };
     },
-    async syncRepository(orgId, actorId, requestId, input, connect, team) {
+    async syncRepository(orgId, actorId, requestId, input, connect, team, visibleTeams) {
       const repo = githubRepo.safeParse(input.repo).data ?? gitRepo.parse(input.repo);
       await initializeDefaults(orgId);
       const previous = await knowledgeRepo.getRepoSetting(orgId, repo);
       if (!connect && !previous) throw new FasrunError(ErrorCodes.NOT_FOUND, '请先接入仓库');
+      if (previous && visibleTeams && (!previous.teamId || !visibleTeams.includes(previous.teamId)))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
       const current = (await knowledgeRepo.getLatestFasfileCache(orgId, repo))?.parsedSummary.integrationId;
       const id = connect ? input.integrationId : current;
       const integration = selectIntegration(
@@ -3525,10 +3597,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       );
       if (!integration) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先在连接器中登记该平台和仓库的凭据');
       const teams = await identityDirectoryRepo.listTeams(orgId);
-      const teamId = (connect && input.teamId) || previous?.teamId || team || teams[0]?.id;
+      const teamId =
+        (connect && input.teamId) ||
+        previous?.teamId ||
+        team ||
+        teams.find((t) => !visibleTeams || visibleTeams.includes(t.id))?.id;
       if (
         !teamId ||
         !teams.some((t) => t.id === teamId) ||
+        (visibleTeams && !visibleTeams.includes(teamId)) ||
         (team && (team !== teamId || (previous?.teamId && team !== previous.teamId)))
       )
         throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
@@ -3545,6 +3622,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           audit,
           resolveOrgMaxAutonomyLevel,
         });
+        const bound = await service.getRepoSetting(orgId, repo);
+        if (previous?.id !== bound?.id || previous?.version !== bound?.version)
+          throw new FasrunError(ErrorCodes.CONFLICT, '仓库绑定已变更');
         const setting = connect
           ? await service.upsertRepoSetting({
               orgId,
@@ -3624,7 +3704,153 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         (!item.workId || workIds.has(item.workId)) && (item.targetKind !== 'fasfile' || repos.has(item.targetRef)),
     );
   };
+  async function trunkScope(request: FastifyRequest, repo: string) {
+    const orgId = request.fasrunPrincipal!.orgId;
+    const [binding, teams, policy, cache] = await Promise.all([
+      knowledgeRepo.getRepoSetting(orgId, repo),
+      repositoryTeams(request),
+      resolveOrgContentExclusions(orgId),
+      knowledgeRepo.getLatestFasfileCache(orgId, repo),
+    ]);
+    if (
+      policy.excludedRepos.some((p) => matchesFasfilePathPattern(repo, p)) ||
+      (binding && teams && (!binding.teamId || !teams.includes(binding.teamId)))
+    )
+      throw new FasrunError(ErrorCodes.NOT_FOUND, '仓库不可用');
+    const config = cache?.rawContent ? parseAndValidateFasfile(cache.rawContent) : null;
+    if (config && !config.ok) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先同步有效的 Fasfile');
+    const excluded = [
+      ...new Set([
+        ...policy.excludedPaths,
+        ...(config?.document?.security_overrides?.excluded_paths ?? []),
+        '**/.env*',
+        '**/*.pem',
+        '**/*.key',
+        '**/node_modules/**',
+      ]),
+    ];
+    return { cache, binding, excluded };
+  }
   registerM5KnowledgeRoutes(assembled.server, {
+    redact: (text) => redactNodeText(text),
+    async checkRepo(request, repo, write) {
+      const { cache, binding, excluded } = await trunkScope(request, repo);
+      if (!binding) return undefined;
+      if (write) throw new FasrunError(ErrorCodes.FORBIDDEN, '已接入仓库仅允许从默认分支读取');
+      const map = await codeMapService.getLatestCodeMap(binding.orgId, repo, cache?.branch);
+      if (map && excluded.some((p) => !map.excludedPatterns.includes(p)))
+        throw new FasrunError(ErrorCodes.CONFLICT, '内容排除策略已变更，请更新代码地图');
+      return cache?.branch;
+    },
+    async trunk(request, { repo, gateTimeoutHours = 72 }, onboard) {
+      const { orgId, memberId: actorId } = await machineScope(request);
+      const { binding, cache, excluded } = await trunkScope(request, repo);
+      const id = cache?.parsedSummary.integrationId;
+      if (!binding?.teamId || !cache || typeof id !== 'string')
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '请先同步已绑定仓库');
+      const teamId = binding.teamId;
+      if (
+        onboard &&
+        !(
+          await wrappedHostAuth?.authorize?.({
+            principal: request.fasrunPrincipal!,
+            permission: 'work.create',
+            scopeType: 'team',
+            scopeId: teamId,
+          })
+        )?.allowed
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '无权在该团队发起存量接入工作');
+      if (onboard && cache.rawContent) throw new FasrunError(ErrorCodes.CONFLICT, '仓库已配置 Fasfile');
+      const requestId = newId('req');
+      const snapshot = await github<GithubSnapshot>(orgId, actorId, {
+        action: 'snapshot',
+        repo,
+        id,
+        trunk: { sha: cache.commitSha, excluded },
+      });
+      const files = snapshot.trunkFiles;
+      if (!files || snapshot.repo !== repo || snapshot.branch !== cache.branch || snapshot.sha !== cache.commitSha)
+        throw new FasrunError(ErrorCodes.CONFLICT, '请重新同步默认分支后重试');
+      return withOrganizationLock(knowledgeDb, orgId, 'repo:' + repo, async (db) => {
+        const repository = createKnowledgeRepository(db('knowledge'));
+        const current = await repository.getRepoSetting(orgId, repo);
+        const last = await repository.getLatestFasfileCache(orgId, repo);
+        if (
+          binding.id !== current?.id ||
+          binding.version !== current.version ||
+          last?.id !== cache.id ||
+          last.version !== cache.version
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '仓库绑定或版本已更新');
+        const payload = {
+          repo,
+          branch: cache.branch,
+          commitSha: cache.commitSha,
+          files,
+          excludedPatterns: excluded,
+          deletedFiles: [],
+        };
+        const service = createCodeMapService({ repository: createM5KnowledgeRepository(db('knowledge')), audit });
+        const saved = await service.updateCodeMap({
+          orgId,
+          actorId,
+          requestId,
+          payload,
+          trunk: { parse: options.trunkParser ?? parseTrunk, excludedCount: snapshot.excludedCount ?? 0 },
+        });
+        if (!onboard)
+          return { codeMap: { repo, commitSha: saved.commitSha, incremental: saved.mapDocument.incremental } };
+        const onboarding = await onboardingRetrospectiveService.runLegacyOnboarding({
+          orgId,
+          actorId,
+          requestId,
+          payload,
+          trunkMap: saved.mapDocument,
+          gateTimeoutHours,
+        });
+        const goal = [
+          '基于默认分支 ' +
+            cache.branch +
+            ' @ ' +
+            cache.commitSha +
+            ' 发起存量接入，规格评审时限 ' +
+            gateTimeoutHours +
+            ' 小时。',
+          '先为 Fasfile 与 fasrun.yaml 提交 PR，由团队负责人评审。再按能力域拆分规格草案 PR，逐项由设计评审人确认。禁止直接修改默认分支。',
+          ...onboarding.capabilitySpecPrs.map((p) => p.specPath),
+        ]
+          .join('\n')
+          .slice(0, 4000);
+        const template = (await knowledgeService.listProcessTemplates(orgId)).find(
+          (p) => p.templateKey === onboarding.processTemplateKey,
+        );
+        const created = await workIntake(db).createWorkFromWorkbench({
+          orgId,
+          triggerMemberId: actorId,
+          requestId,
+          onboardingReviewHours: gateTimeoutHours,
+          idempotencyKey: 'onboarding:' + binding.id + ':' + cache.commitSha,
+          payload: {
+            teamId,
+            repo,
+            projectId: binding.id,
+            workType: 'maintenance',
+            title: '[存量接入] ' + repo,
+            goal,
+            callMode: 'team_api',
+            maxReplans: 2,
+            ...(template ? { processTemplateId: template.id } : {}),
+          },
+        });
+        if (!created.deduplicated) await notifyIntake(db('entry'), created.work, teamId, requestId, goal);
+        return {
+          workKey: created.work.workKey,
+          workId: created.work.id,
+          onboarding: { gateTimeoutHours, capabilityCount: onboarding.capabilitySpecPrs.length },
+        };
+      });
+    },
     filterProposals,
     async reviewProposal(request, action, input) {
       const item = await m5KnowledgeRepo.getChangeProposalById(input.orgId, input.proposalId);

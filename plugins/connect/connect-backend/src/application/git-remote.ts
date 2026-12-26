@@ -1,3 +1,4 @@
+import { matchesFasfilePathPattern } from '@fasrun/plugin-spec-common';
 import { snapshotTraces } from './snapshot-traces.js';
 import { registrationOptions } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
@@ -76,9 +77,14 @@ export function gitEndpoint(provider: Platform, repo: string, allowedHosts: stri
   return 'https://' + repo + '.git';
 }
 
-export type GitReader = (remote: string, basic: string, snapshot: boolean) => Promise<GithubSnapshot>;
+export type GitReader = (
+  remote: string,
+  basic: string,
+  snapshot: boolean,
+  trunk?: { sha: string; excluded: string[] },
+) => Promise<GithubSnapshot>;
 const execute = promisify(execFile);
-export const readGitRemote: GitReader = async (remote, basic, snapshot) => {
+export const readGitRemote: GitReader = async (remote, basic, snapshot, trunk) => {
   const cwd = await mkdtemp(join(tmpdir(), 'fasrun-git-'));
   const deadline = Date.now() + 90000;
   async function git(args: string[], authenticated = false) {
@@ -126,6 +132,7 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot) => {
       specFiles: {},
     };
     if (!snapshot) return result;
+    if (trunk && sha !== trunk.sha) throw Error('Default branch changed');
     await git(['init', '--bare', '--quiet', '--template=', '.']);
     await git(['fetch', '--quiet', '--no-tags', '--depth=1', '--no-recurse-submodules', '--', remote, 'HEAD'], true);
     if ((await git(['rev-parse', 'FETCH_HEAD'])).trim() !== sha) throw new Error('Default branch changed during sync');
@@ -137,15 +144,45 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot) => {
       if (!match) continue;
       const path = match[3]!;
       const size = Number(match[2]);
+      if (trunk) {
+        if (
+          trunk.excluded.some((pattern) => matchesFasfilePathPattern(path, pattern)) ||
+          path.includes('\\') ||
+          path.split('/').includes('..')
+        ) {
+          result.excludedCount = (result.excludedCount ?? 0) + 1;
+          continue;
+        }
+        if (
+          !/\.(?:[cm]?[jt]sx?|java|rs|py|go)$|(?:^|\/)(?:package\.json|Makefile|Cargo\.toml|go\.mod|pyproject\.toml|pom\.xml)$|^\.github\/workflows\/.*\.ya?ml$/i.test(
+            path,
+          )
+        )
+          continue;
+        if (size > 1000000 || (total += size) > 32000000 || files.length >= 10000)
+          throw Error('Trunk snapshot too large');
+      }
       files.push({ path, sha: match[1]!, size });
+      if (trunk) continue;
       if (path !== 'Fasfile' && !/^fasrun\/specs\/(?:[\w.-]+\/)+spec\.md$/.test(path)) continue;
       if (size > 1000000 || (total += size) > 9000000) throw new Error('Repository content too large');
       const content = await git(['cat-file', 'blob', match[1]!]);
       if (path === 'Fasfile') result.fasfile = content;
       else result.specFiles[path] = content;
     }
+    if (trunk) {
+      result.trunkFiles = {};
+      for (let i = 0; i < files.length; i += 6) {
+        const group = files.slice(i, i + 6);
+        const contents = await Promise.all(group.map((f) => git(['cat-file', 'blob', f.sha])));
+        group.forEach(({ path }, j) => {
+          result.trunkFiles![path] = contents[j]!;
+        });
+      }
+      return result;
+    }
     result.testTraces = await snapshotTraces(files, (hash) => git(['cat-file', 'blob', hash]));
-    if (!result.fasfile) throw new Error('Missing Fasfile');
+    if (!result.fasfile && files.some((f) => f.path === 'Fasfile')) throw new Error('Empty Fasfile');
     return result;
   } catch {
     throw new Error('Git read failed');

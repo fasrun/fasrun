@@ -363,7 +363,17 @@ export function createTeamOrchestrationService(
         workId: createdWork.id,
         phase: 'front',
         source: 'workflow',
-        planDocument: workflowMatch ? { ...frontPlan, metadata: { ...frontPlan.metadata, workflowMatch } } : frontPlan,
+        planDocument:
+          workflowMatch || input.onboardingReviewHours
+            ? {
+                ...frontPlan,
+                metadata: {
+                  ...frontPlan.metadata,
+                  ...(workflowMatch ? { workflowMatch } : {}),
+                  ...(input.onboardingReviewHours ? { onboardingReviewHours: input.onboardingReviewHours } : {}),
+                },
+              }
+            : frontPlan,
         validationOk: true,
         validationIssues: [],
         structureSignature: computeStructureSignature(frontPlan),

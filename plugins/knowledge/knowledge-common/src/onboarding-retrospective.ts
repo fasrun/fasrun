@@ -24,7 +24,7 @@ export interface LegacyOnboardingCapabilityDraft {
 export interface LegacyRepoOnboardingResult {
   readonly repo: string;
   readonly processTemplateKey: 'legacy-repo-onboarding';
-  readonly gateTimeoutHours: typeof LEGACY_ONBOARDING_GATE_TIMEOUT_HOURS;
+  readonly gateTimeoutHours: number;
   readonly fasfileDraftPr: {
     readonly prTitle: string;
     readonly prBranch: string;

@@ -1,3 +1,4 @@
+import type { CodeMapQueryResult } from '@fasrun/plugin-knowledge-common';
 import type { ReactNode } from 'react';
 import type { RepositoryProvider } from './repository-address.js';
 // View models for B9 Knowledge & Processes and B10 Repository Settings (SF-8 T010, D-9, R-knowledge-001, TC-UI-005).
@@ -55,11 +56,46 @@ export interface FasfileCacheView {
   readonly branch: string;
   readonly commitSha: string;
   readonly reviewPrUrl: string;
+  readonly parsedSummary?: Record<string, unknown>;
   readonly rawYaml: string;
   readonly syncedAt: string;
 }
 
+export interface RepoConnector {
+  name: string;
+  connectorCode?: string | undefined;
+  authKind?: string | undefined;
+  scope: readonly string[];
+  healthStatus: string;
+  webhook?: boolean | undefined;
+  lastSyncedAt?: string | null | undefined;
+  lastSyncSummary?: string | null | undefined;
+}
+export interface RepositoryTools {
+  loadMap?: (repo: string, signal: AbortSignal) => Promise<CodeMapQueryResult | null>;
+  updateMap?: (repo: string) => Promise<unknown>;
+  onboard?: (
+    repo: string,
+    gateTimeoutHours: number,
+  ) => Promise<{ workKey: string; onboarding: { capabilityCount: number } }>;
+  unbind?: (repo: string) => Promise<void>;
+  verify?: (repo: string) => Promise<unknown>;
+}
 export interface RepoSettingView {
+  readonly connector?: RepoConnector | undefined;
+  readonly activeWorksSample?: readonly { workKey: string; title: string; phase: string }[];
+  readonly specHealth?:
+    | {
+        specCount: number;
+        scenarioCount: number;
+        passingScenarios: number;
+        failingScenarios: number;
+        openDriftCount: number;
+        traceVerified: boolean;
+        mainlineFailed?: boolean | undefined;
+      }
+    | undefined;
+
   readonly provider?: RepositoryProvider;
   readonly teamId?: string;
   readonly defaultProcessTemplateId?: string | null;
@@ -123,6 +159,7 @@ export interface RepositoryManagement {
   integrations: readonly {
     provider?: string;
     id: string;
+    healthStatus?: string;
     connectorCode?: string;
     name: string;
     scope: readonly string[];

@@ -18,13 +18,21 @@ import {
   ConfirmDialog,
   ArrowRight,
 } from '@fasrun/ui';
-import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, RepositoryManagement, RepoSettingView } from './types.js';
+import type {
+  KnowledgeWebActions,
+  KnowledgeWebStateSnapshot,
+  RepositoryManagement,
+  RepoSettingView,
+  RepositoryTools,
+} from './types.js';
 
 import { compareAutonomyLevels } from '@fasrun/plugin-knowledge-common';
+import { RepositoryDialog, connectionLabel, mainline, hasFasfile } from './RepositoryHealth.js';
 import { RepositoryEditor } from './RepositoryEditor.js';
 import { repositoryStyles } from './repository-styles.js';
 export interface RepositoriesPageProps {
-  readonly onSpecs?: () => void;
+  readonly operations?: RepositoryTools;
+  readonly onSpecs?: (repo: string) => void;
   readonly onPolicy?: () => void;
   readonly management?: RepositoryManagement;
   readonly credentials?: () => void;
@@ -36,7 +44,13 @@ export interface RepositoriesPageProps {
 }
 
 const rowActionStyle = { height: 28, padding: '0 10px', borderRadius: 6, fontSize: 12, gap: 6 };
-const filters = { all: '全部仓库', l3: '自主等级 L3', active: '进行中工作' };
+const filters = {
+  all: '全部仓库',
+  legacy: '存量待接入',
+  issues: '主干/连接异常',
+  l3: '自主等级 L3',
+  active: '进行中工作',
+};
 function lastSync(timestamp: string, locale: string, msg: (key: string) => string) {
   const when = Date.parse(timestamp);
   if (!Number.isFinite(when)) return msg('已同步');
@@ -52,7 +66,10 @@ function lastSync(timestamp: string, locale: string, msg: (key: string) => strin
   );
 }
 type Scope = keyof typeof filters;
-function matchesScope(r: RepoSettingView, scope: Scope) {
+function matchesScope(r: RepoSettingView, scope: Scope, configured: boolean) {
+  if (scope === 'legacy') return !configured;
+  if (scope === 'issues')
+    return mainline(r).failed || ['degraded', 'disabled', 'failed', 'error'].includes(r.connector?.healthStatus ?? '');
   return scope === 'all' || (scope === 'l3' ? r.autonomyLevel === 'L3' : r.activeWorksCount > 0);
 }
 export function RepositoriesPage(props: RepositoriesPageProps) {
@@ -60,6 +77,7 @@ export function RepositoriesPage(props: RepositoriesPageProps) {
 }
 
 function RepositoryContent({
+  operations,
   onSpecs,
   onPolicy,
   management,
@@ -72,15 +90,25 @@ function RepositoryContent({
 }: RepositoriesPageProps) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
+  const [dialog, setDialog] = useState<{ repo: string; kind: 'onboard' | 'unbind' }>();
+  const [team, setTeam] = useState('');
   const [platform, setPlatform] = useState('');
   const [scope, setScope] = useState<Scope>('all');
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     function focus(event: KeyboardEvent) {
       if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === 'k' &&
-        !document.querySelector('dialog[open]') &&
+        event.key === '/' &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('input,textarea,select,[contenteditable=true],[role=combobox],[role=textbox]')
+        ) &&
+        !document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') &&
         search.current
       ) {
         event.preventDefault();
@@ -109,6 +137,8 @@ function RepositoryContent({
   }
   const repos = state.repoSettings;
   const files = new Map(state.fasfiles.map((f) => [f.repo, f]));
+  const target = repos.find((r) => r.repo === dialog?.repo);
+  const matches = (r: RepoSettingView, key: Scope) => matchesScope(r, key, hasFasfile(files.get(r.repo)));
   const synced = (r: RepoSettingView) => Date.parse(files.get(r.repo)?.syncedAt ?? '') || 0;
   const canEdit = canEditRepoSettings && (!!management || !!actions.updateRepoSetting);
   const connect = (label: string) =>
@@ -131,13 +161,16 @@ function RepositoryContent({
   const filtered = repos
     .filter(
       (r) =>
-        matchesScope(r, scope) &&
+        matches(r, scope) &&
+        (!team || (r.teamId ?? r.teamName) === team) &&
         (!platform || (r.provider ?? 'github') === platform) &&
         (!level || r.autonomyLevel === level) &&
         [
           platformName(r.provider ?? 'github', msg),
           r.repo,
           r.teamName,
+          r.connector?.connectorCode,
+          r.connector?.name,
           r.defaultProcessTemplateKey,
           flows.get(r.defaultProcessTemplateKey),
           r.defaultEnvTemplateName,
@@ -163,17 +196,33 @@ function RepositoryContent({
   } = usePagedRows(filtered);
   const counts = {
     all: repos.length,
-    l3: repos.filter((r) => matchesScope(r, 'l3')).length,
-    active: repos.filter((r) => matchesScope(r, 'active')).length,
+    legacy: repos.filter((r) => matches(r, 'legacy')).length,
+    issues: repos.filter((r) => matches(r, 'issues')).length,
+    l3: repos.filter((r) => matches(r, 'l3')).length,
+    active: repos.filter((r) => matches(r, 'active')).length,
   };
   function reset() {
     resetPage();
     setPlatform('');
+    setTeam('');
     setScope('all');
     setLevel('');
     setQuery('');
     setSort('active');
   }
+  const failures = repos.filter((r) => mainline(r).failed).length;
+  const healthy = repos.filter((r) => mainline(r).healthy).length;
+  const connectors = [
+    ...new Map(
+      repos.flatMap((r) =>
+        r.connector ? [[r.connector.connectorCode ?? r.connector.name, r.connector] as const] : [],
+      ),
+    ).values(),
+  ];
+  const online = connectors.filter((i) => i.healthStatus === 'healthy').length;
+  const degraded = connectors.filter((i) =>
+    ['disabled', 'degraded', 'failed', 'error'].includes(i.healthStatus),
+  ).length;
   const activeTotal = repos.reduce((sum, r) => sum + r.activeWorksCount, 0);
   const sync = (repo: string) => {
     if (!management || management.busy || syncing) return;
@@ -224,30 +273,23 @@ function RepositoryContent({
       </header>
       <div className="repo-subnav">
         <div role="group" aria-label={msg('仓库筛选')} className="repo-tabs">
-          {(['all', 'l3', 'ci', 'active'] as const).map((k) =>
-            k === 'ci' ? (
-              <button key={k} type="button" disabled title={msg('暂未接入 CI 状态')}>
-                {msg('CI 运行异常')}
-                <span>—</span>
-              </button>
-            ) : (
-              <button
-                key={k}
-                type="button"
-                data-scope={k}
-                aria-pressed={scope === k}
-                onClick={() => {
-                  resetPage();
-                  setScope(k);
-                }}
-              >
-                {msg(filters[k])}
-                <span className={k === 'l3' && counts.l3 ? 'has-l3' : undefined}>
-                  {k === 'active' ? activeTotal : counts[k]}
-                </span>
-              </button>
-            ),
-          )}
+          {(['all', 'legacy', 'issues', 'l3', 'active'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              data-scope={k}
+              aria-pressed={scope === k}
+              onClick={() => {
+                resetPage();
+                setScope(k);
+              }}
+            >
+              {msg(filters[k])}
+              <span className={k === 'l3' && counts.l3 ? 'has-l3' : undefined}>
+                {k === 'active' ? activeTotal : counts[k]}
+              </span>
+            </button>
+          ))}
         </div>
         <div className="repo-header-stats">
           <span>
@@ -262,13 +304,56 @@ function RepositoryContent({
               msg('当前无进行中工作')
             )}
           </span>
-          <span>
-            {msg('CI 状态')}
-            {locale === 'en' ? ': ' : '：'}
-            <strong>{msg('暂无数据')}</strong>
-          </span>
         </div>
       </div>
+      <section className="repo-kpis" aria-label="仓库健康总览">
+        <article>
+          <header>
+            已接入代码仓库<small>{platforms.length} 大平台</small>
+          </header>
+          <div>
+            <strong>{repos.length}</strong>
+            {repos.length - counts.legacy} 已配 Fasfile · {counts.legacy} 待存量接入
+          </div>
+        </article>
+        <article>
+          <header>
+            主干规格健康<small className={failures ? 'rp-bad' : healthy ? 'rp-ok' : ''}>{failures} 仓有失败</small>
+          </header>
+          <div>
+            <strong>{healthy}</strong> 健康 · <span className={failures ? 'rp-bad' : ''}>{failures} 失败</span> ·{' '}
+            {repos.length - healthy - failures} 待核对
+          </div>
+        </article>
+        <article>
+          <header>
+            代码连接器状态
+            <small className={degraded ? 'rp-warn' : online && online === connectors.length ? 'rp-ok' : ''}>
+              {degraded
+                ? degraded + ' 降级或停用'
+                : !connectors.length
+                  ? '未绑定'
+                  : online === connectors.length
+                    ? '全部在线'
+                    : '待核对'}
+            </small>
+          </header>
+          <div>
+            <strong>
+              {online}/{connectors.length}
+            </strong>{' '}
+            连接器在线 · 租户自助凭据
+          </div>
+        </article>
+        <article>
+          <header>
+            仓库在途工作<small className="rp-live">实时汇总</small>
+          </header>
+          <div>
+            <strong>{activeTotal}</strong> 分布在 {counts.active} 个仓库
+          </div>
+        </article>
+      </section>
       {tools}
       {saved && (
         <p role="status" data-testid="repo-setting-saved">
@@ -300,14 +385,14 @@ function RepositoryContent({
                 className="field-input"
                 ref={search}
                 aria-label={msg('搜索仓库')}
-                placeholder={msg('搜索仓库、平台、团队、工作流或环境...')}
+                placeholder={msg('搜索仓库、平台、团队、连接器、工作流或环境...')}
                 value={query}
                 onChange={(e) => {
                   resetPage();
                   setQuery(e.target.value);
                 }}
               />
-              {!query && <kbd aria-hidden="true">⌘K</kbd>}
+              {!query && <kbd aria-hidden="true">/</kbd>}
               {query && (
                 <button
                   type="button"
@@ -322,6 +407,22 @@ function RepositoryContent({
                 </button>
               )}
             </div>
+            <Select
+              className="field-select"
+              aria-label="按默认团队筛选"
+              value={team}
+              onValueChange={(v) => {
+                resetPage();
+                setTeam(v);
+              }}
+            >
+              <option value="">全部团队</option>
+              {[...new Map(repos.map((r) => [r.teamId ?? r.teamName, r.teamName]))].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
             <Select
               className="field-select"
               aria-label={msg('按自主等级筛选')}
@@ -391,7 +492,7 @@ function RepositoryContent({
                       msg('默认团队'),
                       msg('工作流与执行环境'),
                       msg('自主等级'),
-                      msg('CI 状态'),
+                      msg('主干与连接状态'),
                       msg('进行中工作'),
                       msg('操作'),
                     ].map((t) => (
@@ -493,8 +594,11 @@ function RepositoryContent({
                           </span>
                         </td>
                         <td>
-                          <span className="repo-ci" title={msg('暂未接入 CI 状态')}>
-                            {msg('暂无数据')}
+                          <span className={'repo-ci ' + (r.connector?.healthStatus ?? '')}>
+                            {r.connector?.connectorCode} {connectionLabel(r.connector?.healthStatus)}
+                          </span>
+                          <span className={'repo-env ' + (mainline(r).failed ? 'rp-bad' : '')}>
+                            {!hasFasfile(file) ? '○ 缺 Fasfile' : mainline(r).label}
                           </span>
                         </td>
                         <td>
@@ -502,19 +606,31 @@ function RepositoryContent({
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="repo-actions">
+                            {!hasFasfile(file) && operations?.onboard && (
+                              <Button
+                                size="sm"
+                                style={rowActionStyle}
+                                variant="primary"
+                                onClick={() => setDialog({ repo: r.repo, kind: 'onboard' })}
+                              >
+                                存量接入
+                              </Button>
+                            )}
                             {canEdit ? (
                               <>
-                                <Button
-                                  size="sm"
-                                  style={rowActionStyle}
-                                  variant="ghost"
-                                  aria-label={msg('同步 Fasfile 与规格 ') + r.repo}
-                                  disabled={!management || management.busy || !!syncing}
-                                  onClick={() => sync(r.repo)}
-                                >
-                                  <RefreshCw size={12} className={syncing === r.repo ? 'syncing' : ''} />
-                                  {syncing === r.repo ? msg('同步中') : msg('同步')}
-                                </Button>
+                                {(hasFasfile(file) || !operations?.onboard) && management && (
+                                  <Button
+                                    size="sm"
+                                    style={rowActionStyle}
+                                    variant="ghost"
+                                    aria-label={msg('同步 Fasfile 与规格 ') + r.repo}
+                                    disabled={!management || management.busy || !!syncing}
+                                    onClick={() => sync(r.repo)}
+                                  >
+                                    <RefreshCw size={12} className={syncing === r.repo ? 'syncing' : ''} />
+                                    {syncing === r.repo ? msg('同步中') : msg('同步')}
+                                  </Button>
+                                )}
                                 <Button
                                   size="sm"
                                   style={rowActionStyle}
@@ -525,17 +641,16 @@ function RepositoryContent({
                                 >
                                   {msg('配置')}
                                 </Button>
-                                <span title={msg('当前不支持移除仓库')}>
+                                {operations?.unbind && (
                                   <Button
                                     size="sm"
                                     style={rowActionStyle}
                                     variant="ghost"
-                                    disabled
-                                    aria-label={msg('当前不支持移除仓库')}
+                                    onClick={() => setDialog({ repo: r.repo, kind: 'unbind' })}
                                   >
-                                    {msg('移除')}
+                                    解绑
                                   </Button>
-                                </span>
+                                )}
                               </>
                             ) : (
                               <Button
@@ -620,7 +735,9 @@ function RepositoryContent({
           key={editing}
           initialTab={initialTab}
           extra={editingItem ? repoActions?.(editingItem.repo) : null}
-          onSpecs={onSpecs}
+          operations={operations}
+          showDialog={(kind) => setDialog({ repo: editing, kind })}
+          onSpecs={onSpecs ? () => onSpecs(editing) : undefined}
           editable={canEdit}
           item={editingItem}
           onPolicy={onPolicy}
@@ -637,6 +754,20 @@ function RepositoryContent({
                 }
               : undefined
           }
+        />
+      )}
+      {dialog && target && operations && (
+        <RepositoryDialog
+          key={dialog.repo}
+          item={target}
+          file={files.get(target.repo)}
+          operations={operations}
+          kind={dialog.kind}
+          close={() => setDialog(undefined)}
+          removed={() => {
+            setDialog(undefined);
+            setEditing('');
+          }}
         />
       )}
     </div>

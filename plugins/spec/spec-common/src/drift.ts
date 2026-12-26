@@ -73,6 +73,8 @@ export interface SpecRepoSummary {
   traceVerified: boolean;
   openDriftCount: number;
   highDriftCount?: number;
+  passingScenarios?: number;
+  failingScenarios?: number;
   mainlineFailed?: boolean;
   workCreatedDriftCount: number;
   lastSyncedAt: string | null;

@@ -24,7 +24,7 @@ export function createCatalogReader(
         // Pre-0006 rows use only their own cached markdown until the next sync rebuilds the index.
         const result = await tx.execute<SpecRepoSummary & Record<string, unknown>>(sql`
        select r.repo,r.team_id as "teamId",r.synced_at as "lastSyncedAt",
-          s.caps as "capabilityCount",s.reqs as "requirementCount",s.scenarios as "scenarioCount",
+          s.passing as "passingScenarios",s.failing as "failingScenarios",s.caps as "capabilityCount",s.reqs as "requirementCount",s.scenarios as "scenarioCount",
           s.covered as "coveredScenarioCount",coalesce(s.verified,r.parsed_summary ? 'testTraces',false) as "traceVerified",
           d.high as "highDriftCount",
           (coalesce(s.failed,false) or coalesce((r.parsed_summary#>>'{mainline,revision}')=r.commit_sha
@@ -33,6 +33,8 @@ export function createCatalogReader(
        from (${snapshots(orgId, teams)}) r
        cross join lateral (
          select count(*)::int caps,
+          coalesce(sum(jsonb_array_length(jsonb_path_query_array(i.test_report,'$.results[*] ? (@.passed == true)'))) filter(where i.test_report->>'revision'=r.commit_sha),0)::int passing,
+          coalesce(sum(jsonb_array_length(jsonb_path_query_array(i.test_report,'$.results[*] ? (@.passed == false)'))) filter(where i.test_report->>'revision'=r.commit_sha),0)::int failing,
           bool_or(i.test_report->>'revision'=r.commit_sha and i.test_report->'results' @> '[{"passed":false}]'::jsonb) failed,
           bool_and(i.covered_scenario_count is not null) verified,
           coalesce(sum(i.covered_scenario_count),0)::int covered,

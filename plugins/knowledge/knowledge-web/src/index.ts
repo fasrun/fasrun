@@ -2,6 +2,7 @@
 export { KnowledgeAndProcessesPage, type KnowledgeAndProcessesPageProps } from './KnowledgeAndProcessesPage.js';
 export { createKnowledgeWebPlugin, type CreateKnowledgeWebPluginOptions } from './plugin.js';
 export { RepositoriesPage, type RepositoriesPageProps } from './RepositoriesPage.js';
+export type { CodeMapQueryResult } from '@fasrun/plugin-knowledge-common';
 export type {
   FasfileCacheView,
   KnowledgeWebActions,
@@ -9,6 +10,7 @@ export type {
   OrgGuidelineView,
   ProcessTemplateView,
   RepoSettingView,
+  RepoConnector,
   SpecTemplateView,
 } from './types.js';
 export {

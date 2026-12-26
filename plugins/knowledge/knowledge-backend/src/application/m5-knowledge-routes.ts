@@ -16,12 +16,19 @@ import {
   type KnowledgeChangeProposalRecord,
 } from '@fasrun/plugin-knowledge-common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import type { CodeMapService } from './code-map-engine.js';
 import type { ExternalContextSourceService } from './context-source-service.js';
 import type { OnboardingAndRetrospectiveService } from './onboarding-retrospective-service.js';
 
 export interface RegisterM5KnowledgeRoutesOptions {
+  trunk?: (
+    request: FastifyRequest,
+    input: { repo: string; gateTimeoutHours?: number | undefined },
+    onboard: boolean,
+  ) => Promise<object>;
+  redact?: (text: string) => string;
+  checkRepo?: (request: FastifyRequest, repo: string, write: boolean) => Promise<string | undefined>;
   filterProposals?: (
     request: FastifyRequest,
     items: readonly KnowledgeChangeProposalRecord[],
@@ -99,7 +106,19 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
+          if (options.trunk && !Object.hasOwn(request.body ?? {}, 'files'))
+            return reply.send(
+              await options.trunk(
+                request,
+                z
+                  .object({ repo: z.string().trim().min(1) })
+                  .strict()
+                  .parse(request.body),
+                false,
+              ),
+            );
           const payload = UpdateCodeMapInputSchema.parse(request.body);
+          await options.checkRepo?.(request, payload.repo, true);
           const codeMap = await codeMapSvc.updateCodeMap({
             orgId: principal.orgId,
             payload,
@@ -135,13 +154,27 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
             symbolName?: string;
             specRef?: string;
           };
+          const branch = await options.checkRepo?.(request, z.string().trim().min(1).parse(q.repo), false);
           const result = await codeMapSvc.queryCodeMap(principal.orgId, {
-            repo: q.repo ?? '',
-            ...(q.branch ? { branch: q.branch } : {}),
+            repo: q.repo?.trim() ?? '',
+            ...(branch || q.branch ? { branch: branch ?? q.branch! } : {}),
             ...(q.modulePath ? { modulePath: q.modulePath } : {}),
             ...(q.symbolName ? { symbolName: q.symbolName } : {}),
             ...(q.specRef ? { specRef: q.specRef } : {}),
           });
+          const redact = options.redact;
+          // Imports may contain URLs or inline credentials. The portal needs identifiers, not source.
+          if (redact)
+            return reply.send({
+              ...result,
+              buildCommands: result.buildCommands.map(redact),
+              testCommands: result.testCommands.map(redact),
+              modules: result.modules.map((m) => ({
+                ...m,
+                imports: m.imports.map(redact),
+                exportedSymbols: m.exportedSymbols.map((s) => ({ ...s, signature: redact(s.signature) })),
+              })),
+            });
           return reply.status(200).send(result);
         } catch (error) {
           return sendError(reply, error);
@@ -257,7 +290,22 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
+          if (options.trunk && !Object.hasOwn(request.body ?? {}, 'files'))
+            return reply.send(
+              await options.trunk(
+                request,
+                z
+                  .object({
+                    repo: z.string().trim().min(1),
+                    gateTimeoutHours: z.number().int().min(12).max(168).optional(),
+                  })
+                  .strict()
+                  .parse(request.body),
+                true,
+              ),
+            );
           const payload = RunLegacyOnboardingInputSchema.parse(request.body);
+          await options.checkRepo?.(request, payload.repo, true);
           const onboarding = await svc.runLegacyOnboarding({
             orgId: principal.orgId,
             payload,

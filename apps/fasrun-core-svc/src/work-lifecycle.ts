@@ -476,6 +476,7 @@ export function createWorkLifecycle(deps: Deps) {
         ref: string,
         exhausted = false,
       ) => {
+        const hours = front?.planDocument.metadata?.['onboardingReviewHours'];
         const question = kind === 'waiting_input';
         const choice = kind === 'needs_human' ? 'retry' : 'approve';
         const approvers = kind === 'merge_approval' ? await deps.mergeApprovers(work) : [];
@@ -485,6 +486,9 @@ export function createWorkLifecycle(deps: Deps) {
           workId,
           teamId: work.teamId ?? work.projectId,
           kind,
+          ...(kind === 'spec_review' && typeof hours === 'number'
+            ? { deadlineAt: new Date(Date.now() + hours * 3600000).toISOString() }
+            : {}),
           gateId: kind + ':' + workId + ':' + ref,
           title:
             {

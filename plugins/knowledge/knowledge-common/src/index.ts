@@ -312,7 +312,7 @@ export const SyncFasfileCacheInputSchema = z
     repo: z.string().trim().min(1).max(256),
     branch: z.string().trim().min(1).max(120).default('main'),
     commitSha: z.string().trim().min(7).max(64),
-    rawContent: z.string().min(1).max(100_000),
+    rawContent: z.string().max(100_000),
     sourceUrl: z.string().url(),
     prReviewUrl: z.string().url().nullable().optional(),
   })

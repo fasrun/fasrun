@@ -231,4 +231,43 @@ export const repositoryStyles = `
  .repo-page .repo-search{flex-wrap:wrap}.repo-page .repo-search .fr-select{padding-inline:5px;flex:auto}.repo-page .repo-query{flex-basis:100%}
  .repo-page .empty{padding:48px 16px}
 }
+.repo-page .repo-kpis,.repo-page .rp-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;flex:none;margin-bottom:20px}
+.repo-page .repo-kpis article{background:var(--rp-bg);border:1px solid var(--rp-line);border-radius:12px;padding:14px 16px;box-shadow:var(--fasrun-shadow-xs);font-size:12px;color:var(--rp-sub)}
+.repo-page .repo-kpis article>header{display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.repo-page .repo-kpis article small{font-size:11px;line-height:18px;font-weight:500;border:1px solid var(--rp-line);background:var(--rp-gray);padding:0 7px;border-radius:99px}
+.repo-page .repo-kpis article small.rp-live{color:var(--rp-blue)}
+.repo-page .repo-kpis article small:is(.rp-bad,.rp-warn,.rp-live,.rp-ok){background:color-mix(in srgb,currentColor 7%,var(--rp-bg));border-color:color-mix(in srgb,currentColor 24%,var(--rp-bg))}
+.repo-page .repo-kpis article>div{font-size:11.5px;margin-top:6px}
+.repo-page .repo-kpis strong,.repo-page .rp-metrics strong{color:var(--rp-ink);font-size:21px;letter-spacing:-.02em;margin-right:8px;font-variant-numeric:tabular-nums}
+.repo-page .rp-bad{color:var(--fasrun-color-danger)}
+.repo-page .rp-warn{color:var(--fasrun-color-warning)}
+.repo-page .rp-ok{color:var(--fasrun-color-success)}
+.repo-page .repo-ci.healthy:before{background:var(--fasrun-color-success)}
+.repo-page .repo-ci:is(.degraded,.disabled,.failed,.error):before{background:var(--fasrun-color-danger)}
+.repo-page .rp-wide{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+.repo-page .rp-callout,.repo-page .rp-field,.repo-page .rp-list a,.repo-page .rp-metrics span{border-radius:8px;background:var(--rp-gray);padding:10px 12px;font-size:12px}
+.repo-page .rp-callout{margin-top:8px;border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+.repo-page .rp-field{display:grid;gap:6px;grid-template-columns:minmax(96px,28%) 1fr;margin:6px 0}
+.repo-page .rp-field code{display:block;font:12px/1.7 var(--fasrun-font-mono);white-space:pre-wrap}
+.repo-page .rp-metrics{gap:6px;margin-block:14px}
+.repo-page .rp-metrics strong{display:block;font-size:17px}
+.repo-page .rp-pair,.repo-page .rp-list a{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.repo-page .ins-sec p{margin-block:6px 10px;font-size:12px}
+.repo-page .ins-sec h3{font-size:14px}
+.repo-page .rp-switch{display:flex;background:var(--rp-gray);border-radius:8px;padding:3px;gap:2px}
+.repo-page .rp-switch button{font-size:12px;padding:4px 10px;border-radius:6px}
+.repo-page .rp-switch [aria-pressed=true]{color:var(--rp-blue);background:var(--rp-bg);box-shadow:var(--fasrun-shadow-xs)}
+.repo-page .rp-link,.repo-page .rp-list a,.repo-page .rp-dialog a,.repo-page .rp-callout button{display:inline-flex;color:var(--rp-blue);text-decoration:none;font-weight:500}
+.repo-page .rp-list a{display:flex}
+.repo-page .rp-link{margin-top:12px}
+.repo-page .rp-legacy{background:var(--fasrun-color-warning-bg);border-color:color-mix(in srgb,var(--fasrun-color-warning) 32%,transparent)}
+.repo-page .rp-danger{border-color:color-mix(in srgb,var(--fasrun-color-danger) 40%,transparent)}
+.repo-page .rp-query{width:100%;background:var(--rp-bg);border-radius:8px;border:1px solid var(--rp-line);padding:7px 10px;margin-block:6px 12px}
+.repo-page .rp-modules{border-collapse:collapse;width:100%;text-align:left;font-size:12px}
+.repo-page .rp-modules :is(td,th){padding:9px 5px;border-bottom:1px solid var(--rp-line)}
+.repo-page .rp-modules th{background:var(--rp-gray);white-space:nowrap}
+.repo-page .rp-dialog{display:grid;gap:14px;overflow-wrap:anywhere}
+.repo-page .ins-body>.ins-autonomy{grid-column:1/-1}
+@container repos (max-width:880px){.repo-page .repo-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
+@container inspector (max-width:420px){.repo-page .rp-metrics{grid-template-columns:1fr 1fr}.repo-page .rp-field{grid-template-columns:1fr}}
 `;

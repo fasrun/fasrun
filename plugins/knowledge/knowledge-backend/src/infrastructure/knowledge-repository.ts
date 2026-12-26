@@ -13,7 +13,7 @@ import type {
 } from '@fasrun/plugin-knowledge-common';
 import type { MainlineCheck, TestTraceEntry } from '@fasrun/plugin-spec-common';
 import { and, desc, eq, getTableColumns, max, sql } from 'drizzle-orm';
-import { fasfileCache, orgGuideline, processTemplate, repoSetting, specTemplate } from './schema/index.js';
+import { repoCodeMap, fasfileCache, orgGuideline, processTemplate, repoSetting, specTemplate } from './schema/index.js';
 
 function toProcessTemplate(row: typeof processTemplate.$inferSelect): ProcessTemplateRecord {
   return {
@@ -185,6 +185,7 @@ export interface KnowledgeRepository {
     readonly createdBy: string;
   }): Promise<RepoSettingRecord>;
   getRepoSetting(orgId: string, repo: string): Promise<RepoSettingRecord | undefined>;
+  deleteRepoSetting(setting: RepoSettingRecord): Promise<void>;
   listRepoSettings(orgId: string): Promise<readonly RepoSettingRecord[]>;
 }
 
@@ -492,6 +493,24 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
       });
     },
 
+    async deleteRepoSetting({ orgId, repo, id, version }) {
+      await database.withOrg(orgId, async (tx) => {
+        const removed = await tx
+          .delete(repoSetting)
+          .where(
+            and(
+              eq(repoSetting.orgId, orgId),
+              eq(repoSetting.id, id),
+              eq(repoSetting.repo, repo),
+              eq(repoSetting.version, version),
+            ),
+          )
+          .returning({ id: repoSetting.id });
+        if (!removed.length) throw new FasrunError(ErrorCodes.CONFLICT, '仓库设置发生变化，请刷新后重试');
+        await tx.delete(fasfileCache).where(and(eq(fasfileCache.orgId, orgId), eq(fasfileCache.repo, repo)));
+        await tx.delete(repoCodeMap).where(and(eq(repoCodeMap.orgId, orgId), eq(repoCodeMap.repo, repo)));
+      });
+    },
     async listRepoSettings(orgId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx

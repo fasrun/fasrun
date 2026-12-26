@@ -219,6 +219,50 @@ function createInMemoryM5Repo(): M5KnowledgeRepository {
 }
 
 describe('SF-9 T006 M5 knowledge unit suite', () => {
+  it('reuses unchanged tree-sitter results and prunes deleted or newly excluded paths', async () => {
+    const service = createCodeMapService({ repository: createInMemoryM5Repo(), audit: createMemoryAudit().audit });
+    const parsed: string[][] = [];
+    const update = (commitSha: string, files: Record<string, string>, excludedPatterns: string[]) =>
+      service.updateCodeMap({
+        orgId: 'org_trunk',
+        actorId: 'member',
+        requestId: newId('req'),
+        payload: { repo: 'org/demo', branch: 'main', commitSha, files, excludedPatterns, deletedFiles: [] },
+        trunk: {
+          excludedCount: 0,
+          parse: (changes) => {
+            parsed.push(Object.keys(changes).sort());
+            return Promise.resolve(
+              Object.fromEntries(
+                Object.keys(changes).map((filePath) => [
+                  filePath,
+                  [
+                    {
+                      name: 'Foo',
+                      kind: 'function' as const,
+                      signature: 'Foo',
+                      filePath,
+                      line: 1,
+                      exported: true as const,
+                    },
+                  ],
+                ]),
+              ),
+            );
+          },
+        },
+      });
+    await update('aaaa0001', { 'src/foo.ts': 'a', 'legacy.ts': 'b', 'private/x.ts': 'c', 'secret.env': 'redacted' }, [
+      '*.env',
+    ]);
+    const result = await update('aaaa0002', { 'src/foo.ts': 'a', 'src/bar.ts': 'new', 'private/x.ts': 'c' }, [
+      'private/**',
+    ]);
+    expect(parsed).toEqual([['legacy.ts', 'private/x.ts', 'src/foo.ts'], ['src/bar.ts']]);
+    expect(result.symbolCount).toBe(2);
+    expect(Object.keys(result.mapDocument.fileHashes!).sort()).toEqual(['src/bar.ts', 'src/foo.ts']);
+    expect(result.mapDocument.llmInvoked).toBe(false);
+  });
   it('TC-KNW-001 deterministically builds & incrementally updates trunk code map without LLM and excludes content-excluded paths', async () => {
     expect(matchesCodeMapExcludedPath('secrets/prod.env', ['secrets/**'])).toBe(true);
     expect(matchesCodeMapExcludedPath('src/billing/invoice.ts', ['secrets/**'])).toBe(false);

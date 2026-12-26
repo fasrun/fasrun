@@ -1144,6 +1144,33 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
   };
 }
 
+export function repositoryActivity(
+  database: OrgScopedDatabaseService,
+  orgId: string,
+  repos: readonly string[],
+  lockForUnbind = false,
+) {
+  if (!repos.length) return Promise.resolve([]);
+  return database.withOrg(orgId, async (tx) => {
+    // Serialize the final unbind check with insertWork in the surrounding transaction.
+    if (lockForUnbind) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'work_seq:' + orgId}, 0))`);
+    return (
+      await tx.execute<{
+        repo: string;
+        teamId: string | null;
+        workKey: string;
+        title: string;
+        phase: string;
+        total: number;
+      }>(sql`
+ select * from (select repo,team_id as "teamId", work_key as "workKey",title,phase,
+ count(*) over(partition by repo)::int as total,row_number() over(partition by repo order by updated_at desc,id desc) as position
+ from ${work} where org_id=${orgId} and ${inArray(work.repo, [...repos])} and status not in ('completed','cancelled','no_action_needed')) ranked
+ where position<=10 order by position`)
+    ).rows;
+  });
+}
+
 // Projection composed by Core with the specification proposal and layer queries.
 export function repositoryWorkQuery(orgId: string, repo: string, teamId: string | null) {
   return sql`select id,work_key,title,status from ${work} where org_id=${orgId} and repo=${repo}

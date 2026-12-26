@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+/tools/trunk-parser/target/
 .turbo/
 *.tsbuildinfo
 .DS_Store

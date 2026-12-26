@@ -183,6 +183,12 @@ function createMemoryKnowledgeRepo(): { repo: KnowledgeRepository } {
       return Promise.resolve(rec);
     },
     getRepoSetting: (orgId, repoName) => Promise.resolve(repoSettings.get(`${orgId}:${repoName}`)),
+    deleteRepoSetting: ({ orgId, repo }) => {
+      repoSettings.delete(orgId + ':' + repo);
+      for (let i = fasfiles.length - 1; i >= 0; i--)
+        if (fasfiles[i]?.orgId === orgId && fasfiles[i]?.repo === repo) fasfiles.splice(i, 1);
+      return Promise.resolve();
+    },
     listRepoSettings: (orgId) => Promise.resolve([...repoSettings.values()].filter((s) => s.orgId === orgId)),
   };
 
@@ -363,6 +369,39 @@ describe('KnowledgeGovernanceService & routes (TC-SPC-002)', () => {
     );
   });
 
+  it('guards DELETE by team, blocks active works and audits only successful unbinding', async () => {
+    const { repo } = createMemoryKnowledgeRepo();
+    const { audit, actions } = createMemoryAudit();
+    const service = createKnowledgeGovernanceService({ repository: repo, audit });
+    const server = Fastify();
+    let active = true;
+    server.addHook('preHandler', (req, _reply, done) => {
+      req.fasrunPrincipal = { kind: 'member', orgId, principalId: 'member' };
+      done();
+    });
+    registerKnowledgeRoutes(server, {
+      knowledgeService: service,
+      teamScope: (req) => String(req.headers.team),
+      unbind: (input) => service.unbindRepo({ ...input, hasActiveWorks: () => Promise.resolve(active) }),
+    });
+    await service.upsertRepoSetting({
+      orgId,
+      actorId: 'member',
+      requestId: 'req',
+      payload: { repo: 'org/app', teamId: 'team_a', autonomyLevel: 'L1' },
+    });
+    const remove = (team: string) =>
+      server.inject({ method: 'DELETE', url: '/repo-settings?repo=org%2Fapp', headers: { team } });
+    expect((await remove('team_b')).statusCode).toBe(404);
+    const conflict = await remove('team_a');
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json<{ code: string }>().code).toBe('knowledge.repo_has_active_works');
+    active = false;
+    expect((await remove('team_a')).statusCode).toBe(204);
+    expect(await service.getRepoSetting(orgId, 'org/app')).toBeUndefined();
+    expect(actions.filter((a) => a === 'knowledge.repo_unbound')).toHaveLength(1);
+    await server.close();
+  });
   it('mounts /api/knowledge/v1/* HTTP routes cleanly and provides NO portal edit route for Fasfile', async () => {
     const { repo } = createMemoryKnowledgeRepo();
     const { audit } = createMemoryAudit();
@@ -388,6 +427,7 @@ describe('KnowledgeGovernanceService & routes (TC-SPC-002)', () => {
       ['GET', '/api/knowledge/v1/fasfile'],
       ['GET', '/api/knowledge/v1/repo-settings'],
       ['PUT', '/api/knowledge/v1/repo-settings'],
+      ['DELETE', '/api/knowledge/v1/repo-settings'],
     ] as const) {
       expect((await server.inject({ method, url })).statusCode).toBe(401);
     }

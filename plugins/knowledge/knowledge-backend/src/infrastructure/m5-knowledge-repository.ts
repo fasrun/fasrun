@@ -270,7 +270,7 @@ export function createM5KnowledgeRepository(db: OrgScopedDatabaseService): M5Kno
           .select()
           .from(repoCodeMap)
           .where(and(eq(repoCodeMap.orgId, orgId), eq(repoCodeMap.repo, repo), eq(repoCodeMap.branch, branch)))
-          .orderBy(desc(repoCodeMap.createdAt), desc(repoCodeMap.id))
+          .orderBy(desc(repoCodeMap.updatedAt), desc(repoCodeMap.id))
           .limit(1);
         return rows[0] ? toCodeMap(rows[0]) : undefined;
       });

@@ -64,7 +64,12 @@ const command = z.discriminatedUnion('action', [
     login: z.string().regex(/^[a-z0-9-]{1,39}$/i),
     code: z.string().regex(/^fasrun-[0-9a-f-]{36}$/),
   }),
-  z.object({ action: z.literal('snapshot'), id: z.string(), repo: z.union([githubRepo, gitRepo]) }),
+  z.object({
+    action: z.literal('snapshot'),
+    trunk: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/i), excluded: z.array(z.string()) }).optional(),
+    id: z.string(),
+    repo: z.union([githubRepo, gitRepo]),
+  }),
   z.object({
     action: z.literal('issues'),
     id: z.string(),
@@ -78,6 +83,8 @@ export interface GithubSnapshot {
   branch: string;
   sha: string;
   fasfile: string;
+  trunkFiles?: Record<string, string>;
+  excludedCount?: number;
   specFiles: Record<string, string>;
   mainline?: MainlineCheck;
   testTraces?: TestTraceEntry[] | undefined;
@@ -247,7 +254,7 @@ export function registerGithubOnboarding(
           secret = Buffer.from(old.slice(0, old.indexOf(':') + 1) + replacement.secret).toString('base64');
         }
         const read = options.gitReader ?? readGitRemote;
-        if (op.action === 'snapshot') return { ...(await read(endpointFor(repo), secret, true)), repo };
+        if (op.action === 'snapshot') return { ...(await read(endpointFor(repo), secret, true, op.trunk)), repo };
         for (const key of scope) {
           if (key.endsWith('/*')) endpointFor(key.slice(0, -1) + 'sample');
           else await read(endpointFor(key), secret, false);
@@ -399,6 +406,15 @@ export function registerGithubOnboarding(
         return { posted: true };
       }
       if (op.action === 'snapshot') {
+        if (op.trunk) {
+          const full = await (options.gitReader ?? readGitRemote)(
+            'https://github.com/' + repo + '.git',
+            Buffer.from('x-access-token:' + token).toString('base64'),
+            true,
+            op.trunk,
+          );
+          return { ...full, repo };
+        }
         const branch = metadata.default_branch;
         const commit = await api<{ sha: string }>(base + '/commits/' + encodeURIComponent(branch), token);
         const sha = z
@@ -439,7 +455,7 @@ export function registerGithubOnboarding(
           if (file.path === 'Fasfile') snapshot.fasfile = content;
           else snapshot.specFiles[file.path] = content;
         }
-        if (!snapshot.fasfile) invalid('缺少 Fasfile');
+        if (!snapshot.fasfile && tree.tree.some((f) => f.path === 'Fasfile')) invalid('Fasfile 无效');
         snapshot.testTraces = await snapshotTraces(blobs, async (hash) => {
           if (!/^[a-f0-9]{40}$/i.test(hash)) invalid('测试文件无效');
           const blob = await api<{ content: string; encoding: string }>(base + '/git/blobs/' + hash, token);
