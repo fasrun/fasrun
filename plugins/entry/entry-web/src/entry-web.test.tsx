@@ -190,6 +190,67 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       localStorage.removeItem(key);
     }
   });
+  it('translates merge methods and keeps unrecognized labels intact', () => {
+    const completed = ['auto', 'merge', 'squash', 'rebase', 'custom', undefined].map((mergeMethod, i) => ({
+      id: String(i),
+      key: 'WRK-' + i,
+      title: '交付',
+      pr: i + 1,
+      mergedAt: undefined,
+      mergeMethod,
+    }));
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage
+        state={buildMainOrgState()}
+        actions={{}}
+        onNavigate={vi.fn()}
+        cards={{ costs: null, completed }}
+      />,
+    );
+    try {
+      expect(Array.from(container.querySelectorAll('.hb-completed .hb-result small'), (el) => el.textContent)).toEqual([
+        '规则放行',
+        '人工合并',
+        'Squash 合并',
+        'Rebase 合并',
+        'custom',
+      ]);
+    } finally {
+      unmount();
+    }
+  });
+
+  it.each([
+    { currentSpecs: 0, counts: [3, 5], expected: '0' },
+    { currentSpecs: undefined, counts: [3, undefined, 5], expected: '8' },
+    { currentSpecs: undefined, counts: [0], expected: '0' },
+    { currentSpecs: undefined, counts: [undefined], expected: '—' },
+  ])(
+    'uses the summary or available repository counts for current specs ($expected)',
+    ({ currentSpecs, counts, expected }) => {
+      const state = buildMainOrgState();
+      const repos = counts.map((currentSpecsCount, i) => ({ ...state.repos[0]!, id: String(i), currentSpecsCount }));
+      const onNavigate = vi.fn();
+      const { container, unmount } = renderElement(
+        <WorkbenchHomePage
+          state={{ ...state, repos }}
+          actions={{}}
+          onNavigate={onNavigate}
+          initialLayout={[{ id: 'metrics', wide: false }]}
+          cards={{ costs: null, currentSpecs }}
+        />,
+      );
+      try {
+        const button = container.querySelector<HTMLButtonElement>('[data-testid=kpi-current-specs]')!;
+        expect(button.textContent).toBe('现行规格 ' + expected);
+        act(() => button.click());
+        expect(onNavigate).toHaveBeenCalledWith('/specs');
+      } finally {
+        unmount();
+      }
+    },
+  );
+
   it('routes machine, merge and drift links and keeps personal usage separate without cost access', () => {
     const state = buildMainOrgState();
     const node = state.nodes[0]!;

@@ -180,6 +180,7 @@ export function TenantHome({
         monthPercent: budget?.usagePct,
         openDrifts: data.summary?.openDrifts,
         activeWorks: data.summary?.activeWorks,
+        currentSpecs: data.summary?.currentSpecs,
         overview: overview ?? null,
         activity: data.activity?.items?.filter((i) => !session.teamId || i.teamId === session.teamId).slice(0, 4),
         online: data.summary && { online: data.summary.onlineNodes, total: data.summary.totalNodes },

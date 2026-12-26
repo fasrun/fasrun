@@ -43,10 +43,11 @@ export const messages = createMessages({
   托管仓库和活跃工作: ['Repositories and active work', '托管倉庫和活躍工作'],
   团队待决定水位: ['Pending decisions', '團隊待決定水位'],
   当前未处理待办与上限: ['Unresolved requests and team limit', '目前未處理待辦與上限'],
+  现行规格: ['Current specs', '現行規格'],
   更多指标: ['More metrics', '更多指標'],
-  '活跃工作、未读通知和在线节点': [
-    'Active work, unread notifications and online nodes',
-    '活躍工作、未讀通知和在線節點',
+  '活跃工作、未读通知、在线节点和现行规格': [
+    'Active work, unread notifications, online nodes and current specs',
+    '活躍工作、未讀通知、在線節點和現行規格',
   ],
   ' 等回复': [' awaiting reply', ' 等回復'],
   待我处理: ['Needs you', '待我處理'],
@@ -228,4 +229,8 @@ export const messages = createMessages({
   未送达: ['Failed', '未送達'],
   投递中: ['Sending', '投遞中'],
   已合并: ['merged', '已合併'],
+  规则放行: ['Approved by rule', '規則放行'],
+  人工合并: ['Manual merge', '人工合併'],
+  'Squash 合并': ['Squash merge', 'Squash 合併'],
+  'Rebase 合并': ['Rebase merge', 'Rebase 合併'],
 });

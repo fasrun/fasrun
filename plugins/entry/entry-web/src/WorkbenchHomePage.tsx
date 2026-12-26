@@ -1,6 +1,6 @@
 import { useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Button,
   CheckCircle2,
@@ -45,7 +45,7 @@ export const OPTIONAL_WORKBENCH_CARDS: readonly OptionalWorkbenchCardConfig[] = 
   { id: 'recent_works', title: '近期工作进展', description: '工作状态和耗时' },
   { id: 'connected_repos', title: '关联代码仓与规格健康', description: '托管仓库和活跃工作' },
   { id: 'pending_limit', title: '团队待决定水位', description: '当前未处理待办与上限' },
-  { id: 'metrics', title: '更多指标', description: '活跃工作、未读通知和在线节点' },
+  { id: 'metrics', title: '更多指标', description: '活跃工作、未读通知、在线节点和现行规格' },
 ];
 type Layout = readonly { id: string; wide: boolean }[];
 const mainCards = ['recent_works', 'running', 'completed', 'reviews', 'specs', 'knowledge', 'activity'];
@@ -78,6 +78,7 @@ interface HomeRun {
 }
 interface HomeCards {
   activeWorks?: number | undefined;
+  currentSpecs?: number | undefined;
   openDrifts?: number | undefined;
   personalSubscriptionCalls?: number | undefined;
   monthBudget?: number | null | undefined;
@@ -548,6 +549,12 @@ function Content({
       );
     }
     case 'completed': {
+      const mergeLabels = new Map([
+        ['auto', msg('规则放行')],
+        ['merge', msg('人工合并')],
+        ['squash', msg('Squash 合并')],
+        ['rebase', msg('Rebase 合并')],
+      ]);
       const rows =
         cards?.completed ??
         state.works
@@ -562,7 +569,7 @@ function Content({
           </span>
           <span className="hb-result">
             <span>{row.pr ? `PR #${row.pr} ${msg('已合并')}` : msg('已完成')}</span>
-            {row.mergeMethod && <small>{row.mergeMethod}</small>}
+            {row.mergeMethod && <small>{mergeLabels.get(row.mergeMethod) ?? row.mergeMethod}</small>}
             {row.mergedAt && (
               <time dateTime={row.mergedAt} title={new Date(row.mergedAt).toLocaleString(locale)}>
                 {mergeTime(row.mergedAt, locale)}
@@ -625,7 +632,13 @@ function Content({
         </>
       );
     }
-    case 'metrics':
+    case 'metrics': {
+      const currentSpecs =
+        cards?.currentSpecs ??
+        state.repos.reduce<number | undefined>(
+          (total, repo) => (repo.currentSpecsCount == null ? total : (total ?? 0) + repo.currentSpecsCount),
+          undefined,
+        );
       return (
         <>
           <button type="button" className="hb-line" onClick={() => onNavigate('/works')} data-testid="kpi-active-works">
@@ -657,8 +670,17 @@ function Content({
                   (cards?.online?.total ?? state.nodes.length)}
             </b>
           </button>
+          <button
+            type="button"
+            className="hb-line"
+            onClick={() => onNavigate('/specs')}
+            data-testid="kpi-current-specs"
+          >
+            {msg('现行规格')} <b>{currentSpecs ?? '—'}</b>
+          </button>
         </>
       );
+    }
     case 'machines':
       if (cards?.machinesUnavailable) return <small>{msg('执行机器加载失败，请刷新重试')}</small>;
       if (!state.nodes.length) return link('/machines', msg('+ 接入第一台机器'));
@@ -922,8 +944,9 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       setCatalog(true);
     }
   };
-  useEffect(() => {
-    const handle = (event: KeyboardEvent) => {
+  const keyHandler = useRef<((event: KeyboardEvent) => void) | null>(null);
+  useLayoutEffect(() => {
+    keyHandler.current = (event) => {
       if (
         event.defaultPrevented ||
         event.isComposing ||
@@ -946,9 +969,12 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       else return;
       event.preventDefault();
     };
+  });
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => keyHandler.current?.(event);
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  });
+  }, []);
   const greeting = now.getHours() < 12 ? msg('上午好') : now.getHours() < 18 ? msg('下午好') : msg('晚上好');
   return (
     <div className="hb-home" data-testid="page-workbench-home">
