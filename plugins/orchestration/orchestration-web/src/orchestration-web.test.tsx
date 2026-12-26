@@ -231,7 +231,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     ['failed', '失败'],
     ['cancelled', '已取消'],
     ['taken_over', '已接管'],
-  ] as const)('uses the selected attempt for %s across the timeline, badges and history', async (status, label) => {
+  ] as const)('uses the selected attempt for %s across badges and history', async (status, label) => {
     const { container, unmount } = renderElement(
       <WorkInspector
         work={{ ...buildState().works[0]!, phase: 'execution', status: 'needs_human', lastExecutionFailed: true }}
@@ -260,11 +260,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      const stage = container.querySelector('.wr-body .wi-progress li:nth-child(4)');
-      expect(stage?.getAttribute('data-state')).toBe(status);
-      if (status === 'cancelled' || status === 'failed')
-        expect(stage?.querySelector('small')?.textContent).toBe('第 1 次执行' + label);
-      expect(container.querySelectorAll('.wr-body .wi-progress li[data-state=pending]')).toHaveLength(4);
+      expect(container.querySelector('.wr-body .wi-progress')).toBeNull();
       const assertBadge = (selector: string) => {
         const badge = container.querySelector(selector);
         expect(badge?.getAttribute('data-state')).toBe(status);
@@ -514,9 +510,6 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       click('.wi-run-table tr:nth-child(2) td:last-child button');
       expect(container.querySelector('.wr-heading h2')?.textContent).toBe('执行 #2');
       expect(container.querySelector('.wr-heading .wi-status')?.textContent).toBe('失败');
-      expect(container.querySelector('.wr-body .wi-progress [data-state=failed] small')?.textContent).toBe(
-        '第 2 次执行失败',
-      );
       expect(container.querySelector('.wr-heading .wi-status[data-state=failed] svg')).toBeTruthy();
       expect(container.querySelector('.wr-usage')?.textContent).toBe('¥1.37 · 45k tokens');
       expect(container.querySelector('.wr-bottom')?.textContent).toContain('¥1.37 · 45k tokens');
@@ -2329,6 +2322,7 @@ it.each(['light', 'dark'] as const)(
         },
       ],
       syncPr,
+      evidenceRunId: 'r1',
       executionChecks: {
         executionCode: 'EXE-42-1',
         total: 2,
@@ -2406,6 +2400,8 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('.wr-heading h2')?.textContent).toBe('EXE-42-1');
       expect(panel.querySelector('[aria-selected=true]')?.textContent).toContain('执行');
       expect(panel.querySelector('.wr-usage')).toBeNull();
+      expect(panel.querySelector('.wr-more summary')?.textContent).toBe('执行信息');
+      expect(panel.querySelector('.wr-body .wi-progress, .wr-body .wd-checks')).toBeNull();
       click('.wi-shrink');
       click('.wr-heading .wr-crumb');
       expect(panel.querySelector('.wi-run-table')?.textContent).toContain('阶段角色');

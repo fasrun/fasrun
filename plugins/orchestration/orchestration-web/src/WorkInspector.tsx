@@ -16,7 +16,7 @@ import {
 } from './WorkQuickPreview.js';
 import { ActivityRecords, DetailActions, SpecContent } from './WorkDetailSections.js';
 import { useInterventions, type Intervention } from './RunDetails.js';
-import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
+import { RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   PenLine,
@@ -341,13 +341,11 @@ function Timeline({
   row,
   context,
   waited,
-  run,
 }: {
   navigate?: ((tab: WorkDetailTabKey) => void) | undefined;
   row: Row;
   context: InspectorContext | undefined;
   waited: string;
-  run: InspectorContext['runs'][number] | undefined;
 }) {
   const durations = new Map<number, number>();
   const steps = [...(context?.frontSteps ?? []), ...(context?.steps.filter((s) => s.status === 'completed') ?? [])];
@@ -366,21 +364,9 @@ function Timeline({
     const span = Math.max(...ends) - Math.min(...starts);
     if (span >= 0 && Number.isFinite(span)) durations.set(2, span);
   }
-  const currentRun = run ?? context?.runs[0];
-  const latest = context?.runs[0] ?? row.work.latestRun;
-  const attempt = (run ?? latest)?.attemptNumber;
-  function stageStatus(index: number, workflowStatus: string) {
-    // A cancelled attempt may leave the workflow step marked as failed.
-    if (!run) {
-      return index === 3 && workflowStatus === 'failed' && latest?.status === 'cancelled'
-        ? 'cancelled'
-        : workflowStatus;
-    }
-    if (index < 3) return 'completed';
-    if (index === 3) return run.status;
-    // Only the latest successful attempt can share the workflow's checks and approvals.
-    return run === latest && run.status === 'completed' ? workflowStatus : 'pending';
-  }
+  const currentRun = context?.runs[0];
+  const latest = currentRun ?? row.work.latestRun;
+  const attempt = latest?.attemptNumber;
   const spec =
     context?.prChain?.find((p) => p.kind === 'spec')?.prNumber ?? context?.layers.find((l) => l.prNumber)?.prNumber;
   const codePrs = context?.prChain?.filter((p) => p.kind === 'code');
@@ -417,7 +403,9 @@ function Timeline({
       </h3>
       <ol>
         {row.stages.map(({ name, status: workStatus }, i) => {
-          const status = stageStatus(i, workStatus);
+          // A cancelled attempt may leave the workflow step marked as failed.
+          const status =
+            i === 3 && workStatus === 'failed' && latest?.status === 'cancelled' ? 'cancelled' : workStatus;
           const meta = runStatus(status);
           const label = meta?.label ?? labels[status] ?? status;
           const ms = durations.get(i);
@@ -428,7 +416,7 @@ function Timeline({
                 ? row.check.replace('× ', '')
                 : status === 'completed' && ms != null
                   ? formatDurationChinese(ms)
-                  : status === 'pending' || (status === 'completed' && !(i === 3 && run))
+                  : status === 'pending' || status === 'completed'
                     ? '—'
                     : status === 'waiting'
                       ? waited || '等待处理'
@@ -468,9 +456,7 @@ function Timeline({
               </i>
               <div>
                 <b>{name}</b>
-                <small>
-                  {i === 3 && status === 'running' && run?.status === 'running' ? <RunClock run={run} stage /> : text}
-                </small>
+                <small>{text} </small>
               </div>
             </li>
           );
@@ -859,9 +845,7 @@ export function WorkInspector({
   );
   const { edit, buttons, feedback } = useInterventions({ context, refresh: () => retry((n) => n + 1) });
   const waited = useWaitLabel(decision?.createdAt);
-  const timeline = (
-    <Timeline navigate={full ? undefined : expand} run={run} row={row} context={context} waited={waited} />
-  );
+  const timeline = <Timeline navigate={full ? undefined : expand} row={row} context={context} waited={waited} />;
   const lastAttempt = latest ?? work.latestRun;
   const attempt = lastAttempt?.attemptNumber;
   const subject =
@@ -1092,7 +1076,6 @@ export function WorkInspector({
           panelId={prefix + 'panel'}
           labelledBy={prefix + tab}
           context={context}
-          timeline={timeline}
           decision={runDecision}
           fallback={answeringRun && !runDecision ? <small>等待有权限的成员回答</small> : null}
           error={

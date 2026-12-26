@@ -4,7 +4,7 @@ import { terminalEntries, terminalIdentity } from './terminal-stream.js';
 import { RunTerminal } from './RunTerminal.js';
 import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
 import { CopyValue } from './WorkQuickPreview.js';
-import { diffTotals, ExecutionChecks } from './WorkReview.js';
+import { diffTotals } from './WorkReview.js';
 import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Clock, RefreshCw, MessageSquare, Search, Send, formatDurationChinese, formatCostDisplay } from '@fasrun/ui';
@@ -88,7 +88,7 @@ export function runElapsed(run: Run | undefined, now: number) {
   if (Number.isFinite(started) && finished >= started) return finished - started;
   return undefined;
 }
-export function RunClock({ run, stage, compact }: { run: Run | undefined; stage?: boolean; compact?: boolean }) {
+export function RunClock({ run, compact }: { run: Run | undefined; compact?: boolean }) {
   const [now, setNow] = useState(Date.now);
   const running = run?.status === 'running' && !run.finishedAt;
   useEffect(() => {
@@ -112,12 +112,6 @@ export function RunClock({ run, stage, compact }: { run: Run | undefined; stage?
       </span>
     );
   }
-  if (stage)
-    return (
-      <>
-        {duration} · {runStatus('running')?.label}
-      </>
-    );
   return (
     <span className="wr-clock" title={wallTime ? '按开始和结束时间计算，可能包含等待时间' : undefined}>
       <Clock size={13} />
@@ -183,7 +177,6 @@ export function RunHeading(
 export function RunBody(
   props: Props & {
     context: InspectorContext | undefined;
-    timeline: ReactNode;
     heading: ReactNode;
     panelId: string;
     labelledBy: string;
@@ -349,7 +342,7 @@ export function RunBody(
             </section>
           )}
           <details className="wi-card wr-more">
-            <summary>执行信息与阶段进度</summary>
+            <summary>执行信息</summary>
             <p>
               <small>触发人</small>
               <b>{work.triggerMemberName}</b>
@@ -365,7 +358,6 @@ export function RunBody(
               </p>
             ))}
             {mode === '个人订阅' && <p>本机订阅，仅统计 Token，不计入团队预算</p>}
-            {props.timeline}
           </details>
         </div>
         <section className="wi-card wr-panel">
@@ -630,7 +622,6 @@ export function RunBody(
           )}
           {chat && confirmation}
         </section>
-        {context && run && context.evidenceRunId === run.id && <ExecutionChecks context={context} />}
       </div>
     </div>
   );

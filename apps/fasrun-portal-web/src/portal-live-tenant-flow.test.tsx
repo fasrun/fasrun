@@ -1035,10 +1035,7 @@ it.each(['light', 'dark'] as const)(
       for (const selector of ['.wr-heading .wi-status', '.wr-topbar .wi-run-status']) {
         expect(el.querySelector(selector)?.textContent).toBe('已取消');
       }
-      expect(el.querySelector('.wr-body .wi-progress li[data-state=cancelled] small')?.textContent).toBe(
-        '第 1 次执行已取消',
-      );
-      expect(el.querySelector('.wr-body .wi-progress li[data-state=failed]')).toBeNull();
+      expect(el.querySelector('.wr-body .wi-progress, .wr-body .wd-checks')).toBeNull();
       expect(el.querySelector('.wr-clock')?.textContent).toBe('已历时 1 小时 6 分 39 秒');
       expect(el.querySelector('.wr-intro')?.textContent).toContain('Codexv0.42.0· 模型未上报');
       expect(el.querySelector('.wr-heading .wr-crumb')?.textContent).toBe('执行列表');

@@ -329,9 +329,8 @@ export const inspectorDetailStyles = `
  & .wr-changes .wi-line code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
  & .wr-more summary{font-size:12px;font-weight:600;cursor:pointer}
  & .wr-more .wr-clock{font-size:12px;display:flex;gap:4px;align-items:center}
- & .wd-checks{grid-column:1}
  & .wr-panel{grid-area:2/1;min-height:400px;height:clamp(400px,60dvh,800px);padding:0}
- & .wi-side{grid-area:2/2/4/3;overflow:visible;grid-template-rows:auto}
+ & .wi-side{grid-area:2/2;overflow:visible;grid-template-rows:auto}
  & .wi-side .wi-card p{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
  & .wi-side p small{flex-shrink:0}
  & .wi-side p b{font-weight:500;font-size:12px;text-align:right}
