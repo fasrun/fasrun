@@ -13,7 +13,15 @@ import {
   type WriteEvent,
   type SourceSnapshot,
 } from './work-sources.js';
-import { flowContext, reviewContext, evidenceFiles } from './work-context.js';
+import {
+  referencedContext,
+  readSpecBodies,
+  attemptDelivery,
+  specTasks,
+  flowContext,
+  reviewContext,
+  evidenceFiles,
+} from './work-context.js';
 import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
 
 import { launchModelOptions } from './work-executors.js';
@@ -4760,7 +4768,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       // Whitelist display fields. Never serialize raw step metadata, logs or credentials.
       if ((request.query as { context?: string }).context === '1') {
-        const [steps, runs, layers, logAccess, people, versions, costAccess, nodeScope, todos] = await Promise.all([
+        const nodeScope = await machineScope(request);
+        if (work.teamId && !nodeScope.visibleIds.includes(work.teamId))
+          return reply.status(404).send({ status: 404, code: 'orchestration.work_not_found' });
+        const [steps, runs, layers, logAccess, people, versions, costAccess, todos] = await Promise.all([
           orchestrationRepository.listStepRunsByWork(principal.orgId, work.id),
           environmentRepository.listRunsByWork(principal.orgId, work.id),
           specRepo.listSpecLayersByWork(principal.orgId, work.id),
@@ -4778,7 +4789,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             scopeType: work.teamId ? 'team' : 'organization',
             scopeId: work.teamId ?? principal.orgId,
           }),
-          machineScope(request),
           todoNotificationService.listTodos({
             orgId: principal.orgId,
             workId: work.id,
@@ -4793,12 +4803,50 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           .filter((v) => v.phase === 'front')
           .sort((a, b) => b.versionNumber - a.versionNumber)[0];
         const visibleRuns = runs.filter((r) => r.teamId === (work.teamId ?? null));
-        const ownLaunch =
-          work.source === 'workbench' && work.triggerMemberId === (principal.memberId ?? principal.principalId)
+        const launch =
+          work.source === 'workbench'
             ? WorkLaunchSchema.safeParse(lastFront?.planDocument.metadata?.['launch']).data
             : undefined;
-        const chat = await authorizedSource(work, ownLaunch?.reference);
-        const pinned = ownLaunch && ownLaunch.placement !== 'auto' ? ownLaunch.placement.nodeId : undefined;
+        const sourceSnapshot =
+          launch?.reference?.kind === 'ticket' || work.triggerMemberId === principal.memberId
+            ? await authorizedSource(work, launch?.reference)
+            : undefined;
+        const actor = {
+          orgId: principal.orgId,
+          actorId: nodeScope.memberId,
+          requestId: request.id,
+          authorizationRecordId: work.authorizationRecordId,
+        };
+        const draft = steps.find((s) => s.cfvId === lastFront?.id && s.stepId === 'front_draft_spec');
+        const dir = draft?.metadata['specChangeDir'];
+        const specDirectory =
+          typeof dir === 'string' && /^[\w-][\w.-]*$/.test(dir) ? 'fasrun/changes/' + dir : undefined;
+        const specBodies = await readSpecBodies(work.id, layers, steps, actor, sourceRefs, lifecycleStorage, audit);
+        const taskLayer = layers.findLast((l) => l.layer === 'tasks');
+        const binding = work.repo ? await knowledgeRepo.getRepoSetting(work.orgId, work.repo) : undefined;
+        const file =
+          work.repo && binding && binding.teamId === work.teamId
+            ? await knowledgeRepo.getLatestFasfileCache(work.orgId, work.repo)
+            : undefined;
+        const metadata = [
+          lastFront?.planDocument.metadata,
+          plan?.planDocument.metadata,
+          ...steps.map((s) => s.metadata),
+        ];
+        const guidelines = metadata.some(
+          (m) => Array.isArray(m?.['referencedGuidelines']) && m['referencedGuidelines'].length,
+        )
+          ? (await knowledgeRepo.listGuidelines(work.orgId)).filter((g) => !g.teamId || g.teamId === work.teamId)
+          : [];
+        const runInfo = (stepRunId: string, id: string) => {
+          const meta = steps.find((s) => s.id === stepRunId)?.metadata;
+          const activeAttempt = meta?.['runId'] === id;
+          return {
+            sandboxMode: meta?.['sandbox:' + id] ?? (activeAttempt ? meta?.['sandboxMode'] : undefined),
+            delivery: attemptDelivery(meta, id),
+          };
+        };
+        const pinned = launch && launch.placement !== 'auto' ? launch.placement.nodeId : undefined;
         const nodes =
           pinned || visibleRuns.some((r) => r.nodeId) ? await environmentRepository.listNodes(principal.orgId) : [];
         const machines = new Map(
@@ -4854,7 +4902,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                     (typeof details['runId'] === 'string' && runIds.has(details['runId'])) ||
                     (typeof details['executionId'] === 'string' && runIds.has(details['executionId'])),
                 )
-                .map(({ id, action, createdAt, details }) => ({
+                .map(({ id, action, createdAt, details, actorId }) => ({
+                  actorName: names.get(actorId),
                   id,
                   action,
                   createdAt,
@@ -4896,6 +4945,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return reply.send({
           id: work.id,
           goal: work.description,
+          specDirectory,
+          referencedContext: referencedContext(metadata, guidelines, file?.rawContent ?? ''),
+          canObserve: !!logAccess?.allowed,
           workKey: work.workKey,
           workStatus: work.status,
           ...(work.status === 'completed' || work.status === 'cancelled'
@@ -4913,19 +4965,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             .flatMap((t) => {
               if (
                 t.kind !== 'waiting_input' ||
-                t.status !== 'completed' ||
-                !principal.memberId ||
-                principal.memberId !== t.resolvedBy ||
+                (t.status !== 'completed' && t.status !== 'pending') ||
                 !t.gateId.startsWith('waiting_input:' + work.id + ':')
               )
                 return [];
               const runId = t.gateId.split(':')[2];
-              const answer = redactNodeText(t.resolutionPayload?.['answerText']);
-              return runId && runIds.has(runId) && answer
+              const answer = t.status === 'completed' ? redactNodeText(t.resolutionPayload?.['answerText']) : '';
+              return runId && runIds.has(runId)
                 ? [
                     {
                       id: t.id,
                       runId,
+                      status: t.status,
+                      actorName: t.resolvedBy ? names.get(t.resolvedBy) : undefined,
                       question: redactNodeText(t.decisionCard.blockingReason),
                       answer,
                       createdAt: t.createdAt,
@@ -4969,22 +5021,26 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ? availableActions(work, steps, visibleRuns)
             : [],
           paused: steps.some((s) => s.cfvId === work.currentCfvId && s.metadata['paused'] === true),
-          ...(chat?.source === 'chat' ? { sourceChat: chat } : {}),
-          ...(chat?.source === 'ticket' && chat.externalTicketKey
+          ...(sourceSnapshot?.source === 'chat' &&
+          launch?.reference?.kind === 'chat' &&
+          principal.memberId === work.triggerMemberId
+            ? { sourceChat: sourceSnapshot }
+            : {}),
+          ...(sourceSnapshot?.source === 'ticket' && sourceSnapshot.externalTicketKey
             ? {
-                externalTicketKey: chat.externalTicketKey,
-                externalTicketLabel: chat.externalTicketLabel,
-                externalTicketProvider: chat.externalTicketProvider,
-                externalUrl: chat.externalUrl,
-                externalTicketSummary: chat.summary,
+                externalTicketKey: sourceSnapshot.externalTicketKey,
+                externalTicketLabel: sourceSnapshot.externalTicketLabel,
+                externalTicketProvider: sourceSnapshot.externalTicketProvider,
+                externalUrl: sourceSnapshot.externalUrl,
+                externalTicketSummary: sourceSnapshot.summary,
               }
             : {}),
-          ...(ownLaunch?.reference?.writeback ? { ticketWriteback: await writebackStatus(work) } : {}),
-          planned: ownLaunch
+          ...(launch?.reference?.writeback ? { ticketWriteback: await writebackStatus(work) } : {}),
+          planned: launch
             ? {
-                branch: ownLaunch.branch,
-                auto: ownLaunch.placement === 'auto',
-                executor: ownLaunch.executor,
+                branch: launch.branch,
+                auto: launch.placement === 'auto',
+                executor: launch.executor,
                 ...machineInfo(pinned ?? null),
               }
             : undefined,
@@ -4997,7 +5053,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ? {
                 ...flowContext(versions, steps, layers, visibleRuns),
                 processTemplate: process
-                  ? { name: process.name, version: process.templateVersion, teamName: processTeam?.name ?? null }
+                  ? {
+                      name: process.name,
+                      stepExecutors: StepExecutorsSchema.safeParse(process.frontPhaseDefinition['stepExecutors'] ?? {})
+                        .data,
+                      version: process.templateVersion,
+                      teamName: processTeam?.name ?? null,
+                    }
                   : null,
               }
             : null,
@@ -5022,7 +5084,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               : undefined,
             specItems,
           ),
-          planTasks: plan?.planDocument.metadata?.['planTasks'] ?? [],
+          planTasks: plan?.planDocument.metadata?.['planTasks'] ?? specTasks(specBodies.get(taskLayer?.id ?? '') ?? ''),
           planVersion: plan?.versionNumber,
           frontSteps:
             work.phase === 'execution' && lastFront
@@ -5084,6 +5146,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                   {}),
                 requestedModel,
                 resolvedModel,
+                ...runInfo(stepRunId, id),
                 actualModel: actualModel ?? usageByRun.get(id)?.model,
                 reasoningEffort,
                 modelTier,
@@ -5138,6 +5201,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               prNumber,
               approvedAt,
               createdAt,
+              content: specBodies.get(id),
               reviewers: [...new Set([...requiredApprovers, ...approvedBy])].flatMap((id) =>
                 names.has(id)
                   ? [
@@ -5714,7 +5778,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     telemetry: telemetryRecorder,
     db: orchestrationDb,
     storage: lifecycleStorage,
-    refs: createDataRefService({ fileStorage: lifecycleStorage, audit }),
+    refs: sourceRefs,
     audit,
     scheduler: schedulerOptions,
     transport: () => nodeGrpcServer,

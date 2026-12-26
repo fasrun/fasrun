@@ -1,6 +1,7 @@
+import type { WorkDetailTabKey } from './WorkDetailPage.js';
 import { TicketBadge } from '@fasrun/ui';
 import { archivedWorkMessage, isArchivedWork, WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
-import { Copy, Terminal, PenLine, Check, Select, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
+import { Copy, Terminal, PenLine, Select, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
 import { repoLabel, specLabel, relativeTime } from './work-stages.js';
 import { StatusGlyph, repoColor, Badge, Initiator, rowData } from './work-list-row.js';
 import { DownloadIcon, Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
@@ -15,7 +16,8 @@ export interface WorkListPageProps {
   readonly state: OrchestrationStateSnapshot;
   readonly actions: Pick<OrchestrationActions, 'onOpenWorkDetail'> &
     Partial<Pick<OrchestrationActions, 'onOpenExecutionDetail'>>;
-  readonly onInspectDetail?: ((id: string) => () => void) | undefined;
+  readonly onInspectDetail?: ((id: string, tab: WorkDetailTabKey, runId?: string) => () => void) | undefined;
+  readonly editRevision?: number | undefined;
   readonly loadContext?: LoadInspector;
   readonly renderContext?: (id: string, tab: string) => React.ReactNode;
   readonly headerAction?: React.ReactNode;
@@ -143,6 +145,7 @@ export function WorkListPage({
   onCopyWork,
   notify,
   loadContext,
+  editRevision,
   onInspectDetail,
   renderContext,
   pendingIds = [],
@@ -505,12 +508,18 @@ export function WorkListPage({
         if (showExport || e.defaultPrevented || e.nativeEvent.isComposing || !(e.target instanceof Element)) return;
         if (
           quick &&
-          ['ArrowDown', 'ArrowUp'].includes(e.key) &&
-          e.target.closest('[role=dialog]')?.querySelector('.wl-preview') &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          ['arrowdown', 'arrowup', 'j', 'k'].includes(e.key.toLowerCase()) &&
+          e.target.closest('[role=dialog]')?.querySelector('.wl-preview, [data-testid=work-list-right-preview]') &&
           !e.target.closest('input,textarea,select,[contenteditable=true],[role=combobox],[role=listbox]')
         ) {
           e.preventDefault();
-          choose((rows.indexOf(quick) + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
+          choose(
+            (rows.indexOf(quick) + (['arrowdown', 'j'].includes(e.key.toLowerCase()) ? 1 : -1) + rows.length) %
+              rows.length,
+          );
           return;
         }
         if (e.key !== 'Escape') return;
@@ -826,6 +835,8 @@ export function WorkListPage({
       {quick &&
         (loadContext ? (
           <WorkInspector
+            key={quick.work.id}
+            editRevision={editRevision}
             notify={notify}
             work={quick.work}
             onEditWork={onEditWork}
@@ -927,10 +938,6 @@ export function WorkListPage({
                   复制并新建工作
                 </button>
               )}
-              <button disabled title="工作流完成后自动更新工作状态">
-                <Check size={13} />
-                标记已完成
-              </button>
             </>
           ) : (
             <>

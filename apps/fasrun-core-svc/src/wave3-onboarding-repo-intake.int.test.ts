@@ -1191,7 +1191,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         availableActions: string[];
         workKey: string;
         latestExecutionCode: string;
-        runs: { id: string; status: string; traceId: string; executionCode: string; attemptNumber: number }[];
+        layers: { layer: string; content?: string }[];
+        runs: {
+          delivery?: { commitSha: string };
+          id: string;
+          status: string;
+          traceId: string;
+          executionCode: string;
+          attemptNumber: number;
+        }[];
       };
       const context = (id: string) => request<Detail>(works + '/' + id + '?context=1');
       const direct = created.work.id;
@@ -1627,6 +1635,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await vi.waitFor(async () => expect((await context(failedWork)).runs[0]?.status).toBe('waiting_input'), {
           timeout: 5000,
         });
+        expect(await context(failedWork)).toMatchObject({ conversations: [{ status: 'pending', answer: '' }] });
         await resolveGate(failedWork, 'waiting_input', 'continue');
         expect(await context(failedWork)).toMatchObject({ conversations: [{ answer: 'continue' }] });
         await vi.waitFor(() => expect(frames).toContain('continue'));
@@ -1793,6 +1802,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         );
         draft.complete({
           ...specResult,
+          sandboxMode: 'macos_seatbelt',
           specValidated: true,
           specDocuments: {
             requirements: '仅更新 README.md',
@@ -1814,7 +1824,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             { timeout: 5000 },
           );
         await waitPr(216);
-        expect(await context(self)).toMatchObject({ deliveryStage: 'awaiting_spec_pr_merge' });
+        const specDetail = await context(self);
+        expect(specDetail.layers.find((l) => l.layer === 'requirements')?.content).toBe('仅更新 README.md');
+        expect(specDetail.layers.find((l) => l.layer === 'design')?.content).toBe('文档');
+        expect(specDetail).toMatchObject({
+          deliveryStage: 'awaiting_spec_pr_merge',
+          specDirectory: 'fasrun/changes/SF-12-self-hosting',
+          planTasks: ['[x] T001 检查', '[ ] T005 更新 README.md'],
+          runs: [
+            {
+              sandboxMode: 'macOS Seatbelt',
+              delivery: { commitSha: specResult.commitSha, changedFiles: specResult.changedFiles },
+            },
+          ],
+        });
         const revise = (file: string) => {
           const next = commit(['fasrun/changes/SF-12-self-hosting/' + file]);
           git('push', '-q', publishRepo, 'HEAD:refs/heads/fasrun/' + key + '-spec');
@@ -1858,7 +1881,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await sendPrEvent('pull_request', closed);
         const code = await stage(1, 'code_execute', 'codex');
         expect(code.payload.fetchBaseBeforeAttempt).toBe(true);
-        code.complete(commit(['README.md']));
+        const firstCode = commit(['README.md']);
+        code.complete(firstCode);
         const review = await stage(2, 'ai_review', 'agy');
         expect(review.payload.reviewBundle).toBeDefined();
         review.complete({ reviewModel: 'gemini-4-neon-medium', reviewFindings: [] });
@@ -1935,6 +1959,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             { timeout: 5000 },
           );
         }
+        const history = await context(self);
+        expect(history.runs.flatMap((r) => (r.delivery ? [r.delivery.commitSha] : []))).toEqual(
+          expect.arrayContaining([specResult.commitSha, firstCode.commitSha]),
+        );
+        expect(history.runs.filter((r) => 'delivery' in r)).toHaveLength(4);
         await request(path + '/repair-pr', {});
         expect(await request(path)).toMatchObject({ status: 'needs_human', replanCount: 2 });
         expect((await context(self)).availableActions).not.toContain('retry');

@@ -5,6 +5,7 @@ import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import { useInterventions } from './RunDetails.js';
 import { runStatus } from './RunStatus.js';
+import { stepRoles } from '@fasrun/plugin-orchestration-common';
 import { RunClock, displayRunBranch } from './RunInspector.js';
 import { runModel, stageLabel } from './run-model.js';
 import { layerNames, mergeConditions, prStatus } from './WorkReview.js';
@@ -82,14 +83,13 @@ export function QuickTicket({ work }: { work: DetailedWorkModel }) {
 export function WorkflowBar({ context }: { context: InspectorContext | undefined }) {
   const flow = context?.controlFlow;
   const template = flow?.processTemplate;
-  const assignments = [
-    ...new Set(
-      flow?.steps.flatMap((s) =>
-        s.stageRole && s.executor ? [stageLabel(s.stageRole) + ' ' + executor(s.executor)] : [],
-      ),
-    ),
-  ].join(' → ');
-
+  const assignments = stepRoles
+    .flatMap((role) => {
+      const recorded = flow?.steps.find((s) => s.stageRole === role && s.executor);
+      const key = recorded?.executor ?? template?.stepExecutors?.[role]?.executor;
+      return key ? [stageLabel(role) + ' ' + executor(key)] : [];
+    })
+    .join(' → ');
   const name = template && template.name + ' ' + (/^v/i.test(String(template.version)) ? '' : 'v') + template.version;
   return (
     <div className="wi-workflow" aria-busy={!context}>

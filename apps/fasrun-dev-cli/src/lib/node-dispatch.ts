@@ -198,6 +198,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         callMode = CallModeSchema.parse(p['callMode']);
       const model = p['model'];
       const effort = p['reasoningEffort'];
+      let sandboxMode: string | undefined;
       let actualModel = modelId(model) ? model : executorKey === 'codex' ? codexHint() : undefined;
       let reviewModel: string | undefined;
       const repoDir = options.repositories?.[repo] ?? join(root, 'repos', repo);
@@ -602,6 +603,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                     if (event.type === 'question') question = { id: event.questionId, text: event.prompt };
                   },
                 });
+                if (!reviewing || standalone) sandboxMode = result.sandboxMode;
                 summary = result.sandboxViolation ? '文件系统沙箱拒绝了执行器操作，请检查工作目录和访问权限。' : '';
                 exitCode = result.exitCode;
                 if (reviewing) {
@@ -638,6 +640,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         status: result.status,
         exitCode: result.status === 'completed' ? 0 : exitCode || 1,
         commitSha: result.headCommitSha,
+        sandboxMode,
         reviewFindings,
         reviewModel,
         actualModel,

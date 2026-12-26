@@ -262,6 +262,7 @@ it.runIf(process.platform === 'darwin')(
       await running;
       expect(frames.at(-1)?.payload).toMatchObject({
         actualModel: 'gpt-effective',
+        sandboxMode: 'macos_seatbelt',
         reviewFindings: [],
         changedFiles: ['result.txt'],
       });

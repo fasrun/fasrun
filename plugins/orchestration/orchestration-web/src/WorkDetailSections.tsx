@@ -92,7 +92,10 @@ export function SpecContent({
 }) {
   const prefix = useId();
   const [current, setCurrent] = useState<string>();
-  const tasks = (context.planTasks ?? []).map((text) => {
+  const taskContent = layers.find((l) => l.layer === 'tasks')?.content;
+  const checkedTasks = taskContent?.split(/\r?\n/).filter((line) => /^\s*[-*+]\s+\[[ xX]\]\s+/.test(line));
+  const taskLines = checkedTasks?.length ? checkedTasks : (context.planTasks ?? []);
+  const tasks = taskLines.map((text) => {
     const match = text.match(/^\s*(?:[-*+]\s+)?(?:\[([ xX])\]\s+)?(T\d+\b)?\s*(.*)$/s);
     return {
       code: match?.[2],
@@ -118,14 +121,25 @@ export function SpecContent({
   const other = remaining.filter(
     (ref) => !knowledge.includes(ref) && !specs.includes(ref) && !constraints.includes(ref),
   );
+  const structured = context.referencedContext;
   const groups = [
-    { key: 'knowledge', name: '知识与工作流', values: knowledge },
+    {
+      key: 'knowledge',
+      name: '知识与工作流',
+      values: structured?.referencedGuidelines?.length ? structured.referencedGuidelines : knowledge,
+    },
     {
       key: 'fasfile',
       name: 'Fasfile 约束',
-      values: [...new Set([...constraints, ...(context.aiReview?.matchedRules ?? [])])],
+      values: structured?.fasfileConstraints?.length
+        ? structured.fasfileConstraints
+        : [...new Set([...constraints, ...(context.aiReview?.matchedRules ?? [])])],
     },
-    { key: 'spec', name: '现行规格能力域', values: specs },
+    {
+      key: 'spec',
+      name: '现行规格能力域',
+      values: structured?.referencedSpecs?.length ? structured.referencedSpecs : specs,
+    },
   ];
   function jump(target: string) {
     setCurrent(target);
@@ -186,7 +200,9 @@ export function SpecContent({
               </small>
             ))}
           </div>
-          {l.layer === 'requirements' && context.goal && <SpecGoal goal={context.goal} />}
+          {l.content && l.layer !== 'tasks' && <SpecGoal goal={l.content} />}
+          {l.layer === 'tasks' && taskContent && !checkedTasks?.length && <SpecGoal goal={taskContent} />}
+          {!l.content && l.layer === 'requirements' && context.goal && <SpecGoal goal={context.goal} />}
           {l.layer === 'tasks' && !!tasks.length && (
             <div className="wd-tasks">
               {known && <progress value={done} max={tasks.length} aria-label="任务完成进度" />}
@@ -200,30 +216,14 @@ export function SpecContent({
               ))}
             </div>
           )}
-          {l.layer === 'design' && (
-            <table className="wd-design">
-              <caption>设计变更对照</caption>
-              <thead>
-                <tr>
-                  <th scope="col">维度</th>
-                  <th scope="col">旧实现 / 边界</th>
-                  <th scope="col">新设计约束</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td colSpan={3}>
-                    设计正文暂未同步{l.prUrl?.startsWith('https://') ? '，请在规格 PR 中查看。' : '。'}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          )}
-          {((l.layer === 'tasks' && !tasks.length) || (l.layer === 'requirements' && !context.goal)) && (
-            <p>
-              {layerNames[l.layer]}正文暂未同步{l.prUrl?.startsWith('https://') ? '，请在规格 PR 中查看。' : '。'}
-            </p>
-          )}
+          {!l.content &&
+            (l.layer === 'design' ||
+              (l.layer === 'tasks' && !tasks.length) ||
+              (l.layer === 'requirements' && !context.goal)) && (
+              <p>
+                {layerNames[l.layer]}正文暂未同步{l.prUrl?.startsWith('https://') ? '，请在规格 PR 中查看。' : '。'}
+              </p>
+            )}
           {refs
             .filter((ref) => ref.startsWith('ref://spec/' + l.layer + '/'))
             .map((ref) => {
@@ -311,6 +311,40 @@ function layerStatus(status: string) {
   );
 }
 
+const auditLabels: Record<string, string> = {
+  'orchestration.replan.limit_reached': '达到重规划上限',
+  'orchestration.replan.consumed': '使用重规划额度',
+  'orchestration.review.returned': '评审打回重做',
+  'orchestration.pr.repair': '原分支续修',
+  'orchestration.ai_review': '完成 AI 代码评审',
+  'connect.issue_comment_failed': '源工单回写失败',
+  'entry.todo_created': '创建待办',
+  'entry.todo_resolved': '处理待办',
+  'entry.todo_invalidated': '待办失效',
+  'entry.todo_reassigned': '改派待办',
+  'entry.todo_escalated': '升级待办',
+  'entry.todo_reminded': '提醒处理待办',
+  'orchestration.work_created_from_workbench': '从工作台发起工作',
+  'orchestration.work_details_updated': '更新工作信息',
+  'orchestration.work.transitioned': '更新工作状态',
+  'orchestration.execution.dispatched': '派发执行',
+  'orchestration.execution.queued': '执行进入队列',
+  'orchestration.execution.blocked': '执行受阻',
+  'orchestration.execution.question_asked': '执行器提出问题',
+  'orchestration.execution.question_answered': '回复执行器提问',
+  'orchestration.execution_plan_created': '生成执行计划',
+  'orchestration.control_flow_replanned': '重新规划控制流',
+  'orchestration.merge.risk_assessed': '完成合并风险评估',
+  'orchestration.merge.auto_approved': '按规则自动批准合并',
+  'orchestration.code_pr.independent_review_approved': '独立代码评审通过',
+  'orchestration.code_pr.merge_approved': '批准合并代码 PR',
+  'orchestration.proactive.work_created': '主动规则发起工作',
+  'orchestration.schedule.triggered': '定时规则触发',
+  'work.created': '创建工作',
+  'work.paused': '暂停工作',
+  'work.resumed': '恢复工作',
+  'work.cancelled': '取消工作',
+};
 export function ActivityRecords({
   context,
   openRun,
@@ -330,6 +364,7 @@ export function ActivityRecords({
     at: string;
     status: string;
     actor?: string | undefined;
+    member?: boolean;
     detail?: string | undefined;
     layer?: InspectorContext['layers'][number];
     run?: InspectorContext['runs'][number];
@@ -339,6 +374,8 @@ export function ActivityRecords({
       key: c.id,
       title: c.question,
       detail: c.answer,
+      actor: c.actorName,
+      member: !!c.actorName,
       status: c.resolvedAt || c.answer ? '已回答' : '待回答',
       at: c.resolvedAt ?? c.createdAt,
     })),
@@ -384,8 +421,10 @@ export function ActivityRecords({
     ...(context.auditEvents ?? []).map((e) => ({
       category: /^(?:github|jira|connect|webhook)\./.test(e.action) ? '外部同步' : '审计',
       key: e.id,
-      title: e.action,
-      actor: e.action.startsWith('github.') ? 'GitHub' : e.action.startsWith('jira.') ? 'Jira' : undefined,
+      member: !!e.actorName,
+      title: Object.hasOwn(auditLabels, e.action) ? auditLabels[e.action]! : e.action,
+      actor:
+        e.actorName ?? (e.action.startsWith('github.') ? 'GitHub' : e.action.startsWith('jira.') ? 'Jira' : undefined),
       status: '',
       at: e.createdAt,
     })),
@@ -444,7 +483,7 @@ export function ActivityRecords({
       <div className="wd-events">
         {filtered.map((e) => {
           const actor = e.actor || (e.run ? '执行器' : '系统');
-          const role = e.run ? 'Agent' : e.layer && e.actor ? '评审人' : '系统';
+          const role = e.member ? '成员' : e.run ? 'Agent' : e.layer && e.actor ? '评审人' : '系统';
           return (
             <article key={e.category + e.key} className={'wi-card' + (e.layer ? ' wi-layer' : '')}>
               <span aria-hidden="true" className="wd-initial" data-role={role}>

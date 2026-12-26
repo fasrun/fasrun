@@ -87,7 +87,7 @@ export function runElapsed(run: Run | undefined, now: number) {
   if (Number.isFinite(started) && finished >= started) return finished - started;
   return undefined;
 }
-export function RunClock({ run, compact }: { run: Run | undefined; compact?: boolean }) {
+export function RunClock({ run, compact, offset = 0 }: { run: Run | undefined; compact?: boolean; offset?: number }) {
   const [now, setNow] = useState(Date.now);
   const running = run?.status === 'running' && !run.finishedAt;
   useEffect(() => {
@@ -96,7 +96,8 @@ export function RunClock({ run, compact }: { run: Run | undefined; compact?: boo
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running, run?.id]);
-  const elapsed = runElapsed(run, now);
+  const current = runElapsed(run, now);
+  const elapsed = current == null ? undefined : current + offset;
   const wallTime = !running && !run?.activeElapsedMs && elapsed != null;
   const seconds = elapsed == null ? 0 : Math.floor(elapsed / 1000) % 60;
   const duration =
@@ -224,7 +225,8 @@ export function RunBody(
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)) ?? [];
   const match = (s: string) => s.toLowerCase().includes(query.trim().toLowerCase());
   const filtered = events.filter((e) => match(e.action));
-  const history = context?.conversations?.filter((c) => c.runId === run?.id) ?? [];
+  const history =
+    context?.conversations?.filter((c) => c.runId === run?.id && (c.answer || c.id !== decision?.id)) ?? [];
   const messages = history.filter((c) => match(c.question + ' ' + c.answer));
   const showQuestion =
     decision && match([decision.prompt, author, time, ...decision.options.map((o) => o.label)].join(' '));
@@ -233,7 +235,7 @@ export function RunBody(
     .filter(Boolean)
     .join(' — ');
   const node = run ?? props.planned;
-  const delivery = run && context?.evidenceRunId === run.id ? context.deliverySummary : undefined;
+  const delivery = run?.delivery ?? (run && context?.evidenceRunId === run.id ? context.deliverySummary : undefined);
   const { inserted, deleted } = diffTotals(delivery?.diffStat);
   const hasCommit = !!(delivery?.commitSha || inserted || deleted);
   const prompt = run?.promptTokens;
@@ -420,7 +422,10 @@ export function RunBody(
                           {author} · {new Date(m.createdAt).toLocaleString()}
                         </header>
                         {m.question}
-                        <header>我 {m.resolvedAt && new Date(m.resolvedAt).toLocaleString()}</header>
+                        <header>
+                          {m.actorName || (m.answer ? '已回答' : '待回答')}{' '}
+                          {m.resolvedAt && new Date(m.resolvedAt).toLocaleString()}
+                        </header>
                         {m.answer}
                       </article>
                     ))}
@@ -513,7 +518,7 @@ export function RunBody(
                           }
                         />
                       )
-                    ) : context.auditEvents === undefined ? (
+                    ) : context.canObserve === false || context.auditEvents === undefined ? (
                       <small>当前无权查看执行日志。</small>
                     ) : !events.length ? (
                       <small>暂无可用的执行日志。</small>

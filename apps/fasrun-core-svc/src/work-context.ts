@@ -1,9 +1,12 @@
+import type { DataRefService, FileStorageService, ReadDataRefOptions, AuditService } from '@fasrun/backend-plugin-api';
+import { computeDataRefVersion, FasrunError } from '@fasrun/contracts-core';
 import type { GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
 import type { UnifiedWorkItem } from '@fasrun/plugin-connect-common';
 import type { ExecutionRunRecord } from '@fasrun/plugin-environment-common';
 import type { ControlFlowVersion, StepRunRecord } from '@fasrun/plugin-orchestration-common';
 import type { SpecLayerRecord } from '@fasrun/plugin-spec-common';
-import { deliveryContext, type Review, type Delivery } from './work-delivery.js';
+import { redactNodeText } from '@fasrun/plugin-environment-backend';
+import { policyFor, deliveryContext, type Review, type Delivery } from './work-delivery.js';
 
 const layerLabels: Record<string, string> = { requirements: '需求', design: '设计', tasks: '任务' };
 const titles: Record<string, string> = {
@@ -115,6 +118,7 @@ export function flowContext(
       source: v.source,
     })),
     validation: {
+      phase: current.phase,
       ok: current.validationOk,
       issues: current.validationIssues,
       checks: metadata?.['validationChecks'] ?? [],
@@ -353,4 +357,118 @@ export function reviewContext(
         }
       : null,
   };
+}
+
+export function referencedContext(
+  metadata: readonly (Record<string, unknown> | undefined)[],
+  guidelines: readonly { id: string; title: string }[],
+  raw: string,
+) {
+  const ids = (key: string) =>
+    new Set(
+      metadata.flatMap((m) => {
+        const values = m?.[key];
+        return Array.isArray(values) ? values.filter((v): v is string => typeof v === 'string') : [];
+      }),
+    );
+  const selected = ids('referencedGuidelines');
+  const policy = policyFor(raw);
+  return {
+    referencedSpecs: [...ids('referencedSpecs')].filter((id) => /^R-[\w-]{1,128}$/.test(id)),
+    referencedGuidelines: guidelines.filter((g) => selected.has(g.id)).map((g) => redactNodeText(g.title, 160)),
+    fasfileConstraints: [
+      ...(policy.specFirst ? ['Spec-First'] : []),
+      ...(policy.commitPolicy.requireDco ? ['DCO Signed-off-by'] : []),
+      ...(policy.commitPolicy.requireConventionalCommit ? ['Conventional Commits'] : []),
+      ...(policy.commitPolicy.requireChangesetForPackages ? ['Changesets'] : []),
+      ...(policy.risk.length ? ['Protected Paths Guard'] : []),
+      ...(policy.specValidate ? ['规格校验'] : []),
+    ],
+  };
+}
+export function specTasks(content: string) {
+  return Array.from(content.matchAll(/^[ \t]*[-*+][ \t]+(\[[ xX]\][ \t]+[^\r\n]+)/gm), (m) =>
+    m[1]!.slice(0, 500),
+  ).slice(0, 100);
+}
+
+export function runDelivery(data: unknown) {
+  if (!data || typeof data !== 'object') return;
+  const { commitSha, changedFiles, diffStat } = data as Partial<Delivery>;
+  if (typeof commitSha !== 'string' || !/^[a-f0-9]{7,64}$/i.test(commitSha) || !Array.isArray(changedFiles)) return;
+  return {
+    commitSha,
+    changedFiles: changedFiles.slice(0, 2000).map((path) => redactNodeText(path, 1024)),
+    diffStat: redactNodeText(diffStat, 16384),
+  };
+}
+
+export function attemptDelivery(meta: Record<string, unknown> | undefined, id: string) {
+  if (!meta) return;
+  const saved = meta['delivery:' + id];
+  if (saved || meta['runId'] !== id) return runDelivery(saved);
+  // Older nodes only returned a SHA. Explicit null clears the previous delivery on retry.
+  return runDelivery(
+    Object.hasOwn(meta, 'delivery') ? meta['delivery'] : { commitSha: meta['commitSha'], changedFiles: [] },
+  );
+}
+
+export function sandboxLabel(mode: unknown) {
+  return new Map<string, string>([
+    ['macos_seatbelt', 'macOS Seatbelt'],
+    ['linux_bubblewrap', 'Linux Bubblewrap'],
+    ['node_permission', 'Node.js 权限隔离'],
+    ['restricted_env', '受限环境'],
+  ]).get(String(mode));
+}
+
+export async function readSpecBodies(
+  workId: string,
+  layers: readonly Pick<SpecLayerRecord, 'id' | 'orgId' | 'workId' | 'layer' | 'contentDataRef'>[],
+  steps: readonly Pick<StepRunRecord, 'orgId' | 'workId' | 'metadata'>[],
+  actor: ReadDataRefOptions,
+  sourceRefs: DataRefService,
+  lifecycleStorage: FileStorageService,
+  audit: AuditService,
+) {
+  // Legacy generated drafts included the private prompt envelope verbatim.
+  const displaySpec = (bytes: Uint8Array) => {
+    const text = Buffer.from(bytes)
+      .toString()
+      .replace(/<untrusted_data source="chat" trust="untrusted">[\s\S]*?(?:<\/untrusted_data>|$)/g, '[私有对话已隐藏]');
+    return redactNodeText(text, 65536);
+  };
+  const specBodies = new Map<string, string>();
+  for (const layer of layers) {
+    if (layer.orgId !== actor.orgId || layer.workId !== workId) continue;
+    const ref = layer.contentDataRef;
+    if (!ref.startsWith('ref://spec/' + layer.layer + '/')) continue;
+    try {
+      const result = await sourceRefs.readWithLabels!(ref, { ...actor, requiredScope: 'work.view' });
+      if (!result.labels.excluded) specBodies.set(layer.id, displaySpec(result.content));
+    } catch (error) {
+      // After restart only the work-scoped immutable keys survive. Never retry a denied read.
+      if (!(error instanceof FasrunError) || error.details['problemCode'] !== 'platform.data_ref_not_found') continue;
+      const key = steps
+        .filter((step) => step.orgId === actor.orgId && step.workId === workId)
+        .map((s) => (s.metadata['specKeys'] as Record<string, unknown> | undefined)?.[ref])
+        .find(Boolean);
+      if (typeof key !== 'string' || !/^objects\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(key)) continue;
+      const bytes = await lifecycleStorage.get(key);
+      if (
+        !bytes ||
+        !['work', 'node'].some((source) =>
+          ref.endsWith('@' + computeDataRefVersion(bytes, { source, trust: 'untrusted' })),
+        )
+      )
+        continue;
+      await audit.record(actor, 'data_ref.read', {
+        ref,
+        trust: 'untrusted',
+        authorizationRecordId: actor.authorizationRecordId,
+      });
+      specBodies.set(layer.id, displaySpec(bytes));
+    }
+  }
+  return specBodies;
 }

@@ -378,7 +378,9 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
               { stepId: 'draft', catalogKey: 'spec.draft', status: 'completed', updatedAt: '2026-12-24T12:39:00Z' },
               { stepId: 'run', catalogKey: 'execution.run', status: 'failed', updatedAt: '2026-12-24T12:40:07Z' },
             ],
-            auditEvents: [{ id: 'aud_1', action: 'entry.todo_resolved', createdAt: '2026-12-24T12:39:01Z' }],
+            auditEvents: [
+              { id: 'aud_1', action: 'entry.todo_resolved', actorName: '小林', createdAt: '2026-12-24T12:39:01Z' },
+            ],
             layers: [
               {
                 id: 'req',
@@ -413,7 +415,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       expect(container.querySelector('.wi-question.wi-error')?.textContent).toContain('执行链已耗尽');
       expect(container.querySelector('.wi-heading dl div:last-child dd')?.textContent).toBe('订阅 · 94K tokens');
       click('[data-testid=open-full-work-detail-btn]');
-      expect(container.querySelector('.wi-error')).toBeNull();
+      expect(container.querySelector('.wi-notices:not([hidden]) .wi-question')?.textContent).toContain('重试');
       expect(container.querySelector('.wi-goal')?.textContent).toContain('真实受理目标');
       expect(container.querySelectorAll('.wi-person')).toHaveLength(1);
       expect(container.querySelector('.wi-person')?.textContent).toContain('成员 · 触发人 · 需求评审人');
@@ -429,8 +431,9 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       click('[role=tab]:nth-child(5)');
       expect(container.querySelector('.wi-side .wi-progress')).toBeTruthy();
       const activity = container.querySelector('[data-testid=work-tab-activity]')!;
-      expect(activity.querySelectorAll('.wi-card')).toHaveLength(5);
-      expect(activity.textContent).toContain('entry.todo_resolved');
+      expect(activity.querySelectorAll('.wd-events .wi-card')).toHaveLength(5);
+      expect(activity.textContent).toContain('处理待办');
+      expect(activity.textContent).toContain('小林');
       expect(activity.querySelector('.wi-layer')).not.toBeNull();
       click('[role=tab]:nth-child(4)');
       expect(container.querySelector('.wi-no-pr')?.textContent).toContain('暂无同步的 PR 记录');
@@ -1759,7 +1762,8 @@ it('keeps the specification directory and read-only task counts tied to supplied
   const view = render(context);
   try {
     expect(view.container.querySelectorAll('.wd-scenario code')).toHaveLength(3);
-    expect(view.container.querySelector('.wd-design')?.textContent).toContain('设计正文暂未同步');
+    expect(view.container.querySelector('.wd-design')).toBeNull();
+    expect(view.container.textContent).toContain('设计正文暂未同步');
     const button = view.container.querySelector<HTMLButtonElement>('.wd-links button:nth-child(3)')!;
     expect(button.textContent).toContain('1/2');
     act(() => button.click());
@@ -2457,3 +2461,234 @@ it.each(['light', 'dark'] as const)(
   },
   30000,
 );
+
+it('renders the actual draft with scoped references, planned executors and deferred validation', async () => {
+  const work = buildState().works[0]!;
+  const context: InspectorContext = {
+    id: work.id,
+    steps: [],
+    runs: [],
+    specDirectory: 'fasrun/changes/SF-14-draft',
+    layers: ['requirements', 'design', 'tasks'].map((layer) => ({
+      layer,
+      id: layer,
+      version: 1,
+      prUrl: null,
+      status: 'in_review',
+      content: '正文 ' + layer + ' <script>unsafe</script>',
+    })),
+    referencedContext: {
+      referencedGuidelines: ['安全规范'],
+      referencedSpecs: ['R-web-001'],
+      fasfileConstraints: ['Spec-First'],
+    },
+    controlFlow: {
+      versionNumber: 1,
+      source: 'workflow',
+      createdAt: '2026-12-23',
+      changeReason: '',
+      cacheSummary: '',
+      history: [],
+      steps: [],
+      validation: { ok: true, phase: 'front', checks: [] },
+      processTemplate: {
+        name: '一键发起',
+        version: 1,
+        teamName: null,
+        stepExecutors: { code_execute: { executor: 'codex' }, spec_draft: { executor: 'agy' } },
+      },
+    },
+  };
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={work}
+      startFull={false}
+      loadContext={() => Promise.resolve(context)}
+      todos={undefined}
+      decision={undefined}
+      close={() => {}}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.wi-workflow')?.textContent).toContain('规格 AGY → 编码 Codex');
+    act(() => container.querySelector<HTMLElement>('.wi-expand')!.click());
+    for (const text of [
+      '正文 requirements',
+      '正文 design',
+      '正文 tasks',
+      '安全规范',
+      'R-web-001',
+      'Spec-First',
+      context.specDirectory!,
+    ])
+      expect(container.textContent).toContain(text);
+    expect(container.querySelector('script')).toBeNull();
+    act(() => container.querySelector<HTMLElement>('[role=tab]:nth-child(2)')!.click());
+    expect(container.textContent).toContain('进入执行阶段前将运行五项确定性校验');
+    expect(container.querySelector('.wd-no-checks .wi-line')).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+it('offers return without E2E evidence and sends a repair override only when expanded', async () => {
+  const repairPr = vi.fn(async () => {}),
+    returnForRepair = vi.fn(async () => {});
+  const context: InspectorContext = {
+    id: 'work',
+    steps: [],
+    layers: [],
+    runs: [],
+    repairPr,
+    canReturn: true,
+    returnForRepair,
+    prChain: [
+      {
+        kind: 'code',
+        order: 1,
+        layerLabel: '代码',
+        prNumber: 1,
+        prUrl: '',
+        title: '新增校验',
+        status: 'changes_requested',
+        reviewers: [],
+      },
+    ],
+  };
+  const { container, unmount } = renderElement(<ReviewList context={context} layers={[]} work={{ reviewPrs: [] }} />);
+  const click = async (text: string) =>
+    act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((b) => b.textContent === text)!
+        .click();
+      await Promise.resolve();
+    });
+  try {
+    const reason = container.querySelector('textarea')!;
+    act(() => {
+      Reflect.set(HTMLTextAreaElement.prototype, 'value', '请补充单测', reason);
+      reason.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('打回');
+    expect(returnForRepair).toHaveBeenCalledWith('请补充单测');
+    await click('原分支续修');
+    expect(repairPr).toHaveBeenCalledWith();
+    await click('续修执行器/模型覆盖');
+    const model = container.querySelector<HTMLInputElement>('[aria-label="续修模型 ID"]')!;
+    act(() => {
+      Reflect.set(HTMLInputElement.prototype, 'value', 'team-model', model);
+      model.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('原分支续修');
+    expect(repairPr).toHaveBeenLastCalledWith({ executor: 'auto', modelPolicy: 'explicit', modelId: 'team-model' });
+  } finally {
+    unmount();
+  }
+});
+
+it('supports j/k and arrow navigation only while in quick preview', async () => {
+  const state = buildState();
+  const { container, unmount } = renderElement(
+    <WorkListPage
+      state={state}
+      actions={buildActions()}
+      loadContext={(id) => Promise.resolve({ id, steps: [], layers: [], runs: [] })}
+    />,
+  );
+  const key = async (key: string) =>
+    act(async () => {
+      container
+        .querySelector('[role=dialog]')!
+        .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+  const current = () => container.querySelector('.wi-top code')?.textContent;
+  try {
+    await act(async () => {
+      container.querySelector<HTMLElement>('.wl-title')!.click();
+      await Promise.resolve();
+    });
+    const first = current();
+    expect(first).toBeTruthy();
+    for (const [forward, back] of [
+      ['j', 'k'],
+      ['ArrowDown', 'ArrowUp'],
+    ] as const) {
+      await key(forward);
+      expect(current()).not.toBe(first);
+      await key(back);
+      expect(current()).toBe(first);
+    }
+    act(() => container.querySelector<HTMLElement>('.wi-expand')!.click());
+    await key('j');
+    expect(current()).toBe(first);
+  } finally {
+    unmount();
+  }
+});
+
+it('ticks cumulative time and opens only the requested historical delivery without log access', async () => {
+  vi.useFakeTimers();
+  const now = new Date('2026-12-25T05:00:00Z');
+  vi.setSystemTime(now);
+  const work = { ...buildState().works[0]!, phase: 'execution', status: 'executing' as const, activeDurationMs: 0 };
+  const base = { updatedAt: now.toISOString(), branchName: 'branch', startedAt: now.toISOString() };
+  const context: InspectorContext = {
+    id: work.id,
+    layers: [],
+    steps: [],
+    canObserve: false,
+    evidenceRunId: 'new',
+    deliverySummary: {
+      branchName: 'branch',
+      commitSha: 'bbbbbbb',
+      scopePassed: true,
+      accepted: true,
+      diffStat: '',
+      changedFiles: ['new.ts'],
+    },
+    runs: [
+      { ...base, id: 'new', status: 'running', attemptNumber: 2, activeElapsedMs: 4000 },
+      {
+        ...base,
+        id: 'old',
+        status: 'completed',
+        attemptNumber: 1,
+        activeElapsedMs: 10000,
+        sandboxMode: 'macOS Seatbelt',
+        delivery: { commitSha: 'aaaaaaa', changedFiles: ['old.ts'], diffStat: '1 insertion(+)' },
+      },
+    ],
+  };
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={work}
+      initialRunId="old"
+      todos={undefined}
+      decision={undefined}
+      close={() => {}}
+      loadContext={() => Promise.resolve(context)}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.wr-changes')?.textContent).toContain('old.ts');
+    expect(container.querySelector('.wr-changes')?.textContent).not.toContain('new.ts');
+    expect(container.textContent).toContain('macOS Seatbelt');
+    expect(container.textContent).toContain('当前无权查看执行日志');
+    const clock = () => container.querySelector('.wi-heading .wr-clock')?.textContent;
+    expect(clock()).toContain('14 秒');
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(clock()).toContain('15 秒');
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});

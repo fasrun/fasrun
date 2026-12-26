@@ -76,6 +76,7 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       autonomyLevel: 'L1',
       createdBy: memberId,
     });
+    let viewer = memberId;
     let denied = '';
     const writes: ExecuteWritebackRequest[] = [];
     let failWrite = false;
@@ -117,7 +118,7 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       },
       logger: pino({ level: 'silent' }),
       auth: {
-        authenticate: () => Promise.resolve({ principalId: memberId, memberId, orgId, kind: 'member' }),
+        authenticate: () => Promise.resolve({ principalId: viewer, memberId: viewer, orgId, kind: 'member' }),
         authorize: ({ permission }) => Promise.resolve({ allowed: permission !== denied }),
       },
     });
@@ -495,6 +496,7 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
     expect(byJira.statusCode, byJira.body).toBe(201);
     const contextFor = async (id: string) =>
       (await server.inject({ url: url + '/' + id + '?context=1', method: 'GET', headers })).json<{
+        layers: { layer: string; content?: string }[];
         ticketWriteback?: string;
         sourceChat?: { source: 'chat'; title: string; excerpt: string };
       }>();
@@ -629,6 +631,13 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       referencedSpecs: ['R-orders-001'],
       referencedGuidelines: [guideline.id],
     });
+    const draftDetail = await contextFor(draft.work.id);
+    expect(draftDetail.layers.find((l) => l.layer === 'design')?.content).toContain('背景与约束');
+    expect(draftDetail).toMatchObject({
+      referencedContext: { referencedSpecs: ['R-orders-001'], referencedGuidelines: ['交付规范'] },
+      controlFlow: { validation: { phase: 'front' } },
+      planTasks: [expect.stringContaining('T001'), expect.stringContaining('T002')],
+    });
     const approval = await resolveNext(draft.work.id, 'approve');
     expect(approval.decisionCard.blockingReason).toContain('复核边界条件');
     expect(approval.decisionCard.blockingReason).toContain('订单必须校验');
@@ -682,6 +691,29 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       selectedOptionId: 'confirm',
     });
     expect(JSON.stringify(await contextFor(chatId))).not.toContain('do-not-show');
+    viewer = other.id;
+    expect((await server.inject({ url: url + '/' + chatId + '?context=1', method: 'GET', headers })).statusCode).toBe(
+      404,
+    );
+    await authz.assignRole({
+      orgId,
+      memberId: viewer,
+      roleCode: 'team_lead',
+      scopeType: 'team',
+      scopeRefId: teamId,
+      actorId: memberId,
+      requestId: 'viewer',
+    });
+    denied = 'observe.view';
+    const shared = await contextFor(chatId);
+    expect(shared).toMatchObject({ planned: { branch: 'main', executor: 'auto' }, canObserve: false });
+    expect(shared.sourceChat).toBeUndefined();
+    expect(JSON.stringify(shared)).not.toMatch(/如何发布|先测试|do-not-show/);
+    const sharedTicket = await contextFor(linkedId);
+    expect(sharedTicket).toMatchObject({ externalTicketProvider: 'github' });
+    expect(sharedTicket.ticketWriteback).toBeTruthy();
+    viewer = memberId;
+    denied = '';
     expect(writes).toHaveLength(2);
     const feishu = (await getOptions()).references.find((r) => r.provider === 'feishu')!;
     expect(feishu).toMatchObject({ externalKey: 'om_test', writebackSupported: true });

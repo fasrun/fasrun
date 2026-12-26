@@ -1,3 +1,4 @@
+import { runDelivery, sandboxLabel } from './work-context.js';
 import {
   clarificationReport,
   type referenceContext,
@@ -1722,6 +1723,15 @@ export function createWorkLifecycle(deps: Deps) {
               callMode: run.callMode,
             },
           });
+        // Keep the attempt's own display fields when the same step is retried.
+        const sandboxMode = sandboxLabel(payload['sandboxMode']);
+        const summaryForRun = runDelivery(delivery);
+        if (sandboxMode || summaryForRun)
+          await setStep(current, current.status, {
+            ...(sandboxMode ? { ['sandbox:' + run.id]: sandboxMode } : {}),
+            ...(summaryForRun ? { ['delivery:' + run.id]: summaryForRun } : {}),
+            startedAt: current.metadata['startedAt'],
+          });
         await state(current, run, nodeId, finalStatus);
         await release(run, finalStatus);
         await stopGates();
@@ -1947,7 +1957,12 @@ export function createWorkLifecycle(deps: Deps) {
         const context = await getContext();
         const summary = clarify
           ? clarificationReport(work, goal, context.metadata)
-          : [work.title, repo, withChatContext(goal, context.source) + context.suffix, redactNodeText(answerText)]
+          : [
+              work.title,
+              repo,
+              withChatContext(goal, context.source?.source === 'chat' ? undefined : context.source) + context.suffix,
+              redactNodeText(answerText),
+            ]
               .filter(Boolean)
               .join('\n');
         if (

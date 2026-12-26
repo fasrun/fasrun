@@ -18,7 +18,7 @@ const VALID_ROLES = new Set<PortalRolePreset>([
   'member',
   'viewer',
 ]);
-const VALID_TABS = new Set<WorkDetailTabKey>(['spec', 'plan', 'executions', 'review']);
+const VALID_TABS = new Set<WorkDetailTabKey>(['spec', 'plan', 'executions', 'review', 'activity']);
 
 async function logout() {
   const response = await fetch('/auth/logout', { method: 'POST' });

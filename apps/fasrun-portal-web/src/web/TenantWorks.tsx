@@ -55,12 +55,30 @@ interface Props {
   refresh: () => void;
   run: (task: () => Promise<string | void>) => void;
 }
+const ticketChannels = new Map([
+  ['github', 'GitHub Issue'],
+  ['jira', 'Jira'],
+  ['feishu', '飞书'],
+  ['gitlab', 'GitLab'],
+  ['gitee', 'Gitee'],
+]);
+const workChannels = new Map([
+  ['workbench', '工作台'],
+  ['scheduled', '定时规则'],
+  ['proactive', '主动规则'],
+  ['external_ticket', '外部工单'],
+  ['drift_remediation', '漂移修复'],
+]);
+
 // Preserve the mounted list (filters, scroll, focus) while exposing a reloadable detail URL.
-function showDetailUrl(id: string) {
+function showDetailUrl(id: string, tab: WorkDetailTabKey, runId?: string) {
   const from = window.location.href;
   const next = new URL(from);
   next.pathname = '/works/detail';
   next.searchParams.set('work', id);
+  next.searchParams.set('tab', tab);
+  if (runId) next.searchParams.set('run', runId);
+  else next.searchParams.delete('run');
   window.history.replaceState(window.history.state, '', next);
   return () => {
     if (window.location.href === next.href) window.history.replaceState(window.history.state, '', from);
@@ -114,6 +132,8 @@ export function TenantWorks({
     return () => controller.abort();
   }, [detailId, listed, session, data.member, canView]);
   const detail = listed ?? (canView && lookup?.id === detailId ? lookup.item : undefined);
+  const query = new URLSearchParams(window.location.search);
+  const [editRevision, refreshInspector] = useState(0);
   const loadContext = useCallback(
     async (id: string, signal: AbortSignal) => {
       const context = await portalApi.workContext(id, signal);
@@ -148,8 +168,8 @@ export function TenantWorks({
         ...context,
         ...(data.permissions.has('work.create') || data.permissions.has('work.operate')
           ? {
-              repairPr: async () => {
-                await portalApi.repairPr(id);
+              repairPr: async (override?: Parameters<typeof portalApi.repairPr>[1]) => {
+                await portalApi.repairPr(id, override);
               },
             }
           : {}),
@@ -174,8 +194,9 @@ export function TenantWorks({
               : [];
           }),
         ],
-        canObserve: data.permissions.has('observe.view'),
-        loadLogs: (runId: string, signal: AbortSignal) => portalApi.runLogs(id, runId, signal),
+        ...(data.permissions.has('observe.view') && context.canObserve !== false
+          ? { canObserve: true, loadLogs: (runId: string, signal: AbortSignal) => portalApi.runLogs(id, runId, signal) }
+          : { canObserve: false }),
         ...(data.permissions.has('work.intervene')
           ? {
               intervene: async (action: string) => {
@@ -394,6 +415,7 @@ export function TenantWorks({
                       setDraft({ ...draft, rejected: { title: values.title, description: values.description } });
                     throw error;
                   }
+                  refreshInspector((n) => n + 1);
                   closeDraft();
                   return '工作已更新';
                 }),
@@ -477,7 +499,8 @@ export function TenantWorks({
       code_review: 'pending_review',
     } as const;
     const gateStatus = gate && Object.hasOwn(gates, gate.kind) ? gates[gate.kind as keyof typeof gates] : undefined;
-    const sourceChannel = w.externalUrl ? 'GitHub Issue' : w.source === 'workbench' ? '工作台' : w.source;
+    const sourceChannel =
+      ticketChannels.get(w.externalTicketProvider?.toLowerCase() ?? '') ?? workChannels.get(w.source) ?? '其他来源';
     return {
       id: w.id,
       phase: w.phase,
@@ -616,6 +639,7 @@ export function TenantWorks({
       >
         <WorkListPage
           notify={notify}
+          editRevision={editRevision}
           shellShortcuts
           state={state}
           memberId={session.user.memberId}
@@ -658,8 +682,10 @@ export function TenantWorks({
             work={work}
             close={() => navigate('/works')}
             loadContext={loadContext}
+            onInspectDetail={syncBrowserUrl ? showDetailUrl : undefined}
+            editRevision={editRevision}
             initialTab={workTab}
-            initialRunId={new URLSearchParams(window.location.search).get('run') ?? undefined}
+            initialRunId={query.get('run') ?? (query.has('tab') ? '' : undefined)}
             canViewCost={data.permissions.has('cost.view')}
             decision={getDecision(work.id)}
             todos={pending.some((t) => t.workId === work.id) ? openTodos : undefined}

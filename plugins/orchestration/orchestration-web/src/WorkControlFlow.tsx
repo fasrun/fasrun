@@ -1,3 +1,4 @@
+import type { StepExecutors } from '@fasrun/plugin-orchestration-common';
 import { stageLabel, sourceLabel } from './run-model.js';
 import { Check, Terminal, ChevronDown, XCircle, ShieldCheck, formatDurationChinese } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
@@ -9,7 +10,12 @@ export interface Flow {
   createdAt: string;
   changeReason: string;
   cacheSummary: string;
-  processTemplate?: { name: string; version: string | number; teamName: string | null } | null;
+  processTemplate?: {
+    stepExecutors?: StepExecutors;
+    name: string;
+    version: string | number;
+    teamName: string | null;
+  } | null;
   history: {
     phase: string;
     createdAt: string;
@@ -18,7 +24,11 @@ export interface Flow {
     source: string;
     changeReason: string;
   }[];
-  validation: { ok: boolean; checks: { key: string; label: string; passed: boolean; detail: string }[] };
+  validation: {
+    phase?: string;
+    ok: boolean;
+    checks: { key: string; label: string; passed: boolean; detail: string }[];
+  };
   steps: {
     stageRole?: string;
     executor?: string;
@@ -234,21 +244,29 @@ export function ControlFlow({
 export function PlanSide({ flow }: { flow: Flow }) {
   const checks = flow.validation.checks;
   const missing = !checks.length;
+  const front =
+    missing &&
+    (flow.validation.phase ??
+      flow.steps.at(-1)?.phase ??
+      flow.history.find((h) => h.versionNumber === flow.versionNumber)?.phase) === 'front';
   const template = flow.processTemplate;
   return (
     <>
       <section className="wi-card wi-flow">
         <div className="wi-line">
           <h3>{missing || checks.length === 5 ? '执行前五项确定性校验' : '执行前校验'}</h3>
-          <strong className="wi-right wd-pill" data-ok={flow.validation.ok}>
-            {checks.length
-              ? checks.filter((c) => c.passed).length + ' / ' + checks.length + ' 通过'
-              : flow.validation.ok
-                ? '已通过'
-                : '未通过'}
+          <strong className="wi-right wd-pill" data-ok={!front && flow.validation.ok}>
+            {front
+              ? '待校验'
+              : checks.length
+                ? checks.filter((c) => c.passed).length + ' / ' + checks.length + ' 通过'
+                : flow.validation.ok
+                  ? '已通过'
+                  : '未通过'}
           </strong>
         </div>
-        {missing && (
+        {front && <div className="wd-no-checks">进入执行阶段前将运行五项确定性校验。</div>}
+        {missing && !front && (
           <div className="wd-no-checks">
             <small>此版本仅有总结果，未记录分项明细。</small>
             {Object.entries(checkNames).map(([key, label]) => (

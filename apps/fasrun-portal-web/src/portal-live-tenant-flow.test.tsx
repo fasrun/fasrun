@@ -463,15 +463,15 @@ it.each(['light', 'dark'] as const)(
           return respond({ id: work.id, version: 5 });
         }
         if (path.endsWith('/works')) return respond({ items: works });
-        if (path.endsWith('/works/wrk_1') && String(url).includes('context=1'))
+        if ((path.endsWith('/works/wrk_1') || path.endsWith('/works/wrk_2')) && String(url).includes('context=1'))
           return respond({
-            id: 'wrk_1',
+            id: path.split('/').at(-1),
             runs: [
               {
                 id: 'run_1',
                 executorKey: 'codex',
                 executionCode: 'EXE-1002-1',
-                branchName: 'fasrun/wrk_1/attempt-1',
+                branchName: 'fasrun/' + path.split('/').at(-1) + '/attempt-1',
                 activeElapsedMs: 0,
                 startedAt: '2026-12-24T11:33:27.317Z',
                 finishedAt: '2026-12-24T12:40:07.186Z',
@@ -492,7 +492,13 @@ it.each(['light', 'dark'] as const)(
       await act(async () => {
         await Promise.resolve();
         root.render(
-          <PortalWorkbenchApp key={++revision} initialPath={path} initialTheme={theme} authSession={active} />,
+          <PortalWorkbenchApp
+            key={++revision}
+            syncBrowserUrl={path === '/works'}
+            initialPath={path}
+            initialTheme={theme}
+            authSession={active}
+          />,
         );
       });
       expect(el.textContent).not.toMatch(/星河|xinghe|billing-api/i);
@@ -841,7 +847,8 @@ it.each(['light', 'dark'] as const)(
         await render('/works');
         await press(el.querySelector<HTMLElement>('.wl-title'));
         await press(get('open-full-work-detail-btn'));
-        const approve = el.querySelector<HTMLButtonElement>('.wi-question button');
+        if (kind !== 'spec_review') await press(el.querySelector<HTMLElement>('.wd-tabs [role=tab]:nth-child(4)'));
+        const approve = el.querySelector<HTMLButtonElement>('.wi-notices:not([hidden]) .wi-question button');
         expect(approve?.textContent).toBe('批准');
         await press(approve);
         expect(pending).toBe(false);
@@ -869,6 +876,16 @@ it.each(['light', 'dark'] as const)(
       await press(get('open-full-work-detail-btn'));
       expect(el.querySelector('.fr-drawer')).toBe(inspector);
       expect(el.querySelectorAll('.wi-side .wi-progress li')).toHaveLength(8);
+      await press(el.querySelector<HTMLElement>('.wd-tabs [role=tab]:nth-child(3)'));
+      expect(window.location.search).toContain('work=wrk_2&tab=executions');
+      await press(el.querySelector<HTMLElement>('.wi-run-link'));
+      expect(new URLSearchParams(window.location.search).get('run')).toBe('run_1');
+      await press(el.querySelector<HTMLElement>('.wd-tabs [role=tab]:nth-child(5)'));
+      expect(new URLSearchParams(window.location.search).has('run')).toBe(false);
+      expect(new URLSearchParams(window.location.search).get('tab')).toBe('activity');
+      await press(el.querySelector<HTMLElement>('.wi-foot button'));
+      await press(get('open-full-work-detail-btn'));
+      expect(get('work-tab-activity')).toBeTruthy();
       await press(el.querySelector<HTMLElement>('.wi-foot button'));
       expect(el.querySelector('.fr-drawer')).toBe(inspector);
       expect(el.querySelector('.wl-preview')).toBeTruthy();

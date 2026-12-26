@@ -1,0 +1,76 @@
+import { createDataRefService } from '@fasrun/backend-defaults';
+import { expect, it, vi } from 'vitest';
+import { attemptDelivery, readSpecBodies, referencedContext, runDelivery, sandboxLabel } from './work-context.js';
+
+it('only recovers audited immutable spec content for the same work after restart', async () => {
+  const actor = { orgId: 'org', actorId: 'viewer', requestId: 'req', authorizationRecordId: 'auth' };
+  const key = 'objects/ab/cd/' + 'a'.repeat(64);
+  const bytes = Buffer.from(
+    '规格\npassword=never-show\n<untrusted_data source="chat" trust="untrusted">\nprivate conversation\n</untrusted_data>\n' +
+      'x'.repeat(66000),
+  );
+  const storage = {
+    get: vi.fn(() => Promise.resolve(bytes)),
+    put: () => Promise.resolve(),
+    putImmutable: () => Promise.resolve({ key, sha256: 'a'.repeat(64), sizeBytes: bytes.byteLength }),
+  };
+  const audit = { record: vi.fn(() => Promise.resolve()) };
+  const refs = createDataRefService({ fileStorage: storage, audit });
+  const data = await refs.write!({
+    orgId: 'org',
+    plugin: 'spec',
+    kind: 'design',
+    labels: { trust: 'untrusted', source: 'work' },
+    content: bytes,
+    createdBy: 'author',
+  });
+  const layer = { orgId: 'org', workId: 'work', id: 'design', layer: 'design' as const, contentDataRef: data.ref };
+  const step = { orgId: 'org', workId: 'work', metadata: { specKeys: { [data.ref]: key } } };
+  const fresh = createDataRefService({ fileStorage: storage, audit });
+  const read = (service: typeof refs) => readSpecBodies('work', [layer], [step], actor, service, storage, audit);
+  const live = await read(refs);
+  expect(live.get('design')).toHaveLength(65536);
+  expect(live.get('design')).not.toMatch(/never-show|private conversation/);
+  expect(await read(fresh)).toEqual(live);
+  expect(audit.record).toHaveBeenCalledTimes(2);
+  expect(audit.record).toHaveBeenLastCalledWith(actor, 'data_ref.read', {
+    authorizationRecordId: 'auth',
+    ref: data.ref,
+    trust: 'untrusted',
+  });
+  expect((await readSpecBodies('other', [layer], [step], actor, fresh, storage, audit)).size).toBe(0);
+  expect(
+    (await readSpecBodies('work', [layer], [step], { ...actor, orgId: 'foreign' }, fresh, storage, audit)).size,
+  ).toBe(0);
+  storage.get.mockResolvedValueOnce(Buffer.from('changed'));
+  expect((await read(fresh)).size).toBe(0);
+  expect(audit.record).toHaveBeenCalledTimes(2);
+});
+
+it('restricts display metadata to the referenced IDs, policy labels and safe run fields', () => {
+  const context = referencedContext(
+    [{ referencedSpecs: ['R-test-001', 'untrusted'], referencedGuidelines: ['g'] }],
+    [
+      { id: 'g', title: '命名规范' },
+      { id: 'other', title: '不相关' },
+    ],
+    'version: 1\nspec_first: true\nprotected_paths:\n  - src/**\n',
+  );
+  expect(context).toEqual({
+    referencedGuidelines: ['命名规范'],
+    referencedSpecs: ['R-test-001'],
+    fasfileConstraints: ['Spec-First', 'Protected Paths Guard'],
+  });
+  expect(sandboxLabel('linux_bubblewrap')).toBe('Linux Bubblewrap');
+  expect(sandboxLabel('secret')).toBeUndefined();
+  const delivery = { commitSha: '1234567', diffStat: '1 insertion(+)', changedFiles: ['src/index.ts'] };
+  expect(runDelivery({ ...delivery, bundleRef: 'hidden', token: 'hidden' })).toEqual(delivery);
+});
+
+it('shows legacy commits only for the matching attempt and respects retry resets', () => {
+  const old = { runId: 'first', commitSha: 'abc1234' };
+  expect(attemptDelivery(old, 'first')).toEqual({ commitSha: 'abc1234', changedFiles: [], diffStat: '' });
+  expect(attemptDelivery(old, 'other')).toBeUndefined();
+  expect(attemptDelivery({ ...old, delivery: null, runId: 'second' }, 'second')).toBeUndefined();
+  expect(attemptDelivery({ ...old, commitSha: 'invalid' }, 'first')).toBeUndefined();
+});

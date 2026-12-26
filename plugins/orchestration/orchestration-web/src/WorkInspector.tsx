@@ -1,4 +1,4 @@
-import type { WorkExecutor } from '@fasrun/plugin-orchestration-common';
+import type { StepExecutor, WorkExecutor } from '@fasrun/plugin-orchestration-common';
 import { ControlFlow, PlanSide, workflowTitle, type Flow } from './WorkControlFlow.js';
 import { runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
@@ -16,13 +16,12 @@ import {
 } from './WorkQuickPreview.js';
 import { ActivityRecords, DetailActions, SpecContent } from './WorkDetailSections.js';
 import { useInterventions, type Intervention } from './RunDetails.js';
-import { RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
+import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   PenLine,
   Copy,
   AlertTriangle,
-  Bell,
   MessageSquare,
   Check,
   SlideOverDrawer,
@@ -51,10 +50,14 @@ export function isArchivedWork(status: string | undefined): status is 'completed
 export const archivedWorkMessage = '已结束的工作已封存，不可编辑';
 export interface InspectorContext {
   workStatus?: string;
+  referencedContext?: { referencedSpecs: string[]; referencedGuidelines: string[]; fasfileConstraints: string[] };
+  specDirectory?: string;
+  externalTicketSummary?: string;
   archivedConfiguration?: { workType: string; callMode: string; maxReplans: number };
   conversations?: {
     id: string;
     runId: string;
+    actorName?: string;
     question: string;
     answer: string;
     createdAt: string;
@@ -64,7 +67,7 @@ export interface InspectorContext {
   evidenceRunId?: string;
   canReturn?: boolean;
   returnForRepair?: (reason: string) => Promise<void>;
-  repairPr?: () => Promise<void>;
+  repairPr?: (override?: StepExecutor) => Promise<void>;
   repairing?: boolean;
   repairAttempts?: number;
   prChain?: {
@@ -175,7 +178,7 @@ export interface InspectorContext {
   intakeMs?: number;
   intakeConfirmationMs?: number;
   frontSteps?: { catalogKey: string; createdAt: string; updatedAt: string }[];
-  auditEvents?: { runId?: string; id: string; action: string; createdAt: string }[];
+  auditEvents?: { actorName?: string; runId?: string; id: string; action: string; createdAt: string }[];
   id: string;
   steps: {
     createdAt?: string;
@@ -202,6 +205,7 @@ export interface InspectorContext {
     modelSource?: string;
     modelId?: string;
     sandboxMode?: string;
+    delivery?: { commitSha: string; changedFiles: string[]; diffStat: string };
     executorVersion?: string;
     installedVersion?: string;
     executorKey?: 'claude-code' | 'codex' | 'agy';
@@ -221,6 +225,7 @@ export interface InspectorContext {
     updatedAt: string;
   })[];
   layers: {
+    content?: string;
     prNumber?: number | null;
     approvedAt?: string | null;
     createdAt?: string;
@@ -562,6 +567,7 @@ export function WorkInspector({
   initialTab = 'spec',
   initialRunId,
   startFull = true,
+  editRevision,
   onInspectDetail,
   onEditWork,
   onCopyWork,
@@ -578,7 +584,8 @@ export function WorkInspector({
   startFull?: boolean;
   onCopyWork?: ((id: string) => void) | undefined;
   onEditWork?: ((id: string) => void) | undefined;
-  onInspectDetail?: ((id: string) => () => void) | undefined;
+  onInspectDetail?: ((id: string, tab: WorkDetailTabKey, runId?: string) => () => void) | undefined;
+  editRevision?: number | undefined;
   close: () => void;
   decision: WorkDecision | undefined;
   todos: (() => void) | undefined;
@@ -620,10 +627,11 @@ export function WorkInspector({
     setTab(key);
     setRunId('');
   };
-  useEffect(() => {
-    if (full) return onInspectDetail?.(work.id);
-  }, [full, work.id, onInspectDetail]);
   const [tab, setTab] = useState<WorkDetailTabKey>(initialRunId ? 'executions' : initialTab);
+  const selectedRun = runId === 'latest' ? context?.runs[0]?.id : runId;
+  useEffect(() => {
+    if (full) return onInspectDetail?.(work.id, tab, selectedRun || undefined);
+  }, [full, work.id, tab, selectedRun, onInspectDetail]);
 
   const prefix = useId();
   const scroll = useRef<HTMLDivElement>(null);
@@ -657,7 +665,7 @@ export function WorkInspector({
         if (!controller.signal.aborted) loading.current = false;
       });
     return () => controller.abort();
-  }, [work.id, work.updatedAt, loadContext, revision]);
+  }, [work.id, work.updatedAt, loadContext, revision, editRevision]);
   useEffect(() => {
     if (isArchivedWork(work.status)) return;
     const timer = setInterval(() => {
@@ -710,7 +718,7 @@ export function WorkInspector({
     openRun('latest');
     requestAnimationFrame(() => {
       const panel = document.getElementById(prefix + 'panel');
-      panel?.querySelector<HTMLButtonElement>('.wr-toolbar button:first-child')?.click();
+      panel?.querySelector<HTMLButtonElement>('.wr-toolbar .wr-dialog')?.click();
       requestAnimationFrame(() =>
         panel?.querySelector<HTMLElement>('.wr-question button, .wr-compose input:not(:disabled)')?.focus(),
       );
@@ -725,7 +733,7 @@ export function WorkInspector({
       (file) => file.match(/^fasrun\/changes\/[\w.-]+(?=\/(?:requirements|design|tasks)\.md$)/)?.[0] ?? [],
     ),
   );
-  const specDirectory = directories.size === 1 ? [...directories][0] : undefined;
+  const specDirectory = context?.specDirectory ?? (directories.size === 1 ? [...directories][0] : undefined);
   const diff = specPr?.prUrl
     ?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/)?.[0]
     .replace(/\/?$/, '/files');
@@ -737,8 +745,11 @@ export function WorkInspector({
       <strong>来源对话 · {context.sourceChat.title}</strong>
       <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{context.sourceChat.excerpt}</p>
     </div>
-  ) : context?.ticketWriteback ? (
-    <p>{context.ticketWriteback}</p>
+  ) : context?.externalTicketSummary || context?.ticketWriteback ? (
+    <div>
+      {context.externalTicketSummary && <p>{context.externalTicketSummary}</p>}
+      {context.ticketWriteback && <p>{context.ticketWriteback}</p>}
+    </div>
   ) : null;
   const ref = work.launch?.reference;
   const source = ref
@@ -768,6 +779,7 @@ export function WorkInspector({
   const snapshot = context?.archivedConfiguration;
   const trace = context?.canObserve ? (inRun ? run?.traceId : (latest?.traceId ?? work.latestTraceId)) : undefined;
   const branch = latest?.branchName || context?.planned?.branch || work.launch?.branch;
+  const running = context?.runs.find((r) => r.status === 'running' && !r.finishedAt);
   const timestamp = Date.now();
   const durations = context?.runs.map((r) => runElapsed(r, timestamp)).filter((ms) => ms != null) ?? [];
   const elapsed =
@@ -778,7 +790,12 @@ export function WorkInspector({
         : undefined;
   const provider = work.externalTicketProvider;
   const channel = provider
-    ? ({ github: 'GitHub Issue', jira: 'Jira', feishu: '飞书', gitlab: 'GitLab' } as Record<string, string>)[provider]
+    ? (
+        { github: 'GitHub Issue', jira: 'Jira', feishu: '飞书', gitlab: 'GitLab', gitee: 'Gitee' } as Record<
+          string,
+          string
+        >
+      )[provider]
     : undefined;
   const flowSource = context?.controlFlow?.source;
   const origin = flowSource
@@ -786,7 +803,7 @@ export function WorkInspector({
     : undefined;
   const meta = [
     ['负责人', work.triggerMemberName + ' · 触发人'],
-    ['仓库', [work.repository, work.launch?.branch].filter(Boolean).join(' @ ')],
+    ['仓库', [work.repository, context?.planned?.branch ?? work.launch?.branch].filter(Boolean).join(' @ ')],
     ...(full
       ? [
           ['工作流', workflowName],
@@ -803,7 +820,7 @@ export function WorkInspector({
   };
   const toggle = () => {
     setPage(false);
-    returnTo('spec');
+    setRunId('');
     setFull(!full);
   };
   const workAction = (
@@ -858,29 +875,27 @@ export function WorkInspector({
       : work.lastExecutionFailed
         ? '最近一次执行失败'
         : '';
-  const action =
-    full &&
-    ((work.phase === 'execution' &&
-      (decision?.kind === 'waiting_input' || decision?.kind === 'needs_human' || latest?.status === 'waiting_input')) ||
-      (decision?.kind === 'needs_human' && failure)) ? null : decision ? (
-      <QuickAnswer
-        key={decision.id}
-        decision={decision}
-        heading={
-          {
-            waiting_input: subject + ' 在等你回答',
-            needs_human: failure || '需要人工干预',
-            spec_review: '规格审批',
-            acceptance: '工作验收',
-            merge_approval: '合并审批',
-            code_review: '代码评审',
-          }[decision.kind]
-        }
-        waited={waited}
-      />
-    ) : todos ? (
-      <button onClick={todos}>前往待我处理</button>
-    ) : null;
+  const reviewDecision = decision && ['merge_approval', 'code_review', 'acceptance'].includes(decision.kind);
+  const intervention = decision?.kind === 'waiting_input' || decision?.kind === 'needs_human';
+  const action = archived ? null : decision ? (
+    <QuickAnswer
+      key={decision.id}
+      decision={decision}
+      heading={
+        {
+          waiting_input: subject + ' 在等你回答',
+          needs_human: failure || '需要人工干预',
+          spec_review: '规格审批',
+          acceptance: '工作验收',
+          merge_approval: '合并审批',
+          code_review: '代码评审',
+        }[decision.kind]
+      }
+      waited={waited}
+    />
+  ) : todos ? (
+    <button onClick={todos}>前往待我处理</button>
+  ) : null;
   return (
     <SlideOverDrawer
       title={inRun ? '执行详情' : full ? '工作详情' : '工作快览'}
@@ -919,10 +934,6 @@ export function WorkInspector({
                     </button>
                   )}
                   {workAction}
-                  <button disabled title="当前工作暂不支持关注">
-                    <Bell size={13} />
-                    关注
-                  </button>
                   <DetailActions
                     controls={
                       <>
@@ -952,7 +963,15 @@ export function WorkInspector({
               <div key={name}>
                 <dt>{name}</dt>
                 <dd title={name?.includes('成本') ? cost.title : value}>
-                  {value}
+                  {name === '累计耗时' && running && !archived ? (
+                    <RunClock
+                      run={running}
+                      compact
+                      offset={durations.reduce((a, b) => a + b, 0) - (runElapsed(running, timestamp) ?? 0)}
+                    />
+                  ) : (
+                    value
+                  )}
                   {name === '工作流' && template && origin && <small className="wd-origin">{origin}</small>}
                 </dd>
               </div>
@@ -962,6 +981,8 @@ export function WorkInspector({
           {full &&
             !archived &&
             ((decision?.kind === 'waiting_input' && (awaitingIntake || waitingRun || action)) ||
+              decision?.kind === 'needs_human' ||
+              reviewDecision ||
               failedCi ||
               pendingLayer) && (
               <div className="wd-banner wi-line" data-danger={!!failedCi && decision?.kind !== 'waiting_input'}>
@@ -979,7 +1000,8 @@ export function WorkInspector({
                   <>
                     <AlertTriangle size={14} />
                     <span>
-                      <b>待决定</b> · {failedCi ? 'CI 检查失败（' + failedCi + ' 项）' : ''}
+                      <b>待决定</b> · {!failedCi && !pendingLayer && decision?.prompt}
+                      {failedCi ? 'CI 检查失败（' + failedCi + ' 项）' : ''}
                       {failedCi && pendingLayer ? ' · ' : ''}
                       {pendingLayer &&
                         layerNames[pendingLayer.layer] +
@@ -991,9 +1013,13 @@ export function WorkInspector({
                       {context && tab !== 'review' && !!failedCi && (
                         <RepairAction context={context} onRefresh={() => retry((n) => n + 1)} />
                       )}
-                      <button onClick={() => returnTo(tab === 'review' ? 'spec' : 'review')}>
-                        {tab === 'review' ? '查看规格' : '前往评审'}
-                      </button>
+                      {decision?.kind === 'needs_human' ? (
+                        <button onClick={reply}>处理干预</button>
+                      ) : decision?.kind === 'spec_review' || (pendingLayer && !reviewDecision && !failedCi) ? (
+                        <button onClick={reply}>查看规格</button>
+                      ) : (
+                        <button onClick={() => returnTo('review')}>前往评审</button>
+                      )}
                     </div>
                   </>
                 )}
@@ -1046,28 +1072,7 @@ export function WorkInspector({
           {...runProps}
           heading={
             <RunHeading
-              controls={
-                run &&
-                context?.intervene && (
-                  <>
-                    {!archived && run === latest ? (
-                      edit
-                    ) : (
-                      <>
-                        <button disabled title="此执行已结束">
-                          暂停
-                        </button>
-                        <button disabled title="此执行已结束" data-action="cancel">
-                          取消
-                        </button>
-                      </>
-                    )}
-                    <button disabled title="当前执行接口暂不支持人工接管">
-                      人工接管 Takeover
-                    </button>
-                  </>
-                )
-              }
+              controls={!archived && run && run === latest && context?.intervene ? edit : null}
               context={context}
               {...runProps}
               list={() => returnTo('executions')}
@@ -1111,6 +1116,42 @@ export function WorkInspector({
                 </div>
               ) : (
                 full && !context && <small role="status">正在读取工作记录…</small>
+              )}
+              {(action || (!full && failure)) && (
+                <div
+                  className="wi-notices"
+                  hidden={full && tab !== 'spec' && !intervention && !(tab === 'review' && reviewDecision)}
+                >
+                  {!full && failure && decision?.kind !== 'needs_human' && (
+                    <section className="wi-card wi-error">
+                      <b>
+                        <AlertTriangle size={14} /> {failure}
+                      </b>
+                      {!!failedCi && <small>外部检查结果仅供参考</small>}
+                      {latest?.status === 'failed' && (
+                        <p>
+                          {runModel(latest).description}
+                          {latest.modelTier && ['fast', 'balanced'].includes(latest.modelTier) ? ' · 重试自动升档' : ''}
+                        </p>
+                      )}
+                      {latest?.branchName && (
+                        <p title={latest.branchName}>{displayRunBranch(latest.branchName, work.id, work.key)}</p>
+                      )}
+                      <div className="wi-line">
+                        {!archived && context && (
+                          <RepairAction context={context} onRefresh={() => retry((n) => n + 1)} />
+                        )}
+                        {latest && (
+                          <button type="button" onClick={() => openRun(latest.id)}>
+                            <Terminal size={13} />
+                            查看终端 ↗
+                          </button>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                  {action}
+                </div>
               )}
               {full && tab === 'spec' && !!context && (
                 <div className="wi-line wi-section">
@@ -1206,39 +1247,6 @@ export function WorkInspector({
                     </SpecContent>
                   )}
                 </>
-              )}
-              {(action || (!full && failure)) && (
-                <div className="wi-notices" hidden={full && tab !== 'spec'}>
-                  {!full && failure && decision?.kind !== 'needs_human' && (
-                    <section className="wi-card wi-error">
-                      <b>
-                        <AlertTriangle size={14} /> {failure}
-                      </b>
-                      {!!failedCi && <small>外部检查结果仅供参考</small>}
-                      {latest?.status === 'failed' && (
-                        <p>
-                          {runModel(latest).description}
-                          {latest.modelTier && ['fast', 'balanced'].includes(latest.modelTier) ? ' · 重试自动升档' : ''}
-                        </p>
-                      )}
-                      {latest?.branchName && (
-                        <p title={latest.branchName}>{displayRunBranch(latest.branchName, work.id, work.key)}</p>
-                      )}
-                      <div className="wi-line">
-                        {!archived && context && (
-                          <RepairAction context={context} onRefresh={() => retry((n) => n + 1)} />
-                        )}
-                        {latest && (
-                          <button type="button" onClick={() => openRun(latest.id)}>
-                            <Terminal size={13} />
-                            查看终端 ↗
-                          </button>
-                        )}
-                      </div>
-                    </section>
-                  )}
-                  {action}
-                </div>
               )}
             </div>
             {showSide && (

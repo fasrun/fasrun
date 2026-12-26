@@ -1,3 +1,5 @@
+import { StepExecutorSchema, type StepExecutor } from '@fasrun/plugin-orchestration-common';
+import { Select } from '@fasrun/ui';
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { useState } from 'react';
 import { Check, RefreshCw, Play, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
@@ -446,7 +448,7 @@ const checkKinds: Record<string, string> = {
   scope_check: '执行范围核对',
   external_scorecard: '外部评分卡',
 };
-export function ExecutionChecks({ context, children }: { context: InspectorContext; children?: React.ReactNode }) {
+export function ExecutionChecks({ context }: { context: InspectorContext }) {
   const [onlyFailed, setOnlyFailed] = useState(false);
   const checks = context.executionChecks;
   const evidence = context.e2eEvidence;
@@ -530,7 +532,6 @@ export function ExecutionChecks({ context, children }: { context: InspectorConte
           <small>
             {evidence.stepCount} 步 · {evidence.status}
           </small>
-          {children}
         </div>
       )}
     </section>
@@ -538,7 +539,7 @@ export function ExecutionChecks({ context, children }: { context: InspectorConte
 }
 
 function ReviewDetails({ context, refresh }: { context: InspectorContext; refresh: () => void }) {
-  const { riskAssessment: r, aiReview: ai, e2eEvidence: e } = context;
+  const { riskAssessment: r, aiReview: ai } = context;
   const [reason, setReason] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'error'>('idle');
   async function send() {
@@ -631,8 +632,10 @@ function ReviewDetails({ context, refresh }: { context: InspectorContext; refres
           ))}
         </section>
       )}
-      <ExecutionChecks context={context}>
-        {e && context.canReturn && context.returnForRepair && (
+      <ExecutionChecks context={context} />
+      {context.canReturn && context.returnForRepair && (
+        <section className="wi-card">
+          <h3>打回重做</h3>
           <div className="wi-line">
             <textarea
               aria-label="打回原因"
@@ -645,8 +648,8 @@ function ReviewDetails({ context, refresh }: { context: InspectorContext; refres
             </button>
             {state === 'error' && <small role="alert">打回失败，请刷新检查权限与工作状态。</small>}
           </div>
-        )}
-      </ExecutionChecks>
+        </section>
+      )}
     </>
   );
 }
@@ -659,11 +662,19 @@ export function RepairAction({
   onRefresh: (() => void) | undefined;
 }) {
   const [repair, setRepair] = useState<'busy' | 'idle' | 'error'>('idle');
+  const [custom, setCustom] = useState(false);
+  const [executor, setExecutor] = useState<StepExecutor['executor']>('auto');
+  const [model, setModel] = useState('');
+  const override = StepExecutorSchema.safeParse({
+    executor,
+    ...(model.trim() ? { modelPolicy: 'explicit', modelId: model.trim() } : {}),
+  });
   async function requestRepair() {
     if (!context?.repairPr) return;
     setRepair('busy');
     try {
-      await context.repairPr();
+      if (custom && override.success) await context.repairPr(override.data);
+      else await context.repairPr();
       onRefresh?.();
       setRepair('idle');
     } catch {
@@ -680,9 +691,40 @@ export function RepairAction({
       ) : (
         context.repairPr &&
         (!!pr.ciSummary?.failed || pr.status === 'changes_requested') && (
-          <button type="button" disabled={repair === 'busy'} onClick={() => void requestRepair()}>
-            原分支续修
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={repair === 'busy' || (custom && !override.success)}
+              onClick={() => void requestRepair()}
+            >
+              原分支续修
+            </button>
+            <button type="button" aria-expanded={custom} onClick={() => setCustom(!custom)}>
+              续修执行器/模型覆盖
+            </button>
+            {custom && (
+              <div className="wi-line">
+                <Select
+                  aria-label="续修执行器"
+                  value={executor}
+                  onValueChange={(value) => setExecutor(value as StepExecutor['executor'])}
+                >
+                  <option value="auto">自动选择</option>
+                  <option value="codex">Codex</option>
+                  <option value="claude-code">Claude Code</option>
+                  <option value="agy">AGY</option>
+                </Select>
+                <input
+                  aria-label="续修模型 ID"
+                  placeholder="模型 ID（可选）"
+                  value={model}
+                  maxLength={128}
+                  onChange={(e) => setModel(e.target.value)}
+                />
+                {!override.success && <small role="alert">模型 ID 格式不正确</small>}
+              </div>
+            )}
+          </>
         )
       )}
       {repair === 'error' && <small role="alert">无法续修，请确认权限和 PR 最新状态。</small>}
