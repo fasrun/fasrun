@@ -312,28 +312,27 @@ export const inspectorDetailStyles = `
  & .wr-heading .wi-actions button:not(.fr-btn){padding:0 9px;height:26px;min-height:26px;background:var(--paper);border:1px solid var(--line);border-radius:6px;font-size:12px;font-weight:500}
  & .wr-heading .wi-actions button[data-action=cancel]{order:1;background:light-dark(#fef2f2,#351c28);color:var(--wd-danger);border-color:light-dark(#fecaca,#893445)}
  & .wr-stats dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 10px;font-size:12px;line-height:1.5;margin:16px 0 0}
- & .wr-stats dt,& .wr-counts{color:var(--muted)}
+ & .wr-stats dt,& .wr-counts{color:light-dark(#64748b,#afbed4)}
  & .wr-stats dd{font-weight:400;white-space:normal;margin:0;text-align:right;overflow-wrap:anywhere}
- & .wr-stats .wr-usage{font-weight:700}
+ & .wr-stats dd.wr-usage{font-weight:700;font-size:12.5px}
+ & .wr-stats .wd-pill{font-weight:600}
  & .wr-mono{font-family:var(--fasrun-font-mono,monospace)}
  & .wr-stats progress{display:block;width:100%;height:7px;margin:8px 0;border:0;appearance:none;background:var(--wd-subtle);border-radius:6px;overflow:hidden;accent-color:var(--wd-accent)}
  & .wr-stats progress::-webkit-progress-bar{background:var(--wd-subtle)}
  & .wr-stats progress::-webkit-progress-value{background:var(--wd-accent);border-radius:6px}
  & .wr-counts{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;font-size:11.5px;gap:4px}
- & .wr-changes .wr-counts{border-bottom:1px solid var(--line);padding-block:9px}
+ & .wr-changes p{color:var(--muted);font-size:12px;margin:16px 0 0}
+ & .wr-changes .wr-counts{border-bottom:1px solid var(--line);padding-block:9px;font-size:12px}
+ & .wr-changes .wr-counts>span{margin-left:auto}
+ & .wr-changes .wr-counts :is(strong,b){font-weight:400}
  & .wr-changes button.wi-copy code{color:inherit;font-size:12px}
  & .wr-changes button.wi-copy{background:none;color:var(--wd-accent);border:none;padding:0}
  & .wr-changes .wr-counts strong{color:light-dark(#047857,#6ee7b7)}
  & .wr-changes .wr-counts b{color:var(--wd-danger)}
- & .wr-changes .wi-line{margin-top:8px;justify-content:space-between}
- & .wr-changes .wi-line code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
- & .wr-more summary{font-size:12px;font-weight:600;cursor:pointer}
- & .wr-more .wr-clock{font-size:12px;display:flex;gap:4px;align-items:center}
+ & .wr-changes .wi-line{margin-top:7px;justify-content:space-between}
+ & .wr-changes .wi-line code{color:var(--ink);flex:1;min-width:0;overflow-wrap:anywhere;font:12px/1.4 var(--fasrun-font-mono,monospace)}
  & .wr-panel{grid-area:2/1;min-height:400px;height:clamp(400px,60dvh,800px);padding:0}
  & .wi-side{grid-area:2/2;overflow:visible;grid-template-rows:auto}
- & .wi-side .wi-card p{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
- & .wi-side p small{flex-shrink:0}
- & .wi-side p b{font-weight:500;font-size:12px;text-align:right}
  & .wr-panel:has(.wr-output:not(.wr-chat)){--wd-body:#c9d1d9;background:#0d1117;--line:#30363d;--paper:#161b22;--ink:#e6edf3;--muted:#aab8cb;--fasrun-color-text-secondary:#c9d1d9;color-scheme:dark}
  & .wr-panel:has(.wr-output:not(.wr-chat)) .wr-toolbar{background:#161b22;color:var(--ink)}
  & .wr-panel .wr-toolbar{background:#161b22;--line:#30363d;--ink:#e6edf3;--muted:#aab8cb;--paper:#0d1117;--wd-body:#c9d1d9;color-scheme:dark}

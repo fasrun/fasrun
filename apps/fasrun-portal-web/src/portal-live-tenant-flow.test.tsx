@@ -1036,7 +1036,8 @@ it.each(['light', 'dark'] as const)(
         expect(el.querySelector(selector)?.textContent).toBe('已取消');
       }
       expect(el.querySelector('.wr-body .wi-progress, .wr-body .wd-checks')).toBeNull();
-      expect(el.querySelector('.wr-clock')?.textContent).toBe('已历时 1 小时 6 分 39 秒');
+      expect(el.querySelector('.wr-body .wi-side details')).toBeNull();
+      expect(el.querySelector('.wr-changes h3')?.textContent).toBe('提交与改动文件');
       expect(el.querySelector('.wr-intro')?.textContent).toContain('Codexv0.42.0· 模型未上报');
       expect(el.querySelector('.wr-heading .wr-crumb')?.textContent).toBe('执行列表');
       expect(el.querySelector('.wr-body .wi-side')?.textContent).toContain('runner-orders');

@@ -10,7 +10,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Clock, RefreshCw, MessageSquare, Search, Send, formatDurationChinese, formatCostDisplay } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
-import { specLabel } from './work-stages.js';
 import { DownloadIcon, useWorkAnswer, type WorkDecision } from './WorkListPanels.js';
 
 type Run = InspectorContext['runs'][number];
@@ -233,28 +232,14 @@ export function RunBody(
   const terminalName = [run?.executorKey === 'agy' ? agent : run?.executorKey, (run ?? props.planned)?.machine, branch]
     .filter(Boolean)
     .join(' — ');
-  const specVersion = Math.max(0, ...(context?.layers ?? []).map((l) => l.version));
   const node = run ?? props.planned;
   const delivery = run && context?.evidenceRunId === run.id ? context.deliverySummary : undefined;
   const { inserted, deleted } = diffTotals(delivery?.diffStat);
+  const hasCommit = !!(delivery?.commitSha || inserted || deleted);
   const prompt = run?.promptTokens;
   const completion = run?.completionTokens;
   const modelLabel = run ? runModel(run).label : '—';
   const route = run?.modelSource === 'process.stepExecutors' ? '工作流模板' : sourceLabel(run?.modelSource);
-  const fields = [
-    ['执行器', agent],
-    ...(run
-      ? [
-          ['执行器版本', version ?? '未记录'],
-          ['调用方式', mode],
-          ['路由依据', run.modelRoutingReason ?? '未记录'],
-        ]
-      : []),
-    ['机器', machine, machineTitle || machine],
-
-    [run ? '分支' : '目标分支', branch ?? '—', branchName],
-    ['规格', specLabel(work) + (specVersion ? ' · v' + specVersion : '')],
-  ];
   return (
     <div
       className="wi wi-content wr-body"
@@ -273,7 +258,9 @@ export function RunBody(
               <dt>请求 / 实际模型</dt>
               <dd className="wr-mono">{modelLabel === '模型未上报' && reported.model ? reported.model : modelLabel}</dd>
               <dt>推理档位</dt>
-              <dd>{[run?.reasoningEffort || '默认', route].filter(Boolean).join(' · ')}</dd>
+              <dd title={run?.modelRoutingReason ?? undefined}>
+                {[run?.reasoningEffort || '默认', route || run?.modelRoutingReason].filter(Boolean).join(' · ')}
+              </dd>
               {usage && (
                 <>
                   <dt>总用量</dt>
@@ -318,11 +305,11 @@ export function RunBody(
               </dd>
             </dl>
           </section>
-          {delivery && (
-            <section className="wi-card wr-changes">
-              <h3>提交与改动文件</h3>
+          <section className="wi-card wr-changes">
+            <h3>提交与改动文件</h3>
+            {hasCommit && (
               <div className="wr-counts">
-                {delivery.commitSha && (
+                {delivery?.commitSha && (
                   <CopyValue text={delivery.commitSha} display={delivery.commitSha.slice(0, 7)} label="提交哈希" />
                 )}
                 <span>
@@ -331,34 +318,20 @@ export function RunBody(
                   {deleted && <b>-{deleted}</b>}
                 </span>
               </div>
-              {delivery.changedFiles.map((file) => (
+            )}
+            {delivery?.changedFiles.length ? (
+              delivery.changedFiles.map((file) => (
                 <div className="wi-line" key={file}>
                   <code>{file}</code>
                   {context?.riskAssessment?.signals.some(
                     (signal) => signal.value === file && signal.name.includes('高风险路径'),
                   ) && <small className="wd-warning">高风险路径</small>}
                 </div>
-              ))}
-            </section>
-          )}
-          <details className="wi-card wr-more">
-            <summary>执行信息</summary>
-            <p>
-              <small>触发人</small>
-              <b>{work.triggerMemberName}</b>
-            </p>
-            <p>
-              <small>耗时</small>
-              <RunClock run={run} />
-            </p>
-            {fields.map(([key, val, tooltip]) => (
-              <p key={key}>
-                <small>{key}</small>
-                <b title={tooltip ?? val}>{val}</b>
-              </p>
-            ))}
-            {mode === '个人订阅' && <p>本机订阅，仅统计 Token，不计入团队预算</p>}
-          </details>
+              ))
+            ) : (
+              <p>{hasCommit ? '暂无改动文件明细' : '本次执行暂无提交与改动记录'}</p>
+            )}
+          </section>
         </div>
         <section className="wi-card wr-panel">
           <div className="wi-line wr-toolbar">

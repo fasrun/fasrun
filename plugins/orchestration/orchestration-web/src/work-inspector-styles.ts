@@ -350,9 +350,6 @@ ${terminalStyles}
 .wr-body .wi-side{min-height:0;overflow:auto;grid-template-rows:auto minmax(min-content,1fr)}
 .wr-body .wi-side .wi-card{padding:15px 17px;font-size:13px}
 .wr-body .wi-side h3{font-size:13px}
-.wr-body .wi-side p{margin-top:8px;line-height:1.35}
-.wr-body .wi-side p b{display:block;font-size:13px;line-height:1.4;margin-top:2px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.wr-body .wi-side p:nth-of-type(even) b{font-family:var(--fasrun-font-mono,monospace)}
 .wr-body .wr-panel{display:flex;flex-direction:column;padding:0;overflow:hidden;min-height:0}
 .wr-body .wr-toolbar,.wr-body .wr-compose{padding:10px 14px;flex:none}
 .wr-body .wr-toolbar{background:var(--fasrun-bg-canvas);border-bottom:1px solid var(--line)}

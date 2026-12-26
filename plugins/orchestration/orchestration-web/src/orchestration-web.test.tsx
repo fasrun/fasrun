@@ -244,6 +244,15 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
             id,
             steps: [],
             layers: [],
+            evidenceRunId: 'latest',
+            deliverySummary: {
+              branchName: 'test',
+              commitSha: '3433df1',
+              changedFiles: ['latest.ts'],
+              diffStat: '1 insertion(+)',
+              scopePassed: true,
+              accepted: false,
+            },
             runs: [
               { id: 'latest', attemptNumber: 2, status: 'failed' },
               { id: 'old', attemptNumber: 1, status },
@@ -261,6 +270,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
         await Promise.resolve();
       });
       expect(container.querySelector('.wr-body .wi-progress')).toBeNull();
+      expect(container.querySelector('.wr-changes')?.textContent).toContain('本次执行暂无提交与改动记录');
+      expect(container.querySelector('.wr-changes')?.textContent).not.toMatch(/3433df1|latest\.ts/);
       const assertBadge = (selector: string) => {
         const badge = container.querySelector(selector);
         expect(badge?.getAttribute('data-state')).toBe(status);
@@ -1384,7 +1395,8 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('progress')?.max).toBe(94000);
       expect(panel.querySelector('.wr-bottom')?.textContent).toContain('本机订阅 · 94k tokens');
       expect(panel.querySelector('.wr-modes')?.textContent).toContain('结构化步骤 (1)');
-      expect(panel.querySelector('.wi-side')?.textContent).toContain('lin-mbp（林夏）');
+      expect(panel.querySelector('.wr-stats [title="lin-mbp（林夏） · NOD-001"]')?.textContent).toBe('lin-mbp');
+      expect(panel.querySelector('.wr-changes')?.textContent).toContain('本次执行暂无提交与改动记录');
       expect(panel.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1001-1');
       expect(panel.querySelector('.wr-heading')?.textContent).not.toMatch(/执行 ID|Trace ID|第 1 次执行/);
       expect(panel.querySelector('.wr-heading .wi-top .wr-copy')?.textContent).toBe('EXE-1001-1');
@@ -2323,6 +2335,14 @@ it.each(['light', 'dark'] as const)(
       ],
       syncPr,
       evidenceRunId: 'r1',
+      deliverySummary: {
+        commitSha: 'abcdef1234567890',
+        branchName: 'dev',
+        changedFiles: ['src/example.ts'],
+        diffStat: '1 file changed, 5 insertions(+), 2 deletions(-)',
+        scopePassed: true,
+        accepted: false,
+      },
       executionChecks: {
         executionCode: 'EXE-42-1',
         total: 2,
@@ -2400,7 +2420,12 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('.wr-heading h2')?.textContent).toBe('EXE-42-1');
       expect(panel.querySelector('[aria-selected=true]')?.textContent).toContain('执行');
       expect(panel.querySelector('.wr-usage')).toBeNull();
-      expect(panel.querySelector('.wr-more summary')?.textContent).toBe('执行信息');
+      expect(
+        Array.from(panel.querySelectorAll('.wr-body .wi-side > *'), (card) => card.querySelector('h3')?.textContent),
+      ).toEqual(['模型与用量', '运行环境', '提交与改动文件']);
+      expect(panel.querySelector('.wr-changes')?.textContent).toContain('abcdef1');
+      expect(panel.querySelector('.wr-changes')?.textContent).toContain('+5 / -2');
+      expect(panel.querySelector('.wr-changes')?.textContent).toContain('src/example.ts');
       expect(panel.querySelector('.wr-body .wi-progress, .wr-body .wd-checks')).toBeNull();
       click('.wi-shrink');
       click('.wr-heading .wr-crumb');
