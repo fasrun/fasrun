@@ -552,19 +552,11 @@ export const composerStyles = `
    & .wc-ticket-search>svg{position:absolute;left:10px;width:14px;height:14px;pointer-events:none}
    & .wc-ticket-search input.field-input,& .wc-source-actions :is(button,a){box-sizing:border-box;height:28px;min-height:28px}
    & .wc-ticket-search input.field-input{padding:0 10px 0 32px;width:100%;font-size:12px;border-radius:6px}
-   & .wc-ticket-search span{position:absolute;right:16px;font-size:11px}
-   & .wc-ticket-offline{border:1px solid var(--line);border-radius:10px;padding:16px;background:var(--fasrun-bg-canvas)}
-   & .wc-ticket-offline .wc-ticket-search input.field-input{padding-right:74px;background:var(--fasrun-bg-subtle);border-color:var(--line)}
-   & .wc-ticket-guide{display:flex;align-items:center;gap:20px;margin-top:14px;background:var(--fasrun-color-surface);border:1px solid var(--line);border-radius:12px;padding:20px 22px;color:var(--fasrun-color-text-primary)}
-   & .wc-ticket-guide strong{font:600 14px/1.5 var(--composer-font)}
-   & .wc-ticket-guide p{font:400 13px/1.5 var(--composer-font);margin:5px 0 14px;color:var(--wizard-hint)}
-   & .wc-ticket-mark{position:relative;flex:none;width:60px;height:60px;border-radius:50%;display:grid;place-items:center;border:1.5px dashed color-mix(in srgb,var(--fasrun-color-accent) 35%,transparent);background:color-mix(in srgb,var(--fasrun-color-accent) 5%,transparent)}
-   & .wc-ticket-mark svg:last-child{position:absolute;width:70px;left:-4px;top:-5px;color:#68abff;overflow:visible}
-   @media(max-width:540px){& .wc-ticket-mark{display:none}& .wc-ticket-guide{padding:12px}}
    & .wc-ticket-picker [aria-label=已关联工单]{max-height:none}
    & .wc-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;flex-basis:100%;line-height:1.65}
-   & .wc-source-empty{display:flex;align-items:center;gap:18px;padding:12px 18px;border:1px solid var(--line);border-radius:8px;background:var(--fasrun-bg-canvas);font:400 12px/1.5 var(--composer-font)}
-   & .wc-source-art{flex:none;color:#639bf4}
+   & .wc-source-empty{display:flex;color:var(--fasrun-color-text-primary);align-items:center;gap:18px;padding:12px 18px;border:1px solid var(--line);border-radius:8px;background:var(--fasrun-bg-canvas);font:400 12px/1.5 var(--composer-font)}
+   & .wc-source-art{flex:none;color:#639bf4;display:grid;place-items:center}
+   & .wc-source-art>*{grid-area:1/1}
    & .wc-source-empty strong{font-size:13px;font-weight:600}
    & .wc-source-empty p{margin:2px 0 7px;color:var(--wizard-hint);font-size:11px}
    & .wc-source-actions{display:flex;flex-wrap:wrap;gap:8px}

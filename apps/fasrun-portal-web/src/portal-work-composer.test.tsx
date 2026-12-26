@@ -679,8 +679,11 @@ it.each(['light', 'dark'] as const)(
       expect(platformRow?.lastElementChild?.getAttribute('href')).toBe('/admin/integrations');
       expect(platformRow?.lastElementChild?.textContent).toContain('去连接器配置');
       expect(platformRow?.textContent).not.toContain('Linear');
-      expect(container.querySelector('.wc-ticket-guide')?.textContent).toContain('立即配置 GitHub 连接器');
-      expect(container.querySelector<HTMLInputElement>('[aria-label=搜索工单]')?.disabled).toBe(true);
+      const ticketEmpty = container.querySelector('.wc-ticket-picker > .wc-source-empty');
+      expect(ticketEmpty?.querySelector('strong')?.textContent).toContain('GitHub 暂无可关联工单');
+      expect(ticketEmpty?.querySelector('.wc-source-art [data-logo=github]')).toBeTruthy();
+      expect(ticketEmpty?.querySelector('.wc-source-primary')?.textContent).toContain('立即配置 GitHub 连接器');
+      expect(container.querySelector('[aria-label=搜索工单]')).toBeNull();
       await check();
       click(sourceTabs[2]);
       expect(container.querySelector('.wc-source-primary kbd')?.textContent).toBe('⌘J');
@@ -716,6 +719,11 @@ it.each(['light', 'dark'] as const)(
       click(restrictedTabs[1]);
       expect(container.querySelector('a[href="/admin/integrations"]')).toBeNull();
       expect(container.textContent).toContain('请联系管理员完成授权配置');
+      const ticketButtons = container.querySelectorAll('.wc-ticket-picker .wc-source-actions button');
+      expect([...ticketButtons].map((b) => b.textContent)).toEqual(['刷新工单列表', '切回站内直提']);
+      await check();
+      click(ticketButtons[1]);
+      expect(container.querySelector('.wc-ticket-picker')).toBeNull();
       click(restrictedTabs[3]);
       expect(container.querySelector('a[href="/admin/proactive"]')).toBeNull();
       const ruleEmpty = container.querySelector('.wc-rule-field .wc-source-empty');

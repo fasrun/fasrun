@@ -144,37 +144,45 @@ function SourceActions({
   );
 }
 
-function SourceArt({ rule }: { rule: boolean }) {
+function SourceArt(props: { kind: 'chat' | 'rule' } | { kind: 'ticket'; provider: string }) {
   return (
-    <svg
-      className="wc-source-art"
-      width="50"
-      height="50"
-      viewBox="0 0 50 50"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="25" cy="25" r="22" strokeDasharray="1.2 3" opacity=".45" strokeWidth="1.2" />
-      <path d="M10 38L11 41L14 42L11 43L10 46L9 43L6 42L9 41Z" stroke="#8177e9" />
-      <path d="M39 4Q40 9 44 9Q40 10 39 14Q38 10 34 9Q38 9 39 4Z" />
-      {rule ? (
-        <>
-          <circle cx="24" cy="25" r="11" />
-          <path d="M24 19v6l4 3" />
-          <path stroke="#8177e9" d="M32 14a14 14 0 0 1 6 10m-4-3 4 4 3-5" />
-        </>
-      ) : (
-        <>
-          <path d="M25 31Q29 36 34 34L39 36L37 31Q39 27 36 24" stroke="#8177e9" />
-          <path d="M15 27Q10 15 23 15C36 15 36 31 23 31L19 30L13 32Z" />
-          <path d="M19 23h.2m3.8 0h.2m3.8 0h.2" strokeWidth="2" />
-        </>
+    <span className="wc-source-art" aria-hidden="true">
+      <svg
+        width="50"
+        height="50"
+        viewBox="0 0 50 50"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="25" cy="25" r="22" strokeDasharray="1.2 3" opacity=".45" strokeWidth="1.2" />
+        <path d="M10 38L11 41L14 42L11 43L10 46L9 43L6 42L9 41Z" stroke="#8177e9" />
+        <path d="M39 4Q40 9 44 9Q40 10 39 14Q38 10 34 9Q38 9 39 4Z" />
+        {props.kind === 'rule' && (
+          <>
+            <circle cx="24" cy="25" r="11" />
+            <path d="M24 19v6l4 3" />
+            <path stroke="#8177e9" d="M32 14a14 14 0 0 1 6 10m-4-3 4 4 3-5" />
+          </>
+        )}
+        {props.kind === 'chat' && (
+          <>
+            <path d="M25 31Q29 36 34 34L39 36L37 31Q39 27 36 24" stroke="#8177e9" />
+            <path d="M15 27Q10 15 23 15C36 15 36 31 23 31L19 30L13 32Z" />
+            <path d="M19 23h.2m3.8 0h.2m3.8 0h.2" strokeWidth="2" />
+          </>
+        )}
+      </svg>
+      {props.kind === 'ticket' && (
+        <ProviderLogo
+          platform={props.provider === 'Jira' ? 'jira' : props.provider === '飞书' ? 'feishu' : 'github'}
+          size={23}
+        />
       )}
-    </svg>
+    </span>
   );
 }
 
@@ -1487,48 +1495,38 @@ function NewWorkForm({
               </button>
             </div>
           )}
-          <div className={disconnected ? 'wc-ticket-offline' : undefined}>
-            <div className="wc-ticket-search">
-              <Search size={16} aria-hidden />
-              <input
-                type="search"
-                className="field-input"
-                aria-label="搜索工单"
-                placeholder="输入工单号或关键词"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                disabled={disconnected}
-              />
-              {disconnected && <span>需先接入</span>}
-            </div>
-            {disconnected ? (
-              <div className="wc-ticket-guide">
-                <div aria-hidden="true" className="wc-ticket-mark">
-                  <ProviderLogo
-                    platform={provider === 'Jira' ? 'jira' : provider === '飞书' ? 'feishu' : 'github'}
-                    size={23}
-                  />
-                  <svg viewBox="0 0 70 70" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.6">
-                    <path d="M61 5l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM15 54l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" />
-                  </svg>
-                </div>
-                <div>
-                  <strong>{provider} 暂无可关联工单</strong>
-                  <p>
-                    当前团队尚未接入 {provider} 连接器，
-                    {data?.canManageIntegrations ? '完成授权配置后即可检索并关联工单。' : '请联系管理员完成授权配置。'}
-                  </p>
-                  <SourceActions label="工单" reload={reload} back={backToDirect}>
-                    {data?.canManageIntegrations && (
-                      <a className="wc-source-primary" href="/admin/integrations" target="_blank" rel="noreferrer">
-                        <Plug size={14} aria-hidden />
-                        立即配置 {provider} 连接器 ↗
-                      </a>
-                    )}
-                  </SourceActions>
-                </div>
+          {disconnected ? (
+            <div className="wc-source-empty">
+              <SourceArt kind="ticket" provider={provider} />
+              <div>
+                <strong>{provider} 暂无可关联工单</strong>
+                <p>
+                  当前团队尚未接入 {provider} 连接器，
+                  {data?.canManageIntegrations ? '完成授权配置后即可检索并关联工单。' : '请联系管理员完成授权配置。'}
+                </p>
+                <SourceActions label="工单" reload={reload} back={backToDirect}>
+                  {data?.canManageIntegrations && (
+                    <a className="wc-source-primary" href="/admin/integrations" target="_blank" rel="noreferrer">
+                      <Plug size={14} aria-hidden />
+                      立即配置 {provider} 连接器 ↗
+                    </a>
+                  )}
+                </SourceActions>
               </div>
-            ) : (
+            </div>
+          ) : (
+            <>
+              <div className="wc-ticket-search">
+                <Search size={16} aria-hidden />
+                <input
+                  type="search"
+                  className="field-input"
+                  aria-label="搜索工单"
+                  placeholder="输入工单号或关键词"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
               <div role="group" aria-label="关联工单">
                 {loading ? (
                   '正在加载仓库选项…'
@@ -1557,8 +1555,8 @@ function NewWorkForm({
                   ))
                 )}
               </div>
-            )}
-          </div>
+            </>
+          )}
           {selectedSource && (
             <div className="wc-rule-info" aria-label="已关联工单" role="group">
               <strong>
@@ -1593,7 +1591,7 @@ function NewWorkForm({
       ) : (ruleSource || (wizard && kind === 'chat')) && data && !choices.length && !loading && !failed ? (
         <div className={ruleSource ? 'wc-rule-field' : undefined}>
           <div className="wc-source-empty">
-            <SourceArt rule={ruleSource} />
+            <SourceArt kind={ruleSource ? 'rule' : 'chat'} />
             <div>
               {ruleSource ? (
                 <>
