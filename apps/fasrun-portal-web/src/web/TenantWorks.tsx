@@ -36,6 +36,7 @@ function WorkWizard({
 }
 
 interface Props {
+  notify?: (message: string, tone: 'success' | 'error') => void;
   wizard?: Draft;
   openAssistant?: () => void;
   rememberWizard?: (value: Draft | undefined) => void;
@@ -67,6 +68,7 @@ function showDetailUrl(id: string) {
 }
 
 export function TenantWorks({
+  notify,
   wizard,
   openAssistant,
   rememberWizard,
@@ -606,6 +608,7 @@ export function TenantWorks({
         data-editing={!!draft?.edit}
       >
         <WorkListPage
+          notify={notify}
           shellShortcuts
           state={state}
           memberId={session.user.memberId}
@@ -641,6 +644,7 @@ export function TenantWorks({
       {work && (
         <div hidden={!!draft?.edit}>
           <WorkInspector
+            notify={notify}
             key={work.id}
             onEditWork={onEditWork}
             onCopyWork={onCopyWork}

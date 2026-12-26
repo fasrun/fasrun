@@ -6,6 +6,7 @@ import { isLiveRun, runStatus } from './RunStatus.js';
 import { People, MergeConditions, detailPrStatus, ReviewList, RepairAction, layerNames } from './WorkReview.js';
 import { cumulativeCost, WorkRuns } from './WorkRuns.js';
 import {
+  type CopyNotice,
   QuickTicket,
   CopyValue,
   DeliverySummary,
@@ -166,6 +167,10 @@ export interface InspectorContext {
   loadLogs?: (id: string, signal: AbortSignal) => Promise<LogFrame[]>;
   sourceChat?: { title: string; excerpt: string };
   ticketWriteback?: string;
+  externalTicketKey?: string | null;
+  externalTicketLabel?: string | null;
+  externalTicketProvider?: string | null;
+  externalUrl?: string | null;
   planned?: MachineInfo & { branch?: string; auto: boolean; executor: 'auto' | WorkExecutor };
   intakeMs?: number;
   intakeConfirmationMs?: number;
@@ -565,6 +570,7 @@ export function WorkPlan({
 
 export function WorkInspector({
   work: inputWork,
+  notify,
   loadContext,
   initialTab = 'spec',
   initialRunId,
@@ -578,6 +584,7 @@ export function WorkInspector({
   canViewCost = false,
 }: {
   work: DetailedWorkModel;
+  notify?: CopyNotice | undefined;
   loadContext: LoadInspector;
   initialTab?: WorkDetailTabKey;
   initialRunId?: string | undefined;
@@ -592,8 +599,18 @@ export function WorkInspector({
 }) {
   const [loaded, setContext] = useState<InspectorContext>();
   const context = loaded?.id === inputWork.id ? loaded : undefined;
+  const ticket = context?.externalTicketKey || context?.externalUrl ? context : inputWork;
+  const externalUrl =
+    ticket.externalUrl ??
+    (ticket.externalTicketKey === inputWork.externalTicketKey ? inputWork.externalUrl : null) ??
+    null;
+  const issue = externalUrl?.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)\/?(?:[?#].*)?$/i);
   const work = {
     ...inputWork,
+    externalUrl,
+    externalTicketKey: ticket.externalTicketKey || (issue ? issue[1] + '#' + issue[2] : null),
+    externalTicketLabel: ticket.externalTicketLabel ?? null,
+    externalTicketProvider: ticket.externalTicketProvider ?? null,
     status: isArchivedWork(context?.workStatus) ? context.workStatus : inputWork.status,
     key: context?.workKey ?? inputWork.key,
     reviewPrs: context?.reviewPrs ?? inputWork.reviewPrs,
@@ -661,7 +678,7 @@ export function WorkInspector({
   const runList = full && tab === 'executions';
   const showSide =
     !full || (tab === 'plan' && !!context?.controlFlow) || tab === 'spec' || tab === 'activity' || tab === 'review';
-  const cost = cumulativeCost(work, context?.runs ?? [], row.cost, canViewCost);
+  const cost = cumulativeCost(work, context?.runs ?? [], row.cost, canViewCost, full);
 
   const layers = ['requirements', 'design', 'tasks'].flatMap((kind) =>
     (context?.layers ?? [])
@@ -779,7 +796,7 @@ export function WorkInspector({
       : []),
     ['当前阶段', row.stage],
     ...(full ? [['累计耗时', elapsed == null ? '—' : formatDurationChinese(elapsed)]] : []),
-    [full ? '累计成本' : '累计用量 / 成本', cost.text],
+    ['累计用量 / 成本', cost.text],
   ];
   const expand = (key: WorkDetailTabKey) => {
     returnTo(key);
@@ -813,7 +830,7 @@ export function WorkInspector({
   );
   const title = (
     <div className="wi-line wi-title">
-      {full && <CopyValue text={work.key} label="工作编号" />}
+      {full && <CopyValue text={work.key} label="工作编号" notify={notify} />}
       <h2 title={work.title}>{work.title}</h2>
       {full && (
         <>
@@ -885,7 +902,7 @@ export function WorkInspector({
             ) : (
               <div className="wi-ident">
                 <div className="wi-line">
-                  <CopyValue text={work.key} label="工作编号" />
+                  <CopyValue text={work.key} label="工作编号" notify={notify} />
                   <Badge work={work} showIcon />
                 </div>
                 <QuickTicket work={work} />
@@ -905,16 +922,20 @@ export function WorkInspector({
                     <Bell size={13} />
                     关注
                   </button>
-                  {(trace || (!archived && !inRun && !!buttons?.length)) && (
-                    <DetailActions controls={!archived && !inRun ? buttons : null} trace={trace || undefined} />
-                  )}
-                  <button
-                    className="wi-shrink"
-                    onClick={() => setPage(!page)}
-                    aria-label={page ? '收起为右侧抽屉' : '展开为独立详情页'}
-                    title={page ? '收起为右侧抽屉' : '展开为独立详情页'}
-                  >
-                    <ExpandIcon small={page} />
+                  <DetailActions
+                    controls={
+                      <>
+                        {!archived && !inRun && buttons}
+                        <button type="button" className="wi-shrink" onClick={() => setPage(!page)}>
+                          <ExpandIcon small={page} /> {page ? '收起为右侧抽屉' : '展开为独立详情页'}
+                        </button>
+                      </>
+                    }
+                    trace={trace || undefined}
+                  />
+                  <button type="button" className="wi-preview" onClick={toggle}>
+                    快捷预览
+                    <ExpandIcon small />
                   </button>
                 </>
               ) : (

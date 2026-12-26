@@ -283,14 +283,14 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
   });
 
   it.each([
-    [[94000, 6000, 0], '订阅 · 100K tokens'],
-    [[0, 0], '订阅 · 0 tokens'],
-    [[999], '订阅 · 999 tokens'],
-    [[386000, 111, undefined], '订阅 · 386.1K tokens*'],
-    [[999999], '订阅 · 1M tokens'],
-    [[950000, 320000], '订阅 · 1.3M tokens'],
-    [[undefined, 12000], '订阅 · 12K tokens*'],
-    [[undefined, undefined], '订阅 · — tokens'],
+    [[94000, 6000, 0], '本机订阅 · 100k tokens'],
+    [[0, 0], '本机订阅 · 0 tokens'],
+    [[999], '本机订阅 · 999 tokens'],
+    [[386000, 111, undefined], '本机订阅 · 386k tokens'],
+    [[999999], '本机订阅 · 1M tokens'],
+    [[950000, 320000], '本机订阅 · 1.3M tokens'],
+    [[undefined, 12000], '本机订阅 · 12k tokens'],
+    [[undefined, undefined], '本机订阅 · — tokens'],
   ] as const)('sums reported subscription tokens across attempts %j', async (counts, expected) => {
     const { container, unmount } = renderElement(
       <WorkInspector
@@ -324,6 +324,9 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       act(() => container.querySelector<HTMLElement>('.wr-heading .wi-actions .wr-link')!.click());
       const cards = container.querySelectorAll('.wi-run-stats dd');
       expect(cards[2]?.textContent).toBe(expected);
+      expect(container.querySelector('.wi-heading dl div:last-child dt')?.textContent).toBe('累计用量 / 成本');
+      if (counts.some((count) => count == null) && counts.some((count) => count != null))
+        expect(cards[2]?.getAttribute('title')).toContain('仅统计已上报');
       if (counts.some((count) => count != null)) {
         const total = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
         expect(cards[2]?.getAttribute('title')).toContain(total.toLocaleString() + ' tokens');
@@ -2081,6 +2084,54 @@ it('TC-UI-014 switches workflow versions manually then returns to rule matching 
   }
 });
 
+it('uses the authorized source link and shell toast when switching between detail and quick preview', async () => {
+  const notify = vi.fn();
+  const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  const work = {
+    ...buildState().works[0]!,
+    externalTicketKey: null,
+    externalTicketLabel: null,
+    externalUrl: 'https://github.com/org/repo/issues/214',
+  };
+  const load = vi.fn((id: string) => Promise.resolve({ id, steps: [], layers: [], runs: [] }));
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={work}
+      notify={notify}
+      close={() => {}}
+      loadContext={load}
+      todos={undefined}
+      decision={undefined}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const ticket = container.querySelector('.wi-title .wl-badge + .wi-ticket');
+    expect(ticket?.getAttribute('href')).toBe(work.externalUrl);
+    expect(ticket?.textContent).toBe('org/repo#214');
+    const copy = async () =>
+      act(async () => {
+        container.querySelector<HTMLButtonElement>('.wi-heading .wi-copy')!.click();
+        await Promise.resolve();
+      });
+    await copy();
+    expect(clipboard).toHaveBeenCalledWith(work.key);
+    expect(notify).toHaveBeenCalledWith('已复制工作编号', 'success');
+    expect(container.querySelector('.wi-heading .wi-copy [role=status]')).toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('.wi-heading .wi-preview')!.click());
+    expect(container.querySelector('.wi-heading[data-full=false]')).toBeTruthy();
+    clipboard.mockRejectedValueOnce(new Error('blocked'));
+    await copy();
+    expect(notify).toHaveBeenCalledWith('请手动复制工作编号', 'error');
+    expect(load).toHaveBeenCalledTimes(1);
+  } finally {
+    clipboard.mockRestore();
+    unmount();
+  }
+});
+
 it.each(['light', 'dark'] as const)(
   'keeps the full work shell, activity search, checks and preview connected in %s mode',
   async (theme) => {
@@ -2182,7 +2233,8 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('.wi-goal')?.textContent).toBe('需求内容');
       expect(panel.querySelector('.wd-qa')?.textContent).toContain('按渠道计数');
       expect(panel.querySelector('.wd-banner')?.textContent).toContain('CI 检查失败');
-      expect(panel.querySelector('.wd-actions')).toBeNull();
+      expect(panel.querySelector('.wd-actions .wi-shrink')).toBeTruthy();
+      expect(panel.querySelector('.wi-heading .wi-preview')?.textContent).toBe('快捷预览');
       click('.wd-links button');
       expect(document.activeElement).toBe(panel.querySelector('.wi-layer'));
       await check();

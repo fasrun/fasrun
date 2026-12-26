@@ -10,14 +10,21 @@ export function cumulativeCost(
   runs: InspectorContext['runs'],
   cost: string,
   canViewCost: boolean,
+  full = false,
 ) {
   const visible = runs.filter((run) => canViewCost || (run.callMode ?? work.callMode) === 'personal_subscription');
-  if (!visible.length) return { text: cost, title: cost };
+  const local = full && work.callMode === 'personal_subscription';
+  const billing = local ? '本机订阅' : cost;
+  if (!visible.length) return { text: billing, title: billing };
   const reported = visible.flatMap(({ tokens }) => (tokens == null ? [] : [tokens]));
   const total = reported.length ? reported.reduce((sum, tokens) => sum + tokens, 0) : undefined;
   const partial = reported.length > 0 && reported.length < runs.length;
-  const text = cost + ' · ' + formatRunTokens(total) + (partial ? '*' : '');
-  const exact = total == null ? text : cost + ' · ' + total.toLocaleString() + ' tokens';
+  const usage =
+    local && total != null && total >= 1000 && total < 999500
+      ? Math.round(total / 1000) + 'k tokens'
+      : formatRunTokens(total);
+  const text = billing + ' · ' + usage + (partial && !local ? '*' : '');
+  const exact = total == null ? text : billing + ' · ' + total.toLocaleString() + ' tokens';
   return {
     text,
     title: partial ? exact + '（仅统计已上报用量的 ' + reported.length + ' / ' + runs.length + ' 次执行）' : exact,

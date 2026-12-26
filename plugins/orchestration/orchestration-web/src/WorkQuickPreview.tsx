@@ -11,14 +11,27 @@ import { layerNames, mergeConditions, prStatus } from './WorkReview.js';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
 
-export function CopyValue({ text, label, display = text }: { text: string; label: string; display?: string }) {
+export type CopyNotice = (message: string, tone: 'success' | 'error') => void;
+export function CopyValue({
+  text,
+  label,
+  display = text,
+  notify,
+}: {
+  text: string;
+  label: string;
+  display?: string;
+  notify?: CopyNotice | undefined;
+}) {
   const [message, setMessage] = useState('');
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
-      setMessage('已复制' + label);
+      if (notify) notify('已复制' + label, 'success');
+      else setMessage('已复制' + label);
     } catch {
-      setMessage('请手动复制' + label);
+      if (notify) notify('请手动复制' + label, 'error');
+      else setMessage('请手动复制' + label);
     }
   }
   return (

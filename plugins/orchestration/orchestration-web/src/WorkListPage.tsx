@@ -8,8 +8,10 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Search, X, ListChecks, CheckCircle2, Eye, Inbox, Menu } from '@fasrun/ui';
 import type { DetailedWorkModel, OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
 import { workListStyles } from './work-list-styles.js';
+import type { CopyNotice } from './WorkQuickPreview.js';
 
 export interface WorkListPageProps {
+  readonly notify?: CopyNotice | undefined;
   readonly state: OrchestrationStateSnapshot;
   readonly actions: Pick<OrchestrationActions, 'onOpenWorkDetail'> &
     Partial<Pick<OrchestrationActions, 'onOpenExecutionDetail'>>;
@@ -139,6 +141,7 @@ export function WorkListPage({
   onCreateWork,
   onEditWork,
   onCopyWork,
+  notify,
   loadContext,
   onInspectDetail,
   renderContext,
@@ -823,6 +826,7 @@ export function WorkListPage({
       {quick &&
         (loadContext ? (
           <WorkInspector
+            notify={notify}
             work={quick.work}
             onEditWork={onEditWork}
             onCopyWork={

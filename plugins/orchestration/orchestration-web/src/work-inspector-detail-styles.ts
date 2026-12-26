@@ -1,6 +1,6 @@
 export const inspectorDetailStyles = `
 .fr-drawer:has(>header .wi-heading[data-page=true]){width:100vw;box-shadow:none;border:0}
-.fr-drawer>header:has(.wi-heading[data-full=true]) .fr-drawer-close{right:24px;top:14px;width:32px;height:32px;border-radius:8px}
+.fr-drawer>header:has(.wi-heading[data-full=true]) .fr-drawer-close{right:24px;top:14px;box-shadow:inset 0 0 0 1px var(--fasrun-border-default);--fr-close-fg:var(--fasrun-color-text-primary)}
 .fr-drawer>header:has(.wi-heading[data-page=true]) .fr-drawer-close{top:49px;right:max(24px,calc(50% - 696px))}
 .wi[data-full=true]{
  --wd-accent:light-dark(#1b56c6,#93c5fd);
@@ -34,8 +34,9 @@ export const inspectorDetailStyles = `
  & .wi-actions button.wi-brand:not(:disabled){color:white;background:#1b56c6;border-color:#1b56c6}
  & .wi-actions button.wi-brand:hover:not(:disabled){background:#1749a9}
  & .wi-actions button:focus:not(:focus-visible){box-shadow:none;outline:0}
- & .wi-actions>button.wi-shrink:not(.fr-btn){padding:0}
- & .wi-actions .wi-shrink{width:32px;padding:0;border:1px solid var(--line)}
+ & .wi-actions>button.wi-preview:not(.fr-btn){gap:6px;white-space:nowrap}
+ & .wi-title .wi-ticket{display:inline-flex;max-width:100%;padding:2px 9px;gap:5px;font-size:12px;line-height:1.5}
+ & .wi-title .wi-ticket span{min-width:0}
  & dl{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);margin-top:12px;padding-block:10px;gap:8px 20px}
  & dl>div{max-width:100%}
  & .wd-origin{margin-left:5px;padding:0 5px;font-size:10.5px;font-weight:500;border:1px solid light-dark(#bfdbfe,#345786);color:var(--wd-accent);background:var(--wd-soft);border-radius:4px}
@@ -297,7 +298,7 @@ export const inspectorDetailStyles = `
    & .wi-top{gap:10px}
    & .wi-top .wi-title{flex-basis:100%}
    & .wi-title h2{font-size:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-   & .wi-actions{flex-wrap:wrap;gap:6px}
+   & .wi-actions{flex-wrap:wrap;gap:6px;width:100%;margin-right:-42px;flex-basis:calc(100% + 42px);justify-content:flex-end}
    & .wi-title h2{order:5;width:100%}
    & .wi-top .wi-title{gap:4px 6px}
    & dl{padding-block:6px;margin-top:8px}
