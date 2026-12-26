@@ -113,6 +113,8 @@ export const prStatus: Record<string, string> = {
   pending_review: '待评审',
   changes_requested: '待修改',
 };
+export const detailPrStatus: Record<string, string> = { ...prStatus, open: '已打开' };
+
 export function ReviewList({
   work,
   layers,
@@ -144,18 +146,180 @@ export function ReviewList({
   );
   return (
     <>
-      <div className="wi-line wi-section wi-review-head">
-        <h3>本工作产出的 PR</h3> <small>按依赖顺序 · 评审在代码托管平台进行，Fasrun 同步状态</small>
-        {all?.startsWith('https://') ? (
-          <a className="wi-right" href={all} target="_blank" rel="noreferrer">
-            {linkLabel}
-          </a>
-        ) : (
-          <button className="wi-right" disabled title="暂无托管平台地址">
-            {linkLabel}
-          </button>
+      <section className="wi-card wd-chain">
+        <div className="wi-line wi-section wi-review-head">
+          <h3>
+            <GitPullRequest size={14} />{' '}
+            {context?.prChain?.length === 2 ? '双 PR 依赖链（按序解锁）' : '本工作产出的 PR'}
+          </h3>{' '}
+          {!!(prs.length || context?.prChain?.length) && context?.syncPr && (
+            <button disabled={sync === 'busy'} onClick={() => void refresh()}>
+              {sync === 'busy' ? '同步中…' : '同步 PR 状态'}
+            </button>
+          )}
+          {sync === 'error' && <small role="alert">同步失败，请检查仓库连接或提交是否已变更。</small>}
+          {all?.startsWith('https://') ? (
+            <a className="wi-right" href={all} target="_blank" rel="noreferrer">
+              {linkLabel}
+            </a>
+          ) : (
+            <button className="wi-right" disabled title="暂无托管平台地址">
+              {linkLabel}
+            </button>
+          )}
+        </div>
+        {!context?.prChain?.length && !delivery && !specs.length && !prs.length && (
+          <section className="wi-card wi-empty wi-no-pr">暂无同步的 PR 记录。</section>
         )}
-      </div>
+        {!context?.prChain?.length &&
+          specs.map((l) => (
+            <section key={l.id} className="wi-card wi-line">
+              <GitPullRequest size={15} />
+              <a href={l.prUrl!} target="_blank" rel="noreferrer">
+                {layerNames[l.layer]}规格 PR {l.prNumber ? '#' + l.prNumber : ''} ↗
+              </a>
+              <span className="wi-status" data-state={l.status}>
+                {l.status === 'approved' ? '已确认' : l.status === 'changes_requested' ? '待修改' : '待确认'}
+              </span>
+            </section>
+          ))}
+        {!context?.prChain?.length &&
+          prs.map((pr) => (
+            <section key={pr.id} className="wi-card">
+              <div className="wi-line">
+                <GitPullRequest size={15} />
+                {pr.prUrl.startsWith('https://') ? (
+                  <a href={pr.prUrl} target="_blank" rel="noreferrer">
+                    #{pr.prNumber} {pr.title} ↗
+                  </a>
+                ) : (
+                  pr.title
+                )}
+                <span className="wi-status" data-state={pr.status}>
+                  {detailPrStatus[pr.status]}
+                </span>
+              </div>
+              <p>
+                {pr.headBranch} → {pr.baseBranch} · {pr.commitSha?.slice(0, 8)}
+              </p>
+              <p>
+                {pr.aiReviewSummary} · 命中规则 {pr.fasfileReviewRulesApplied?.join('、') || '无'}
+              </p>
+              <p>
+                风险等级 {{ high: '高', medium: '中', low: '低' }[pr.riskLevel]}（{pr.riskScore}） ·{' '}
+                {pr.riskSignals.map((s) => s.name + ' ' + s.value).join(' · ')}
+              </p>
+              <p>
+                独立评审人{' '}
+                {pr.reviewers?.map((r) => r.login + ' ' + r.state).join('、') ||
+                  pr.independentReviewers.join('、') ||
+                  '待评审'}
+              </p>
+              <strong>CI 检查</strong>
+              {pr.externalChecks.map((c, i) => (
+                <div className="wi-line" key={i}>
+                  {c.detailsUrl?.startsWith('https://') ? (
+                    <a href={c.detailsUrl} target="_blank" rel="noreferrer">
+                      {c.name} ↗
+                    </a>
+                  ) : (
+                    c.name
+                  )}
+                  <span className="wi-run-status" data-state={c.status === 'passed' ? 'completed' : c.status}>
+                    {{ passed: '通过', failed: '未通过', running: '等待通过', warn: '警告' }[c.status]}
+                  </span>
+                </div>
+              ))}
+              {pr.dependsOnPrNumber && <p>依赖 PR #{pr.dependsOnPrNumber}</p>}
+            </section>
+          ))}
+
+        {context?.prChain?.map((pr, index) => (
+          <div key={pr.kind + pr.prNumber + index}>
+            {index > 0 && <div className="wi-unlock">∨ 合并后解锁下一项</div>}
+            <section className="wi-card wd-pr" data-failed={!!pr.ciSummary?.failed}>
+              <div className="wi-line">
+                <span className="wi-kind">#{pr.order}</span>
+                <strong>
+                  {pr.layerLabel} PR #{pr.prNumber} · {pr.title}
+                </strong>
+                <span
+                  className="wi-status"
+                  data-state={pr.status === 'merged' || pr.status === 'auto_released' ? 'completed' : pr.status}
+                >
+                  {detailPrStatus[pr.status] ?? pr.status}
+                </span>
+                {pr.prUrl?.startsWith('https://') && (
+                  <a className="wi-right" href={pr.prUrl} target="_blank" rel="noreferrer">
+                    在 PR 中查看 ↗
+                  </a>
+                )}
+              </div>
+              <p className="wi-line">
+                {pr.headBranch && (
+                  <code>
+                    {pr.headBranch} → {pr.baseBranch}
+                  </code>
+                )}
+                {pr.generatedByExecutionCode}
+                {pr.dependsOnPrNumber && <small>依赖 PR #{pr.dependsOnPrNumber}</small>}
+                {pr.ciSummary && (
+                  <span data-level={pr.ciSummary.failed ? 'blocking' : 'ci'}>
+                    {pr.ciSummary.total && pr.ciSummary.total === pr.ciSummary.passed ? '✓ ' : ''}CI{' '}
+                    {pr.ciSummary.passed}/{pr.ciSummary.total}{' '}
+                    {pr.ciSummary.failed
+                      ? '失败'
+                      : pr.ciSummary.total && pr.ciSummary.passed === pr.ciSummary.total
+                        ? '通过'
+                        : '待确认'}
+                  </span>
+                )}
+                {pr.mergedAt && <small>合并于 {new Date(pr.mergedAt).toLocaleString()}</small>}
+              </p>
+              {pr.executor && (
+                <p>
+                  {[stageLabel(pr.stageRole), pr.executor, pr.modelId, sourceLabel(pr.modelSource)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
+              {(pr.checks?.some((c) => c.status === 'failed') || !!pr.reviewComments?.length) && (
+                <details open className="wd-diagnostics">
+                  <summary>检查与评审摘要 · 外部信息仅供参考</summary>
+                  {pr.checks
+                    ?.filter((c) => c.status === 'failed')
+                    .map((c, i) => (
+                      <div key={i} data-level="blocking">
+                        <strong>
+                          {c.name} · {c.conclusion ?? '失败'}
+                        </strong>
+                        <p>
+                          {c.title} {c.summary}
+                        </p>
+                        {c.detailsUrl?.startsWith('https://') && (
+                          <a href={c.detailsUrl} target="_blank" rel="noreferrer">
+                            检查详情 ↗
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  {pr.reviewComments?.map((c, i) => (
+                    <p key={i}>外部评审意见 · {c.summary}</p>
+                  ))}
+                </details>
+              )}
+              {index === context.prChain!.length - 1 && <RepairAction context={context} onRefresh={onRefresh} />}
+              {pr.reviewers.map((r, i) => (
+                <div key={i} className="wi-line">
+                  <strong>{r.name}</strong>
+                  <small>{r.role}</small>
+                  <span className="wi-right">{r.status}</span>
+                </div>
+              ))}
+            </section>
+          </div>
+        ))}
+      </section>
       {context?.runs?.some((r) => r.stageRole) && (
         <details className="wi-card">
           <summary>各阶段执行器与模型</summary>
@@ -176,9 +340,9 @@ export function ReviewList({
             ))}
         </details>
       )}
-      {!prs.length && delivery && (
+      {delivery && (
         <section className="wi-card">
-          <h3>本次交付</h3>
+          <h3>变更导览与文件影响</h3>
           <p>
             {delivery.branchName} · <code>{delivery.commitSha}</code>
           </p>
@@ -193,165 +357,24 @@ export function ReviewList({
           <pre style={{ whiteSpace: 'pre-wrap' }}>{delivery.diffStat}</pre>
         </section>
       )}
-      {!context?.prChain?.length && !delivery && !specs.length && !prs.length && (
-        <section className="wi-card wi-empty wi-no-pr">暂无同步的 PR 记录。</section>
-      )}
-      {!context?.prChain &&
-        specs.map((l) => (
-          <section key={l.id} className="wi-card wi-line">
-            <GitPullRequest size={15} />
-            <a href={l.prUrl!} target="_blank" rel="noreferrer">
-              {layerNames[l.layer]}规格 PR {l.prNumber ? '#' + l.prNumber : ''} ↗
-            </a>
-            <span className="wi-status" data-state={l.status}>
-              {l.status === 'approved' ? '已确认' : l.status === 'changes_requested' ? '待修改' : '待确认'}
-            </span>
-          </section>
-        ))}
-      {!context?.prChain &&
-        prs.map((pr) => (
-          <section key={pr.id} className="wi-card">
-            <div className="wi-line">
-              <GitPullRequest size={15} />
-              {pr.prUrl.startsWith('https://') ? (
-                <a href={pr.prUrl} target="_blank" rel="noreferrer">
-                  #{pr.prNumber} {pr.title} ↗
-                </a>
-              ) : (
-                pr.title
-              )}
-              <span className="wi-status" data-state={pr.status}>
-                {prStatus[pr.status]}
-              </span>
-            </div>
-            <p>
-              {pr.headBranch} → {pr.baseBranch} · {pr.commitSha?.slice(0, 8)}
-            </p>
-            <p>
-              {pr.aiReviewSummary} · 命中规则 {pr.fasfileReviewRulesApplied?.join('、') || '无'}
-            </p>
-            <p>
-              风险等级 {{ high: '高', medium: '中', low: '低' }[pr.riskLevel]}（{pr.riskScore}） ·{' '}
-              {pr.riskSignals.map((s) => s.name + ' ' + s.value).join(' · ')}
-            </p>
-            <p>
-              独立评审人{' '}
-              {pr.reviewers?.map((r) => r.login + ' ' + r.state).join('、') ||
-                pr.independentReviewers.join('、') ||
-                '待评审'}
-            </p>
-            <strong>CI 检查</strong>
-            {pr.externalChecks.map((c, i) => (
-              <div className="wi-line" key={i}>
-                {c.detailsUrl?.startsWith('https://') ? (
-                  <a href={c.detailsUrl} target="_blank" rel="noreferrer">
-                    {c.name} ↗
-                  </a>
-                ) : (
-                  c.name
-                )}
-                <span className="wi-run-status" data-state={c.status === 'passed' ? 'completed' : c.status}>
-                  {{ passed: '通过', failed: '未通过', running: '等待通过', warn: '警告' }[c.status]}
-                </span>
-              </div>
-            ))}
-            {pr.dependsOnPrNumber && <p>依赖 PR #{pr.dependsOnPrNumber}</p>}
-          </section>
-        ))}
-
-      {context?.prChain?.map((pr, index) => (
-        <div key={pr.kind + pr.prNumber + index}>
-          {index > 0 && <div className="wi-unlock">∨ 合并后解锁下一项</div>}
-          <section className="wi-card">
-            <div className="wi-line">
-              <span className="wi-number">{pr.order}</span>
-              <strong>
-                {pr.layerLabel} PR #{pr.prNumber} · {pr.title}
-              </strong>
-              <span
-                className="wi-status"
-                data-state={pr.status === 'merged' || pr.status === 'auto_released' ? 'completed' : pr.status}
-              >
-                {prStatus[pr.status] ?? pr.status}
-              </span>
-              {pr.prUrl?.startsWith('https://') && (
-                <a className="wi-right" href={pr.prUrl} target="_blank" rel="noreferrer">
-                  在 PR 中查看 ↗
-                </a>
-              )}
-            </div>
-            <p className="wi-line">
-              {pr.headBranch && (
-                <code>
-                  {pr.headBranch} → {pr.baseBranch}
-                </code>
-              )}
-              {pr.generatedByExecutionCode}
-              {pr.dependsOnPrNumber && <small>依赖 PR #{pr.dependsOnPrNumber}</small>}
-              {pr.ciSummary && (
-                <span data-level={pr.ciSummary.failed ? 'blocking' : 'ci'}>
-                  {pr.ciSummary.total && pr.ciSummary.total === pr.ciSummary.passed ? '✓ ' : ''}CI {pr.ciSummary.passed}
-                  /{pr.ciSummary.total} 通过
-                </span>
-              )}
-              {pr.mergedAt && <small>合并于 {new Date(pr.mergedAt).toLocaleString()}</small>}
-            </p>
-            {pr.executor && (
-              <p>
-                {[stageLabel(pr.stageRole), pr.executor, pr.modelId, sourceLabel(pr.modelSource)]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            )}
-            {pr.checks
-              ?.filter((c) => c.status === 'failed')
-              .map((c, i) => (
-                <div key={i} data-level="blocking">
-                  <strong>
-                    {c.name} · {c.conclusion ?? '失败'}
-                  </strong>
-                  <p>
-                    {c.title} {c.summary}
-                  </p>
-                  {c.detailsUrl?.startsWith('https://') && (
-                    <a href={c.detailsUrl} target="_blank" rel="noreferrer">
-                      检查详情 ↗
-                    </a>
-                  )}
-                </div>
-              ))}
-            {pr.reviewComments?.map((c, i) => (
-              <p key={i}>外部评审意见 · {c.summary}</p>
-            ))}
-            {index === context.prChain!.length - 1 && <RepairAction context={context} onRefresh={onRefresh} />}
-            {pr.reviewers.map((r, i) => (
-              <div key={i} className="wi-line">
-                <strong>{r.name}</strong>
-                <small>{r.role}</small>
-                <span className="wi-right">{r.status}</span>
-              </div>
-            ))}
-          </section>
-        </div>
-      ))}
-      {!!(prs.length || context?.prChain?.length) && context?.syncPr && (
-        <button disabled={sync === 'busy'} onClick={() => void refresh()}>
-          {sync === 'busy' ? '同步中…' : '同步 PR 状态'}
-        </button>
-      )}
-      {sync === 'error' && <small role="alert">同步失败，请检查仓库连接或提交是否已变更。</small>}
-
       {context && <ReviewDetails context={context} refresh={() => onRefresh?.()} />}
     </>
   );
 }
 
 export function ExecutionChecks({ context }: { context: InspectorContext }) {
+  const [onlyFailed, setOnlyFailed] = useState(false);
   const checks = context.executionChecks;
   if (!checks) return null;
   return (
-    <section className="wi-card">
-      <h3>检查 · 执行 {checks.executionCode}</h3>
+    <section className="wi-card wd-checks">
+      <div className="wi-line wd-card-head">
+        <h3>执行检查 · {checks.executionCode}</h3>
+        <label className="wi-right">
+          <input type="checkbox" checked={onlyFailed} onChange={(e) => setOnlyFailed(e.target.checked)} />
+          仅看失败项
+        </label>
+      </div>
       <p>
         {checks.total} 项 ·{' '}
         {checks.failed
@@ -360,25 +383,27 @@ export function ExecutionChecks({ context }: { context: InspectorContext }) {
             ? '全部通过'
             : checks.passed + ' 项通过'}
       </p>
-      {checks.items.map((c, i) => (
-        <div className="wi-line" key={i} data-state={c.status === 'passed' ? 'completed' : c.status}>
-          {c.status === 'passed' ? (
-            <CheckCircle2 size={14} />
-          ) : c.status === 'failed' ? (
-            <XCircle size={14} />
-          ) : (
-            <Clock size={14} />
-          )}
-          {c.url?.startsWith('https://') ? (
-            <a href={c.url} target="_blank" rel="noreferrer">
-              {c.name} ↗
-            </a>
-          ) : (
-            c.name
-          )}
-          <small>{c.summary}</small>
-        </div>
-      ))}
+      {checks.items
+        .filter((c) => !onlyFailed || c.status === 'failed')
+        .map((c, i) => (
+          <div className="wi-line" key={i} data-state={c.status === 'passed' ? 'completed' : c.status}>
+            {c.status === 'passed' ? (
+              <CheckCircle2 size={14} />
+            ) : c.status === 'failed' ? (
+              <XCircle size={14} />
+            ) : (
+              <Clock size={14} />
+            )}
+            {c.url?.startsWith('https://') ? (
+              <a href={c.url} target="_blank" rel="noreferrer">
+                {c.name} ↗
+              </a>
+            ) : (
+              c.name
+            )}
+            <small>{c.summary}</small>
+          </div>
+        ))}
     </section>
   );
 }
@@ -486,6 +511,7 @@ function ReviewDetails({ context, refresh }: { context: InspectorContext; refres
           </p>
         </section>
       )}
+      <ExecutionChecks context={context} />
       {e && (
         <section className="wi-card">
           <h3>

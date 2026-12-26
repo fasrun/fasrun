@@ -56,7 +56,7 @@ export function WorkRuns({
           <dd>{rows.length}</dd>
         </div>
         <div>
-          <dt>累计耗时</dt>
+          <dt>累计活跃耗时</dt>
           <dd>
             {rows.some((r) => r.elapsed != null)
               ? formatDurationChinese(rows.reduce((sum, r) => sum + (r.elapsed ?? 0), 0))
@@ -64,11 +64,11 @@ export function WorkRuns({
           </dd>
         </div>
         <div>
-          <dt>累计成本</dt>
+          <dt>累计用量 / 成本</dt>
           <dd title={cost.title}>{cost.text}</dd>
         </div>
         <div>
-          <dt>当前</dt>
+          <dt>最新执行状态</dt>
           <dd title={latest.run.id}>{latestCode + ' · ' + latest.status}</dd>
         </div>
       </dl>
@@ -76,9 +76,19 @@ export function WorkRuns({
         <table aria-label="执行记录">
           <thead>
             <tr>
-              {['执行', '状态', '执行器 · 机器', '止于阶段', '耗时', '成本', '开始于', '操作'].map((h) => (
+              {[
+                '执行编号',
+                '阶段角色',
+                '状态',
+                '执行器 · 节点机器 · 调用方式',
+                '止于阶段',
+                '耗时',
+                '用量 / 成本',
+                '开始时间',
+                '操作',
+              ].map((h) => (
                 <th key={h} scope="col" aria-label={h === '操作' ? h : undefined}>
-                  {h === '操作' ? null : h}
+                  {h}
                 </th>
               ))}
             </tr>
@@ -95,6 +105,11 @@ export function WorkRuns({
                     </button>
                   </td>
                   <td>
+                    <span className="wi-kind" title={sourceLabel(r.modelSource)}>
+                      {r.stageRole ? stageLabel(r.stageRole) : '—'}
+                    </span>
+                  </td>
+                  <td>
                     <RunStatusBadge state={r.status} />
                   </td>
                   <td className="wi-run-machine">
@@ -107,7 +122,6 @@ export function WorkRuns({
                       style={{ display: 'block', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}
                       title={runModel(r).description}
                     >
-                      {r.stageRole && <span title={sourceLabel(r.modelSource)}>{stageLabel(r.stageRole)} · </span>}
                       {runModel(r).description}
                     </small>
                   </td>

@@ -3,7 +3,7 @@ import { runModel } from './run-model.js';
 import { terminalIdentity } from './terminal-stream.js';
 import { RunTerminal } from './RunTerminal.js';
 import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
-import { TicketBadge } from '@fasrun/ui';
+import { stageLabel } from './run-model.js';
 import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -168,16 +168,13 @@ export function RunHeading(
   );
   return (
     <div className="wi wi-heading wr-heading" data-full="true">
-      <div className="wi-line wi-top">
-        <span>工作</span> ›
+      <div className="wi-line wi-title wi-top">
         <button className="wr-link wr-crumb" title={work.key + ' ' + work.title} onClick={props.back}>
-          {work.key} {work.title}
+          工作规格
         </button>{' '}
-        <TicketBadge ticket={work} /> ›{code}
+        /<h2>{run ? code : '执行详情'}</h2>
         {copyMessage && <small role="status">{copyMessage}</small>}
-      </div>
-      <div className="wi-line wi-title">
-        <h2>{run ? code : '执行详情'}</h2>
+        {run?.stageRole && <span className="wi-kind">{stageLabel(run.stageRole)}</span>}
         <RunStatusBadge state={state} className="wi-status" fallback={status} />
         <div className="wi-actions wi-line">
           {usage && (
@@ -249,6 +246,9 @@ export function RunBody(
     context: InspectorContext | undefined;
     controls: ReactNode;
     timeline: ReactNode;
+    heading: ReactNode;
+    panelId: string;
+    labelledBy: string;
     decision: WorkDecision | undefined;
     fallback: ReactNode;
     error: ReactNode;
@@ -303,23 +303,55 @@ export function RunBody(
     ['执行器', agent],
     ...(run
       ? [
-          ['模型', runModel(run).label],
+          ['执行器版本', version ?? '未记录'],
           ['推理强度', runModel(run).effort ?? '默认'],
           ['路由依据', run.modelRoutingReason ?? '未记录'],
         ]
       : []),
     ['机器', machine, machineTitle || machine],
-    ['模型调用', mode === '团队 API' ? '团队 API · 经模型网关' : mode],
+
     [run ? '分支' : '目标分支', branch ?? '—', branchName],
     ['规格', specLabel(work) + (specVersion ? ' · v' + specVersion : '')],
   ];
   return (
-    <div className="wi wi-content wr-body" data-full="true" data-testid="work-run-detail">
+    <div
+      className="wi wi-content wr-body"
+      data-full="true"
+      data-testid="work-run-detail"
+      role="tabpanel"
+      id={props.panelId}
+      aria-labelledby={props.labelledBy}
+    >
       <div className="wi-scroll">
+        {props.heading}
         <div className="wi-side">
-          {props.timeline}
           <section className="wi-card">
-            <h3>本次执行</h3>
+            <h3>模型与用量</h3>
+            {run && (
+              <p>
+                <small>模型</small>
+                <b>{runModel(run).label}</b>
+              </p>
+            )}
+            <p>
+              <small>模型调用</small>
+              <b>{mode}</b>
+            </p>
+            {usage && (
+              <p title={usageTitle}>
+                <small>总用量</small>
+                <b>{usage}</b>
+              </p>
+            )}
+            {usage && run?.promptTokens != null && run.completionTokens != null && (
+              <small>
+                输入 {run.promptTokens.toLocaleString()} · 输出 {run.completionTokens.toLocaleString()} tokens
+              </small>
+            )}
+            {mode === '个人订阅' && <p>本机订阅，仅统计 Token，不计入团队预算</p>}
+          </section>
+          <section className="wi-card">
+            <h3>运行环境</h3>
             {fields.map(([key, val, tooltip]) => (
               <p key={key}>
                 <small>{key}</small>
@@ -327,6 +359,16 @@ export function RunBody(
               </p>
             ))}
           </section>
+          {context?.deliverySummary && run && context.evidenceRunId === run.id && (
+            <section className="wi-card">
+              <h3>提交与改动文件</h3>
+              <code>{context.deliverySummary.commitSha}</code>
+              {context.deliverySummary.changedFiles.map((file) => (
+                <p key={file}>{file}</p>
+              ))}
+            </section>
+          )}
+          {props.timeline}
         </div>
         <section className="wi-card wr-panel">
           <div className="wi-line wr-toolbar">

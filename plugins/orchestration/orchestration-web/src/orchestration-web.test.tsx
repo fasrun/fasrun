@@ -416,7 +416,7 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       ]);
       expect(container.querySelector('.wi-plan [data-state=failed]')?.textContent).toBe('失败');
       click('[role=tab]:nth-child(5)');
-      expect(container.querySelector('.wi-side')).toBeNull();
+      expect(container.querySelector('.wi-side .wi-progress')).toBeTruthy();
       const activity = container.querySelector('[data-testid=work-tab-activity]')!;
       expect(activity.querySelectorAll('.wi-card')).toHaveLength(5);
       expect(activity.textContent).toContain('entry.todo_resolved');
@@ -2020,3 +2020,147 @@ it('TC-UI-014 switches workflow versions manually then returns to rule matching 
     unmount();
   }
 });
+
+it.each(['light', 'dark'] as const)(
+  'keeps the full work shell, activity search, checks and preview connected in %s mode',
+  async (theme) => {
+    const work = {
+      ...buildState().works[0]!,
+      activeDurationMs: 0,
+      status: 'pending_review' as const,
+      callMode: 'team_api' as const,
+      externalTicketKey: 'PAY-42',
+      externalTicketProvider: 'jira',
+      externalUrl: 'javascript:alert(1)',
+    };
+    const updatedAt = '2026-12-24T12:40:07Z';
+    const syncPr = vi.fn(() => Promise.resolve({ reviewPrs: [] }));
+    const context: InspectorContext = {
+      id: work.id,
+      steps: [],
+      goal: '需求内容',
+      planVersion: 2,
+      canObserve: false,
+      layers: [{ id: 'req', layer: 'requirements', version: 2, status: 'in_review', prUrl: null }],
+      runs: [
+        {
+          id: 'r1',
+          executionCode: 'EXE-42-1',
+          status: 'failed',
+          attemptNumber: 1,
+          updatedAt,
+          activeElapsedMs: 23000,
+          traceId: 'private-trace',
+          branchName: 'dev',
+          tokens: 23800,
+          costCents: 999,
+        },
+      ],
+      conversations: [
+        {
+          id: 'qa1',
+          runId: 'r1',
+          createdAt: updatedAt,
+          resolvedAt: updatedAt,
+          question: '采用哪个渠道？',
+          answer: '按渠道计数',
+        },
+      ],
+      auditEvents: [{ id: 'e1', action: 'github.sync', createdAt: updatedAt }],
+      prChain: [
+        {
+          order: 1,
+          kind: 'code',
+          layerLabel: '代码',
+          prUrl: 'https://example.org/pull/5',
+          prNumber: 5,
+          title: '修订',
+          status: 'open',
+          reviewers: [],
+          ciSummary: { passed: 1, total: 2, failed: 1 },
+        },
+      ],
+      syncPr,
+      executionChecks: {
+        executionCode: 'EXE-42-1',
+        total: 2,
+        passed: 1,
+        failed: 1,
+        items: [
+          { name: 'unit-test', kind: 'ci', status: 'failed', summary: '失败' },
+          { name: 'typecheck', kind: 'ci', status: 'passed', summary: '通过' },
+        ],
+      },
+    };
+    const load = vi.fn(() => Promise.resolve(context));
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme={theme}>
+        <main>
+          <WorkInspector work={work} loadContext={load} close={() => {}} todos={undefined} decision={undefined} />
+        </main>
+      </FasrunThemeProvider>,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const panel = container.querySelector<HTMLElement>('[role=dialog]')!;
+      const click = (selector: string) => act(() => panel.querySelector<HTMLElement>(selector)!.click());
+      const tab = (index: number) => click('[role=tab]:nth-child(' + index + ')');
+      const check = async () => {
+        expect(panel.textContent).not.toMatch(/private-trace|¥9\.99|23\.8K/);
+        expect(panel.querySelector('a[href^="javascript:"]')).toBeNull();
+        expect(
+          (await axe.run(panel)).violations
+            .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+            .map((v) => v.id),
+        ).toEqual([]);
+      };
+      expect(panel.querySelectorAll('.wi-heading dl dt')).toHaveLength(7);
+      expect(panel.querySelector('.wi-heading dl')?.textContent).toContain('23 秒');
+      expect(panel.querySelector('.wi-heading dl')?.textContent).toContain('Jira');
+      expect(panel.querySelector('.wi-goal')?.textContent).toBe('需求内容');
+      expect(panel.querySelector('.wd-qa')?.textContent).toContain('按渠道计数');
+      expect(panel.querySelector('.wd-banner')?.textContent).toContain('CI 检查失败');
+      expect(panel.querySelector('.wd-actions')).toBeNull();
+      click('.wd-links button');
+      expect(document.activeElement).toBe(panel.querySelector('.wi-layer'));
+      await check();
+      click('.wi-shrink');
+      expect(panel.querySelector('.wd-crumb')).toBeTruthy();
+      expect(panel.querySelector('.wi-foot')).toBeNull();
+      tab(2);
+      expect(panel.querySelector('[aria-selected=true]')?.textContent).toContain('v2');
+      tab(4);
+      expect(panel.querySelector('.wd-pr')?.textContent).toContain('#5');
+      click('.wd-checks input');
+      expect(panel.querySelector('.wd-checks')?.textContent).toContain('unit-test');
+      expect(panel.querySelector('.wd-checks')?.textContent).not.toContain('typecheck');
+      expect(syncPr).not.toHaveBeenCalled();
+      await check();
+      tab(5);
+      expect(panel.querySelector('.wi-progress')).toBeTruthy();
+      expect(panel.querySelectorAll('.wd-events article')).toHaveLength(4);
+      const input = panel.querySelector<HTMLInputElement>('.wd-filter input')!;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', 'EXE-42', input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(panel.querySelectorAll('.wd-events article')).toHaveLength(1);
+      await check();
+      click('.wd-link');
+      expect(panel.querySelector('.wr-heading h2')?.textContent).toBe('EXE-42-1');
+      expect(panel.querySelector('[aria-selected=true]')?.textContent).toContain('执行');
+      expect(panel.querySelector('.wr-usage')).toBeNull();
+      click('.wi-shrink');
+      click('.wr-heading .wi-actions .wr-link');
+      expect(panel.querySelector('.wi-run-table')?.textContent).toContain('阶段角色');
+      click('.wi-foot .wi-right');
+      expect(panel.querySelector('[data-testid=work-list-right-preview]')).toBeTruthy();
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+    }
+  },
+  30000,
+);

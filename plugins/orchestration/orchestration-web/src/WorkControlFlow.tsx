@@ -63,6 +63,12 @@ const source = (value: string) =>
   (({ planner: '规划器', workflow: '工作流', cache: '缓存' }) as Record<string, string>)[value] ?? value;
 export function ControlFlow({ flow, context }: { flow: Flow; context: InspectorContext }) {
   const steps = flow.steps;
+  const lanes: { phase: string; start: number; items: Flow['steps'] }[] = [];
+  for (const [i, step] of steps.entries()) {
+    const previous = lanes.at(-1);
+    if (previous?.phase === step.phase) previous.items.push(step);
+    else lanes.push({ phase: step.phase, start: i, items: [step] });
+  }
   const count = (kind: Kind) => steps.filter((s) => s.kind === kind).length;
   const index = new Map(steps.map((s, i) => [s.stepId, i + 1]));
   return (
@@ -79,68 +85,77 @@ export function ControlFlow({ flow, context }: { flow: Flow; context: InspectorC
       <div className="wi-flow-info">
         <ShieldCheck size={15} /> 数据按引用传递（ref://...），查看内容需要相应权限并记录审计。
       </div>
-      {steps.map((s, i) => (
-        <section className="wi-card wi-flow" key={s.phase + s.stepId}>
-          <div className="wi-line">
-            <b className="wi-number">{i + 1}</b>
-            <h3>{s.title}</h3>
-            {s.executor && (
-              <span className="wi-status" title={sourceLabel(s.modelSource)}>
-                {[stageLabel(s.stageRole), s.executor, s.modelId].filter(Boolean).join(' · ')}
-              </span>
-            )}
-            <KindBadge kind={s.kind} />
-            <span className="wi-right wi-run-status" data-state={s.status}>
-              {s.status ? (states[s.status] ?? s.status) : '未调度'}
-            </span>
-          </div>
-          <small>
-            {s.dependsOn.length
-              ? '依赖：' + s.dependsOn.map((id) => '步骤 ' + (index.get(id) ?? id)).join('、')
-              : '无前置依赖'}{' '}
-            · {s.catalogKey}
-            {s.startedAt &&
-              s.updatedAt &&
-              ' · ' +
-                formatDurationChinese(
-                  Math.max(
-                    0,
-                    (s.status === 'running' ? Date.now() : Date.parse(s.updatedAt)) - Date.parse(s.startedAt),
-                  ),
-                )}
-            {s.status === 'waiting_gate' && s.gateRoleLabel ? ' · ' + s.gateRoleLabel : ''}
-          </small>
-          {s.kind === 'agent' && s.dataScope && <div className="wi-flow-scope">数据范围 {s.dataScope}</div>}
-          <div className="wi-refs">
-            <span>输入</span>
-            {s.inputRefs.length ? s.inputRefs.map((r) => <code key={r}>{r}</code>) : '—'}
-            <span>› 输出</span>
-            {s.outputRefs.length ? s.outputRefs.map((r) => <code key={r}>{r}</code>) : '—'}
-          </div>
-          {s.stepId === 'execute_work' && !!context.planTasks?.length && (
-            <details open>
-              <summary>规格任务 · {context.planTasks.length}</summary>
-              {context.planTasks.map((t) => (
-                <p key={t}>{t}</p>
-              ))}
-            </details>
-          )}
-          {s.summary && <small>{s.summary}</small>}
-          {!!s.artifacts.length && (
-            <div>
-              {s.artifacts.map((a) =>
-                a.kind === 'execution' ? (
-                  <span key={a.code} className="wi-kind">
-                    {a.code}
+      {lanes.map(({ phase, start, items }, lane) => (
+        <section className="wi-card wd-lane" key={start}>
+          <h3>
+            泳道 {lane + 1} ·{' '}
+            {phase === 'front' ? '前段规格与澄清' : phase === 'execution' ? '执行、评审与交付' : phase}
+            <span className="wi-right">{items.length} 步</span>
+          </h3>
+          {items.map((s, i) => (
+            <section className="wi-card wi-flow wd-step" data-status={s.status} key={s.phase + s.stepId}>
+              <div className="wi-line">
+                <b className="wi-number">{start + i + 1}</b>
+                <h3>{s.title}</h3>
+                {s.executor && (
+                  <span className="wi-status" title={sourceLabel(s.modelSource)}>
+                    {[stageLabel(s.stageRole), s.executor, s.modelId].filter(Boolean).join(' · ')}
                   </span>
-                ) : a.url?.startsWith('https://') ? (
-                  <a key={a.number} href={a.url} target="_blank" rel="noreferrer">
-                    PR #{a.number} ↗
-                  </a>
-                ) : null,
+                )}
+                <KindBadge kind={s.kind} />
+                <span className="wi-right wi-run-status" data-state={s.status}>
+                  {s.status ? (states[s.status] ?? s.status) : '未调度'}
+                </span>
+              </div>
+              <small>
+                {s.dependsOn.length
+                  ? '依赖：' + s.dependsOn.map((id) => '步骤 ' + (index.get(id) ?? id)).join('、')
+                  : '无前置依赖'}{' '}
+                · {s.catalogKey}
+                {s.startedAt &&
+                  s.updatedAt &&
+                  ' · ' +
+                    formatDurationChinese(
+                      Math.max(
+                        0,
+                        (s.status === 'running' ? Date.now() : Date.parse(s.updatedAt)) - Date.parse(s.startedAt),
+                      ),
+                    )}
+                {s.status === 'waiting_gate' && s.gateRoleLabel ? ' · ' + s.gateRoleLabel : ''}
+              </small>
+              {s.kind === 'agent' && s.dataScope && <div className="wi-flow-scope">数据范围 {s.dataScope}</div>}
+              <div className="wi-refs">
+                <span>输入</span>
+                {s.inputRefs.length ? s.inputRefs.map((r) => <code key={r}>{r}</code>) : '—'}
+                <span>› 输出</span>
+                {s.outputRefs.length ? s.outputRefs.map((r) => <code key={r}>{r}</code>) : '—'}
+              </div>
+              {s.stepId === 'execute_work' && !!context.planTasks?.length && (
+                <details open>
+                  <summary>规格任务 · {context.planTasks.length}</summary>
+                  {context.planTasks.map((t) => (
+                    <p key={t}>{t}</p>
+                  ))}
+                </details>
               )}
-            </div>
-          )}
+              {s.summary && <small>{s.summary}</small>}
+              {!!s.artifacts.length && (
+                <div>
+                  {s.artifacts.map((a) =>
+                    a.kind === 'execution' ? (
+                      <span key={a.code} className="wi-kind">
+                        {a.code}
+                      </span>
+                    ) : a.url?.startsWith('https://') ? (
+                      <a key={a.number} href={a.url} target="_blank" rel="noreferrer">
+                        PR #{a.number} ↗
+                      </a>
+                    ) : null,
+                  )}
+                </div>
+              )}
+            </section>
+          ))}
         </section>
       ))}
     </>
@@ -153,7 +168,7 @@ export function PlanSide({ flow }: { flow: Flow }) {
     <>
       <section className="wi-card wi-flow">
         <div className="wi-line">
-          <h3>校验结果</h3>
+          <h3>{checks.length === 5 ? '执行前五项确定性校验' : '执行前校验'}</h3>
           <strong className="wi-right">
             {checks.length
               ? checks.filter((c) => c.passed).length + ' / ' + checks.length + ' 通过'
@@ -173,7 +188,7 @@ export function PlanSide({ flow }: { flow: Flow }) {
         ))}
       </section>
       <section className="wi-card wi-flow">
-        <h3>版本与来源</h3>
+        <h3>所属工作流与版本历史</h3>
         <strong>
           v{flow.versionNumber} · {source(flow.source)}
         </strong>

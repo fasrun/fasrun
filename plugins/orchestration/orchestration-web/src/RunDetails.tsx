@@ -9,7 +9,7 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
   const [confirm, setConfirm] = useState<Intervention>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (!context?.intervene) return { edit: null, buttons: null };
+  if (!context?.intervene) return { edit: null, buttons: null, feedback: null };
   async function perform(action: Intervention) {
     setConfirm(undefined);
     setBusy(true);
@@ -38,10 +38,8 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
       </button>
     );
   });
-  const edit = (
+  const feedback = (
     <>
-      {context.paused && <span>已暂停</span>}
-      {buttons}
       {failed && <span role="alert">操作失败，请刷新后重试</span>}
       {confirm && (
         <ConfirmDialog
@@ -57,7 +55,14 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
       )}
     </>
   );
-  return { edit, buttons };
+  const edit = (
+    <>
+      {context.paused && <span>已暂停</span>}
+      {buttons}
+      {feedback}
+    </>
+  );
+  return { edit, buttons, feedback };
 }
 const reasons: Record<string, string> = {
   no_online_node: '没有在线节点',
