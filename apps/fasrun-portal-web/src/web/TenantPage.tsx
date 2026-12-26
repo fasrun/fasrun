@@ -44,6 +44,7 @@ interface Props {
   navigate: (path: string) => void;
   openConnections: () => void;
   syncBrowserUrl?: boolean;
+  assistantRevision?: number;
   destinationQuery?: string;
   workTab: WorkDetailTabKey;
   openWork: (id: string, tab?: Parameters<OrchestrationActions['onOpenWorkDetail']>[1], runId?: string) => void;
@@ -201,12 +202,21 @@ export function useTenantNotifications(
   };
 }
 
-type DataInput = Pick<Props, 'notify' | 'path' | 'inbox' | 'onSummary'> & {
+type DataInput = Pick<Props, 'notify' | 'path' | 'inbox' | 'onSummary' | 'assistantRevision'> & {
   session: PortalAuthSession | undefined;
   workId?: string | null;
   onHomeReady?: Props['onHomeReady'];
 };
-function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeReady, notify }: DataInput) {
+function useTenantData({
+  session,
+  assistantRevision,
+  path,
+  workId = null,
+  inbox,
+  onSummary,
+  onHomeReady,
+  notify,
+}: DataInput) {
   const msg = repositoryMessages(useFasrunLocale());
   const [result, setResult] = useState<{
     session: PortalAuthSession;
@@ -357,7 +367,7 @@ function useTenantData({ session, path, workId = null, inbox, onSummary, onHomeR
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [session, path, workId, revision, onSummary, onHomeReady, notify]);
+  }, [session, path, workId, assistantRevision, revision, onSummary, onHomeReady, notify]);
   const run: Run = (task) => {
     if (busy) return;
     setBusy(true);

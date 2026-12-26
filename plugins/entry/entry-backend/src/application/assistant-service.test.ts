@@ -187,6 +187,16 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
         billedUsages.push(u);
         return Promise.resolve();
       },
+      answerTargets: () =>
+        Promise.resolve([
+          {
+            id: 'tod_1',
+            workId: 'wrk_pay_1',
+            title: '确认方案',
+            kind: 'waiting_input',
+            decisionCard: { blockingReason: '等待确认', options: [], allowFreeTextAnswer: true },
+          },
+        ]),
       executeConfirmedAction: (act) => {
         executedActions.push(act);
         if (act.toolName === 'governance.propose_security_policy') {
@@ -218,7 +228,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
           entityId: 'wrk_pay_1',
           workId: 'wrk_pay_1',
         },
-        message: '帮我总结一下这个工单当前进展',
+        message: '暂停工作并总结一下这个工单当前进展',
         untrustedContext: [
           {
             source: 'jira_issue',
@@ -401,7 +411,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
       requestId: 'req_ans',
       payload: {
         surface: 'workbench',
-        contextRef: { page: '/workbench/todos', entityId: 'tod_1' },
+        contextRef: { page: '/todos', entityType: 'todo', entityId: 'tod_1' },
         message: '回答待办',
       },
     });
@@ -447,7 +457,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
       requestId: 'req_start_card',
       payload: {
         surface: 'workbench',
-        contextRef: { page: '/workbench', teamId: 'tem_pay' },
+        contextRef: { page: '/', teamId: 'tem_pay', repo: 'org/pay' },
         message: '发起新工作修复退款',
       },
     });
@@ -726,7 +736,7 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
       },
     });
     expect(writeReq.writeOperationRefused).toBe(true);
-    expect(writeReq.workbenchUrl).toContain('https://workbench.xinghe.local/workbench/works/');
+    expect(writeReq.workbenchUrl).toContain('https://workbench.xinghe.local/works');
     expect(execSpy).not.toHaveBeenCalled();
 
     // 4) Group where NO items survive intersection returns safe empty message + workbench fallback link
@@ -751,6 +761,6 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     });
     expect(emptyGroup.visibleItemIds).toEqual([]);
     expect(emptyGroup.redactedItemCount).toBe(1);
-    expect(emptyGroup.sources[0]?.url).toBe('https://workbench.xinghe.local/workbench');
+    expect(emptyGroup.sources[0]?.url).toBe('https://workbench.xinghe.local/');
   });
 });

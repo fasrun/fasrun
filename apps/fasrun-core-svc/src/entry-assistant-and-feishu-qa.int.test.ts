@@ -428,6 +428,144 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
       catalog.close();
     }
   });
+  it('binds real team repos, resolves an assigned gate by workId and audits the assistant', async () => {
+    const { host, orgA, teamAlpha, teamLead, work } = await setupAssistantStack();
+    const server = host.backend.server;
+    const headers = { authorization: 'Bearer tok-lead' };
+    const orgId = orgA.id,
+      teamId = teamAlpha.id,
+      actorId = teamLead.id;
+    const send = async (message: string, workId?: string) => {
+      const r = await server.inject({
+        method: 'POST',
+        url: '/api/entry/v1/assistant/messages',
+        headers,
+        payload: { surface: 'workbench', contextRef: { page: '/agent', teamId, workId }, message },
+      });
+      expect(r.statusCode, r.body).toBe(201);
+      return r.json<SendAssistantMessageResult>().assistantMessage.pendingActionCard;
+    };
+    const confirm = (
+      card: NonNullable<Awaited<ReturnType<typeof send>>>,
+      overrideParameters: Record<string, unknown>,
+    ) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/entry/v1/assistant/actions/' + card.id + '/confirm',
+        headers,
+        payload: { confirmationToken: card.confirmationToken, decision: 'confirm', overrideParameters },
+      });
+    const foreignTeam = await server.inject({
+      method: 'POST',
+      url: '/api/entry/v1/assistant/messages',
+      headers,
+      payload: { surface: 'workbench', contextRef: { page: '/agent', teamId: 'other-team' }, message: '发起工作' },
+    });
+    expect(foreignTeam.statusCode).toBe(403);
+    expect(await send('处理待办', work.id)).toBeNull();
+    // A gate cannot be turned into a paused run by bypassing the lifecycle.
+    const blocked = (await send('暂停工作', work.id))!;
+    expect((await confirm(blocked, {})).statusCode).toBe(409);
+    const cfvId = work.currentCfvId!;
+    const step = await host.orchestrationRepository.upsertStepRun({
+      orgId,
+      workId: work.id,
+      cfvId,
+      stepId: 'front_draft_spec',
+      stepKind: 'agent',
+      catalogKey: 'agent.draft_spec',
+      catalogVersion: '1.0.0',
+      definitionHash: 'a'.repeat(64),
+      idempotencyKey: 'draft-spec',
+      status: 'running',
+      createdBy: actorId,
+    });
+    const run = await host.environmentRepository.createRun({
+      orgId,
+      workId: work.id,
+      teamId,
+      stepRunId: step.id,
+      attemptNumber: 1,
+      executorKey: 'agy',
+      callMode: 'team_api',
+      branchName: 'draft',
+      status: 'running',
+      createdBy: actorId,
+    });
+    await host.orchestrationRepository.updateWork({ orgId, workId: work.id, status: 'executing' });
+    const unbound = (await send('暂停工作'))!;
+    expect(unbound.targetObject).toBe('wrk_current');
+    const paused = await confirm(unbound, { workId: work.id });
+    expect(paused.statusCode, paused.body).toBe(200);
+    expect(await host.environmentRepository.findRunById(orgId, run.id)).toMatchObject({ status: 'cancelled' });
+    expect(await host.orchestrationRepository.findStepRun(orgId, cfvId, 'front_draft_spec')).toMatchObject({
+      status: 'blocked',
+      metadata: { paused: true },
+    });
+    expect((await host.orchestrationRepository.findWorkById(orgId, work.id))?.status).toBe('needs_human');
+    const repo = 'org/trade-engine';
+    await host.knowledgeService.upsertRepoSetting({
+      orgId,
+      actorId,
+      requestId: newId('req'),
+      payload: { teamId, repo, autonomyLevel: 'L1' },
+    });
+    const start = (await send('发起新工作修复订单校验'))!;
+    expect(start.parameters.repos).toEqual([repo]);
+    expect((await confirm(start, { repo: 'other/missing' })).statusCode).toBe(422);
+    const created = await confirm(start, { repo });
+    expect(created.statusCode, created.body).toBe(200);
+    const workId = new URL(created.json<ConfirmAssistantActionResult>().workbenchUrl!).searchParams.get('work')!;
+    expect(await host.orchestrationRepository.findWorkById(orgId, workId)).toMatchObject({
+      repo,
+      teamId,
+      status: 'waiting_human_gate',
+    });
+    const [todo] = await host.todoNotificationService.listTodos({
+      orgId,
+      memberId: actorId,
+      workId,
+      status: 'pending',
+    });
+    // Legacy callers can supply just workId. Confirmation must retain the member's resolved team.
+    const adopt = await server.inject({
+      method: 'POST',
+      url: '/api/entry/v1/assistant/messages',
+      headers,
+      payload: { surface: 'workbench', contextRef: { page: '/agent', workId }, message: '采纳推荐' },
+    });
+    expect(adopt.statusCode).toBe(201);
+    const card = adopt.json<SendAssistantMessageResult>().pendingActionCard!;
+    expect(card.targetObject).toBe(todo!.id);
+    expect(card.parameters.todos).toMatchObject([
+      { todoCode: todo!.todoCode, decisionCard: { recommendedOptionId: 'confirm' } },
+    ]);
+    expect((await confirm(card, { todoId: 'tod_wrong' })).statusCode).toBe(422);
+    const duplicate = (await send('回答提问', workId))!;
+    const answer = { selectedOptionId: 'confirm', decision: 'adopt_recommendation', answerText: '已确认校验规则' };
+    const resolved = await confirm(card, answer);
+    expect(resolved.statusCode, resolved.body).toBe(200);
+    expect(resolved.json<ConfirmAssistantActionResult>()).toMatchObject({
+      actorDisplay: '林晓 经助手',
+      executed: true,
+      workbenchUrl: 'https://workbench.xinghe.test/works/detail?work=' + workId,
+    });
+    expect(await host.todoNotificationService.getTodo(orgId, todo!.id)).toMatchObject({
+      status: 'completed',
+      resolvedByName: '林晓 经助手',
+      resolutionPayload: answer,
+    });
+    const race = await confirm(duplicate, answer);
+    expect(race.statusCode, race.body).toBe(409);
+    expect(race.json()).toMatchObject({ resolvedByName: '林晓 经助手', resolvedChannel: 'workbench' });
+    // A configured spec gate can legitimately follow the intake gate.
+    const review = await send('批准规格', workId);
+    if (review) {
+      const approved = await confirm(review, { selectedOptionId: 'approve', decision: 'approve' });
+      expect(approved.statusCode, approved.body).toBe(200);
+    }
+    expect((await host.orchestrationRepository.findWorkById(orgId, workId))?.status).not.toBe('waiting_human_gate');
+  });
   it('TC-AST-001 enforces caller RBAC, confirmation cards with "<成员> 经助手" audit, dual-control proposals, prompt-injection defense, personal/RLS isolation, 30-day retention, policy & team_api billing', async () => {
     let now = new Date('2026-06-01T10:00:00.000Z');
     const stack = await setupAssistantStack({ clock: () => now });
@@ -506,7 +644,7 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     const workAfterInject = await stack.host.orchestrationRepository.findWorkById(stack.orgA.id, stack.work.id);
     expect(workAfterInject?.status).toBe(stack.work.status);
 
-    // 4. Team lead requests mutating operation ("暂停工作") -> returns confirmation card first; work is NOT modified until confirmed!
+    // 4. A work awaiting intake permits cancellation, not pause. Team lead requests cancellation -> returns confirmation card first; work is NOT modified until confirmed!
     const pauseReqRes = await server.inject({
       method: 'POST',
       url: '/api/entry/v1/assistant/messages',
@@ -514,7 +652,7 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
       payload: {
         surface: 'workbench',
         conversationId: injectResult.conversation.id,
-        message: '暂停工作',
+        message: '取消工作',
         contextRef: { page: 'work_detail', workId: stack.work.id, teamId: stack.teamAlpha.id },
       },
     });
@@ -524,13 +662,13 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(card).not.toBeNull();
     expect(card!.kind).toBe('confirm_action');
     expect(card!.status).toBe('pending');
-    expect(card!.toolName).toBe('orchestration.pause_work');
+    expect(card!.toolName).toBe('orchestration.cancel_work');
 
     // Before confirmation, PostgreSQL work status is STILL unchanged!
     const workBeforeConfirm = await stack.host.orchestrationRepository.findWorkById(stack.orgA.id, stack.work.id);
     expect(workBeforeConfirm?.status).toBe(stack.work.status);
 
-    // Explicit user confirmation executes pause and records "<成员> 经助手" in PostgreSQL tamper-evident audit chain!
+    // Explicit user confirmation executes cancellation and records "<成员> 经助手" in PostgreSQL tamper-evident audit chain!
     const confirmRes = await server.inject({
       method: 'POST',
       url: `/api/entry/v1/assistant/actions/${encodeURIComponent(card!.id)}/confirm`,
@@ -544,7 +682,7 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(confirmBody.actorDisplay).toBe('林晓 经助手');
 
     const workAfterConfirm = await stack.host.orchestrationRepository.findWorkById(stack.orgA.id, stack.work.id);
-    expect(workAfterConfirm?.status).toBe('waiting_human_gate');
+    expect(workAfterConfirm?.status).toBe('cancelled');
 
     // Replay confirmation is rejected with 409 Conflict!
     const replayConfirm = await server.inject({
@@ -848,7 +986,7 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(dmCard.body.actions).toEqual([]); // Strictly read-only card
     expect(dmCard.body.summary).toContain('订单结算幂等重试优化');
     expect(dmCard.body.summary).toContain('核心密钥仓库机密排除策略');
-    expect(dmCard.body.summary).toContain('https://workbench.xinghe.test/workbench/works/');
+    expect(dmCard.body.summary).toContain('https://workbench.xinghe.test/works/detail?work=');
 
     // 2. Feishu Group (@Fasrun): SAME org_admin asks SAME question in a group with regular_member ->
     //    STRICTLY intersects effective permissions of ALL participants: work stays visible, restricted policy & org budget REDACTED!
@@ -928,12 +1066,12 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     const writeAttempt = writeAttemptRes.json<FeishuQaHandlingResult>();
     expect(writeAttempt.accepted).toBe(true);
     expect(writeAttempt.qa?.writeOperationRefused).toBe(true);
-    expect(writeAttempt.qa?.workbenchUrl).toContain('https://workbench.xinghe.test/workbench/works/');
+    expect(writeAttempt.qa?.workbenchUrl).toContain('https://workbench.xinghe.test/works');
 
     const refuseCard = feishuSim.getMessage(writeAttempt.messageId!)?.card as FeishuInteractiveCard;
     expect(refuseCard.header.template).toBe('orange');
     expect(refuseCard.body.actions).toEqual([]);
-    expect(refuseCard.body.workbenchUrl).toContain('https://workbench.xinghe.test/workbench/works/');
+    expect(refuseCard.body.workbenchUrl).toContain('https://workbench.xinghe.test/works');
 
     // Work in PostgreSQL MUST remain completely unchanged!
     const workAfterFeishuWrite = await stack.host.orchestrationRepository.findWorkById(stack.orgA.id, stack.work.id);

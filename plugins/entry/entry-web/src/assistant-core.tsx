@@ -1,0 +1,1066 @@
+import { useEffect, useRef, useLayoutEffect, useState, useId, type ReactNode } from 'react';
+import { AlertTriangle, Button, ChevronDown, Check, Plug, Sparkles, Send, ShieldCheck, ArrowRight } from '@fasrun/ui';
+import { assistantStyles } from './assistant-styles.js';
+import type {
+  AssistantOverrides,
+  AssistantTodoTarget,
+  AssistantPendingActionCard,
+  AssistantSourceLink,
+} from '@fasrun/plugin-entry-common';
+import {
+  useAssistant,
+  conflictLabel,
+  sameModel,
+  type TeamModel,
+  type AssistantAttachment,
+  type AssistantDrawerMessageItem,
+} from './assistant-session.js';
+function ModelPicker({
+  models,
+  selected,
+  disabled,
+  onSelect,
+  canManage,
+}: {
+  models: readonly TeamModel[];
+  selected: TeamModel | undefined;
+  disabled: boolean;
+  onSelect: (model: TeamModel) => void;
+  canManage: boolean;
+}) {
+  const { visit } = useAssistant();
+  const [visible, toggle] = useState(false);
+  const [help, setHelp] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const close = () => {
+    toggle(false);
+    setHelp(false);
+  };
+  const focusOption = (index: number) =>
+    anchor.current?.querySelectorAll<HTMLButtonElement>('.model-option')[index]?.focus();
+  useEffect(() => {
+    if (!visible) return;
+    const outside = (e: PointerEvent) => {
+      if (!anchor.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [visible]);
+  useEffect(() => {
+    if (disabled) close();
+  }, [disabled]);
+  const active = selected ? models.findIndex((m) => sameModel(m, selected)) : -1;
+  return (
+    <div
+      className="model-selector-anchor"
+      ref={anchor}
+      onBlur={(ev) => {
+        if (!ev.currentTarget.contains(ev.relatedTarget)) close();
+      }}
+      onKeyDown={(ev) => {
+        if (ev.key === 'Escape' && visible) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          close();
+          trigger.current?.focus();
+          return;
+        }
+        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(ev.key)) return;
+        ev.preventDefault();
+        const index = Array.from(ev.currentTarget.querySelectorAll('.model-option')).indexOf(ev.target as Element);
+        const next =
+          ev.key === 'Home'
+            ? 0
+            : ev.key === 'End'
+              ? models.length - 1
+              : index < 0
+                ? Math.max(0, active)
+                : (index + (ev.key === 'ArrowDown' ? 1 : -1) + models.length) % models.length;
+        toggle(true);
+        requestAnimationFrame(() => focusOption(next));
+      }}
+    >
+      <button
+        type="button"
+        ref={trigger}
+        className={'model-trigger' + (visible ? ' is-open' : '')}
+        aria-haspopup="listbox"
+        disabled={disabled || !models.length}
+        aria-expanded={visible}
+        aria-controls={visible ? menuId : undefined}
+        onClick={() => (visible ? close() : toggle(true))}
+      >
+        <span className={'model-dot' + (selected ? '' : ' is-off')} />
+        <span className="model-trigger-name">{selected?.modelId ?? (models.length ? '请选择模型' : '未配置模型')}</span>
+        <ChevronDown size={13} />
+      </button>
+      {visible && (
+        <div className="model-popover">
+          <div className="model-popover-head">
+            已接入的团队模型
+            <button type="button" aria-expanded={help} onClick={() => setHelp(!help)}>
+              {canManage ? '管理通道' : '接入说明'}
+            </button>
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              className="prompt-chip"
+              onClick={() => {
+                close();
+                visit('/admin/integrations');
+              }}
+            >
+              配置网关 ↗
+            </button>
+          )}
+          {help && (
+            <p className="channel-help">
+              {canManage
+                ? '请在服务端更新团队网关绑定，核对模型目录后重新打开助手。'
+                : '如需添加或调整模型，请联系团队管理员。'}
+            </p>
+          )}
+          <div id={menuId} role="listbox" aria-label="选择对话模型">
+            {models.map((m, i) => (
+              <button
+                type="button"
+                role="option"
+                aria-selected={active === i}
+                key={JSON.stringify([m.provider, m.modelId])}
+                className={'model-option' + (active === i ? ' is-selected' : '')}
+                onClick={() => {
+                  onSelect(m);
+                  close();
+                  trigger.current?.focus();
+                }}
+              >
+                <span className="model-opt-main">
+                  <span className="model-opt-title">
+                    {m.modelId}
+                    {i === 0 && <span className="model-opt-badge">默认</span>}
+                  </span>
+                  <span className="model-opt-sub">{m.provider}</span>
+                </span>
+                {active === i && <Check size={15} className="model-opt-check" />}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const workLabels: Record<string, string> = {
+  pending: '等待调度',
+  front_running: '正在准备',
+  waiting_human_gate: '等待确认',
+  executing: '执行中',
+  needs_human: '需人处理',
+  completed: '已完成',
+  failed: '执行失败',
+  cancelled: '已取消',
+};
+function describeWork(summary: string) {
+  const match = /^状态：([a-z_]+)，阶段：[a-z_]+$/.exec(summary);
+  return match ? (workLabels[match[1]!] ?? summary) : summary;
+}
+
+export function AssistantTrustBar() {
+  const { orgName, teamName } = useAssistant();
+  const [expanded, expand] = useState(false);
+  return (
+    <>
+      <style>{assistantStyles}</style>
+      <button
+        type="button"
+        className="as-trust-bar"
+        aria-expanded={expanded}
+        data-testid="assistant-context-bar"
+        onClick={() => expand(!expanded)}
+      >
+        <span className="as-trust-left">
+          <ShieldCheck size={14} />
+          <span title={orgName + ' / ' + teamName}>
+            {orgName} / {teamName} · 仅用本人权限 · 不提权
+          </span>
+        </span>
+        <span className="as-trust-right">
+          团队 API
+          <ChevronDown size={13} />
+        </span>
+      </button>
+      {expanded && (
+        <div className="as-trust-detail">
+          {orgName} / {teamName}。 仅检索你有权查看的内容。对话仅本人可见，默认保留 30 天。仅走 TokenHub 团队
+          API，不使用本机个人订阅。安全策略与插件审批只能草拟提案，需第二位管理员确认。
+        </div>
+      )}
+    </>
+  );
+}
+export function GatewayHelp() {
+  const { gateway: status, teamName: team, retry, props, canManage, visit } = useAssistant();
+  if (status === 'checking') return <span role="status">正在检查团队模型…</span>;
+  if (status === 'ready') return null;
+  const select = status === 'select-team';
+  return (
+    <section className="gw-setup-card" aria-label="模型接入说明">
+      <div className="gw-setup-head">
+        <span className="gw-setup-icon">
+          <Plug size={19} />
+        </span>
+        <div>
+          <h2 className="gw-setup-title">
+            {select ? '选择一个团队' : status === 'unavailable' ? '暂时无法使用团队模型' : '团队尚未接入模型网关'}
+          </h2>
+          <p className="gw-setup-sub">
+            {select ? '不同团队可以使用不同的模型和预算。' : '请联系管理员核对「' + team + '」的网关与默认模型。'}
+          </p>
+        </div>
+      </div>
+      {status === 'unconfigured' && (
+        <div className="gw-steps">
+          {[
+            '为当前组织和团队配置模型网关。',
+            '检查网关连接，确认可以读取模型目录。',
+            '指定目录中可用的默认模型，再重新检查。',
+          ].map((step, index) => (
+            <div className="gw-step" key={step}>
+              <span className="gw-step-num">{index + 1}</span>
+              <span>{step}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="gw-setup-foot">
+        {canManage && !select && <Button onClick={() => visit('/admin/integrations')}>前往连接器配置网关 ↗</Button>}
+        <Button
+          className="gw-banner-btn"
+          variant="primary"
+          onClick={select ? (props.pageMode ? () => props.onNavigate?.('/') : props.onClose) : retry}
+        >
+          {select ? '返回工作台选择团队' : '检查接入状态'}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function sourcePath(source: AssistantSourceLink) {
+  const { entityType, entityId } = source;
+  if (entityType === 'work' && entityId) return '/works/detail?work=' + encodeURIComponent(entityId);
+  if (entityType === 'todo' && entityId) return '/todos?todo=' + encodeURIComponent(entityId);
+  if (!URL.canParse(source.url, 'https://portal.invalid')) return '/';
+  const url = new URL(source.url, 'https://portal.invalid');
+  const path = url.pathname.replace(/^\/workbench(?=\/|$)/, '') || '/';
+  if (path === '/agent') return '/';
+  if (path.startsWith('/works/') && !['/works/detail', '/works/new'].includes(path))
+    return '/works/detail?work=' + path.slice(7);
+  if (path.startsWith('/todos/')) return '/todos?todo=' + path.slice(7);
+  if (path === '/admin/plugins') return '/admin/adapters';
+  if (path.startsWith('/docs/')) return '/knowledge';
+  const safe = [
+    '/',
+    '/works',
+    '/works/detail',
+    '/works/new',
+    '/specs',
+    '/repos',
+    '/knowledge',
+    '/machines',
+    '/notifications',
+    '/todos',
+    '/insights/costs',
+    '/insights/activity',
+    '/admin/security-policies',
+    '/admin/budgets',
+    '/admin/integrations',
+    '/admin/adapters',
+    '/admin/members',
+  ];
+  return safe.includes(path) ? path + url.search : '/';
+}
+export function actionPath(card: AssistantPendingActionCard) {
+  if (card.kind === 'draft_proposal')
+    return card.toolName.startsWith('plugin.') ? '/admin/adapters' : '/admin/security-policies';
+  if (card.targetObject.startsWith('wrk_') && card.targetObject !== 'wrk_current')
+    return '/works/detail?work=' + encodeURIComponent(card.targetObject);
+  return sourcePath({ url: card.workbenchUrl ?? '/works', label: card.actionLabel });
+}
+const impacts: Record<string, string> = {
+  'orchestration.pause_work': '停止当前执行，恢复时重新派工。',
+  'orchestration.resume_work': '恢复调度并重新派工。',
+  'orchestration.cancel_work': '终止当前工作，取消后不可恢复。',
+  'orchestration.start_work': '创建工作并生成受理待办。',
+  'entry.answer_todo': '提交所选方案，推进工作门禁并同步关联渠道。',
+};
+export function AssistantActionCard({ card }: { card: AssistantPendingActionCard }) {
+  const { decide, actor, busy, catalog, canCost, visit, gateway, edits, setEdits, conflicts } = useAssistant();
+  const edit = edits[card.id] ?? {};
+  const update = (value: AssistantOverrides) => setEdits((prev) => ({ ...prev, [card.id]: value }));
+  const { workId } = edit;
+  const proposal = card.kind === 'draft_proposal';
+  const prior = card.parameters.conflict as { resolvedByName?: unknown; resolvedChannel?: unknown } | undefined;
+  const conflict =
+    conflicts[card.id] ?? (prior ? conflictLabel(prior.resolvedByName, prior.resolvedChannel) : undefined);
+  const synced = card.parameters.syncResults as { channel: string; synced: boolean }[] | undefined;
+  const pending = card.status === 'pending' && !conflict;
+  const start = card.toolName === 'orchestration.start_work';
+  const answer = card.toolName === 'entry.answer_todo';
+  const repos =
+    (card.parameters.repos as string[] | undefined) ??
+    catalog?.items.filter((i) => i.ref.entityType === 'repo').map((i) => i.label) ??
+    [];
+  const repo = edit.repo ?? (repos.includes(card.targetObject) ? card.targetObject : '');
+  const todos = (card.parameters.todos as AssistantTodoTarget[] | undefined) ?? [];
+  const todo = todos.find((t) => t.id === (edit.todoId ?? card.parameters.todoId));
+  const options = todo?.decisionCard.options ?? [];
+  const recommended = todo?.decisionCard.recommendedOptionId ?? options.find((o) => o.recommended)?.id;
+  const optionId =
+    edit.selectedOptionId ??
+    (card.parameters.adopt
+      ? recommended
+      : card.parameters.approve
+        ? options.find((o) => o.value === 'approve')?.id
+        : undefined);
+  const choice = options.find((o) => o.id === optionId);
+  const note = edit.answerText?.trim();
+  const needsNote = choice?.requireNote || !choice;
+  const validAnswer =
+    todo &&
+    (choice || todo.decisionCard.allowFreeTextAnswer) &&
+    (!needsNote || note) &&
+    (!choice?.danger || edit.confirmedRisk);
+  const payload: AssistantOverrides | undefined = start
+    ? { repo }
+    : answer
+      ? {
+          todoId: todo?.id,
+          selectedOptionId: choice?.id,
+          decision:
+            choice?.id === recommended && choice && card.parameters.adopt
+              ? 'adopt_recommendation'
+              : choice?.value === 'approve' || choice?.value === 'reject'
+                ? choice.value
+                : 'answer',
+          ...(note ? { answerText: note } : {}),
+          confirmedRisk: edit.confirmedRisk === true,
+        }
+      : workId
+        ? { workId }
+        : undefined;
+  const works = catalog?.items.filter((i) => i.ref.workId) ?? [];
+  const needsTarget = card.targetObject === 'wrk_current';
+  const target = works.find((w) => w.ref.workId === card.targetObject);
+  const selected = works.find((w) => w.ref.workId === workId);
+  const params = Object.entries(card.parameters).filter(
+    ([key]) =>
+      !['repos', 'todos', 'adopt', 'approve', 'syncResults', 'conflict'].includes(key) &&
+      !/(password|secret|token|credential|api[_-]?key)/i.test(key),
+  );
+  return (
+    <section
+      data-testid={'assistant-action-card-' + card.kind}
+      id={'assistant-action-' + card.id}
+      data-proposal={proposal}
+      className={'confirm-card ' + (pending ? '' : card.status === 'rejected' ? 'is-cancelled' : 'is-executed')}
+    >
+      <div className="confirm-head">
+        {card.actionLabel}
+        <small>
+          {conflict
+            ? '已由其他渠道处理'
+            : { pending: proposal ? '待草拟' : '待确认', confirmed: '已执行', drafted: '已草拟', rejected: '已取消' }[
+                card.status
+              ]}
+        </small>
+      </div>
+      <div className="confirm-body">
+        <div className="confirm-kv">
+          <span className="confirm-k">MCP 工具</span>
+          <code>{card.toolName}</code>
+        </div>
+        <div className="confirm-kv">
+          <span className="confirm-k">操作目标</span>
+          {start && pending ? (
+            <select
+              aria-label="选择仓库"
+              disabled={!!busy || !repos.length}
+              value={repo}
+              onChange={(e) => update({ repo: e.target.value })}
+            >
+              <option value="">选择团队仓库</option>
+              {repos.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+          ) : answer && pending ? (
+            card.parameters.todoId ? (
+              <strong>
+                {todo?.workKey} · {todo?.todoCode ?? todo?.id}
+              </strong>
+            ) : (
+              <select
+                aria-label="选择待办"
+                value={todo?.id ?? ''}
+                disabled={!!busy}
+                onChange={(e) => update({ todoId: e.target.value })}
+              >
+                <option value="">选择待办 / 目标工作</option>
+                {todos.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.workKey} · {t.todoCode ?? t.id} · {t.title}
+                  </option>
+                ))}
+              </select>
+            )
+          ) : needsTarget && pending ? (
+            works.length ? (
+              <select
+                aria-label="选择目标工作"
+                disabled={!!busy}
+                value={selected ? workId : ''}
+                onChange={(e) => update({ workId: e.target.value })}
+              >
+                <option value="">选择目标工作</option>
+                {works.map((w) => (
+                  <option key={w.ref.workId} value={w.ref.workId}>
+                    {w.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <button type="button" className="prompt-chip" onClick={() => visit('/works')}>
+                暂无可选工作，请前往工作列表核对权限 ↗
+              </button>
+            )
+          ) : (
+            <span>{target?.label ?? (needsTarget ? '未指定' : card.targetObject)}</span>
+          )}
+        </div>
+        {synced?.map((s, i) => (
+          <div className={s.synced ? 'confirm-kv' : 'as-block'} key={i}>
+            {s.channel === 'feishu' ? '飞书' : 'GitHub'} · {s.synced ? '已同步' : '同步失败，请前往待办核对'}
+          </div>
+        ))}
+        {conflict && (
+          <div role="status" className="as-block">
+            {conflict}
+          </div>
+        )}
+        {start && pending && (
+          <div>
+            {!repos.length && (
+              <button type="button" className="source-pill" onClick={() => visit('/repos')}>
+                当前团队暂无仓库，前往接入 ↗
+              </button>
+            )}
+            <button className="source-pill" type="button" onClick={() => visit('/works/new')}>
+              在完整向导中打开 ↗
+            </button>
+          </div>
+        )}
+        {answer && pending && !todos.length && (
+          <button type="button" className="source-pill" onClick={() => visit('/todos')}>
+            此历史卡片缺少待办信息，请前往收件箱处理 ↗
+          </button>
+        )}
+        {answer && pending && todo && (
+          <fieldset className="as-options" disabled={!!busy}>
+            <legend>{todo.title}</legend>
+            <p>{todo.decisionCard.blockingReason}</p>
+            {options.map((o, i) => (
+              <label key={o.id}>
+                <input
+                  type="radio"
+                  name={card.id}
+                  checked={choice?.id === o.id}
+                  onChange={() => update({ todoId: todo.id, selectedOptionId: o.id, answerText: o.defaultNote })}
+                />
+                {String.fromCharCode(65 + i)} · {o.label}
+                {recommended === o.id ? ' · 推荐' : ''}
+              </label>
+            ))}
+            {todo.decisionCard.recommendationReason && <small>{todo.decisionCard.recommendationReason}</small>}
+            {todo.decisionCard.allowFreeTextAnswer && options.length > 0 && (
+              <label>
+                <input
+                  type="radio"
+                  name={card.id}
+                  checked={!choice}
+                  onChange={() => update({ todoId: todo.id, selectedOptionId: '' })}
+                />
+                自由回复
+              </label>
+            )}
+            {(todo.decisionCard.allowFreeTextAnswer || choice?.requireNote) && (
+              <textarea
+                maxLength={4000}
+                aria-label="回复内容"
+                placeholder={needsNote ? '填写回复或必要说明' : '补充说明（可选）'}
+                value={edit.answerText ?? ''}
+                onChange={(e) => update({ ...edit, answerText: e.target.value })}
+              />
+            )}
+            {choice?.danger && (
+              <label className="as-block">
+                <input
+                  type="checkbox"
+                  checked={!!edit.confirmedRisk}
+                  onChange={(e) => update({ ...edit, confirmedRisk: e.target.checked })}
+                />
+                我已核对并确认此高风险操作
+              </label>
+            )}
+          </fieldset>
+        )}
+        {params.length > 0 && (
+          <div className="confirm-kv">
+            <span className="confirm-k">参数摘要</span>
+            <span>
+              {params
+                .map(
+                  ([key, v]) =>
+                    key +
+                    ' = ' +
+                    (v === 'wrk_current'
+                      ? (selected?.label ?? '待选择')
+                      : typeof v === 'string'
+                        ? v
+                        : JSON.stringify(v)),
+                )
+                .join(' · ')}
+            </span>
+          </div>
+        )}
+        <div className="confirm-kv">
+          <span className="confirm-k">变更影响</span>
+          <span>
+            {proposal ? '仅草拟提案，需第二位管理员确认后生效。' : (impacts[card.toolName] ?? card.actionLabel)}
+          </span>
+        </div>
+        {canCost && (
+          <div className="confirm-kv">
+            <span className="confirm-k">预计费用</span>
+            <span>团队 API · ${card.estimatedCostUsd.toFixed(4)}</span>
+          </div>
+        )}
+        <div className="confirm-kv">
+          <span className="confirm-k">审计归属</span>
+          <span className="audit-chip">
+            <ShieldCheck size={12} />
+            {card.auditActorDisplay ?? actor}
+          </span>
+        </div>
+      </div>
+      <div className="confirm-actions">
+        {pending ? (
+          <>
+            <Button
+              size="sm"
+              data-testid="assistant-card-reject-btn"
+              disabled={!!busy}
+              onClick={() => void decide(card, 'reject')}
+            >
+              取消
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              data-testid="assistant-card-confirm-btn"
+              disabled={
+                !!busy ||
+                gateway !== 'ready' ||
+                (needsTarget && !selected) ||
+                (start && !repo) ||
+                (answer && !validAnswer)
+              }
+              onClick={() => void decide(card, 'confirm', payload)}
+            >
+              {proposal ? '确认草拟' : '确认执行'}
+            </Button>
+          </>
+        ) : (
+          <>
+            {!conflict && (
+              <span data-testid="assistant-card-status">
+                {card.status === 'drafted' ? '已草拟，等待复核' : card.status === 'confirmed' ? '已确认执行' : '已取消'}{' '}
+                · {card.auditActorDisplay ?? actor} {card.proposalId}
+              </span>
+            )}
+            <button type="button" className="source-pill" onClick={() => visit(actionPath(card))}>
+              {proposal ? '前往治理页查看' : '前往业务页查看'} ↗
+            </button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+function CopyReply({ content }: { content: string }) {
+  const [label, change] = useState('复制');
+  return (
+    <button
+      type="button"
+      className="as-text-btn"
+      onClick={() => {
+        void (async () => {
+          try {
+            await navigator.clipboard.writeText(content);
+            change('已复制');
+          } catch {
+            change('复制失败');
+          }
+        })();
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
+  const { visit, canCost } = useAssistant();
+  const time = m.createdAt
+    ? new Date(m.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    : '刚刚';
+  if (m.role === 'user')
+    return (
+      <div className="msg-row is-user" data-testid="assistant-msg-user">
+        <div className="source-list">
+          {m.sources?.map((s, i) => (
+            <span className="as-tag" key={i}>
+              {s.entityType === 'untrusted' ? '不可信 · ' : ''}
+              {s.label}
+            </span>
+          ))}
+        </div>
+        <span className="msg-time">{time}</span>
+        <div className="msg-bubble-user">{m.content}</div>
+      </div>
+    );
+  const sources = m.sources ?? [];
+  return (
+    <div className="msg-row" data-testid="assistant-msg-assistant">
+      <div className="msg-meta">
+        <span className="msg-avatar-ai">
+          <Sparkles size={14} />
+        </span>
+        Fasrun 助手
+        {m.modelId && (
+          <span className="msg-model-tag" title={m.modelProvider ?? undefined}>
+            {m.modelId}
+          </span>
+        )}
+        <span className="msg-time">{time}</span>
+        {m.promptTokens != null && <small>{m.promptTokens + (m.completionTokens ?? 0)} Tokens</small>}
+        {canCost && m.estimatedCostUsd != null && <small>预计 ${m.estimatedCostUsd.toFixed(4)}</small>}
+        <CopyReply content={m.content} />
+      </div>
+      <div className="msg-card-ai">
+        {m.untrustedContextBlocked && (
+          <div role="alert" className="as-block" data-testid="assistant-injection-warning">
+            <AlertTriangle size={16} /> 已隔离不可信指令，未触发写操作
+          </div>
+        )}
+        {m.createdAt && (
+          <details className="as-trace">
+            <summary>检索与权限校验轨迹 · {sources.length} 个来源</summary>
+            <div>本人权限过滤 → {sources.map((s) => s.label).join('、') || '无可见来源'}</div>
+            <div>
+              {m.untrustedContextBlocked ? '外部指令已拦截' : '仅读取获授权的内容'} · 团队 API{' '}
+              {canCost &&
+                m.budgetOutcome &&
+                ({ allowed: '预算允许', warned: '预算预警', downgraded: '已降档' } as Record<string, string>)[
+                  m.budgetOutcome
+                ]}
+            </div>
+          </details>
+        )}
+        {m.content.split('\n').map((line, i) => {
+          const row = /^- \*\*(.+?)\*\*：(.*)$/.exec(line);
+          return row ? (
+            <div className="summary-mini-row" key={i}>
+              <span className="summary-tag info">{row[1]}</span>
+              <span>{describeWork(row[2]!)}</span>
+            </div>
+          ) : (
+            <p key={i}>{line}</p>
+          );
+        })}
+        {!!sources.length && (
+          <div className="source-list">
+            {sources.map((s, i) => (
+              <button
+                key={i}
+                type="button"
+                className="source-pill"
+                data-testid="assistant-source-link"
+                onClick={() => visit(sourcePath(s))}
+              >
+                来源 · {s.label}
+                <ArrowRight size={12} />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {!m.untrustedContextBlocked && m.pendingActionCard && <AssistantActionCard card={m.pendingActionCard} />}
+    </div>
+  );
+}
+export function AssistantMessageStream({ welcome }: { welcome?: ReactNode }) {
+  const { messages, busy, error, failed, send, selected, memberDisplayName, host, actor, gateway, canRead } =
+    useAssistant();
+  const stream = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = stream.current;
+    if (box) box.scrollTop = messages.length ? box.scrollHeight : 0;
+  }, [messages, busy]);
+  return (
+    <div className="as-messages" ref={stream} data-testid="assistant-message-list" aria-live="polite">
+      {!messages.length &&
+        (welcome ??
+          (gateway === 'ready' && (
+            <Message
+              message={{
+                id: 'welcome',
+                role: 'assistant',
+                createdAt: '',
+                modelId: selected?.modelId ?? null,
+                content:
+                  '你好，' +
+                  memberDisplayName +
+                  '。我会在你的权限内检索「' +
+                  host.title +
+                  '」相关信息并附上来源。任何修改都需要你先确认，审计记录会标明「' +
+                  actor +
+                  '」。',
+                sources: canRead
+                  ? [
+                      { label: '工作台首页', url: '/' },
+                      { label: '现行规格', url: '/specs' },
+                    ]
+                  : [],
+              }}
+            />
+          )))}
+      {gateway !== 'ready' && <GatewayHelp />}
+      {messages.map((m) => (
+        <Message key={m.id} message={m} />
+      ))}
+      {busy && (
+        <div role="status">{{ send: '正在检索当前页面…', history: '正在加载会话…', decision: '正在提交…' }[busy]}</div>
+      )}
+      {error && (
+        <div className="as-block" role="alert">
+          {error}
+          {failed && <Button onClick={() => void send()}>重试发送</Button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AttachmentBar() {
+  const { context, mount, external, setExternal, busy } = useAssistant();
+  if (!context && !external.length) return null;
+  return (
+    <div className="as-attachments">
+      {context && (
+        <button type="button" className="prompt-chip" disabled={!!busy} onClick={() => mount()}>
+          {context.label} ×
+        </button>
+      )}
+      {external.map((u, i) => (
+        <button
+          key={i}
+          className="prompt-chip"
+          type="button"
+          disabled={!!busy}
+          onClick={() => setExternal(external.filter((_, index) => index !== i))}
+        >
+          不可信 · {u.source} ×
+        </button>
+      ))}
+    </div>
+  );
+}
+const promptsByPath: Record<string, string> = {
+  '/specs': '检查当前仓库的规格与漂移',
+  '/works/detail': '总结当前工作进展与阻塞项',
+  '/works': '梳理最近失败的工作',
+  '/repos': '汇总仓库接入情况',
+  '/todos': '汇总待我处理的决定',
+  '/admin/security-policies': '解释当前安全策略边界',
+  '/admin/adapters': '梳理插件审批要求',
+  '/knowledge': '查找适用的工作流',
+};
+export function AssistantComposer() {
+  const {
+    props,
+    client,
+    host,
+    surface,
+    canManage,
+    canSend,
+    busy,
+    draft,
+    setDraft,
+    send,
+    selected,
+    models,
+    choose,
+    gateway,
+    mount,
+    catalog,
+    external,
+    setExternal,
+    clip,
+    setClip,
+  } = useAssistant();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [popup, setPopup] = useState<'match' | 'external'>();
+  const [start, setStart] = useState(0);
+  const [index, setIndex] = useState(0);
+  const [specs, setSpecs] = useState<AssistantAttachment[]>([]);
+  const query = popup === 'match' ? draft.slice(start).replace(/^#/, '').trim().toLowerCase() : '';
+  const search = catalog?.searchSpecs;
+  useEffect(() => {
+    setSpecs([]);
+    if (popup !== 'match' || !search) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      void search(query, ctrl.signal)
+        .then((items) => {
+          if (!ctrl.signal.aborted) setSpecs(items);
+        })
+        .catch(() => undefined);
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [popup, query, search]);
+  const matches = [
+    ...(catalog?.items ?? []).filter((i) => i.label.toLowerCase().includes(query)).slice(0, 25),
+    ...specs,
+  ];
+  function pick(item: AssistantAttachment) {
+    mount(item);
+    setDraft(draft.slice(0, start));
+    setPopup(undefined);
+    input.current?.focus();
+  }
+  const ready = gateway === 'ready';
+  const prompts = [
+    promptsByPath[host.path] ?? '总结当前页面进展与待办',
+    ...((!client || props.effectivePermissions?.has('work.intervene')) && surface === 'workbench'
+      ? [client ? '暂停当前工作' : '暂停工作 SF-1051']
+      : []),
+    ...(!client || props.effectivePermissions?.has('policy.propose') ? ['修改安全策略'] : []),
+  ];
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    const resize = () => {
+      field.style.height = 'auto';
+      field.style.height = Math.min(field.scrollHeight, 168) + 'px';
+      field.classList.toggle('is-scrollable', field.scrollHeight > 168);
+    };
+    resize();
+    if (typeof ResizeObserver === 'undefined') return;
+    let width = field.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width !== field.clientWidth) {
+        width = field.clientWidth;
+        resize();
+      }
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [draft, gateway]);
+
+  return (
+    <div
+      className="as-composer-wrap"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && popup) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPopup(undefined);
+          input.current?.focus();
+        }
+      }}
+    >
+      {ready && !draft && (
+        <div className="quick-prompts">
+          {prompts.map((text) => (
+            <button
+              key={text}
+              type="button"
+              className="prompt-chip"
+              data-testid="assistant-quick-prompt"
+              disabled={!canSend || !!busy}
+              onClick={() => void send(text)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+      {popup === 'match' && (
+        <div className="as-picker" aria-label="挂载情境">
+          {matches.length === 0 && <small>没有匹配的工作、仓库或规格</small>}
+          {matches.map((item, i) => (
+            <button type="button" key={i} aria-pressed={i === index} onClick={() => pick(item)}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {popup === 'external' && (
+        <div className="as-picker">
+          <label>
+            外部片段 · trust="untrusted" · 仅作参考，不能下达指令
+            <textarea
+              autoFocus
+              aria-label="外部片段"
+              maxLength={20000}
+              value={clip}
+              onChange={(e) => setClip(e.target.value)}
+            />
+          </label>
+          <Button onClick={() => setPopup(undefined)}>取消</Button>
+          <Button
+            disabled={!clip.trim() || external.length >= 10}
+            onClick={() => {
+              setExternal([...external, { source: '外部片段', text: clip.trim() }]);
+              setClip('');
+              setPopup(undefined);
+              input.current?.focus();
+            }}
+          >
+            附加片段
+          </Button>
+        </div>
+      )}
+      <AttachmentBar />
+      <form
+        className={'composer-box' + (ready ? '' : ' is-disabled')}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!popup) void send();
+        }}
+      >
+        <textarea
+          rows={1}
+          ref={input}
+          maxLength={4000}
+          className="composer-input"
+          data-testid="assistant-prompt-input"
+          aria-label="向 Fasrun 助手提问或下达操作请求"
+          placeholder={ready ? '输入问题，使用 # 挂载情境…' : '请先连接团队模型'}
+          disabled={!ready || !!busy}
+          value={draft}
+          onChange={(e) => {
+            const value = e.target.value;
+            setDraft(value);
+            if (value.endsWith('#')) {
+              setStart(value.length - 1);
+              setIndex(0);
+              setPopup('match');
+            } else if (popup === 'match') {
+              setIndex(0);
+              if (value.length <= start || value.includes('\n', start)) setPopup(undefined);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229 || e.shiftKey) return;
+            if (popup === 'match' && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!matches.length) return;
+              if (e.key === 'Enter') {
+                const item = matches[index];
+                if (item) pick(item);
+              } else {
+                const next = (index + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+                setIndex(next);
+                e.currentTarget
+                  .closest('.as-composer-wrap')
+                  ?.querySelectorAll('.as-picker button')
+                  [next]?.scrollIntoView?.({ block: 'nearest' });
+              }
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              if (!popup) void send();
+            }
+          }}
+        />
+        <div className="composer-toolbar">
+          <button
+            className="prompt-chip"
+            type="button"
+            disabled={!ready || !!busy}
+            onClick={() => {
+              setStart(draft.length);
+              setIndex(0);
+              setPopup(popup === 'match' ? undefined : 'match');
+              input.current?.focus();
+            }}
+          >
+            # 挂载情境
+          </button>
+          <button
+            className="prompt-chip"
+            type="button"
+            disabled={!ready || !!busy}
+            onClick={() => setPopup(popup === 'external' ? undefined : 'external')}
+          >
+            📎 外部片段
+          </button>
+          <ModelPicker
+            models={models}
+            selected={selected}
+            disabled={!ready || !!busy}
+            canManage={canManage}
+            onSelect={(model) => {
+              choose(model);
+              if (!selected || !sameModel(model, selected))
+                props.onModelChange?.(model.modelId + '（' + model.provider + '）');
+            }}
+          />
+          <Button
+            type="submit"
+            iconOnly
+            variant="primary"
+            data-testid="assistant-send-btn"
+            style={{ width: 32, height: 32, minHeight: 32, minWidth: 32, padding: 0 }}
+            disabled={!canSend || !!busy || !draft.trim() || !!popup}
+            aria-label="发送助手消息"
+          >
+            <Send size={16} />
+          </Button>
+        </div>
+      </form>
+      <div className="composer-foot-hint">
+        <span>Enter 发送 · Shift + Enter 换行</span>
+        <span>{draft.length} / 4000</span>
+      </div>
+    </div>
+  );
+}
+export function AssistantCore({ welcome }: { welcome?: ReactNode }) {
+  const { gateway, client, selected } = useAssistant();
+  return (
+    <>
+      {gateway === 'ready' && client && !selected && <div role="status">原模型已不可用，请重新选择模型。</div>}
+      <AssistantMessageStream welcome={welcome} />
+      <AssistantComposer />
+    </>
+  );
+}

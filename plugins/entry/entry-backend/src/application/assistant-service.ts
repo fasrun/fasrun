@@ -11,6 +11,7 @@ import {
   MIN_ASSISTANT_RETENTION_DAYS,
   SendAssistantMessageInputSchema,
   wrapUntrustedAssistantContext,
+  type AssistantTodoTarget,
   type AssistantBillingSummary,
   type AssistantContextRef,
   type AssistantConversationRecord,
@@ -81,6 +82,8 @@ export interface AssistantTeamApiUsageRecord {
 }
 
 export interface AssistantActionExecutionInput {
+  readonly actionId: string;
+  readonly teamId?: string | undefined;
   readonly orgId: string;
   readonly actorId: string;
   readonly actorDisplay: string;
@@ -109,12 +112,21 @@ export interface CreateContextAssistantServiceOptions {
     readonly contextRef?: AssistantContextRef;
     readonly teamId?: string;
   }) => Promise<readonly AssistantReadableItem[]>;
+  readonly answerTargets?: (input: {
+    orgId: string;
+    memberId: string;
+    teamId: string;
+    workId?: string;
+    todoId?: string;
+  }) => Promise<readonly AssistantTodoTarget[]>;
+  readonly repositories?: (orgId: string, teamId: string) => Promise<string[]>;
   readonly executeConfirmedAction: (input: AssistantActionExecutionInput) => Promise<AssistantActionExecutionResult>;
   readonly evaluateSecurityPolicy?: (
     input: AssistantSecurityPolicyCheckInput,
   ) => Promise<{ readonly allowed: boolean; readonly reason?: string }>;
   readonly evaluateBudget?: (input: AssistantBudgetCheckInput) => Promise<AssistantBudgetCheckResult>;
   readonly recordTeamApiUsage?: (usage: AssistantTeamApiUsageRecord) => Promise<void>;
+  readonly assertTeamAccess?: (orgId: string, memberId: string, teamId: string) => Promise<void>;
   readonly resolveMemberTeamId?: (orgId: string, memberId: string) => Promise<string | undefined>;
   readonly resolveRetentionDays?: (orgId: string) => Promise<number>;
   readonly workbenchBaseUrl?: string;
@@ -150,7 +162,8 @@ function safeTokenEqual(expected: string, actual: string): boolean {
  */
 function classifyUserIntent(userMessage: string, contextRef?: AssistantContextRef): ClassifiedIntent {
   const text = userMessage.trim();
-  const targetId = contextRef?.workId ?? contextRef?.entityId ?? 'wrk_current';
+  const targetId =
+    contextRef?.workId ?? (contextRef?.entityType === 'work' ? contextRef.entityId : undefined) ?? 'wrk_current';
 
   // 1) Dual-control operations: security policy changes & plugin approvals -> draft proposal ONLY!
   if (/(修改|变更|更新|新增|删除).{0,6}安全策略|(change|update|modify|propose).{0,12}security\s+policy/i.test(text)) {
@@ -180,12 +193,12 @@ function classifyUserIntent(userMessage: string, contextRef?: AssistantContextRe
     return {
       kind: 'draft_proposal',
       toolName: 'plugin.propose_approval',
-      requiredPermission: 'plugin.manage',
+      requiredPermission: 'plugin.approve',
       actionLabel: '草拟插件审批提议（需第二人确认）',
-      targetObject: contextRef?.entityId ?? 'plugin_candidate',
+      targetObject: contextRef?.entityId ?? '插件审批申请',
       parameters: { summary: text },
       estimatedCostUsd: 0.002,
-      workbenchPath: '/admin/plugins',
+      workbenchPath: '/admin/adapters',
     };
   }
 
@@ -199,7 +212,7 @@ function classifyUserIntent(userMessage: string, contextRef?: AssistantContextRe
       targetObject: targetId,
       parameters: { workId: targetId, reason: text },
       estimatedCostUsd: 0.001,
-      workbenchPath: `/workbench/works/${encodeURIComponent(targetId)}`,
+      workbenchPath: targetId === 'wrk_current' ? '/works' : `/works/detail?work=${encodeURIComponent(targetId)}`,
     };
   }
   if (/(取消|终止).{0,8}工作|cancel\s+work/i.test(text)) {
@@ -211,7 +224,7 @@ function classifyUserIntent(userMessage: string, contextRef?: AssistantContextRe
       targetObject: targetId,
       parameters: { workId: targetId, reason: text },
       estimatedCostUsd: 0.001,
-      workbenchPath: `/workbench/works/${encodeURIComponent(targetId)}`,
+      workbenchPath: targetId === 'wrk_current' ? '/works' : `/works/detail?work=${encodeURIComponent(targetId)}`,
     };
   }
   if (/(恢复|继续).{0,8}工作|resume\s+work/i.test(text)) {
@@ -223,7 +236,7 @@ function classifyUserIntent(userMessage: string, contextRef?: AssistantContextRe
       targetObject: targetId,
       parameters: { workId: targetId, reason: text },
       estimatedCostUsd: 0.001,
-      workbenchPath: `/workbench/works/${encodeURIComponent(targetId)}`,
+      workbenchPath: targetId === 'wrk_current' ? '/works' : `/works/detail?work=${encodeURIComponent(targetId)}`,
     };
   }
   if (/(发起|创建|启动).{0,6}(新)?工作|start\s+(a\s+)?work/i.test(text)) {
@@ -232,22 +245,21 @@ function classifyUserIntent(userMessage: string, contextRef?: AssistantContextRe
       toolName: 'orchestration.start_work',
       requiredPermission: 'work.create',
       actionLabel: '发起新工作',
-      targetObject: contextRef?.repo ?? contextRef?.entityId ?? 'project_default',
+      targetObject: contextRef?.repo ?? 'repo_required',
       parameters: { title: text, ...(contextRef?.teamId ? { teamId: contextRef.teamId } : {}) },
       estimatedCostUsd: 0.015,
-      workbenchPath: '/workbench/works/new',
+      workbenchPath: '/works/new',
     };
   }
-  if (/(回答|处理|批准).{0,6}(待办|提问|审批)|approve\s+(spec|pr|gate)|answer\s+todo/i.test(text)) {
+  if (/采纳推荐|(回答|处理|批准).{0,6}(待办|提问|问题|审批|规格)|approve\s+(spec|pr|gate)|answer\s+todo/i.test(text)) {
     return {
       kind: 'confirm_action',
       toolName: 'entry.answer_todo',
       requiredPermission: 'work.answer',
       actionLabel: '处理待办/回答澄清提问',
-      targetObject: contextRef?.entityId ?? targetId,
-      parameters: { todoId: contextRef?.entityId ?? targetId, answerText: text },
+      targetObject: 'todo_required',
       estimatedCostUsd: 0.001,
-      workbenchPath: '/workbench/todos',
+      workbenchPath: '/todos',
     };
   }
 
@@ -271,7 +283,20 @@ function estimateTokenUsage(
 
 function buildContextSourceLink(contextRef: AssistantContextRef, workbenchBaseUrl: string): AssistantSourceLink {
   const base = workbenchBaseUrl.replace(/\/+$/, '');
-  const path = contextRef.page.startsWith('/') ? contextRef.page : `/${contextRef.page}`;
+  const page = contextRef.page.replace(/^\/?workbench(?=\/|$)/, '');
+  const path = contextRef.workId
+    ? '/works/detail?work=' + encodeURIComponent(contextRef.workId)
+    : contextRef.entityType === 'todo'
+      ? '/todos'
+      : contextRef.entityType === 'spec'
+        ? '/specs?' + new URLSearchParams({ repo: contextRef.repo ?? '', q: contextRef.entityId ?? '' }).toString()
+        : contextRef.entityType === 'repo'
+          ? '/repos?repo=' + encodeURIComponent(contextRef.repo ?? '')
+          : contextRef.entityId?.startsWith('workflow:')
+            ? '/knowledge'
+            : page.startsWith('/')
+              ? page
+              : '/' + page;
   return {
     label: contextRef.entityId ? `当前情境 (${contextRef.entityId})` : `当前页面 (${contextRef.page})`,
     url: `${base}${path}`,
@@ -412,8 +437,13 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       const untrustedInjectionDetected = untrustedBlocks.some((b) => b.hasInjection);
 
       // 2) Enforce model security policies (model_provider + content_exclusion) and team_api budget BEFORE creating any conversation!
-      const teamId =
-        payload.contextRef.teamId ?? (await options.resolveMemberTeamId?.(input.orgId, input.actorId)) ?? input.orgId;
+      // Pin the resolved team for legacy clients too, so confirmation uses the same scope as discovery.
+      const scopedTeam = payload.contextRef.teamId ?? (await options.resolveMemberTeamId?.(input.orgId, input.actorId));
+      if (scopedTeam) {
+        await options.assertTeamAccess?.(input.orgId, input.actorId, scopedTeam);
+        payload.contextRef.teamId = scopedTeam;
+      }
+      const teamId = scopedTeam ?? input.orgId;
       const requestedProvider = payload.modelProvider ?? defaultProvider;
       const requestedModel = payload.modelId ?? defaultModel;
       const governance = await enforceModelGovernanceAndBudget({
@@ -489,7 +519,17 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         ownerMemberId: input.actorId,
         role: 'user',
         content: payload.message,
-        sources: [],
+        // Retain per-turn labels only. Never persist external text with the user's instructions.
+        sources: [
+          ...[payload.contextRef.workId, payload.contextRef.repo, payload.contextRef.entityId]
+            .filter((id, index, ids): id is string => !!id && ids.indexOf(id) === index)
+            .map((label) => ({ label, url: payload.contextRef.page, entityType: 'context' })),
+          ...(payload.untrustedContext ?? []).map(({ source }) => ({
+            label: source,
+            url: payload.contextRef.page,
+            entityType: 'untrusted',
+          })),
+        ],
         pendingActionCard: null,
         untrustedContextBlocked: false,
         modelProvider: null,
@@ -540,15 +580,54 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       let pendingActionCard: AssistantPendingActionCard | null = null;
       let replyContent: string;
 
-      if (intent.kind === 'confirm_action' || intent.kind === 'draft_proposal') {
+      if (!untrustedInjectionDetected && (intent.kind === 'confirm_action' || intent.kind === 'draft_proposal')) {
+        const indicatedWork =
+          payload.contextRef.workId ??
+          (payload.contextRef.entityType === 'work' ? payload.contextRef.entityId : undefined);
         const permDecision = await options.authorize({
           orgId: input.orgId,
           memberId: input.actorId,
           permission: intent.requiredPermission!,
           teamId,
-          resource: { toolName: intent.toolName, targetObject: intent.targetObject },
+          resource: {
+            toolName: intent.toolName,
+            targetObject: intent.toolName === 'entry.answer_todo' ? indicatedWork : intent.targetObject,
+          },
         });
-        if (!permDecision.allowed) {
+        const todoId = payload.contextRef.entityType === 'todo' ? payload.contextRef.entityId : undefined;
+        const workId = indicatedWork;
+        // A member may be authorized only for the works they triggered. Check each
+        // actual target instead of authorizing a placeholder or trusting the client.
+        const todos: AssistantTodoTarget[] | undefined = intent.toolName === 'entry.answer_todo' ? [] : undefined;
+        if (todos) {
+          const candidates =
+            (await options.answerTargets?.({
+              orgId: input.orgId,
+              memberId: input.actorId,
+              teamId,
+              ...(todoId ? { todoId } : workId ? { workId } : {}),
+            })) ?? [];
+          for (const t of candidates) {
+            if ((todoId && t.id !== todoId) || (!todoId && workId && t.workId !== workId)) continue;
+            const access = await options.authorize({
+              orgId: input.orgId,
+              memberId: input.actorId,
+              teamId,
+              permission: 'work.answer',
+              resource: { toolName: intent.toolName, targetObject: t.workId },
+            });
+            if (access.allowed) todos.push(t);
+          }
+        }
+        const bound = todos?.length === 1 && (todoId || workId) ? todos[0] : undefined;
+        const repos =
+          permDecision.allowed && intent.toolName === 'orchestration.start_work' && options.repositories
+            ? await options.repositories(input.orgId, teamId)
+            : undefined;
+        const target = bound?.id ?? intent.targetObject!;
+        if (todos && !todos.length) {
+          replyContent = '当前没有您有权处理的待办，请核对指派人、团队与审批角色。';
+        } else if (!todos && !permDecision.allowed) {
           replyContent = `您当前没有执行「${intent.actionLabel}」所需的权限（\`${intent.requiredPermission}\`）。助手严格遵循您的个人权限边界，不会提升权限或代为执行。`;
         } else {
           const actionId = newId('act');
@@ -558,8 +637,15 @@ export function createContextAssistantService(options: CreateContextAssistantSer
             kind: intent.kind,
             toolName: intent.toolName!,
             actionLabel: intent.actionLabel!,
-            targetObject: intent.targetObject!,
-            parameters: intent.parameters ?? {},
+            targetObject: target,
+            parameters: todos
+              ? {
+                  todos,
+                  ...(bound ? { todoId: bound.id, workId: bound.workId } : {}),
+                  adopt: /采纳推荐/.test(payload.message),
+                  approve: /批准/.test(payload.message),
+                }
+              : { ...intent.parameters, ...(repos ? { repos } : {}) },
             estimatedCostUsd: intent.estimatedCostUsd ?? 0.001,
             confirmationToken,
             requiresSecondApprover: intent.kind === 'draft_proposal',
@@ -569,7 +655,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
           replyContent =
             intent.kind === 'draft_proposal'
               ? `该操作涉及双重确认，助手无法直接生效。已为您草拟「${intent.actionLabel}」提议卡片，请确认后提交为待另一位安全管理员审批的提议。`
-              : `已生成「${intent.actionLabel}」操作确认卡片（对象：${intent.targetObject}）。在您显式确认之前，系统不会执行任何状态变更。`;
+              : `已生成「${intent.actionLabel}」操作确认卡片（对象：${bound?.todoCode ?? (target === 'todo_required' ? '请选择待办' : target === 'repo_required' ? '请选择仓库' : target === 'wrk_current' ? '请选择工作' : target)}）。在您显式确认之前，系统不会执行任何状态变更。`;
         }
       } else {
         const parts: string[] = [];
@@ -684,7 +770,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       const conversation = await options.repository.getConversationById(input.orgId, message.conversationId);
       if (!conversation || Date.parse(conversation.retentionExpiresAt) <= clock().getTime())
         throw new FasrunError(ErrorCodes.NOT_FOUND, '会话已过期。');
-      const card = message.pendingActionCard;
+      let card = message.pendingActionCard;
       if (!safeTokenEqual(card.confirmationToken, payload.confirmationToken)) {
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid confirmation token for assistant action card', {
           problemCode: 'entry.assistant_invalid_confirmation_token',
@@ -727,12 +813,72 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         };
       }
 
+      if (message.untrustedContextBlocked) throw new FasrunError(ErrorCodes.FORBIDDEN, '已隔离不可信指令。');
+      if (conversation.contextRef.teamId)
+        await options.assertTeamAccess?.(input.orgId, input.actorId, conversation.contextRef.teamId);
+      const overrides = payload.overrideParameters ?? {};
+      const invalid = (): never => {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请核对操作目标和确认参数。');
+      };
+      const only = (keys: string[]) => {
+        if (Object.keys(overrides).some((k) => !keys.includes(k))) invalid();
+      };
+      if (payload.workId !== undefined && (card.targetObject !== 'wrk_current' || overrides.workId)) invalid();
+      if (card.toolName === 'entry.answer_todo') {
+        only(['workId', 'todoId', 'decision', 'selectedOptionId', 'answerText', 'confirmedRisk']);
+        const targets = card.parameters.todos as AssistantTodoTarget[] | undefined;
+        const target = targets?.find((t) => t.id === (overrides.todoId ?? card.parameters.todoId));
+        if (
+          !target ||
+          (card.parameters.todoId && target.id !== card.parameters.todoId) ||
+          (overrides.workId && target.workId !== overrides.workId)
+        )
+          return invalid();
+        card = {
+          ...card,
+          targetObject: target.id,
+          parameters: {
+            ...overrides,
+            todoId: target.id,
+            workId: target.workId,
+            teamId: conversation.contextRef.teamId,
+          },
+        };
+      } else if (card.toolName === 'orchestration.start_work') {
+        only(['repo']);
+        const repo = overrides.repo ?? card.targetObject;
+        const repos = card.parameters.repos as string[] | undefined;
+        if (!repo || repo === 'repo_required' || (repos && !repos.includes(repo))) invalid();
+        card = {
+          ...card,
+          targetObject: repo,
+          parameters: { title: card.parameters.title, teamId: conversation.contextRef.teamId, repo },
+        };
+      } else if (card.targetObject === 'wrk_current') {
+        only(['workId']);
+        const workId = payload.workId ?? overrides.workId;
+        if (
+          !workId ||
+          workId === 'wrk_current' ||
+          !['orchestration.pause_work', 'orchestration.resume_work', 'orchestration.cancel_work'].includes(
+            card.toolName,
+          )
+        )
+          return invalid();
+        card = {
+          ...card,
+          targetObject: workId,
+          parameters: { ...card.parameters, workId },
+          workbenchUrl: workbenchBaseUrl + '/works/detail?work=' + encodeURIComponent(workId),
+        };
+      } else only([]);
+
       // Re-verify caller permission right before executing (NEVER escalate!).
       const requiredPermission =
         card.toolName === 'governance.propose_security_policy'
           ? 'policy.propose'
           : card.toolName === 'plugin.propose_approval'
-            ? 'plugin.manage'
+            ? 'plugin.approve'
             : card.toolName === 'orchestration.start_work'
               ? 'work.create'
               : card.toolName === 'entry.answer_todo'
@@ -743,7 +889,10 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         memberId: input.actorId,
         permission: requiredPermission,
         ...(conversation.contextRef.teamId ? { teamId: conversation.contextRef.teamId } : {}),
-        resource: { toolName: card.toolName, targetObject: card.targetObject },
+        resource: {
+          toolName: card.toolName,
+          targetObject: card.toolName === 'entry.answer_todo' ? card.parameters.workId : card.targetObject,
+        },
       });
       if (!permDecision.allowed) {
         throw new FasrunError(
@@ -753,20 +902,41 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         );
       }
 
-      const execResult = await options.executeConfirmedAction({
-        orgId: input.orgId,
-        actorId: input.actorId,
-        actorDisplay,
-        toolName: card.toolName,
-        targetObject: card.targetObject,
-        parameters: card.parameters,
-        requestId: input.requestId,
-      });
-
+      let execResult: AssistantActionExecutionResult;
+      try {
+        execResult = await options.executeConfirmedAction({
+          actionId: card.id,
+          teamId: conversation.contextRef.teamId,
+          orgId: input.orgId,
+          actorId: input.actorId,
+          actorDisplay,
+          toolName: card.toolName,
+          targetObject: card.targetObject,
+          parameters: card.parameters,
+          requestId: input.requestId,
+        });
+      } catch (error) {
+        if (error instanceof FasrunError && error.details.problemCode === 'entry.todo_already_resolved') {
+          const { resolvedByName, resolvedChannel } = error.details;
+          await options.repository.updateMessageActionCard(input.orgId, message.id, {
+            ...card,
+            status: 'rejected',
+            parameters: {
+              todoId: card.targetObject,
+              workId: card.parameters.workId,
+              conflict: { resolvedByName, resolvedChannel },
+            },
+          });
+        }
+        throw error;
+      }
       const finalStatus = card.kind === 'draft_proposal' ? 'drafted' : 'confirmed';
       const updatedCard: AssistantPendingActionCard = {
         ...card,
         status: finalStatus,
+        ...(execResult.result?.syncResults
+          ? { parameters: { ...card.parameters, syncResults: execResult.result.syncResults } }
+          : {}),
         executedAt: clock().toISOString(),
         auditActorDisplay: actorDisplay,
         ...(execResult.proposalId ? { proposalId: execResult.proposalId } : {}),
@@ -812,7 +982,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       // Hardcoded read-only boundary in Feishu: NEVER execute write actions; return workbench URL instead (R-entry-008.S2).
       const intent = classifyUserIntent(payload.question);
       if (intent.kind !== 'read_only') {
-        const targetPath = intent.workbenchPath ?? '/workbench';
+        const targetPath = intent.workbenchPath ?? '/';
         const workbenchUrl = `${workbenchBaseUrl}${targetPath}`;
         await options.audit.record(
           { orgId: input.orgId, actorId: payload.senderMemberId, requestId: input.requestId },
@@ -881,7 +1051,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         entityId: item.id,
       }));
       if (sources.length === 0) {
-        sources.push({ label: 'Fasrun 工作台', url: `${workbenchBaseUrl}/workbench` });
+        sources.push({ label: 'Fasrun 工作台', url: `${workbenchBaseUrl}/` });
       }
 
       const answer =

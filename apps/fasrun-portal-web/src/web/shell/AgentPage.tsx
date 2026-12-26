@@ -1,13 +1,18 @@
-import { useEffect, useState, useRef } from 'react';
-import { PanelLeft, Plus, Search, Send, Sparkles, Select, Button, useFasrunLocale, createMessages } from '@fasrun/ui';
-import type {
-  AssistantConversationRecord,
-  AssistantMessageRecord,
-  AssistantPendingActionCard,
-} from '@fasrun/plugin-entry-common';
+import { useEffect, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react';
+import { PanelLeft, Plus, Sparkles, Button, useFasrunLocale, createMessages } from '@fasrun/ui';
+import {
+  AssistantProvider,
+  AssistantCore,
+  AssistantTrustBar,
+  AttachmentBar,
+  useAssistant,
+  type AssistantHost,
+  type AssistantCatalog,
+  type ContextAssistantDrawerProps,
+  type AssistantAttachment,
+} from '@fasrun/plugin-entry-web';
 import type { PortalAuthSession } from '../../auth.js';
-import { portalApi, type TenantData, type WorkbenchSummary, type createAssistantClient } from '../api/portal-api.js';
-import { LoginRedirect } from '../api/login.js';
+import { portalApi, specSource, type TenantData, type WorkbenchSummary } from '../api/portal-api.js';
 
 const labels = createMessages({
   最近更新的工作: ['Recently updated work', '最近更新的工作'],
@@ -83,375 +88,353 @@ export function AgentEntry({ active, status, visit }: { active: boolean; status:
   );
 }
 
-type Client = ReturnType<typeof createAssistantClient>;
-type Gateway = Awaited<ReturnType<Client['gateway']>>;
-export function AgentPage({
-  session,
-  onSummary,
-  go,
-  openWork,
-  client,
-  active,
-  name,
-  report,
-  notify,
-}: {
+type BridgeProps = ContextAssistantDrawerProps & {
+  children: ReactNode;
   session: PortalAuthSession | undefined;
-  onSummary: (data: WorkbenchSummary | undefined) => void;
-  go: (path: string) => void;
-  openWork: (id: string) => void;
-  client: Client | undefined;
-  active: boolean;
-  name: string;
-  report: (state: AgentState | undefined) => void;
-  notify: (text: string, tone: 'error') => void;
-}) {
-  const locale = useFasrunLocale();
-  const msg = labels(locale);
-  const [context, setContext] = useState<Pick<TenantData, 'workList' | 'processes'>>();
+  query: string;
+  revision: number;
+  onSummary: (summary: WorkbenchSummary | undefined) => void;
+};
+export function AssistantBridge({ children, session, query, onSummary, revision, ...props }: BridgeProps) {
+  const [data, setData] = useState<TenantData>();
+  const [budget, setBudget] = useState<AssistantCatalog['budget']>();
+  const [failed, setFailed] = useState(false);
+  const { open, pageMode, currentPath = '/', currentPageTitle, workId, effectivePermissions: permissions } = props;
+  const costs = permissions?.has('cost.view') && permissions.has('insight.usage_view');
   useEffect(() => {
-    if (!active || !session || !session.permissions.includes('work.view')) return;
-    const controller = new AbortController();
-    const { signal } = controller;
+    if (!open || !session) return;
+    const ctrl = new AbortController();
+    const { signal } = ctrl;
+    setFailed(false);
     void portalApi
       .load(session, '/agent', null, signal)
-      .then((data) => {
+      .then((next) => {
         if (signal.aborted) return;
-        onSummary(data.summary);
-        setContext({
-          workList: data.workList
-            .slice()
-            .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
-            .slice(0, 3),
-          processes: data.processes.slice(0, 3),
-        });
-      })
-      .catch((error: unknown) => {
-        if (!signal.aborted && !(error instanceof LoginRedirect)) notify(msg('未能加载最近的工作与工作流。'), 'error');
-      });
-    return () => controller.abort();
-  }, [session, active, onSummary, notify, msg]);
-  const [gateway, setGateway] = useState<Gateway>();
-  const [history, setHistory] = useState<readonly AssistantConversationRecord[]>([]);
-  const [thread, setThread] = useState<AssistantConversationRecord>();
-  const [items, setItems] = useState<readonly AssistantMessageRecord[]>([]);
-  const [draft, setDraft] = useState('');
-  const [query, setQuery] = useState('');
-  const [modelKey, setModel] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [retry, reload] = useState(0);
-  const [collapsed, collapse] = useState(() => typeof window === 'undefined' || window.innerWidth < 1100);
-  useEffect(() => {
-    const resize = () => {
-      if (window.innerWidth <= 1100) collapse(true);
-    };
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
-  }, []);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const stream = useRef<HTMLDivElement>(null);
-  const models = gateway?.status === 'ready' ? gateway.models : [];
-  const key = (m: (typeof models)[number]) => JSON.stringify([m.provider, m.modelId]);
-  const selected = models.find((m) => key(m) === modelKey) ?? models[0];
-  const state = gateway?.status;
-  const label = msg(
-    !state
-      ? '正在连接'
-      : state === 'ready'
-        ? '网关已连接'
-        : state === 'unconfigured'
-          ? '团队尚未接入模型网关'
-          : state === 'select-team'
-            ? '请选择具体团队'
-            : '网关不可用',
-  );
-  const waiting = items.some((m) => m.pendingActionCard?.status === 'pending');
-  useEffect(() => {
-    report(busy ? '运行中' : waiting ? '待确认' : state && state !== 'ready' ? '离线' : undefined);
-  }, [busy, waiting, state, report]);
-  useEffect(() => {
-    if (!active) return;
-    if (!client) {
-      setGateway({ status: 'unavailable' });
-      return;
-    }
-    const controller = new AbortController();
-    const { signal } = controller;
-    setGateway(undefined);
-    void client
-      .gateway(signal)
-      .then((g) => {
-        if (!signal.aborted) setGateway(g);
+        setData(next);
+        if (pageMode) onSummary(next.summary);
       })
       .catch(() => {
-        if (!signal.aborted) setGateway({ status: 'unavailable' });
+        if (!signal.aborted) setFailed(true);
       });
-    void client
-      .history()
-      .then((rows) => {
-        if (!signal.aborted) setHistory(rows);
-      })
-      .catch((e: unknown) => {
-        if (!signal.aborted && !(e instanceof LoginRedirect)) notify(msg('无法加载对话，请重试。'), 'error');
-      });
-    return () => controller.abort();
-  }, [active, client, retry, msg, notify]);
-  useEffect(() => {
-    if (stream.current) stream.current.scrollTop = stream.current.scrollHeight;
-  }, [items, active]);
-  if (!active) return null;
-  const filtered = history.filter((c) => c.title.toLowerCase().includes(query.trim().toLowerCase()));
-  const hour = new Date().getHours();
-  const prompts = ['拆解工作计划', '总结当前进展', '查找相关规格'];
-  async function perform(task: (c: Client) => Promise<void>) {
-    if (busy || !client) return;
-    setBusy(true);
-    try {
-      await task(client);
-    } catch (err) {
-      if (!(err instanceof LoginRedirect)) notify(msg('操作失败，请重试。'), 'error');
-    } finally {
-      setBusy(false);
+    if (costs)
+      void portalApi
+        .quota(session, signal)
+        .then((row) => {
+          if (!signal.aborted)
+            setBudget(row ? { monthlyLimit: row.policy.monthlyLimit, usagePct: row.usagePct } : undefined);
+        })
+        .catch(() => {
+          if (!signal.aborted) setBudget(undefined);
+        });
+    return () => ctrl.abort();
+  }, [session, open, pageMode, revision, onSummary, costs]);
+  const catalog = useMemo<AssistantCatalog>(() => {
+    const items: AssistantAttachment[] = [];
+    if (data) {
+      for (const w of data.workList.slice().sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')))
+        items.push({
+          label: (w.workKey ?? w.id) + ' · ' + w.title,
+          ref: { entityType: 'work', workId: w.id, entityId: w.id, repo: w.repo ?? undefined },
+        });
+      for (const r of data.repos)
+        items.push({ label: r.repo, ref: { entityType: 'repo', entityId: r.repo, repo: r.repo } });
+      for (const flow of data.processes)
+        items.push({ label: '工作流 · ' + flow.name, ref: { entityId: 'workflow:' + flow.id } });
     }
+    return {
+      items,
+      budget: costs ? budget : undefined,
+      async searchSpecs(q, signal) {
+        if (!q || !data?.permissions.has('work.view')) return [];
+        const result = await specSource.search(q, 0, signal);
+        return result.items
+          .filter((s) => data.repos.some((r) => r.repo === s.repo))
+          .map((s) => ({
+            label: s.requirementId + ' · ' + s.title,
+            ref: { entityType: 'spec' as const, entityId: s.requirementId, repo: s.repo },
+          }));
+      },
+    };
+  }, [data, costs, budget]);
+  const last = useRef<AssistantHost>({ title: '助手工作区', path: '/agent' });
+  const params = new URLSearchParams(query || (typeof window === 'undefined' ? '' : window.location.search));
+  const repo = ['/specs', '/repos'].includes(currentPath) ? params.get('repo') : undefined;
+  const work = catalog.items.find(
+    (i) => i.ref.workId && (i.ref.workId === workId || i.label.startsWith(workId + ' · ')),
+  );
+  // Keep navigation state local: the assistant API receives only the page and selected entity.
+  const back = new URLSearchParams();
+  for (const key of ['tab', 'run', 'repo', 'todo', 'capability', 'template', 'node']) {
+    const value = params.get(key);
+    if (value) back.set(key, value);
   }
-  function start(c?: AssistantConversationRecord) {
-    if (busy) return;
-    if (window.innerWidth < 1100) collapse(true);
-    if (!c) {
-      setThread(undefined);
-      setItems([]);
-      setDraft('');
-      input.current?.focus();
-      return;
-    }
-    void perform(async (api) => {
-      const rows = await api.conversation(c.id);
-      setThread(c);
-      setItems(rows);
-      setDraft('');
-    });
-  }
-  function send() {
-    const message = draft.trim();
-    if (!message || !selected) return;
-    void perform(async (api) => {
-      const result = await api.send(message, '/agent', thread?.id, undefined, selected);
-      setThread(result.conversation);
-      setHistory((old) => [result.conversation, ...old.filter((c) => c.id !== result.conversation.id)]);
-      setItems((old) => [...old, result.userMessage, result.assistantMessage]);
-      setDraft('');
-    });
-  }
-  function decide(card: AssistantPendingActionCard, decision: 'confirm' | 'reject') {
-    void perform(async (api) => {
-      const result = await api.decide(card, decision);
-      setItems((old) =>
-        old.map((m) =>
-          m.pendingActionCard?.id === card.id ? { ...m, pendingActionCard: { ...card, status: result.status } } : m,
-        ),
-      );
-    });
-  }
+  if (workId) back.set('work', workId);
+  const todo = currentPath === '/todos' ? params.get('todo') : null;
+  const current: AssistantHost = {
+    path: currentPath,
+    returnUrl: currentPath + (back.size ? '?' + back.toString() : ''),
+    title: workId
+      ? '工作详情'
+      : currentPath === '/specs'
+        ? '现行规格'
+        : currentPath === '/admin/security-policies'
+          ? '安全策略治理'
+          : currentPageTitle,
+    attachment: workId
+      ? (work ?? { label: workId, ref: { entityType: 'work', workId, entityId: workId } })
+      : repo
+        ? { label: repo, ref: { entityType: 'repo', repo, entityId: repo } }
+        : todo
+          ? { label: todo, ref: { entityType: 'todo', entityId: todo } }
+          : undefined,
+  };
+  useLayoutEffect(() => {
+    if (!pageMode && open) last.current = current;
+  });
   return (
-    <section className="fr-agent" data-testid="agent-page" aria-label="Fasrun Agent" data-fasrun-form="">
-      {!collapsed && (
-        <aside>
-          <strong>
-            <Sparkles size={17} />
-            Fasrun Agent
-          </strong>
-          <Button disabled={busy} onClick={() => start()} variant="primary">
-            <Plus size={15} />
-            {msg('新建对话')}
-          </Button>
-          <label>
-            <Search size={15} />
-            <input
-              placeholder={msg('搜索历史对话')}
-              value={query}
-              aria-label={msg('搜索历史对话')}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <small>{msg('历史对话')}</small>
-          {filtered.length === 0 && <small>{msg('暂无对话')}</small>}
-          {filtered.map((c) => (
-            <button
-              key={c.id}
-              className="agent-thread"
-              aria-pressed={thread?.id === c.id}
-              disabled={busy}
-              onClick={() => start(c)}
-            >
-              {c.title}
-            </button>
-          ))}
-        </aside>
+    <AssistantProvider {...props} host={pageMode ? last.current : current} catalog={catalog}>
+      {children}
+      {failed && open && (
+        <span className="sr-only" role="status">
+          未能加载最近的工作与工作流。
+        </span>
       )}
-      <div className="agent-main">
-        <header>
-          <Button
-            iconOnly
-            variant="ghost"
-            aria-label={msg('历史对话')}
-            aria-expanded={!collapsed}
-            onClick={() => collapse(!collapsed)}
-          >
-            <PanelLeft size={16} />
-          </Button>
-          <b>{thread?.title ?? msg('新建对话')}</b>
-          <span data-ready={!!selected}>{label}</span>
-          {collapsed && (
-            <Button iconOnly aria-label={msg('新建对话')} disabled={busy} onClick={() => start()}>
-              <Plus size={16} />
-            </Button>
-          )}
-        </header>
-        <div className="agent-body" ref={stream}>
-          {!thread ? (
-            <div className="agent-greeting">
-              <h1>
-                <Sparkles size={24} />
-                {msg(hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好')}
-                {locale === 'en' ? ', ' : '，'}
-                {name}
-              </h1>
-              <p>{msg('结合现行规格、工作和执行记录，协助你推进研发任务。')}</p>
-            </div>
-          ) : (
-            <div role="log">
-              {items.map((item) => {
-                const card = item.pendingActionCard;
-                return (
-                  <article key={item.id} data-role={item.role}>
-                    <b>{item.role === 'user' ? name : 'Fasrun Agent'}</b>
-                    <p>{item.content}</p>
-                    {item.sources.map((src, i) => (
-                      <small key={i}>{src.label}</small>
-                    ))}
-                    {card && (
-                      <section>
-                        <b>
-                          {card.actionLabel} · {card.targetObject}
-                        </b>
-                        {card.requiresSecondApprover && <p>{msg('需要另一位管理员确认')}</p>}
-                        {card.status === 'pending' ? (
-                          <div>
-                            <Button
-                              disabled={busy || !selected || card.targetObject === 'wrk_current'}
-                              onClick={() => decide(card, 'confirm')}
-                            >
-                              {msg('确认')}
-                            </Button>
-                            <Button disabled={busy || !selected} onClick={() => decide(card, 'reject')}>
-                              {msg('拒绝')}
-                            </Button>
-                          </div>
-                        ) : (
-                          msg(card.status === 'rejected' ? '已拒绝' : card.status === 'drafted' ? '已起草' : '已确认')
-                        )}
-                      </section>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-          {busy && <p role="status">{msg('运行中')}…</p>}
-        </div>
-        <div className="agent-compose">
-          <div className="agent-box">
-            <textarea
-              aria-label={msg('向 Fasrun Agent 提问…')}
-              placeholder={selected ? msg('向 Fasrun Agent 提问…') : label}
-              ref={input}
-              value={draft}
-              maxLength={4000}
-              disabled={!selected || busy}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-            />
-            <div>
-              {selected ? (
-                <Select aria-label={msg('选择模型')} disabled={busy} value={key(selected)} onValueChange={setModel}>
-                  {models.map((m) => (
-                    <option key={key(m)} value={key(m)}>
-                      {m.modelId}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                <Button size="sm" disabled={!state} onClick={() => reload((r) => r + 1)}>
-                  {msg('重试')}
-                </Button>
-              )}
-              <Button
-                iconOnly
-                variant="primary"
-                aria-label={msg('发送')}
-                disabled={!selected || busy || !draft.trim()}
-                onClick={send}
-              >
-                <Send size={16} />
-              </Button>
-            </div>
-          </div>
-          {!thread && selected && (
-            <div className="agent-prompts">
-              {prompts.map((prompt) => (
-                <Button
-                  key={prompt}
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => {
-                    setDraft(msg(prompt));
-                    input.current?.focus();
-                  }}
-                >
-                  {msg(prompt)}
-                </Button>
-              ))}
-            </div>
-          )}
-          {!thread && context && (
-            <div className="agent-recent">
-              <section>
-                <h2>{msg('最近更新的工作')}</h2>
-                {!context.workList.length && <small>{msg('暂无工作')}</small>}
-                {context.workList.map((w) => (
-                  <button type="button" className="agent-thread" key={w.id} onClick={() => openWork(w.id)}>
-                    {w.title}
+    </AssistantProvider>
+  );
+}
+
+function timeInfo(value: string) {
+  const d = new Date(value),
+    now = new Date();
+  const days =
+    (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
+      Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) /
+    86400000;
+  const mins = Math.max(0, Math.floor((+now - +d) / 60000));
+  return {
+    group: days < 1 ? '今天' : days === 1 ? '昨天' : days < 7 ? '近 7 天' : '更早',
+    time:
+      mins < 1
+        ? '刚刚'
+        : mins < 60
+          ? mins + ' 分钟前'
+          : mins < 1440
+            ? Math.floor(mins / 60) + ' 小时前'
+            : Math.floor(mins / 1440) + ' 天前',
+  };
+}
+function History({ collapsed, show }: { collapsed: boolean; show: () => void }) {
+  const { history, historyError, retry, thread, pending, reset, busy, select } = useAssistant();
+  const [query, filter] = useState('');
+  const [only, toggle] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const focus = useRef(false);
+  useLayoutEffect(() => {
+    if (!collapsed && focus.current) {
+      search.current?.focus();
+      focus.current = false;
+    }
+  }, [collapsed]);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        e.key !== '/' ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.isComposing ||
+        e.defaultPrevented ||
+        (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable], [role=dialog]'))
+      )
+        return;
+      e.preventDefault();
+      if (collapsed) {
+        focus.current = true;
+        show();
+      } else search.current?.focus();
+    }
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [collapsed, show]);
+  const rows = history
+    .map((c) => ({ c, ...timeInfo(c.updatedAt), waiting: c.id === thread?.id ? pending : c.hasPendingAction }))
+    .filter(({ c, waiting }) => (!only || waiting) && c.title.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <aside hidden={collapsed} className="agent-history" data-testid="agent-history">
+      <Button variant="primary" disabled={!!busy} onClick={reset}>
+        <Plus size={14} />
+        新建对话
+      </Button>
+      <label>
+        <input
+          type="search"
+          aria-label="搜索历史对话"
+          placeholder="搜索历史对话"
+          ref={search}
+          value={query}
+          onChange={(e) => filter(e.target.value)}
+        />
+        <kbd>/</kbd>
+      </label>
+      <div>
+        {['全部', '待确认'].map((label, i) => (
+          <button type="button" key={label} aria-pressed={only === !!i} onClick={() => toggle(!!i)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="agent-threads">
+        {historyError ? <Button onClick={retry}>重新加载会话</Button> : !rows.length && <small>暂无对话</small>}
+        {['今天', '昨天', '近 7 天', '更早'].map((group) => {
+          const list = rows.filter((r) => r.group === group);
+          return (
+            list.length > 0 && (
+              <section key={group}>
+                <h3>{group}</h3>
+                {list.map(({ c, time, waiting }) => (
+                  <button
+                    type="button"
+                    key={c.id}
+                    aria-current={thread?.id === c.id}
+                    disabled={!!busy}
+                    onClick={() => void select(c)}
+                  >
+                    <strong>
+                      {waiting && <span aria-label="待确认">● </span>}
+                      {c.title}
+                    </strong>
+                    <small>
+                      {c.surface === 'admin' ? '管理台' : '工作台'} ·{' '}
+                      {c.contextRef.repo ?? c.contextRef.entityId ?? c.contextRef.page} · {time}
+                    </small>
                   </button>
                 ))}
               </section>
-              <section>
-                <h2>{msg('工作流')}</h2>
-                {!context.processes.length && <small>{msg('暂无工作流')}</small>}
-                {context.processes.map((flow) => (
-                  <button type="button" className="agent-thread" key={flow.id} onClick={() => go('/knowledge')}>
-                    {flow.name}
-                  </button>
-                ))}
-              </section>
-            </div>
-          )}
-          {!thread && history.length > 0 && (
-            <section>
-              <h2>{msg('最近对话')}</h2>
-              {history.slice(0, 4).map((c) => (
-                <button className="agent-thread" key={c.id} onClick={() => start(c)} disabled={busy}>
-                  {c.title}
+            )
+          );
+        })}
+      </div>
+      <small>对话仅本人可见 · 默认保留 30 天</small>
+    </aside>
+  );
+}
+function Welcome() {
+  const { catalog, setDraft, mount, busy, memberDisplayName } = useAssistant();
+  const items = catalog?.items ?? [];
+  return (
+    <div className="agent-welcome">
+      <Sparkles size={26} />
+      <h2>你好，{memberDisplayName}</h2>
+      <p>挂载工作、仓库或规格开始。修改操作会先请你确认。</p>
+      <div>
+        {['汇总当前工作进度', '列出待办与阻塞原因', '发起新工作', '草拟变更安全策略'].map((q) => (
+          <button type="button" key={q} disabled={!!busy} onClick={() => setDraft(q)}>
+            {q}
+          </button>
+        ))}
+      </div>
+      {[items.filter((i) => i.ref.workId), items.filter((i) => i.ref.entityId?.startsWith('workflow:'))].map(
+        (list, i) =>
+          list.length > 0 && (
+            <section key={i}>
+              <h3>{i ? '工作流' : '最近更新的工作'}</h3>
+              {list.slice(0, 3).map((item) => (
+                <button type="button" key={item.ref.entityId} disabled={!!busy} onClick={() => mount(item)}>
+                  # {item.label}
                 </button>
               ))}
             </section>
-          )}
+          ),
+      )}
+    </div>
+  );
+}
+function SessionInfo() {
+  const { messages, thread, canCost, catalog, context, external, conflicts } = useAssistant();
+  const tokens = messages.reduce((n, m) => n + (m.promptTokens ?? 0) + (m.completionTokens ?? 0), 0);
+  const cost = messages.reduce((n, m) => n + (m.estimatedCostUsd ?? 0), 0);
+  const budget = catalog?.budget;
+  const cards = messages.flatMap((m) =>
+    m.pendingActionCard && !m.untrustedContextBlocked ? [m.pendingActionCard] : [],
+  );
+  return (
+    <aside data-testid="agent-info" className="agent-info">
+      <section>
+        <h3>挂载情境</h3>
+        {!context && !external.length && <small>输入 # 挂载情境</small>}
+        <AttachmentBar />
+      </section>
+      <section>
+        <h3>TokenHub · 团队 API</h3>
+        <strong>{tokens.toLocaleString()} tokens</strong>
+        {canCost && <p>本会话预计费用 ${cost.toFixed(4)}</p>}
+        {canCost && budget && (
+          <label>
+            月度预算 ${budget.monthlyLimit} · {Math.round(budget.usagePct)}%
+            <progress max={100} value={budget.usagePct} />
+          </label>
+        )}
+      </section>
+      <section>
+        <h3>操作与提案 · {cards.length}</h3>
+        {cards.map((card) => (
+          <button
+            type="button"
+            key={card.id}
+            onClick={() =>
+              document.getElementById('assistant-action-' + card.id)?.scrollIntoView?.({ block: 'center' })
+            }
+          >
+            {card.actionLabel} ·{' '}
+            {conflicts[card.id] ??
+              { pending: '待确认', confirmed: '已确认', rejected: '已取消', drafted: '已草拟' }[card.status]}
+          </button>
+        ))}
+      </section>
+      <small>
+        仅本人可见 ·{' '}
+        {thread
+          ? '剩余 ' + Math.max(0, Math.ceil((Date.parse(thread.retentionExpiresAt) - Date.now()) / 86400000)) + ' 天'
+          : '默认保留 30 天'}
+        <br />
+        飞书 @Fasrun 仅支持只读问答。
+      </small>
+    </aside>
+  );
+}
+export function AgentPage() {
+  const { visit, host, thread } = useAssistant();
+  const [left, collapse] = useState(() => typeof window !== 'undefined' && window.innerWidth < 800);
+  const [right, hide] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1200);
+  useEffect(() => {
+    function resize() {
+      if (window.innerWidth < 1200) hide(true);
+      if (window.innerWidth < 800) collapse(true);
+    }
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  const dest = host.path === '/agent' ? '/' : (host.returnUrl ?? host.path);
+  return (
+    <section data-testid="agent-page" className="fr-agent">
+      <History collapsed={left} show={() => collapse(false)} />
+      <div className="agent-main">
+        <div className="agent-top">
+          <button type="button" aria-expanded={!left} aria-label="切换历史对话" onClick={() => collapse(!left)}>
+            <PanelLeft size={16} />
+          </button>
+          <strong>{thread?.title ?? 'Fasrun 助手'}</strong>
+          <Button size="sm" data-testid="agent-companion" onClick={() => visit(dest)}>
+            伴随抽屉模式
+          </Button>
+          <button type="button" aria-expanded={!right} onClick={() => hide(!right)}>
+            会话信息
+          </button>
         </div>
+        <AssistantTrustBar />
+        <AssistantCore welcome={<Welcome />} />
       </div>
+      {!right && <SessionInfo />}
     </section>
   );
 }

@@ -41,6 +41,31 @@ afterEach(() => {
 });
 
 describe('TC-UI-010 · R-entry-011.S1/S2', () => {
+  it('keeps the draft between the companion and the workspace, with independent / and command search', () => {
+    const { find, click, unmount } = mount();
+    try {
+      click('topbar-assistant-btn');
+      const field = find('assistant-prompt-input')!;
+      act(() => {
+        Reflect.set(HTMLTextAreaElement.prototype, 'value', '待确认草稿', field);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      click('assistant-expand');
+      expect(find('context-assistant-drawer')).toBeNull();
+      expect(find('agent-page')).toBeTruthy();
+      expect((find('assistant-prompt-input') as HTMLTextAreaElement).value).toBe('待确认草稿');
+      key('/');
+      expect(document.activeElement).toBe(find('agent-history')?.querySelector('input'));
+      key('k', true);
+      expect(find('command-palette-modal')).toBeTruthy();
+      key('Escape');
+      click('agent-companion');
+      expect(find('context-assistant-drawer')).toBeTruthy();
+      expect((find('assistant-prompt-input') as HTMLTextAreaElement).value).toBe('待确认草稿');
+    } finally {
+      unmount();
+    }
+  });
   it('announces Agent status changes and opens the standalone page from the navigation row', () => {
     const element = document.createElement('div');
     const root = createRoot(element);

@@ -1,5 +1,24 @@
 // @fasrun/plugin-entry-web: B1/B2/B7/B16/B17/B18 Personal Workbench Frontend Plugin (SF-7 T008, D-8, R-entry-006).
 export {
+  AssistantProvider,
+  useAssistant,
+  type AssistantAttachment,
+  type AssistantCatalog,
+  type AssistantHost,
+  type AssistantClient,
+  type AssistantState,
+} from './assistant-session.js';
+export {
+  AssistantCore,
+  AssistantTrustBar,
+  AssistantMessageStream,
+  AssistantComposer,
+  AssistantActionCard,
+  GatewayHelp,
+  AttachmentBar,
+  actionPath,
+} from './assistant-core.js';
+export {
   AssistantPlaceholderDrawer,
   ContextAssistantDrawer,
   type AssistantDrawerMessageItem,

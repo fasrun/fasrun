@@ -132,6 +132,7 @@ import {
 } from '@fasrun/plugin-entry-backend';
 import {
   FeishuQaRequestInputSchema,
+  AssistantOverridesSchema,
   mapWorkStatusToMcpTaskStatus,
   tagUntrustedField,
 } from '@fasrun/plugin-entry-common';
@@ -3945,8 +3946,60 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
 
   // --- Context-Aware Assistant (B7) & Feishu Read-Only Q&A (SF-8 T009, D-9, R-entry-008) ---
+  function mergeApproverIds(
+    work: WorkRecord,
+    roles: Awaited<ReturnType<typeof rbacRepo.listAllActiveRoleAssignments>>,
+  ) {
+    return [
+      ...new Set(
+        roles
+          .filter(
+            (r) =>
+              r.roleCode === 'merge_approver' &&
+              r.memberId !== work.triggerMemberId &&
+              ((r.scopeType === 'organization' && r.scopeRefId === work.orgId) ||
+                (r.scopeType === 'team' && r.scopeRefId === work.teamId) ||
+                (r.scopeType === 'project' && r.scopeRefId === work.projectId)),
+          )
+          .map((r) => r.memberId),
+      ),
+    ];
+  }
   const assistantRepo = createEntryAssistantRepository(entryDb);
   const assistantService = createContextAssistantService({
+    async assertTeamAccess(orgId, memberId, teamId) {
+      const { teams } = await machineTeams(orgId, memberId);
+      if (!teams.some((team) => team.id === teamId))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '当前账号无权使用该团队助手。');
+    },
+    async repositories(orgId, teamId) {
+      return (await knowledgeRepo.listRepoSettings(orgId)).filter((r) => r.teamId === teamId).map((r) => r.repo);
+    },
+    async answerTargets({ orgId, teamId, memberId, workId, todoId }) {
+      const pending = await todoNotificationService.listTodos({
+        orgId,
+        memberId,
+        teamId,
+        status: 'pending',
+        ...(workId ? { workId } : {}),
+      });
+      const candidates = pending.filter((t) => (!todoId || t.id === todoId) && t.assigneeMemberIds.includes(memberId));
+      if (!candidates.length) return [];
+      const works = new Map((await orchestrationRepository.listWorks(orgId, { teamId })).map((w) => [w.id, w]));
+      const visibility = await machineTeams(orgId, memberId);
+      const roles = candidates.some((t) => t.kind === 'merge_approval')
+        ? await rbacRepo.listAllActiveRoleAssignments(orgId)
+        : [];
+      return candidates.flatMap(({ id, todoCode, title, workId, kind, decisionCard }) => {
+        const work = works.get(workId);
+        if (!work || !canViewWork(work, { ...visibility, memberId, teamId })) return [];
+        if (kind === 'merge_approval') {
+          const eligible = mergeApproverIds(work, roles);
+          if (work.triggerMemberId === memberId || (eligible.length && !eligible.includes(memberId))) return [];
+        }
+        return [{ id, ...(todoCode ? { todoCode } : {}), title, workId, workKey: work.workKey, kind, decisionCard }];
+      });
+    },
     repository: assistantRepo,
     audit,
     workbenchBaseUrl,
@@ -4109,14 +4162,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         now,
       });
     },
-    listReadableItems: async ({ orgId, query, contextRef, memberId }) => {
+    listReadableItems: async ({ orgId, query, contextRef, memberId, teamId }) => {
       const [works, todos, activePolicies, budgets, guidelines] = await Promise.all([
-        orchestrationRepository.listWorks(orgId),
+        orchestrationRepository.listWorks(orgId, teamId ? { teamId } : undefined),
         todoNotificationService.listTodos({
           orgId,
           status: 'pending',
           ...(memberId ? { memberId } : {}),
-          ...(contextRef?.teamId ? { teamId: contextRef.teamId } : {}),
+          ...(teamId ? { teamId } : {}),
         }),
         securityPolicyService.listActivePolicies(orgId),
         governanceBudgetService.listBudgetUsageSummaries(orgId),
@@ -4125,13 +4178,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
       const allItems: AssistantReadableItem[] = [];
       for (const w of works) {
-        if (contextRef?.teamId && w.teamId !== contextRef.teamId) continue;
+        if (teamId && w.teamId !== teamId) continue;
         allItems.push({
           id: w.id,
           entityType: 'work',
           title: w.title,
           summary: `状态：${w.status}，阶段：${w.phase}`,
-          url: `/workbench/works/${encodeURIComponent(w.id)}`,
+          url: `/works/detail?work=${encodeURIComponent(w.id)}`,
           requiredPermission: 'work.view',
           ...(w.teamId ? { teamId: w.teamId } : {}),
         });
@@ -4142,7 +4195,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           entityType: 'todo',
           title: t.title,
           summary: `待办类型：${t.kind}，状态：${t.status}`,
-          url: `/workbench/todos/${encodeURIComponent(t.id)}`,
+          url: '/todos',
           requiredPermission: 'work.view',
           teamId: t.teamId,
         });
@@ -4158,22 +4211,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         });
       }
       for (const b of budgets) {
+        if (b.policy.scopeType !== 'organization' && !(b.policy.scopeType === 'team' && b.policy.scopeRefId === teamId))
+          continue;
         allItems.push({
           id: b.policy.id,
           entityType: 'usage',
           title: `预算使用：${b.policy.scopeType} (${b.policy.currency})`,
-          summary: `Team API 消耗 $${b.teamApiSpendUsd.toFixed(2)} / $${b.policy.monthlyLimit.toFixed(2)} (${b.usagePct.toFixed(1)}%)`,
+          summary: '请前往预算页查看授权范围内的团队 API 用量。',
           url: '/admin/budgets',
           requiredPermission: 'cost.view',
         });
       }
       for (const g of guidelines) {
+        if (g.teamId && g.teamId !== teamId) continue;
         allItems.push({
           id: g.id,
           entityType: 'knowledge',
           title: g.title,
           summary: g.contentMarkdown.slice(0, 120),
-          url: '/workbench/knowledge',
+          url: '/knowledge',
           requiredPermission: 'work.view',
         });
       }
@@ -4214,8 +4270,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     executeConfirmedAction: async (actionInput) => {
       const base = workbenchBaseUrl.replace(/\/$/, '');
-      const nowIso = (options.entryClock ? options.entryClock() : new Date()).toISOString();
-
       if (
         actionInput.toolName === 'orchestration.pause_work' ||
         actionInput.toolName === 'orchestration.cancel_work' ||
@@ -4225,38 +4279,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           typeof actionInput.parameters['workId'] === 'string'
             ? actionInput.parameters['workId']
             : actionInput.targetObject;
-        const work = await orchestrationRepository.findWorkById(actionInput.orgId, workId);
-        if (!work) {
-          throw new FasrunError(ErrorCodes.NOT_FOUND, `Work "${workId}" not found`, {
-            workId,
-            problemCode: 'orchestration.work_not_found',
-          });
-        }
-        const nextStatus =
+        const work = await requireVisibleWork(actionInput.orgId, workId, actionInput.actorId, actionInput.teamId);
+        const action =
           actionInput.toolName === 'orchestration.pause_work'
-            ? 'waiting_human_gate'
+            ? 'pause'
             : actionInput.toolName === 'orchestration.cancel_work'
-              ? 'cancelled'
-              : 'executing';
-        await orchestrationRepository.updateWork({
-          orgId: actionInput.orgId,
-          workId: work.id,
-          status: nextStatus,
-          ...(nextStatus === 'waiting_human_gate'
-            ? {
-                pendingHumanItems: [
-                  ...work.pendingHumanItems,
-                  {
-                    id: newId('phi'),
-                    kind: 'late_message' as const,
-                    assigneeMemberId: actionInput.actorId,
-                    summary: `已由 ${actionInput.actorDisplay} 暂停工作`,
-                    createdAt: nowIso,
-                  },
-                ],
-              }
-            : {}),
+              ? 'cancel'
+              : 'resume';
+        await lifecycle.intervene({
+          action,
+          orgId: work.orgId,
+          workId,
+          teamId: work.teamId ?? null,
+          actorId: actionInput.actorId,
+          requestId: actionInput.requestId,
         });
+        const nextStatus = (await orchestrationRepository.findWorkById(work.orgId, workId))?.status;
         await audit.record(
           {
             orgId: actionInput.orgId,
@@ -4264,7 +4302,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             actorDisplay: actionInput.actorDisplay,
             requestId: actionInput.requestId,
           },
-          `orchestration.work_${nextStatus === 'waiting_human_gate' ? 'paused' : nextStatus}`,
+          'orchestration.work_' + { pause: 'paused', cancel: 'cancelled', resume: 'resumed' }[action],
           {
             workId: work.id,
             viaAssistant: true,
@@ -4274,7 +4312,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         );
         return {
           executed: true,
-          workbenchUrl: `${base}/workbench/works/${encodeURIComponent(work.id)}`,
+          workbenchUrl: `${base}/works/detail?work=${encodeURIComponent(work.id)}`,
           result: { workId: work.id, status: nextStatus },
         };
       }
@@ -4315,67 +4353,111 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
 
       if (actionInput.toolName === 'orchestration.start_work') {
-        const memberTeams = await identityDirectoryRepo.listTeamsForMember(actionInput.orgId, actionInput.actorId);
-        const teamId =
-          typeof actionInput.parameters['teamId'] === 'string'
-            ? actionInput.parameters['teamId']
-            : (memberTeams[0]?.id ?? actionInput.orgId);
+        const teamId = actionInput.teamId;
+        if (!teamId) throw new FasrunError(ErrorCodes.FORBIDDEN, '请选择团队。');
         const title =
           typeof actionInput.parameters['title'] === 'string' ? actionInput.parameters['title'] : '助手发起的新工作';
-        const target = githubRepo.safeParse(actionInput.targetObject);
-        const binding = target.success ? await knowledgeRepo.getRepoSetting(actionInput.orgId, target.data) : undefined;
-        if (target.success && (!binding || binding.teamId !== teamId))
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库与团队不匹配');
-        const created = await teamOrchestrationService.createWorkFromWorkbench({
-          orgId: actionInput.orgId,
-          triggerMemberId: actionInput.actorId,
-          requestId: actionInput.requestId,
-          payload: {
-            teamId,
-            projectId: binding?.id ?? 'prj_assistant',
-            repo: binding?.repo ?? 'org/assistant-work',
-            workType: 'feature',
-            title,
-            goal: title,
-            callMode: 'team_api',
-            maxReplans: 2,
+        const binding = await knowledgeRepo.getRepoSetting(actionInput.orgId, actionInput.targetObject);
+        if (!binding || binding.teamId !== teamId) throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库与团队不匹配');
+        const created = await withOrganizationLock(
+          orchestrationDb,
+          actionInput.orgId,
+          'workbench:' + actionInput.actionId,
+          async (db) => {
+            const result = await workIntake(db).createWorkFromWorkbench({
+              idempotencyKey: actionInput.actionId,
+              orgId: actionInput.orgId,
+              triggerMemberId: actionInput.actorId,
+              requestId: actionInput.requestId,
+              payload: {
+                teamId,
+                projectId: binding.id,
+                repo: binding.repo,
+                workType: 'feature',
+                title,
+                goal: title,
+                callMode: 'team_api',
+                maxReplans: 2,
+              },
+            });
+            if (!result.deduplicated)
+              await notifyIntake(db('entry'), result.work, teamId, actionInput.requestId, title);
+            return result;
           },
-        });
+        );
         return {
           executed: true,
-          workbenchUrl: `${base}/workbench/works/${encodeURIComponent(created.work.id)}`,
+          workbenchUrl: `${base}/works/detail?work=${encodeURIComponent(created.work.id)}`,
           result: { workId: created.work.id, status: created.work.status },
         };
       }
 
       if (actionInput.toolName === 'entry.answer_todo') {
-        const todoId =
-          typeof actionInput.parameters['todoId'] === 'string'
-            ? actionInput.parameters['todoId']
-            : actionInput.targetObject;
-        const answerText =
-          typeof actionInput.parameters['answerText'] === 'string' ? actionInput.parameters['answerText'] : '已确认';
-        await todoNotificationService.resolveTodo({
+        const params = { ...actionInput.parameters };
+        delete params.teamId;
+        const answer = AssistantOverridesSchema.parse(params);
+        const todo = await todoNotificationService.getTodo(actionInput.orgId, actionInput.targetObject);
+        if (
+          !todo ||
+          todo.teamId !== actionInput.teamId ||
+          todo.workId !== answer.workId ||
+          !todo.assigneeMemberIds.includes(actionInput.actorId)
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '当前待办不在您的处理范围。');
+        const work = await requireVisibleWork(actionInput.orgId, todo.workId, actionInput.actorId, todo.teamId);
+        if (todo.kind === 'merge_approval' && work.triggerMemberId === actionInput.actorId)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '工作触发人不能单独批准合并');
+        const card = todo.decisionCard;
+        const recommended = card.recommendedOptionId ?? card.options.find((o) => o.recommended)?.id;
+        const selected =
+          answer.selectedOptionId ?? (answer.decision === 'adopt_recommendation' ? recommended : undefined);
+        const option = card.options.find((o) => o.id === selected);
+        const note = answer.answerText;
+        const decision =
+          answer.decision ?? (option?.value === 'approve' || option?.value === 'reject' ? option.value : 'answer');
+        if (
+          (selected && !option) ||
+          (!option && (!card.allowFreeTextAnswer || !note)) ||
+          (note && !card.allowFreeTextAnswer && !option?.requireNote) ||
+          (option?.requireNote && !note) ||
+          (option?.danger && !answer.confirmedRisk) ||
+          (decision === 'adopt_recommendation' && (!option || recommended !== option.id)) ||
+          ((decision === 'approve' || decision === 'reject') && decision !== option?.value) ||
+          ((option?.value === 'approve' || option?.value === 'reject') &&
+            decision !== option.value &&
+            decision !== 'adopt_recommendation')
+        )
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请核对选项、必填说明与风险确认。');
+        const outcome = await todoNotificationService.resolveTodo({
           orgId: actionInput.orgId,
-          todoId,
+          todoId: todo.id,
           channel: 'workbench',
-          answerText,
           actorId: actionInput.actorId,
           actorName: actionInput.actorDisplay,
           requestId: actionInput.requestId,
+          decision,
+          ...(selected ? { selectedOptionId: selected } : {}),
+          ...(note ? { answerText: note } : {}),
+          confirmedRisk: answer.confirmedRisk === true,
         });
         return {
           executed: true,
-          workbenchUrl: `${base}/workbench/todos`,
-          result: { todoId, resolved: true },
+          workbenchUrl: base + '/works/detail?work=' + encodeURIComponent(todo.workId),
+          result: {
+            todoId: todo.id,
+            workId: todo.workId,
+            resolved: true,
+            syncResults: outcome.syncResults.map(({ channel, synced }) => ({ channel, synced })),
+          },
         };
       }
-
+      if (actionInput.toolName !== 'plugin.propose_approval')
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '不支持的助手操作。');
+      // The card itself is the persisted draft. Never manufacture an approval or an external proposal ID.
       return {
         executed: false,
-        proposalId: newId('prp'),
-        workbenchUrl: `${base}/admin/plugins`,
-        result: { status: 'proposed', requiresSecondApprover: true },
+        workbenchUrl: base + '/admin/adapters',
+        result: { status: 'drafted', requiresSecondApprover: true },
       };
     },
   });
@@ -6165,21 +6247,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     gateway: executionKeys,
     risk: riskGradedMergeService,
     async mergeApprovers(work) {
-      const roles = await rbacRepo.listAllActiveRoleAssignments(work.orgId);
-      return [
-        ...new Set(
-          roles
-            .filter(
-              (r) =>
-                r.roleCode === 'merge_approver' &&
-                r.memberId !== work.triggerMemberId &&
-                ((r.scopeType === 'organization' && r.scopeRefId === work.orgId) ||
-                  (r.scopeType === 'team' && r.scopeRefId === work.teamId) ||
-                  (r.scopeType === 'project' && r.scopeRefId === work.projectId)),
-            )
-            .map((r) => r.memberId),
-        ),
-      ];
+      return mergeApproverIds(work, await rbacRepo.listAllActiveRoleAssignments(work.orgId));
     },
     async triggerAccounts(work) {
       const links = await identityDirectoryRepo.listExternalAccountLinksForMember(work.orgId, work.triggerMemberId);

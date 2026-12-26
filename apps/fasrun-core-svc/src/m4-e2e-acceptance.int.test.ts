@@ -1062,12 +1062,19 @@ describe('SF-8 T013: TokenHub Team API, SSE-S3 Backup/Restore Drill & M4 Team Pi
     expect(activePolicy.status).toBe('active');
 
     // 3. Context-aware assistant (B7): read-only + confirmation card mutating action ("<成员> 经助手") + Feishu read-only Q&A
+    const repo = 'xinghe/payments';
+    await coreHost.knowledgeService.upsertRepoSetting({
+      orgId: org.id,
+      actorId: orgAdmin.id,
+      requestId: newId('req'),
+      payload: { teamId: team.id, repo, autonomyLevel: 'L1' },
+    });
     const msgRes = await fetch(`${coreUrl}/api/entry/v1/assistant/messages`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer tok-dev' },
       body: JSON.stringify({
         surface: 'workbench',
-        contextRef: { page: 'workbench' },
+        contextRef: { page: 'workbench', teamId: team.id, repo },
         message: '帮我发起一项新工作：补全支付退款单测',
       }),
     });
@@ -1086,6 +1093,12 @@ describe('SF-8 T013: TokenHub Team API, SSE-S3 Backup/Restore Drill & M4 Team Pi
     expect(confirmActionRes.status).toBe(200);
     const confirmedAction = (await confirmActionRes.json()) as ConfirmAssistantActionResult;
     expect(confirmedAction.executed).toBe(true);
+    const workId = new URL(confirmedAction.workbenchUrl!).searchParams.get('work')!;
+    expect(await coreHost.orchestrationRepository.findWorkById(org.id, workId)).toMatchObject({
+      teamId: team.id,
+      repo,
+      triggerMemberId: devMember.id,
+    });
 
     // Feishu read-only Q&A via FeishuSimulator (write refusal + zero contact API calls)
     const feishuSim = await createFeishuSimulator({

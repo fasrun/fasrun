@@ -61,6 +61,9 @@ function sendAssistantError(reply: FastifyReply, error: unknown): FastifyReply {
         status,
         code: problemCode,
         detail: error.message,
+        ...(problemCode === 'entry.todo_already_resolved'
+          ? { resolvedByName: error.details.resolvedByName, resolvedChannel: error.details.resolvedChannel }
+          : {}),
       });
   }
   throw error;

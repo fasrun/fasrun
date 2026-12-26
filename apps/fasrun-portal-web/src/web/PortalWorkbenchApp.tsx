@@ -1,6 +1,6 @@
 import { currentUserName } from './member-display.js';
 import { useAdminRuntime } from './api/use-admin-runtime.js';
-import { AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
+import { AssistantBridge, AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
 import { useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { preferenceKey, readTheme, storePreference } from './shell/language.js';
@@ -1897,8 +1897,8 @@ function Workspace({
   };
 
   const assistantClient = useMemo(
-    () => (live ? createAssistantClient(authSession, activeSurface) : undefined),
-    [live, authSession, activeSurface],
+    () => (live ? createAssistantClient(authSession, 'workbench', true) : undefined),
+    [live, authSession],
   );
   const adminNavItems = (
     platformOnly
@@ -1963,6 +1963,7 @@ function Workspace({
     ? (counts?.onlineNodes ?? 0)
     : scopedState.nodes.filter((n) => n.status === 'online' || n.status === 'busy').length;
 
+  const [assistantRevision, refreshAssistant] = useState(0);
   const [agentState, reportAgent] = useState<AgentState>();
   const profileProps = {
     notify,
@@ -1982,6 +1983,9 @@ function Workspace({
   };
   const showAgent = !admin && !platformOnly;
   const agentActive = showAgent && currentPath === '/agent';
+  useEffect(() => {
+    if (agentActive && panel === 'assistant') navigate('/', () => setPanel('assistant'));
+  }, [agentActive, panel, navigate]);
   const currentPageTitle = agentActive
     ? 'Fasrun Agent'
     : (groups.flatMap((g) => g.links).find((link) => link.item.path === currentPath)?.label ??
@@ -2448,828 +2452,817 @@ function Workspace({
   );
   return (
     <FasrunThemeProvider theme={theme}>
-      <div
-        className={'fr-shell' + (mini ? ' sidebar-collapsed' : '') + (showStatusBar ? ' with-status' : '')}
-        data-fasrun-focus=""
-        data-testid="fasrun-portal-shell"
-        data-guiding={intro === 'guide' || undefined}
-        data-mobile={String(isMobile)}
-        data-theme={theme}
-        data-surface={activeSurface}
-        data-collapsed={mini}
-        onMouseOver={showTip}
-        onMouseOut={hideTip}
-        onFocus={showTip}
-        onBlur={hideTip}
-        onClickCapture={() => setTip(null)}
+      <AssistantBridge
+        key={draftScope}
+        session={live ? authSession : undefined}
+        query={destinationQuery}
+        revision={assistantRevision}
+        client={assistantClient}
+        open={agentActive || panel === 'assistant'}
+        pageMode={agentActive}
+        orgName={scopedState.orgName}
+        teamName={scopedState.teamName}
+        surface={activeSurface}
+        currentPath={currentPath}
+        currentPageTitle={currentPageTitle}
+        workId={currentPath === '/works/detail' ? (selectedWorkId ?? undefined) : undefined}
+        memberDisplayName={persona.displayName}
+        effectivePermissions={persona.permissions}
+        onClose={() => setPanel(null)}
+        onSummary={setSummary}
+        onStatus={reportAgent}
+        onVisit={(path) => navigate(path, () => setPanel('assistant'))}
+        onNavigate={navigate}
+        onModelChange={(name) => notify(msg('已切换模型 · ') + name)}
+        onError={(err, message) => {
+          if (!(err instanceof LoginRedirect)) notify(message, 'error');
+        }}
+        onActionConfirmed={(card, actor) => {
+          inbox.refresh();
+          refreshAssistant((n) => n + 1);
+          if (card.status !== 'pending')
+            notify(
+              card.kind === 'draft_proposal'
+                ? '提案已草拟，仍需第二位管理员确认。'
+                : '助手操作「' + card.actionLabel + '」已确认执行（审计标记：' + actor + '）。',
+            );
+        }}
       >
-        <header className="topbar">
-          <div className="topbar-brand-zone" data-testid="brand-zone">
-            {isMobile && (
-              <button
-                className="tool-icon-btn"
-                aria-label={msg('打开导航菜单')}
-                type="button"
-                data-testid="mobile-menu-toggle"
-                onClick={() => setDrawerOpen(!drawerOpen)}
-              >
-                <Menu size={16} />
-              </button>
-            )}
-            <button
-              className="brand-lockup"
-              aria-label={`${msg('Fasrun 帆驭')} ${FASRUN_EDITION}`}
-              data-shell-tip={
-                `${msg('Fasrun 帆驭')} ${FASRUN_EDITION} ` + (admin ? msg('管理控制台') : msg('个人工作台'))
-              }
-              data-testid="brand-home-btn"
-              type="button"
-              onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}
-            >
-              <FasrunBrandMark />
-              <span className="brand-text-wrap">
-                <span className="brand-wordmark">{msg('Fasrun 帆驭')}</span>
-                <span className="brand-edition-pill">{FASRUN_EDITION}</span>
-              </span>
-            </button>
-          </div>
-          <div className="topbar-inner">
-            <div className="topbar-breadcrumb" data-popup="breadcrumb">
-              <ScopeSwitcher {...workspace} {...expanded('breadcrumb')} variant="breadcrumb" />
-              <span className="breadcrumb-slash">/</span>
-              <strong className="breadcrumb-current">{currentPageTitle}</strong>
-              {admin && !showCreateWork && <span className="role-mini-badge">{msg('只读')}</span>}
-              {shell.dirty && (
-                <span className="draft-pill">
-                  <span className="draft-dot" />
-                  {msg('未保存草稿')}
-                </span>
-              )}
-            </div>
-            <div className="topbar-search-wrap">
-              <button
-                type="button"
-                className="search-trigger"
-                data-testid="topbar-search-trigger"
-                aria-label={isMobile ? msg('全局搜索与命令') : undefined}
-                data-shell-tip={msg('全局搜索与命令 ⌘K')}
-                onClick={() => setCommandPaletteOpen(true)}
-              >
-                <Search size={16} />
-                <span className="search-trigger-text">
-                  {admin ? msg('搜索工作、节点、策略或命令...') : msg('搜索工作、规格、执行或输入命令...')}
-                </span>
-                <kbd className="kbd-cap">⌘K</kbd>
-              </button>
-            </div>
-            <div ref={topbarActions} className="topbar-actions">
-              {(!live || (tenantAdmin && persona.permissions.has('work.view'))) && (
-                <div className="fr-anchor" data-popup="health">
-                  <button
-                    type="button"
-                    data-shell-tip={healthLabel}
-                    aria-label={healthLabel + ' ' + latency}
-                    className={'health-pill ' + health}
-                    data-testid="health-trigger"
-                    aria-expanded={popup === 'health'}
-                    onClick={() => shell.toggle('health')}
-                  >
-                    <i className={'health-dot ' + health} />
-                    <span>{healthLabel}</span>
-                    <span className="health-latency">{latency}</span>
-                  </button>
-                  {popup === 'health' && (
-                    <div className="shell-pop">
-                      <strong>
-                        {admin && 'Fasrun '}
-                        {healthLabel} {!live && msg('· 本地巡检')}
-                      </strong>
-                      {tenantAdmin && (
-                        <span>
-                          {msg('就绪探测响应时间')} · {latency}
-                        </span>
-                      )}
-                      {!admin &&
-                        visibleNodes.map((n, index) => (
-                          <span key={n.id}>
-                            {n.hostname} ·{' '}
-                            {n.status === 'offline' || health === 'offline'
-                              ? msg('离线')
-                              : (n.status === 'busy' ? msg('忙碌') : msg('在线')) + ' · ' + (18 + index * 3) + ' ms'}
-                          </span>
-                        ))}
-                      <button type="button" data-testid="health-check" onClick={inspect}>
-                        {msg('一键自检')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {(showCreateWork || (admin && !live)) && (
-                <div
-                  className="fr-anchor fr-split"
-                  data-popup="quick"
-                  data-guide-target={guide.target === '/works/new' || undefined}
-                  data-shell-tip={
-                    showCreateWork
-                      ? undefined
-                      : rolePreset === 'operator'
-                        ? msg('只读运维角色无发起权限')
-                        : msg('只读角色无发起权限')
-                  }
+        <div
+          className={'fr-shell' + (mini ? ' sidebar-collapsed' : '') + (showStatusBar ? ' with-status' : '')}
+          data-fasrun-focus=""
+          data-testid="fasrun-portal-shell"
+          data-guiding={intro === 'guide' || undefined}
+          data-mobile={String(isMobile)}
+          data-theme={theme}
+          data-surface={activeSurface}
+          data-collapsed={mini}
+          onMouseOver={showTip}
+          onMouseOut={hideTip}
+          onFocus={showTip}
+          onBlur={hideTip}
+          onClickCapture={() => setTip(null)}
+        >
+          <header className="topbar">
+            <div className="topbar-brand-zone" data-testid="brand-zone">
+              {isMobile && (
+                <button
+                  className="tool-icon-btn"
+                  aria-label={msg('打开导航菜单')}
+                  type="button"
+                  data-testid="mobile-menu-toggle"
+                  onClick={() => setDrawerOpen(!drawerOpen)}
                 >
-                  <button
-                    type="button"
-                    disabled={!showCreateWork}
-                    className="primary-action-btn"
-                    aria-label={admin ? msg('快速发起') : msg('发起工作')}
-                    data-testid="topbar-create-work"
-                    onClick={handleCreateWork}
-                  >
-                    <Plus size={15} />
-                    <span>{admin ? msg('快速发起') : msg('发起工作')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!showCreateWork}
-                    data-testid="quick-actions"
-                    className="primary-action-btn"
-                    aria-label={msg('更多发起操作')}
-                    aria-expanded={popup === 'quick'}
-                    onClick={() => shell.toggle('quick')}
-                  >
-                    <ChevronDown size={14} />
-                  </button>
-                  {popup === 'quick' && (
-                    <div className="shell-pop fr-quick">
-                      {quick.map(
-                        ([label, hint, path, icon]) =>
-                          path && (
-                            <button
-                              type="button"
-                              key={path}
-                              disabled={registry.resolvePage(path, navPermissions).status !== 'ok'}
-                              onClick={() => navigate(path)}
-                            >
-                              {icon}
-                              <span>
-                                <b>{label}</b>
-                                <small>{hint}</small>
-                              </span>
-                            </button>
-                          ),
-                      )}
-                    </div>
-                  )}
-                </div>
+                  <Menu size={16} />
+                </button>
               )}
-              <span className="topbar-divider" />
               <button
+                className="brand-lockup"
+                aria-label={`${msg('Fasrun 帆驭')} ${FASRUN_EDITION}`}
+                data-shell-tip={
+                  `${msg('Fasrun 帆驭')} ${FASRUN_EDITION} ` + (admin ? msg('管理控制台') : msg('个人工作台'))
+                }
+                data-testid="brand-home-btn"
                 type="button"
-                className="tool-icon-btn"
-                aria-label={assistantLabel}
-                data-shell-tip={assistantLabel}
-                data-testid="topbar-assistant-btn"
-                onClick={() => shell.open('assistant')}
+                onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}
               >
-                <ShellIcon name="sparkle" size={16} />
+                <FasrunBrandMark />
+                <span className="brand-text-wrap">
+                  <span className="brand-wordmark">{msg('Fasrun 帆驭')}</span>
+                  <span className="brand-edition-pill">{FASRUN_EDITION}</span>
+                </span>
               </button>
-              <div className="fr-anchor" data-popup="help">
+            </div>
+            <div className="topbar-inner">
+              <div className="topbar-breadcrumb" data-popup="breadcrumb">
+                <ScopeSwitcher {...workspace} {...expanded('breadcrumb')} variant="breadcrumb" />
+                <span className="breadcrumb-slash">/</span>
+                <strong className="breadcrumb-current">{currentPageTitle}</strong>
+                {admin && !showCreateWork && <span className="role-mini-badge">{msg('只读')}</span>}
+                {shell.dirty && (
+                  <span className="draft-pill">
+                    <span className="draft-dot" />
+                    {msg('未保存草稿')}
+                  </span>
+                )}
+              </div>
+              <div className="topbar-search-wrap">
                 <button
                   type="button"
-                  className="tool-icon-btn"
-                  aria-label={helpLabel}
-                  data-shell-tip={helpLabel}
-                  data-testid="help-trigger"
-                  ref={helpButton}
-                  aria-expanded={popup === 'help'}
-                  onClick={() => shell.toggle('help')}
+                  className="search-trigger"
+                  data-testid="topbar-search-trigger"
+                  aria-label={isMobile ? msg('全局搜索与命令') : undefined}
+                  data-shell-tip={msg('全局搜索与命令 ⌘K')}
+                  onClick={() => setCommandPaletteOpen(true)}
                 >
-                  <CircleHelp size={16} />
+                  <Search size={16} />
+                  <span className="search-trigger-text">
+                    {admin ? msg('搜索工作、节点、策略或命令...') : msg('搜索工作、规格、执行或输入命令...')}
+                  </span>
+                  <kbd className="kbd-cap">⌘K</kbd>
                 </button>
-                {popup === 'help' && (
-                  <div className="shell-pop fr-help">
-                    {guideEnabled && (
-                      <>
-                        <button
-                          type="button"
-                          aria-label={msg('新手入门')}
-                          onClick={() => {
-                            setPopup('');
-                            setIntro('guide');
-                          }}
-                        >
-                          {msg('新手入门')}
-                          <small>
-                            {guide.complete ? msg('已完成') : guide.done.length + ' / ' + guide.steps.length}
-                          </small>
+              </div>
+              <div ref={topbarActions} className="topbar-actions">
+                {(!live || (tenantAdmin && persona.permissions.has('work.view'))) && (
+                  <div className="fr-anchor" data-popup="health">
+                    <button
+                      type="button"
+                      data-shell-tip={healthLabel}
+                      aria-label={healthLabel + ' ' + latency}
+                      className={'health-pill ' + health}
+                      data-testid="health-trigger"
+                      aria-expanded={popup === 'health'}
+                      onClick={() => shell.toggle('health')}
+                    >
+                      <i className={'health-dot ' + health} />
+                      <span>{healthLabel}</span>
+                      <span className="health-latency">{latency}</span>
+                    </button>
+                    {popup === 'health' && (
+                      <div className="shell-pop">
+                        <strong>
+                          {admin && 'Fasrun '}
+                          {healthLabel} {!live && msg('· 本地巡检')}
+                        </strong>
+                        {tenantAdmin && (
+                          <span>
+                            {msg('就绪探测响应时间')} · {latency}
+                          </span>
+                        )}
+                        {!admin &&
+                          visibleNodes.map((n, index) => (
+                            <span key={n.id}>
+                              {n.hostname} ·{' '}
+                              {n.status === 'offline' || health === 'offline'
+                                ? msg('离线')
+                                : (n.status === 'busy' ? msg('忙碌') : msg('在线')) + ' · ' + (18 + index * 3) + ' ms'}
+                            </span>
+                          ))}
+                        <button type="button" data-testid="health-check" onClick={inspect}>
+                          {msg('一键自检')}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPopup('');
-                            setIntro('welcome');
-                          }}
-                        >
-                          {msg('查看欢迎引导')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPopup('');
-                            guide.reset();
-                          }}
-                        >
-                          {msg('重置新手引导进度')}
-                        </button>
-                        <hr />
-                      </>
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPopup('');
-                        notify(msg('使用指南 · 切换工作空间，按 ⌘K 搜索页面，按 ⌘J 打开助手。'), 'info');
-                      }}
-                    >
-                      {msg('使用指南')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPopup('');
-                        setShortcuts(true);
-                      }}
-                    >
-                      {msg('快捷键一览')}
-                      <kbd className="kbd-cap">?</kbd>
-                    </button>
-                    <button type="button" onClick={() => navigate('/about')}>
-                      {msg('版本更新日志')}
-                      <small>v2.4</small>
-                    </button>
-                    <hr />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPopup('');
-                        notify(msg('问题反馈 · 请将页面路径、操作步骤及脱敏截图交给组织管理员。'), 'info');
-                      }}
-                    >
-                      {msg('问题反馈')}
-                    </button>
                   </div>
                 )}
-              </div>
-              {!platformOnly && (
+                {(showCreateWork || (admin && !live)) && (
+                  <div
+                    className="fr-anchor fr-split"
+                    data-popup="quick"
+                    data-guide-target={guide.target === '/works/new' || undefined}
+                    data-shell-tip={
+                      showCreateWork
+                        ? undefined
+                        : rolePreset === 'operator'
+                          ? msg('只读运维角色无发起权限')
+                          : msg('只读角色无发起权限')
+                    }
+                  >
+                    <button
+                      type="button"
+                      disabled={!showCreateWork}
+                      className="primary-action-btn"
+                      aria-label={admin ? msg('快速发起') : msg('发起工作')}
+                      data-testid="topbar-create-work"
+                      onClick={handleCreateWork}
+                    >
+                      <Plus size={15} />
+                      <span>{admin ? msg('快速发起') : msg('发起工作')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!showCreateWork}
+                      data-testid="quick-actions"
+                      className="primary-action-btn"
+                      aria-label={msg('更多发起操作')}
+                      aria-expanded={popup === 'quick'}
+                      onClick={() => shell.toggle('quick')}
+                    >
+                      <ChevronDown size={14} />
+                    </button>
+                    {popup === 'quick' && (
+                      <div className="shell-pop fr-quick">
+                        {quick.map(
+                          ([label, hint, path, icon]) =>
+                            path && (
+                              <button
+                                type="button"
+                                key={path}
+                                disabled={registry.resolvePage(path, navPermissions).status !== 'ok'}
+                                onClick={() => navigate(path)}
+                              >
+                                {icon}
+                                <span>
+                                  <b>{label}</b>
+                                  <small>{hint}</small>
+                                </span>
+                              </button>
+                            ),
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+                <span className="topbar-divider" />
                 <button
                   type="button"
                   className="tool-icon-btn"
-                  aria-label={msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读')}
-                  data-testid="topbar-notifications-btn"
-                  data-shell-tip={msg('通知中心')}
-                  onClick={() => shell.open('notifications')}
+                  aria-label={assistantLabel}
+                  data-shell-tip={assistantLabel}
+                  data-testid="topbar-assistant-btn"
+                  onClick={() => shell.open('assistant')}
                 >
-                  <Bell size={16} />
-                  {unreadNotificationCount > 0 && (
-                    <span className="notif-badge" data-testid="topbar-unread-badge">
-                      {unreadNotificationCount}
-                    </span>
-                  )}
+                  <ShellIcon name="sparkle" size={16} />
                 </button>
-              )}
-              <div
-                data-popup="user"
-                data-shell-tip={popup === 'user' ? undefined : persona.displayName + msg(' · 个人信息中心')}
-              >
-                <UserMenu
-                  {...expanded('user')}
-                  organization={platformOnly ? '' : orgName}
-                  memberDisplayName={persona.displayName}
-                  memberEmail={persona.email}
-                  roleSummary={activeScopeRoleSummary}
-                  theme={theme}
-                  onToggleTheme={toggleTheme}
-                  onOpenAbout={() => navigate('/about')}
-                  onLogout={() => guard(signOut)}
-                  onOpenSettings={() => {
-                    document
-                      .querySelector<HTMLButtonElement>('[data-popup=user] [data-testid^=user-menu-trigger]')
-                      ?.focus();
-                    setSettingsTab('profile');
-                    shell.open('profile');
-                  }}
-                  {...(canSwitch ? { surfaceLabel: switchLabel, onSwitchSurface: switchSurface } : {})}
-                  onShortcuts={() => setShortcuts(true)}
-                  {...(!platformOnly && (!authSession || quotaRow) ? { onQuota: () => shell.open('quota') } : {})}
-                  {...(menuQuota ? { quota: menuQuota } : {})}
-                />
-              </div>
-            </div>
-          </div>
-        </header>
-        <TopProgressBar active={shell.busy} />
-        {(!isMobile || drawerOpen) && sidebar}
-        {drawerOpen && isMobile && (
-          <button
-            type="button"
-            className="fr-mobile-mask"
-            aria-label={msg('关闭导航')}
-            onClick={() => setDrawerOpen(false)}
-          />
-        )}
-        {tip && !commandPaletteOpen && !dialog && !shortcuts && !panel && (
-          <span role="tooltip" className="fr-tip" style={{ top: tip.y, left: tip.x }}>
-            {tip.text}
-          </span>
-        )}
-        <div className="fr-body">
-          {live && offline && (
-            <SystemBanner tone="offline" title={msg('网络已断开')}>
-              {msg('请检查网络连接，恢复后再试。')}
-            </SystemBanner>
-          )}
-          {!live && health === 'offline' && (
-            <SystemBanner
-              tone="offline"
-              title={msg('当前离线')}
-              action={
-                <button type="button" onClick={inspect}>
-                  {msg('重新检查')}
-                </button>
-              }
-            >
-              {msg('节点暂不可用。')}
-            </SystemBanner>
-          )}
-          {showBackupAlertStrip && (
-            <SystemBanner
-              tone="warning"
-              title={msg('平台备份告警')}
-              testId="global-backup-alert-banner"
-              action={
-                currentPath !== '/admin/platform/backups' ? (
+                <div className="fr-anchor" data-popup="help">
                   <button
                     type="button"
-                    data-testid="global-backup-alert-goto"
-                    onClick={() => navigate('/admin/platform/backups')}
+                    className="tool-icon-btn"
+                    aria-label={helpLabel}
+                    data-shell-tip={helpLabel}
+                    data-testid="help-trigger"
+                    ref={helpButton}
+                    aria-expanded={popup === 'help'}
+                    onClick={() => shell.toggle('help')}
                   >
-                    {msg('查看备份状态')}
+                    <CircleHelp size={16} />
                   </button>
-                ) : null
-              }
-            >
-              {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
-              {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
-            </SystemBanner>
-          )}
-          <main
-            className="app-content-slot"
-            key={orgId + teamId}
-            onInput={(e) => {
-              // The wizard compares the draft with its defaults, including changes made without typing.
-              if (
-                currentPath === '/works/new' &&
-                e.target instanceof Element &&
-                e.target.closest('form') &&
-                !e.target.closest('.composer-wizard')
-              )
-                markDirty(true);
-            }}
-          >
-            {pure && resolution.status === 'ok' ? (
-              <>
-                {admin && (
-                  <header className="fr-slot-header" data-fasrun-page-actions="">
-                    <h1>{currentPageTitle}</h1>
-                    <span>App Shell Content Slot</span>
-                    <button type="button" onClick={() => setPure(false)}>
-                      {msg('返回业务页面')}
-                    </button>
-                  </header>
-                )}
-                <section className="fr-blueprint" data-testid="shell-content-slot">
-                  {admin ? (
-                    <>
-                      <div>
-                        {[
-                          'routeId: ' + resolution.page.id,
-                          'mountPath: ' + currentPath,
-                          'scope: ' + orgName + ' / ' + teamName,
-                          'role: ' + activeScopeRoleSummary,
-                          'safePadding: 20px 24px',
-                        ].map((label) => (
-                          <code key={label}>{label}</code>
-                        ))}
-                      </div>
-                      <strong>
-                        {msg('Fasrun 帆驭')} {FASRUN_EDITION} {msg('· 纯空白内容插槽')}
-                      </strong>
-                      <p>
-                        {msg(
-                          '业务模块将挂载于此独立插槽内。可在此检查通栏顶栏、侧栏边缘收缩控件、分组导航与底部 32px 状态栏。',
-                        )}
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <strong>
-                        {msg('内容插槽 ·')} {teamName} / {currentPageTitle}
-                      </strong>
-                      <p>{msg('当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。')}</p>
-                      <button type="button" onClick={() => setPure(false)}>
-                        {msg('返回业务页面')}
-                      </button>
-                    </>
-                  )}
-                </section>
-              </>
-            ) : (
-              <>
-                {scopePending && <PageSkeleton path={currentPath} />}
-                <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
-                  {showAgent && (
-                    <AgentPage
-                      key={JSON.stringify([orgId, teamId, persona.memberId])}
-                      active={agentActive}
-                      session={live ? authSession : undefined}
-                      onSummary={setSummary}
-                      go={navigate}
-                      openWork={(id) => {
-                        if (syncBrowserUrl) {
-                          const url = new URL(window.location.href);
-                          url.searchParams.set('work', id);
-                          window.history.replaceState(null, '', url);
-                        }
-                        orchestrationActions.onOpenWorkDetail(id);
-                      }}
-                      name={persona.displayName}
-                      client={assistantClient}
-                      report={reportAgent}
-                      notify={notify}
-                    />
-                  )}
-                  {agentActive ? null : live && currentPath === '/settings' && resolution.status === 'ok' ? (
-                    <ProfileCenter
-                      {...profileProps}
-                      key={JSON.stringify([orgId, persona.memberId])}
-                      full
-                      close={() => navigate(settingsReturn.current)}
-                      switchView={(tab) =>
-                        navigate(settingsReturn.current, () => {
-                          setSettingsTab(tab);
-                          shell.open('profile');
-                        })
-                      }
-                    />
-                  ) : live && currentPath === '/search' && !platformOnly ? (
-                    <SearchResultsPage
-                      key={[orgId, teamId, searchQuery].join('/')}
-                      state={scopedState}
-                      actions={actions}
-                      initialQuery={searchQuery}
-                      onNavigate={navigate}
-                    />
-                  ) : live && livePaths.includes(currentPath) ? (
-                    <TenantPage
-                      {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
-                      rememberWizard={rememberWizard}
-                      startWizard={startWizard}
-                      openAssistant={() => shell.open('assistant')}
-                      onOpenQuickCreate={canQuickCreate ? handleCreateWork : undefined}
-                      key={
-                        isWorkPage(currentPath)
-                          ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
-                          : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
-                      }
-                      session={authSession}
-                      path={currentPath}
-                      workId={selectedWorkId}
-                      syncBrowserUrl={syncBrowserUrl}
-                      workTab={selectedWorkTab}
-                      destinationQuery={destinationQuery}
-                      navigate={navigate}
-                      openConnections={() => openSettings('connections')}
-                      inbox={inbox}
-                      notify={notify}
-                      onSummary={setSummary}
-                      onHomeReady={onHomeReady}
-                      onDirtyChange={markDirty}
-                      openWork={(id, tab = 'spec', runId) => {
-                        markDirty(false);
-                        const params = new URLSearchParams({ work: id, tab });
-                        if (runId) params.set('run', runId);
-                        navigate('/works/detail?' + params.toString());
-                      }}
-                    />
-                  ) : authSession &&
-                    admin &&
-                    (!showAdminEntry || !adminNavItems.some((item) => item.path === currentPath)) ? (
-                    <section role="alert" data-testid="page-forbidden">
-                      {msg('无权限访问')}
-                    </section>
-                  ) : tenantAdmin &&
-                    (bindings.loading ||
-                      (missingRuntime &&
-                        !runtimeSource.snapshot &&
-                        !runtimeSource.failed &&
-                        persona.permissions.has('work.view'))) ? (
-                    <PageSkeleton path={currentPath} />
-                  ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
-                    <section role="alert">
-                      <p>{msg('当前页面暂不可用')}</p>
+                  {popup === 'help' && (
+                    <div className="shell-pop fr-help">
+                      {guideEnabled && (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={msg('新手入门')}
+                            onClick={() => {
+                              setPopup('');
+                              setIntro('guide');
+                            }}
+                          >
+                            {msg('新手入门')}
+                            <small>
+                              {guide.complete ? msg('已完成') : guide.done.length + ' / ' + guide.steps.length}
+                            </small>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPopup('');
+                              setIntro('welcome');
+                            }}
+                          >
+                            {msg('查看欢迎引导')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPopup('');
+                              guide.reset();
+                            }}
+                          >
+                            {msg('重置新手引导进度')}
+                          </button>
+                          <hr />
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
-                          if (bindings.loadFailed) bindings.refresh();
-                          if (missingRuntime) void runtimeSource.refresh();
+                          setPopup('');
+                          notify(msg('使用指南 · 切换工作空间，按 ⌘K 搜索页面，按 ⌘J 打开助手。'), 'info');
                         }}
                       >
-                        {msg('重试')}
+                        {msg('使用指南')}
                       </button>
-                    </section>
-                  ) : live && !admin && currentPath !== '/settings' ? (
-                    <section>
-                      <h1>{msg('当前页面暂不可用')}</h1>
-                      <button type="button" onClick={() => navigate('/')}>
-                        {msg('返回工作台')}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPopup('');
+                          setShortcuts(true);
+                        }}
+                      >
+                        {msg('快捷键一览')}
+                        <kbd className="kbd-cap">?</kbd>
                       </button>
-                    </section>
-                  ) : resolution.status === 'ok' ? (
-                    resolution.page.render(ctx)
-                  ) : resolution.status === 'forbidden' ? (
-                    <section role="alert" data-testid="page-forbidden">
-                      <h1>{msg('无权限访问')}</h1>
-                      <p>
-                        {msg('当前角色缺少访问「')}
-                        {resolution.page.title}
-                        {msg('」所需的权限。')}
-                      </p>
-                    </section>
-                  ) : platformOnly ? (
-                    <section role="alert">{msg('无权限访问')}</section>
-                  ) : (
-                    <WorkbenchHomePage
-                      memberId={persona.memberId}
-                      cards={homeCards}
-                      onOpenWork={(id, tab) => orchestrationActions.onOpenWorkDetail(id, tab)}
-                      onOpenQuickCreate={showCreateWork ? handleCreateWork : undefined}
-                      memberName={persona.displayName}
-                      getRun={(id) =>
-                        getHomeRun(
-                          id,
-                          persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view'),
-                        )
-                      }
-                      onDirtyChange={markDirty}
-                      state={scopedState}
-                      actions={actions}
-                      onNavigate={navigate}
-                    />
+                      <button type="button" onClick={() => navigate('/about')}>
+                        {msg('版本更新日志')}
+                        <small>v2.4</small>
+                      </button>
+                      <hr />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPopup('');
+                          notify(msg('问题反馈 · 请将页面路径、操作步骤及脱敏截图交给组织管理员。'), 'info');
+                        }}
+                      >
+                        {msg('问题反馈')}
+                      </button>
+                    </div>
                   )}
                 </div>
-              </>
+                {!platformOnly && (
+                  <button
+                    type="button"
+                    className="tool-icon-btn"
+                    aria-label={msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读')}
+                    data-testid="topbar-notifications-btn"
+                    data-shell-tip={msg('通知中心')}
+                    onClick={() => shell.open('notifications')}
+                  >
+                    <Bell size={16} />
+                    {unreadNotificationCount > 0 && (
+                      <span className="notif-badge" data-testid="topbar-unread-badge">
+                        {unreadNotificationCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+                <div
+                  data-popup="user"
+                  data-shell-tip={popup === 'user' ? undefined : persona.displayName + msg(' · 个人信息中心')}
+                >
+                  <UserMenu
+                    {...expanded('user')}
+                    organization={platformOnly ? '' : orgName}
+                    memberDisplayName={persona.displayName}
+                    memberEmail={persona.email}
+                    roleSummary={activeScopeRoleSummary}
+                    theme={theme}
+                    onToggleTheme={toggleTheme}
+                    onOpenAbout={() => navigate('/about')}
+                    onLogout={() => guard(signOut)}
+                    onOpenSettings={() => {
+                      document
+                        .querySelector<HTMLButtonElement>('[data-popup=user] [data-testid^=user-menu-trigger]')
+                        ?.focus();
+                      setSettingsTab('profile');
+                      shell.open('profile');
+                    }}
+                    {...(canSwitch ? { surfaceLabel: switchLabel, onSwitchSurface: switchSurface } : {})}
+                    onShortcuts={() => setShortcuts(true)}
+                    {...(!platformOnly && (!authSession || quotaRow) ? { onQuota: () => shell.open('quota') } : {})}
+                    {...(menuQuota ? { quota: menuQuota } : {})}
+                  />
+                </div>
+              </div>
+            </div>
+          </header>
+          <TopProgressBar active={shell.busy} />
+          {(!isMobile || drawerOpen) && sidebar}
+          {drawerOpen && isMobile && (
+            <button
+              type="button"
+              className="fr-mobile-mask"
+              aria-label={msg('关闭导航')}
+              onClick={() => setDrawerOpen(false)}
+            />
+          )}
+          {tip && !commandPaletteOpen && !dialog && !shortcuts && !panel && (
+            <span role="tooltip" className="fr-tip" style={{ top: tip.y, left: tip.x }}>
+              {tip.text}
+            </span>
+          )}
+          <div className="fr-body">
+            {live && offline && (
+              <SystemBanner tone="offline" title={msg('网络已断开')}>
+                {msg('请检查网络连接，恢复后再试。')}
+              </SystemBanner>
             )}
-          </main>
-        </div>
-        {showStatusBar && (
-          <StatusBar
-            key={'status' + orgId + teamId}
-            shell={shell}
-            state={scopedState}
-            orchestration={scopedOrchestration}
-            environment={scopedEnvironment}
-            permissions={navPermissions}
-            budget={budget}
-            {...(tenantAdmin
-              ? { source: { runtime, summary: counts, refresh: runtimeSource.refresh, percent: menuQuota?.percent } }
-              : {})}
-            scope={() => {
-              if (isMobile) setDrawerOpen(true);
-              shell.toggle('workspace');
-            }}
-          />
-        )}
-        {panel === 'profile' && (
-          <ProfileCenter
-            {...profileProps}
-            key={JSON.stringify([orgId, persona.memberId])}
-            close={dismiss}
-            {...(!live ? { switchView: openSettings } : {})}
-          />
-        )}
-        {panel === 'quota' && !platformOnly && (
-          <QuotaDrawer
-            admin={admin}
-            online={onlineNodeCount}
-            total={total}
-            budget={quotaRow ?? budget}
-            close={dismiss}
-            {...(live && (!admin || quotaRow)
-              ? {
-                  scope: quotaRow?.policy.scopeType === 'organization' ? orgName : teamName,
-                  percent: menuQuota?.percent,
+            {!live && health === 'offline' && (
+              <SystemBanner
+                tone="offline"
+                title={msg('当前离线')}
+                action={
+                  <button type="button" onClick={inspect}>
+                    {msg('重新检查')}
+                  </button>
                 }
-              : {})}
-          />
-        )}
-        {panel === 'notifications' && !platformOnly && (
-          <NotificationDrawer
-            admin={admin}
-            state={live ? inbox : scopedState}
-            busy={live && (inbox.busy || inbox.loading)}
-            retry={live && inbox.loadFailed ? inbox.refresh : undefined}
-            canVisit={live ? authSession.permissions.includes('work.view') : undefined}
-            close={dismiss}
-            navigate={navigate}
-            visit={(id) => {
-              if (live && syncBrowserUrl) {
-                const url = new URL(window.location.href);
-                url.searchParams.set('work', id);
-                window.history.replaceState(null, '', url);
-              }
-              orchestrationActions.onOpenWorkDetail(id);
-            }}
-            read={(ids) => {
-              if (live) {
-                void inbox.update(ids);
-                return;
-              }
-              const now = new Date().toISOString();
-              setAllNotifications((prev) =>
-                prev.map((n) => (ids.includes(n.id) && !n.readAt ? { ...n, readAt: now } : n)),
-              );
-              toast({
-                id: 'read',
-                tone: 'success',
-                message: msg('已读 ') + ids.length + msg(' 条通知'),
-                undo: () =>
-                  setAllNotifications((prev) =>
-                    prev.map((n) => (ids.includes(n.id) && n.readAt === now ? { ...n, readAt: null } : n)),
-                  ),
-              });
-            }}
-          />
-        )}
-        {guideEnabled && intro && (
-          <GettingStarted guide={guide} orgName={orgName} close={closeGuide} navigate={navigate} />
-        )}
-        {shortcuts && (
-          <ConfirmDialog
-            title={msg('快捷键一览')}
-            confirmLabel={msg('知道了')}
-            onClose={() => setShortcuts(false)}
-            onConfirm={() => setShortcuts(false)}
-          >
-            <p>{msg('⌘ / Ctrl + K 全局命令面板')}</p>
-            <p>{msg('⌘ / Ctrl + \\ 折展侧栏')}</p>
-            <p>{msg('⌘ / Ctrl + J AI 助手')}</p>
-            {canQuickCreate && (
-              <>
-                <p>C 快捷发起工作</p>
-                <p>⌘↵ 快捷弹窗直接提交</p>
-              </>
+              >
+                {msg('节点暂不可用。')}
+              </SystemBanner>
             )}
-            <p>{msg('? 快捷键一览')}</p>
-            <p>{msg('Esc 关闭当前浮层')}</p>
-          </ConfirmDialog>
-        )}
-        {dialog && live && currentPath === '/works/new' && dialog.title === msg('未保存草稿') ? (
-          <WizardLeaveDialog
-            resume={() => setDialog(null)}
-            leave={(keep) => {
-              const draft = wizardSnapshot.current;
-              if (keep && !draft) return;
-              persistWizard(draftScope, keep ? draft : undefined);
-              setRetained(keep && draft ? { scope: draftScope, draft } : undefined);
-              setDialog(null);
-              dialog.run();
-              if (keep) notify('草稿已保留，本次会话中再次新建工作可继续编辑。');
-            }}
-          />
-        ) : (
-          dialog && (
-            <ConfirmDialog
-              testId="shell-confirm"
-              title={dialog.title}
-              confirmLabel={dialog.confirmLabel}
-              {...(dialog.word ? { word: dialog.word } : {})}
-              onClose={() => setDialog(null)}
-              onConfirm={() => {
-                setDialog(null);
-                dialog.run();
+            {showBackupAlertStrip && (
+              <SystemBanner
+                tone="warning"
+                title={msg('平台备份告警')}
+                testId="global-backup-alert-banner"
+                action={
+                  currentPath !== '/admin/platform/backups' ? (
+                    <button
+                      type="button"
+                      data-testid="global-backup-alert-goto"
+                      onClick={() => navigate('/admin/platform/backups')}
+                    >
+                      {msg('查看备份状态')}
+                    </button>
+                  ) : null
+                }
+              >
+                {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
+                {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
+              </SystemBanner>
+            )}
+            <main
+              className="app-content-slot"
+              key={orgId + teamId}
+              onInput={(e) => {
+                // The wizard compares the draft with its defaults, including changes made without typing.
+                if (
+                  currentPath === '/works/new' &&
+                  e.target instanceof Element &&
+                  e.target.closest('form') &&
+                  !e.target.closest('.composer-wizard')
+                )
+                  markDirty(true);
               }}
             >
-              <p>{dialog.message}</p>
+              {pure && resolution.status === 'ok' ? (
+                <>
+                  {admin && (
+                    <header className="fr-slot-header" data-fasrun-page-actions="">
+                      <h1>{currentPageTitle}</h1>
+                      <span>App Shell Content Slot</span>
+                      <button type="button" onClick={() => setPure(false)}>
+                        {msg('返回业务页面')}
+                      </button>
+                    </header>
+                  )}
+                  <section className="fr-blueprint" data-testid="shell-content-slot">
+                    {admin ? (
+                      <>
+                        <div>
+                          {[
+                            'routeId: ' + resolution.page.id,
+                            'mountPath: ' + currentPath,
+                            'scope: ' + orgName + ' / ' + teamName,
+                            'role: ' + activeScopeRoleSummary,
+                            'safePadding: 20px 24px',
+                          ].map((label) => (
+                            <code key={label}>{label}</code>
+                          ))}
+                        </div>
+                        <strong>
+                          {msg('Fasrun 帆驭')} {FASRUN_EDITION} {msg('· 纯空白内容插槽')}
+                        </strong>
+                        <p>
+                          {msg(
+                            '业务模块将挂载于此独立插槽内。可在此检查通栏顶栏、侧栏边缘收缩控件、分组导航与底部 32px 状态栏。',
+                          )}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <strong>
+                          {msg('内容插槽 ·')} {teamName} / {currentPageTitle}
+                        </strong>
+                        <p>{msg('当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。')}</p>
+                        <button type="button" onClick={() => setPure(false)}>
+                          {msg('返回业务页面')}
+                        </button>
+                      </>
+                    )}
+                  </section>
+                </>
+              ) : (
+                <>
+                  {scopePending && <PageSkeleton path={currentPath} />}
+                  <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
+                    {agentActive && <AgentPage />}
+                    {agentActive ? null : live && currentPath === '/settings' && resolution.status === 'ok' ? (
+                      <ProfileCenter
+                        {...profileProps}
+                        key={JSON.stringify([orgId, persona.memberId])}
+                        full
+                        close={() => navigate(settingsReturn.current)}
+                        switchView={(tab) =>
+                          navigate(settingsReturn.current, () => {
+                            setSettingsTab(tab);
+                            shell.open('profile');
+                          })
+                        }
+                      />
+                    ) : live && currentPath === '/search' && !platformOnly ? (
+                      <SearchResultsPage
+                        key={[orgId, teamId, searchQuery].join('/')}
+                        state={scopedState}
+                        actions={actions}
+                        initialQuery={searchQuery}
+                        onNavigate={navigate}
+                      />
+                    ) : live && livePaths.includes(currentPath) ? (
+                      <TenantPage
+                        assistantRevision={assistantRevision}
+                        {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
+                        rememberWizard={rememberWizard}
+                        startWizard={startWizard}
+                        openAssistant={() => shell.open('assistant')}
+                        onOpenQuickCreate={canQuickCreate ? handleCreateWork : undefined}
+                        key={
+                          isWorkPage(currentPath)
+                            ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
+                            : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
+                        }
+                        session={authSession}
+                        path={currentPath}
+                        workId={selectedWorkId}
+                        syncBrowserUrl={syncBrowserUrl}
+                        workTab={selectedWorkTab}
+                        destinationQuery={destinationQuery}
+                        navigate={navigate}
+                        openConnections={() => openSettings('connections')}
+                        inbox={inbox}
+                        notify={notify}
+                        onSummary={setSummary}
+                        onHomeReady={onHomeReady}
+                        onDirtyChange={markDirty}
+                        openWork={(id, tab = 'spec', runId) => {
+                          markDirty(false);
+                          const params = new URLSearchParams({ work: id, tab });
+                          if (runId) params.set('run', runId);
+                          navigate('/works/detail?' + params.toString());
+                        }}
+                      />
+                    ) : authSession &&
+                      admin &&
+                      (!showAdminEntry || !adminNavItems.some((item) => item.path === currentPath)) ? (
+                      <section role="alert" data-testid="page-forbidden">
+                        {msg('无权限访问')}
+                      </section>
+                    ) : tenantAdmin &&
+                      (bindings.loading ||
+                        (missingRuntime &&
+                          !runtimeSource.snapshot &&
+                          !runtimeSource.failed &&
+                          persona.permissions.has('work.view'))) ? (
+                      <PageSkeleton path={currentPath} />
+                    ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
+                      <section role="alert">
+                        <p>{msg('当前页面暂不可用')}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (bindings.loadFailed) bindings.refresh();
+                            if (missingRuntime) void runtimeSource.refresh();
+                          }}
+                        >
+                          {msg('重试')}
+                        </button>
+                      </section>
+                    ) : live && !admin && currentPath !== '/settings' ? (
+                      <section>
+                        <h1>{msg('当前页面暂不可用')}</h1>
+                        <button type="button" onClick={() => navigate('/')}>
+                          {msg('返回工作台')}
+                        </button>
+                      </section>
+                    ) : resolution.status === 'ok' ? (
+                      resolution.page.render(ctx)
+                    ) : resolution.status === 'forbidden' ? (
+                      <section role="alert" data-testid="page-forbidden">
+                        <h1>{msg('无权限访问')}</h1>
+                        <p>
+                          {msg('当前角色缺少访问「')}
+                          {resolution.page.title}
+                          {msg('」所需的权限。')}
+                        </p>
+                      </section>
+                    ) : platformOnly ? (
+                      <section role="alert">{msg('无权限访问')}</section>
+                    ) : (
+                      <WorkbenchHomePage
+                        memberId={persona.memberId}
+                        cards={homeCards}
+                        onOpenWork={(id, tab) => orchestrationActions.onOpenWorkDetail(id, tab)}
+                        onOpenQuickCreate={showCreateWork ? handleCreateWork : undefined}
+                        memberName={persona.displayName}
+                        getRun={(id) =>
+                          getHomeRun(
+                            id,
+                            persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view'),
+                          )
+                        }
+                        onDirtyChange={markDirty}
+                        state={scopedState}
+                        actions={actions}
+                        onNavigate={navigate}
+                      />
+                    )}
+                  </div>
+                </>
+              )}
+            </main>
+          </div>
+          {showStatusBar && (
+            <StatusBar
+              key={'status' + orgId + teamId}
+              shell={shell}
+              state={scopedState}
+              orchestration={scopedOrchestration}
+              environment={scopedEnvironment}
+              permissions={navPermissions}
+              budget={budget}
+              {...(tenantAdmin
+                ? { source: { runtime, summary: counts, refresh: runtimeSource.refresh, percent: menuQuota?.percent } }
+                : {})}
+              scope={() => {
+                if (isMobile) setDrawerOpen(true);
+                shell.toggle('workspace');
+              }}
+            />
+          )}
+          {panel === 'profile' && (
+            <ProfileCenter
+              {...profileProps}
+              key={JSON.stringify([orgId, persona.memberId])}
+              close={dismiss}
+              {...(!live ? { switchView: openSettings } : {})}
+            />
+          )}
+          {panel === 'quota' && !platformOnly && (
+            <QuotaDrawer
+              admin={admin}
+              online={onlineNodeCount}
+              total={total}
+              budget={quotaRow ?? budget}
+              close={dismiss}
+              {...(live && (!admin || quotaRow)
+                ? {
+                    scope: quotaRow?.policy.scopeType === 'organization' ? orgName : teamName,
+                    percent: menuQuota?.percent,
+                  }
+                : {})}
+            />
+          )}
+          {panel === 'notifications' && !platformOnly && (
+            <NotificationDrawer
+              admin={admin}
+              state={live ? inbox : scopedState}
+              busy={live && (inbox.busy || inbox.loading)}
+              retry={live && inbox.loadFailed ? inbox.refresh : undefined}
+              canVisit={live ? authSession.permissions.includes('work.view') : undefined}
+              close={dismiss}
+              navigate={navigate}
+              visit={(id) => {
+                if (live && syncBrowserUrl) {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('work', id);
+                  window.history.replaceState(null, '', url);
+                }
+                orchestrationActions.onOpenWorkDetail(id);
+              }}
+              read={(ids) => {
+                if (live) {
+                  void inbox.update(ids);
+                  return;
+                }
+                const now = new Date().toISOString();
+                setAllNotifications((prev) =>
+                  prev.map((n) => (ids.includes(n.id) && !n.readAt ? { ...n, readAt: now } : n)),
+                );
+                toast({
+                  id: 'read',
+                  tone: 'success',
+                  message: msg('已读 ') + ids.length + msg(' 条通知'),
+                  undo: () =>
+                    setAllNotifications((prev) =>
+                      prev.map((n) => (ids.includes(n.id) && n.readAt === now ? { ...n, readAt: null } : n)),
+                    ),
+                });
+              }}
+            />
+          )}
+          {guideEnabled && intro && (
+            <GettingStarted guide={guide} orgName={orgName} close={closeGuide} navigate={navigate} />
+          )}
+          {shortcuts && (
+            <ConfirmDialog
+              title={msg('快捷键一览')}
+              confirmLabel={msg('知道了')}
+              onClose={() => setShortcuts(false)}
+              onConfirm={() => setShortcuts(false)}
+            >
+              <p>{msg('⌘ / Ctrl + K 全局命令面板')}</p>
+              <p>{msg('⌘ / Ctrl + \\ 折展侧栏')}</p>
+              <p>{msg('⌘ / Ctrl + J AI 助手')}</p>
+              {canQuickCreate && (
+                <>
+                  <p>C 快捷发起工作</p>
+                  <p>⌘↵ 快捷弹窗直接提交</p>
+                </>
+              )}
+              <p>{msg('? 快捷键一览')}</p>
+              <p>{msg('Esc 关闭当前浮层')}</p>
             </ConfirmDialog>
-          )
-        )}
-        {live && showCreateWork && local?.open && (
-          <QuickComposer
-            session={authSession}
-            key={draftScope}
-            seed={local.draft}
-            remember={(draft) => {
-              quickSnapshot.current = draft;
-            }}
-            connectRepo={() => navigate('/repos', () => setComposer(undefined))}
-            close={(draft) =>
-              setComposer({
-                scope: draftScope,
-                open: false,
-                ...(draft ? { draft } : {}),
-                ...(local.wizard ? { wizard: local.wizard } : {}),
-              })
-            }
-            expand={(wizard) => navigate('/works/new', () => setComposer({ scope: draftScope, open: false, wizard }))}
-            created={(id, stay) => {
-              setComposer({
-                scope: draftScope,
-                open: stay,
-                ...(local.wizard ? { wizard: local.wizard } : {}),
-              });
-              inbox.refresh();
-              shell.toast({
-                id: 'work-created-' + id,
-                tone: 'success',
-                duration: 8000,
-                message: '工作已创建',
-                action: {
-                  label: '查看工作 ↗',
-                  run: () =>
-                    navigate('/works/detail?work=' + encodeURIComponent(id), () => {
-                      // A previous success can still be visible while the next draft is being written.
-                      const next = quickSnapshot.current;
-                      setComposer((prev) =>
-                        prev?.open && prev.scope === draftScope
-                          ? { ...prev, open: false, ...(next?.goal || next?.title ? { draft: next } : {}) }
-                          : prev,
-                      );
-                    }),
-                },
-              });
-            }}
-          />
-        )}
-        <ToastStack
-          items={shell.toasts}
-          onDismiss={(id) => shell.setToasts((prev) => prev.filter((t) => t.id !== id))}
-        />
-        <CommandPaletteModal
-          open={commandPaletteOpen}
-          commands={commands}
-          state={
-            platformOnly
-              ? { ...scopedState, searchCorpus: [], todos: [], recentSearch: { recentQueries: [], recentVisits: [] } }
-              : scopedState
-          }
-          actions={actions}
-          canCreateWork={showCreateWork && !canQuickCreate}
-          onClose={() => setCommandPaletteOpen(false)}
-          onNavigate={navigate}
-          onSubmitFullSearch={(q) => {
-            setSearchQuery(q);
-            navigate('/search');
-          }}
-          onCreateWork={handleCreateWork}
-        />
-
-        <ContextAssistantDrawer
-          key={JSON.stringify([orgId, teamId, persona.memberId, activeSurface])}
-          client={assistantClient}
-          onModelChange={(name) => notify(msg('已切换模型 · ') + name)}
-          workId={currentPath === '/works/detail' ? (selectedWorkId ?? undefined) : undefined}
-          onError={(err, message) => {
-            if (!(err instanceof LoginRedirect)) notify(message, 'error');
-          }}
-          onOpenWork={(id) => {
-            setPanel(null);
-            if (live && syncBrowserUrl) {
-              const url = new URL(window.location.href);
-              url.searchParams.set('work', id);
-              window.history.replaceState(null, '', url);
-            }
-            orchestrationActions.onOpenWorkDetail(id);
-          }}
-          open={panel === 'assistant'}
-          surface={activeSurface}
-          currentPageTitle={currentPageTitle}
-          currentPath={currentPath}
-          orgName={scopedState.orgName}
-          teamName={scopedState.teamName}
-          memberDisplayName={persona.displayName}
-          effectivePermissions={persona.permissions}
-          onClose={() => setPanel(null)}
-          onNavigate={navigate}
-          onActionConfirmed={(card, actorDisplay) =>
-            notify(
-              card.kind === 'draft_proposal'
-                ? `助手已草拟安全策略提议（${card.proposalId ?? msg('待确认')}），等待第二位安全管理员确认（审计：${actorDisplay}）。`
-                : `助手操作「${card.actionLabel}」已确认执行（审计标记：${actorDisplay}）。`,
+          )}
+          {dialog && live && currentPath === '/works/new' && dialog.title === msg('未保存草稿') ? (
+            <WizardLeaveDialog
+              resume={() => setDialog(null)}
+              leave={(keep) => {
+                const draft = wizardSnapshot.current;
+                if (keep && !draft) return;
+                persistWizard(draftScope, keep ? draft : undefined);
+                setRetained(keep && draft ? { scope: draftScope, draft } : undefined);
+                setDialog(null);
+                dialog.run();
+                if (keep) notify('草稿已保留，本次会话中再次新建工作可继续编辑。');
+              }}
+            />
+          ) : (
+            dialog && (
+              <ConfirmDialog
+                testId="shell-confirm"
+                title={dialog.title}
+                confirmLabel={dialog.confirmLabel}
+                {...(dialog.word ? { word: dialog.word } : {})}
+                onClose={() => setDialog(null)}
+                onConfirm={() => {
+                  setDialog(null);
+                  dialog.run();
+                }}
+              >
+                <p>{dialog.message}</p>
+              </ConfirmDialog>
             )
-          }
-        />
-      </div>
+          )}
+          {live && showCreateWork && local?.open && (
+            <QuickComposer
+              session={authSession}
+              key={draftScope}
+              seed={local.draft}
+              remember={(draft) => {
+                quickSnapshot.current = draft;
+              }}
+              connectRepo={() => navigate('/repos', () => setComposer(undefined))}
+              close={(draft) =>
+                setComposer({
+                  scope: draftScope,
+                  open: false,
+                  ...(draft ? { draft } : {}),
+                  ...(local.wizard ? { wizard: local.wizard } : {}),
+                })
+              }
+              expand={(wizard) => navigate('/works/new', () => setComposer({ scope: draftScope, open: false, wizard }))}
+              created={(id, stay) => {
+                setComposer({
+                  scope: draftScope,
+                  open: stay,
+                  ...(local.wizard ? { wizard: local.wizard } : {}),
+                });
+                inbox.refresh();
+                shell.toast({
+                  id: 'work-created-' + id,
+                  tone: 'success',
+                  duration: 8000,
+                  message: '工作已创建',
+                  action: {
+                    label: '查看工作 ↗',
+                    run: () =>
+                      navigate('/works/detail?work=' + encodeURIComponent(id), () => {
+                        // A previous success can still be visible while the next draft is being written.
+                        const next = quickSnapshot.current;
+                        setComposer((prev) =>
+                          prev?.open && prev.scope === draftScope
+                            ? { ...prev, open: false, ...(next?.goal || next?.title ? { draft: next } : {}) }
+                            : prev,
+                        );
+                      }),
+                  },
+                });
+              }}
+            />
+          )}
+          <ToastStack
+            items={shell.toasts}
+            onDismiss={(id) => shell.setToasts((prev) => prev.filter((t) => t.id !== id))}
+          />
+          <CommandPaletteModal
+            open={commandPaletteOpen}
+            commands={commands}
+            state={
+              platformOnly
+                ? { ...scopedState, searchCorpus: [], todos: [], recentSearch: { recentQueries: [], recentVisits: [] } }
+                : scopedState
+            }
+            actions={actions}
+            canCreateWork={showCreateWork && !canQuickCreate}
+            onClose={() => setCommandPaletteOpen(false)}
+            onNavigate={navigate}
+            onSubmitFullSearch={(q) => {
+              setSearchQuery(q);
+              navigate('/search');
+            }}
+            onCreateWork={handleCreateWork}
+          />
+
+          <ContextAssistantDrawer
+            open={panel === 'assistant' && !agentActive}
+            currentPageTitle={currentPageTitle}
+            onClose={() => setPanel(null)}
+            onExpandToPage={() => navigate('/agent')}
+          />
+        </div>
+      </AssistantBridge>
     </FasrunThemeProvider>
   );
 }

@@ -130,214 +130,153 @@
 .fr-agent * {
   box-sizing: border-box;
 }
+
 .fr-agent aside {
-  width: 256px;
   flex: none;
-  border-right: 1px solid var(--border-default);
-  background: var(--bg-canvas);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: 16px;
+  padding: 18px;
+  background: var(--bg-canvas);
   overflow: auto;
+  overflow-wrap: anywhere;
 }
-.fr-agent :is(aside strong, aside label, .agent-main > header, .agent-greeting h1, .agent-box > div, .agent-prompts) {
+.fr-agent aside[hidden] {
+  display: none;
+}
+.fr-agent .agent-history {
+  width: 260px;
+  border-right: 1px solid var(--border-default);
+}
+.fr-agent .agent-info {
+  width: 300px;
+  border-left: 1px solid var(--border-default);
+}
+.fr-agent .agent-threads {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+.fr-agent small,
+.fr-agent h3 {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.fr-agent h3 {
+  margin: 6px 0;
+}
+.agent-history > label,
+.agent-top {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
 }
-.fr-agent aside label {
-  border: 1px solid var(--border-default);
-  border-radius: 8px;
-  padding: 6px 10px;
-  color: var(--text-secondary);
+.agent-history > label {
   background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  padding: 6px 10px;
+  border-radius: 9px;
 }
-.fr-agent aside input {
-  color: inherit;
-  background: none;
+.agent-history input {
+  background: transparent;
   border: 0;
+  color: inherit;
   min-width: 0;
-  font: inherit;
+  flex: 1;
 }
-.fr-agent .agent-thread {
+.fr-agent :is(aside button:not([class]), .agent-top button:not([class]), .agent-welcome button) {
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 0;
+  font: inherit;
+  text-align: left;
+}
+.fr-agent :is(aside section, .agent-welcome section) {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--border-default);
+}
+.fr-agent :is(aside section, .agent-welcome section) button,
+.agent-threads small,
+.agent-info progress {
   display: block;
   width: 100%;
-  padding: 8px 10px;
-  font: inherit;
-  cursor: pointer;
-  color: inherit;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border: none;
-  border-radius: 7px;
-  background: none;
+  overflow-wrap: anywhere;
 }
-.fr-agent .agent-thread:hover,
-.fr-agent .agent-thread[aria-pressed='true'] {
-  background: var(--brand-50);
-  color: var(--brand-700);
+.fr-agent .agent-threads strong {
+  font-weight: 550;
 }
-.fr-agent .agent-main {
+.agent-threads [aria-label='待确认'] {
+  color: var(--fasrun-color-warning);
+}
+section.fr-agent
+  :is(.agent-history, .agent-welcome, .agent-info, .agent-top)
+  button:is(:hover, [aria-current='true'], [aria-pressed='true']) {
+  background: color-mix(in srgb, var(--fasrun-color-accent) 10%, var(--bg-surface));
+  color: var(--fasrun-color-accent);
+}
+section.fr-agent .agent-main {
   flex: 1;
   display: flex;
   flex-direction: column;
+  width: auto;
   min-width: 0;
-  overflow: auto;
-}
-.agent-main > header {
-  flex: none;
-  min-height: 52px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.agent-main > header b {
-  flex: 1;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agent-main > header span[data-ready] {
-  font-size: 12px;
-  color: var(--text-secondary);
-  background: var(--bg-canvas);
-  border-radius: 99px;
-  padding: 4px 10px;
-}
-.agent-main > header span[data-ready='true'] {
-  color: var(--fasrun-color-success);
-}
-.fr-agent .agent-body,
-.fr-agent .agent-compose {
-  width: 100%;
-  margin: 0;
-  padding: 20px 22px;
-}
-.fr-agent .agent-body:has([role='log']) {
-  flex: 1;
-  overflow: auto;
-  min-height: 140px;
-}
-.fr-agent .agent-body:has(.agent-greeting) {
-  padding-top: clamp(32px, 10vh, 110px);
-}
-.fr-agent .agent-greeting h1 {
-  font-size: 24px !important;
-  line-height: 1.45;
-  margin: 0 0 8px;
-  overflow-wrap: anywhere;
-}
-.agent-greeting svg,
-.fr-agent aside strong svg {
-  color: var(--brand-600);
-}
-.agent-greeting p,
-.fr-agent small {
-  color: var(--text-secondary);
-  margin: 0;
-  font-size: 13px;
-}
-.fr-agent .agent-compose {
-  padding-top: 0;
-}
-.agent-box {
-  padding: 14px;
-  border-radius: 16px;
-  border: 1px solid var(--border-default);
-  box-shadow: 0 4px 14px #0f172a0d;
-}
-.agent-box:focus-within {
-  border-color: var(--brand-500);
-  box-shadow: 0 0 0 3px var(--brand-ring);
-}
-.fr-agent .agent-box textarea {
-  width: 100%;
-  resize: none;
-  min-height: 84px;
-  outline: 0;
-  color: inherit;
-  background: none;
   border: none;
-  font: 400 14px/1.65 var(--font-sans);
-}
-.agent-box > div {
-  justify-content: space-between;
-}
-.agent-box .fr-select {
-  max-width: 75%;
-}
-.agent-prompts {
-  margin-top: 14px;
-  flex-wrap: wrap;
-}
-.agent-compose h2 {
   font-size: 14px;
-  margin: 28px 0 12px;
 }
-.agent-body article {
-  margin: 12px 0 24px;
-  overflow-wrap: anywhere;
+.agent-top {
+  border-bottom: 1px solid var(--border-default);
+  padding: 10px 16px;
 }
-.agent-body article p {
-  white-space: pre-wrap;
+.agent-top strong {
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
-.agent-body article[data-role='user'],
-.agent-body article section {
+.agent-welcome {
+  width: min(620px, 100%);
+  margin: auto;
+  font-size: 14px;
+}
+.agent-welcome h2 {
+  margin: 6px 0;
+  font-size: 21px;
+}
+.agent-welcome p {
+  color: var(--text-secondary);
+}
+.agent-welcome > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 10px;
+  margin: 20px 0;
+}
+section.fr-agent .agent-welcome > div button {
+  border: 1px solid var(--border-default);
   background: var(--bg-canvas);
   padding: 14px;
-  border-radius: 12px;
 }
-.agent-body article section {
-  display: grid;
-  gap: 10px;
-}
-@media (max-width: 1100px) {
-  .fr-agent aside {
+@media (max-width: 1199px) {
+  .fr-agent .agent-info {
     position: absolute;
-    z-index: 2;
-    inset: 52px 0 0;
-    width: 100%;
-  }
-  .fr-agent .agent-body,
-  .fr-agent .agent-compose {
-    padding-inline: 14px;
+    inset: 52px 0 0 auto;
+    z-index: 6;
+    max-width: 100%;
+    box-shadow: var(--fasrun-shadow-sm);
   }
 }
-
-.fr-agent .agent-greeting {
-  text-align: center;
-}
-.fr-agent .agent-greeting h1,
-.fr-agent .agent-prompts {
-  justify-content: center;
-}
-.fr-agent .agent-greeting svg {
-  box-sizing: content-box;
-  padding: 6px;
-  background: linear-gradient(135deg, #2563eb, #1546a6);
-  color: white;
-  border-radius: 10px;
-}
-.fr-agent .agent-recent {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-.agent-recent .agent-thread {
-  border: 1px solid var(--border-default);
-  margin-bottom: 7px;
-}
-.agent-recent small {
-  display: block;
-  border: 1px solid var(--border-subtle);
-  padding: 14px;
-  border-radius: 8px;
-}
-@media (max-width: 760px) {
-  .fr-agent .agent-recent {
-    grid-template-columns: 100%;
-    gap: 0;
+@media (max-width: 799px) {
+  .fr-agent .agent-history {
+    position: absolute;
+    inset: 52px auto 0 0;
+    z-index: 7;
+    max-width: 100%;
+  }
+  .agent-top {
+    padding: 8px 4px;
   }
 }

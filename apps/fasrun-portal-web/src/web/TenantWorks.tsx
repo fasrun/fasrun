@@ -56,6 +56,7 @@ interface Props {
   path: string;
   workId: string | null;
   syncBrowserUrl?: boolean;
+  assistantRevision?: number;
   destinationQuery?: string;
   workTab: WorkDetailTabKey;
   openWork: OrchestrationActions['onOpenWorkDetail'];
@@ -187,6 +188,7 @@ export function TenantWorks({
   busy,
   path,
   workId,
+  assistantRevision = 0,
   destinationQuery,
   workTab,
   syncBrowserUrl,
@@ -773,7 +775,7 @@ export function TenantWorks({
       >
         <WorkListPage
           notify={notify}
-          editRevision={editRevision}
+          editRevision={editRevision + assistantRevision}
           shellShortcuts
           syncListUrl={syncBrowserUrl}
           onRefresh={refresh}
@@ -824,7 +826,7 @@ export function TenantWorks({
             close={() => navigate('/works')}
             loadContext={loadContext}
             onInspectDetail={syncBrowserUrl ? showDetailUrl : undefined}
-            editRevision={editRevision}
+            editRevision={editRevision + assistantRevision}
             initialTab={workTab}
             initialRunId={query.get('run') ?? (query.has('tab') ? '' : undefined)}
             canViewCost={data.permissions.has('cost.view')}

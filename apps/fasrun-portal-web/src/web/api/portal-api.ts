@@ -32,8 +32,11 @@ import type {
   NotificationItem,
   TodoItem,
   AssistantConversationRecord,
+  AssistantContextRef,
+  AssistantUntrustedContext,
   AssistantMessageRecord,
   AssistantPendingActionCard,
+  AssistantOverrides,
   AssistantSurface,
   ConfirmAssistantActionResult,
   SendAssistantMessageResult,
@@ -265,7 +268,11 @@ async function request<T>(
         throw new WorkArchived('已结束的工作已封存，不可编辑。');
       throw new WorkEditConflict('工作已更新。当前草稿已保留，请重新打开编辑窗口核对最新内容。');
     }
-    if (response.status === 409 && url.endsWith('/resolve') && response.headers.get('content-type')?.includes('json')) {
+    if (
+      response.status === 409 &&
+      (url.endsWith('/resolve') || url.endsWith('/confirm')) &&
+      response.headers.get('content-type')?.includes('json')
+    ) {
       const problem = JSON.parse(text) as { code?: string; resolvedByName?: unknown; resolvedChannel?: string };
       if (problem.code === 'entry.todo_already_resolved')
         throw new TodoConflict(
@@ -703,6 +710,7 @@ export const portalApi = {
     ] = await Promise.all([
       view &&
       (repoPage ||
+        path === '/agent' ||
         path === '/specs' ||
         path === '/insights/costs' ||
         path === '/' ||
@@ -712,12 +720,12 @@ export const portalApi = {
         ? get<Options>(knowledge + 'repo-settings')
         : undefined,
       view && (['/', '/works', '/todos', '/repos', '/agent'].includes(path) || (path === '/works/detail' && id))
-        ? get<WorkPage>(['/', '/works', '/works/detail', '/todos'].includes(path) ? works + '?summary=1' : works).catch(
-            (error: unknown) => {
-              if (path === '/works/detail') return undefined;
-              throw error;
-            },
-          )
+        ? get<WorkPage>(
+            ['/', '/works', '/works/detail', '/todos', '/agent'].includes(path) ? works + '?summary=1' : works,
+          ).catch((error: unknown) => {
+            if (path === '/works/detail') return undefined;
+            throw error;
+          })
         : undefined,
       view && path === '/works/detail' && id
         ? get<Work>(works + '/' + encodeURIComponent(id) + '?summary=1')
@@ -1076,13 +1084,13 @@ export const portalApi = {
 };
 export type TenantData = Awaited<ReturnType<typeof portalApi.load>>;
 
-export function createAssistantClient(session: PortalAuthSession, surface: AssistantSurface) {
+export function createAssistantClient(session: PortalAuthSession, surface: AssistantSurface, allSurfaces = false) {
   const prefix = entry + 'assistant/';
   const url = (id: string) => prefix + 'conversations/' + encodeURIComponent(id);
   const belongs = (c: AssistantConversationRecord) =>
     c.orgId === session.orgId &&
     c.ownerMemberId === session.user.memberId &&
-    c.surface === surface &&
+    (c.surface === surface || (allSurfaces && (c.surface === 'workbench' || c.surface === 'admin'))) &&
     (c.contextRef.teamId ?? null) === session.teamId;
   const check = (conversation: AssistantConversationRecord, messages: readonly AssistantMessageRecord[]) => {
     if (
@@ -1127,25 +1135,36 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
       conversationId?: string,
       workId?: string,
       model?: { provider: ExternalIntegrationView['provider']; modelId: string },
+      context?: Omit<AssistantContextRef, 'page' | 'teamId'>,
+      untrustedContext?: readonly AssistantUntrustedContext[],
+      targetSurface?: AssistantSurface,
     ) {
       if (!session.teamId || !model) throw Error('请先选择团队模型。');
+      const origin = targetSurface ?? surface;
+      if (!allSurfaces && origin !== surface) throw Error('会话范围已更改。');
       const result = await request<SendAssistantMessageResult>(prefix + 'messages', undefined, {
         message,
         conversationId,
         modelId: model.modelId,
         modelProvider: model.provider,
-        surface,
-        contextRef: { page, teamId: session.teamId, workId },
+        surface: origin,
+        contextRef: { ...context, page, teamId: session.teamId, workId: context?.workId ?? workId },
+        untrustedContext,
       });
       check(result.conversation, [result.userMessage, result.assistantMessage]);
-      if (conversationId && result.conversation.id !== conversationId) throw Error('会话已更改。');
+      if (result.conversation.surface !== origin || (conversationId && result.conversation.id !== conversationId))
+        throw Error('会话已更改。');
       return result;
     },
-    async decide(card: AssistantPendingActionCard, decision: 'confirm' | 'reject') {
+    async decide(
+      card: AssistantPendingActionCard,
+      decision: 'confirm' | 'reject',
+      overrideParameters?: AssistantOverrides,
+    ) {
       const result = await request<ConfirmAssistantActionResult>(
         prefix + 'actions/' + encodeURIComponent(card.id) + '/confirm',
         undefined,
-        { decision, confirmationToken: card.confirmationToken },
+        { decision, confirmationToken: card.confirmationToken, overrideParameters },
       );
       if (
         result.actionId !== card.id ||

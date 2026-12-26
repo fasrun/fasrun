@@ -1,5 +1,6 @@
 // Context-aware assistant (B7) and Feishu read-only Q&A shared contracts (SF-8 T009, D-9, R-entry-008, TC-AST-001, TC-AST-002).
 import { z } from 'zod';
+import type { TodoItem } from './todos-notifications.js';
 
 export const ASSISTANT_SURFACES = ['workbench', 'admin'] as const;
 export type AssistantSurface = (typeof ASSISTANT_SURFACES)[number];
@@ -107,9 +108,35 @@ export const SendAssistantMessageInputSchema = z
   .strict();
 export type SendAssistantMessageInput = z.infer<typeof SendAssistantMessageInputSchema>;
 
+export const AssistantOverridesSchema = z
+  .object({
+    workId: z
+      .string()
+      .max(120)
+      .regex(/^wrk_[a-zA-Z0-9_-]+$/)
+      .optional(),
+    repo: z.string().trim().min(1).max(200).optional(),
+    todoId: z.string().trim().min(1).max(120).optional(),
+    selectedOptionId: z.string().trim().min(1).max(120).optional(),
+    decision: z.enum(['approve', 'reject', 'adopt_recommendation', 'answer']).optional(),
+    answerText: z.string().trim().min(1).max(4000).optional(),
+    confirmedRisk: z.boolean().optional(),
+  })
+  .strict();
+export type AssistantOverrides = z.infer<typeof AssistantOverridesSchema>;
+export type AssistantTodoTarget = Pick<
+  TodoItem,
+  'id' | 'workId' | 'workKey' | 'todoCode' | 'title' | 'decisionCard' | 'kind'
+>;
 export const ConfirmAssistantActionInputSchema = z
   .object({
+    overrideParameters: AssistantOverridesSchema.optional(),
     confirmationToken: z.string().min(1),
+    workId: z
+      .string()
+      .max(120)
+      .regex(/^wrk_[a-zA-Z0-9_-]+$/)
+      .optional(),
     decision: z.enum(['confirm', 'reject']).default('confirm'),
   })
   .strict();
@@ -129,6 +156,7 @@ export const FeishuQaRequestInputSchema = z
 export type FeishuQaRequestInput = z.infer<typeof FeishuQaRequestInputSchema>;
 
 export interface AssistantConversationRecord {
+  readonly hasPendingAction?: boolean;
   readonly id: string;
   readonly orgId: string;
   readonly ownerMemberId: string;

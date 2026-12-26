@@ -129,7 +129,14 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
     async listConversationsForOwner(orgId, ownerMemberId, now): Promise<readonly AssistantConversationRecord[]> {
       return db.withOrg(orgId, async (tx) => {
         const rows = await tx
-          .select()
+          .select({
+            conversation: assistantConversation,
+            hasPendingAction: sql<boolean>`exists (
+          select 1 from ${assistantMessage} where ${assistantMessage.conversationId} = ${assistantConversation.id}
+            and ${assistantMessage.ownerMemberId} = ${assistantConversation.ownerMemberId}
+            and ${assistantMessage.pendingActionCard}->>'status' = 'pending'
+          )`,
+          })
           .from(assistantConversation)
           .where(
             and(
@@ -139,7 +146,10 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
             ),
           )
           .orderBy(desc(assistantConversation.updatedAt));
-        return rows.map(toConversationRecord);
+        return rows.map(({ conversation, hasPendingAction }) => ({
+          ...toConversationRecord(conversation),
+          hasPendingAction,
+        }));
       });
     },
 

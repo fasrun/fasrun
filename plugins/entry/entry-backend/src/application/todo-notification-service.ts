@@ -220,6 +220,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
       const now = clock();
       const resolutionPayload: Record<string, unknown> = {
+        ...(input.confirmedRisk ? { confirmedRisk: true } : {}),
         ...(input.decision ? { decision: input.decision } : {}),
         ...(input.selectedOptionId ? { selectedOptionId: input.selectedOptionId } : {}),
         ...(input.answerText !== undefined ? { answerText: input.answerText } : {}),

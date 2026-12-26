@@ -49,6 +49,9 @@ it.each(['light', 'dark'] as const)(
     const root = createRoot(el);
     let active = tenant,
       revision = 0;
+    let assistantReady = false;
+    let answered = false;
+    let followUp = '';
     let pending = true;
     let todoKind = 'waiting_input';
     let conflict = false;
@@ -142,8 +145,106 @@ it.each(['light', 'dark'] as const)(
           proposal = undefined;
           return respond({});
         }
-        if (path.endsWith('/assistant/gateway'))
-          return respond({ orgId: active.orgId, teamId: active.teamId, status: 'unconfigured' });
+        if (path.includes('/assistant/')) {
+          const owner = { orgId: active.orgId, ownerMemberId: active.user.memberId };
+          const conversation = {
+            ...owner,
+            id: 'conversation-1',
+            title: '受理订单',
+            surface: 'workbench',
+            contextRef: { page: '/works/detail', teamId: active.teamId, workId: 'wrk_2' },
+            updatedAt: new Date().toISOString(),
+            retentionExpiresAt: '2099-01-01',
+          };
+          const admin = {
+            ...conversation,
+            id: 'admin-thread',
+            title: '管理台治理记录',
+            surface: 'admin',
+            contextRef: { teamId: active.teamId, page: '/admin/security-policies' },
+          };
+          if (path.endsWith('/assistant/conversations'))
+            return respond({
+              items: [
+                admin,
+                { ...admin, id: 'foreign', title: '不可见的他人会话', ownerMemberId: 'other' },
+                { ...admin, id: 'wrong', title: '不可见的其他团队', contextRef: { teamId: 'other' } },
+              ],
+            });
+          if (path.endsWith('/assistant/conversations/admin-thread'))
+            return respond({ conversation: admin, messages: [] });
+          if (path.endsWith('/assistant/gateway'))
+            return respond({
+              orgId: active.orgId,
+              teamId: active.teamId,
+              ...(assistantReady
+                ? { status: 'ready', models: [{ provider: 'openai', modelId: 'alpha' }] }
+                : { status: 'unconfigured' }),
+            });
+          if (path.endsWith('/assistant/messages')) {
+            if (body.conversationId) followUp = body.conversationId + '-' + body.surface;
+            else expect(body.contextRef).toMatchObject({ workId: 'wrk_2', teamId: active.teamId });
+            const m = {
+              ...owner,
+              createdAt: new Date().toISOString(),
+              conversationId: body.conversationId ?? conversation.id,
+            };
+            return respond({
+              conversation: m.conversationId === admin.id ? admin : conversation,
+              userMessage: { ...m, id: 'user' + String(body.message), role: 'user', content: body.message },
+              assistantMessage: {
+                ...m,
+                role: 'assistant',
+                id: 'reply' + String(body.message),
+                content: '核对订单',
+                sources: [{ label: '订单', url: '/workbench/works/wrk_2' }],
+                pendingActionCard: body.conversationId
+                  ? null
+                  : {
+                      id: 'act1',
+                      toolName: 'entry.answer_todo',
+                      actionLabel: '回答提问',
+                      confirmationToken: 'confirm',
+                      targetObject: 'td1',
+                      kind: 'confirm_action',
+                      status: 'pending',
+                      estimatedCostUsd: 0.001,
+                      parameters: {
+                        todoId: 'td1',
+                        adopt: true,
+                        todos: [
+                          {
+                            id: 'td1',
+                            workId: 'wrk_2',
+                            todoCode: 'TDO-1066-1',
+                            decisionCard: {
+                              blockingReason: '请核对受理信息',
+                              options: [{ id: 'confirm', label: '确认', recommended: true }],
+                            },
+                          },
+                        ],
+                      },
+                    },
+              },
+            });
+          }
+          if (path.endsWith('/act1/confirm')) {
+            expect(body.overrideParameters).toMatchObject({
+              todoId: 'td1',
+              selectedOptionId: 'confirm',
+              decision: 'adopt_recommendation',
+            });
+            pending = false;
+            answered = true;
+            return respond({
+              actionId: 'act1',
+              status: 'confirmed',
+              kind: 'confirm_action',
+              actorDisplay: '陈月 经助手',
+              workbenchUrl: '/works/detail?work=wrk_2',
+            });
+          }
+        }
         if (path.endsWith('/me/scopes')) return respond(active.scopes);
         if (path.endsWith('/me/connections'))
           return respond({
@@ -963,6 +1064,41 @@ it.each(['light', 'dark'] as const)(
         run: 'run_1',
       });
       expect(el.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1002-1');
+      assistantReady = true;
+      await press(get('topbar-assistant-btn'));
+      const draft = (message: string) =>
+        act(() => {
+          const field = get('assistant-prompt-input')!;
+          Reflect.set(HTMLTextAreaElement.prototype, 'value', message, field);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      draft('采纳推荐');
+      await press(get('assistant-send-btn'));
+      expect(get('assistant-action-card-confirm_action')?.textContent).toContain('TDO-1066-1');
+      const before = called.filter((path) => path.includes('wrk_2?context=1')).length;
+      expect(get('nav-item-entry.nav.todos')?.textContent).toContain('1');
+      await press(get('assistant-card-confirm-btn'));
+      expect(answered).toBe(true);
+      expect(get('assistant-card-status')?.textContent).toContain('陈月 经助手');
+      expect(called.filter((path) => path.includes('wrk_2?context=1')).length).toBeGreaterThan(before);
+      expect(get('nav-item-entry.nav.todos')?.textContent).not.toContain('1');
+      draft('继续查询');
+      await press(get('assistant-expand'));
+      expect(get('agent-page')?.textContent).toContain('受理订单');
+      expect(get('agent-history')?.textContent).toContain('管理台治理记录');
+      expect(get('agent-history')?.textContent).not.toContain('不可见');
+      await press(get('agent-companion'));
+      expect((get('assistant-prompt-input') as HTMLTextAreaElement).value).toBe('继续查询');
+      await press(get('assistant-send-btn'));
+      expect(followUp).toBe('conversation-1-workbench');
+      await press(get('assistant-expand'));
+      await press(get('agent-history')?.querySelector('.agent-threads section button:last-child'));
+      draft('查询策略');
+      await press(get('assistant-send-btn'));
+      expect(followUp).toBe('admin-thread-admin');
+      pending = true;
+      assistantReady = false;
+
       window.history.replaceState(null, '', previousUrl);
       await render('/knowledge');
       expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
@@ -1421,6 +1557,7 @@ it.each(['light', 'dark'] as const)(
       expect(get('context-assistant-drawer')).toBeNull();
       await press(get('agent-entry'));
       expect(get('agent-page')?.textContent).toContain('团队尚未接入模型网关');
+      expect(get('agent-page')?.textContent).toContain('前往连接器配置网关');
       expect(get('agent-page')?.textContent).toContain('修复订单校验');
       expect(el.querySelector('.fr-drawer')).toBeNull();
       expect(get('agent-entry')?.getAttribute('aria-label')).toContain('离线');
