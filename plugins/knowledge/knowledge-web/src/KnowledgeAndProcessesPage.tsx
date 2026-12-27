@@ -1,5 +1,5 @@
 import { ListPageHeader, Select, PageCreateAction, WorkDetailLink, WorkNavigation } from '@fasrun/ui';
-import { useState, useEffect, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Workflow, Plus, ChevronDown } from '@fasrun/ui';
 import type { KnowledgeChangeProposalRecord as Proposal } from '@fasrun/plugin-knowledge-common';
 import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, ProcessTemplateView as Flow } from './types.js';
@@ -8,6 +8,7 @@ import { Constraints, Guidelines, Templates } from './KnowledgePanels.js';
 import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
 import { Chain, FlowDetail, FlowEditor, Processes, processGroups } from './Processes.js';
 import { Find, Sheet, Source } from './KnowledgeControls.js';
+export const KnowledgeSection = createContext<'workflow' | 'library' | undefined>(undefined);
 export interface KnowledgeAndProcessesPageProps {
   readonly onOpenWork?: (workId: string) => void;
   readonly state: KnowledgeWebStateSnapshot;
@@ -279,7 +280,8 @@ export function KnowledgeAndProcessesPage({
   onOpenRepo,
   loadWorkKey,
 }: KnowledgeAndProcessesPageProps) {
-  const [active, tab] = useState('processes'),
+  const section = useContext(KnowledgeSection);
+  const [active, tab] = useState(section === 'library' ? 'fasfile' : 'processes'),
     [expanded, toggle] = useState(false);
   const [queries, setQueries] = useState<Record<string, string>>({});
   const [sort, order] = useState('usage');
@@ -337,7 +339,7 @@ export function KnowledgeAndProcessesPage({
   const tabs = [
     {
       id: 'processes',
-      name: '工作流',
+      name: section === 'workflow' ? '全部工作流' : '工作流',
       count: flows.length,
       placeholder: '搜索工作流名称、适用条件或步骤...',
       panel: (
@@ -399,7 +401,7 @@ export function KnowledgeAndProcessesPage({
         />
       ),
     },
-  ];
+  ].filter((t) => !section || (section === 'workflow') === (t.id === 'processes'));
   const current = tabs.find((t) => t.id === active)!;
   return (
     <div className="knowledge-page fr-list-page k-list" data-testid="page-knowledge-processes" ref={root}>
@@ -411,15 +413,19 @@ export function KnowledgeAndProcessesPage({
               <Workflow size={19} />
             </span>
             <div>
-              <h1 className="page-title">知识与工作流</h1>
+              <h1 className="page-title">{section === 'library' ? '知识库' : section ? '工作流' : '知识与工作流'}</h1>
               <p className="page-subtitle">
-                工作流决定工作怎么走；项目约束与组织规范给 agent 作为上下文；规格模板决定规格的章节
+                {section === 'library' ? '查看项目约束、组织规范与规格模板' : '管理流程、适用条件和执行步骤'}
               </p>
             </div>
           </div>
         }
         tabs={
-          <div className="page-tabs-nav" role="tablist" aria-label="知识与工作流">
+          <div
+            className="page-tabs-nav"
+            role="tablist"
+            aria-label={section === 'library' ? '知识库' : section ? '工作流' : '知识与工作流'}
+          >
             {tabs.map(({ id, name, count }, i) => (
               <button
                 key={id}
@@ -448,20 +454,22 @@ export function KnowledgeAndProcessesPage({
           </div>
         }
         actions={
-          <>
-            <button className="btn btn-secondary simulate-route" onClick={() => simulate(true)}>
-              路由试运行
-            </button>
-            <button
-              className="btn btn-secondary proposal-trigger"
-              data-pending={pending > 0}
-              aria-expanded={expanded}
-              onClick={() => toggle(!expanded)}
-            >
-              <ProposalIcon />
-              变更提案 {pending} 条
-            </button>
-          </>
+          section !== 'library' && (
+            <>
+              <button className="btn btn-secondary simulate-route" onClick={() => simulate(true)}>
+                路由试运行
+              </button>
+              <button
+                className="btn btn-secondary proposal-trigger"
+                data-pending={pending > 0}
+                aria-expanded={expanded}
+                onClick={() => toggle(!expanded)}
+              >
+                <ProposalIcon />
+                变更提案 {pending} 条
+              </button>
+            </>
+          )
         }
         create={
           create && (
@@ -518,7 +526,12 @@ export function KnowledgeAndProcessesPage({
       </ListPageHeader>
       {!canEditShared && (
         <p role="note" className="wf-sub">
-          组织共享的工作流、规格模板与规范只读，需组织级知识编辑权限。
+          {section === 'workflow'
+            ? '工作流'
+            : section === 'library'
+              ? '组织规范和规格模板'
+              : '组织共享的工作流、规格模板与规范'}
+          只读，需组织级知识编辑权限。
         </p>
       )}
 
@@ -529,16 +542,18 @@ export function KnowledgeAndProcessesPage({
           chain={(flow) => <Chain flow={flow} mini />}
         />
       )}
-      <WorkNavigation.Provider value={onOpenWork}>
-        <Proposals
-          flows={latest}
-          loadWorkKey={loadWorkKey}
-          items={proposals}
-          expanded={expanded}
-          toggle={() => toggle(!expanded)}
-          review={write.reviewProposal}
-        />
-      </WorkNavigation.Provider>
+      {section !== 'library' && (
+        <WorkNavigation.Provider value={onOpenWork}>
+          <Proposals
+            flows={latest}
+            loadWorkKey={loadWorkKey}
+            items={proposals}
+            expanded={expanded}
+            toggle={() => toggle(!expanded)}
+            review={write.reviewProposal}
+          />
+        </WorkNavigation.Provider>
+      )}
       {tabs.map(({ id, panel }) => (
         <div role="tabpanel" key={id} aria-labelledby={'tab-' + id} id={'panel-' + id} hidden={active !== id}>
           {panel}

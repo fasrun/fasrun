@@ -1145,11 +1145,14 @@ it.each(['light', 'dark'] as const)(
       await render('/knowledge');
       expect(get('page-knowledge-processes')?.textContent).toContain('需组织级知识编辑权限');
       expect(get('toolbar-create')).toBeNull();
-      expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
+      expect(el.querySelector('#tab-fasfile')).toBeNull();
       await press(el.querySelector('.simulate-route'));
       expect(el.querySelector('.route-simulator')).toBeTruthy();
       await press(el.querySelector('.fr-drawer-close'));
-      await press(el.querySelector('#tab-fasfile'));
+      await press(el.querySelector('.knowledge-sections button:last-child'));
+      expect(el.querySelector('#tab-processes')).toBeNull();
+      expect(el.querySelector('.simulate-route')).toBeNull();
+      expect(el.querySelector('#tab-fasfile')?.getAttribute('aria-selected')).toBe('true');
       await press(el.querySelector('.open-repo'));
       expect(get('page-repositories')).toBeTruthy();
       expect(new URLSearchParams(window.location.search).get('repo')).toBe(repo);

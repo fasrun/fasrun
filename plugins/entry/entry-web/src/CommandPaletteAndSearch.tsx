@@ -1,13 +1,17 @@
 // B18 Command Palette (⌘K) and Full Search Results Page (SF-7 T008, D-5, D-8, R-entry-005, 1.6 Figma 搜索).
 import { type ReactNode, useEffect, useId, useRef, useMemo, useState } from 'react';
 import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@fasrun/plugin-entry-common';
-import { Button, Card, Search, TabularNumber, Plus } from '@fasrun/ui';
+import { ArrowLeft, Search, XCircle, Plus, WORK_STATUS_META, EXECUTION_STATUS_META } from '@fasrun/ui';
+import { searchStyles } from './search-styles.js';
 import type { WorkbenchActions, WorkbenchSearchCorpusItem, WorkbenchStateSnapshot } from './types.js';
 
 function useSearch(state: WorkbenchStateSnapshot, q: string) {
   const { searchRemote, loadRecent } = state;
+  const [revision, refresh] = useState(0);
   const [result, setResult] = useState<{
     query: string;
+    revision: number;
+    failed?: boolean;
     rows: readonly WorkbenchSearchCorpusItem[];
     scope: typeof searchRemote;
   }>();
@@ -24,10 +28,10 @@ function useSearch(state: WorkbenchStateSnapshot, q: string) {
         if (q)
           void searchRemote(q, signal)
             .then((rows) => {
-              if (!signal.aborted) setResult({ query: q, rows, scope: searchRemote });
+              if (!signal.aborted) setResult({ query: q, revision, rows, scope: searchRemote });
             })
             .catch(() => {
-              if (!signal.aborted) setResult(undefined);
+              if (!signal.aborted) setResult({ query: q, revision, rows: [], scope: searchRemote, failed: true });
             });
         else if (loadRecent)
           void loadRecent(signal)
@@ -44,15 +48,14 @@ function useSearch(state: WorkbenchStateSnapshot, q: string) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [q, searchRemote, loadRecent]);
+  }, [q, searchRemote, loadRecent, revision]);
+  const current =
+    result && result.scope === searchRemote && result.query === q && result.revision === revision ? result : undefined;
   return {
-    rows: searchRemote
-      ? result?.scope === searchRemote && result.query === q
-        ? result.rows
-        : []
-      : q
-        ? filterCorpus(state.searchCorpus, q)
-        : state.searchCorpus,
+    retry: () => refresh((n) => n + 1),
+    loading: !!searchRemote && !!q && !current,
+    failed: !!current?.failed,
+    rows: searchRemote ? (current?.rows ?? []) : q ? filterCorpus(state.searchCorpus, q) : state.searchCorpus,
     recent: history && history.scope === loadRecent ? history.recent : state.recentSearch,
     targets: history && history.scope === loadRecent ? history.recent.targets : undefined,
   };
@@ -308,161 +311,212 @@ export interface SearchResultsPageProps {
   readonly actions: WorkbenchActions;
   readonly initialQuery?: string;
   readonly onNavigate: (path: string) => void;
+  readonly onBack?: (() => void) | undefined;
 }
 
-export function SearchResultsPage({ state, actions, initialQuery = '', onNavigate }: SearchResultsPageProps) {
+const categories = [
+  ['工作管理', ['work', 'execution', 'todo', 'observation', 'proposal']],
+  ['知识库管理', ['spec', 'repo', 'drift']],
+  ['执行环境', ['node', 'connector', 'template', 'review']],
+  ['工作台', ['member', 'page']],
+] as const satisfies readonly (readonly [string, readonly SearchEntityType[]])[];
+
+const statusLabels = new Map(
+  [...Object.values(WORK_STATUS_META), ...Object.values(EXECUTION_STATUS_META)].map(({ code, label }) => [code, label]),
+);
+function resultStatus(item: WorkbenchSearchCorpusItem) {
+  return item.entityType === 'work' || item.entityType === 'execution'
+    ? (statusLabels.get(item.status) ?? item.status)
+    : item.status;
+}
+
+function highlight(text: string, query: string) {
+  if (!query) return text;
+  const parts: ReactNode[] = [];
+  let start = 0;
+  const pattern = new RegExp(query.replace(/[.*+?^${()|[\]\\]/g, '\\$&'), 'giu');
+  for (const match of text.matchAll(pattern)) {
+    parts.push(text.slice(start, match.index), <mark key={match.index}>{match[0]}</mark>);
+    start = match.index + match[0].length;
+  }
+  return (
+    <>
+      {parts}
+      {text.slice(start)}
+    </>
+  );
+}
+
+export function SearchResultsPage({ state, actions, initialQuery = '', onNavigate, onBack }: SearchResultsPageProps) {
   const [query, setQuery] = useState(initialQuery);
   const [selectedType, setSelectedType] = useState<SearchEntityType | 'all'>('all');
-
+  const input = useRef<HTMLInputElement>(null);
   const effectiveQuery = query.trim();
-  const { rows: results, recent } = useSearch(state, effectiveQuery);
-  const matched = selectedType === 'all' ? results : results.filter((i) => i.entityType === selectedType);
-  const grouped = useMemo(() => groupByType(matched), [matched]);
-
-  return (
-    <div data-testid="page-search-results" style={{ display: 'grid', gap: 'var(--fasrun-space-4)', maxWidth: '960px' }}>
-      <header style={{ display: 'grid', gap: '4px' }}>
-        <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
-          统一搜索
-        </h1>
-        <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-          当前范围：{state.orgName} · {state.teamName}；基于 PostgreSQL pg_trgm
-          元数据索引，仅展示有权查看且不在内容排除范围内的对象
-        </p>
-      </header>
-
-      {!effectiveQuery && state.searchRemote && recent.recentQueries.length > 0 && (
-        <div>
-          最近搜索{' '}
-          {recent.recentQueries.map((item) => (
-            <Button key={item.id} variant="ghost" onClick={() => setQuery(item.queryText ?? '')}>
-              {item.queryText}
-            </Button>
-          ))}
-        </div>
-      )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (effectiveQuery) actions.recordSearchQuery(effectiveQuery);
-        }}
-        style={{ display: 'flex', gap: '8px' }}
+  const { rows, recent, loading, failed, retry } = useSearch(state, effectiveQuery);
+  const groups = useMemo(() => (effectiveQuery ? groupByType(rows) : []), [effectiveQuery, rows]);
+  const shown = groups.filter((group) => selectedType === 'all' || group.entityType === selectedType);
+  function update(value: string) {
+    setQuery(value);
+    setSelectedType('all');
+  }
+  function clear() {
+    update('');
+    input.current?.focus();
+  }
+  function filter(type: SearchEntityType | 'all') {
+    const count =
+      type === 'all'
+        ? effectiveQuery
+          ? rows.length
+          : 0
+        : (groups.find((g) => g.entityType === type)?.items.length ?? 0);
+    return (
+      <button
+        key={type}
+        type="button"
+        data-testid={'search-filter-' + type}
+        aria-pressed={selectedType === type}
+        onClick={() => setSelectedType(type)}
       >
-        <input
-          type="search"
-          aria-label="跨领域搜索输入框"
-          data-testid="search-page-input"
-          placeholder="输入工作编号（SF-1051）、规格编号（R-entry-005）或中文标题关键词..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          style={{
-            flex: 1,
-            padding: '9px 12px',
-            borderRadius: 'var(--fasrun-radius-md)',
-            border: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface)',
-            color: 'var(--fasrun-color-text-primary)',
-            fontSize: '14px',
-          }}
-        />
-        <Button type="submit" variant="primary">
-          <Search size={14} aria-hidden="true" />
-          <span>搜索</span>
-        </Button>
-      </form>
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }} role="group" aria-label="按类型筛选">
-        <button
-          type="button"
-          data-testid="search-filter-all"
-          aria-pressed={selectedType === 'all'}
-          onClick={() => setSelectedType('all')}
-          style={filterChipStyle(selectedType === 'all')}
-        >
-          全部类型（
-          <TabularNumber value={matched.length} />）
-        </button>
-        {SEARCH_ENTITY_TYPES.map((type) => (
-          <button
-            key={type}
-            type="button"
-            data-testid={`search-filter-${type}`}
-            aria-pressed={selectedType === type}
-            onClick={() => setSelectedType(type)}
-            style={filterChipStyle(selectedType === type)}
-          >
-            {SEARCH_TYPE_LABELS[type]}
+        {type === 'all' ? '全部类型' : SEARCH_TYPE_LABELS[type]}
+        <span>{loading || failed ? '—' : count}</span>
+      </button>
+    );
+  }
+  return (
+    <section className="fr-advanced-search" data-testid="page-search-results" aria-label="高级搜索">
+      <style>{searchStyles}</style>
+      <header>
+        <h1>
+          <button className="as-back" type="button" aria-label="返回上一页" onClick={onBack ?? (() => onNavigate('/'))}>
+            <ArrowLeft size={16} strokeWidth={2.5} />
           </button>
-        ))}
-      </div>
-
-      {grouped.length === 0 ? (
-        <Card title="未找到匹配结果">
-          <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-            请尝试调整关键词或切换组织/团队范围。受内容排除或无权查看的对象不会出现在结果中。
-          </p>
-        </Card>
-      ) : (
-        <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-          {grouped.map((group) => (
-            <Card
-              key={group.entityType}
-              title={`${SEARCH_TYPE_LABELS[group.entityType]}（${group.items.length}）`}
-              testId={`search-results-group-${group.entityType}`}
-            >
-              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '8px' }}>
+          高级搜索
+        </h1>
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!effectiveQuery) return input.current?.focus();
+            actions.recordSearchQuery(effectiveQuery);
+            if (state.searchRemote && !loading) retry();
+          }}
+        >
+          <div className="as-input field-frame">
+            <Search size={17} aria-hidden="true" />
+            <input
+              ref={input}
+              type="search"
+              aria-label="跨领域搜索输入框"
+              data-testid="search-page-input"
+              placeholder="搜索工作、规格、仓库或成员"
+              value={query}
+              onChange={(e) => update(e.target.value)}
+            />
+            {query && (
+              <button type="button" aria-label="清空搜索" onClick={clear}>
+                <XCircle size={16} />
+              </button>
+            )}
+          </div>
+          <button type="submit">搜索</button>
+        </form>
+      </header>
+      <div className="as-body">
+        <nav aria-label="按类型筛选">
+          {filter('all')}
+          {categories.map(([name, types]) => (
+            <div key={name}>
+              <h2>{name}</h2>
+              {types.map(filter)}
+            </div>
+          ))}
+        </nav>
+        <div className="as-results" key={JSON.stringify([effectiveQuery, selectedType])} aria-busy={loading}>
+          {!shown.length ? (
+            <div className="as-empty" role="status">
+              <Search size={38} strokeWidth={1.5} aria-hidden="true" />
+              {loading ? (
+                <strong>正在搜索…</strong>
+              ) : failed ? (
+                <>
+                  <strong>搜索失败</strong>
+                  <p>请检查网络连接后重试。</p>
+                  <button type="button" onClick={retry}>
+                    重新搜索
+                  </button>
+                </>
+              ) : !effectiveQuery ? (
+                <>
+                  <strong>输入关键词开始搜索</strong>
+                  <p>可以按编号或名称查找工作、规格和仓库。</p>
+                  {recent.recentQueries.length > 0 && (
+                    <div className="as-recent">
+                      最近搜索
+                      {recent.recentQueries.map(
+                        (item) =>
+                          item.queryText && (
+                            <button type="button" key={item.id} onClick={() => update(item.queryText ?? '')}>
+                              {item.queryText}
+                            </button>
+                          ),
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : groups.length ? (
+                <>
+                  <strong>当前分类没有匹配结果</strong>
+                  <p>其他分类中有 {rows.length} 条匹配结果。</p>
+                  <button type="button" onClick={() => setSelectedType('all')}>
+                    查看全部结果
+                  </button>
+                </>
+              ) : (
+                <>
+                  <strong>未找到匹配结果</strong>
+                  <p>请检查关键词，或尝试更短的编号或名称。</p>
+                  <button type="button" onClick={clear}>
+                    清空关键词
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            shown.map((group) => (
+              <ul
+                key={group.entityType}
+                aria-label={SEARCH_TYPE_LABELS[group.entityType]}
+                data-testid={'search-results-group-' + group.entityType}
+              >
                 {group.items.map((item) => (
-                  <li key={`${item.entityType}:${item.entityId}`}>
+                  <li key={item.entityId}>
                     <button
                       type="button"
                       onClick={() => {
-                        actions.recordEntityVisit(item.entityType, item.entityId, `${item.code} ${item.title}`);
+                        actions.recordEntityVisit(item.entityType, item.entityId, item.code + ' ' + item.title);
                         onNavigate(item.path ?? '/');
                       }}
-                      style={paletteRowStyle}
                     >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                        <TabularNumber value={item.code} />
-                        <span style={{ fontWeight: 500 }}>{item.title}</span>
-                      </span>
-                      <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{item.status}</span>
+                      <strong>{highlight(item.title || item.code, effectiveQuery)}</strong>
+                      {item.code && item.code !== item.title && (
+                        <span>
+                          {SEARCH_TYPE_LABELS[item.entityType]}编号：{highlight(item.code, effectiveQuery)}
+                        </span>
+                      )}
+                      <small>
+                        {[SEARCH_TYPE_LABELS[item.entityType], item.repo, item.capability, resultStatus(item)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
                     </button>
                   </li>
                 ))}
               </ul>
-            </Card>
-          ))}
+            ))
+          )}
         </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
-}
-
-const paletteRowStyle: React.CSSProperties = {
-  width: '100%',
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  gap: '12px',
-  padding: '8px 10px',
-  borderRadius: 'var(--fasrun-radius-md)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
-  cursor: 'pointer',
-  textAlign: 'left',
-};
-
-function filterChipStyle(active: boolean): React.CSSProperties {
-  return {
-    padding: '5px 12px',
-    borderRadius: 'var(--fasrun-radius-full)',
-    border: '1px solid var(--fasrun-color-border)',
-    backgroundColor: active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-surface)',
-    color: active ? 'var(--fasrun-color-accent-contrast)' : 'var(--fasrun-color-text-primary)',
-    fontSize: '12px',
-    fontWeight: active ? 600 : 400,
-    cursor: 'pointer',
-  };
 }

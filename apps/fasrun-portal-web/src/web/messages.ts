@@ -297,6 +297,8 @@ export const messages = createMessages({
   库: ['Library', '庫'],
   洞察: ['Insights', '洞察'],
   规格: ['Specs', '規格'],
+  工作流: ['Workflows', '工作流'],
+  知识库: ['Knowledge base', '知識庫'],
   知识与工作流: ['Knowledge & workflows', '知識與工作流'],
   仓库: ['Repositories', '倉庫'],
   分析: ['Analytics', '分析'],

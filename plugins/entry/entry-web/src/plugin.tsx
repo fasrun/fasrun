@@ -22,6 +22,7 @@ export interface CreateEntryWebPluginOptions {
     canViewCost: boolean,
   ) => ReturnType<NonNullable<WorkbenchHomePageProps['getRun']>>;
   readonly onHomeDirtyChange?: (dirty: boolean) => void;
+  readonly getSearchReturn?: () => string;
   readonly getInitialSearchQuery?: () => string;
 }
 
@@ -135,6 +136,8 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
           <SearchResultsPage
             state={options.getState()}
             actions={options.actions}
+            onBack={() => ctx.navigate(options.getSearchReturn?.() ?? '/')}
+            key={options.getInitialSearchQuery?.()}
             initialQuery={options.getInitialSearchQuery?.() ?? ''}
             onNavigate={(path) => ctx.navigate(path)}
           />

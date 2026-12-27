@@ -94,6 +94,7 @@ import {
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-web';
 import {
+  KnowledgeSection,
   createKnowledgeWebPlugin,
   XINGHE_FASFILE_CACHES,
   XINGHE_ORG_GUIDELINES,
@@ -358,7 +359,7 @@ function navigationPermissions(grants: Iterable<string>) {
 const toolbarGroups = { works: '工作', library: '库', insights: '洞察' } as const;
 
 function toolbarFor(path: string) {
-  if (['/', '/todos', '/agent'].includes(path)) return 'none';
+  if (['/', '/todos', '/agent', '/search'].includes(path)) return 'none';
   if (path === '/works') return 'works';
   if (['/specs', '/knowledge', '/repos', '/machines'].includes(path)) return 'library';
   if (['/insights/analytics', '/insights/costs', '/insights/activity'].includes(path)) return 'insights';
@@ -524,6 +525,7 @@ function Workspace({
     notify(msg('已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。'));
   }, [onLogoutConfirmed, notify, msg]);
   const exit = useCallback(() => logout(signOut), [logout, signOut]);
+  const searchReturn = useRef('/');
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(initialWorkId);
   const [selectedWorkTab, setSelectedWorkTab] = useState<WorkDetailTabKey>(initialWorkTab);
@@ -580,6 +582,14 @@ function Workspace({
 
   const isMobile = mobileViewport ?? windowMobile;
   const toolbar = toolbarFor(currentPath);
+  const section =
+    currentPath === '/knowledge'
+      ? new URLSearchParams(
+          syncBrowserUrl && typeof window !== 'undefined' ? window.location.search : destinationQuery,
+        ).get('tab') === 'library'
+        ? 'library'
+        : 'workflow'
+      : undefined;
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const topbarActions = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -871,6 +881,9 @@ function Workspace({
       const incoming = new URLSearchParams(query);
       guard(() => {
         setPure(false);
+        if (normalized === '/search' && currentPath !== '/search') {
+          searchReturn.current = syncBrowserUrl ? window.location.pathname + window.location.search : currentPath;
+        }
         setDestinationQuery(query ?? '');
         setCurrentPath(normalized);
         if (incoming.has('work')) {
@@ -1671,6 +1684,7 @@ function Workspace({
       getState: () => stateRef.current,
       actions: stableActions,
       getInitialSearchQuery: () => searchQueryRef.current,
+      getSearchReturn: () => searchReturn.current,
     });
 
     const identityPlugin = createIdentityWebPlugin({
@@ -2567,7 +2581,7 @@ function Workspace({
       <div className="sidebar-shortcuts" data-testid="sidebar-shortcuts">
         <button
           type="button"
-          className="nav-item"
+          className="nav-item sidebar-search"
           data-testid="sidebar-search-trigger"
           aria-label={msg('搜索')}
           aria-keyshortcuts="Meta+K Control+K"
@@ -2906,9 +2920,27 @@ function Workspace({
                 ref={toolbar === 'library' ? setToolbarTarget : undefined}
               >
                 <strong>{currentGroup?.group ?? msg(toolbarGroups[toolbar])}</strong>
-                <span className="works-toolbar-current" aria-current="page">
-                  {toolbar === 'works' ? msg('工作管理') : currentPageTitle}
-                </span>
+                {section ? (
+                  <nav aria-label="知识与工作流" className="knowledge-sections">
+                    {(['workflow', 'library'] as const).map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={section === id ? 'works-toolbar-current' : undefined}
+                        aria-current={section === id ? 'page' : undefined}
+                        onClick={() => {
+                          if (section !== id) navigate(id === 'library' ? '/knowledge?tab=library' : '/knowledge');
+                        }}
+                      >
+                        {id === 'workflow' ? msg('工作流') : msg('知识库')}
+                      </button>
+                    ))}
+                  </nav>
+                ) : (
+                  <span className="works-toolbar-current" aria-current="page">
+                    {toolbar === 'works' ? msg('工作管理') : currentPageTitle}
+                  </span>
+                )}
                 {toolbar === 'works' && showCreateWork && (
                   <button
                     type="button"
@@ -3211,152 +3243,155 @@ function Workspace({
                   </section>
                 </>
               ) : (
-                <PageToolbar.Provider
-                  value={
-                    toolbar === 'library' && toolbarTarget && !scopePending
-                      ? ({ label, onClick, disabled }) =>
-                          createPortal(
-                            <button
-                              type="button"
-                              data-testid="toolbar-create"
-                              aria-label={label}
-                              data-shell-tip={label}
-                              onClick={onClick}
-                              disabled={disabled}
-                            >
-                              <Plus size={16} aria-hidden="true" />
-                            </button>,
-                            toolbarTarget,
-                          )
-                      : null
-                  }
-                >
-                  {scopePending && <PageSkeleton path={currentPath} />}
-                  <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
-                    {agentActive && <AgentPage />}
-                    {agentActive ? null : live && currentPath === '/settings' && resolution.status === 'ok' ? (
-                      <ProfileCenter
-                        {...profileProps}
-                        key={JSON.stringify([orgId, persona.memberId])}
-                        full
-                        close={() => navigate(settingsReturn.current)}
-                        switchView={(tab) =>
-                          navigate(settingsReturn.current, () => {
-                            setSettingsTab(tab);
-                            shell.open('profile');
-                          })
-                        }
-                      />
-                    ) : live && currentPath === '/search' && !platformOnly ? (
-                      <SearchResultsPage
-                        key={[orgId, teamId, searchQuery].join('/')}
-                        state={scopedState}
-                        actions={actions}
-                        initialQuery={searchQuery}
-                        onNavigate={navigate}
-                      />
-                    ) : live && currentPath === '/about' ? (
-                      <LiveAbout key={orgId} home={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')} />
-                    ) : live && !platformOnly && livePaths.includes(currentPath) ? (
-                      <TenantPage
-                        assistantRevision={assistantRevision}
-                        {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
-                        rememberWizard={rememberWizard}
-                        startWizard={startWizard}
-                        openAssistant={() => shell.open('assistant')}
-                        onOpenQuickCreate={canQuickCreate ? handleCreateWork : undefined}
-                        key={
-                          isWorkPage(currentPath)
-                            ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
-                            : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
-                        }
-                        session={authSession}
-                        path={currentPath}
-                        workId={selectedWorkId}
-                        syncBrowserUrl={syncBrowserUrl}
-                        workTab={selectedWorkTab}
-                        destinationQuery={destinationQuery}
-                        navigate={navigate}
-                        openConnections={() => openSettings('connections')}
-                        inbox={inbox}
-                        notify={notify}
-                        onSummary={setSummary}
-                        onHomeReady={onHomeReady}
-                        onDirtyChange={markDirty}
-                        openWork={(id, tab = 'spec', runId) => {
-                          markDirty(false);
-                          const params = new URLSearchParams({ work: id, tab });
-                          if (runId) params.set('run', runId);
-                          navigate('/works/detail?' + params.toString());
-                        }}
-                      />
-                    ) : authSession &&
-                      admin &&
-                      (!showAdminEntry || !adminNavItems.some((item) => item.path === currentPath)) ? (
-                      <section role="alert" data-testid="page-forbidden">
-                        {msg('无权限访问')}
-                      </section>
-                    ) : tenantAdmin &&
-                      (bindings.loading ||
-                        (missingRuntime &&
-                          !runtimeSource.snapshot &&
-                          !runtimeSource.failed &&
-                          persona.permissions.has('work.view'))) ? (
-                      <PageSkeleton path={currentPath} />
-                    ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
-                      <section role="alert">
-                        <p>{msg('当前页面暂不可用')}</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (bindings.loadFailed) bindings.refresh();
-                            if (missingRuntime) void runtimeSource.refresh();
+                <KnowledgeSection.Provider key={section} value={section}>
+                  <PageToolbar.Provider
+                    value={
+                      toolbar === 'library' && toolbarTarget && !scopePending
+                        ? ({ label, onClick, disabled }) =>
+                            createPortal(
+                              <button
+                                type="button"
+                                data-testid="toolbar-create"
+                                aria-label={label}
+                                data-shell-tip={label}
+                                onClick={onClick}
+                                disabled={disabled}
+                              >
+                                <Plus size={16} aria-hidden="true" />
+                              </button>,
+                              toolbarTarget,
+                            )
+                        : null
+                    }
+                  >
+                    {scopePending && <PageSkeleton path={currentPath} />}
+                    <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
+                      {agentActive && <AgentPage />}
+                      {agentActive ? null : live && currentPath === '/settings' && resolution.status === 'ok' ? (
+                        <ProfileCenter
+                          {...profileProps}
+                          key={JSON.stringify([orgId, persona.memberId])}
+                          full
+                          close={() => navigate(settingsReturn.current)}
+                          switchView={(tab) =>
+                            navigate(settingsReturn.current, () => {
+                              setSettingsTab(tab);
+                              shell.open('profile');
+                            })
+                          }
+                        />
+                      ) : live && currentPath === '/search' && !platformOnly ? (
+                        <SearchResultsPage
+                          key={[orgId, teamId, searchQuery].join('/')}
+                          state={scopedState}
+                          actions={actions}
+                          initialQuery={searchQuery}
+                          onBack={() => navigate(searchReturn.current)}
+                          onNavigate={navigate}
+                        />
+                      ) : live && currentPath === '/about' ? (
+                        <LiveAbout key={orgId} home={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')} />
+                      ) : live && !platformOnly && livePaths.includes(currentPath) ? (
+                        <TenantPage
+                          assistantRevision={assistantRevision}
+                          {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
+                          rememberWizard={rememberWizard}
+                          startWizard={startWizard}
+                          openAssistant={() => shell.open('assistant')}
+                          onOpenQuickCreate={canQuickCreate ? handleCreateWork : undefined}
+                          key={
+                            isWorkPage(currentPath)
+                              ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
+                              : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
+                          }
+                          session={authSession}
+                          path={currentPath}
+                          workId={selectedWorkId}
+                          syncBrowserUrl={syncBrowserUrl}
+                          workTab={selectedWorkTab}
+                          destinationQuery={destinationQuery}
+                          navigate={navigate}
+                          openConnections={() => openSettings('connections')}
+                          inbox={inbox}
+                          notify={notify}
+                          onSummary={setSummary}
+                          onHomeReady={onHomeReady}
+                          onDirtyChange={markDirty}
+                          openWork={(id, tab = 'spec', runId) => {
+                            markDirty(false);
+                            const params = new URLSearchParams({ work: id, tab });
+                            if (runId) params.set('run', runId);
+                            navigate('/works/detail?' + params.toString());
                           }}
-                        >
-                          {msg('重试')}
-                        </button>
-                      </section>
-                    ) : live && !admin && currentPath !== '/settings' ? (
-                      <section>
-                        <h1>{msg('当前页面暂不可用')}</h1>
-                        <button type="button" onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}>
-                          {platformOnly ? '返回平台管理台' : msg('返回工作台')}
-                        </button>
-                      </section>
-                    ) : resolution.status === 'ok' ? (
-                      resolution.page.render(ctx)
-                    ) : resolution.status === 'forbidden' ? (
-                      <section role="alert" data-testid="page-forbidden">
-                        <h1>{msg('无权限访问')}</h1>
-                        <p>
-                          {msg('当前角色缺少访问「')}
-                          {resolution.page.title}
-                          {msg('」所需的权限。')}
-                        </p>
-                      </section>
-                    ) : platformOnly ? (
-                      <section role="alert">{msg('无权限访问')}</section>
-                    ) : (
-                      <WorkbenchHomePage
-                        memberId={persona.memberId}
-                        cards={homeCards}
-                        onOpenWork={(id, tab) => orchestrationActions.onOpenWorkDetail(id, tab)}
-                        onOpenQuickCreate={showCreateWork ? handleCreateWork : undefined}
-                        memberName={persona.displayName}
-                        getRun={(id) =>
-                          getHomeRun(
-                            id,
-                            persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view'),
-                          )
-                        }
-                        onDirtyChange={markDirty}
-                        state={scopedState}
-                        actions={actions}
-                        onNavigate={navigate}
-                      />
-                    )}
-                  </div>
-                </PageToolbar.Provider>
+                        />
+                      ) : authSession &&
+                        admin &&
+                        (!showAdminEntry || !adminNavItems.some((item) => item.path === currentPath)) ? (
+                        <section role="alert" data-testid="page-forbidden">
+                          {msg('无权限访问')}
+                        </section>
+                      ) : tenantAdmin &&
+                        (bindings.loading ||
+                          (missingRuntime &&
+                            !runtimeSource.snapshot &&
+                            !runtimeSource.failed &&
+                            persona.permissions.has('work.view'))) ? (
+                        <PageSkeleton path={currentPath} />
+                      ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
+                        <section role="alert">
+                          <p>{msg('当前页面暂不可用')}</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (bindings.loadFailed) bindings.refresh();
+                              if (missingRuntime) void runtimeSource.refresh();
+                            }}
+                          >
+                            {msg('重试')}
+                          </button>
+                        </section>
+                      ) : live && !admin && currentPath !== '/settings' ? (
+                        <section>
+                          <h1>{msg('当前页面暂不可用')}</h1>
+                          <button type="button" onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}>
+                            {platformOnly ? '返回平台管理台' : msg('返回工作台')}
+                          </button>
+                        </section>
+                      ) : resolution.status === 'ok' ? (
+                        resolution.page.render(ctx)
+                      ) : resolution.status === 'forbidden' ? (
+                        <section role="alert" data-testid="page-forbidden">
+                          <h1>{msg('无权限访问')}</h1>
+                          <p>
+                            {msg('当前角色缺少访问「')}
+                            {resolution.page.title}
+                            {msg('」所需的权限。')}
+                          </p>
+                        </section>
+                      ) : platformOnly ? (
+                        <section role="alert">{msg('无权限访问')}</section>
+                      ) : (
+                        <WorkbenchHomePage
+                          memberId={persona.memberId}
+                          cards={homeCards}
+                          onOpenWork={(id, tab) => orchestrationActions.onOpenWorkDetail(id, tab)}
+                          onOpenQuickCreate={showCreateWork ? handleCreateWork : undefined}
+                          memberName={persona.displayName}
+                          getRun={(id) =>
+                            getHomeRun(
+                              id,
+                              persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view'),
+                            )
+                          }
+                          onDirtyChange={markDirty}
+                          state={scopedState}
+                          actions={actions}
+                          onNavigate={navigate}
+                        />
+                      )}
+                    </div>
+                  </PageToolbar.Provider>
+                </KnowledgeSection.Provider>
               )}
             </main>
           </div>
@@ -3602,7 +3637,7 @@ function Workspace({
             onNavigate={navigate}
             onSubmitFullSearch={(q) => {
               setSearchQuery(q);
-              navigate('/search');
+              navigate('/search?q=' + encodeURIComponent(q));
             }}
             onCreateWork={handleCreateWork}
           />

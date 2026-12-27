@@ -318,7 +318,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('sidebar-search-trigger')).toBeTruthy();
       for (const [item, title] of [
         ['spec.nav.current', '规格'],
-        ['knowledge.nav.library', '知识与工作流'],
+        ['knowledge.nav.library', '工作流'],
         ['knowledge.nav.repos', '仓库'],
         ['environment.nav.machines', '执行节点'],
       ]) {

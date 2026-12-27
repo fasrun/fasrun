@@ -1380,3 +1380,66 @@ it.each(['light', 'dark'] as const)(
     }
   },
 );
+
+it('keeps advanced search counts and navigation in both the results and empty layouts', () => {
+  const state = buildMainOrgState();
+  const onBack = vi.fn();
+  const item = state.searchCorpus[0]!;
+  const { container, unmount } = renderElement(
+    <SearchResultsPage
+      state={{ ...state, searchCorpus: [{ ...item, entityType: 'work', code: 'WRK-101', title: '修复 A[1]' }] }}
+      initialQuery="a[1]"
+      actions={buildMockActions()}
+      onNavigate={vi.fn()}
+      onBack={onBack}
+    />,
+  );
+  const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+  try {
+    expect(container.querySelector('mark')?.textContent).toBe('A[1]');
+    click('[data-testid="search-filter-repo"]');
+    expect(container.querySelector('.as-empty')?.textContent).toContain('当前分类没有匹配结果');
+    expect(container.querySelector('[data-testid="search-filter-all"] span')?.textContent).toBe('1');
+    click('.as-empty button');
+    expect(container.querySelector('li strong')?.textContent).toBe('修复 A[1]');
+    const input = container.querySelector<HTMLInputElement>('[data-testid="search-page-input"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'missing');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.querySelector('.as-empty')?.textContent).toContain('未找到匹配结果');
+    expect(container.querySelector('[data-testid="search-filter-work"] span')?.textContent).toBe('0');
+    click('.as-empty button');
+    expect(input.value).toBe('');
+    expect(container.textContent).toContain('输入关键词开始搜索');
+    click('[aria-label="返回上一页"]');
+    expect(onBack).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+  }
+});
+
+it('retries failed remote searches instead of reporting zero matches', async () => {
+  const searchRemote = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([]);
+  const { container, unmount } = renderElement(
+    <SearchResultsPage
+      state={{ ...buildMainOrgState(), searchRemote }}
+      initialQuery="query"
+      actions={buildMockActions()}
+      onNavigate={vi.fn()}
+    />,
+  );
+  try {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    });
+    expect(container.textContent).toContain('搜索失败');
+    act(() => container.querySelector<HTMLButtonElement>('.as-empty button')!.click());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    });
+    expect(container.textContent).toContain('未找到匹配结果');
+  } finally {
+    unmount();
+  }
+});

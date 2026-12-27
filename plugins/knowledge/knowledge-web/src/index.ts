@@ -1,5 +1,9 @@
 // @fasrun/plugin-knowledge-web: B9 Knowledge & Processes + B10 Repositories (SF-8 T010, D-9).
-export { KnowledgeAndProcessesPage, type KnowledgeAndProcessesPageProps } from './KnowledgeAndProcessesPage.js';
+export {
+  KnowledgeSection,
+  KnowledgeAndProcessesPage,
+  type KnowledgeAndProcessesPageProps,
+} from './KnowledgeAndProcessesPage.js';
 export { createKnowledgeWebPlugin, type CreateKnowledgeWebPluginOptions } from './plugin.js';
 export { RepositoriesPage, type RepositoriesPageProps } from './RepositoriesPage.js';
 export type { CodeMapQueryResult } from '@fasrun/plugin-knowledge-common';
