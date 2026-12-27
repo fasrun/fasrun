@@ -32,7 +32,7 @@ export {
   type CommandPaletteModalProps,
   type SearchResultsPageProps,
 } from './CommandPaletteAndSearch.js';
-export { useNotificationTabs, notificationDestination } from './NotificationTabs.js';
+export { NotificationContent, useNotificationTabs, notificationDestination } from './NotificationTabs.js';
 export { NotificationsPage, type NotificationsPageProps } from './NotificationsPage.js';
 export { createEntryWebPlugin, type CreateEntryWebPluginOptions } from './plugin.js';
 export { TodoInboxPage, type TodoInboxPageProps } from './TodoInboxPage.js';

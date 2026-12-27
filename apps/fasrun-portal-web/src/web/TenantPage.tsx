@@ -141,14 +141,18 @@ export function useTenantNotifications(
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState({ full: false, value: '' });
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
   const [cursor, setCursor] = useState('');
   const writing = useRef(false);
   const active = session?.apiBacked ? session : undefined;
   const teamId = active?.teamId;
   const full = path === '/notifications';
-  const key = JSON.stringify([active?.orgId, active?.user.memberId, teamId, full || open ? filter : '']);
+  // Never carry drawer filters over to the full notification history.
+  const filters = new URLSearchParams((full || open) && filter.full === full ? filter.value : '');
+  if (open && !full) filters.set('unreadOnly', 'true');
+  const applied = filters.toString();
+  const key = JSON.stringify([active?.orgId, active?.user.memberId, teamId, applied]);
   const scopeKey = JSON.stringify([active?.orgId, active?.user.memberId, teamId]);
   const latestKey = useRef(key);
   latestKey.current = key;
@@ -229,9 +233,8 @@ export function useTenantNotifications(
     };
   }, [!!active, scopeKey, refreshFirst]);
   useEffect(() => {
-    if (!full && !open) setFilter('');
+    if (!full && !open) setFilter({ full: false, value: '' });
   }, [full, open]);
-  const applied = full || open ? filter : '';
   const more = cursor.startsWith(key + '|') ? cursor.slice(key.length + 1) : '';
   // A cursor belongs to just one scope and filter, including when returning to an earlier team.
   useEffect(() => {
@@ -361,10 +364,13 @@ export function useTenantNotifications(
             }),
         });
     });
-  const filterList = useCallback((value: string) => {
-    setCursor('');
-    setFilter(value);
-  }, []);
+  const filterList = useCallback(
+    (value: string) => {
+      setCursor('');
+      setFilter({ full, value });
+    },
+    [full],
+  );
   return {
     notifications,
     counts,

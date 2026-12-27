@@ -23,15 +23,9 @@ export const notificationStyles = `
 .notice-history .notice-days section {padding-top:38px}
 .notice-history .notice-days section:first-child {padding-top:16px}
 .notice-history h2 {font-size:18px;font-weight:600;margin:0;line-height:26px}
-.notice-history article[data-unread=true] {background:color-mix(in srgb,var(--fasrun-color-accent) 6%,transparent)}
-.notice-history article[data-unread=true] .notice-source {color:var(--fasrun-color-text-primary);font-weight:600}
-.notice-history article {cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;padding:12px 0 16px;border-bottom:1px solid var(--notice-line)}
+.notice-history article {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px}
 .notice-history article > :first-child {flex:1 1 320px;min-width:0}
-.notice-history .notice-source,.notice-history .notice-delivery {font-size:12px;color:var(--fasrun-color-text-muted);line-height:18px}
-.notice-history .notice-source svg,.notice-history .notice-unread {margin-right:6px;vertical-align:middle}
-.notice-history .notice-unread {display:inline-block;background:var(--fasrun-color-accent);width:6px;height:6px;border-radius:50%}
-.notice-history p {margin:2px 0 0;line-height:21px}
-.notice-history .notice-delivery {display:flex;flex-wrap:wrap;gap:0 14px}
+.notice-history .notice-delivery {font-size:12px;color:var(--fasrun-color-text-muted);line-height:18px;display:flex;flex-wrap:wrap;gap:0 14px}
 .notice-history .notice-delivery:not(:empty){margin-top:4px}
 .notice-history .notice-delivery [data-failed=true] {color:var(--fasrun-color-danger)}
 .notice-history footer {margin-top:24px;color:var(--fasrun-color-text-muted)}

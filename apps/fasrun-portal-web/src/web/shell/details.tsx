@@ -3,8 +3,13 @@ import type { Runtime } from '../api/admin.js';
 import type { WorkbenchSummary } from '../api/portal-api.js';
 import { Fragment, useEffect, useState } from 'react';
 import { messages } from '../messages.js';
-import { useFasrunLocale, FASRUN_EDITION, ExternalLink, ChevronRight, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
-import { notificationDestination, useNotificationTabs, type WorkbenchStateSnapshot } from '@fasrun/plugin-entry-web';
+import { useFasrunLocale, FASRUN_EDITION, ChevronRight, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
+import {
+  NotificationContent,
+  notificationDestination,
+  useNotificationTabs,
+  type WorkbenchStateSnapshot,
+} from '@fasrun/plugin-entry-web';
 import type { OrchestrationStateSnapshot } from '@fasrun/plugin-orchestration-web';
 import type { EnvironmentNodesStateSnapshot } from '@fasrun/plugin-environment-web';
 import type { BudgetPolicyView } from '@fasrun/plugin-governance-web';
@@ -206,13 +211,6 @@ export function StatusBar({
   );
 }
 
-function notificationTime(value: string) {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 export function NotificationDrawer({
   loading,
   more,
@@ -237,7 +235,7 @@ export function NotificationDrawer({
   more?: (() => void) | undefined;
   counts?: NotificationCounts | undefined;
   readAll?: (category: NotificationCategory) => void;
-  change?: (id: string, action: 'archive' | 'unread') => void;
+  change?: (id: string, action: 'archive') => void;
   filterList?: (value: string) => void;
   state: Pick<WorkbenchStateSnapshot, 'notifications'> & Partial<Pick<WorkbenchStateSnapshot, 'works'>>;
   busy?: boolean;
@@ -249,13 +247,12 @@ export function NotificationDrawer({
   navigate: (path: string) => void;
 }) {
   const msg = messages(useFasrunLocale());
-  const [filter, setFilter] = useState<'all' | 'unread' | 'critical'>('all');
-  const unreadOnly = filter === 'unread';
-  const criticalOnly = admin && filter === 'critical';
-  const items = state.notifications.filter((n) => !n.archivedAt && (!criticalOnly || n.severity === 'error'));
-  const { tabs, selected, category, panelProps } = useNotificationTabs(items, true, counts);
-  const unread = selected.filter((n) => !n.readAt);
-  const visible = unreadOnly ? unread : selected;
+  const [critical, setCritical] = useState(false);
+  const criticalOnly = admin && critical;
+  const items = state.notifications.filter(
+    (n) => !n.readAt && !n.archivedAt && (!criticalOnly || n.severity === 'error'),
+  );
+  const { tabs, selected: visible, category, panelProps } = useNotificationTabs(items, true, counts);
   function openNotification(n: (typeof visible)[number]) {
     if (!n.readAt) read([n.id]);
     const destination = notificationDestination(n);
@@ -266,10 +263,9 @@ export function NotificationDrawer({
   useEffect(() => {
     const params = new URLSearchParams();
     if (category !== 'all') params.set('category', category);
-    if (unreadOnly) params.set('unreadOnly', 'true');
     if (criticalOnly) params.set('severeOnly', 'true');
     filterList?.(params.toString());
-  }, [filterList, category, unreadOnly, criticalOnly]);
+  }, [filterList, category, criticalOnly]);
   return (
     <SlideOverDrawer
       title={msg('通知中心')}
@@ -278,20 +274,13 @@ export function NotificationDrawer({
       testId="notifications-drawer"
       onClose={close}
       actions={
-        <div className="fr-notice-filters" role="group" aria-label={msg('通知筛选')}>
-          <button type="button" aria-pressed={unreadOnly} onClick={() => setFilter(unreadOnly ? 'all' : 'unread')}>
-            {msg('仅看未读')}
-          </button>
-          {admin && (
-            <button
-              type="button"
-              aria-pressed={criticalOnly}
-              onClick={() => setFilter(criticalOnly ? 'all' : 'critical')}
-            >
+        admin && (
+          <div className="fr-notice-filters" role="group" aria-label={msg('通知筛选')}>
+            <button type="button" aria-pressed={criticalOnly} onClick={() => setCritical(!critical)}>
               {msg('严重告警')}
             </button>
-          )}
-        </div>
+          </div>
+        )
       }
     >
       <div className="fr-list fr-notifications" aria-busy={!!loading}>
@@ -310,15 +299,9 @@ export function NotificationDrawer({
               {msg('重新加载通知')}
             </button>
           )}
-          {!retry && !loading && !visible.length && !more && (
-            <p>
-              {msg(
-                unreadOnly
-                  ? '未读已清空'
-                  : category === 'all'
-                    ? '暂无通知，新的工作动态会显示在这里。'
-                    : '当前分类暂无通知',
-              )}
+          {!error && !retry && !loading && !visible.length && !more && (
+            <p className="fr-notice-empty" role="status">
+              {msg('暂无未读通知')}
             </p>
           )}
           {visible.map((n) => (
@@ -329,40 +312,18 @@ export function NotificationDrawer({
                 if (!(e.target as Element).closest('button')) openNotification(n);
               }}
             >
-              <header>
-                <span>{n.title}</span>
-                <time dateTime={n.createdAt}>{notificationTime(n.createdAt)}</time>
+              <NotificationContent item={n} showUnreadDot={false} onOpen={() => openNotification(n)}>
                 <div className="fr-notice-actions">
-                  {!n.readAt ? (
-                    <button type="button" disabled={busy} onClick={() => read([n.id])}>
-                      {msg('标为已读')}
-                    </button>
-                  ) : (
-                    change && (
-                      <button type="button" disabled={busy} onClick={() => change(n.id, 'unread')}>
-                        {msg('标为未读')}
-                      </button>
-                    )
-                  )}
+                  <button type="button" disabled={busy} onClick={() => read([n.id])}>
+                    {msg('标为已读')}
+                  </button>
                   {change && (
                     <button type="button" disabled={busy} onClick={() => change(n.id, 'archive')}>
                       {msg('归档')}
                     </button>
                   )}
                 </div>
-              </header>
-              <button
-                className="fr-notice-link"
-                type="button"
-                title={msg('前往关联页面')}
-                onClick={() => openNotification(n)}
-              >
-                <span>
-                  <span className="fr-sr">{msg('前往关联页面')} </span>
-                  {n.summary || n.title}
-                </span>
-                <ExternalLink size={16} strokeWidth={2.5} aria-hidden="true" />
-              </button>
+              </NotificationContent>
             </article>
           ))}
           {more && (
@@ -375,8 +336,8 @@ export function NotificationDrawer({
           <button
             className="fr-read-all"
             type="button"
-            disabled={busy || !(counts?.[category] ?? unread.length)}
-            onClick={() => (readAll ? readAll(category) : read(unread.map((n) => n.id)))}
+            disabled={busy || !(counts?.[category] ?? visible.length)}
+            onClick={() => (readAll ? readAll(category) : read(visible.map((n) => n.id)))}
           >
             {msg('全部标为已读')}
           </button>

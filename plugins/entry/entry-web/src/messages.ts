@@ -1,11 +1,18 @@
 import { createMessages } from '@fasrun/ui';
 
 export const messages = createMessages({
+  前往关联页面: ['Go to related page', '前往關聯頁面'],
+  节点健康提醒: ['Node health alert', '節點健康提醒'],
+  '节点离线或证书临近到期，请查看节点详情。': [
+    'The node was offline or its certificate was nearing expiry. Check node details.',
+    '節點離線或憑證即將到期，請查看節點詳情。',
+  ],
   加载中: ['Loading', '載入中'],
   加载更多: ['Load more', '載入更多'],
   重试: ['Retry', '重試'],
   标为未读: ['Mark as unread', '標為未讀'],
   未读已清空: ['All caught up', '未讀已清空'],
+  警告: ['Warning', '警告'],
   严重告警: ['Critical alerts', '嚴重告警'],
   前往处理: ['View details', '前往處理'],
   '新的工作动态和待办提醒会显示在这里。': [

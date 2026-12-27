@@ -6,7 +6,7 @@ export const messages = createMessages({
   重试: ['Retry', '重試'],
   标为未读: ['Mark as unread', '標為未讀'],
   归档: ['Archive', '封存'],
-  未读已清空: ['All caught up', '未讀已清空'],
+  暂无未读通知: ['No unread notifications', '暫無未讀通知'],
   '暂无通知，新的工作动态会显示在这里。': [
     'New work updates will appear here.',
     '暫無通知，新的工作動態會顯示在這裡。',

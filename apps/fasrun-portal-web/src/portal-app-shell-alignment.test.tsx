@@ -435,6 +435,11 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(drawer.querySelectorAll('.notice-types [role=tab] span')).toHaveLength(5);
       const row = drawer.querySelector('article[data-unread="true"]')!;
       expect(row.querySelector('time')?.textContent).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
+      expect(row.querySelector('.notice-heading .notice-source')).toBeTruthy();
+      expect(drawer.querySelector('.notice-unread')).toBeNull();
+      expect(drawer.querySelector('article[data-unread=false]')).toBeNull();
+      expect(drawer.textContent).not.toMatch(/仅看未读|标为未读/);
+      expect(row.querySelector('.notice-summary')?.textContent).toBeTruthy();
       expect(row.querySelector('header button')?.textContent).toBe('标为已读');
       expect(row.querySelector('.fr-notice-link')?.getAttribute('title')).toBe('前往关联页面');
       expect(row.querySelector('.fr-notice-link svg')).toBeTruthy();
@@ -542,9 +547,8 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(drawer.dataset.size).toBe('notifications');
       expect(drawer.querySelector('nav')).toBeNull();
       const filters = drawer.querySelector('[role=group][aria-label="通知筛选"]')!;
-      expect(filters.querySelectorAll('button')).toHaveLength(2);
-      text('仅看未读');
-      expect(filters.querySelector('[aria-pressed=true]')?.textContent).toBe('仅看未读');
+      expect(filters.querySelectorAll('button')).toHaveLength(1);
+      expect(filters.textContent).not.toContain('仅看未读');
       text('严重告警');
       expect(filters.querySelectorAll('[aria-pressed=true]')).toHaveLength(1);
       expect(filters.querySelector('[aria-pressed=true]')?.textContent).toBe('严重告警');

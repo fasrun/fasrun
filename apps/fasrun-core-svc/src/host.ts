@@ -1,4 +1,5 @@
 import { outgoingMail } from './outgoing-mail.js';
+import { nodeWarnings, type HealthWarning } from './node-warnings.js';
 import { canDeliverFeishuBatch } from './feishu-notifications.js';
 import type { McpToolExecutionContext } from '@fasrun/plugin-entry-common';
 import {
@@ -7208,14 +7209,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ['account-warnings:' + orgId],
       );
       if (!rows[0]?.acquired) return;
-      const warn = async (
-        memberId: string,
-        topic: string,
-        title: string,
-        nodeCode?: string,
-        certExpiresAt?: string,
-        teamId?: string,
-      ) => {
+      const warn = async (memberId: string, alert: HealthWarning, node?: ExecutionNodeRecord) => {
+        const { title, summary, certExpiresAt } = alert;
+        const topic = node ? 'environment.node' : 'security.account';
+        const actionUrl = node ? '/machines?node=' + encodeURIComponent(node.nodeCode || node.id) : '/?profile=pat';
         const previous = await todoNotificationService.listNotifications({
           orgId,
           recipientMemberId: memberId,
@@ -7225,7 +7222,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           previous.some(
             (n) =>
               n.topic === topic &&
-              (!nodeCode || n.actionUrl === '/machines?node=' + encodeURIComponent(nodeCode)) &&
+              (!node || (n.actionUrl === actionUrl && (n.title === title || n.title === '节点离线或证书即将过期'))) &&
               Date.parse(n.createdAt) > now - 86400000,
           )
         )
@@ -7236,31 +7233,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           recipientMemberId: memberId,
           topic,
           title,
-          teamId,
-          actionUrl: nodeCode ? '/machines?node=' + encodeURIComponent(nodeCode) : '/?profile=pat',
-          ...(nodeCode ? { nodeCode } : {}),
+          teamId: node?.teamIds.length === 1 ? node.teamIds[0] : undefined,
+          actionUrl,
+          ...(node?.nodeCode ? { nodeCode: node.nodeCode } : {}),
           ...(certExpiresAt ? { certExpiresAt } : {}),
-          summary: '请登录工作台核查',
+          summary,
           urgent: topic === 'security.account',
           severity: 'warning',
         });
       };
-      const soon = (date: string, days = 14) => Date.parse(date) > now && Date.parse(date) - now <= days * 86400000;
       for (const node of await environmentRepository.listNodes(orgId)) {
-        if (
-          node.ownerMemberId &&
-          !node.certRevokedAt &&
-          (node.status === 'offline' || soon(node.labels['fasrun.certExpiresAt'] ?? ''))
-        )
-          await warn(
-            node.ownerMemberId,
-            'environment.node',
-            '节点离线或证书即将过期',
-            node.nodeCode,
-            node.labels['fasrun.certExpiresAt'],
-            node.teamIds.length === 1 ? node.teamIds[0] : undefined,
-          );
+        if (!node.ownerMemberId || node.certRevokedAt) continue;
+        for (const alert of nodeWarnings(node, now)) {
+          await warn(node.ownerMemberId, alert, node);
+        }
       }
+      const soon = (date: string, days: number) => Date.parse(date) > now && Date.parse(date) - now <= days * 86400000;
       for (const user of await identityDirectoryRepo.listMembers(orgId)) {
         if (
           !user.deactivatedAt &&
@@ -7268,7 +7256,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             (t) => !t.revokedAt && soon(t.expiresAt, 7),
           )
         )
-          await warn(user.id, 'security.account', '访问令牌即将到期');
+          await warn(user.id, { title: '访问令牌即将到期', summary: '请登录工作台核查' });
       }
       scanned.set(orgId, now);
     } finally {

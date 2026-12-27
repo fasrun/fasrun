@@ -1642,3 +1642,31 @@ it('follows a new todo link without remounting the inbox', () => {
     act(() => root.unmount());
   }
 });
+
+it('formats an old node warning without guessing its cause or changing its destination', () => {
+  const legacy = {
+    ...buildMainOrgState().notifications[0]!,
+    topic: 'environment.node',
+    title: '节点离线或证书即将过期',
+    summary: '请登录工作台核查',
+    actionUrl: '/machines?node=NOD-002',
+    readAt: null,
+  };
+  const onNavigate = vi.fn();
+  const { container, unmount } = renderElement(
+    <NotificationsPage state={{ notifications: [legacy] }} actions={buildMockActions()} onNavigate={onNavigate} />,
+  );
+  try {
+    const row = container.querySelector('article')!;
+    expect(row.dataset.unread).toBe('true');
+    expect(row.querySelector('.notice-heading .notice-source')?.textContent).toContain('节点健康提醒');
+    expect(row.querySelector('.notice-heading time')?.getAttribute('datetime')).toBe(legacy.createdAt);
+    expect(row.querySelectorAll('.notice-unread')).toHaveLength(1);
+    expect(row.querySelector('.notice-summary')?.textContent).toContain('NOD-002');
+    expect(row.textContent).toContain('NOD-002 · 节点离线或证书临近到期');
+    act(() => row.click());
+    expect(onNavigate).toHaveBeenCalledWith(legacy.actionUrl);
+  } finally {
+    unmount();
+  }
+});

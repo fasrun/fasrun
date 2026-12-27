@@ -1,9 +1,9 @@
 // B17 Notifications Panel ("通知") separated from actionable todos, with unread/saved filters & channel delivery status badges (SF-7 T008, D-4, D-8, 1.6 Figma).
 import { useEffect, useState } from 'react';
 import type { NotificationItem, NotificationCounts, NotificationCategory } from '@fasrun/plugin-entry-common';
-import { AlertTriangle, RefreshCw, Select, useFasrunLocale } from '@fasrun/ui';
+import { RefreshCw, Select, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
-import { notificationDestination, useNotificationTabs } from './NotificationTabs.js';
+import { NotificationContent, notificationDestination, useNotificationTabs } from './NotificationTabs.js';
 import { notificationStyles } from './notification-styles.js';
 import type { WorkbenchActions, WorkbenchStateSnapshot } from './types.js';
 
@@ -168,19 +168,7 @@ export function NotificationsPage({
                 data-testid={`notification-item-${item.id}`}
               >
                 <div>
-                  <div className="notice-source">
-                    {!item.readAt && <span className="notice-unread" role="img" aria-label={msg('未读')} />}
-                    {(item.severity === 'warning' || item.severity === 'error') && (
-                      <AlertTriangle
-                        size={14}
-                        aria-label={item.severity}
-                        style={{ color: 'var(--fasrun-color-warning)' }}
-                      />
-                    )}
-                    {item.teamId && <span>{item.teamName ?? item.teamId} · </span>}
-                    {item.title}
-                  </div>
-                  <p>{item.summary}</p>
+                  <NotificationContent item={item} />
                   <div className="notice-delivery">
                     {Object.entries(item.channelDeliveryStatus).map(([channel, delivery]) => (
                       <span

@@ -1231,6 +1231,8 @@ it.each(['light', 'dark'] as const)(
       await press(get('sidebar-notifications-btn'));
       const drawer = get('notifications-drawer')!;
       expect(drawer.querySelector('nav')).toBeNull();
+      const lastNotificationQuery = () => called.findLast((url) => url.includes('/entry/v1/notifications?'));
+      expect(lastNotificationQuery()).toContain('unreadOnly=true');
       expect(get('notification-tab-all')?.querySelector('span')?.textContent).toBe('2');
       expect(drawer.querySelectorAll('article')).toHaveLength(2);
       expect(get('notification-tab-work')?.querySelector('span')?.textContent).toBe('1');
@@ -1246,7 +1248,8 @@ it.each(['light', 'dark'] as const)(
       failRead = false;
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
       expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(0);
-      expect(drawer.querySelectorAll('article')).toHaveLength(2);
+      expect(drawer.querySelectorAll('article')).toHaveLength(0);
+      expect(drawer.querySelector('.fr-notice-empty[role=status]')?.textContent).toBe('暂无未读通知');
       expect(get('notification-tab-all')?.querySelector('span')?.textContent).toBe('0');
       expect(called.filter((url) => url.endsWith('/notifications/read-all'))).toHaveLength(2);
       await press([...get('toast-stack')!.querySelectorAll('button')].find((button) => button.textContent === '撤销'));
@@ -1259,6 +1262,8 @@ it.each(['light', 'dark'] as const)(
         await new Promise((resolve) => setTimeout(resolve, 240));
       });
       expect(get('sidebar-unread-badge')?.textContent).toBe('1');
+      expect(drawer.querySelectorAll('article')).toHaveLength(1);
+      expect(drawer.querySelector('.notice-unread')).toBeNull();
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
       await press(get('view-all-notifications'));
       expect(get('notifications-drawer')).toBeNull();
@@ -1268,6 +1273,7 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-notifications')?.querySelector('[aria-label="通知范围"]')).toBeNull();
       await press(get('sidebar-notifications-btn'));
       expect(get('notifications-drawer')).toBeNull();
+      expect(lastNotificationQuery()).not.toContain('unreadOnly=true');
       expect(get('page-notifications')?.textContent).toContain('订单更新 n1');
       expect(get('page-notifications')?.textContent).not.toContain('第二组');
       expect(get('page-notifications')?.textContent).not.toMatch(/外部组织私信|其他收件人/);
