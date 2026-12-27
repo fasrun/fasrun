@@ -12,6 +12,8 @@ export type DatabaseTransaction = Parameters<Parameters<NodePgDatabase['transact
 
 /** Default database service implementation with transaction-local organization context (SF-1 D-7). */
 export interface OrgScopedDatabaseService extends DatabaseService {
+  /** Queue side effects when bound to a larger transaction. */
+  afterCommit?: (fn: () => void) => void;
   withOrg<T>(orgId: string, fn: (tx: DatabaseTransaction) => Promise<T>): Promise<T>;
 }
 

@@ -716,7 +716,7 @@ export function TodoInboxPage({
           <span>待办在对应事项处理后自动完成</span>
           {onNotifications && (
             <button type="button" onClick={onNotifications}>
-              连接与通知 ↗
+              通知偏好设置 ↗
             </button>
           )}
         </div>

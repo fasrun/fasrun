@@ -1,3 +1,4 @@
+import { z } from 'zod';
 // Separated todo (actionable human gates) and notification (bell) contracts, 3-way sync, escalation, coalescing, and team pending limits (SF-7 T004, D-4, R-entry-004).
 
 export const TODO_KINDS = [
@@ -112,7 +113,36 @@ export interface TodoItem {
   readonly version: number;
 }
 
+export const NotificationActionUrlSchema = z
+  .string()
+  .max(512)
+  .refine(
+    (value) => value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') && !/[\r\n\t]/.test(value),
+  );
+export const NotificationItemSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  recipientMemberId: z.string(),
+  topic: z.string(),
+  severity: z.enum(NOTIFICATION_SEVERITIES),
+  title: z.string(),
+  summary: z.string(),
+  workId: z.string().nullable(),
+  teamId: z.string().nullish(),
+  teamName: z.string().optional(),
+  actionUrl: NotificationActionUrlSchema.nullish(),
+  archivedAt: z.iso.datetime().nullish(),
+  readAt: z.string().nullable(),
+  savedAt: z.string().nullable(),
+  channelDeliveryStatus: z.record(z.string(), z.enum(['skipped', 'delivered', 'pending', 'failed'])),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  createdBy: z.string(),
+  version: z.number(),
+});
 export interface NotificationItem {
+  readonly actionUrl?: string | null;
+  readonly archivedAt?: string | null;
   readonly teamId?: string | null;
   readonly teamName?: string | undefined;
   readonly id: string;

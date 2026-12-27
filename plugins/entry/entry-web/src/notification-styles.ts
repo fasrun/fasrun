@@ -23,7 +23,9 @@ export const notificationStyles = `
 .notice-history .notice-days section {padding-top:38px}
 .notice-history .notice-days section:first-child {padding-top:16px}
 .notice-history h2 {font-size:18px;font-weight:600;margin:0;line-height:26px}
-.notice-history article {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;padding:12px 0 16px;border-bottom:1px solid var(--notice-line)}
+.notice-history article[data-unread=true] {background:color-mix(in srgb,var(--fasrun-color-accent) 6%,transparent)}
+.notice-history article[data-unread=true] .notice-source {color:var(--fasrun-color-text-primary);font-weight:600}
+.notice-history article {cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;padding:12px 0 16px;border-bottom:1px solid var(--notice-line)}
 .notice-history article > :first-child {flex:1 1 320px;min-width:0}
 .notice-history .notice-source,.notice-history .notice-delivery {font-size:12px;color:var(--fasrun-color-text-muted);line-height:18px}
 .notice-history .notice-source svg,.notice-history .notice-unread {margin-right:6px;vertical-align:middle}

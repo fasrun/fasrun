@@ -446,10 +446,11 @@ function OutgoingSettings({
       set(updated.notificationChannels);
       edit(false);
       report('已保存。请发送测试邮件验证投递。');
-    } catch {
-      report('保存失败，请检查发件地址、端点与加密配置');
+    } catch (error) {
+      report(error instanceof Error && error.message ? error.message : '保存失败，请检查发件地址、端点与加密配置');
     } finally {
-      (form.elements.namedItem(key) as HTMLInputElement).value = '';
+      const secret = form.elements.namedItem(key);
+      if (secret instanceof HTMLInputElement) secret.value = '';
       lock(false);
     }
   }
@@ -460,13 +461,13 @@ function OutgoingSettings({
       await api.test(recipient);
       report('测试邮件已交付发信通道');
       window.dispatchEvent(new Event('fasrun:mail-tested'));
-    } catch {
-      report('投递失败，请核对启用状态、收件人和连接配置');
+    } catch (error) {
+      report(error instanceof Error && error.message ? error.message : '投递失败，请核对启用状态、收件人和连接配置');
     } finally {
       try {
         set((await api.load()).notificationChannels);
       } catch {
-        report('未能读取测试回执');
+        report((prev) => prev + ' · 未能读取测试回执');
       }
       lock(false);
     }
@@ -474,6 +475,7 @@ function OutgoingSettings({
   return (
     <Card title="4. 平台通知通道" subtitle="保存后可发送测试邮件。更换端点会清除旧凭据。">
       <form
+        className="fr-mail-form"
         noValidate={!enabled}
         onChange={() => edit(true)}
         onSubmit={(e) => {
@@ -543,6 +545,7 @@ function OutgoingSettings({
         </fieldset>
       </form>
       <form
+        className="fr-mail-form"
         onSubmit={(e) => {
           e.preventDefault();
           void test();

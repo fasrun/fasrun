@@ -136,6 +136,7 @@ import {
   type UnifiedSearchService,
 } from '@fasrun/plugin-entry-backend';
 import {
+  canUnsubscribe,
   FeishuQaRequestInputSchema,
   AssistantOverridesSchema,
   mapWorkStatusToMcpTaskStatus,
@@ -1214,20 +1215,95 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const entryEventStreamHub = createEntryEventStreamHub();
   const mailPreference = async (org: string, id: string) =>
     (await personalSettingsRepo.getMemberPreference(org, id))?.mail;
-  const todoNotificationService = createTodoNotificationService({
-    repository: entryRepository,
-    audit,
-    async notificationTeam(orgId, workId) {
-      return (await orchestrationRepository.workLabels(orgId, [workId])).get(workId)?.teamId;
+  async function feishuRecipient(org: string, member: string) {
+    if (!connectGatewayUrl || !internalToken) return;
+    const integration = (await connectRepo.listIntegrations(org)).find(
+      (i) =>
+        i.provider === 'feishu' &&
+        !i.disabledAt &&
+        i.healthStatus === 'healthy' &&
+        !(i.config.policies as { readOnly?: boolean } | undefined)?.readOnly &&
+        !i.scope.some((id) => id.startsWith('oc_')) &&
+        !!i.config.appId,
+    );
+    if (
+      !integration ||
+      !(await connectRepo.listEnvelopes(org, integration.id)).some((e) => e.secretKind === 'app_secret')
+    )
+      return;
+    const link = (await identityDirectoryRepo.listExternalAccountLinksForMember(org, member)).find(
+      (l) => l.provider === 'feishu' && l.status === 'linked',
+    );
+    if (link) return { integrationId: integration.id, receiveId: link.externalUserId };
+  }
+  const delivery: OutboxChannelDeliveryAdapter = {
+    async deliver(entry) {
+      const { orgId, recipientMemberId } = entry;
+      const batch = Array.isArray(entry.payload['items'])
+        ? (entry.payload['items'] as Record<string, unknown>[])
+        : [entry.payload];
+      if (batch.some((item) => item['teamId'])) {
+        const teams = await entryTeamIds(orgId, recipientMemberId);
+        if (teams && batch.some((item) => typeof item['teamId'] === 'string' && !teams.includes(item['teamId'])))
+          return 'skipped';
+      }
+      if (entry.channel === 'email') return mail.deliver(entry);
+      if (entry.channel !== 'feishu') return 'skipped';
+      const member = await identityDirectoryRepo.getMemberById(orgId, recipientMemberId);
+      if (!member || member.deactivatedAt) return 'skipped';
+      const target = await feishuRecipient(orgId, recipientMemberId);
+      if (!target || !internalToken || !connectGatewayUrl) throw new Error('Feishu unavailable');
+      const response = await fetch(new URL('/internal/connect/v1/feishu/send-card', connectGatewayUrl), {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+        headers: { 'content-type': 'application/json', 'x-fasrun-internal-token': internalToken },
+        body: JSON.stringify({
+          orgId,
+          ...target,
+          receiveIdType: 'open_id',
+          idempotencyKey: entry.id,
+          card: {
+            schema: '2.0',
+            header: { title: 'Fasrun 通知', template: entry.urgent ? 'orange' : 'blue' },
+            body: {
+              summary: batch
+                .map((item) => [item['title'], item['summary']].filter((v) => typeof v === 'string' && v).join(' · '))
+                .join('\n')
+                .slice(0, 3000),
+              actions: [],
+            },
+            metadata: { resolved: false },
+          },
+        }),
+      });
+      if (!response.ok || !((await response.json()) as { messageId?: string }).messageId)
+        throw new Error('Feishu delivery failed');
     },
-    eventHub: entryEventStreamHub,
-    beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
-    onTodoResolved: (event) => lifecycle.resolved(event),
-    ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
-    outboxDelivery: options.entryOutboxDelivery ?? mail,
-    mailPreference,
-    ...(options.entryClock ? { clock: options.entryClock } : {}),
-  });
+  };
+  function notificationsFor(
+    repository: ReturnType<typeof createEntryTodoNotificationRepository>,
+    afterCommit?: (fn: () => void) => void,
+  ): TodoNotificationService {
+    return createTodoNotificationService({
+      repository,
+      visibleTeams: entryTeamIds,
+      feishuAvailable: async (org, member) => !!options.entryOutboxDelivery || !!(await feishuRecipient(org, member)),
+      ...(afterCommit ? { afterCommit } : {}),
+      audit,
+      async notificationTeam(orgId, workId) {
+        return (await orchestrationRepository.workLabels(orgId, [workId])).get(workId)?.teamId;
+      },
+      eventHub: entryEventStreamHub,
+      beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
+      onTodoResolved: (event) => lifecycle.resolved(event),
+      ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
+      outboxDelivery: options.entryOutboxDelivery ?? delivery,
+      mailPreference,
+      ...(options.entryClock ? { clock: options.entryClock } : {}),
+    });
+  }
+  const todoNotificationService = notificationsFor(entryRepository);
   assembled.server.get(
     '/api/entry/v1/mail/open',
     {
@@ -1262,6 +1338,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const grant = mail.verify(String((req.body as { token?: string })?.token ?? ''), 'unsubscribe');
       if (!grant || !grant.member || !grant.org || !(await isOrganizationActive(grant.org)))
         return reply.code(403).send();
+      const member = await identityDirectoryRepo.getMemberById(grant.org, grant.member);
+      if (!canUnsubscribe(member, grant.topic)) return reply.code(403).send();
       const pref = (await todoNotificationService.listPreferences(grant.org, grant.member)).find(
         (p) => p.eventType === grant.topic,
       );
@@ -1271,7 +1349,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         memberId: grant.member,
         actorId: grant.member,
         eventType: grant.topic,
-        channels: (pref?.channels ?? ['workbench', 'feishu']).filter((c) => c !== 'email'),
+        channels: (pref?.channels ?? ['workbench']).filter((c) => c !== 'email'),
       });
       return { ok: true };
     },
@@ -1332,6 +1410,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
   }
   registerEntryTodoNotificationRoutes(assembled.server, {
+    async availableChannels(org, member) {
+      return { workbench: true, email: await mail.available(), feishu: !!(await feishuRecipient(org, member)) };
+    },
     async isOrgAdmin(request) {
       const a = request.fasrunPrincipal!;
       return (await rbacRepo.listActiveRoleAssignments(a.orgId, a.memberId ?? a.principalId)).some(
@@ -1346,7 +1427,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const ids = items.flatMap((t) => (t.workId ? [t.workId] : []));
       if (!ids.length) return [...items];
       const teams = await notificationTeams(orgId, ids);
-      return items.map((t) => (t.workId ? { ...t, ...teams.get(t.workId) } : t));
+      return items.map((t) => {
+        const label = t.workId ? teams.get(t.workId) : undefined;
+        return label && label.teamId === t.teamId ? { ...t, ...label } : t;
+      });
     },
     async decorateTodos(orgId, items) {
       const ids = items.map((t) => t.workId);
@@ -2328,6 +2412,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       .createNotification({
         orgId,
         recipientMemberId: memberId,
+        actionUrl: '/',
         topic: 'member.welcome',
         severity: 'info',
         title: '欢迎加入 Fasrun',
@@ -2913,14 +2998,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     requestId: string,
     goal?: string,
   ) {
-    const entry = createTodoNotificationService({
-      mailPreference,
-      repository: createEntryTodoNotificationRepository(
+    const entry = notificationsFor(
+      createEntryTodoNotificationRepository(
         db,
         async (org, id) => work.workSeq ?? (await createOrchestrationRepository(db).findWorkById(org, id))?.workSeq,
       ),
-      audit,
-    });
+      db.afterCommit,
+    );
     const { orgId, id: workId, triggerMemberId: actorId } = work;
     const title = '确认受理 · ' + work.title;
     await entry.createTodo({
@@ -2947,6 +3031,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       orgId,
       workId,
       recipientMemberId: actorId,
+      teamId,
+      actionUrl: '/works/detail?work=' + encodeURIComponent(workId),
       topic: 'intake.' + workId,
       severity: 'info',
       title: '工作已受理',
@@ -6928,7 +7014,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
-    mailPreference,
+    notificationsFor,
     queueWriteback,
     async launchContext(work, launch) {
       const { orgId, teamId, repo, triggerMemberId: memberId } = work;
@@ -7123,15 +7209,26 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         title: string,
         nodeCode?: string,
         certExpiresAt?: string,
+        teamId?: string,
       ) => {
         const previous = await todoNotificationService.listNotifications({ orgId, recipientMemberId: memberId });
-        if (previous.some((n) => n.topic === topic && Date.parse(n.createdAt) > now - 86400000)) return;
+        if (
+          previous.some(
+            (n) =>
+              n.topic === topic &&
+              (!nodeCode || n.actionUrl === '/machines?node=' + encodeURIComponent(nodeCode)) &&
+              Date.parse(n.createdAt) > now - 86400000,
+          )
+        )
+          return;
         await todoNotificationService.createNotification({
           orgId,
           actorId: 'system',
           recipientMemberId: memberId,
           topic,
           title,
+          teamId,
+          actionUrl: nodeCode ? '/machines?node=' + encodeURIComponent(nodeCode) : '/?profile=pat',
           ...(nodeCode ? { nodeCode } : {}),
           ...(certExpiresAt ? { certExpiresAt } : {}),
           summary: '请登录工作台核查',
@@ -7152,6 +7249,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             '节点离线或证书即将过期',
             node.nodeCode,
             node.labels['fasrun.certExpiresAt'],
+            node.teamIds.length === 1 ? node.teamIds[0] : undefined,
           );
       }
       for (const user of await identityDirectoryRepo.listMembers(orgId)) {
@@ -7172,6 +7270,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
     }
   }
+  const scanEnabled = env['FASRUN_NOTIFICATION_SCAN_ENABLED'] !== 'false';
+  const outboxEnabled = env['FASRUN_OUTBOX_ENABLED'] !== 'false';
   async function mailTick() {
     const tenants = await platformAdminService.listOrganizations();
     for (const orgId of new Set([
@@ -7182,6 +7282,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       try {
         const org = await identityDirectoryRepo.getOrganization(orgId);
         if (!org || org.deactivatedAt || org.archivedAt) continue;
+        if (outboxEnabled)
+          await todoNotificationService
+            .dispatchPendingOutbox(orgId)
+            .catch(() => logger.warn({ orgId }, 'Outbox dispatch failed'));
+        if (!scanEnabled) continue;
         const roles = await rbacRepo.listAllActiveRoleAssignments(orgId);
         await todoNotificationService.runReminderAndEscalationScan({
           orgId,
@@ -7193,7 +7298,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               .filter((a) => a.scopeType === 'team' && a.scopeRefId === team && a.roleCode === 'team_lead')
               .map((a) => a.memberId),
         });
-        await todoNotificationService.dispatchPendingOutbox(orgId);
         await scanAccountWarnings(orgId);
       } catch {
         logger.warn({ orgId }, 'Notification processing failed');
@@ -7212,12 +7316,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       await assembled.start();
       const mailMs = Number(env['FASRUN_OUTBOX_INTERVAL_MS'] ?? 15000);
-      if (
-        (env['FASRUN_OUTBOX_ENABLED'] ?? String(env.NODE_ENV === 'production')) === 'true' &&
-        Number.isFinite(mailMs) &&
-        mailMs >= 1000 &&
-        !mailTimer
-      ) {
+      if ((scanEnabled || outboxEnabled) && Number.isFinite(mailMs) && mailMs >= 1000 && !mailTimer) {
         mailTimer = setInterval(() => {
           mailing ??= mailTick()
             .catch(() => logger.warn('Notification scan failed'))

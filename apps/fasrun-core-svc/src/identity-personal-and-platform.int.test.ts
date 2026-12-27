@@ -1,5 +1,5 @@
 import { outgoingMail } from './outgoing-mail.js';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
@@ -615,6 +615,35 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       const click = (token: string) =>
         host.backend.server.inject({ method: 'POST', url: '/api/entry/v1/mail/unsubscribe', payload: { token } });
       expect((await click(grant + 'x')).statusCode).toBe(403);
+      // Simulate valid links issued before offboarding or a topic becoming mandatory.
+      const signedGrant = (member: string, topic: string) => {
+        const body = Buffer.from(
+          JSON.stringify({ action: 'unsubscribe', org: orgA.id, member, topic, expires: Date.now() + 60000 }),
+        ).toString('base64url');
+        return (
+          body +
+          '.' +
+          createHmac('sha256', Buffer.from(oldKey, 'base64'))
+            .update('fasrun-mail-v1:' + body)
+            .digest('base64url')
+        );
+      };
+      for (const topic of ['security.account', 'member.welcome', 'todo.escalated']) {
+        const token = signedGrant(devMember.id, topic);
+        expect(rotated.verify(token, 'unsubscribe')?.topic).toBe(topic);
+        expect((await click(token)).statusCode).toBe(403);
+      }
+      const former = await directoryRepo.createMember({
+        orgId: orgA.id,
+        name: '前成员',
+        email: 'former@xinghe.test',
+        source: 'idp',
+        externalSubject: 'kc-former',
+        createdBy: 'sys',
+      });
+      const oldLink = signedGrant(former.id, 'environment.node');
+      await directoryRepo.deactivateMember(orgA.id, former.id);
+      expect((await click(oldLink)).statusCode).toBe(403);
       expect((await click(grant)).statusCode).toBe(200);
       expect(
         (await service.listPreferences(orgA.id, devMember.id)).find((r) => r.eventType === 'environment.node')

@@ -123,6 +123,8 @@ export {
   type EntrySseEventType,
   type NotificationChannelDeliveryStatus,
   type NotificationDeliveryState,
+  NotificationItemSchema,
+  NotificationActionUrlSchema,
   type NotificationItem,
   type NotificationOutboxEntry,
   type NotificationPreference,
@@ -148,6 +150,7 @@ export function normalizeNotificationEventType(topic: string): string {
   if (category.startsWith('intake.')) return 'todo.waiting_input';
   if (
     [
+      'todo.work_transfer',
       'todo.spec_review',
       'todo.code_review',
       'todo.acceptance',
@@ -163,8 +166,33 @@ export function normalizeNotificationEventType(topic: string): string {
 }
 
 /** Default delivery channels when a member has not chosen an override. */
-export function defaultNotificationChannels(eventType: string): string[] {
-  return ['todo.needs_human', 'todo.due', 'environment.node', 'governance.budget', 'work.digest'].includes(eventType)
-    ? ['workbench', 'feishu', 'email']
-    : ['workbench', 'feishu'];
+export function defaultNotificationChannels(eventType: string, feishu = false): string[] {
+  const channels = ['workbench'];
+  if (feishu) channels.push('feishu');
+  if (
+    mandatoryNotification(eventType) ||
+    ['todo.needs_human', 'todo.due', 'environment.node', 'governance.budget', 'work.digest'].includes(eventType)
+  )
+    channels.push('email');
+  return channels;
+}
+export function mandatoryNotification(topic: string) {
+  return ['security.account', 'member.welcome', 'todo.escalated'].includes(topic);
+}
+export const notificationCategories = ['all', 'work', 'todo', 'resource', 'account'] as const;
+export type NotificationCategory = (typeof notificationCategories)[number];
+export type NotificationCounts = Record<NotificationCategory, number>;
+export const notificationPatterns = [
+  ['resource', '^(todo[.]release_approval|environment|node|budget|governance[.]budget|quota)([.]|$)'],
+  ['todo', '^(todo|ci_repair|intake|spec[.]pr_opened)([.]|$)'],
+  ['account', '^(security|member|account|identity|system|platform)([.]|$)'],
+  ['work', '^(work|spec|execution|repo|orchestration)([.]|$)'],
+] as const;
+const matchers = notificationPatterns.map(([key, pattern]) => ({ key, re: new RegExp(pattern) }));
+export function notificationCategory(item: { topic: string; workId?: string | null }) {
+  return matchers.find((m) => m.re.test(item.topic))?.key ?? (item.workId ? 'work' : 'account');
+}
+
+export function canUnsubscribe(member: { deactivatedAt: unknown } | undefined | null, topic: string) {
+  return !!member && !member.deactivatedAt && !mandatoryNotification(topic);
 }

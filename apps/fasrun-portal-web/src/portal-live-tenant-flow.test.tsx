@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { PortalAuthSession } from './auth.js';
 import { preferenceKey } from './web/shell/language.js';
+import { useTenantNotifications } from './web/TenantPage.js';
 import { PortalWorkbenchApp } from './web/PortalWorkbenchApp.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -97,6 +98,19 @@ it.each(['light', 'dark'] as const)(
     let mcpEnabled = true;
     const respond = (value: unknown) =>
       Promise.resolve(new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } }));
+    const streams = new Set<EventTarget>();
+    vi.stubGlobal(
+      'EventSource',
+      class extends EventTarget {
+        constructor() {
+          super();
+          streams.add(this);
+        }
+        close() {
+          streams.delete(this);
+        }
+      },
+    );
     vi.stubGlobal(
       'fetch',
       vi.fn((url: string, options: RequestInit) => {
@@ -271,6 +285,8 @@ it.each(['light', 'dark'] as const)(
           }
         }
         if (path.endsWith('/me/scopes')) return respond(active.scopes);
+        if (path.endsWith('/notification-preferences'))
+          return respond({ availableChannels: { workbench: true, email: false, feishu: false } });
         if (path.endsWith('/me/connections'))
           return respond({
             externalLinks: [],
@@ -464,6 +480,20 @@ it.each(['light', 'dark'] as const)(
               { ...notices[0], recipientMemberId: 'other', title: '其他收件人' },
             ],
           });
+        if (path.endsWith('/notifications/unread')) {
+          for (const item of notices) if (Array.isArray(body.ids) && body.ids.includes(item.id)) item.readAt = null;
+          return respond({});
+        }
+        if (path.endsWith('/notifications/read-all')) {
+          if (failRead) return Promise.resolve(new Response('', { status: 503 }));
+          const updatedIds = notices
+            .filter((n) => !n.readAt)
+            .map((n) => {
+              n.readAt = new Date().toISOString();
+              return n.id;
+            });
+          return respond({ updatedIds, updatedCount: updatedIds.length, unreadCount: 0 });
+        }
         if (path.includes('/notifications/')) {
           const item = notices.find((n) => path.includes('/' + n.id + '/'))!;
           const now = new Date().toISOString();
@@ -1200,7 +1230,7 @@ it.each(['light', 'dark'] as const)(
       const drawer = get('notifications-drawer')!;
       expect(drawer.querySelector('nav')).toBeNull();
       expect(get('notification-tab-all')?.querySelector('span')?.textContent).toBe('2');
-      expect(drawer.querySelectorAll('article')).toHaveLength(3);
+      expect(drawer.querySelectorAll('article')).toHaveLength(2);
       expect(get('notification-tab-work')?.querySelector('span')?.textContent).toBe('1');
       await press(get('notification-tab-resource'));
       expect(drawer.querySelectorAll('article')).toHaveLength(1);
@@ -1209,21 +1239,31 @@ it.each(['light', 'dark'] as const)(
       expect(drawer.textContent).not.toMatch(/外部组织私信|其他收件人/);
       expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(2);
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
-      expect(get('toast-stack')?.textContent).toContain('1 条通知更新失败');
-      expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(1);
-      expect(get('sidebar-notifications-btn')?.getAttribute('aria-label')).toContain('1 条未读');
+      expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(2);
+      expect(get('sidebar-notifications-btn')?.getAttribute('aria-label')).toContain('2 条未读');
       failRead = false;
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
       expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(0);
-      expect(drawer.querySelectorAll('article')).toHaveLength(3);
+      expect(drawer.querySelectorAll('article')).toHaveLength(2);
       expect(get('notification-tab-all')?.querySelector('span')?.textContent).toBe('0');
+      expect(called.filter((url) => url.endsWith('/notifications/read-all'))).toHaveLength(2);
+      await press([...get('toast-stack')!.querySelectorAll('button')].find((button) => button.textContent === '撤销'));
+      expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(2);
+      expect(called.filter((url) => url.endsWith('/notifications/unread'))).toHaveLength(1);
+      notices[0]!.readAt = new Date().toISOString();
+      await act(async () => {
+        expect(streams.size).toBe(1);
+        for (const stream of streams) stream.dispatchEvent(new Event('notification.created'));
+        await new Promise((resolve) => setTimeout(resolve, 240));
+      });
+      expect(get('sidebar-unread-badge')?.textContent).toBe('1');
+      await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
       await press(get('view-all-notifications'));
       expect(get('notifications-drawer')).toBeNull();
       expect(el.querySelector('.notifications-heading h1')?.textContent).toBe('通知');
       expect(get('sidebar-notifications-btn')?.getAttribute('aria-current')).toBe('page');
       expect(get('sidebar-notifications-btn')?.classList.contains('active')).toBe(true);
-      expect(get('page-notifications')?.textContent).toContain('第二组');
-      await press(get('page-notifications')?.querySelector<HTMLElement>('[aria-label="通知范围"] button'));
+      expect(get('page-notifications')?.querySelector('[aria-label="通知范围"]')).toBeNull();
       await press(get('sidebar-notifications-btn'));
       expect(get('notifications-drawer')).toBeNull();
       expect(get('page-notifications')?.textContent).toContain('订单更新 n1');
@@ -1635,7 +1675,14 @@ it.each(['light', 'dark'] as const)(
       expect(get('toast-stack')?.textContent).toContain('待办已处理');
       expect(el.querySelector('.ib-danger')?.textContent).toContain('GitHub 同步失败');
       await press(el.querySelector('.ib-foot button'));
-      expect(get('settings-tab-connections')).toBeTruthy();
+      expect(get('settings-tab-connections')?.textContent).toContain('飞书未开通');
+      expect(
+        get('settings-tab-connections')?.querySelector<HTMLInputElement>('[aria-label="账号安全 email"]')?.disabled,
+      ).toBe(true);
+      expect(
+        get('settings-tab-connections')?.querySelector<HTMLInputElement>('[aria-label="工作摘要 feishu"]')?.disabled,
+      ).toBe(true);
+      expect(get('settings-tab-connections')?.querySelectorAll('select').length).toBeGreaterThanOrEqual(3);
       await render('/');
       expect(el.querySelector('.hb-brand')).toBeNull();
       expect(get('workbench-count-definition')?.textContent).toContain('每 60 秒自动刷新');
@@ -2012,6 +2059,45 @@ it('preserves the trace unavailable conflict for the repository sync action', as
   try {
     await expect(specSource.scan('owner/repo')).rejects.toMatchObject({ code: 'spec.trace_unavailable', status: 409 });
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('drops late responses from the previous team and uses the server count beyond the first page', async () => {
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  const pending = Promise.withResolvers<Response>();
+  function result(teamId: string) {
+    return Response.json({
+      items: [{ id: teamId, teamId, orgId: org.orgId, recipientMemberId: org.memberId }],
+      counts: { all: 65 },
+    });
+  }
+  vi.stubGlobal('fetch', (url: string) =>
+    url.includes('teamId=team-a') ? pending.promise : Promise.resolve(result('team-b')),
+  );
+  function Inbox({ teamId }: { teamId: string }) {
+    const inbox = useTenantNotifications({ ...tenant, teamId }, '/notifications', false, vi.fn(), vi.fn());
+    return (
+      <span>
+        {inbox.unread}/{inbox.notifications.map((n) => n.id).join(',')}
+      </span>
+    );
+  }
+  try {
+    for (const team of ['team-a', 'team-b'])
+      await act(async () => {
+        root.render(<Inbox teamId={team} />);
+        await Promise.resolve();
+      });
+    expect(el.textContent).toBe('65/team-b');
+    await act(async () => {
+      pending.resolve(result('team-a'));
+      await pending.promise;
+    });
+    expect(el.textContent).toBe('65/team-b');
+  } finally {
+    act(() => root.unmount());
     vi.unstubAllGlobals();
   }
 });

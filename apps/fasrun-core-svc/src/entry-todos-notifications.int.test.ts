@@ -682,7 +682,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
         (n) => n.id === n1.id,
       )?.channelDeliveryStatus['feishu'],
     ).toBe('pending');
-    for (const delay of [1000, 2000]) {
+    for (const delay of [30000, 120000, 600000]) {
       nowMs += delay;
       await host.todoNotificationService.dispatchPendingOutbox(org.id);
     }
@@ -704,6 +704,11 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       (await host.backend.server.inject({ method: 'GET', url: '/api/entry/v1/mail/open?token=none' })).statusCode,
     ).toBe(503);
     expect((await replay('readonly-admin')).statusCode).toBe(403);
+    const dlq = 'entry/v1/notification-outbox?status=failed&limit=100';
+    expect((await sendScoped(dlq, 'tok-member')).statusCode).toBe(403);
+    expect((await sendScoped(dlq, 'tok-admin')).json<{ items: unknown[] }>().items).toContainEqual(
+      expect.objectContaining({ id: coalescedEntry!.id }),
+    );
     expect((await replay('tok-member')).statusCode).toBe(403);
     expect((await replay('tok-admin')).statusCode).toBe(200);
     expect((await replay('tok-admin')).statusCode).toBe(409);
@@ -872,6 +877,61 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect(mcpNotifs.unreadCount).toBe(httpNotifs.unreadCount);
     expect(mcpNotifs.items.map((i) => i.id)).toEqual(httpNotifs.items.map((i) => i.id));
 
+    type NoticePage = { items: { id: string }[]; unreadCount: number; nextCursor: string };
+    const notices = 'entry/v1/notifications';
+    const list = async (query = '') => (await sendScoped(notices + query, 'tok-member')).json<NoticePage>();
+    const update = (suffix: string, payload: Record<string, unknown> = {}) =>
+      sendScoped(notices + '/' + suffix, 'tok-member', undefined, payload);
+    const first = await list('?limit=1');
+    expect(first.items).toHaveLength(1);
+    expect((await list('?limit=1&cursor=' + encodeURIComponent(first.nextCursor))).items[0]!.id).not.toBe(
+      first.items[0]!.id,
+    );
+    expect((await list()).items).toContainEqual(
+      expect.objectContaining({ teamId: team.id, actionUrl: '/todos?todo=' + todo1.id }),
+    );
+    await directoryRepo.addMemberToTeam({ orgId: org.id, teamId: otherTeam.id, memberId: member.id, createdBy: 'sys' });
+    const note = await host.todoNotificationService.createNotification({
+      orgId: org.id,
+      recipientMemberId: member.id,
+      teamId: otherTeam.id,
+      topic: 'work.digest',
+      title: 'restricted',
+      summary: 'private',
+      severity: 'info',
+      actorId: 'sys',
+      actionUrl: '/works/detail?work=abc',
+      externalChannels: ['workbench'],
+    });
+    const filter = '?teamId=' + otherTeam.id;
+    expect((await list(filter)).items[0]!.id).toBe(note.id);
+    expect((await update('read-all', { teamId: otherTeam.id })).json()).toMatchObject({
+      updatedCount: 1,
+      unreadCount: 0,
+    });
+    expect((await update('unread', { ids: [note.id] })).json<{ updatedCount: unknown }>().updatedCount).toBe(1);
+    expect((await update(note.id + '/read')).json<{ readAt: unknown }>().readAt).toBeTruthy();
+    expect((await update(note.id + '/unread')).json<{ readAt: unknown }>().readAt).toBeNull();
+    expect((await update(note.id + '/archive')).json<{ archivedAt: unknown }>().archivedAt).toBeTruthy();
+    expect((await list(filter)).items).toEqual([]);
+    expect((await list(filter + '&includeArchived=true')).items[0]!.id).toBe(note.id);
+    await update(note.id + '/archive', { archived: false });
+    const activeList = (
+      await sendScoped(notices + '?teamId=' + otherTeam.id + '&includeOrgWide=false', 'tok-member', team.id)
+    ).json<NoticePage>();
+    expect(activeList.items).toContainEqual(expect.objectContaining({ id: n1.id }));
+    expect(activeList.items).toContainEqual(expect.objectContaining({ teamId: team.id }));
+    expect(activeList.items).not.toContainEqual(expect.objectContaining({ id: note.id }));
+    expect(activeList.unreadCount).toBe((await list()).unreadCount - 1);
+    expect((await sendScoped(notices + '/' + note.id + '/read', 'tok-member', team.id, {})).statusCode).toBe(404);
+    const bulk = await sendScoped(notices + '/read-all', 'tok-member', team.id, { teamId: otherTeam.id });
+    expect(bulk.json()).toMatchObject({ updatedCount: activeList.unreadCount, unreadCount: 0 });
+    expect((await list('?unreadOnly=true')).items.map((n: { id: string }) => n.id)).toEqual([note.id]);
+    await directoryRepo.removeMemberFromTeam(org.id, otherTeam.id, member.id);
+    expect((await list()).items).not.toContainEqual(expect.objectContaining({ id: note.id }));
+    expect((await update('read-all', { ids: [note.id] })).json<{ updatedCount: unknown }>().updatedCount).toBe(0);
+    for (const op of ['read', 'unread', 'archive', 'save'])
+      expect((await update(note.id + '/' + op)).statusCode).toBe(404);
     // Verify reminder & L1/L2 escalation audit entries and OpenAPI 3.1 contract paths.
     const auditLogs = (await audit.list?.(org.id, 100)) ?? [];
     expect(auditLogs.some((r) => r.action === 'entry.todo_reminded')).toBe(true);

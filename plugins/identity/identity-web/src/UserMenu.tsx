@@ -55,8 +55,6 @@ export function UserMenu({
     setLocalOpen(value);
     onExpandedChange?.(value);
   };
-  const [presence, setPresence] = useState<'online' | 'busy' | 'dnd'>('online');
-  const states = { online: msg('在线'), busy: msg('忙碌'), dnd: msg('免打扰') } as const;
   const initials = Array.from(memberDisplayName)[0];
   const [confirming, setConfirming] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -85,7 +83,6 @@ export function UserMenu({
     }
   }
 
-  const colors = { online: '#059669', busy: '#d97706', dnd: '#94a3b8' };
   const compact = organization !== undefined;
   const sideAction = compact && placement === 'sidebar';
   function select(run?: () => void) {
@@ -101,7 +98,7 @@ export function UserMenu({
         className={sideAction ? 'fr-footer-action' : compact ? 'fr-avatar' : undefined}
         aria-haspopup="menu"
         onClick={() => setOpen(!open)}
-        aria-label={memberDisplayName + ' · ' + states[presence]}
+        aria-label={memberDisplayName}
         style={
           sideAction
             ? undefined
@@ -135,19 +132,6 @@ export function UserMenu({
           }}
         >
           {initials}
-          <i
-            data-presence={presence}
-            style={{
-              position: 'absolute',
-              bottom: compact ? -2 : 0,
-              right: compact ? -2 : 0,
-              width: compact ? 10 : 9,
-              height: compact ? 10 : 9,
-              border: '2px solid var(--fasrun-bg-surface)',
-              borderRadius: '50%',
-              background: colors[presence],
-            }}
-          />
         </span>
         {placement === 'sidebar' && (
           <span className="fr-footer-label">
@@ -173,10 +157,7 @@ export function UserMenu({
           <div className="fr-account-scroll">
             <section>
               <div className="fr-account-info">
-                <span className="fr-id-avatar">
-                  {initials}
-                  <i style={{ background: colors[presence] }} />
-                </span>
+                <span className="fr-id-avatar">{initials}</span>
                 <strong>{memberDisplayName}</strong>
                 <span className="fr-id-role">{roleSummary.split(' / ')[0]}</span>
                 {memberEmail && (
@@ -199,22 +180,6 @@ export function UserMenu({
                       ? msg('复制失败，请手动复制')
                       : ''}
                 </span>
-              </div>
-              <div role="group" aria-label={msg('在线状态')}>
-                {(['online', 'busy', 'dnd'] as const).map((key) => (
-                  <button
-                    key={key}
-                    role="menuitemradio"
-                    aria-checked={presence === key}
-                    type="button"
-                    style={{ borderColor: presence === key ? colors[key] + '55' : 'transparent' }}
-                    data-testid={'presence-' + key}
-                    onClick={() => setPresence(key)}
-                  >
-                    <i style={{ background: colors[key] }} />
-                    {states[key]}
-                  </button>
-                ))}
               </div>
             </section>
             <button
@@ -331,27 +296,6 @@ export function UserMenu({
             <div style={{ fontSize: '11px', color: 'var(--fasrun-color-info)', marginTop: '2px' }}>{roleSummary}</div>
           </div>
 
-          <div role="group" aria-label={msg('在线状态')} style={{ display: 'flex', gap: 3 }}>
-            {(['online', 'busy', 'dnd'] as const).map((key) => (
-              <button
-                type="button"
-                key={key}
-                role="menuitemradio"
-                aria-checked={presence === key}
-                data-testid={'presence-' + key}
-                style={{
-                  ...menuItemStyle,
-                  padding: 6,
-                  fontSize: 12,
-                  justifyContent: 'center',
-                  background: presence === key ? 'var(--fasrun-brand-50)' : 'transparent',
-                }}
-                onClick={() => setPresence(key)}
-              >
-                {states[key]}
-              </button>
-            ))}
-          </div>
           {[
             { label: msg('配额 / 订阅'), run: onQuota },
             { label: msg('快捷键一览'), run: onShortcuts },

@@ -101,10 +101,12 @@ export async function withOrganizationLock<T>(
   key: string,
   run: (db: (schema: string) => OrgScopedDatabaseService) => Promise<T>,
 ) {
-  return database.withOrg(orgId, async (tx) => {
+  const effects: Array<() => void> = [];
+  const result = await database.withOrg(orgId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${orgId + ':' + key},0))`);
     return run((schema) => ({
       ...database,
+      afterCommit: database.afterCommit ?? ((fn) => effects.push(fn)),
       schema,
       withOrg: (scope, fn) => {
         if (scope !== orgId) throw new Error('Organization mismatch');
@@ -112,6 +114,8 @@ export async function withOrganizationLock<T>(
       },
     }));
   });
+  for (const effect of effects) effect();
+  return result;
 }
 export async function bootstrapOrganizationDefaults(
   database: OrgScopedDatabaseService,

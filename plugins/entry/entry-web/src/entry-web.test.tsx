@@ -428,7 +428,62 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     }
   });
 
-  it('groups the latest 200 notifications by date and scopes actions to the active category', () => {
+  it.each(['/machines?node=NOD-001', '/?profile=pat', '/works/detail?work=wrk_2'])(
+    'opens %s and reads the item',
+    (actionUrl) => {
+      const actions = buildMockActions();
+      const markNotificationRead = vi.fn(),
+        onNavigate = vi.fn();
+      const item = { ...buildMainOrgState().notifications[0]!, actionUrl, readAt: null };
+      const { container, unmount } = renderElement(
+        <FasrunThemeProvider theme="dark">
+          <NotificationsPage
+            state={{ notifications: [item] }}
+            actions={{ ...actions, markNotificationRead }}
+            onNavigate={onNavigate}
+          />
+        </FasrunThemeProvider>,
+      );
+      try {
+        act(() => container.querySelector('article')!.click());
+        expect(markNotificationRead).toHaveBeenCalledWith(item.id);
+        expect(onNavigate).toHaveBeenCalledWith(actionUrl);
+      } finally {
+        unmount();
+      }
+    },
+  );
+  it('follows the selected team including account notices without a second scope switch', () => {
+    const sample = buildMainOrgState().notifications[0]!;
+    const notifications = ['A', 'B', null].map((teamId) => ({
+      ...sample,
+      teamId,
+      id: teamId ?? 'personal',
+      readAt: null,
+    }));
+    const onReadTeam = vi.fn();
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <NotificationsPage
+          currentTeamId="A"
+          state={{ notifications }}
+          onReadTeam={onReadTeam}
+          actions={buildMockActions()}
+          onNavigate={vi.fn()}
+        />
+      </FasrunThemeProvider>,
+    );
+    try {
+      expect(container.textContent).not.toMatch(/全部团队|当前团队/);
+      expect(container.querySelectorAll('article')).toHaveLength(2);
+      expect(container.querySelector('[data-testid=notification-item-B]')).toBeNull();
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid=mark-all-notifications-read]')!.click());
+      expect(onReadTeam).toHaveBeenCalledWith(expect.arrayContaining(['A', 'personal']));
+    } finally {
+      unmount();
+    }
+  });
+  it('groups all loaded notifications by date and scopes actions to the active category', () => {
     const sample = buildMainOrgState().notifications[0]!;
     const stamp = (day: number) => new Date(2026, 11, day, 12).toISOString();
     const notifications = [
@@ -450,12 +505,16 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     const click = (id: string) =>
       act(() => container.querySelector<HTMLButtonElement>('[data-testid="' + id + '"]')!.click());
     try {
-      expect(container.querySelectorAll('article')).toHaveLength(200);
+      expect(container.querySelectorAll('article')).toHaveLength(202);
+      expect(container.querySelectorAll('[data-testid^=notification-tab-] span')).toHaveLength(5);
+      expect(container.querySelector('[data-testid="notification-item-review"]')?.getAttribute('data-unread')).toBe(
+        'true',
+      );
       expect([...container.querySelectorAll('h2')].map((e) => e.textContent)).toEqual([
         '2026年12月2日',
         '2026年12月1日',
       ]);
-      expect(container.querySelector('footer')?.textContent).toContain('仅显示最近 200 条通知');
+      expect(container.textContent).not.toContain('仅显示最近');
       click('notification-tab-todo');
       expect(container.querySelectorAll('article')).toHaveLength(1);
       click('mark-all-notifications-read');
@@ -471,7 +530,7 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       expect(filter.textContent).toContain('未读 (1)');
       expect(container.querySelector('[role="listbox"]')).toBeNull();
       click('notification-tab-account');
-      expect(container.textContent).toContain('暂无通知');
+      expect(container.textContent).toContain('未读已清空');
     } finally {
       unmount();
     }

@@ -417,7 +417,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       });
       advance(4501);
       expect(item.isConnected).toBe(false);
-      const unread = find('topbar-unread-badge')!.textContent;
+      const unread = find('sidebar-unread-badge')!.textContent;
       expect(find('sidebar-unread-badge')?.textContent).toBe(unread);
       click('sidebar-notifications-btn');
       const drawer = find('notifications-drawer')!;
@@ -425,6 +425,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(drawer.querySelectorAll('[role=tablist]')).toHaveLength(1);
       expect(drawer.querySelector('nav')).toBeNull();
       expect(drawer.querySelector('footer button:last-child')).toBe(find('view-all-notifications'));
+      expect(drawer.querySelectorAll('.notice-types [role=tab] span')).toHaveLength(5);
       const row = drawer.querySelector('article[data-unread="true"]')!;
       expect(row.querySelector('time')?.textContent).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
       expect(row.querySelector('header button')?.textContent).toBe('标为已读');
@@ -435,7 +436,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('sidebar-unread-badge')).toBeNull();
       text('撤销');
       expect(find('sidebar-unread-badge')?.textContent).toBe(unread);
-      expect(find('topbar-unread-badge')?.textContent).toBe(unread);
+      expect(find('topbar-unread-badge')).toBeNull();
     } finally {
       unmount();
     }
@@ -467,10 +468,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     const { find, click, container, unmount } = mount();
     try {
       click('user-menu-trigger-sidebar');
-      for (const state of ['busy', 'dnd', 'online']) {
-        click('presence-' + state);
-        expect(container.querySelector('[data-presence]')?.getAttribute('data-presence')).toBe(state);
-      }
+      expect(container.querySelector('[data-presence]')).toBeNull();
       click('open-profile');
       expect(find('profile-drawer')?.querySelectorAll('nav button')).toHaveLength(4);
       key('j', true);
@@ -532,7 +530,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
   it('keeps the critical alert filter on the admin notification drawer', () => {
     const { find, click, text, unmount } = mount({ rolePreset: 'operator', initialPath: '/admin/dispatch' });
     try {
-      click('topbar-notifications-btn');
+      click('sidebar-notifications-btn');
       const drawer = find('notifications-drawer')!;
       expect(drawer.dataset.size).toBe('notifications');
       expect(drawer.querySelector('nav')).toBeNull();

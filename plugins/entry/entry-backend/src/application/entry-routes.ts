@@ -1,4 +1,6 @@
 // HTTP & SSE routes for separated todos, notifications, preferences, team pending limits, versioned docs, and real-time event stream (SF-7 T004, SF-8 T008, D-4, D-8, R-entry-004, R-entry-007).
+import { z } from 'zod';
+import { notificationCategories } from '@fasrun/plugin-entry-common';
 import { isFasrunError, toProblemDetails, redactSecrets, redactSecretString } from '@fasrun/contracts-core';
 import {
   DOC_CATEGORIES,
@@ -18,6 +20,10 @@ export interface RegisterEntryDocsRoutesOptions {
 }
 
 export interface RegisterEntryTodoNotificationRoutesOptions {
+  availableChannels?: (
+    orgId: string,
+    memberId: string,
+  ) => Promise<{ workbench: true; email: boolean; feishu: boolean }>;
   isOrgAdmin?: (request: FastifyRequest) => Promise<boolean>;
   visibleTeams?: (request: FastifyRequest) => Promise<readonly string[] | undefined>;
   canManageTeam?: (request: FastifyRequest, teamId: string) => Promise<boolean>;
@@ -37,6 +43,76 @@ export function registerEntryTodoNotificationRoutes(
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
   const svc = options.todoNotificationService;
+  const limit = z.coerce.number().int().min(1).max(200).default(50);
+  const flag = z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((x) => x === 'true');
+  const filter = z.object({
+    teamId: z.string().min(1).optional(),
+    category: z.enum(notificationCategories).optional(),
+  });
+  const querySchema = filter.extend({
+    limit,
+    includeOrgWide: flag,
+    includeArchived: flag,
+    savedOnly: flag,
+    unreadOnly: flag,
+    severeOnly: flag,
+    cursor: z
+      .string()
+      .max(180)
+      .refine((str) => {
+        const [at, id, ...rest] = str.split('|');
+        return !rest.length && !!id && z.iso.datetime().safeParse(at).success;
+      })
+      .optional(),
+  });
+  const scopeFor = async (request: FastifyRequest) => {
+    const p = request.fasrunPrincipal!;
+    const teamId = options.teamScope?.(request);
+    // Always apply the trusted session scope last, including for batch and single-item writes.
+    return {
+      orgId: p.orgId,
+      recipientMemberId: p.memberId ?? p.principalId,
+      visibleTeams: await options.visibleTeams?.(request),
+      ...(teamId ? { teamId, includeOrgWide: true } : {}),
+    };
+  };
+  server.get(
+    `${prefix}/notification-outbox`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'List organization notification deliveries',
+        },
+      },
+    },
+    async (request, reply) => {
+      if (!request.fasrunPrincipal || !(await options.isOrgAdmin?.(request)))
+        return reply.code(403).send({ code: 'entry.forbidden' });
+      const q = z.object({ status: z.enum(['failed', 'pending', 'sent']).optional(), limit }).safeParse(request.query);
+      if (!q.success) return reply.code(400).send({ code: 'entry.invalid_query' });
+      const rows = await svc.listOutboxEntries(request.fasrunPrincipal.orgId, q.data.status, q.data.limit);
+      return {
+        items: rows.map(
+          ({ id, status, recipientMemberId, channel, attempts, nextAttemptAt, lastError, createdAt, updatedAt }) => ({
+            id,
+            status,
+            recipientMemberId,
+            channel,
+            attempts,
+            nextAttemptAt,
+            lastError,
+            createdAt,
+            updatedAt,
+          }),
+        ),
+      };
+    },
+  );
 
   server.post(
     `${prefix}/notification-outbox/:id/retry`,
@@ -251,68 +327,94 @@ export function registerEntryTodoNotificationRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const query = request.query as { unreadOnly?: string; savedOnly?: string };
-      const rows = await svc.listNotifications({
-        orgId: principal.orgId,
-        recipientMemberId: principal.memberId ?? principal.principalId,
-        unreadOnly: query.unreadOnly === 'true',
-        savedOnly: query.savedOnly === 'true',
-      });
-      const items = options.decorateNotifications ? await options.decorateNotifications(principal.orgId, rows) : rows;
-      const unreadCount = items.filter((item) => item.readAt === null).length;
-      return reply.status(200).send({ items, unreadCount });
+      const parsed = querySchema.safeParse(request.query);
+      if (!parsed.success) return reply.code(400).send({ code: 'entry.invalid_query' });
+      const query = parsed.data;
+      const scope = { teamId: query.teamId, includeOrgWide: query.includeOrgWide, ...(await scopeFor(request)) };
+      const [rows, counts] = await Promise.all([
+        svc.listNotifications({ ...query, ...scope, limit: query.limit + 1 }),
+        svc.notificationCounts(scope),
+      ]);
+      const page = rows.slice(0, query.limit);
+      const items = options.decorateNotifications ? await options.decorateNotifications(principal.orgId, page) : page;
+      const last = page.at(-1);
+      return {
+        items,
+        unreadCount: counts.all,
+        counts,
+        nextCursor: rows.length > query.limit && last ? last.createdAt + '|' + last.id : null,
+      };
     },
   );
-
   server.post(
-    `${prefix}/notifications/:id/read`,
+    `${prefix}/notifications/read-all`,
     {
       config: {
         fasrunAuth: {
           permission: 'authenticated',
           risk: { readOnly: false, destructive: false, idempotent: true },
-          summary: 'Mark a notification as read for the authenticated caller',
+          summary: 'Mark visible notifications as read',
         },
       },
     },
     async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const params = request.params as { id: string };
-      const updated = await svc.markNotificationRead(
-        principal.orgId,
-        principal.memberId ?? principal.principalId,
-        params.id,
-      );
-      return reply.status(200).send(updated);
+      if (!request.fasrunPrincipal) return reply.code(401).send();
+      const body = filter
+        .extend({ ids: z.array(z.string().min(1)).optional(), includeOrgWide: z.boolean().optional() })
+        .strict()
+        .safeParse(request.body ?? {});
+      if (!body.success) return reply.code(400).send({ code: 'entry.invalid_filter' });
+      return svc.readAll({ ...body.data, ...(await scopeFor(request)) });
     },
   );
-
   server.post(
-    `${prefix}/notifications/:id/save`,
+    `${prefix}/notifications/unread`,
     {
       config: {
         fasrunAuth: {
           permission: 'authenticated',
           risk: { readOnly: false, destructive: false, idempotent: true },
-          summary: 'Bookmark or unbookmark a notification for the authenticated caller',
+          summary: 'Undo a batch notification read',
         },
       },
     },
     async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const params = request.params as { id: string };
-      const body = (request.body ?? {}) as { saved?: boolean };
-      const updated = await svc.toggleNotificationSaved(
-        principal.orgId,
-        principal.memberId ?? principal.principalId,
-        params.id,
-        body.saved !== false,
-      );
-      return reply.status(200).send(updated);
+      if (!request.fasrunPrincipal) return reply.code(401).send();
+      const body = z
+        .object({ ids: z.array(z.string().min(1)).min(1) })
+        .strict()
+        .safeParse(request.body);
+      if (!body.success) return reply.code(400).send({ code: 'entry.invalid_filter' });
+      return svc.readAll({ ...(await scopeFor(request)), ids: body.data.ids, undo: true });
     },
   );
+  for (const action of ['read', 'unread', 'save', 'archive'] as const)
+    server.post(
+      `${prefix}/notifications/:id/${action}`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'authenticated',
+            risk: { readOnly: false, destructive: false, idempotent: true },
+            summary: 'Update own notification: ' + action,
+          },
+        },
+      },
+      async (request, reply) => {
+        if (!request.fasrunPrincipal) return reply.code(401).send();
+        const body = z
+          .object({ saved: z.boolean().optional(), archived: z.boolean().optional() })
+          .safeParse(request.body ?? {});
+        if (!body.success) return reply.code(400).send();
+        const change =
+          action === 'save'
+            ? { saved: body.data.saved ?? true }
+            : action === 'archive'
+              ? { archived: body.data.archived ?? true }
+              : { read: action === 'read' };
+        return svc.updateNotification(await scopeFor(request), (request.params as { id: string }).id, change);
+      },
+    );
 
   server.get(
     `${prefix}/notification-preferences`,
@@ -328,8 +430,14 @@ export function registerEntryTodoNotificationRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await svc.listPreferences(principal.orgId, principal.memberId ?? principal.principalId);
-      return reply.status(200).send({ items });
+      const memberId = principal.memberId ?? principal.principalId;
+      const items = await svc.listPreferences(principal.orgId, memberId);
+      const availableChannels = (await options.availableChannels?.(principal.orgId, memberId)) ?? {
+        workbench: true,
+        feishu: false,
+        email: false,
+      };
+      return reply.status(200).send({ items, availableChannels });
     },
   );
 
@@ -442,8 +550,7 @@ export function registerEntryTodoNotificationRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const actor = principal.memberId ?? principal.principalId;
-      const scope = options.teamScope?.(request),
-        teams = await options.visibleTeams?.(request);
+      const scope = options.teamScope?.(request);
       reply.hijack();
       const raw = reply.raw;
       raw.writeHead(200, {
@@ -453,29 +560,38 @@ export function registerEntryTodoNotificationRoutes(
       });
       raw.write(': connected\n\n');
 
+      const ping = setInterval(() => raw.write(': ping\n\n'), 25000);
+      let queue = Promise.resolve();
       const unsubscribe = options.eventHub.subscribe(principal.orgId, (event) => {
         if (raw.writableEnded || raw.destroyed) return;
-        const { teamId, assigneeMemberIds, recipientMemberId } = event.payload;
+        const { teamId, assigneeMemberIds, recipientMemberId, escalatedToMemberIds } = event.payload;
         if (event.type.startsWith('notification.')) {
           if (recipientMemberId !== actor || (scope && teamId && teamId !== scope)) return;
         } else {
-          if (
-            typeof teamId !== 'string' ||
-            !teamId ||
-            (scope && scope !== teamId) ||
-            (teams && !teams.includes(teamId))
-          )
-            return;
+          if (typeof teamId !== 'string' || !teamId || (scope && scope !== teamId)) return;
           if (
             event.type.startsWith('todo.') &&
-            (!Array.isArray(assigneeMemberIds) || !assigneeMemberIds.includes(actor))
+            (!Array.isArray(assigneeMemberIds) || !assigneeMemberIds.includes(actor)) &&
+            (!Array.isArray(escalatedToMemberIds) || !escalatedToMemberIds.includes(actor))
           )
             return;
         }
-        raw.write(`id: ${String(event.seq)}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        queue = queue
+          .then(async () => {
+            if (typeof teamId === 'string') {
+              const teams = await options.visibleTeams?.(request);
+              if (teams && !teams.includes(teamId)) return;
+            }
+            if (!raw.destroyed && !raw.writableEnded)
+              raw.write(`id: ${String(event.seq)}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+          })
+          .catch(() => {
+            raw.destroy();
+          });
       });
 
-      request.raw.on('close', () => {
+      raw.on('close', () => {
+        clearInterval(ping);
         unsubscribe();
       });
       return reply;

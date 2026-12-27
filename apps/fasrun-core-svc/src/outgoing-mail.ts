@@ -76,7 +76,7 @@ export function outgoingMail(options: {
     if (entry && entry.channel !== 'email') return 'skipped' as const;
     const doc = await options.document();
     const config = doc?.['notificationChannels'] as PlatformNotificationChannelsSettings | undefined;
-    if (!config?.emailEnabled) {
+    if (!config?.emailEnabled || (!recipient && (!options.key || !options.portal))) {
       if (recipient) throw new Error('Mail configuration invalid');
       return 'skipped' as const;
     }
@@ -154,6 +154,12 @@ export function outgoingMail(options: {
       } catch {
         return false;
       }
+    },
+    async available() {
+      if (!this.configured || !options.portal) return false;
+      const settings = (await options.document())?.['notificationChannels'] as
+        PlatformNotificationChannelsSettings | undefined;
+      return !!settings?.emailEnabled;
     },
     verify,
     deliver,

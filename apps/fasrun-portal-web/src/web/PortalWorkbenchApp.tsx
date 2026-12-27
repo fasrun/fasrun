@@ -506,7 +506,7 @@ function Workspace({
     logout,
     setCollapsed,
   } = shell;
-  const inbox = useTenantNotifications(authSession, currentPath, panel === 'notifications', notify);
+  const inbox = useTenantNotifications(authSession, currentPath, panel === 'notifications', notify, toast);
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
   useEffect(() => {
     const clear = () => setTip(null);
@@ -721,7 +721,8 @@ function Workspace({
 
     const todos = allTodos.filter((t) => t.orgId === orgId && (teamId === null || t.teamId === teamId));
     const notifications = allNotifications.filter((n) => {
-      if (n.orgId !== orgId) return false;
+      if (n.orgId !== orgId || n.archivedAt) return false;
+      if (teamId && n.teamId) return teamId === n.teamId;
       if (teamId === null) return true;
       if (!n.workId || !allWorkIdsByOrg.has(n.workId)) return true;
       return scopedWorkIds.has(n.workId);
@@ -909,6 +910,7 @@ function Workspace({
             'run',
             'node',
             'action',
+            'profile',
             'welcome',
             'drift',
             'connector',
@@ -951,6 +953,11 @@ function Workspace({
         }
         if (normalized === '/admin/members' && incoming.get('action') === 'create')
           window.dispatchEvent(new Event('fasrun:create-team'));
+        const profile = incoming.get('profile');
+        if (profile === 'pat' || profile === 'notifications') {
+          setSettingsTab(profile);
+          shell.open('profile');
+        }
         afterNavigation?.();
       });
     },
@@ -978,6 +985,15 @@ function Workspace({
       shell.open('profile');
     }
   }, [live]);
+  const profileWasOpen = useRef(false);
+  useEffect(() => {
+    if (profileWasOpen.current && panel !== 'profile' && syncBrowserUrl) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('profile');
+      window.history.replaceState(null, '', url);
+    }
+    profileWasOpen.current = panel === 'profile';
+  }, [panel, syncBrowserUrl]);
   const assistantDirty = useRef(false);
   const onAssistantDirty = useCallback((value: boolean) => {
     assistantDirty.current = value;
@@ -1129,6 +1145,13 @@ function Workspace({
     [syncBrowserUrl, guard, dismiss, authSession, switchSession],
   );
 
+  const changePreviewNotification = useCallback((id: string, action: 'unread' | 'archive') => {
+    setAllNotifications((items) =>
+      items.map((n) =>
+        n.id !== id ? n : action === 'unread' ? { ...n, readAt: null } : { ...n, archivedAt: new Date().toISOString() },
+      ),
+    );
+  }, []);
   const actions = useMemo<WorkbenchActions>(
     () => ({
       resolveTodo: ({ todoId, selectedOptionId, freeTextAnswer, adoptedRecommendation }) => {
@@ -1169,8 +1192,9 @@ function Workspace({
       },
       markAllNotificationsRead: () => {
         const now = new Date().toISOString();
+        const ids = new Set(scopedState.notifications.map((n) => n.id));
         setAllNotifications((prev) =>
-          prev.map((n) => (n.orgId === orgId && n.readAt === null ? { ...n, readAt: now } : n)),
+          prev.map((n) => (ids.has(n.id) && n.readAt === null ? { ...n, readAt: now } : n)),
         );
       },
       toggleNotificationSaved: (notificationId) => {
@@ -1223,7 +1247,7 @@ function Workspace({
         }));
       },
     }),
-    [orgId, persona.displayName, persona.memberId],
+    [orgId, persona.displayName, persona.memberId, scopedState.notifications],
   );
 
   const orchestrationActions = useMemo<OrchestrationActions>(
@@ -1682,6 +1706,7 @@ function Workspace({
       getHomeRun,
       getHomeCards: () => cardsRef.current,
       getState: () => stateRef.current,
+      getNotificationProps: () => ({ admin: rolePreset === 'org_admin', onChange: changePreviewNotification }),
       actions: stableActions,
       getInitialSearchQuery: () => searchQueryRef.current,
       getSearchReturn: () => searchReturn.current,
@@ -2067,7 +2092,16 @@ function Workspace({
       connectPlugin,
       portalCorePlugin,
     ]);
-  }, [subscribeExecutionEvents, sseStreamUrl, exit, markDirty, getHomeRun, authSession]);
+  }, [
+    subscribeExecutionEvents,
+    sseStreamUrl,
+    exit,
+    markDirty,
+    getHomeRun,
+    authSession,
+    rolePreset,
+    changePreviewNotification,
+  ]);
 
   const ctx: FrontendRuntimeContext = {
     orgId,
@@ -3109,23 +3143,6 @@ function Workspace({
                   >
                     <ShellIcon name="sparkle" size={16} />
                   </button>
-                  {!platformOnly && (
-                    <button
-                      type="button"
-                      className="tool-icon-btn"
-                      aria-label={notificationsLabel}
-                      data-testid="topbar-notifications-btn"
-                      data-shell-tip={msg('通知中心')}
-                      onClick={openNotifications}
-                    >
-                      <Bell size={16} />
-                      {unreadNotificationCount > 0 && (
-                        <span className="notif-badge" data-testid="topbar-unread-badge">
-                          {unreadNotificationCount}
-                        </span>
-                      )}
-                    </button>
-                  )}
                 </div>
               </div>
             )}
@@ -3445,7 +3462,21 @@ function Workspace({
           )}
           {panel === 'notifications' && !platformOnly && (
             <NotificationDrawer
-              admin={admin}
+              admin={admin || rolePreset === 'org_admin'}
+              loading={live && inbox.loading}
+              {...(live
+                ? {
+                    error: inbox.error,
+                    counts: inbox.counts,
+                    more: inbox.loadMore,
+                    readAll: (category) => void inbox.markAll(category),
+                    filterList: inbox.filterList,
+                  }
+                : {})}
+              change={(id, action) => {
+                if (live) void inbox.change(id, action);
+                else changePreviewNotification(id, action);
+              }}
               state={live ? inbox : scopedState}
               busy={live && (inbox.busy || inbox.loading)}
               retry={live && inbox.loadFailed ? inbox.refresh : undefined}
@@ -3462,7 +3493,7 @@ function Workspace({
               }}
               read={(ids) => {
                 if (live) {
-                  void inbox.update(ids);
+                  if (ids[0]) void inbox.change(ids[0], 'read');
                   return;
                 }
                 const now = new Date().toISOString();

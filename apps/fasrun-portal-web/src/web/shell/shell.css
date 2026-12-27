@@ -2385,3 +2385,77 @@
     gap: 3px;
   }
 }
+
+.fr-shell .fr-notifications article[data-unread='true'] {
+  background: color-mix(in srgb, var(--fasrun-color-accent) 6%, transparent);
+}
+.fr-shell .fr-notifications article[data-unread='true'] header > span {
+  color: var(--fasrun-color-text-primary);
+  font-weight: 650;
+}
+.fr-shell .fr-notifications article[data-unread='true'] header > span::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--fasrun-color-accent);
+}
+.fr-shell .fr-notice-actions {
+  display: flex;
+  gap: 10px;
+  grid-area: 1/2;
+}
+.fr-shell .fr-notice-actions button {
+  color: var(--fasrun-color-text-secondary);
+}
+.fr-shell .fr-notifications article:is(:hover, :focus-within) time {
+  visibility: hidden;
+}
+.fr-shell .fr-notice-skeleton div {
+  height: 54px;
+  margin-block: 16px;
+  background: linear-gradient(100deg, var(--fasrun-bg-subtle), var(--fasrun-border-subtle), var(--fasrun-bg-subtle));
+  border-radius: 4px;
+}
+@media (hover: none) {
+  .fr-shell .fr-notice-actions {
+    grid-area: 2/1;
+  }
+  .fr-shell .fr-notifications article header time {
+    grid-area: 1/2;
+  }
+}
+
+.fr-shell :is(.fr-profile-preferences, .fr-mail-form) {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+  align-items: center;
+  color: var(--fasrun-color-text-primary);
+}
+.fr-shell :is(.fr-profile-preferences, .fr-mail-form) label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fr-shell :is(.fr-profile-preferences, .fr-mail-form) :is(input:not([type='checkbox']), select) {
+  margin-inline-start: auto;
+  font: inherit;
+  color: inherit;
+  background: var(--fasrun-bg-surface);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 6px;
+  min-height: 34px;
+  padding: 4px 10px;
+  width: min(100%, 280px);
+}
+.fr-shell .fr-profile-preferences button[type='submit'] {
+  justify-self: start;
+  background: var(--fasrun-color-accent);
+  color: var(--fasrun-color-accent-contrast);
+  padding: 8px 14px;
+  border-radius: 6px;
+}

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { PERMISSION_POINTS } from '@fasrun/plugin-identity-common';
+import { FasrunLocaleContext, FasrunThemeProvider } from '@fasrun/ui';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
@@ -31,6 +32,8 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
         }),
       );
     if (url === me + 'tokens') return Promise.resolve(Response.json({ plaintextToken: secret }));
+    if (url.endsWith('notification-preferences') && !body)
+      return Promise.resolve(Response.json({ availableChannels: { workbench: true, email: true, feishu: true } }));
     if (url.endsWith('notification-preferences')) preferences = [body];
     return Promise.resolve(new Response(null, { status: 204 }));
   });
@@ -136,6 +139,70 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
   } finally {
     act(() => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('localizes mail controls in dark mode and saves the selected IANA zone at both levels', async () => {
+  const el = document.createElement('div');
+  document.body.append(el);
+  const root = createRoot(el);
+  const save = vi.fn();
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (url.endsWith('notification-preferences'))
+      return Promise.resolve(Response.json({ availableChannels: { workbench: true, email: false, feishu: false } }));
+    if (url.endsWith('connections'))
+      return Promise.resolve(
+        Response.json({
+          externalLinks: [],
+          authorizedClients: [],
+          personalAccessTokens: [],
+          notificationPreferences: [],
+        }),
+      );
+    if (init.method === 'PUT' && typeof init.body === 'string') save(JSON.parse(init.body) as unknown);
+    return Promise.resolve(Response.json({ preferences: { timezone: 'Asia/Taipei' } }));
+  });
+  try {
+    await act(async () => {
+      root.render(
+        <FasrunThemeProvider theme="dark">
+          <FasrunLocaleContext.Provider value="en">
+            <ProfileCenter
+              initial="notifications"
+              live
+              name="Test"
+              email="test@example.com"
+              summary="Member"
+              theme="dark"
+              toggle={vi.fn()}
+              logout={vi.fn()}
+              close={vi.fn()}
+              notify={vi.fn()}
+              permissions={new Set()}
+            />
+          </FasrunLocaleContext.Provider>
+        </FasrunThemeProvider>,
+      );
+      await Promise.resolve();
+    });
+    expect(el.textContent).toContain('Email unavailable');
+    expect(el.textContent).toContain('Quiet hours start');
+    expect(el.querySelector<HTMLInputElement>('[aria-label="Account security email"]')?.disabled).toBe(true);
+    const zone = el.querySelectorAll<HTMLSelectElement>('.fr-profile-preferences select')[2]!;
+    expect(zone.value).toBe('Asia/Taipei');
+    act(() => {
+      zone.value = 'UTC';
+      zone.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('.fr-profile-preferences button')!.click();
+      await Promise.resolve();
+    });
+    expect(save.mock.calls[0]?.[0] as unknown).toMatchObject({ timezone: 'UTC', mail: { timezone: 'UTC' } });
+  } finally {
+    act(() => root.unmount());
+    el.remove();
     vi.unstubAllGlobals();
   }
 });

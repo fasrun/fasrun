@@ -6,12 +6,13 @@ import {
   type FrontendPluginManifest,
 } from '@fasrun/frontend-plugin-api';
 import { SearchResultsPage } from './CommandPaletteAndSearch.js';
-import { NotificationsPage } from './NotificationsPage.js';
+import { NotificationsPage, type NotificationsPageProps } from './NotificationsPage.js';
 import { TodoInboxPage } from './TodoInboxPage.js';
 import type { WorkbenchActions, WorkbenchStateSnapshot } from './types.js';
 import { WorkbenchHomePage, type WorkbenchHomePageProps } from './WorkbenchHomePage.js';
 
 export interface CreateEntryWebPluginOptions {
+  readonly getNotificationProps?: () => Pick<NotificationsPageProps, 'admin' | 'onChange'>;
   readonly getState: () => WorkbenchStateSnapshot;
   readonly actions: WorkbenchActions;
   readonly onOpenTodoWork?: (workId: string) => void;
@@ -120,6 +121,8 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <NotificationsPage
+            {...options.getNotificationProps?.()}
+            currentTeamId={options.getState().teamId}
             state={options.getState()}
             actions={options.actions}
             onNavigate={(path) => ctx.navigate(path)}

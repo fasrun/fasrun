@@ -133,6 +133,7 @@ export interface WorkbenchHomePageProps {
   readonly cards?: HomeCards | undefined;
   readonly getRun?: ((workId: string) => HomeRun | undefined) | undefined;
   readonly state: Pick<WorkbenchStateSnapshot, 'orgId' | 'orgName' | 'teamName' | 'todos' | 'notifications'> & {
+    readonly unreadCount?: number;
     readonly works: readonly Omit<WorkbenchStateSnapshot['works'][number], 'orgId' | 'teamId' | 'autonomyLevel'>[];
     readonly nodes: readonly Pick<
       WorkbenchStateSnapshot['nodes'][number],
@@ -624,7 +625,8 @@ function Content({
             onClick={() => onNavigate('/notifications')}
             data-testid="kpi-unread-notifications"
           >
-            {msg('未读通知')} <b>{state.notifications.filter((n) => !n.readAt).length}</b>
+            {msg('未读通知')}{' '}
+            <b>{state.unreadCount ?? state.notifications.filter((n) => !n.readAt && !n.archivedAt).length}</b>
           </button>
           <button
             type="button"

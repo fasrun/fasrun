@@ -1,5 +1,5 @@
 import type { MemberOptions } from '@fasrun/plugin-identity-common';
-import { defaultNotificationChannels } from '@fasrun/plugin-entry-common';
+import { defaultNotificationChannels, mandatoryNotification } from '@fasrun/plugin-entry-common';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -57,6 +57,9 @@ const events = [
   ['governance.budget', '预算放行'],
   ['environment.node', '节点健康'],
   ['work.digest', '工作摘要'],
+  ['security.account', '账号安全'],
+  ['member.welcome', '欢迎通知'],
+  ['todo.escalated', '待办升级'],
 ] as const;
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message && error.message !== 'An unexpected internal error occurred'
@@ -77,6 +80,24 @@ export function ProfileCenter(props: Props) {
     props.initial === 'connections' ? 'notifications' : (tabs.find((s) => s === props.initial) ?? 'profile');
   const [tab, setTab] = useState<Tab>(initial);
   const [data, set] = useState<MemberConnectionsResponse>();
+  const [available, setAvailable] = useState({ workbench: true, email: false, feishu: false });
+  const [channelError, setChannelError] = useState(false);
+  useEffect(() => {
+    if (!live || tab !== 'notifications') return;
+    const ctrl = new AbortController();
+    void api
+      .channels(ctrl.signal)
+      .then((channels) => {
+        if (!ctrl.signal.aborted && channels) {
+          setAvailable(channels);
+          setChannelError(false);
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setChannelError(true);
+      });
+    return () => ctrl.abort();
+  }, [live, tab]);
   const [busy, lock] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const loadMessage = t(
@@ -529,18 +550,40 @@ export function ProfileCenter(props: Props) {
               <tbody>
                 {events.map(([id, label], i) => {
                   const preference = data.notificationPreferences?.find((p) => p.eventType === id);
-                  const mandatory = preference?.mandatory;
-                  const channels = preference?.channels ?? defaultNotificationChannels(id);
+                  const mandatory = preference?.mandatory || mandatoryNotification(id);
+                  const channels = preference?.channels ?? defaultNotificationChannels(id, available.feishu);
                   const event = t(
                     label,
-                    ['Reviews and acceptance', 'Input', 'Intervention', 'Due soon', 'Budget', 'Nodes', 'Digest'][i]!,
-                    ['評審與驗收', '等待輸入', '需人處理', '到期提醒', '預算放行', '節點健康', '工作摘要'][i]!,
+                    [
+                      'Reviews and acceptance',
+                      'Input',
+                      'Intervention',
+                      'Due soon',
+                      'Budget',
+                      'Nodes',
+                      'Digest',
+                      'Account security',
+                      'Welcome',
+                      'Escalations',
+                    ][i]!,
+                    [
+                      '評審與驗收',
+                      '等待輸入',
+                      '需人處理',
+                      '到期提醒',
+                      '預算放行',
+                      '節點健康',
+                      '工作摘要',
+                      '帳號安全',
+                      '歡迎通知',
+                      '待辦升級',
+                    ][i]!,
                   );
                   return (
                     <tr key={id}>
                       <td>
                         {event}
-                        {mandatory && <small>强制</small>}
+                        {mandatory && <small>{t('必达 / 强制', 'Required', '必達 / 強制')}</small>}
                         {id === 'todo.waiting_input' && (
                           <small>{t('执行器提问', 'Executor questions', '執行器提問')}</small>
                         )}
@@ -548,13 +591,15 @@ export function ProfileCenter(props: Props) {
                           <small>{t('临近时限与已超时', 'Upcoming and overdue', '即將到期與已逾時')}</small>
                         )}
                       </td>
-                      {['workbench', 'feishu', 'email'].map((ch) => (
+                      {(['workbench', 'feishu', 'email'] as const).map((ch) => (
                         <td key={ch}>
                           <input
                             aria-label={event + ' ' + ch}
                             type="checkbox"
-                            disabled={ch === 'workbench' || busy || loading || mandatory}
-                            checked={ch === 'workbench' || channels.includes(ch)}
+                            disabled={
+                              ch === 'workbench' || busy || loading || mandatory || !available[ch] || channelError
+                            }
+                            checked={ch === 'workbench' || (available[ch] && channels.includes(ch))}
                             onChange={(e) => {
                               const next = channels.filter((c) => c !== ch);
                               if (e.target.checked) next.push(ch);
@@ -569,7 +614,26 @@ export function ProfileCenter(props: Props) {
               </tbody>
             </table>
           )}
-          {live && <MailPreferences />}
+          {live && (
+            <>
+              <p className="pc-note">
+                {channelError ? (
+                  t('渠道状态读取失败', 'Channel status unavailable', '管道狀態讀取失敗')
+                ) : (
+                  <>
+                    {!available.feishu && t('飞书未开通。', 'Feishu unavailable. ', '飛書未開通。')}
+                    {!available.email && t('邮件未开通。', 'Email unavailable. ', '郵件未開通。')}
+                  </>
+                )}
+                {t(
+                  '到期未处理将升级通知负责人。免打扰时段与频率仅对邮件生效。',
+                  'Overdue items are escalated to the owner. Quiet hours and frequency apply only to email.',
+                  '到期未處理會升級通知負責人。免打擾時段與頻率僅對郵件生效。',
+                )}
+              </p>
+              <MailPreferences />
+            </>
+          )}
           <p className="pc-note">
             {t(
               '工作台通知不能关闭，到期提醒会按工作流的关卡时限发送',
@@ -953,7 +1017,22 @@ function Tokens({
 }
 
 type Timing = NonNullable<MemberOptions['mail']>;
+const zones = [
+  'Asia/Shanghai',
+  'Asia/Taipei',
+  'Asia/Hong_Kong',
+  'Asia/Tokyo',
+  'Asia/Singapore',
+  'UTC',
+  'Europe/London',
+  'Europe/Paris',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Australia/Sydney',
+];
 function MailPreferences() {
+  const msg = repositoryMessages(useFasrunLocale());
+  const [custom, setCustom] = useState(false);
   const [value, set] = useState<Timing>();
   const [status, report] = useState('');
   useEffect(() => {
@@ -971,7 +1050,7 @@ function MailPreferences() {
           },
         ),
       )
-      .catch(() => report('无法读取邮件偏好'));
+      .catch(() => report(msg('无法读取邮件偏好')));
   }, []);
   if (!value) return <p>{status}</p>;
   return (
@@ -980,27 +1059,27 @@ function MailPreferences() {
       onSubmit={(e) => {
         e.preventDefault();
         void api
-          .savePreferences({ mail: value })
+          .savePreferences({ mail: value, timezone: value.timezone })
           .then(() => {
-            report('已保存邮件偏好');
+            report(msg('已保存邮件偏好'));
             window.dispatchEvent(new Event('fasrun:mail-preference'));
           })
-          .catch(() => report('请检查时区与静默时段'));
+          .catch(() => report(msg('请检查时区与静默时段')));
       }}
     >
       <label>
-        投递频率{' '}
+        {msg('投递频率')}
         <select
           value={value.frequency}
           onChange={(e) => set({ ...value, frequency: e.target.value as Timing['frequency'] })}
         >
-          <option value="immediate">即时</option>
-          <option value="batch">5 分钟合并</option>
-          <option value="daily">仅每日摘要（09:00）</option>
+          <option value="immediate">{msg('即时')}</option>
+          <option value="batch">{msg('5 分钟合并')}</option>
+          <option value="daily">{msg('仅每日摘要（09:00）')}</option>
         </select>
       </label>
       <label>
-        邮件语言{' '}
+        {msg('邮件语言')}
         <select value={value.locale} onChange={(e) => set({ ...value, locale: e.target.value as Timing['locale'] })}>
           <option value="zh-CN">简体中文</option>
           <option value="zh-TW">繁體中文</option>
@@ -1008,10 +1087,29 @@ function MailPreferences() {
         </select>
       </label>
       <label>
-        时区 <input required value={value.timezone} onChange={(e) => set({ ...value, timezone: e.target.value })} />
+        {msg('时区')}{' '}
+        <select
+          value={custom || !zones.includes(value.timezone) ? '' : value.timezone}
+          onChange={(e) => {
+            setCustom(!e.target.value);
+            set({ ...value, timezone: e.target.value });
+          }}
+        >
+          {zones.map((zone) => (
+            <option key={zone}>{zone}</option>
+          ))}
+          <option value="">{msg('自定义时区')}</option>
+        </select>
       </label>
+      {(custom || !zones.includes(value.timezone)) && (
+        <label>
+          IANA
+          <input required value={value.timezone} onChange={(e) => set({ ...value, timezone: e.target.value })} />
+        </label>
+      )}
+
       <label>
-        静默开始{' '}
+        {msg('静默开始')}
         <input
           type="time"
           required={!!value.quietEnd}
@@ -1020,7 +1118,7 @@ function MailPreferences() {
         />
       </label>
       <label>
-        静默结束{' '}
+        {msg('静默结束')}
         <input
           type="time"
           required={!!value.quietStart}
@@ -1034,9 +1132,9 @@ function MailPreferences() {
           checked={value.urgentBypass}
           onChange={(e) => set({ ...value, urgentBypass: e.target.checked })}
         />{' '}
-        允许紧急通知穿透静默时段
+        {msg('允许紧急通知穿透静默时段')}
       </label>
-      <button type="submit">保存邮件偏好</button>
+      <button type="submit">{msg('保存邮件偏好')}</button>
       <small role="status">{status}</small>
     </form>
   );

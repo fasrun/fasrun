@@ -1,9 +1,9 @@
 // B17 Notifications Panel ("通知") separated from actionable todos, with unread/saved filters & channel delivery status badges (SF-7 T008, D-4, D-8, 1.6 Figma).
-import { useState } from 'react';
-import type { NotificationItem } from '@fasrun/plugin-entry-common';
+import { useEffect, useState } from 'react';
+import type { NotificationItem, NotificationCounts, NotificationCategory } from '@fasrun/plugin-entry-common';
 import { AlertTriangle, RefreshCw, Select, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
-import { useNotificationTabs } from './NotificationTabs.js';
+import { notificationDestination, useNotificationTabs } from './NotificationTabs.js';
 import { notificationStyles } from './notification-styles.js';
 import type { WorkbenchActions, WorkbenchStateSnapshot } from './types.js';
 
@@ -17,6 +17,14 @@ const CHANNEL_LABELS: Readonly<Record<string, string>> = {
 };
 
 export interface NotificationsPageProps {
+  counts?: NotificationCounts | undefined;
+  admin?: boolean;
+  loading?: boolean;
+  error?: string;
+  onMore?: (() => void) | undefined;
+  onFilter?: (filter: string) => void;
+  onReadAll?: (category: NotificationCategory) => void;
+  onChange?: (id: string, action: 'unread' | 'archive') => void;
   readonly onReadTeam?: (ids: string[]) => void;
   readonly currentTeamId?: string | null;
   readonly state: Pick<WorkbenchStateSnapshot, 'notifications'>;
@@ -32,6 +40,14 @@ export interface NotificationsPageProps {
 
 export function NotificationsPage({
   state,
+  counts,
+  admin,
+  loading,
+  error,
+  onMore,
+  onFilter,
+  onReadAll,
+  onChange,
   onReadTeam,
   currentTeamId,
   actions,
@@ -44,22 +60,40 @@ export function NotificationsPage({
   const msg = messages(locale);
   const [filter, setFilter] = useState<NotificationFilter>('all');
 
-  const [currentOnly, setCurrentOnly] = useState(false);
-  const filtered = !!currentTeamId && currentOnly;
-  const items = filtered ? state.notifications.filter((n) => n.teamId === currentTeamId) : state.notifications;
-  const { tabs, selected, category, panelProps } = useNotificationTabs(items);
+  const [severe, setSevere] = useState(false);
+  const items = state.notifications.filter(
+    (n) =>
+      !n.archivedAt &&
+      (!currentTeamId || !n.teamId || n.teamId === currentTeamId) &&
+      (!severe || n.severity === 'error'),
+  );
+  const { tabs, selected, category, panelProps } = useNotificationTabs(items, false, counts);
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (category !== 'all') params.set('category', category);
+    if (severe) params.set('severeOnly', 'true');
+    if (filter !== 'all') params.set(filter + 'Only', 'true');
+    onFilter?.(params.toString());
+  }, [category, filter, severe, onFilter]);
+  function open(item: NotificationItem) {
+    if (!item.readAt) actions.markNotificationRead(item.id);
+    const target = notificationDestination(item);
+    if (!item.actionUrl && item.workId && onOpenWork) onOpenWork(item.workId);
+    else if (target) onNavigate(target);
+  }
   const unread = selected.filter((n) => !n.readAt);
   const saved = selected.filter((n) => n.savedAt);
   const visible = filter === 'unread' ? unread : filter === 'saved' ? saved : selected;
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'long' });
   const groups = new Map<string, NotificationItem[]>();
-  for (const item of visible.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 200)) {
+  for (const item of visible.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))) {
     const day = date.format(new Date(item.createdAt));
     if (!groups.has(day)) groups.set(day, []);
     groups.get(day)!.push(item);
   }
   function markRead() {
-    if (!filtered && category === 'all') actions.markAllNotificationsRead();
+    if (onReadAll) onReadAll(category);
+    else if (!currentTeamId && category === 'all') actions.markAllNotificationsRead();
     else if (onReadTeam) onReadTeam(unread.map((n) => n.id));
     else unread.forEach((n) => actions.markNotificationRead(n.id));
   }
@@ -70,19 +104,10 @@ export function NotificationsPage({
       <header>
         {tabs}
         <div className="notice-tools">
-          {currentTeamId && (
-            <div role="group" aria-label={msg('通知范围')}>
-              {[true, false].map((v) => (
-                <button
-                  type="button"
-                  key={String(v)}
-                  aria-pressed={currentOnly === v}
-                  onClick={() => setCurrentOnly(v)}
-                >
-                  {v ? msg('当前团队') : msg('全部团队')}
-                </button>
-              ))}
-            </div>
+          {admin && (
+            <button type="button" aria-pressed={severe} onClick={() => setSevere(!severe)}>
+              {msg('严重告警')}
+            </button>
           )}
           <Select
             aria-label={msg('通知筛选')}
@@ -117,12 +142,25 @@ export function NotificationsPage({
           )}
         </div>
       </header>
-      <div {...panelProps} className="notice-days" aria-busy={busy}>
+      <div {...panelProps} className="notice-days" aria-busy={busy || loading}>
+        {currentTeamId && <small>{msg('包含个人和组织通知')}</small>}
+        {error && (
+          <p role="alert">
+            {error} <button onClick={onRefresh}>{msg('重试')}</button>
+          </p>
+        )}
         {[...groups].map(([day, entries]) => (
           <section key={day}>
             <h2>{day}</h2>
             {entries.map((item) => (
-              <article key={item.id} data-testid={`notification-item-${item.id}`}>
+              <article
+                key={item.id}
+                data-unread={!item.readAt}
+                onClick={(e) => {
+                  if (!(e.target as Element).closest('button')) open(item);
+                }}
+                data-testid={`notification-item-${item.id}`}
+              >
                 <div>
                   <div className="notice-source">
                     {!item.readAt && <span className="notice-unread" role="img" aria-label={msg('未读')} />}
@@ -151,9 +189,19 @@ export function NotificationsPage({
                   </div>
                 </div>
                 <div className="notice-actions">
-                  {item.workId && onOpenWork && (
-                    <button type="button" onClick={() => onOpenWork(item.workId!)}>
-                      {msg('查看工作')}
+                  {notificationDestination(item) && (
+                    <button type="button" onClick={() => open(item)}>
+                      {msg(item.workId && !item.actionUrl ? '查看工作' : '前往处理')}
+                    </button>
+                  )}
+                  {onChange && item.readAt && (
+                    <button disabled={busy} onClick={() => onChange(item.id, 'unread')}>
+                      {msg('标为未读')}
+                    </button>
+                  )}
+                  {onChange && (
+                    <button disabled={busy} onClick={() => onChange(item.id, 'archive')}>
+                      {msg('归档')}
                     </button>
                   )}
                   {!item.readAt && (
@@ -180,12 +228,17 @@ export function NotificationsPage({
             ))}
           </section>
         ))}
-        {groups.size ? (
-          <footer>{msg('仅显示最近 200 条通知')}</footer>
-        ) : (
+        {onMore && (
+          <footer>
+            <button type="button" disabled={busy} onClick={onMore}>
+              {msg('加载更多')}
+            </button>
+          </footer>
+        )}
+        {!groups.size && !error && !loading && !onMore && (
           <div className="notice-empty">
-            <strong>{msg('暂无通知')}</strong>
-            <p>{msg('当前筛选条件下没有通知记录。')}</p>
+            <strong>{msg(filter === 'unread' ? '未读已清空' : filter === 'saved' ? '暂无收藏' : '暂无通知')}</strong>
+            <p>{msg(filter === 'all' ? '新的工作动态和待办提醒会显示在这里。' : '当前筛选条件下没有通知记录。')}</p>
           </div>
         )}
       </div>

@@ -45,7 +45,7 @@ import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
   createEntryTodoNotificationRepository,
-  createTodoNotificationService,
+  type TodoNotificationService,
   type CreateTodoNotificationServiceOptions,
 } from '@fasrun/plugin-entry-backend';
 import {
@@ -89,7 +89,10 @@ type Deps = {
   planLimits: (work: WorkRecord) => Promise<{ permissions: readonly string[]; remaining: number | undefined }>;
   allowedModels: (work: WorkRecord) => Promise<string[] | undefined>;
   modelAllowed: (work: WorkRecord, provider: string, model: string) => Promise<boolean>;
-  mailPreference: NonNullable<Parameters<typeof createTodoNotificationService>[0]['mailPreference']>;
+  notificationsFor: (
+    repo: ReturnType<typeof createEntryTodoNotificationRepository>,
+    afterCommit: (fn: () => void) => void,
+  ) => TodoNotificationService;
   db: OrgScopedDatabaseService;
   audit: AuditService;
   storage: FileStorageService;
@@ -420,11 +423,7 @@ export function createWorkLifecycle(deps: Deps) {
         db('entry'),
         async (org, id) => (await orch.findWorkById(org, id))?.workSeq,
       );
-      const todos = createTodoNotificationService({
-        repository: entry,
-        audit: deps.audit,
-        mailPreference: deps.mailPreference,
-      });
+      const todos = deps.notificationsFor(entry, (fn) => after.push(fn));
       const work = await orch.findWorkById(orgId, workId);
       if (!work || ('action' in event && event.teamId && work.teamId !== event.teamId)) {
         if ('action' in event) missing();
@@ -1081,6 +1080,8 @@ export function createWorkLifecycle(deps: Deps) {
               actorId,
               workId,
               recipientMemberId: work.triggerMemberId,
+              teamId: work.teamId,
+              actionUrl: '/works/detail?work=' + encodeURIComponent(workId),
               topic: 'work.digest',
               severity: 'info',
               title: '工作交付完成',
@@ -1243,6 +1244,8 @@ export function createWorkLifecycle(deps: Deps) {
               actorId,
               workId,
               recipientMemberId: reviewer,
+              teamId: work?.teamId,
+              actionUrl: '/works/detail?work=' + encodeURIComponent(workId),
               topic: 'ci_repair.' + workId,
               severity: 'warning',
               title: 'CI 续修超限需人工介入',

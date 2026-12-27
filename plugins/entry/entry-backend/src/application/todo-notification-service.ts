@@ -3,6 +3,8 @@ import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   defaultNotificationChannels,
+  mandatoryNotification,
+  NotificationActionUrlSchema,
   normalizeNotificationEventType,
   DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS,
   DEFAULT_PENDING_DECISIONS_PER_MEMBER,
@@ -65,11 +67,15 @@ export interface CreateTodoNotificationServiceOptions {
   readonly audit: AuditService;
   readonly notificationTeam?: (orgId: string, workId: string) => Promise<string | null | undefined>;
   readonly eventHub?: EntryEventStreamHub;
+  readonly afterCommit?: (fn: () => void) => void;
   readonly channelSync?: ExternalChannelSyncAdapter;
   readonly mailPreference?: (orgId: string, memberId: string) => Promise<DeliveryTiming | undefined>;
   readonly outboxDelivery?: OutboxChannelDeliveryAdapter;
   readonly coalesceWindowMs?: number;
   readonly maxOutboxAttempts?: number;
+  readonly backoffMs?: readonly number[];
+  readonly feishuAvailable?: (org: string, member: string) => Promise<boolean>;
+  readonly visibleTeams?: (org: string, member: string) => Promise<readonly string[] | undefined>;
   readonly defaultReminderLeadMs?: number;
   readonly defaultL2GraceMs?: number;
   readonly clock?: () => Date;
@@ -77,10 +83,15 @@ export interface CreateTodoNotificationServiceOptions {
 
 const DEFAULT_REMINDER_LEAD_MS = 30 * 60 * 1000;
 const DEFAULT_L2_GRACE_MS = 60 * 60 * 1000;
-const DEFAULT_MAX_OUTBOX_ATTEMPTS = 3;
+const DEFAULT_MAX_OUTBOX_ATTEMPTS = 4;
 
 export function createTodoNotificationService(options: CreateTodoNotificationServiceOptions): TodoNotificationService {
   const clock = options.clock ?? (() => new Date());
+  function publish(...args: Parameters<EntryEventStreamHub['publish']>) {
+    const send = () => options.eventHub?.publish(...args);
+    if (options.afterCommit) options.afterCommit(send);
+    else send();
+  }
   const coalesceWindowMs = options.coalesceWindowMs ?? DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS;
   const maxOutboxAttempts = options.maxOutboxAttempts ?? DEFAULT_MAX_OUTBOX_ATTEMPTS;
   const defaultReminderLeadMs = options.defaultReminderLeadMs ?? DEFAULT_REMINDER_LEAD_MS;
@@ -93,34 +104,160 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     const pref = specific?.mandatory
       ? specific
       : ((await options.repository.getPreference(orgId, memberId, eventType)) ?? specific);
-    const chosen = ['security.account', 'member.welcome', 'todo.escalated'].includes(topic)
-      ? ['workbench', 'feishu', 'email']
-      : (pref?.channels ?? requested ?? defaultNotificationChannels(eventType));
-    return [...new Set(chosen.filter((c) => c !== 'workbench' && (!requested || requested.includes(c))))];
+    const feishu = await options.feishuAvailable?.(orgId, memberId);
+    const mandatory = mandatoryNotification(topic);
+    const chosen = mandatory
+      ? defaultNotificationChannels(topic, feishu)
+      : (pref?.channels ?? requested ?? defaultNotificationChannels(eventType, feishu));
+    return [
+      ...new Set(
+        chosen.filter(
+          (c) =>
+            c !== 'workbench' &&
+            (c !== 'feishu' || feishu !== false) &&
+            (mandatory || !requested || requested.includes(c)),
+        ),
+      ),
+    ];
   }
 
   async function deliverTodo(
     topic: string,
-    item: Omit<Parameters<EntryTodoNotificationRepository['enqueueOutbox']>[0], 'channel'>,
+    todo: TodoItem,
+    recipientMemberId: string,
+    actorId: string,
+    kind: string,
+    level?: number,
   ) {
-    for (const channel of await deliveryChannels(item.orgId, item.recipientMemberId, topic)) {
-      const preference =
-        channel === 'email' ? await options.mailPreference?.(item.orgId, item.recipientMemberId) : undefined;
-      await options.repository.enqueueOutbox({
-        ...item,
-        channel,
-        itemPayload: { ...item.itemPayload, topic },
-        nextAttemptAt: deliveryTime(
-          item.nextAttemptAt,
-          true,
-          coalesceWindowMs,
-          ['todo.escalated', 'todo.release_approval'].includes(topic) ? undefined : preference,
-        ),
-      });
-    }
+    const title =
+      topic === 'todo.reminder'
+        ? '待办即将到期'
+        : topic === 'todo.escalated'
+          ? '待办已升级'
+          : topic === 'todo.work_transfer'
+            ? '工作转交'
+            : '待办提醒';
+    await createNotification(
+      {
+        orgId: todo.orgId,
+        recipientMemberId,
+        teamId: todo.teamId,
+        workId: todo.workId,
+        topic,
+        actorId,
+        title,
+        summary: todo.title,
+        severity: level ? 'warning' : 'info',
+        urgent: true,
+        actionUrl: '/todos?todo=' + encodeURIComponent(todo.id),
+      },
+      { kind, todoId: todo.id, gateId: todo.gateId, deadlineAt: todo.deadlineAt, escalationLevel: level },
+    );
   }
 
-  return {
+  async function updateNotification(
+    scope: Parameters<TodoNotificationService['updateNotification']>[0],
+    id: string,
+    change: Parameters<TodoNotificationService['updateNotification']>[2],
+  ) {
+    const updated = await options.repository.updateNotification(scope, id, change, clock());
+    if (!updated)
+      throw new FasrunError(ErrorCodes.NOT_FOUND, '通知不存在', { problemCode: 'entry.notification_not_found' });
+    return updated;
+  }
+  async function createNotification(input: CreateNotificationInput, extra?: Record<string, unknown>) {
+    const now = clock();
+    const channels = await deliveryChannels(input.orgId, input.recipientMemberId, input.topic, input.externalChannels);
+    const deliveryStatus: Record<string, 'delivered' | 'pending' | 'failed'> = { workbench: 'delivered' };
+    for (const ch of channels) {
+      if (ch !== 'workbench') deliveryStatus[ch] = 'pending';
+    }
+
+    const teamId =
+      input.teamId ?? (input.workId ? await options.notificationTeam?.(input.orgId, input.workId) : null) ?? null;
+    const actionUrl =
+      input.actionUrl ??
+      (input.workId
+        ? '/works/detail?work=' + encodeURIComponent(input.workId)
+        : input.nodeCode
+          ? '/machines?node=' + encodeURIComponent(input.nodeCode)
+          : input.topic === 'security.account'
+            ? '/?profile=pat'
+            : '/');
+    if (!NotificationActionUrlSchema.safeParse(actionUrl).success)
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无效通知链接');
+    const created = await options.repository.insertNotification({
+      teamId,
+      actionUrl,
+      orgId: input.orgId,
+      recipientMemberId: input.recipientMemberId,
+      topic: input.topic,
+      severity: input.severity,
+      title: input.title,
+      summary: input.summary,
+      workId: input.workId ?? null,
+      channelDeliveryStatus: deliveryStatus,
+      createdBy: input.actorId,
+    });
+
+    const urgent = Boolean(input.urgent);
+    const preference = channels.includes('email')
+      ? await options.mailPreference?.(input.orgId, input.recipientMemberId)
+      : undefined;
+    for (const channel of channels) {
+      if (channel === 'workbench') continue;
+      const timing =
+        channel === 'email' && !mandatoryNotification(input.topic) && input.topic !== 'todo.release_approval'
+          ? preference
+          : undefined;
+      const nextAttemptAt = deliveryTime(now, urgent, coalesceWindowMs, timing);
+      const coalesceKey =
+        urgent || timing?.frequency === 'immediate'
+          ? null
+          : [
+              input.recipientMemberId,
+              teamId ?? 'org',
+              channel,
+              ...(channel === 'email' ? [normalizeNotificationEventType(input.topic)] : []),
+              nextAttemptAt.getTime(),
+            ].join(':');
+      await options.repository.enqueueOutbox({
+        orgId: input.orgId,
+        recipientMemberId: input.recipientMemberId,
+        channel,
+        coalesceKey,
+        urgent,
+        notificationId: created.id,
+        itemPayload: {
+          ...extra,
+          teamId,
+          actionUrl,
+          ...(input.nodeCode ? { nodeCode: input.nodeCode } : {}),
+          ...(input.certExpiresAt ? { certExpiresAt: input.certExpiresAt } : {}),
+          notificationId: created.id,
+          topic: created.topic,
+          severity: created.severity,
+          title: created.title,
+          summary: created.summary,
+          workId: created.workId,
+        },
+        nextAttemptAt,
+        createdBy: input.actorId,
+      });
+    }
+
+    publish(input.orgId, 'notification.created', {
+      ...(teamId ? { teamId } : {}),
+      notificationId: created.id,
+      recipientMemberId: created.recipientMemberId,
+      topic: created.topic,
+      severity: created.severity,
+      title: created.title,
+    });
+
+    return created;
+  }
+  const service: TodoNotificationService = {
     async createTodo(input: CreateTodoInput): Promise<TodoItem> {
       const created = await options.repository.insertTodo({
         orgId: input.orgId,
@@ -138,25 +275,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       });
 
       // Todos are urgent and NEVER coalesced in external outbox delivery (R-entry-004.S2).
-      const now = clock();
       for (const assigneeId of created.assigneeMemberIds) {
-        await deliverTodo('todo.' + created.kind, {
-          orgId: input.orgId,
-          recipientMemberId: assigneeId,
-          coalesceKey: null,
-          urgent: true,
-          itemPayload: {
-            kind: 'todo_created',
-            todoId: created.id,
-            workId: created.workId,
-            gateId: created.gateId,
-            title: created.title,
-            deadlineAt: created.deadlineAt,
-            blockingReason: created.decisionCard.blockingReason,
-          },
-          nextAttemptAt: now,
-          createdBy: input.actorId,
-        });
+        await deliverTodo('todo.' + created.kind, created, assigneeId, input.actorId, 'todo_created');
       }
 
       await options.audit.record(
@@ -172,7 +292,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         },
       );
 
-      options.eventHub?.publish(input.orgId, 'todo.updated', {
+      publish(input.orgId, 'todo.updated', {
         action: 'created',
         teamId: created.teamId,
         assigneeMemberIds: created.assigneeMemberIds,
@@ -181,7 +301,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         gateId: created.gateId,
         status: created.status,
       });
-      options.eventHub?.publish(input.orgId, 'todo.count_changed', {
+      publish(input.orgId, 'todo.count_changed', {
         teamId: created.teamId,
         delta: 1,
         assigneeMemberIds: created.assigneeMemberIds,
@@ -336,7 +456,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       // One gate may close multiple todos with different audiences.
       for (const row of outcome.todos) {
         const route = { teamId: row.teamId, assigneeMemberIds: row.assigneeMemberIds };
-        options.eventHub?.publish(input.orgId, 'todo.updated', {
+        publish(input.orgId, 'todo.updated', {
           ...route,
           action: 'resolved',
           gateId: row.gateId,
@@ -346,7 +466,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           resolvedChannel: input.channel,
           todoIds: [row.id],
         });
-        options.eventHub?.publish(input.orgId, 'todo.count_changed', { ...route, delta: -1 });
+        publish(input.orgId, 'todo.count_changed', { ...route, delta: -1 });
       }
       return { resolvedTodos: outcome.todos, syncResults };
     },
@@ -363,7 +483,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           { gateId: input.gateId, count, reason: input.reason },
         );
         for (const row of affected)
-          options.eventHub?.publish(input.orgId, 'todo.updated', {
+          publish(input.orgId, 'todo.updated', {
             action: 'invalidated',
             teamId: row.teamId,
             assigneeMemberIds: row.assigneeMemberIds,
@@ -395,21 +515,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           if (reminded) {
             remindedTodoIds.push(todo.id);
             for (const memberId of todo.assigneeMemberIds) {
-              await deliverTodo('todo.reminder', {
-                orgId: input.orgId,
-                recipientMemberId: memberId,
-                coalesceKey: null,
-                urgent: true,
-                itemPayload: {
-                  kind: 'todo_deadline_reminder',
-                  todoId: todo.id,
-                  workId: todo.workId,
-                  title: todo.title,
-                  deadlineAt: todo.deadlineAt,
-                },
-                nextAttemptAt: now,
-                createdBy: 'system:entry-escalation',
-              });
+              await deliverTodo('todo.reminder', todo, memberId, 'system:entry-escalation', 'todo_deadline_reminder');
             }
             await options.audit.record(
               { orgId: input.orgId, actorId: 'system:entry-escalation', requestId: input.requestId },
@@ -433,22 +539,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           if (escalated) {
             l1EscalatedTodoIds.push(todo.id);
             for (const leadId of teamLeads) {
-              await deliverTodo('todo.escalated', {
-                orgId: input.orgId,
-                recipientMemberId: leadId,
-                coalesceKey: null,
-                urgent: true,
-                itemPayload: {
-                  kind: 'todo_escalated_l1',
-                  todoId: todo.id,
-                  workId: todo.workId,
-                  title: todo.title,
-                  deadlineAt: todo.deadlineAt,
-                  escalationLevel: 1,
-                },
-                nextAttemptAt: now,
-                createdBy: 'system:entry-escalation',
-              });
+              await deliverTodo('todo.escalated', escalated, leadId, 'system:entry-escalation', 'todo_escalated_l1', 1);
             }
             await options.audit.record(
               { orgId: input.orgId, actorId: 'system:entry-escalation', requestId: input.requestId },
@@ -460,7 +551,11 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
                 escalatedToMemberIds: teamLeads,
               },
             );
-            options.eventHub?.publish(input.orgId, 'todo.updated', {
+            publish(input.orgId, 'todo.count_changed', {
+              teamId: escalated.teamId,
+              assigneeMemberIds: escalated.escalatedToMemberIds,
+            });
+            publish(input.orgId, 'todo.updated', {
               action: 'escalated',
               teamId: escalated.teamId,
               assigneeMemberIds: escalated.assigneeMemberIds,
@@ -485,22 +580,14 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           if (escalated) {
             l2EscalatedTodoIds.push(todo.id);
             for (const adminId of orgAdmins) {
-              await deliverTodo('todo.escalated', {
-                orgId: input.orgId,
-                recipientMemberId: adminId,
-                coalesceKey: null,
-                urgent: true,
-                itemPayload: {
-                  kind: 'todo_escalated_l2',
-                  todoId: todo.id,
-                  workId: todo.workId,
-                  title: todo.title,
-                  deadlineAt: todo.deadlineAt,
-                  escalationLevel: 2,
-                },
-                nextAttemptAt: now,
-                createdBy: 'system:entry-escalation',
-              });
+              await deliverTodo(
+                'todo.escalated',
+                escalated,
+                adminId,
+                'system:entry-escalation',
+                'todo_escalated_l2',
+                2,
+              );
             }
             await options.audit.record(
               { orgId: input.orgId, actorId: 'system:entry-escalation', requestId: input.requestId },
@@ -512,7 +599,11 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
                 escalatedToMemberIds: orgAdmins,
               },
             );
-            options.eventHub?.publish(input.orgId, 'todo.updated', {
+            publish(input.orgId, 'todo.count_changed', {
+              teamId: escalated.teamId,
+              assigneeMemberIds: escalated.escalatedToMemberIds,
+            });
+            publish(input.orgId, 'todo.updated', {
               action: 'escalated',
               teamId: escalated.teamId,
               assigneeMemberIds: escalated.assigneeMemberIds,
@@ -527,114 +618,43 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       return { remindedTodoIds, l1EscalatedTodoIds, l2EscalatedTodoIds };
     },
 
-    async createNotification(input: CreateNotificationInput) {
-      const now = clock();
-      const channels = await deliveryChannels(
-        input.orgId,
-        input.recipientMemberId,
-        input.topic,
-        input.externalChannels,
-      );
-      const deliveryStatus: Record<string, 'delivered' | 'pending' | 'failed'> = { workbench: 'delivered' };
-      for (const ch of channels) {
-        if (ch !== 'workbench') deliveryStatus[ch] = 'pending';
-      }
-
-      const created = await options.repository.insertNotification({
-        orgId: input.orgId,
-        recipientMemberId: input.recipientMemberId,
-        topic: input.topic,
-        severity: input.severity,
-        title: input.title,
-        summary: input.summary,
-        workId: input.workId ?? null,
-        channelDeliveryStatus: deliveryStatus,
-        createdBy: input.actorId,
-      });
-
-      const urgent = Boolean(input.urgent);
-      const preference = channels.includes('email')
-        ? await options.mailPreference?.(input.orgId, input.recipientMemberId)
-        : undefined;
-      for (const channel of channels) {
-        if (channel === 'workbench') continue;
-        const timing = channel === 'email' && input.topic !== 'security.account' ? preference : undefined;
-        const nextAttemptAt = deliveryTime(now, urgent, coalesceWindowMs, timing);
-        const coalesceKey =
-          urgent || timing?.frequency === 'immediate'
-            ? null
-            : [
-                input.recipientMemberId,
-                channel,
-                ...(channel === 'email' ? [normalizeNotificationEventType(input.topic)] : []),
-                nextAttemptAt.getTime(),
-              ].join(':');
-        await options.repository.enqueueOutbox({
-          orgId: input.orgId,
-          recipientMemberId: input.recipientMemberId,
-          channel,
-          coalesceKey,
-          urgent,
-          notificationId: created.id,
-          itemPayload: {
-            ...(input.nodeCode ? { nodeCode: input.nodeCode } : {}),
-            ...(input.certExpiresAt ? { certExpiresAt: input.certExpiresAt } : {}),
-            notificationId: created.id,
-            topic: created.topic,
-            severity: created.severity,
-            title: created.title,
-            summary: created.summary,
-            workId: created.workId,
-          },
-          nextAttemptAt,
-          createdBy: input.actorId,
-        });
-      }
-
-      const teamId = created.workId ? await options.notificationTeam?.(input.orgId, created.workId) : undefined;
-      options.eventHub?.publish(input.orgId, 'notification.created', {
-        ...(teamId ? { teamId } : {}),
-        notificationId: created.id,
-        recipientMemberId: created.recipientMemberId,
-        topic: created.topic,
-        severity: created.severity,
-        title: created.title,
-      });
-
-      return created;
+    createNotification,
+    async listNotifications(input) {
+      const visibleTeams =
+        'visibleTeams' in input
+          ? input.visibleTeams
+          : await options.visibleTeams?.(input.orgId, input.recipientMemberId);
+      return options.repository.listNotifications({ ...input, visibleTeams });
     },
-
-    listNotifications(input) {
-      return options.repository.listNotifications(input);
+    notificationCounts(input) {
+      return options.repository.notificationCounts(input);
     },
-
-    async markNotificationRead(orgId, recipientMemberId, notificationId) {
-      const updated = await options.repository.markNotificationRead(orgId, recipientMemberId, notificationId, clock());
-      if (!updated) {
-        throw new FasrunError(ErrorCodes.NOT_FOUND, `Notification "${notificationId}" not found`, {
-          notificationId,
-          problemCode: 'entry.notification_not_found',
-        });
-      }
-      return updated;
-    },
-
-    async toggleNotificationSaved(orgId, recipientMemberId, notificationId, saved) {
-      const now = clock();
-      const updated = await options.repository.setNotificationSaved(
+    async readAll(input) {
+      const updatedIds = await options.repository.readAll(input, clock());
+      const { orgId, recipientMemberId, teamId, visibleTeams, includeOrgWide } = input;
+      const counts = await options.repository.notificationCounts({
         orgId,
         recipientMemberId,
-        notificationId,
-        saved ? now : null,
-        now,
+        teamId,
+        visibleTeams,
+        includeOrgWide,
+      });
+      return { updatedCount: updatedIds.length, updatedIds, unreadCount: counts.all };
+    },
+    updateNotification,
+    async markNotificationRead(orgId, recipientMemberId, id) {
+      return updateNotification(
+        { orgId, recipientMemberId, visibleTeams: await options.visibleTeams?.(orgId, recipientMemberId) },
+        id,
+        { read: true },
       );
-      if (!updated) {
-        throw new FasrunError(ErrorCodes.NOT_FOUND, `Notification "${notificationId}" not found`, {
-          notificationId,
-          problemCode: 'entry.notification_not_found',
-        });
-      }
-      return updated;
+    },
+    async toggleNotificationSaved(orgId, recipientMemberId, id, saved) {
+      return updateNotification(
+        { orgId, recipientMemberId, visibleTeams: await options.visibleTeams?.(orgId, recipientMemberId) },
+        id,
+        { saved },
+      );
     },
 
     listPreferences(orgId, memberId) {
@@ -644,8 +664,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     async upsertPreference(input) {
       const existing = await options.repository.getPreference(input.orgId, input.memberId, input.eventType);
       if (
-        existing?.mandatory &&
-        (input.channels.length === 0 || existing.channels.some((c) => !input.channels.includes(c)))
+        (mandatoryNotification(input.eventType) && !input.mandatory) ||
+        (existing?.mandatory &&
+          (input.channels.length === 0 || existing.channels.some((c) => !input.channels.includes(c))))
       ) {
         throw new FasrunError(
           ErrorCodes.FORBIDDEN,
@@ -663,8 +684,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       });
     },
 
-    listOutboxEntries(orgId) {
-      return options.repository.listOutboxEntries(orgId);
+    listOutboxEntries(orgId, status, limit) {
+      return options.repository.listOutboxEntries(orgId, status, limit);
     },
 
     async retryOutbox(orgId, id, actorId, requestId) {
@@ -685,7 +706,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           // Re-evaluate local quiet hours on retries and after downtime or preference changes.
           if (
             entry.channel === 'email' &&
-            !['security.account', 'todo.escalated', 'todo.release_approval'].includes(
+            !['security.account', 'member.welcome', 'todo.escalated', 'todo.release_approval'].includes(
               typeof entry.payload['topic'] === 'string' ? entry.payload['topic'] : '',
             )
           ) {
@@ -704,14 +725,17 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         } catch (error) {
           const nextAttempts = entry.attempts + 1;
           const terminal = nextAttempts >= maxOutboxAttempts;
-          const backoffMs = Math.min(60_000, 1000 * 2 ** (nextAttempts - 1));
+          const delays = options.backoffMs ?? [30000, 120000, 600000];
+          const backoffMs = delays[Math.min(nextAttempts - 1, delays.length - 1)] ?? 600000;
           const errorMessage =
             error instanceof Error &&
             /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|host forbidden|configuration invalid|connection failed)$/.test(
               error.message,
             )
               ? error.message
-              : 'Delivery failed';
+              : error instanceof Error && error.message === 'Feishu unavailable'
+                ? '飞书连接器或成员绑定不可用'
+                : 'Delivery failed';
           const marked = await options.repository.markOutboxFailed({
             version: entry.version,
             orgId,
@@ -830,6 +854,12 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         now,
       });
       if (updated) {
+        for (const member of updated.assigneeMemberIds)
+          await deliverTodo('todo.work_transfer', updated, member, input.actorId, 'todo_reassigned');
+        publish(input.orgId, 'todo.count_changed', {
+          teamId: updated.teamId,
+          assigneeMemberIds: updated.assigneeMemberIds,
+        });
         await options.audit.record(
           { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
           'entry.todo_reassigned',
@@ -843,7 +873,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
             reason: input.reason,
           },
         );
-        options.eventHub?.publish(input.orgId, 'todo.updated', {
+        publish(input.orgId, 'todo.updated', {
           action: 'reassigned',
           teamId: updated.teamId,
           todoId: updated.id,
@@ -856,6 +886,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       return updated;
     },
   };
+  return service;
 }
 
 interface DeliveryTiming {
@@ -880,17 +911,20 @@ export function deliveryTime(now: Date, urgent: boolean, windowMs: number, timin
     minute: '2-digit',
     hourCycle: 'h23',
   });
-  // Walk actual instants so daylight-saving gaps and repeated local hours remain valid.
-  let waiting = daily;
-  for (let minute = 0; minute < 3000; minute++) {
-    const time = format.format(at);
-    if (waiting && minute > 0 && time === '09:00') waiting = false;
-    if (
-      !waiting &&
-      !(start && end && start !== end && (start < end ? time >= start && time < end : time >= start || time < end))
-    )
-      break;
-    at = new Date(Math.floor(at.getTime() / 60000) * 60000 + 60000);
+  // Jump to the next wall-clock boundary and re-evaluate after timezone offset changes.
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const jump = (delta: number) => new Date((Math.floor(at.getTime() / 60000) + delta) * 60000);
+  if (daily) {
+    const delta = (540 - minutes(format.format(at)) + 1440) % 1440 || 1440;
+    at = jump(delta);
+    const correction = 540 - minutes(format.format(at));
+    if (Math.abs(correction) <= 180 && jump(correction) > now) at = jump(correction);
   }
+  if (start && end && start !== end)
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const local = format.format(at);
+      if (!(start < end ? local >= start && local < end : local >= start || local < end)) break;
+      at = jump((minutes(end) - minutes(local) + 1440) % 1440);
+    }
   return at;
 }

@@ -22,6 +22,7 @@ interface TenantHomeProps {
   onOpenQuickCreate?: (() => void) | undefined;
   session: PortalAuthSession;
   data: TenantData;
+  unreadCount: number;
   notifications: HomeState['notifications'];
   navigate: (path: string) => void;
   openWork: (id: string, tab?: 'executions') => void;
@@ -36,6 +37,7 @@ export function TenantHome({
   onOpenQuickCreate,
   session,
   data,
+  unreadCount,
   notifications,
   navigate,
   openWork,
@@ -129,6 +131,7 @@ export function TenantHome({
     repos,
     nodes,
     todos: data.todos,
+    unreadCount,
     notifications,
   };
   const canSeeCost = data.permissions.has('cost.view') && data.permissions.has('insight.usage_view');

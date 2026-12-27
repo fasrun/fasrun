@@ -1,3 +1,10 @@
+import type { ShellToast } from '@fasrun/ui';
+import {
+  notificationCategory,
+  type NotificationCounts,
+  type NotificationItem,
+  type NotificationCategory,
+} from '@fasrun/plugin-entry-common';
 import { TodoConflict, WorkEditConflict } from './api/portal-api.js';
 import { useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
@@ -23,7 +30,7 @@ import {
 import { NotificationsPage } from '@fasrun/plugin-entry-web';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import type { PortalAuthSession } from '../auth.js';
-import { specSource, portalApi, type TenantData, type WorkbenchSummary } from './api/portal-api.js';
+import { scopedStreamUrl, specSource, portalApi, type TenantData, type WorkbenchSummary } from './api/portal-api.js';
 
 import { LoginRedirect } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
@@ -120,84 +127,227 @@ export function useTenantNotifications(
   path: string,
   open: boolean,
   notify: Notify,
+  toast: (item: ShellToast) => void,
 ) {
-  const locale = useFasrunLocale();
-  const msg = repositoryMessages(locale);
-  type Items = Awaited<ReturnType<typeof portalApi.notifications>>;
-  const [items, setItems] = useState<Items>([]);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const msg = repositoryMessages(useFasrunLocale());
+  const [page, setPage] = useState<{
+    items: NotificationItem[];
+    counts?: NotificationCounts | undefined;
+    nextCursor?: string | null | undefined;
+    key: string;
+  }>({ items: [], key: '' });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const writing = useRef(false);
   const [revision, setRevision] = useState(0);
+  const [filter, setFilter] = useState('');
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
+  const [cursor, setCursor] = useState('');
+  const writing = useRef(false);
+  const active = session?.apiBacked ? session : undefined;
+  const teamId = active?.teamId;
+  const full = path === '/notifications';
+  const key = JSON.stringify([active?.orgId, active?.user.memberId, teamId, full || open ? filter : '']);
+  const scopeKey = JSON.stringify([active?.orgId, active?.user.memberId, teamId]);
+  const latestScope = useRef(scopeKey);
+  latestScope.current = scopeKey;
+  const refreshFirst = useCallback(() => {
+    setCursor('');
+    refresh();
+  }, [refresh]);
   useEffect(() => {
-    if (!session?.apiBacked || busy) return;
+    if (!active || typeof EventSource === 'undefined') return;
+    const url = scopedStreamUrl('/api/entry/v1/events/stream', active);
+    let source: EventSource | undefined,
+      retry: ReturnType<typeof setTimeout> | undefined,
+      debounce: ReturnType<typeof setTimeout> | undefined,
+      delay = 1000;
+    const changed = () => {
+      if (debounce) return;
+      debounce = setTimeout(() => {
+        debounce = undefined;
+        refreshFirst();
+      }, 160);
+    };
+    function connect() {
+      if (document.hidden) return;
+      const stream = new EventSource(url);
+      source = stream;
+      stream.onopen = () => {
+        if (delay > 1000) changed();
+        delay = 1000;
+      };
+      for (const type of ['notification.created', 'todo.updated', 'todo.count_changed'])
+        stream.addEventListener(type, changed);
+      stream.onerror = () => {
+        stream.close();
+        if (source !== stream) return;
+        source = undefined;
+        retry = setTimeout(connect, delay);
+        delay = Math.min(60000, delay * 2);
+      };
+    }
+    const stop = () => {
+      source?.close();
+      source = undefined;
+      clearTimeout(retry);
+      clearTimeout(debounce);
+      debounce = undefined;
+    };
+    function visibility() {
+      stop();
+      if (!document.hidden) {
+        connect();
+        refreshFirst();
+      }
+    }
+    connect();
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [!!active, scopeKey, refreshFirst]);
+  useEffect(() => {
+    if (!full && !open) setFilter('');
+  }, [full, open]);
+  const applied = full || open ? filter : '';
+  const more = cursor.startsWith(key + '|') ? cursor.slice(key.length + 1) : '';
+  // A cursor belongs to just one scope and filter, including when returning to an earlier team.
+  useEffect(() => {
+    setCursor('');
+  }, [key]);
+  const sessionRef = useRef(active);
+  sessionRef.current = active;
+  useEffect(() => {
+    const user = sessionRef.current;
+    if (!user) return;
     const ctrl = new AbortController();
+    const params = new URLSearchParams(applied);
+    if (teamId) {
+      params.set('teamId', teamId);
+      params.set('includeOrgWide', 'true');
+    }
+    if (more) params.set('cursor', more);
     setLoading(true);
-    setLoadFailed(false);
+    setError('');
     void portalApi
-      .notifications(session, ctrl.signal)
+      .notifications(user, ctrl.signal, params)
       .then((next) => {
-        if (!ctrl.signal.aborted) setItems(next);
+        if (ctrl.signal.aborted) return;
+        setPage((prev) => ({
+          ...next,
+          key,
+          items: more && prev.key === key ? [...prev.items, ...next.items] : next.items,
+        }));
       })
       .catch((err: unknown) => {
-        if (ctrl.signal.aborted || err instanceof LoginRedirect) return;
-        setLoadFailed(true);
-        if (open || path === '/notifications') notify(msg('通知加载失败，请重试。'), 'error');
+        if (!ctrl.signal.aborted && !(err instanceof LoginRedirect))
+          setError(err instanceof Error ? err.message : '通知加载失败，请重试。');
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [session, path, open, revision, busy, notify, msg]);
-  const update = async (ids: string[], saved?: boolean) => {
-    if (writing.current || !ids.length) return;
+  }, [key, revision, more, teamId, applied, !!active]);
+  const notifications =
+    key === page.key ? page.items.filter((n) => !n.archivedAt && (!teamId || !n.teamId || teamId === n.teamId)) : [];
+  const counts = key === page.key ? page.counts : undefined;
+  const unread = counts?.all ?? notifications.filter((n) => !n.readAt).length;
+  const mutate = async (task: () => Promise<void>) => {
+    if (writing.current || latestScope.current !== scopeKey) return;
     writing.current = true;
     setBusy(true);
     try {
-      let failed = 0;
-      for (let offset = 0; offset < ids.length; offset += 6) {
-        const results = await Promise.allSettled(
-          ids
-            .slice(offset, offset + 6)
-            .map((id) => (saved === undefined ? portalApi.read(id) : portalApi.save(id, saved))),
-        );
-        const updated = new Map<string, Items[number]>();
-        for (const result of results) {
-          if (
-            result.status === 'fulfilled' &&
-            result.value?.orgId === session?.orgId &&
-            result.value?.recipientMemberId === session?.user.memberId
-          )
-            updated.set(result.value.id, result.value);
-          else if (result.status === 'rejected' && result.reason instanceof LoginRedirect) return;
-          else failed++;
-        }
-        setItems((prev) => prev.map((item) => (updated.has(item.id) ? { ...item, ...updated.get(item.id) } : item)));
-      }
-      if (failed) notify(failed + msg(' 条通知更新失败，请重试。'), 'error');
+      await task();
+    } catch (err) {
+      if (!(err instanceof LoginRedirect))
+        notify(err instanceof Error ? err.message : msg('通知加载失败，请重试。'), 'error');
     } finally {
       writing.current = false;
       setBusy(false);
     }
   };
-  const notifications = items.filter(
-    (n) => n.orgId === session?.orgId && n.recipientMemberId === session.user.memberId,
-  );
-  const unread = notifications.filter((n) => !n.readAt);
+  const change = (id: string, action: 'read' | 'unread' | 'save' | 'archive') =>
+    mutate(async () => {
+      const updated = await (action === 'save'
+        ? portalApi.save(id, !notifications.find((n) => n.id === id)?.savedAt)
+        : portalApi[action](id));
+      if (
+        updated.orgId !== active?.orgId ||
+        updated.recipientMemberId !== active.user.memberId ||
+        latestScope.current !== scopeKey
+      )
+        return;
+      const prior = notifications.find((n) => n.id === id);
+      if (!prior) return;
+      const delta = Number(!updated.readAt && !updated.archivedAt) - Number(!prior.readAt);
+      setPage((prev) => {
+        if (prev.key !== key) return prev;
+        const next = prev.counts ? { ...prev.counts } : undefined;
+        if (next) {
+          next.all += delta;
+          next[notificationCategory(prior)] += delta;
+        }
+        return {
+          ...prev,
+          counts: next,
+          items: prev.items.map((item) => (item.id === id ? { ...item, ...updated } : item)),
+        };
+      });
+    });
+  const markAll = (category: NotificationCategory = 'all') =>
+    mutate(async () => {
+      const result = await portalApi.readAll({ category, ...(teamId ? { teamId, includeOrgWide: true } : {}) });
+      if (latestScope.current !== scopeKey) return;
+      const ids = new Set(result.updatedIds);
+      const now = new Date().toISOString();
+      setPage((prev) => {
+        if (prev.key !== key) return prev;
+        const counts = prev.counts ? { ...prev.counts } : undefined;
+        if (counts) {
+          if (category === 'all') Object.assign(counts, { work: 0, todo: 0, account: 0, resource: 0 });
+          else counts[category] = 0;
+          counts.all = result.unreadCount;
+        }
+        return { ...prev, counts, items: prev.items.map((n) => (ids.has(n.id) ? { ...n, readAt: now } : n)) };
+      });
+      if (ids.size)
+        toast({
+          id: 'read',
+          tone: 'success',
+          message: msg('已读 ') + result.updatedCount + msg(' 条通知'),
+          undo: () =>
+            void mutate(async () => {
+              try {
+                await portalApi.undoRead([...ids]);
+              } finally {
+                refreshFirst();
+              }
+            }),
+        });
+    });
+  const filterList = useCallback((value: string) => {
+    setCursor('');
+    setFilter(value);
+  }, []);
   return {
     notifications,
-    unread: unread.length,
-    loadFailed,
-    busy,
+    counts,
+    unread,
     loading,
-    refresh,
-    update,
+    loadFailed: !!error,
+    error,
+    busy,
+    change,
+    markAll,
+    refresh: refreshFirst,
+    filterList,
+    loadMore: page.nextCursor && key === page.key ? () => setCursor(key + '|' + page.nextCursor) : undefined,
     actions: {
-      markNotificationRead: (id: string) => void update([id]),
-      markAllNotificationsRead: () => void update(unread.map((n) => n.id)),
-      toggleNotificationSaved: (id: string) => void update([id], !notifications.find((n) => n.id === id)?.savedAt),
+      markNotificationRead: (id: string) => void change(id, 'read'),
+      markAllNotificationsRead: () => void markAll(),
+      toggleNotificationSaved: (id: string) => void change(id, 'save'),
     },
   };
 }
@@ -587,16 +737,21 @@ export function TenantPage(props: Props) {
   const { data, loadMoreWorks, refreshedAt, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } =
     useTenantData(isWorkPage(path) ? { ...props, path: '/works', workId: null } : props);
   if (!data && !loadFailed) return <PageSkeleton path={path} />;
-  if (path === '/notifications' && data && inbox.loading && !inbox.notifications.length)
-    return <PageSkeleton path={path} />;
-  if (path === '/notifications' && data && (!inbox.loadFailed || inbox.notifications.length))
+  if (path === '/notifications' && data)
     return (
       <NotificationsPage
-        onReadTeam={(ids) => void inbox.update(ids)}
+        onFilter={inbox.filterList}
+        loading={inbox.loading}
+        error={inbox.error}
+        counts={inbox.counts}
+        onReadAll={(category) => void inbox.markAll(category)}
+        onMore={inbox.loadMore}
+        onChange={(id, action) => void inbox.change(id, action)}
+        admin={session.roles.includes('org_admin')}
         currentTeamId={session.teamId}
         state={inbox}
         actions={inbox.actions}
-        onRefresh={refresh}
+        onRefresh={inbox.refresh}
         busy={inbox.busy || inbox.loading}
         onNavigate={navigate}
         onOpenWork={data.permissions.has('work.view') ? openWork : undefined}
@@ -611,6 +766,7 @@ export function TenantPage(props: Props) {
         onOpenQuickCreate={data.permissions.has('work.create') ? props.onOpenQuickCreate : undefined}
         session={session}
         data={data}
+        unreadCount={inbox.unread}
         notifications={inbox.notifications}
         navigate={navigate}
         openWork={openWork}

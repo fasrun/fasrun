@@ -1,5 +1,10 @@
 import { useId, useState } from 'react';
-import { normalizeNotificationEventType, type NotificationItem } from '@fasrun/plugin-entry-common';
+import {
+  notificationCategory,
+  NotificationActionUrlSchema,
+  type NotificationCounts,
+  type NotificationItem,
+} from '@fasrun/plugin-entry-common';
 import { useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 
@@ -12,22 +17,18 @@ const categories = [
 ] as const;
 type Category = (typeof categories)[number][0];
 
-function categoryOf(item: NotificationItem): Category {
-  const topic = normalizeNotificationEventType(item.topic ?? '');
-  if (topic.startsWith('todo.')) return 'todo';
-  if (/^(environment|node|budget|governance\.budget|quota)(\.|$)/.test(topic)) return 'resource';
-  if (/^(security|member|account|identity|system|platform)(\.|$)/.test(topic)) return 'account';
-  if (item.workId || /^(work|spec|execution|repo|orchestration)(\.|$)/.test(topic)) return 'work';
-  return 'account';
+export function notificationDestination(item: NotificationItem) {
+  if (NotificationActionUrlSchema.safeParse(item.actionUrl).success) return item.actionUrl!;
+  return item.workId ? '/works/detail?work=' + encodeURIComponent(item.workId) : undefined;
 }
 
-export function useNotificationTabs(items: readonly NotificationItem[], compact = false) {
+export function useNotificationTabs(items: readonly NotificationItem[], compact = false, counts?: NotificationCounts) {
   const msg = messages(useFasrunLocale());
   const [category, setCategory] = useState<Category>('all');
   const id = useId();
   const unread = { all: 0, work: 0, todo: 0, resource: 0, account: 0 };
   const selected = items.filter((item) => {
-    const type = categoryOf(item);
+    const type = notificationCategory(item);
     if (!item.readAt) {
       unread.all++;
       unread[type]++;
@@ -60,7 +61,7 @@ export function useNotificationTabs(items: readonly NotificationItem[], compact 
           }}
         >
           {msg(compact ? short : label)}
-          {compact && <span aria-label={msg('未读') + ' ' + unread[type]}>{unread[type]}</span>}
+          <span aria-label={msg('未读') + ' ' + (counts ?? unread)[type]}>{(counts ?? unread)[type]}</span>
         </button>
       ))}
     </div>

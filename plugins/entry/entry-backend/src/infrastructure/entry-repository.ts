@@ -21,7 +21,9 @@ import {
   type TodoResolutionChannel,
   type TodoStatus,
 } from '@fasrun/plugin-entry-common';
-import { and, inArray, desc, eq, isNull, lte, sql } from 'drizzle-orm';
+import type { NotificationQuery, NotificationScope } from '@fasrun/plugin-entry-node';
+import { notificationPatterns, type NotificationCounts } from '@fasrun/plugin-entry-common';
+import { isNotNull, or, and, inArray, desc, eq, isNull, lte, sql } from 'drizzle-orm';
 import {
   notification,
   notificationOutbox,
@@ -71,6 +73,9 @@ function toNotification(row: typeof notification.$inferSelect): NotificationItem
     title: row.title,
     summary: row.summary,
     workId: row.workId,
+    teamId: row.teamId,
+    actionUrl: row.actionUrl,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
     readAt: row.readAt ? row.readAt.toISOString() : null,
     savedAt: row.savedAt ? row.savedAt.toISOString() : null,
     channelDeliveryStatus: row.channelDeliveryStatus,
@@ -192,26 +197,18 @@ export interface EntryTodoNotificationRepository {
     readonly title: string;
     readonly summary: string;
     readonly workId: string | null;
+    readonly teamId?: string | null;
+    readonly actionUrl?: string | null;
     readonly channelDeliveryStatus: NotificationChannelDeliveryStatus;
     readonly createdBy: string;
   }): Promise<NotificationItem>;
-  listNotifications(input: {
-    readonly orgId: string;
-    readonly recipientMemberId: string;
-    readonly unreadOnly?: boolean;
-    readonly savedOnly?: boolean;
-  }): Promise<readonly NotificationItem[]>;
-  markNotificationRead(
-    orgId: string,
-    recipientMemberId: string,
-    notificationId: string,
-    now: Date,
-  ): Promise<NotificationItem | undefined>;
-  setNotificationSaved(
-    orgId: string,
-    recipientMemberId: string,
-    notificationId: string,
-    savedAt: Date | null,
+  listNotifications(input: NotificationQuery): Promise<readonly NotificationItem[]>;
+  notificationCounts(input: NotificationScope): Promise<NotificationCounts>;
+  readAll(input: NotificationQuery & { undo?: boolean; ids?: string[] | undefined }, now: Date): Promise<string[]>;
+  updateNotification(
+    scope: NotificationScope,
+    id: string,
+    change: { read?: boolean; saved?: boolean; archived?: boolean },
     now: Date,
   ): Promise<NotificationItem | undefined>;
   updateNotificationChannelStatus(
@@ -244,7 +241,7 @@ export interface EntryTodoNotificationRepository {
     readonly nextAttemptAt: Date;
     readonly createdBy: string;
   }): Promise<NotificationOutboxEntry>;
-  listOutboxEntries(orgId: string): Promise<readonly NotificationOutboxEntry[]>;
+  listOutboxEntries(orgId: string, status?: string, limit?: number): Promise<readonly NotificationOutboxEntry[]>;
   deferOutbox(orgId: string, id: string, until: Date, version?: number): Promise<void>;
   retryFailed(orgId: string, id: string, now: Date): Promise<NotificationOutboxEntry | undefined>;
   listDueOutboxEntries(orgId: string, now: Date): Promise<readonly NotificationOutboxEntry[]>;
@@ -273,6 +270,33 @@ export interface EntryTodoNotificationRepository {
   }): Promise<TeamPendingLimit>;
   getTeamPendingLimit(orgId: string, teamId: string): Promise<TeamPendingLimit | undefined>;
   listTeamPendingLimits(orgId: string): Promise<readonly TeamPendingLimit[]>;
+}
+
+// Older work notifications predate team_id. Resolve those from the tenant's RLS-protected work projection.
+const team = sql<
+  string | null
+>`coalesce(${notification.teamId}, (select d.team_id from entry.search_document d where d.org_id=${notification.orgId} and d.entity_type='work' and d.entity_id=${notification.workId} limit 1))`;
+const category = sql<keyof NotificationCounts>`case ${sql.join(
+  notificationPatterns.map(([key, re]) => sql`when ${notification.topic} ~ ${re} then ${key}::text`),
+  sql` `,
+)} when ${notification.workId} is not null then 'work' else 'account' end`;
+function scopeWhere(s: NotificationScope) {
+  return and(
+    eq(notification.orgId, s.orgId),
+    eq(notification.recipientMemberId, s.recipientMemberId),
+    s.visibleTeams ? or(isNull(team), inArray(team, [...s.visibleTeams])) : undefined,
+    s.teamId ? or(eq(team, s.teamId), s.includeOrgWide ? isNull(team) : undefined) : undefined,
+  );
+}
+function filterWhere(q: NotificationQuery) {
+  return and(
+    scopeWhere(q),
+    !q.includeArchived ? isNull(notification.archivedAt) : undefined,
+    q.unreadOnly ? isNull(notification.readAt) : undefined,
+    q.savedOnly ? isNotNull(notification.savedAt) : undefined,
+    q.severeOnly ? eq(notification.severity, 'error') : undefined,
+    q.category && q.category !== 'all' ? eq(category, q.category) : undefined,
+  );
 }
 
 export function createEntryTodoNotificationRepository(
@@ -480,6 +504,8 @@ export function createEntryTodoNotificationRepository(
             id: newId('ntf'),
             orgId: input.orgId,
             recipientMemberId: input.recipientMemberId,
+            teamId: input.teamId,
+            actionUrl: input.actionUrl,
             topic: input.topic,
             severity: input.severity,
             title: input.title,
@@ -495,63 +521,74 @@ export function createEntryTodoNotificationRepository(
 
     async listNotifications(input) {
       return database.withOrg(input.orgId, async (tx) => {
-        const conditions = [
-          eq(notification.orgId, input.orgId),
-          eq(notification.recipientMemberId, input.recipientMemberId),
-        ];
-        if (input.unreadOnly) conditions.push(isNull(notification.readAt));
+        const [at, id] = input.cursor?.split('|') ?? [];
+        // Keep PostgreSQL microseconds at the page boundary, even for equal millisecond timestamps.
         const rows = await tx
-          .select()
+          .select({
+            row: notification,
+            team,
+            created: sql<string>`to_char(${notification.createdAt} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+          })
           .from(notification)
-          .where(and(...conditions))
-          .orderBy(desc(notification.createdAt));
-        const mapped = rows.map(toNotification);
-        return input.savedOnly ? mapped.filter((item) => item.savedAt !== null) : mapped;
-      });
-    },
-
-    async markNotificationRead(orgId, recipientMemberId, notificationId, now) {
-      return database.withOrg(orgId, async (tx) => {
-        const [updated] = await tx
-          .update(notification)
-          .set({
-            readAt: now,
-            updatedAt: now,
-            version: sql`${notification.version} + 1`,
-          })
           .where(
             and(
-              eq(notification.orgId, orgId),
-              eq(notification.recipientMemberId, recipientMemberId),
-              eq(notification.id, notificationId),
+              filterWhere(input),
+              at && id ? sql`(${notification.createdAt},${notification.id}) < (${at}::timestamptz,${id})` : undefined,
             ),
           )
-          .returning();
-        return updated ? toNotification(updated) : undefined;
+          .orderBy(desc(notification.createdAt), desc(notification.id))
+          .limit(input.limit ?? 2147483647);
+        return rows.map(({ row, created, team }) => ({ ...toNotification(row), createdAt: created, teamId: team }));
       });
     },
-
-    async setNotificationSaved(orgId, recipientMemberId, notificationId, savedAt, now) {
-      return database.withOrg(orgId, async (tx) => {
-        const [updated] = await tx
+    async notificationCounts(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const rows = await tx
+          .select({ category: category.as('category'), n: sql<number>`count(*)::int` })
+          .from(notification)
+          .where(filterWhere({ ...input, unreadOnly: true }))
+          .groupBy(sql`1`);
+        const counts = { all: 0, work: 0, todo: 0, resource: 0, account: 0 };
+        for (const row of rows) {
+          counts[row.category] = row.n;
+          counts.all += row.n;
+        }
+        return counts;
+      });
+    },
+    async readAll(input, now) {
+      return database.withOrg(input.orgId, async (tx) =>
+        (
+          await tx
+            .update(notification)
+            .set({ readAt: input.undo ? null : now, updatedAt: now, version: sql`${notification.version}+1` })
+            .where(
+              and(
+                filterWhere({ ...input, unreadOnly: !input.undo }),
+                input.undo ? isNotNull(notification.readAt) : undefined,
+                input.ids ? inArray(notification.id, input.ids) : undefined,
+              ),
+            )
+            .returning({ id: notification.id })
+        ).map((r) => r.id),
+      );
+    },
+    async updateNotification(scope, id, change, now) {
+      return database.withOrg(scope.orgId, async (tx) => {
+        const [row] = await tx
           .update(notification)
           .set({
-            savedAt,
+            ...(change.read !== undefined ? { readAt: change.read ? now : null } : {}),
+            ...(change.saved !== undefined ? { savedAt: change.saved ? now : null } : {}),
+            ...(change.archived !== undefined ? { archivedAt: change.archived ? now : null } : {}),
             updatedAt: now,
-            version: sql`${notification.version} + 1`,
+            version: sql`${notification.version}+1`,
           })
-          .where(
-            and(
-              eq(notification.orgId, orgId),
-              eq(notification.recipientMemberId, recipientMemberId),
-              eq(notification.id, notificationId),
-            ),
-          )
+          .where(and(scopeWhere(scope), eq(notification.id, id)))
           .returning();
-        return updated ? toNotification(updated) : undefined;
+        return row ? toNotification(row) : undefined;
       });
     },
-
     async updateNotificationChannelStatus(orgId, notificationIds, channel, state, now) {
       if (notificationIds.length === 0) return;
       await database.withOrg(orgId, async (tx) => {
@@ -714,13 +751,14 @@ export function createEntryTodoNotificationRepository(
       });
     },
 
-    async listOutboxEntries(orgId) {
+    async listOutboxEntries(orgId, status, limit) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
           .select()
           .from(notificationOutbox)
-          .where(eq(notificationOutbox.orgId, orgId))
-          .orderBy(desc(notificationOutbox.createdAt));
+          .where(and(eq(notificationOutbox.orgId, orgId), status ? eq(notificationOutbox.status, status) : undefined))
+          .orderBy(desc(notificationOutbox.createdAt))
+          .limit(limit ?? 2147483647);
         return rows.map(toOutbox);
       });
     },

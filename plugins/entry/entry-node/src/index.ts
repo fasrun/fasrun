@@ -1,3 +1,4 @@
+import type { NotificationCounts } from '@fasrun/plugin-entry-common';
 // Cross-plugin HTTP contract & MCP tool extension points exported by entry-node (SF-5 T016, D-15, R-entry-001, R-entry-002).
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
 import type {
@@ -109,7 +110,26 @@ export interface ResolveTodoInput {
   readonly requestId: string;
 }
 
+export interface NotificationScope {
+  orgId: string;
+  recipientMemberId: string;
+  visibleTeams?: readonly string[] | undefined;
+  teamId?: string | undefined;
+  includeOrgWide?: boolean | undefined;
+}
+export interface NotificationQuery extends NotificationScope {
+  unreadOnly?: boolean | undefined;
+  savedOnly?: boolean | undefined;
+  includeArchived?: boolean | undefined;
+  limit?: number | undefined;
+  cursor?: string | undefined;
+  category?: string | undefined;
+  severeOnly?: boolean | undefined;
+}
 export interface CreateNotificationInput {
+  readonly teamId?: string | null | undefined;
+  readonly actionUrl?: string | null;
+
   readonly orgId: string;
   readonly recipientMemberId: string;
   readonly topic: string;
@@ -182,12 +202,16 @@ export interface TodoNotificationService {
   }): Promise<EscalationScanResult>;
 
   createNotification(input: CreateNotificationInput): Promise<NotificationItem>;
-  listNotifications(input: {
-    readonly orgId: string;
-    readonly recipientMemberId: string;
-    readonly unreadOnly?: boolean;
-    readonly savedOnly?: boolean;
-  }): Promise<readonly NotificationItem[]>;
+  listNotifications(input: NotificationQuery): Promise<readonly NotificationItem[]>;
+  notificationCounts(input: NotificationScope): Promise<NotificationCounts>;
+  readAll(
+    input: NotificationScope & { undo?: boolean; ids?: string[] | undefined; category?: string | undefined },
+  ): Promise<{ updatedCount: number; unreadCount: number; updatedIds: string[] }>;
+  updateNotification(
+    scope: NotificationScope,
+    id: string,
+    change: { read?: boolean; saved?: boolean; archived?: boolean },
+  ): Promise<NotificationItem>;
   markNotificationRead(orgId: string, recipientMemberId: string, notificationId: string): Promise<NotificationItem>;
   toggleNotificationSaved(
     orgId: string,
@@ -206,7 +230,7 @@ export interface TodoNotificationService {
     readonly actorId: string;
   }): Promise<NotificationPreference>;
 
-  listOutboxEntries(orgId: string): Promise<readonly NotificationOutboxEntry[]>;
+  listOutboxEntries(orgId: string, status?: string, limit?: number): Promise<readonly NotificationOutboxEntry[]>;
   retryOutbox(orgId: string, id: string, actorId: string, requestId: string): Promise<boolean>;
   dispatchPendingOutbox(orgId: string): Promise<OutboxDispatchResult>;
 

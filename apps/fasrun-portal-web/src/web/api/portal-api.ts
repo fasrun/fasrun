@@ -1,3 +1,4 @@
+import type { NotificationCounts } from '@fasrun/plugin-entry-common';
 import type {
   AboutFasrunResponse,
   MemberOptions,
@@ -501,8 +502,16 @@ async function loadActivity(days: number, signal: AbortSignal) {
 }
 
 export const profileApi = {
+  channels: async (signal: AbortSignal) =>
+    (
+      await request<{ availableChannels?: { workbench: true; email: boolean; feishu: boolean } }>(
+        entry + 'notification-preferences',
+        signal,
+      )
+    ).availableChannels,
   preferences: async () => (await request<{ preferences: MemberPreference }>(me + 'preferences')).preferences,
-  savePreferences: (value: MemberOptions) => request(me + 'preferences', undefined, value, undefined, 'PUT'),
+  savePreferences: (value: MemberOptions & { timezone?: string }) =>
+    request(me + 'preferences', undefined, value, undefined, 'PUT'),
 
   connections: (signal?: AbortSignal) => request<MemberConnectionsResponse>(me + 'connections', signal),
   issue: (payload: CreatePatPayload) => request<IssuedPersonalAccessToken>(me + 'tokens', undefined, payload),
@@ -1170,10 +1179,30 @@ export const portalApi = {
         channel: 'workbench',
       },
     ),
-  notifications: async (session: PortalAuthSession, signal: AbortSignal) => {
-    const { items } = await request<{ items: NotificationItem[] }>(entry + 'notifications', signal);
-    return items.filter((item) => item.orgId === session.orgId && item.recipientMemberId === session.user.memberId);
+  notifications: async (session: PortalAuthSession, signal: AbortSignal, params: URLSearchParams) => {
+    const response = await request<{
+      items: NotificationItem[];
+      counts?: NotificationCounts;
+      nextCursor?: string | null;
+    }>(entry + 'notifications' + (params.size ? '?' + params.toString() : ''), signal);
+    return {
+      ...response,
+      items: response.items.filter(
+        (item) => item.orgId === session.orgId && item.recipientMemberId === session.user.memberId,
+      ),
+    };
   },
+  undoRead: (ids: string[]) => request(entry + 'notifications/unread', undefined, { ids }),
+  readAll: (filter: object) =>
+    request<{ updatedIds: string[]; updatedCount: number; unreadCount: number }>(
+      entry + 'notifications/read-all',
+      undefined,
+      filter,
+    ),
+  unread: (id: string) =>
+    request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/unread', undefined, {}),
+  archive: (id: string) =>
+    request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/archive', undefined, {}),
   save: (id: string, saved: boolean) =>
     request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/save', undefined, { saved }),
   read: (id: string) =>

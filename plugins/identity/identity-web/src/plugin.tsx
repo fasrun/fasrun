@@ -129,14 +129,14 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
         label: '平台基础设置',
         path: '/admin/platform/settings',
         order: 20,
-        requiredPermissions: ['org.provision'],
+        requiredPermissions: ['platform.upgrade'],
       }),
       createPageExtension({
         id: 'identity.page.platform.settings',
         surface: 'admin',
         path: '/admin/platform/settings',
         title: '平台基础设置',
-        requiredPermissions: ['org.provision'],
+        requiredPermissions: ['platform.upgrade'],
         render: () => <PlatformSettingsPage {...(options.getPlatformSettingsProps?.() ?? {})} />,
       }),
       createNavItemExtension({
