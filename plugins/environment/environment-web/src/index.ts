@@ -8,6 +8,7 @@ export {
 export { AdminNodesPage, type AdminNodesPageProps } from './AdminNodesPage.js';
 export {
   MemberMachinesPage,
+  machineInScope,
   XINGHE_MEMBER_OWNED_MACHINES,
   type MemberMachineItem,
   type MachineList,

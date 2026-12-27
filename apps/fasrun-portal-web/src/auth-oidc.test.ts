@@ -22,6 +22,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   let idToken = '';
   let logoutCalls = 0;
   let confirmLogout = true;
+  let preference: string | undefined;
   const paths: string[] = [];
   const stub = createServer((req, res) => {
     void (async () => {
@@ -50,7 +51,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
           nonce: code === 'nonce' ? 'other' : authorization.get('nonce'),
           org_id: 'org-a',
           member_id: 'member-a',
-          team_id: 'team-a',
+          team_id: preference ? undefined : 'team-a',
           identity_provider: 'feishu',
           name: '陈月',
           email: 'chen@example.org',
@@ -102,6 +103,8 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         res.writeHead(403);
         return res.end();
       }
+      if (req.url?.endsWith('/me/preferences'))
+        return res.end(JSON.stringify({ preferences: { defaultTeamId: preference } }));
       if (req.url?.endsWith('/scopes'))
         return res.end(
           JSON.stringify({
@@ -246,6 +249,29 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     for (const tab of [pending, pending2])
       expect((await browser(tab.url + '&code=ok', tab.cookie)).statusCode).toBe(400);
     expect(requests).toBe(2);
+    for (const value of ['team-a', 'retired-team']) {
+      preference = value;
+      const login = await (await start('/'))('ok');
+      const assigned = login.cookies.find((c) => c.name === 'fasrun_session')!;
+      const cookie = assigned.name + '=' + assigned.value;
+      expect((await get('/auth/session', cookie)).json()).toMatchObject({
+        teamId: value === 'team-a' ? 'team-a' : null,
+      });
+      const changed = await host.server.inject({
+        method: 'POST',
+        url: '/auth/scope',
+        headers: { cookie },
+        payload: { orgId: 'org-a', teamId: null, surface: 'admin' },
+      });
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json()).toMatchObject({
+        orgId: 'org-a',
+        teamId: null,
+        permissions: ['work.view'],
+        hasAdminAccess: false,
+      });
+    }
+    preference = undefined;
     for (const invalidCode of ['bad', 'nonce', 'aud', 'issuer'])
       expect((await (await start('/'))(invalidCode)).statusCode).toBe(401);
     for (const path of ['//evil.example', '/a/..//example.org', '/\\outside', '/%2Foutside', '/works?q=1']) {

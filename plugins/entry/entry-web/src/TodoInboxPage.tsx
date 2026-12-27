@@ -47,6 +47,7 @@ type Conflict = Pick<TodoItem, 'resolvedByName' | 'resolvedChannel'>;
 type Receipt = { channel: string; synced: boolean };
 type Outcome = { conflict?: Conflict; syncResults?: readonly Receipt[]; resolvedTodos?: readonly TodoItem[] };
 export interface TodoInboxPageProps {
+  readonly onDirtyChange?: (dirty: boolean) => void;
   readonly state: Pick<WorkbenchStateSnapshot, 'orgName' | 'teamName' | 'todos'> & { works: readonly TodoWork[] };
   readonly actions: {
     resolveTodo: (input: Parameters<WorkbenchActions['resolveTodo']>[0]) => void | Promise<Outcome | void>;
@@ -205,6 +206,7 @@ export function TodoInboxPage({
   renderContext,
   onNotifications,
   onReload,
+  onDirtyChange,
   onNavigate,
   onOpenWork,
 }: TodoInboxPageProps) {
@@ -228,6 +230,13 @@ export function TodoInboxPage({
   const submitRef = useRef<HTMLButtonElement>(null);
   const lastPosition = useRef(0);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const hasDraft = Object.entries(drafts).some(
+    ([id, d]) => (d.option || d.note?.trim()) && state.todos.some((t) => t.id === id && t.status === 'pending'),
+  );
+  useEffect(() => {
+    onDirtyChange?.(hasDraft);
+    return () => onDirtyChange?.(false);
+  }, [hasDraft, onDirtyChange]);
   const [feedback, setFeedback] = useState('');
   const [now, setNow] = useState(Date.now);
   const list = useRef<HTMLDivElement>(null);

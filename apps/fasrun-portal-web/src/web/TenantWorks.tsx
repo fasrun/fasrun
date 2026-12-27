@@ -709,6 +709,7 @@ export function TenantWorks({
   if (path === '/todos')
     return (
       <TodoInboxPage
+        onDirtyChange={onDirtyChange}
         onNavigate={navigate}
         key={JSON.stringify([session.orgId, session.teamId, session.user.memberId])}
         state={state}

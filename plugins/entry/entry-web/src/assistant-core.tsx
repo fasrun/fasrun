@@ -237,6 +237,13 @@ export function GatewayHelp() {
         </div>
       )}
       <div className="gw-setup-foot">
+        {select &&
+          props.onSelectTeam &&
+          props.teams?.map((t) => (
+            <Button key={t.teamId} onClick={() => props.onSelectTeam?.(t.teamId)}>
+              {t.name}
+            </Button>
+          ))}
         {canManage && !select && <Button onClick={() => visit('/admin/integrations')}>前往连接器配置网关 ↗</Button>}
         <Button
           className="gw-banner-btn"

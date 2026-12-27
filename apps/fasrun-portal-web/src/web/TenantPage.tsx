@@ -174,7 +174,7 @@ export function useTenantNotifications(
           else if (result.status === 'rejected' && result.reason instanceof LoginRedirect) return;
           else failed++;
         }
-        setItems((prev) => prev.map((item) => updated.get(item.id) ?? item));
+        setItems((prev) => prev.map((item) => (updated.has(item.id) ? { ...item, ...updated.get(item.id) } : item)));
       }
       if (failed) notify(failed + msg(' 条通知更新失败，请重试。'), 'error');
     } finally {
@@ -574,6 +574,8 @@ export function TenantPage(props: Props) {
   if (path === '/notifications' && data && (!inbox.loadFailed || inbox.notifications.length))
     return (
       <NotificationsPage
+        onReadTeam={(ids) => void inbox.update(ids)}
+        currentTeamId={session.teamId}
         state={inbox}
         actions={inbox.actions}
         onRefresh={refresh}
@@ -846,6 +848,9 @@ export function TenantPage(props: Props) {
             reviewProposal: (id, decision, note) => saveAndRefresh(portalApi.reviewProposal(id, decision, note)),
           }}
           canEditKnowledge={data.permissions.has('knowledge.edit')}
+          canEditShared={data.canEditSharedKnowledge}
+          currentTeamId={session.teamId}
+          teamNames={new Map(data.teams.map((t) => [t.teamId, t.name]))}
         />
       );
     const syncRepository = (repo: string, done?: () => void) =>

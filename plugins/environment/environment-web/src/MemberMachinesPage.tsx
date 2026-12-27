@@ -135,6 +135,11 @@ export interface MemberMachinesPageProps {
   ) => void;
 }
 
+// Core already restricts the pool to visible nodes. Keep initial load and polling on the same team filter.
+export function machineInScope(node: MemberMachineItem, teamId?: string | null) {
+  return node.status !== 'revoked' && (!teamId || node.orgShared === true || node.teamIds?.includes(teamId) === true);
+}
+
 export const XINGHE_MEMBER_OWNED_MACHINES: readonly MemberMachineItem[] = [
   {
     nodeId: 'mch_01J0XINGHE0000000000000010',
@@ -263,21 +268,16 @@ function MachinePool(props: MemberMachinesPageProps) {
   }, [machines, pollMachines, pollPool, joining]);
   const live = snapshot?.source === machines ? snapshot : undefined;
   const limits = live?.limits ?? props.concurrencyLimits;
-  const nodes = (
-    live && pollPool
-      ? [...live.byId.values()].filter(
-          (n) => !props.currentTeamId || n.orgShared || n.teamIds?.includes(props.currentTeamId),
-        )
-      : machines.map((n) => live?.byId.get(n.nodeId) ?? n)
-  )
+  const nodes = (live && pollPool ? [...live.byId.values()] : machines.map((n) => live?.byId.get(n.nodeId) ?? n))
+    .filter((node) => machineInScope(node, props.currentTeamId))
     .map((m) => (m.owned ? { ...m, ownerName: props.memberDisplayName } : m))
-    .filter((m) => m.status !== 'revoked' && (m.owned !== undefined || m.ownerName === props.memberDisplayName));
+    .filter((m) => m.owned !== undefined || m.ownerName === props.memberDisplayName);
   const groups = [nodes, nodes.filter((m) => m.owned !== false), nodes.filter((m) => m.owned === false)];
   const names = ['全部节点', '我的机器', '团队共享节点'];
   const alertsList = nodes.filter(warning);
   const teamList = props.teamOptions ?? props.availableTeams.map((name) => ({ teamId: name, name }));
   function inTeam(n: MemberMachineItem, id: string) {
-    return n.teamIds?.includes(id) ?? n.servedTeams.includes(id);
+    return n.orgShared || (n.teamIds?.includes(id) ?? n.servedTeams.includes(id));
   }
   function select(i: number, id?: string) {
     setTeam(id);
@@ -583,15 +583,20 @@ function MachinePool(props: MemberMachinesPageProps) {
                     </td>
                     <td>
                       <div className="team-chips-cell">
-                        {n.orgShared
-                          ? '组织共享'
-                          : n.servedTeams.length
-                            ? n.servedTeams.map((t, i) => (
-                                <span className="team-badge" key={i}>
-                                  {t}
-                                </span>
-                              ))
-                            : '—'}
+                        {!n.orgShared && (n.teamIds?.length ?? n.servedTeams.length) > 1 && (
+                          <span className="team-badge">共享 {n.teamIds?.length ?? n.servedTeams.length} 个团队</span>
+                        )}
+                        {n.orgShared ? (
+                          <span className="team-badge">组织共享 · 仅团队 API</span>
+                        ) : n.servedTeams.length ? (
+                          n.servedTeams.map((t, i) => (
+                            <span className="team-badge" key={i}>
+                              {t}
+                            </span>
+                          ))
+                        ) : (
+                          '—'
+                        )}
                       </div>
                     </td>
                     <td>

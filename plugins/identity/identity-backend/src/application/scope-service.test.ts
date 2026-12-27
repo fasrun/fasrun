@@ -1,0 +1,40 @@
+import { newId } from '@fasrun/contracts-core';
+import { expect, it, vi } from 'vitest';
+import { createScopeService, type CreateScopeServiceOptions } from './scope-service.js';
+
+it('audits a forged team header, while accepting membership, direct grants and organization grants', async () => {
+  const orgId = newId('org'),
+    memberId = newId('mem'),
+    targetTeamId = newId('tem');
+  const team = { id: targetTeamId, deactivatedAt: null };
+  const audit = vi.fn().mockResolvedValue(undefined);
+  const memberTeams = vi.fn().mockResolvedValue([]);
+  const roles = vi.fn().mockResolvedValue([{ scopeType: 'team', scopeRefId: newId('tem'), roleCode: 'viewer' }]);
+  const service = createScopeService({
+    directoryRepository: {
+      getMemberById: vi.fn().mockResolvedValue({ id: memberId, deactivatedAt: null }),
+      listTeams: vi.fn().mockResolvedValue([team]),
+      listTeamsForMember: memberTeams,
+    } as unknown as CreateScopeServiceOptions['directoryRepository'],
+    rbacRepository: { listActiveRoleAssignments: roles } as unknown as CreateScopeServiceOptions['rbacRepository'],
+    audit: { record: audit },
+  });
+  const resolve = () =>
+    service.resolveRequestScope({ principalId: memberId, targetOrgId: orgId, targetTeamId, requestId: newId('req') });
+  await expect(resolve()).rejects.toMatchObject({ details: { problemCode: 'identity.scope_forbidden' } });
+  expect(audit).toHaveBeenCalledWith(
+    expect.objectContaining({ actorId: memberId }),
+    'identity.scope_switch_denied',
+    expect.objectContaining({ targetTeamId }),
+  );
+  memberTeams.mockResolvedValueOnce([team]);
+  await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
+  for (const [scopeType, scopeRefId] of [
+    ['team', targetTeamId],
+    ['organization', orgId],
+    ['platform', 'platform'],
+  ]) {
+    roles.mockResolvedValueOnce([{ scopeType, scopeRefId, roleCode: 'viewer' }]);
+    await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
+  }
+});

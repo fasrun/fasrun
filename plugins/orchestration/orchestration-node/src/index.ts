@@ -245,6 +245,8 @@ export interface ProactiveWorkService {
     readonly payload: EvaluateProactiveEventPayload;
     readonly requestId: string;
   }): Promise<ProactiveEventEvaluationResult>;
+  getObservation?(orgId: string, id: string): Promise<ProactiveObservationRecord | undefined>;
+  getRule?(orgId: string, id: string): Promise<ProactiveRuleRecord | undefined>;
   listObservations(
     orgId: string,
     filter?: { readonly teamId?: string; readonly status?: ProactiveObservationStatus },

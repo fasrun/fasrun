@@ -36,6 +36,7 @@ export function createSearchProviderRegistry(): SearchProviderExtensionPoint {
 
 export interface CreateUnifiedSearchServiceOptions {
   readonly repository: EntrySearchRepository;
+  readonly visibleTeams?: (orgId: string, principalId: string) => Promise<readonly string[] | undefined>;
   readonly authzCheck: SearchAuthzCheckFn;
   readonly providers?: readonly SearchProvider[];
 }
@@ -84,6 +85,7 @@ export function createUnifiedSearchService(options: CreateUnifiedSearchServiceOp
         return { query: '', totalCount: 0, groups: [] };
       }
 
+      const teams = await options.visibleTeams?.(input.orgId, input.principalId);
       const requestedTypeSet = input.entityTypes && input.entityTypes.length > 0 ? new Set(input.entityTypes) : null;
       const activeProviders = [...providers.values()].filter((p) => {
         if (!requestedTypeSet) return true;
@@ -110,6 +112,11 @@ export function createUnifiedSearchService(options: CreateUnifiedSearchServiceOp
         for (const item of batch) {
           assertMetadataOnlySearchPayload(item);
           // Strict content-exclusion gate before authz check (R-entry-005.S2).
+          if (
+            item.teamId &&
+            ((input.teamId && input.teamId !== item.teamId) || (teams && !teams.includes(item.teamId)))
+          )
+            continue;
           if (item.contentExcluded === true) continue;
           if (requestedTypeSet && !requestedTypeSet.has(item.entityType)) continue;
           const key = `${item.entityType}:${item.entityId}`;

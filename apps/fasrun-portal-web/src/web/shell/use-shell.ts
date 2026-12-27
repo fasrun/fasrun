@@ -22,8 +22,8 @@ export function useShell(initialAssistant: boolean, initialDirty: boolean) {
     setDirty(value);
   }, []);
   const guard = useCallback(
-    (run: () => void) => {
-      if (!dirtyRef.current) {
+    (run: () => void, additionalDirty = false) => {
+      if (!dirtyRef.current && !additionalDirty) {
         run();
         return;
       }

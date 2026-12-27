@@ -374,6 +374,28 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       requestId: newId('req'),
     });
 
+    const otherTeam = await directoryRepo.createTeam({
+      orgId: org.id,
+      name: '对照团队',
+      slug: 'other-team',
+      createdBy: 'sys',
+    });
+    await directoryRepo.addMemberToTeam({ orgId: org.id, teamId: team.id, memberId: member.id, createdBy: 'sys' });
+    const scopedLead = await directoryRepo.createMember({
+      orgId: org.id,
+      name: '仅本组负责人',
+      email: 'scoped@test.invalid',
+      createdBy: 'sys',
+    });
+    await authz.assignRole({
+      orgId: org.id,
+      memberId: scopedLead.id,
+      roleCode: 'team_lead',
+      scopeType: 'team',
+      scopeRefId: team.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+    });
     let nowMs = Date.parse('2026-12-15T02:00:00.000Z');
     let failExternalDelivery = false;
     const deliveredOutboxEntries: Array<{ id: string; urgent: boolean; notificationCount: number }> = [];
@@ -381,6 +403,13 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     const baseAuth = createIdentityAuthProvider({ authzService: authz });
     const testAuth: AuthService = {
       authenticate(token) {
+        if (token === 'tok-scoped')
+          return Promise.resolve({
+            principalId: scopedLead.id,
+            memberId: scopedLead.id,
+            orgId: org.id,
+            kind: 'member',
+          });
         if (token === 'tok-member') {
           return Promise.resolve({ principalId: member.id, memberId: member.id, orgId: org.id, kind: 'member' });
         }
@@ -447,6 +476,64 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect(customLimitRes.statusCode).toBe(200);
     expect(customLimitRes.json<{ maxPendingDecisions: number }>().maxPendingDecisions).toBe(2);
 
+    const sendScoped = (
+      url: string,
+      token: string,
+      selected?: string,
+      payload?: Record<string, unknown>,
+      method: 'GET' | 'POST' | 'PUT' = payload ? 'POST' : 'GET',
+    ) =>
+      host.backend.server.inject({
+        method,
+        url: '/api/' + url,
+        headers: { authorization: 'Bearer ' + token, ...(selected ? { 'x-fasrun-team-id': selected } : {}) },
+        ...(payload ? { payload } : {}),
+      });
+    const listLimits = 'entry/v1/team-pending-limits';
+    const guidelines = 'knowledge/v1/guidelines';
+    const adminRule = (slug: string, teamId: string | null) => ({
+      slug,
+      title: slug,
+      contentMarkdown: 'content',
+      teamId,
+    });
+    expect((await sendScoped('entry/v1/notifications', 'tok-scoped', otherTeam.id)).statusCode).toBe(403);
+    expect((await sendScoped('entry/v1/notifications', 'tok-scoped', team.id)).statusCode).toBe(200);
+    for (const [slug, id] of [
+      ['shared-rule', null],
+      ['a-rule', team.id],
+      ['b-rule', otherTeam.id],
+    ] as const) {
+      const out = await sendScoped(guidelines, 'tok-admin', undefined, adminRule(slug, id));
+      expect(out.statusCode, out.body).toBe(200);
+    }
+    const rules = await sendScoped(guidelines, 'tok-member');
+    expect(
+      rules
+        .json<{ items: { slug: string }[] }>()
+        .items.map((r) => r.slug)
+        .sort(),
+    ).toEqual(['a-rule', 'shared-rule']);
+    for (const url of [
+      guidelines + '?teamId=' + otherTeam.id,
+      'entry/v1/search?q=ab&teamId=' + otherTeam.id,
+      'orchestration/v1/proactive/rules?teamId=' + otherTeam.id,
+      'orchestration/v1/merge-assessments?teamId=' + otherTeam.id,
+    ]) {
+      expect((await sendScoped(url, 'tok-member')).statusCode, url).toBe(403);
+    }
+    for (const id of [otherTeam.id, null]) {
+      expect((await sendScoped(guidelines, 'tok-scoped', team.id, adminRule('denied', id))).statusCode).toBe(403);
+    }
+    expect((await sendScoped(guidelines, 'tok-scoped', team.id, adminRule('a-allowed', team.id))).statusCode).toBe(200);
+    for (const resource of ['processes', 'spec-templates'])
+      expect((await sendScoped('knowledge/v1/' + resource, 'tok-scoped', team.id, {})).statusCode).toBe(403);
+    const otherLimit = listLimits + '/' + otherTeam.id;
+    expect((await sendScoped(otherLimit, 'tok-admin', undefined, { memberCount: 2 }, 'PUT')).statusCode).toBe(200);
+    expect((await sendScoped(otherLimit, 'tok-scoped', team.id, { memberCount: 2 }, 'PUT')).statusCode).toBe(403);
+    expect((await sendScoped(otherLimit, 'tok-scoped', undefined, { memberCount: 2 }, 'PUT')).statusCode).toBe(403);
+    const limits = await sendScoped(listLimits, 'tok-member');
+    expect(limits.json<{ items: { teamId: string }[] }>().items.map((i) => i.teamId)).toEqual([team.id]);
     // 2. Create 2 pending todos with deadline 1 hour from now (reaches team cap of 2).
     const deadlineIso = new Date(nowMs + 60 * 60 * 1000).toISOString();
     const todo1 = await host.todoNotificationService.createTodo({
@@ -620,6 +707,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       actorId: member.id,
     });
     expect(reviewNotice.channelDeliveryStatus).toEqual({ workbench: 'delivered', email: 'pending' });
+    // Delivery is verified with a positive marker after all negative cases.
     // 9. SSE real-time stream receives newly published notification event immediately (< 1s).
     const sseAbort = new AbortController();
     const ssePromise = (async () => {
@@ -644,6 +732,26 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     }
     expect(host.entryEventStreamHub.getSubscriberCount(org.id)).toBe(1);
     failExternalDelivery = false;
+    host.entryEventStreamHub.publish(org.id, 'todo.updated', {
+      teamId: otherTeam.id,
+      assigneeMemberIds: [member.id],
+      todoId: 'cross-team',
+    });
+    host.entryEventStreamHub.publish(org.id, 'todo.updated', {
+      teamId: team.id,
+      assigneeMemberIds: [teamLead.id],
+      todoId: 'other-assignee',
+    });
+    host.entryEventStreamHub.publish(org.id, 'notification.created', {
+      recipientMemberId: teamLead.id,
+      title: 'other-recipient',
+    });
+    host.entryEventStreamHub.publish(org.id, 'execution.status', { teamId: otherTeam.id, status: 'outside' });
+    host.entryEventStreamHub.publish(org.id, 'todo.updated', {
+      teamId: team.id,
+      assigneeMemberIds: [member.id],
+      todoId: 'own-todo',
+    });
     await host.todoNotificationService.createNotification({
       orgId: org.id,
       recipientMemberId: member.id,
@@ -657,6 +765,8 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     const ssePayload = await ssePromise;
     sseAbort.abort();
     expect(ssePayload).toContain('event: notification.created');
+    expect(ssePayload).not.toMatch(/other-recipient|cross-team|other-assignee|outside/);
+    expect(ssePayload).toContain('own-todo');
     expect(ssePayload).toContain('SSE 实时通知');
 
     // 10. MCP tools entry.list_todos and entry.list_notifications match HTTP responses.

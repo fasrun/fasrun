@@ -82,7 +82,12 @@ class ScopeResponseError extends Error {
   }
 }
 const identity = '/api/identity/v1';
-async function snapshot(payload: JWTPayload, token: string, core: string | null): Promise<PortalAuthSession> {
+async function snapshot(
+  payload: JWTPayload,
+  token: string,
+  core: string | null,
+  initial = false,
+): Promise<PortalAuthSession> {
   const orgId = claim(payload.org_id);
   const memberId = claim(payload.member_id);
   const teamId = typeof payload.team_id === 'string' ? payload.team_id : null;
@@ -114,6 +119,22 @@ async function snapshot(payload: JWTPayload, token: string, core: string | null)
       get('/me/permissions' + (teamId ? '?teamId=' + encodeURIComponent(teamId) : '')),
     ]);
     scopes = accessible as AccessibleScopesResponse;
+    if (initial && !teamId) {
+      try {
+        const { preferences } = (await get('/me/preferences')) as { preferences?: { defaultTeamId?: string } };
+        const preferred = preferences?.defaultTeamId;
+        if (
+          preferred &&
+          scopes.workbenchScopes.some(
+            (o) => o.orgId === orgId && o.memberId === memberId && o.teams.some((t) => t.teamId === preferred),
+          )
+        ) {
+          return await snapshot({ ...payload, team_id: preferred }, token, core);
+        }
+      } catch {
+        // Preferences may disappear or become inaccessible between the two snapshots.
+      }
+    }
     const effective = access as MemberPermissionsResponse;
     if (effective.orgId !== orgId || effective.memberId !== memberId) throw new Error('Unexpected principal');
     roles = rolesFrom(effective.effective.roles);
@@ -415,7 +436,7 @@ export function registerOidc(
       )
         throw new Error('Invalid token binding');
       const token = claim(tokens.access_token);
-      const view = await snapshot(payload, token, core);
+      const view = await snapshot(payload, token, core, true);
       const age = Math.floor(Math.min(3600, payload.exp! - Date.now() / 1000, Number(tokens.expires_in ?? 300)));
       if (!(age > 0)) throw new Error('Expired token');
       if (sessions.size >= 4096) return reply.code(503).send();
@@ -449,12 +470,22 @@ export function registerOidc(
   server.post('/auth/scope', async (req, reply) => {
     const session = await current(req);
     if (!session) return reply.code(401).send();
-    const target = req.body as { orgId?: string; teamId?: string | null } | undefined;
+    const target = req.body as { orgId?: string; teamId?: string | null; surface?: 'admin' | 'workbench' } | undefined;
     const org = session.view.scopes.workbenchScopes.find((o) => o.orgId === target?.orgId);
     const teamId = target?.teamId ?? null;
     if (!org || (teamId === null ? !org.allTeamsOption : !org.teams.some((t) => t.teamId === teamId)))
       return reply.code(403).send();
-    if (org.orgId === session.view.orgId && teamId === session.view.teamId) return reply.code(204).send();
+    const respond = (view: PortalAuthSession) =>
+      target?.surface === 'admin' || target?.surface === 'workbench'
+        ? reply.code(200).send({
+            orgId: view.orgId,
+            teamId: view.teamId,
+            roles: view.roles,
+            permissions: view.permissions,
+            hasAdminAccess: view.roles.some(isAdminConsoleRole),
+          })
+        : reply.code(204).send();
+    if (org.orgId === session.view.orgId && teamId === session.view.teamId) return respond(session.view);
     if (!core) return reply.code(403).send();
     const previous = session.view;
     const { user, provider } = previous;
@@ -478,7 +509,7 @@ export function registerOidc(
       );
       if (teamId === null && !allowed?.allTeamsOption) return reply.code(403).send();
       session.view = next;
-      return reply.code(204).send();
+      return respond(next);
     } catch (error) {
       if (error instanceof ScopeResponseError && [401, 403].includes(error.status))
         return reply.code(error.status).send();

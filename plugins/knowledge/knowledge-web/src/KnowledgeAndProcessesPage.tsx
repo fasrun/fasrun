@@ -12,6 +12,9 @@ export interface KnowledgeAndProcessesPageProps {
   readonly onOpenWork?: (workId: string) => void;
   readonly state: KnowledgeWebStateSnapshot;
   readonly actions: KnowledgeWebActions;
+  readonly canEditShared?: boolean;
+  readonly currentTeamId?: string | null;
+  readonly teamNames?: ReadonlyMap<string, string>;
   readonly canEditKnowledge?: boolean;
   readonly teamName?: string;
   readonly onOpenRepo?: (repo: string) => void;
@@ -268,6 +271,9 @@ export function KnowledgeAndProcessesPage({
   state,
   actions,
   canEditKnowledge = false,
+  canEditShared = canEditKnowledge,
+  currentTeamId,
+  teamNames,
   teamName,
   onOpenWork,
   onOpenRepo,
@@ -313,7 +319,8 @@ export function KnowledgeAndProcessesPage({
   const repos = state.repoSettings.map((r) => r.repo),
     proposals = state.changeProposals ?? [],
     pending = proposals.filter((p) => p.status === 'proposed').length;
-  const write = canEditKnowledge ? actions : {};
+  const write = canEditKnowledge && canEditShared ? actions : {};
+  const guidelineSave = canEditKnowledge && (canEditShared || currentTeamId) ? actions.saveGuideline : undefined;
   const close = () => open(undefined);
   const edit = write.saveProcess ? (flow: Flow) => open({ mode: 'edit', flow }) : undefined;
   const tabs = [
@@ -353,7 +360,10 @@ export function KnowledgeAndProcessesPage({
           onClose={() => createRule(false)}
           teams={state.repoSettings}
           items={state.guidelines}
-          save={write.saveGuideline}
+          save={guidelineSave}
+          canEditShared={canEditShared}
+          currentTeamId={currentTeamId ?? null}
+          teamNames={teamNames}
         />
       ),
     },
@@ -379,6 +389,11 @@ export function KnowledgeAndProcessesPage({
             </span>
             <div>
               <h1 className="page-title">知识与工作流</h1>
+              {!canEditShared && (
+                <p role="note" className="wf-sub">
+                  组织共享的工作流、规格模板与规范只读，需组织级知识编辑权限。
+                </p>
+              )}
               <p className="page-subtitle">
                 工作流决定工作怎么走；项目约束与组织规范给 agent 作为上下文；规格模板决定规格的章节
               </p>
@@ -398,7 +413,7 @@ export function KnowledgeAndProcessesPage({
               变更提案 {pending} 条
             </button>
             {active === 'guidelines'
-              ? write.saveGuideline && (
+              ? guidelineSave && (
                   <button className="btn btn-primary" onClick={() => createRule(true)}>
                     <Plus size={15} />
                     新建规范

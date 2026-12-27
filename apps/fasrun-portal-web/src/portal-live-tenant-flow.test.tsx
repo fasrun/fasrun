@@ -65,6 +65,8 @@ it.each(['light', 'dark'] as const)(
       id,
       orgId: org.orgId,
       recipientMemberId: org.memberId,
+      teamId: index === 2 ? 'team-b' : 'team-a',
+      teamName: index === 2 ? '第二组' : '核心研发组',
       title: '订单更新 ' + id,
       summary: '已受理',
       workId: 'wrk_1',
@@ -96,6 +98,14 @@ it.each(['light', 'dark'] as const)(
       'fetch',
       vi.fn((url: string, options: RequestInit) => {
         called.push(url);
+        if (url === '/auth/scope')
+          return respond({
+            orgId: org.orgId,
+            teamId: null,
+            permissions: ['work.view'],
+            roles: ['viewer'],
+            hasAdminAccess: false,
+          });
         if (url === '/portal-ready') {
           expect(options).toMatchObject({ cache: 'no-store', credentials: 'omit', redirect: 'error' });
           if (!readiness) return Promise.reject(new TypeError('Offline'));
@@ -179,7 +189,7 @@ it.each(['light', 'dark'] as const)(
               teamId: active.teamId,
               ...(assistantReady
                 ? { status: 'ready', models: [{ provider: 'openai', modelId: 'alpha' }] }
-                : { status: 'unconfigured' }),
+                : { status: active.teamId ? 'unconfigured' : 'select-team' }),
             });
           if (path.endsWith('/assistant/messages')) {
             if (body.conversationId) followUp = body.conversationId + '-' + body.surface;
@@ -387,7 +397,7 @@ it.each(['light', 'dark'] as const)(
                           personalSubscriptionLoggedIn: false,
                         },
                       ],
-                      teamIds: ['team-a'],
+                      teamIds: ['team-a', 'team-b'],
                       owned: true,
                       ownerName: '节点维护人',
                       version: '1.2.0',
@@ -1101,6 +1111,7 @@ it.each(['light', 'dark'] as const)(
 
       window.history.replaceState(null, '', previousUrl);
       await render('/knowledge');
+      expect(get('page-knowledge-processes')?.textContent).toContain('需组织级知识编辑权限');
       expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
       await press(el.querySelector('.simulate-route'));
       expect(el.querySelector('.route-simulator')).toBeTruthy();
@@ -1147,6 +1158,9 @@ it.each(['light', 'dark'] as const)(
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
       expect(drawer.textContent).toContain('暂无未读通知');
       await render('/notifications');
+      expect(get('page-notifications')?.textContent).toContain('第二组');
+      await press(get('page-notifications')?.querySelector<HTMLElement>('[aria-label="通知范围"] button'));
+      expect(get('page-notifications')?.textContent).not.toContain('第二组');
       expect(get('page-notifications')?.textContent).not.toMatch(/外部组织私信|其他收件人/);
       expect(get('topbar-notifications-btn')?.getAttribute('aria-label')).toContain('0 条未读');
       await press(get('notif-save-n1'));
@@ -1515,7 +1529,7 @@ it.each(['light', 'dark'] as const)(
         await Promise.resolve();
       });
       expect(get('page-member-machines')?.textContent).toContain('runner-orders');
-      for (const label of ['调度匹配预检', '排空中', 'Codex 1', '1/3', '3/23'])
+      for (const label of ['调度匹配预检', '排空中', 'Codex 1', '1/3', '3/23', '共享 2 个团队'])
         expect(get('page-member-machines')?.textContent).toContain(label);
       for (const page of ['analytics', 'costs', 'activity']) {
         await act(async () => {
@@ -1619,6 +1633,28 @@ it.each(['light', 'dark'] as const)(
       await accessible();
       await click('确认变更');
       expect(get('page-admin-security-policies')?.textContent).toContain('组织自主等级上限 · L3');
+      const replaced = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
+      try {
+        const scopes = { ...tenant.scopes, workbenchScopes: [{ ...org, allTeamsOption: true }] };
+        active = { ...tenant, teamId: null, teamName: null, scopes: { ...scopes, currentTeamId: null } };
+        await render('/agent');
+        const select = get('agent-page')?.querySelector<HTMLElement>('.gw-setup-foot button');
+        expect(select?.textContent).toContain('核心研发组');
+        await press(select);
+        expect(replaced).toHaveBeenLastCalledWith('/agent');
+        active = { ...tenant, scopes };
+        await render('/');
+        await press(get('scope-switcher-trigger'));
+        expect(get('scope-option-org-a-team-a')?.textContent).toContain('待办');
+        await render('/admin/integrations');
+        await press(get('scope-switcher-trigger'));
+        await press(get('scope-option-org-a-all'));
+        expect(replaced).toHaveBeenLastCalledWith('/');
+        expect(sessionStorage.getItem('fasrun.switchedScope')).toContain('"fallback":true');
+      } finally {
+        replaced.mockRestore();
+        sessionStorage.removeItem('fasrun.switchedScope');
+      }
       const other = { ...org, orgId: 'org-b', name: '第二组织', memberId: 'member-b', teams: [], allTeamsOption: true };
       active = {
         ...tenant,

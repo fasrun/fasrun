@@ -4,6 +4,9 @@ import type { SearchResultItem } from '@fasrun/plugin-entry-common';
 import type { SearchProvider } from '@fasrun/plugin-entry-node';
 
 export function createConnectRepoSearchProvider(deps: {
+  readonly visibleRepos?: (
+    query: Parameters<SearchProvider['search']>[0],
+  ) => Promise<ReadonlyMap<string, string | null> | undefined>;
   readonly listIntegrations: (
     orgId: string,
   ) => Promise<readonly ExternalIntegration[]> | readonly ExternalIntegration[];
@@ -14,11 +17,13 @@ export function createConnectRepoSearchProvider(deps: {
     async search(query) {
       const q = query.query.trim().toLowerCase();
       if (!q) return [];
+      const visible = await deps.visibleRepos?.(query);
       const integrations = await deps.listIntegrations(query.orgId);
       const results: SearchResultItem[] = [];
       for (const integration of integrations) {
         if (integration.disabledAt !== null) continue;
         for (const repoName of integration.scope) {
+          if (visible && !visible.has(repoName)) continue;
           const lowerRepo = repoName.toLowerCase();
           const lowerName = integration.name.toLowerCase();
           const score =
@@ -36,7 +41,7 @@ export function createConnectRepoSearchProvider(deps: {
             code: repoName,
             title: `${repoName} (${integration.name})`,
             status: integration.healthStatus,
-            teamId: null,
+            teamId: visible?.get(repoName) ?? null,
             requiredPermission: 'work.view',
             contentExcluded: false,
             score,

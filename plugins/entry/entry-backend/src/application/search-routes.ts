@@ -8,6 +8,7 @@ const VALID_TYPE_SET: ReadonlySet<string> = new Set(SEARCH_ENTITY_TYPES);
 export interface RegisterEntrySearchRoutesOptions {
   readonly prefix?: string;
   readonly searchService: UnifiedSearchService;
+  canViewTeam?: (request: FastifyRequest, teamId: string) => Promise<boolean>;
   teamScope?: (request: FastifyRequest) => string | null | undefined;
 }
 
@@ -31,7 +32,12 @@ export function registerEntrySearchRoutes(server: FastifyInstance, options: Regi
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const query = request.query as { q?: string; types?: string; teamId?: string; limit?: string };
       const scope = options.teamScope?.(request);
-      if (scope && query.teamId && scope !== query.teamId) return reply.status(403).send();
+      if (
+        query.teamId &&
+        ((scope && scope !== query.teamId) ||
+          (options.canViewTeam && !(await options.canViewTeam(request, query.teamId))))
+      )
+        return reply.status(403).send();
       const teamId = scope ?? query.teamId;
       const rawTypes = query.types
         ? query.types

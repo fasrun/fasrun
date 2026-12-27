@@ -314,7 +314,9 @@ export function ScopeSwitcher({
                           fontWeight: isOrgSelected && currentTeamId === null ? 600 : 400,
                         }}
                       >
-                        <span>{msg('全部团队')}</span>
+                        <span>
+                          {msg('全部团队')} {isOrgSelected && teamHint?.(null)}
+                        </span>
                         <span style={{ fontSize: '11px', opacity: 0.85 }}>
                           {org.orgRoles.length > 0
                             ? formatRoleListZh(org.orgRoles).split(' · ').map(msg).join(' · ')
@@ -350,7 +352,9 @@ export function ScopeSwitcher({
                             fontWeight: selected ? 600 : 400,
                           }}
                         >
-                          <span>{team.name}</span>
+                          <span>
+                            {team.name} {isOrgSelected && teamHint?.(team.teamId)}
+                          </span>
                           <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
                             {formatRoleListZh(team.roles).split(' · ').map(msg).join(' · ')}
                           </span>

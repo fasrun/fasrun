@@ -62,6 +62,7 @@ export interface CreateTodoNotificationServiceOptions {
   ) => Promise<void>;
   readonly repository: EntryTodoNotificationRepository;
   readonly audit: AuditService;
+  readonly notificationTeam?: (orgId: string, workId: string) => Promise<string | null | undefined>;
   readonly eventHub?: EntryEventStreamHub;
   readonly channelSync?: ExternalChannelSyncAdapter;
   readonly outboxDelivery?: OutboxChannelDeliveryAdapter;
@@ -169,6 +170,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
       options.eventHub?.publish(input.orgId, 'todo.updated', {
         action: 'created',
+        teamId: created.teamId,
+        assigneeMemberIds: created.assigneeMemberIds,
         todoId: created.id,
         workId: created.workId,
         gateId: created.gateId,
@@ -177,6 +180,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       options.eventHub?.publish(input.orgId, 'todo.count_changed', {
         teamId: created.teamId,
         delta: 1,
+        assigneeMemberIds: created.assigneeMemberIds,
       });
 
       return created;
@@ -321,36 +325,43 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         },
       );
 
-      options.eventHub?.publish(input.orgId, 'todo.updated', {
-        action: 'resolved',
-        gateId: primary.gateId,
-        workId: primary.workId,
-        resolvedBy: input.actorId,
-        resolvedByName: input.actorName,
-        resolvedChannel: input.channel,
-        todoIds: outcome.todos.map((t) => t.id),
-      });
-      options.eventHub?.publish(input.orgId, 'todo.count_changed', {
-        teamId: primary.teamId,
-        delta: -outcome.todos.length,
-      });
-
+      // One gate may close multiple todos with different audiences.
+      for (const row of outcome.todos) {
+        const route = { teamId: row.teamId, assigneeMemberIds: row.assigneeMemberIds };
+        options.eventHub?.publish(input.orgId, 'todo.updated', {
+          ...route,
+          action: 'resolved',
+          gateId: row.gateId,
+          workId: row.workId,
+          resolvedBy: input.actorId,
+          resolvedByName: input.actorName,
+          resolvedChannel: input.channel,
+          todoIds: [row.id],
+        });
+        options.eventHub?.publish(input.orgId, 'todo.count_changed', { ...route, delta: -1 });
+      }
       return { resolvedTodos: outcome.todos, syncResults };
     },
 
     async invalidateGateTodos(input) {
-      const count = await options.repository.invalidateGateTodos(input.orgId, input.gateId, clock());
+      const affected: TodoItem[] = [];
+      const count = await options.repository.invalidateGateTodos(input.orgId, input.gateId, clock(), (rows) =>
+        affected.push(...rows),
+      );
       if (count > 0) {
         await options.audit.record(
           { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
           'entry.todo_invalidated',
           { gateId: input.gateId, count, reason: input.reason },
         );
-        options.eventHub?.publish(input.orgId, 'todo.updated', {
-          action: 'invalidated',
-          gateId: input.gateId,
-          count,
-        });
+        for (const row of affected)
+          options.eventHub?.publish(input.orgId, 'todo.updated', {
+            action: 'invalidated',
+            teamId: row.teamId,
+            assigneeMemberIds: row.assigneeMemberIds,
+            gateId: input.gateId,
+            count: 1,
+          });
       }
       return count;
     },
@@ -442,6 +453,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
             );
             options.eventHub?.publish(input.orgId, 'todo.updated', {
               action: 'escalated',
+              teamId: escalated.teamId,
+              assigneeMemberIds: escalated.assigneeMemberIds,
               level: 1,
               todoId: todo.id,
               escalatedToMemberIds: teamLeads,
@@ -491,6 +504,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
             );
             options.eventHub?.publish(input.orgId, 'todo.updated', {
               action: 'escalated',
+              teamId: escalated.teamId,
+              assigneeMemberIds: escalated.assigneeMemberIds,
               level: 2,
               todoId: todo.id,
               escalatedToMemberIds: orgAdmins,
@@ -552,7 +567,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         });
       }
 
+      const teamId = created.workId ? await options.notificationTeam?.(input.orgId, created.workId) : undefined;
       options.eventHub?.publish(input.orgId, 'notification.created', {
+        ...(teamId ? { teamId } : {}),
         notificationId: created.id,
         recipientMemberId: created.recipientMemberId,
         topic: created.topic,
@@ -771,6 +788,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         );
         options.eventHub?.publish(input.orgId, 'todo.updated', {
           action: 'reassigned',
+          teamId: updated.teamId,
           todoId: updated.id,
           workId: updated.workId,
           gateId: updated.gateId,

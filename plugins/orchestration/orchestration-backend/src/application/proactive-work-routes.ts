@@ -13,6 +13,7 @@ import {
 } from '@fasrun/plugin-orchestration-common';
 import type { ProactiveWorkService } from '@fasrun/plugin-orchestration-node';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { managementScope, type ManagementScope } from './management-scope.js';
 import { ZodError } from 'zod';
 
 function sendProactiveError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -56,7 +57,7 @@ function sendProactiveError(reply: FastifyReply, error: unknown): FastifyReply {
 
 export function registerProactiveWorkRoutes(
   server: FastifyInstance,
-  options: { readonly prefix?: string; readonly proactiveWorkService: ProactiveWorkService },
+  options: ManagementScope & { readonly prefix?: string; readonly proactiveWorkService: ProactiveWorkService },
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
   const svc = options.proactiveWorkService;
@@ -75,7 +76,9 @@ export function registerProactiveWorkRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await svc.listPolicies(principal.orgId);
+      const scope = await managementScope(request, options);
+      if (scope.forbidden) return reply.status(403).send();
+      const items = (await svc.listPolicies(principal.orgId)).filter(scope.policy);
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -96,6 +99,11 @@ export function registerProactiveWorkRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = UpsertProactivePolicyInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        if (payload.scopeType === 'organization' && payload.scopeRefId !== principal.orgId)
+          return reply.status(403).send();
+        const teamId = payload.scopeType === 'team' ? payload.scopeRefId : null;
+        if (scope.forbidden || !(await scope.write('automation.manage', teamId))) return reply.status(403).send();
         const principalRoles = (principal as { roles?: readonly string[] }).roles ?? [];
         const policy = await svc.upsertPolicy({
           orgId: principal.orgId,
@@ -125,8 +133,12 @@ export function registerProactiveWorkRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const query = request.query as { teamId?: string };
-      const items = await svc.listRules(principal.orgId, query.teamId ? { teamId: query.teamId } : undefined);
+
+      const scope = await managementScope(request, options);
+      if (scope.forbidden) return reply.status(403).send();
+      const items = (await svc.listRules(principal.orgId, scope.teamId ? { teamId: scope.teamId } : undefined)).filter(
+        scope.includes,
+      );
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -147,6 +159,9 @@ export function registerProactiveWorkRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = CreateProactiveRuleInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        const teamId = payload.teamId;
+        if (scope.forbidden || !(await scope.write('automation.manage', teamId))) return reply.status(403).send();
         const rule = await svc.createRule({
           orgId: principal.orgId,
           payload,
@@ -177,6 +192,13 @@ export function registerProactiveWorkRoutes(
       try {
         const params = request.params as { id: string };
         const payload = UpdateProactiveRuleInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        const record = svc.getRule
+          ? await svc.getRule(principal.orgId, params.id)
+          : (await svc.listRules(principal.orgId)).find((r) => r.id === params.id);
+        if (!record) return reply.status(404).send();
+        const teamId = record.teamId;
+        if (scope.forbidden || !(await scope.write('automation.manage', teamId))) return reply.status(403).send();
         const rule = await svc.updateRule({
           orgId: principal.orgId,
           ruleId: params.id,
@@ -208,6 +230,9 @@ export function registerProactiveWorkRoutes(
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const payload = EvaluateProactiveEventInputSchema.parse(request.body);
+          const scope = await managementScope(request, options);
+          const teamId = payload.teamId;
+          if (scope.forbidden || !(await scope.write('automation.manage', teamId))) return reply.status(403).send();
           const evaluation = await svc.evaluateIncomingEvent({
             orgId: principal.orgId,
             payload,
@@ -239,10 +264,14 @@ export function registerProactiveWorkRoutes(
         query.status && (PROACTIVE_OBSERVATION_STATUSES as readonly string[]).includes(query.status)
           ? (query.status as ProactiveObservationStatus)
           : undefined;
-      const items = await svc.listObservations(principal.orgId, {
-        ...(query.teamId ? { teamId: query.teamId } : {}),
-        ...(status ? { status } : {}),
-      });
+      const scope = await managementScope(request, options);
+      if (scope.forbidden) return reply.status(403).send();
+      const items = (
+        await svc.listObservations(principal.orgId, {
+          ...(scope.teamId ? { teamId: scope.teamId } : {}),
+          ...(status ? { status } : {}),
+        })
+      ).filter(scope.includes);
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -264,6 +293,13 @@ export function registerProactiveWorkRoutes(
       try {
         const params = request.params as { id: string };
         const payload = ConvertProactiveObservationInputSchema.parse(request.body ?? {});
+        const scope = await managementScope(request, options);
+        const record = svc.getObservation
+          ? await svc.getObservation(principal.orgId, params.id)
+          : (await svc.listObservations(principal.orgId)).find((r) => r.id === params.id);
+        if (!record) return reply.status(404).send();
+        const teamId = record.teamId;
+        if (scope.forbidden || !(await scope.write('automation.manage', teamId))) return reply.status(403).send();
         const result = await svc.convertObservation({
           orgId: principal.orgId,
           observationId: params.id,
@@ -295,6 +331,13 @@ export function registerProactiveWorkRoutes(
       try {
         const params = request.params as { id: string };
         const payload = IgnoreProactiveObservationInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        const record = svc.getObservation
+          ? await svc.getObservation(principal.orgId, params.id)
+          : (await svc.listObservations(principal.orgId)).find((r) => r.id === params.id);
+        if (!record) return reply.status(404).send();
+        const teamId = record.teamId;
+        if (scope.forbidden || !(await scope.write('automation.manage', teamId))) return reply.status(403).send();
         const observation = await svc.ignoreObservation({
           orgId: principal.orgId,
           observationId: params.id,

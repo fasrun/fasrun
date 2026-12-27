@@ -171,11 +171,19 @@ export function installRouteAuthGuard(server: FastifyInstance, auth: AuthService
     request.fasrunPrincipal = principal;
 
     if (auth.authorize) {
+      // Only use the authenticated scope resolved by the host's preceding guard, never client headers.
+      const scope = (
+        request as FastifyRequest & { fasrunScope?: { orgId: string; memberId: string; teamId?: string | null } }
+      ).fasrunScope;
+      const teamId =
+        scope && scope.orgId === principal.orgId && scope.memberId === (principal.memberId ?? principal.principalId)
+          ? scope.teamId
+          : undefined;
       const decision = await auth.authorize({
         principal,
         permission: decl.permission,
-        scopeType: 'organization',
-        scopeId: principal.orgId,
+        scopeType: teamId ? 'team' : 'organization',
+        scopeId: teamId ?? principal.orgId,
       });
       if (!decision.allowed) {
         throw new FasrunError(

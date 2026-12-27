@@ -62,6 +62,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     };
     const legacy = {
       ...state.repoSettings[1]!,
+      connector: configured.connector,
       repo: 'org/legacy',
       activeWorksCount: 0,
       teamName: 'Beta',
@@ -124,6 +125,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       });
     try {
       expect(document.querySelectorAll('.repo-kpis article')).toHaveLength(4);
+      expect(find('.repo-table').textContent).toContain('组织连接器 · 共享 2 仓');
       expect(find('.repo-kpis').textContent).toContain('1 已配 Fasfile · 1 待存量接入');
       act(() => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }));
@@ -302,7 +304,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(5);
       expect(panel.textContent).toContain('规格 AGY · 编码 Codex');
       expect(panel.textContent).toContain('沿用默认策略');
-      expect(Array.from(panel.querySelectorAll('tbody tr td:first-child .pill'), (el) => el.textContent)).toEqual(
+      expect(panel.textContent).toContain('组织共享');
+      expect(Array.from(panel.querySelectorAll('tbody tr td:first-child .pill.mono'), (el) => el.textContent)).toEqual(
         Array(5).fill('v1.0'),
       );
       expect(panel.querySelector('.mini-step-dot.system')?.textContent).toBe('接收');

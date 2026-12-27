@@ -7,6 +7,7 @@ import {
 } from '@fasrun/plugin-orchestration-common';
 import type { RiskGradedMergeService } from '@fasrun/plugin-orchestration-node';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { managementScope, type ManagementScope } from './management-scope.js';
 import { ZodError } from 'zod';
 
 function sendRiskMergeError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -50,7 +51,7 @@ function sendRiskMergeError(reply: FastifyReply, error: unknown): FastifyReply {
 
 export function registerRiskMergeRoutes(
   server: FastifyInstance,
-  options: { readonly prefix?: string; readonly riskGradedMergeService: RiskGradedMergeService },
+  options: ManagementScope & { readonly prefix?: string; readonly riskGradedMergeService: RiskGradedMergeService },
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
   const svc = options.riskGradedMergeService;
@@ -69,7 +70,9 @@ export function registerRiskMergeRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await svc.listRules(principal.orgId);
+      const scope = await managementScope(request, options);
+      if (scope.forbidden) return reply.status(403).send();
+      const items = (await svc.listRules(principal.orgId)).filter(scope.policy);
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -90,6 +93,11 @@ export function registerRiskMergeRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = UpsertMergeAutoRuleInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        if (payload.scopeType === 'organization' && payload.scopeRefId !== principal.orgId)
+          return reply.status(403).send();
+        const teamId = payload.scopeType === 'team' ? payload.scopeRefId : null;
+        if (scope.forbidden || !(await scope.write('merge.auto_rule', teamId))) return reply.status(403).send();
         const roles = (principal as { roles?: readonly string[] }).roles ?? [];
         const rule = await svc.upsertRule({
           orgId: principal.orgId,
@@ -120,10 +128,14 @@ export function registerRiskMergeRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const query = request.query as { teamId?: string; workId?: string };
-      const items = await svc.listAssessments(principal.orgId, {
-        ...(query.teamId ? { teamId: query.teamId } : {}),
-        ...(query.workId ? { workId: query.workId } : {}),
-      });
+      const scope = await managementScope(request, options);
+      if (scope.forbidden) return reply.status(403).send();
+      const items = (
+        await svc.listAssessments(principal.orgId, {
+          ...(scope.teamId ? { teamId: scope.teamId } : {}),
+          ...(query.workId ? { workId: query.workId } : {}),
+        })
+      ).filter(scope.includes);
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -144,6 +156,11 @@ export function registerRiskMergeRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = EvaluateMergeRiskInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        const teamId = payload.teamId;
+        if (scope.forbidden || !(await scope.write('merge.auto_rule', teamId))) return reply.status(403).send();
+        if (options.matchesWorkTeam && !(await options.matchesWorkTeam(principal.orgId, payload.workId, teamId)))
+          return reply.status(403).send();
         const result = await svc.evaluatePullRequest({
           orgId: principal.orgId,
           payload,
@@ -174,6 +191,11 @@ export function registerRiskMergeRoutes(
       try {
         const params = request.params as { id: string };
         const payload = RecordMergeOutcomeTrackingInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        const record = (await svc.listAssessments(principal.orgId)).find((r) => r.id === params.id);
+        if (!record) return reply.status(404).send();
+        const teamId = record.teamId;
+        if (scope.forbidden || !(await scope.write('merge.auto_rule', teamId))) return reply.status(403).send();
         const assessment = await svc.recordOutcomeTracking({
           orgId: principal.orgId,
           assessmentId: params.id,

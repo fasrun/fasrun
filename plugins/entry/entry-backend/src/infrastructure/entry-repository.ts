@@ -163,7 +163,7 @@ export interface EntryTodoNotificationRepository {
     readonly resolutionPayload: Readonly<Record<string, unknown>>;
     readonly now: Date;
   }): Promise<AtomicGateResolutionOutcome>;
-  invalidateGateTodos(orgId: string, gateId: string, now: Date): Promise<number>;
+  invalidateGateTodos(orgId: string, gateId: string, now: Date, collect?: (rows: TodoItem[]) => void): Promise<number>;
   markTodoReminded(orgId: string, todoId: string, now: Date): Promise<TodoItem | undefined>;
   escalateTodo(input: {
     readonly orgId: string;
@@ -361,7 +361,7 @@ export function createEntryTodoNotificationRepository(
       });
     },
 
-    async invalidateGateTodos(orgId, gateId, now) {
+    async invalidateGateTodos(orgId, gateId, now, collect) {
       return database.withOrg(orgId, async (tx) => {
         const updated = await tx
           .update(todoItem)
@@ -372,6 +372,7 @@ export function createEntryTodoNotificationRepository(
           })
           .where(and(eq(todoItem.orgId, orgId), eq(todoItem.gateId, gateId), eq(todoItem.status, 'pending')))
           .returning();
+        collect?.(updated.map(toTodo));
         return updated.length;
       });
     },

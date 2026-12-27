@@ -880,6 +880,38 @@ function Workspace({
     setSettingsTab(tab);
     navigate('/settings');
   };
+  const assistantDirty = useRef(false);
+  const onAssistantDirty = useCallback((value: boolean) => {
+    assistantDirty.current = value;
+  }, []);
+  const canStayInAdmin = useRef<(path: string, permissions: string[]) => boolean>(() => false);
+  useEffect(() => {
+    if (!authSession) return;
+    try {
+      const key = 'fasrun.switchedScope';
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return;
+      sessionStorage.removeItem(key);
+      const saved = JSON.parse(raw) as {
+        orgId: string;
+        teamId: string | null;
+        sub: string;
+        fallback: boolean;
+        until: number;
+      };
+      if (
+        saved.until > Date.now() &&
+        saved.sub === authSession.user.sub &&
+        saved.orgId === authSession.orgId &&
+        saved.teamId === authSession.teamId
+      ) {
+        const name = authSession.teamName ?? authSession.orgName + ' · 全部团队';
+        notify('已切换至「' + name + '」' + (saved.fallback ? '，已返回工作台概览' : ''), 'success');
+      }
+    } catch {
+      /* Storage may be disabled. */
+    }
+  }, [authSession, notify]);
   const switching = useRef(false);
   const [scopePending, setScopePending] = useState(false);
   const switchSession = useCallback(
@@ -888,16 +920,30 @@ function Workspace({
       switching.current = true;
       setScopePending(true);
       const target = { orgId, teamId };
-      const destination = window.location.pathname === '/works/detail' ? '/works' : window.location.pathname;
+      const fromAdmin = currentPath.startsWith('/admin/');
+      const destination = currentPath === '/works/detail' ? '/works' : currentPath;
       try {
         const response = await fetch('/auth/scope', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(target),
+          body: JSON.stringify(fromAdmin ? { ...target, surface: 'admin' } : target),
         });
-        await response.text();
+        const body = await response.text();
         if (response.ok) {
-          window.location.replace(destination);
+          let fallback = fromAdmin;
+          if (fromAdmin && body) {
+            const next = JSON.parse(body) as { permissions: string[]; hasAdminAccess: boolean };
+            fallback = !next.hasAdminAccess || !canStayInAdmin.current(workspaceRoute(destination), next.permissions);
+          }
+          try {
+            sessionStorage.setItem(
+              'fasrun.switchedScope',
+              JSON.stringify({ ...target, fallback, sub: authSession.user.sub, until: Date.now() + 60000 }),
+            );
+          } catch {
+            /* Continue switching without a toast. */
+          }
+          window.location.replace(fallback ? '/' : destination);
           return;
         }
         if (response.status === 401) {
@@ -932,7 +978,7 @@ function Workspace({
       switching.current = false;
       setScopePending(false);
     },
-    [authSession, notify, msg],
+    [authSession, notify, msg, currentPath],
   );
   useEffect(() => {
     if (!authSession) return;
@@ -980,7 +1026,7 @@ function Workspace({
           }
           window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
         }
-      });
+      }, assistantDirty.current);
     },
     [syncBrowserUrl, guard, dismiss, authSession, switchSession],
   );
@@ -1900,6 +1946,13 @@ function Workspace({
     () => (live ? createAssistantClient(authSession, 'workbench', true) : undefined),
     [live, authSession],
   );
+  canStayInAdmin.current = (path, permissions) => {
+    const grants = navigationPermissions(permissions);
+    const nav = path.startsWith('/admin/platform/')
+      ? registry.getVisiblePlatformNavItems(grants)
+      : registry.getVisibleNavItems('admin', grants);
+    return nav.some((i) => i.path === path);
+  };
   const adminNavItems = (
     platformOnly
       ? registry.getVisiblePlatformNavItems(navPermissions)
@@ -2142,7 +2195,12 @@ function Workspace({
   });
   const workspace = {
     teamHint: (id: string | null) => {
-      if (live) return '';
+      if (live) {
+        if (id !== teamId) return '';
+        const count = portalScopes.workbenchScopes.find((o) => o.orgId === orgId)?.teams.length ?? 0;
+        const summaryText = counts ? '待办 ' + counts.pendingTodos + ' · 节点 ' + machineCount : '';
+        return id ? summaryText : '聚合 ' + count + ' 个团队' + (summaryText ? ' · ' + summaryText : '');
+      }
       if (!admin)
         return (
           msg('待办 ') +
@@ -2152,15 +2210,14 @@ function Workspace({
       const nodes = XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (!id || n.teamIds.includes(id)));
       return nodes.filter((n) => ['busy', 'online'].includes(n.status)).length + '/' + nodes.length + msg(' 节点');
     },
-    ...(admin && !platformOnly && persona.permissions.has('team.manage')
-      ? { onCreateTeam: () => notify(msg('创建新团队 / 工作空间 · 请联系组织管理员配置团队成员与权限。'), 'info') }
+    ...(!platformOnly && (persona.permissions.has('team.manage') || persona.permissions.has('org.manage'))
+      ? { onCreateTeam: () => navigate('/admin/members') }
       : {}),
     scopes: live
       ? {
           ...portalScopes,
-          adminScopes: portalScopes.adminScopes.some((o) => o.orgId === orgId)
-            ? portalScopes.adminScopes
-            : portalScopes.workbenchScopes,
+          // Selecting a workspace without console access returns to its workbench.
+          adminScopes: portalScopes.workbenchScopes,
         }
       : platformOnly
         ? { ...portalScopes, adminScopes: [], workbenchScopes: [] }
@@ -2456,6 +2513,9 @@ function Workspace({
         key={draftScope}
         session={live ? authSession : undefined}
         query={destinationQuery}
+        teams={portalScopes.workbenchScopes.find((o) => o.orgId === orgId)?.teams ?? []}
+        onSelectTeam={(id) => handleSelectScope(orgId, id)}
+        onDraftChange={onAssistantDirty}
         revision={assistantRevision}
         client={assistantClient}
         open={agentActive || panel === 'assistant'}

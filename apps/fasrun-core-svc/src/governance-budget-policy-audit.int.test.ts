@@ -74,6 +74,18 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       slug: 'pay-gov',
       createdBy: 'sys',
     });
+    const otherTeam = await directoryRepo.createTeam({
+      orgId: orgA.id,
+      name: '其他组',
+      slug: 'budget-other',
+      createdBy: 'sys',
+    });
+    const otherLead = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '其他组负责人',
+      email: 'other@gov.test',
+      createdBy: 'sys',
+    });
     const projectId = newId('prj');
 
     const budgetAdmin = await directoryRepo.createMember({
@@ -115,6 +127,8 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
 
     for (const [memberId, roleCode, scopeType, scopeRefId] of [
       [budgetAdmin.id, 'budget_admin', 'organization', orgA.id],
+      [teamLead.id, 'team_lead', 'team', teamA.id],
+      [otherLead.id, 'team_lead', 'team', otherTeam.id],
       [teamLead.id, 'team_lead', 'organization', orgA.id],
       [secAdmin1.id, 'security_admin', 'organization', orgA.id],
       [secAdmin2.id, 'security_admin', 'organization', orgA.id],
@@ -350,6 +364,12 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     const pendingTodos = await host.todoNotificationService.listTodos({ orgId: orgA.id, status: 'pending' });
     expect(pendingTodos.some((t) => t.kind === 'release_approval' && t.gateId === blockedEval.releaseId)).toBe(true);
 
+    expect(
+      pendingTodos
+        .find((t) => t.gateId === blockedEval.releaseId)
+        ?.assigneeMemberIds.slice()
+        .sort(),
+    ).toEqual([teamLead.id, budgetAdmin.id].sort());
     const approveReleaseRes = await host.backend.server.inject({
       method: 'POST',
       url: `/api/governance/v1/budget-releases/${blockedEval.releaseId!}/decide`,

@@ -5,6 +5,7 @@ import {
   formatDelegatedActorDisplay,
   type DocCategory,
   type TodoResolutionChannel,
+  type NotificationItem,
   type TodoItem,
   type TodoStatus,
 } from '@fasrun/plugin-entry-common';
@@ -17,6 +18,9 @@ export interface RegisterEntryDocsRoutesOptions {
 }
 
 export interface RegisterEntryTodoNotificationRoutesOptions {
+  visibleTeams?: (request: FastifyRequest) => Promise<readonly string[] | undefined>;
+  canManageTeam?: (request: FastifyRequest, teamId: string) => Promise<boolean>;
+  decorateNotifications?: (orgId: string, items: readonly NotificationItem[]) => Promise<readonly NotificationItem[]>;
   canViewTeam?: (request: FastifyRequest, teamId: string) => Promise<boolean>;
   decorateTodos?: (orgId: string, items: readonly TodoItem[]) => Promise<unknown[]>;
   readonly prefix?: string;
@@ -219,12 +223,13 @@ export function registerEntryTodoNotificationRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const query = request.query as { unreadOnly?: string; savedOnly?: string };
-      const items = await svc.listNotifications({
+      const rows = await svc.listNotifications({
         orgId: principal.orgId,
         recipientMemberId: principal.memberId ?? principal.principalId,
         unreadOnly: query.unreadOnly === 'true',
         savedOnly: query.savedOnly === 'true',
       });
+      const items = options.decorateNotifications ? await options.decorateNotifications(principal.orgId, rows) : rows;
       const unreadCount = items.filter((item) => item.readAt === null).length;
       return reply.status(200).send({ items, unreadCount });
     },
@@ -348,7 +353,11 @@ export function registerEntryTodoNotificationRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await svc.listTeamPendingLimits(principal.orgId);
+      const scope = options.teamScope?.(request),
+        teams = await options.visibleTeams?.(request);
+      const items = (await svc.listTeamPendingLimits(principal.orgId)).filter(
+        (row) => (!scope || scope === row.teamId) && (!teams || teams.includes(row.teamId)),
+      );
       return reply.status(200).send({ items });
     },
   );
@@ -368,6 +377,14 @@ export function registerEntryTodoNotificationRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const params = request.params as { teamId: string };
+      const scope = options.teamScope?.(request),
+        teams = await options.visibleTeams?.(request);
+      if (
+        (scope && scope !== params.teamId) ||
+        (teams && !teams.includes(params.teamId)) ||
+        (options.canManageTeam && !(await options.canManageTeam(request, params.teamId)))
+      )
+        return reply.status(403).send({ code: 'entry.team_forbidden' });
       const body = (request.body ?? {}) as { memberCount?: number; maxPendingDecisions?: number };
       const saved = await svc.configureTeamPendingLimit({
         orgId: principal.orgId,
@@ -392,10 +409,12 @@ export function registerEntryTodoNotificationRoutes(
         },
       },
     },
-    (request, reply) => {
+    async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-
+      const actor = principal.memberId ?? principal.principalId;
+      const scope = options.teamScope?.(request),
+        teams = await options.visibleTeams?.(request);
       reply.hijack();
       const raw = reply.raw;
       raw.writeHead(200, {
@@ -407,6 +426,23 @@ export function registerEntryTodoNotificationRoutes(
 
       const unsubscribe = options.eventHub.subscribe(principal.orgId, (event) => {
         if (raw.writableEnded || raw.destroyed) return;
+        const { teamId, assigneeMemberIds, recipientMemberId } = event.payload;
+        if (event.type.startsWith('notification.')) {
+          if (recipientMemberId !== actor || (scope && teamId && teamId !== scope)) return;
+        } else {
+          if (
+            typeof teamId !== 'string' ||
+            !teamId ||
+            (scope && scope !== teamId) ||
+            (teams && !teams.includes(teamId))
+          )
+            return;
+          if (
+            event.type.startsWith('todo.') &&
+            (!Array.isArray(assigneeMemberIds) || !assigneeMemberIds.includes(actor))
+          )
+            return;
+        }
         raw.write(`id: ${String(event.seq)}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
       });
 

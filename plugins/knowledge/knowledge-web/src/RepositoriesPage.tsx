@@ -218,6 +218,7 @@ function RepositoryContent({
   }
   const failures = repos.filter((r) => mainline(r).failed).length;
   const healthy = repos.filter((r) => mainline(r).healthy).length;
+  const shares = Map.groupBy(repos, (r) => r.connector?.connectorCode);
   const connectors = [
     ...new Map(
       repos.flatMap((r) =>
@@ -603,6 +604,11 @@ function RepositoryContent({
                           <span className={'repo-ci ' + (r.connector?.healthStatus ?? '')}>
                             {r.connector?.connectorCode} {connectionLabel(r.connector?.healthStatus)}
                           </span>
+                          {r.connector?.connectorCode && (shares.get(r.connector.connectorCode)?.length ?? 0) > 1 && (
+                            <span className="repo-env">
+                              组织连接器 · 共享 {shares.get(r.connector.connectorCode)?.length} 仓
+                            </span>
+                          )}
                           <span className={'repo-env ' + (mainline(r).failed ? 'rp-bad' : '')}>
                             {!hasFasfile(file) ? '○ 缺 Fasfile' : mainline(r).label}
                           </span>

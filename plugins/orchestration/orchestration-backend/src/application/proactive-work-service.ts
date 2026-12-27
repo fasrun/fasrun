@@ -413,6 +413,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       };
     },
 
+    getObservation: (orgId, id) => options.proactiveRepository.getObservationById(orgId, id),
+    getRule: (orgId, id) => options.proactiveRepository.getRuleById(orgId, id),
     async listObservations(orgId, filter) {
       const items = await options.proactiveRepository.listObservations(orgId, filter);
       const ids = items.flatMap((item) => (item.convertedWorkId ? [item.convertedWorkId] : []));

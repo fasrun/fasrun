@@ -102,6 +102,22 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       unmount();
     }
   });
+  it('protects unsent assistant text before switching organization', () => {
+    const app = mount({ rolePreset: 'team_lead', initialPath: '/agent' });
+    try {
+      const input = app.find('assistant-prompt-input') as HTMLTextAreaElement;
+      act(() => {
+        Reflect.set(HTMLTextAreaElement.prototype, 'value', '未发草稿', input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      app.click('scope-switcher-trigger');
+      app.click('scope-option-' + XINGHE_ORG_BRANCH_ID + '-all');
+      expect(app.container.textContent).toContain('放弃并离开');
+      expect(input.value).toBe('未发草稿');
+    } finally {
+      app.unmount();
+    }
+  });
   it('shares saved layouts across organizations but isolates accounts', () => {
     const rolePreset = 'team_lead';
     const first = mount({ rolePreset });

@@ -16,6 +16,8 @@ const CHANNEL_LABELS: Readonly<Record<string, string>> = {
 };
 
 export interface NotificationsPageProps {
+  readonly onReadTeam?: (ids: string[]) => void;
+  readonly currentTeamId?: string | null;
   readonly state: Pick<WorkbenchStateSnapshot, 'notifications'>;
   readonly busy?: boolean;
   readonly onRefresh?: () => void;
@@ -27,15 +29,27 @@ export interface NotificationsPageProps {
   readonly onNavigate: (path: string) => void;
 }
 
-export function NotificationsPage({ state, actions, onNavigate, busy, onRefresh, onOpenWork }: NotificationsPageProps) {
+export function NotificationsPage({
+  state,
+  onReadTeam,
+  currentTeamId,
+  actions,
+  onNavigate,
+  busy,
+  onRefresh,
+  onOpenWork,
+}: NotificationsPageProps) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const [filter, setFilter] = useState<NotificationFilter>('all');
 
-  const unreadItems = state.notifications.filter((n) => n.readAt === null);
-  const savedItems = state.notifications.filter((n) => n.savedAt !== null);
+  const [currentOnly, setCurrentOnly] = useState(false);
+  const filtered = !!currentTeamId && currentOnly;
+  const items = filtered ? state.notifications.filter((n) => n.teamId === currentTeamId) : state.notifications;
+  const unreadItems = items.filter((n) => n.readAt === null);
+  const savedItems = items.filter((n) => n.savedAt !== null);
   const visibleItems: readonly NotificationItem[] =
-    filter === 'unread' ? unreadItems : filter === 'saved' ? savedItems : state.notifications;
+    filter === 'unread' ? unreadItems : filter === 'saved' ? savedItems : items;
 
   return (
     <div
@@ -81,19 +95,39 @@ export function NotificationsPage({ state, actions, onNavigate, busy, onRefresh,
             variant="ghost"
             data-testid="mark-all-notifications-read"
             disabled={busy || unreadItems.length === 0}
-            onClick={() => actions.markAllNotificationsRead()}
+            onClick={() =>
+              filtered
+                ? onReadTeam
+                  ? onReadTeam(unreadItems.map((n) => n.id))
+                  : unreadItems.forEach((n) => actions.markNotificationRead(n.id))
+                : actions.markAllNotificationsRead()
+            }
           >
             {msg('全部标为已读')}
           </Button>
         </div>
       </header>
 
+      {currentTeamId && (
+        <div role="group" aria-label="通知范围" style={{ display: 'flex', gap: 8 }}>
+          {[true, false].map((v) => (
+            <Button
+              key={String(v)}
+              variant={currentOnly === v ? 'primary' : 'secondary'}
+              aria-pressed={currentOnly === v}
+              onClick={() => setCurrentOnly(v)}
+            >
+              {v ? '当前团队' : '全部团队'}
+            </Button>
+          ))}
+        </div>
+      )}
       <TabBar
         label={msg('通知筛选')}
         activeKey={filter}
         onSelect={(k) => setFilter(k as NotificationFilter)}
         tabs={[
-          { key: 'all', label: msg('全部通知'), badgeCount: state.notifications.length },
+          { key: 'all', label: msg('全部通知'), badgeCount: items.length },
           { key: 'unread', label: msg('未读'), badgeCount: unreadItems.length },
           { key: 'saved', label: msg('已保存'), badgeCount: savedItems.length },
         ]}
@@ -143,6 +177,7 @@ export function NotificationsPage({ state, actions, onNavigate, busy, onRefresh,
                     <strong style={{ fontSize: '14px', color: 'var(--fasrun-color-text-primary)' }}>
                       {item.title}
                     </strong>
+                    {item.teamId && <span className="pill pill-neutral">{item.teamName ?? item.teamId}</span>}
                     {isUnread ? (
                       <span
                         style={{

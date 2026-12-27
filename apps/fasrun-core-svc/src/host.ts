@@ -1140,6 +1140,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const todoNotificationService = createTodoNotificationService({
     repository: createEntryTodoNotificationRepository(entryDb, resolveWorkSeq),
     audit,
+    async notificationTeam(orgId, workId) {
+      return (await orchestrationRepository.workLabels(orgId, [workId])).get(workId)?.teamId;
+    },
     eventHub: entryEventStreamHub,
     beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
     onTodoResolved: (event) => lifecycle.resolved(event),
@@ -1155,15 +1158,51 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const fields = indexed?.externalTicketKey ? indexed : (fallback ?? externalTicketFields());
     return { ...fields, externalUrl: fields.externalTicketKey === fallback?.externalTicketKey ? externalUrl : null };
   }
+  async function allowedInScope(
+    request: FastifyRequest,
+    permission: 'automation.manage' | 'knowledge.edit' | 'merge.auto_rule' | 'work.view',
+    teamId?: string | null,
+  ) {
+    const principal = request.fasrunPrincipal!;
+    return !!(
+      await wrappedHostAuth?.authorize?.({
+        principal,
+        permission,
+        scopeType: teamId ? 'team' : 'organization',
+        scopeId: teamId ?? principal.orgId,
+      })
+    )?.allowed;
+  }
+  async function canViewTeam(request: FastifyRequest, teamId: string) {
+    const teams = await entryTeams(request);
+    return (!teams || teams.includes(teamId)) && allowedInScope(request, 'work.view', teamId);
+  }
+  async function entryTeamIds(orgId: string, memberId: string) {
+    // An organization-wide team_lead may manage pending limits across active teams.
+    const { admin, teams } = await machineTeams(orgId, memberId, true);
+    return admin ? undefined : teams.map((t) => t.id);
+  }
+  function entryTeams(request: FastifyRequest) {
+    const p = request.fasrunPrincipal!;
+    return entryTeamIds(p.orgId, p.memberId ?? p.principalId);
+  }
+  async function notificationTeams(orgId: string, workIds: string[]) {
+    const labels = await orchestrationRepository.workLabels(orgId, workIds);
+    const teams = await identityDirectoryRepo.listTeams(orgId);
+    const names = new Map(teams.map((t) => [t.id, t.name]));
+    return new Map(
+      [...labels].map(([id, w]) => [id, w.teamId ? { teamId: w.teamId, teamName: names.get(w.teamId) } : {}]),
+    );
+  }
   registerEntryTodoNotificationRoutes(assembled.server, {
-    async canViewTeam(request, teamId) {
-      const principal = request.fasrunPrincipal;
-      return (
-        !!principal &&
-        !!(
-          await wrappedHostAuth?.authorize?.({ principal, permission: 'work.view', scopeType: 'team', scopeId: teamId })
-        )?.allowed
-      );
+    canViewTeam,
+    visibleTeams: entryTeams,
+    canManageTeam: (request, teamId) => allowedInScope(request, 'automation.manage', teamId),
+    async decorateNotifications(orgId, items) {
+      const ids = items.flatMap((t) => (t.workId ? [t.workId] : []));
+      if (!ids.length) return [...items];
+      const teams = await notificationTeams(orgId, ids);
+      return items.map((t) => (t.workId ? { ...t, ...teams.get(t.workId) } : t));
     },
     async decorateTodos(orgId, items) {
       const ids = items.map((t) => t.workId);
@@ -1252,7 +1291,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       principalId: checkInput.principalId,
       principalKind: 'member',
       permission: checkInput.permission,
-      ...(teamId ? { teamId } : {}),
+      scope: { orgId, ...(teamId ? { teamId } : {}) },
       resource: {
         entityType: checkInput.entityType,
         entityId: checkInput.entityId,
@@ -1264,15 +1303,35 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   };
   const unifiedSearchService = createUnifiedSearchService({
     repository: entrySearchRepo,
+    visibleTeams: entryTeamIds,
     authzCheck: options.searchAuthzCheck ?? defaultSearchAuthzCheck,
     providers: [
       createIdentityMemberSearchProvider({ listMembers: (orgId) => identityDirectoryRepo.listMembers(orgId) }),
-      createConnectRepoSearchProvider({ listIntegrations: (orgId) => connectRepo.listIntegrations(orgId) }),
+      createConnectRepoSearchProvider({
+        async visibleRepos({ orgId, principalId, teamId }) {
+          const { admin, teams } = await machineTeams(orgId, principalId);
+          if (!teamId && admin) return;
+          const ids = new Set(teams.filter((t) => !teamId || t.id === teamId).map((t) => t.id));
+          const bindings = await knowledgeRepo.listRepoSettings(orgId);
+          // Legacy organizations can have an organization-wide connector before first intake.
+          if (
+            !teamId &&
+            !bindings.length &&
+            (await rbacRepo.listActiveRoleAssignments(orgId, principalId)).some(
+              (a) => a.scopeType === 'organization' && a.roleCode === 'team_lead',
+            )
+          )
+            return;
+          return new Map(bindings.filter((r) => r.teamId && ids.has(r.teamId)).map((r) => [r.repo, r.teamId]));
+        },
+        listIntegrations: (orgId) => connectRepo.listIntegrations(orgId),
+      }),
       ...(options.searchProviders ?? []),
     ],
   });
   registerEntrySearchRoutes(assembled.server, {
     prefix: '/api/entry/v1',
+    canViewTeam,
     searchService: unifiedSearchService,
     teamScope: (request) => request.fasrunScope?.teamId,
   });
@@ -1299,7 +1358,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const approverIds: string[] = [];
       for (const m of members) {
         const assignments = await rbacRepo.listActiveRoleAssignments(event.orgId, m.id);
-        if (assignments.some((a) => a.roleCode === 'team_lead' || a.roleCode === 'budget_admin')) {
+        if (
+          m.deactivatedAt === null &&
+          assignments.some(
+            (a) =>
+              (a.scopeType === 'team' &&
+                a.scopeRefId === event.teamId &&
+                (a.roleCode === 'team_lead' || a.roleCode === 'budget_admin')) ||
+              (a.roleCode === 'budget_admin' && a.scopeType === 'organization'),
+          )
+        ) {
           approverIds.push(m.id);
         }
       }
@@ -1446,14 +1514,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   // Member machines use the selected scope for visibility. A resource-specific
   // machine.own decision is required in addition to work.view for every write.
   const machinePath = '/api/environment/v1/machines';
-  async function machineTeams(orgId: string, memberId: string) {
+  async function machineTeams(orgId: string, memberId: string, includeOrgLead = false) {
     const [ids, roles, all] = await Promise.all([
       resolveMemberTeams(orgId, memberId),
       rbacRepo.listActiveRoleAssignments(orgId, memberId),
       identityDirectoryRepo.listTeams(orgId),
     ]);
     const admin = roles.some((r) => r.scopeType === 'organization' && r.roleCode === 'org_admin');
-    return { admin, teams: all.filter((t) => admin || ids.includes(t.id)) };
+    const lead = includeOrgLead && roles.some((r) => r.scopeType === 'organization' && r.roleCode === 'team_lead');
+    return { admin, teams: all.filter((t) => t.deactivatedAt === null && (admin || lead || ids.includes(t.id))) };
   }
   function canViewWork(
     work: WorkRecord,
@@ -3233,6 +3302,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     scheduleRuleService,
     proactiveWorkService,
     riskGradedMergeService,
+    visibleTeams: repositoryTeams,
+    canManage: allowedInScope,
+    async matchesWorkTeam(orgId, workId, teamId) {
+      const work = await orchestrationRepository.findWorkById(orgId, workId);
+      return !work || work.teamId === teamId;
+    },
   });
 
   const knowledgeRepo = createKnowledgeRepository(knowledgeDb);
@@ -3542,6 +3617,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return teamId ? teams.filter((t) => t.id === teamId).map((t) => t.id) : admin ? undefined : teams.map((t) => t.id);
   }
   registerKnowledgeRoutes(assembled.server, {
+    canEdit: (request, teamId) => allowedInScope(request, 'knowledge.edit', teamId),
     visibleTeams: repositoryTeams,
     redact: (text) => redactNodeText(text, 100000),
     unbind: (input) =>

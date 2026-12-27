@@ -65,6 +65,9 @@ export interface AssistantClient {
   ): Promise<ConfirmAssistantActionResult>;
 }
 export interface ContextAssistantDrawerProps {
+  teams?: readonly { teamId: string; name: string }[];
+  onSelectTeam?: (id: string) => void;
+  onDraftChange?: (dirty: boolean) => void;
   readonly client?: AssistantClient | undefined;
   readonly workId?: string | undefined;
   readonly onError?: (error: unknown, message: string) => void;
@@ -259,6 +262,7 @@ function useSession(props: ContextAssistantDrawerProps) {
   const [revision, refresh] = useState(0);
   const [draft, setDraft] = useState('');
   const [attached, attach] = useState<AssistantAttachment>();
+  const onDraftChange = props.onDraftChange;
   const [external, setExternal] = useState<AssistantUntrustedContext[]>([]);
   const [clip, setClip] = useState('');
   const [edits, setEdits] = useState<Record<string, AssistantOverrides>>({});
@@ -398,6 +402,10 @@ function useSession(props: ContextAssistantDrawerProps) {
       finish();
     }
   }
+  useEffect(() => {
+    onDraftChange?.(!!draft.trim() || external.length > 0);
+    return () => onDraftChange?.(false);
+  }, [onDraftChange, draft, external]);
   async function send(text = draft) {
     const message = text.trim();
     if (!canSend || !message || message.length > 4000 || !start('send')) return;

@@ -128,12 +128,18 @@ function GuidelineDetail({ rule, close, edit }: { rule: Rule; close: () => void;
 
 export function Guidelines({
   teams,
+  canEditShared = true,
+  currentTeamId,
+  teamNames,
   items,
   save,
   creating,
   onClose,
 }: {
   items: Data['guidelines'];
+  canEditShared?: boolean;
+  currentTeamId?: string | null;
+  teamNames?: ReadonlyMap<string, string> | undefined;
   teams: Data['repoSettings'];
   save: Actions['saveGuideline'];
   creating: boolean;
@@ -143,6 +149,8 @@ export function Guidelines({
     [selected, open] = useState<Rule>(),
     [editing, edit] = useState(false),
     [dirty, mark] = useState(false);
+  const teamLabel = (id: string) => teamNames?.get(id) ?? teams.find((r) => r.teamId === id)?.teamName ?? id;
+  const editable = save && (selected?.teamId ? !currentTeamId || currentTeamId === selected.teamId : canEditShared);
   const shown = items.filter((g) =>
     [g.title, g.category, category(g), g.contentMarkdown, policyPath(g)]
       .join(' ')
@@ -198,7 +206,10 @@ export function Guidelines({
                       <Lock size={16} />
                     </span>
                     <div className="wf-main">
-                      <strong className="wf-name">{g.title}</strong>
+                      <strong className="wf-name">{g.title}</strong>{' '}
+                      <span className="pill pill-neutral">
+                        {g.teamId ? '团队专属 · ' + teamLabel(g.teamId) : '组织共享'}
+                      </span>
                       <div className="wf-sub mono" title={policyPath(g)}>
                         {policyPath(g)}
                       </div>
@@ -228,10 +239,15 @@ export function Guidelines({
       {pager.footer}
       {(creating || editing) && save ? (
         <GuidelineEditor
+          defaultTeam={canEditShared ? null : (currentTeamId ?? null)}
           scope={
-            creating || !selected?.teamId
-              ? '全组织'
-              : (teams.find((r) => r.teamId === selected.teamId)?.teamName ?? '所属团队')
+            creating
+              ? !canEditShared && currentTeamId
+                ? teamLabel(currentTeamId)
+                : '全组织'
+              : selected?.teamId
+                ? teamLabel(selected.teamId)
+                : '全组织'
           }
           rule={creating ? undefined : selected}
           save={save}
@@ -241,7 +257,7 @@ export function Guidelines({
           existing={items}
         />
       ) : (
-        selected && <GuidelineDetail rule={selected} edit={save ? () => edit(true) : undefined} close={close} />
+        selected && <GuidelineDetail rule={selected} edit={editable ? () => edit(true) : undefined} close={close} />
       )}
     </section>
   );
@@ -271,6 +287,7 @@ function GuidelinePreview({ body }: { body: string }) {
 }
 function GuidelineEditor({
   scope,
+  defaultTeam,
   rule,
   save,
   close,
@@ -285,6 +302,7 @@ function GuidelineEditor({
   mark: () => void;
   existing: Data['guidelines'];
   scope: string;
+  defaultTeam: string | null;
 }) {
   const [preview, show] = useState(false);
   const [data, set] = useState({
@@ -292,7 +310,7 @@ function GuidelineEditor({
     title: rule?.title ?? '',
     category: rule?.category ?? 'engineering',
     contentMarkdown: rule?.contentMarkdown ?? '',
-    teamId: rule?.teamId ?? null,
+    teamId: rule?.teamId ?? defaultTeam,
   });
   return (
     <Sheet
@@ -551,6 +569,7 @@ export function Templates({ items, save }: { items: Data['specTemplates']; save:
                 <section className="template-card template-extra">
                   <div className="k-between">
                     <div className="k-row">
+                      <span className="pill pill-neutral">组织共享</span>
                       <span className="pill pill-blue">本组织定制</span>
                       <strong>追加章节（自动附加于默认模板末尾）</strong>
                     </div>

@@ -7,7 +7,12 @@ import type {
 } from '@fasrun/plugin-identity-common';
 import { currentUserName, personName } from '../member-display.js';
 import type { CreateWorkFormValues, CreateWorkPageProps, InspectorContext } from '@fasrun/plugin-orchestration-web';
-import type { MachineList, MachineRun, MemberMachinesPageProps } from '@fasrun/plugin-environment-web';
+import {
+  machineInScope,
+  type MachineList,
+  type MachineRun,
+  type MemberMachinesPageProps,
+} from '@fasrun/plugin-environment-web';
 import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
 import { adminData, adminLists, searchTraces, type Runtime } from './admin.js';
@@ -668,10 +673,11 @@ export const portalApi = {
     const get = <T>(url: string) => request<T>(url, signal);
     const list = async <T>(url: string, enabled: boolean) => (enabled ? (await get<{ items: T[] }>(url)).items : []);
     const team = session.teamId ? '?teamId=' + encodeURIComponent(session.teamId) : '';
-    const [scopes, profile, access] = await Promise.all([
+    const [scopes, profile, access, orgAccess] = await Promise.all([
       get<PortalAuthSession['scopes']>(me + 'scopes'),
       get<MemberProfileResponse>(me + 'profile'),
       get<MemberPermissionsResponse>(me + 'permissions' + team),
+      path === '/knowledge' && team ? get<MemberPermissionsResponse>(me + 'permissions') : undefined,
     ]);
     if (profile.member.orgId !== session.orgId) throw Error('组织范围已更改，请刷新页面。');
     const permissions = effectivePermissions(session, access);
@@ -796,6 +802,7 @@ export const portalApi = {
         : [];
     return {
       permissions,
+      canEditSharedKnowledge: effectivePermissions(session, orgAccess ?? access).has('knowledge.edit'),
       admin: await adminData(session, path, permissions, get, (url, body, method) =>
         request(url, undefined, body, undefined, method),
       ),
@@ -840,7 +847,7 @@ export const portalApi = {
       budget,
       machines:
         machines && session.teamId
-          ? { ...machines, items: machines.items.filter((n) => n.orgShared || n.teamIds?.includes(session.teamId!)) }
+          ? { ...machines, items: machines.items.filter((n) => machineInScope(n, session.teamId)) }
           : machines,
       costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
       teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],

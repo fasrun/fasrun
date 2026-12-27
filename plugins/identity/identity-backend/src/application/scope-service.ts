@@ -234,16 +234,28 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         }
         const teams = await options.directoryRepository.listTeams(input.targetOrgId);
         const targetTeam = teams.find((t) => t.id === input.targetTeamId && t.deactivatedAt === null);
-        if (!targetTeam) {
-          throw new FasrunError(
-            ErrorCodes.FORBIDDEN,
-            `Team "${input.targetTeamId}" does not belong to organization "${input.targetOrgId}"`,
-            {
-              targetOrgId: input.targetOrgId,
-              targetTeamId: input.targetTeamId,
-              problemCode: 'identity.scope_forbidden',
-            },
+        const allowed =
+          targetTeam &&
+          (assignments.some(
+            (a) =>
+              a.scopeType === 'organization' ||
+              a.scopeType === 'platform' ||
+              (a.scopeType === 'team' && a.scopeRefId === targetTeam.id),
+          ) ||
+            (await options.directoryRepository.listTeamsForMember(input.targetOrgId, memberRecord.id)).some(
+              (t) => t.id === targetTeam.id,
+            ));
+        if (!targetTeam || !allowed) {
+          await options.audit.record(
+            { orgId: input.targetOrgId, actorId: memberRecord.id, requestId: input.requestId },
+            'identity.scope_switch_denied',
+            { targetOrgId: input.targetOrgId, targetTeamId: input.targetTeamId, reason: 'team_not_accessible' },
           );
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'No access to requested team', {
+            targetOrgId: input.targetOrgId,
+            targetTeamId: input.targetTeamId,
+            problemCode: 'identity.scope_forbidden',
+          });
         }
         resolvedTeamId = targetTeam.id;
       }

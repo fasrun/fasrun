@@ -278,6 +278,7 @@ export function Processes({
                     <div className="wf-main">
                       <div className="wf-name-row">
                         <strong className="wf-name">{f.name}</strong>
+                        <span className="pill pill-neutral">组织共享</span>
                         <span className="pill pill-neutral mono">{processVersion(f)}</span>
                       </div>
                       <div className="wf-sub">

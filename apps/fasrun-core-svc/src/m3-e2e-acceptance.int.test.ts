@@ -913,6 +913,18 @@ describe('TC-PILOT-001 Four-Host Full-Chain M3 Single-Machine Pilot Acceptance T
       requiredPermission: 'work.view',
       actorId: triggerMember.id,
     });
+    // Organization membership alone does not expose another team's indexed work.
+    const outside = await fetch(`${portalBaseUrl}/api/entry/v1/search?q=SF-1051`, {
+      headers: { authorization: 'Bearer tok-member' },
+    });
+    expect(outside.status).toBe(200);
+    expect(await outside.json()).toMatchObject({ totalCount: 0 });
+    await directoryRepo.addMemberToTeam({
+      orgId: org.id,
+      teamId: team.id,
+      memberId: triggerMember.id,
+      createdBy: 'sys',
+    });
     const searchRes = await fetch(`${portalBaseUrl}/api/entry/v1/search?q=SF-1051`, {
       headers: { authorization: 'Bearer tok-member' },
     });

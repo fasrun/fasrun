@@ -58,6 +58,7 @@ const RecordTriageConfidenceInputSchema = z.object({
   confidence: z.enum(TRIAGE_CONFIDENCE_LEVELS),
   reason: z.string().trim().min(1).max(1000),
 });
+import type { ManagementScope } from './management-scope.js';
 import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
 import { registerRiskMergeRoutes } from './risk-merge-routes.js';
 
@@ -79,7 +80,7 @@ const EditWorkDetails = z
   })
   .strict();
 
-export interface RegisterOrchestrationRoutesOptions {
+export interface RegisterOrchestrationRoutesOptions extends ManagementScope {
   editWorkDetails?: (id: string, details: z.infer<typeof EditWorkDetails>, request: FastifyRequest) => Promise<unknown>;
   intervene?: (input: {
     orgId: string;
@@ -114,7 +115,7 @@ export interface RegisterOrchestrationRoutesOptions {
   workListScope?: (
     request: FastifyRequest,
   ) => Promise<{ visibleTeamIds: readonly string[] | undefined; activeWorks: number; scopeVersion: string }>;
-  teamScope?: (request: FastifyRequest) => string | null | undefined;
+
   readonly prefix?: string;
   readonly teamOrchestrationService: TeamOrchestrationService;
   readonly scheduleRuleService: ScheduleRuleService;
@@ -676,9 +677,9 @@ export function registerOrchestrationRoutes(
   );
 
   if (options.proactiveWorkService) {
-    registerProactiveWorkRoutes(server, { prefix, proactiveWorkService: options.proactiveWorkService });
+    registerProactiveWorkRoutes(server, { ...options, prefix, proactiveWorkService: options.proactiveWorkService });
   }
   if (options.riskGradedMergeService) {
-    registerRiskMergeRoutes(server, { prefix, riskGradedMergeService: options.riskGradedMergeService });
+    registerRiskMergeRoutes(server, { ...options, prefix, riskGradedMergeService: options.riskGradedMergeService });
   }
 }

@@ -113,6 +113,8 @@ export interface TodoItem {
 }
 
 export interface NotificationItem {
+  readonly teamId?: string | null;
+  readonly teamName?: string | undefined;
   readonly id: string;
   readonly orgId: string;
   readonly recipientMemberId: string;
