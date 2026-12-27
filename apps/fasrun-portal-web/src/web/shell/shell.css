@@ -627,6 +627,18 @@
   display: flex;
   align-items: center;
 }
+@media (any-hover: hover) {
+  .fr-shell .sidebar-edge-wrap {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .fr-shell .sidebar:hover .sidebar-edge-wrap,
+  .fr-shell:has(.topbar-brand-zone:hover) .sidebar-edge-wrap,
+  .fr-shell .sidebar-edge-wrap:has(:focus-visible) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 .fr-shell .sidebar-edge-btn {
   width: 22px;
   height: 38px;
