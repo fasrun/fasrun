@@ -44,6 +44,8 @@ export interface CreateProductTelemetryServiceOptions {
   readonly repository: ProductTelemetryRepository;
   readonly audit: AuditService;
   readonly deploymentMode?: TelemetryDeploymentMode;
+  /** Installation preference, applied only before a persisted policy exists. */
+  readonly initialLevel?: 0 | 1 | 2;
   /** Deployment-private HMAC secret for irreversible Level 2 pseudonymization (NEVER persisted in DB). */
   readonly hmacSecret?: string;
   readonly hmacKeyRef?: string;
@@ -168,7 +170,8 @@ export function createProductTelemetryService(options: CreateProductTelemetrySer
 
     // Self-hosted defaults strictly to Level 0 (off, zero outbound connections).
     // Fasrun team's own deployment may default to Level 2 when a data agreement is registered (R-insight-004).
-    const defaultLevel = deploymentMode === 'fasrun_team' && options.defaultDataAgreementRef ? 2 : 0;
+    const preferred = options.initialLevel ?? (deploymentMode === 'fasrun_team' ? 2 : 0);
+    const defaultLevel = preferred === 2 && !options.defaultDataAgreementRef?.trim() ? 0 : preferred;
     const now = clock();
     return options.repository.upsertTelemetryConfig({
       level: defaultLevel,

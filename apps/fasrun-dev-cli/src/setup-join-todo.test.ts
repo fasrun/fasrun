@@ -1,5 +1,6 @@
 // TC-PLATFORM-067 — R-platform-020.S1, R-platform-020.S2 & D-4/D-9:
 // Verifies SETUP.md, JOIN.md, `fasrun setup`, `fasrun node join`, and `fasrun todo --json` (SF-7 T010).
+import { parse as parseYaml } from 'yaml';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -141,8 +142,32 @@ describe('TC-PLATFORM-067 SETUP.md, JOIN.md, fasrun setup, fasrun node join & fa
     expect(existsSync(stateFile)).toBe(true);
     expect(existsSync(valuesFile)).toBe(true);
     expect(statSync(stateFile).mode & 0o777).toBe(0o600);
-    expect(readFileSync(valuesFile, 'utf8')).toContain('level: 0');
-    expect(readFileSync(valuesFile, 'utf8')).toContain('enabled: false');
+    const values: unknown = parseYaml(readFileSync(valuesFile, 'utf8'));
+    const chart: unknown = parseYaml(readFileSync(join(REPO_ROOT, 'deploy/helm/fasrun/values.yaml'), 'utf8'));
+    const issuer = 'https://auth.xinghe.internal/realms/fasrun';
+    const baseUrl = 'https://fasrun.xinghe.internal';
+    expect(values).toEqual({
+      portal: { proxyEnabled: true, baseUrl, oidc: { issuer } },
+      core: {
+        oidc: { issuer },
+        portalBaseUrl: baseUrl,
+        workbenchUrl: baseUrl,
+        storageDir: '/var/lib/fasrun',
+        telemetry: { level: 0 },
+      },
+      observability: { enabled: false },
+    });
+    for (const path of [
+      'portal.proxyEnabled',
+      'portal.baseUrl',
+      'portal.oidc.issuer',
+      'core.oidc.issuer',
+      'core.portalBaseUrl',
+      'core.storageDir',
+      'core.telemetry.level',
+      'observability.enabled',
+    ])
+      expect(chart).toHaveProperty(path);
 
     // 3. Resume after fixing health endpoint -> skips completed steps 1-3, executes step 4 only!
     healthReady = true;

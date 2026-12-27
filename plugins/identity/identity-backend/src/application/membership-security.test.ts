@@ -66,6 +66,7 @@ function fixture(scopes?: string[]) {
     ensureUser: vi.fn().mockResolvedValue({ id: 'global', created: false }),
     linkFederatedIdentity: vi.fn(),
     sendSetupPasswordEmail: vi.fn(),
+    needsInitialSetup: vi.fn().mockResolvedValue(true),
   };
   const candidate = {
     externalProvider: 'feishu',
@@ -155,6 +156,36 @@ describe('Tenant membership boundaries', () => {
       await app.close();
     },
   );
+  it.each(['ensure', 'email', 'federated'])('recovers first admin setup safely after %s failure', async (failure) => {
+    const { manager, directory, keycloak, service, app } = fixture();
+    const first = {
+      id: manager.actorId,
+      orgId: manager.orgId,
+      email: 'admin@example.org',
+      name: 'Ada',
+      source: 'invite' as const,
+      externalSubject: null,
+      deactivatedAt: null,
+      createdBy: manager.actorId,
+      createdAt: '',
+      updatedAt: '',
+      version: 1,
+    };
+    directory.findMemberByEmail.mockResolvedValue(first);
+    keycloak.ensureUser.mockResolvedValue({ id: 'admin-sub', created: true });
+    if (failure === 'ensure') keycloak.ensureUser.mockRejectedValueOnce(Error('unavailable'));
+    else keycloak.sendSetupPasswordEmail.mockRejectedValueOnce(Error('SMTP disabled'));
+    const { items } = await service.create(manager, { emails: [first.email], roleCode: 'org_admin' }, first);
+    const item = items[0]!;
+    if (!('acceptUrl' in item) || !item.acceptUrl) throw Error('Missing fallback URL');
+    const token = item.acceptUrl.split('token=')[1]!;
+    expect(await service.preview(token)).toMatchObject({ status: 'pending' });
+    if (failure !== 'ensure') directory.findMemberByEmail.mockResolvedValue({ ...first, externalSubject: 'admin-sub' });
+    if (failure === 'federated') keycloak.needsInitialSetup.mockResolvedValue(false);
+    expect(await service.accept({ token })).toMatchObject({ loginReady: true, setupSent: failure !== 'federated' });
+    expect(keycloak.sendSetupPasswordEmail).toHaveBeenCalledTimes(failure === 'email' ? 2 : 1);
+    await app.close();
+  });
   it('keeps an accepted login ready when only the setup email fails', async () => {
     const { manager, keycloak, service, token, directory, app } = fixture();
     keycloak.ensureUser.mockResolvedValue({ id: 'new-sub', created: true });

@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import pg from 'pg';
 
@@ -65,6 +66,8 @@ export interface RunMigrationsOptions {
   plugins: readonly PluginMigrationSource[];
   /** Application role granted schema/table privileges (default: `fasrun_app`). */
   appRole?: string;
+  /** Apply SDK system migrations under the same lock, before the runtime uses the less privileged role. */
+  migrateDbos?: (connectionString: string) => Promise<void>;
 }
 
 export interface PluginMigrateReport {
@@ -232,8 +235,30 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<Migr
 
   let lockHeld = false;
   try {
-    await client.query('SELECT pg_advisory_lock($1, $2)', [MIGRATE_LOCK_KEY_1, MIGRATE_LOCK_KEY_2]);
+    // A blocking SELECT holds a snapshot that DBOS CREATE INDEX CONCURRENTLY must
+    // wait for. Release the snapshot between attempts while retaining session locking.
+    for (;;) {
+      const result = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1, $2) AS locked', [
+        MIGRATE_LOCK_KEY_1,
+        MIGRATE_LOCK_KEY_2,
+      ]);
+      if (result.rows[0]?.locked) break;
+      await delay(100);
+    }
     lockHeld = true;
+
+    // DBOS creates runtime objects as the application role, without database-wide CREATE.
+    await client.query('CREATE SCHEMA IF NOT EXISTS dbos');
+    await client.query(`GRANT USAGE, CREATE ON SCHEMA dbos TO ${qAppRole}`);
+    // Existing runtime objects belong to fasrun_app. The migrator cannot re-grant their privileges.
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA dbos GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${qAppRole}`,
+    );
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA dbos GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${qAppRole}`,
+    );
+
+    await options.migrateDbos?.(options.connectionString);
 
     const pluginReports: PluginMigrateReport[] = [];
     let totalApplied = 0;

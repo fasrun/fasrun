@@ -1,4 +1,6 @@
 import { resolve } from 'node:path';
+import { IDENTITY_PERMISSION_MATRIX_BASE_DATA } from '@fasrun/plugin-identity-backend';
+import { migrateDbos as migrateSystemDatabase } from '@fasrun/plugin-orchestration-backend';
 import { Flags } from '@oclif/core';
 import { discoverPluginMigrations, runMigrations, type MigrateResult } from '@fasrun/backend-defaults';
 import { BaseCommand } from '../base.js';
@@ -23,11 +25,26 @@ export default class Migrate extends BaseCommand {
     }
 
     const root = resolve(flags.dir ?? '.');
-    const plugins = discoverPluginMigrations(root);
+    const plugins = discoverPluginMigrations(root).map((plugin) =>
+      plugin.schema === 'identity' ? { ...plugin, baseData: [IDENTITY_PERMISSION_MATRIX_BASE_DATA] } : plugin,
+    );
 
     let result: MigrateResult;
     try {
-      result = await runMigrations({ connectionString, plugins });
+      result = await runMigrations({
+        connectionString,
+        plugins,
+        async migrateDbos(url) {
+          // DBOS.migrate logs progress via console.log. Keep CLI stdout a single JSON envelope.
+          const log = console.log;
+          try {
+            console.log = console.error;
+            await migrateSystemDatabase(url);
+          } finally {
+            console.log = log;
+          }
+        },
+      });
     } catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'ETIMEDOUT') {

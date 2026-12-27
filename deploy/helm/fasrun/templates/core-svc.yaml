@@ -45,6 +45,42 @@ spec:
                   key: app-url
             - name: FASRUN_CORE_CONNECT_URL
               value: "http://{{ include "fasrun.fullname" . }}-connect-svc:{{ .Values.connect.port }}"
+            {{- if .Values.core.oidc.jwksUri }}
+            - name: FASRUN_CORE_OIDC_JWKS_URI
+              value: {{ .Values.core.oidc.jwksUri | quote }}
+            {{- end }}
+            {{- if .Values.core.publicApiUrl }}
+            - name: FASRUN_CORE_PUBLIC_API_URL
+              value: {{ .Values.core.publicApiUrl | quote }}
+            {{- end }}
+            {{- if .Values.core.workbenchUrl }}
+            - name: FASRUN_CORE_WORKBENCH_URL
+              value: {{ .Values.core.workbenchUrl | quote }}
+            {{- end }}
+            {{- if .Values.core.portalBaseUrl }}
+            - name: FASRUN_PORTAL_BASE_URL
+              value: {{ .Values.core.portalBaseUrl | quote }}
+            {{- end }}
+            {{- if .Values.core.mailAllowPrivateHosts }}
+            - name: FASRUN_MAIL_ALLOW_PRIVATE_HOSTS
+              value: {{ .Values.core.mailAllowPrivateHosts | quote }}
+            {{- end }}
+            {{- if .Values.core.telemetry.deploymentMode }}
+            - name: FASRUN_TELEMETRY_DEPLOYMENT_MODE
+              value: {{ .Values.core.telemetry.deploymentMode | quote }}
+            {{- end }}
+            {{- if .Values.core.telemetry.dataAgreementRef }}
+            - name: FASRUN_TELEMETRY_DATA_AGREEMENT_REF
+              value: {{ .Values.core.telemetry.dataAgreementRef | quote }}
+            {{- end }}
+            {{- if ne .Values.core.outboxEnabled nil }}
+            - name: FASRUN_OUTBOX_ENABLED
+              value: {{ .Values.core.outboxEnabled | quote }}
+            {{- end }}
+            {{- if ne .Values.core.telemetry.level nil }}
+            - name: FASRUN_TELEMETRY_LEVEL
+              value: {{ .Values.core.telemetry.level | quote }}
+            {{- end }}
             {{- if .Values.core.storageDir }}
             - name: FASRUN_CORE_STORAGE_DIR
               value: {{ .Values.core.storageDir | quote }}
@@ -74,6 +110,14 @@ spec:
               value: {{ .Values.core.oidc.mcpAudience | quote }}
             {{- end }}
             {{- if .Values.core.secretsName }}
+            {{- range $key, $env := dict "mail-master-key" "FASRUN_MAIL_MASTER_KEY" "device-token-secret" "FASRUN_CORE_DEVICE_TOKEN_SECRET" "webhook-master-key" "FASRUN_CORE_WEBHOOK_MASTER_KEY" "connect-master-key" "FASRUN_CONNECT_MASTER_KEY" "telemetry-hmac-secret" "FASRUN_TELEMETRY_HMAC_SECRET" }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.core.secretsName }}
+                  key: {{ $key }}
+                  optional: true
+            {{- end }}
             - name: FASRUN_CORE_AGENT_TOKEN_SECRET
               valueFrom:
                 secretKeyRef:
@@ -98,6 +142,12 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.core.grpc.tlsSecretName }}
                   key: ca.crt
+                  optional: true
+            - name: FASRUN_CORE_GRPC_CA_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.core.grpc.tlsSecretName }}
+                  key: ca.key
                   optional: true
             - name: FASRUN_CORE_GRPC_SERVER_CERT
               valueFrom:
@@ -139,6 +189,13 @@ spec:
             - name: FASRUN_CORE_VICTORIA_METRICS_URL
               value: "http://{{ include "fasrun.fullname" . }}-victoria-metrics:{{ .Values.observability.victoriaMetrics.port }}"
             {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if and .Values.core.storageDir (ne .Values.core.storageDir "/tmp") }}
+            - name: storage
+              mountPath: {{ .Values.core.storageDir | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
@@ -155,6 +212,18 @@ spec:
             {{- include "fasrun.nonRootSecurityContext" . | nindent 12 }}
           resources:
             {{- toYaml .Values.core.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if and .Values.core.storageDir (ne .Values.core.storageDir "/tmp") }}
+        - name: storage
+          {{- with .Values.core.storageClaimName }}
+          persistentVolumeClaim:
+            claimName: {{ . | quote }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

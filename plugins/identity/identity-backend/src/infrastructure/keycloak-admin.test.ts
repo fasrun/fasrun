@@ -67,3 +67,30 @@ it('uses global sub, preserves home attributes and never disables an account tha
   await expect(kc.linkFederatedIdentity('global', 'feishu', 'other', 'org_b')).rejects.toThrow();
   await expect(kc.enableUser('global', 'org_b')).rejects.toThrow();
 });
+
+it('limits initial password retries to the unverified original administrator without federation', async () => {
+  const user = {
+    id: 'sub',
+    enabled: true,
+    email: 'admin@example.org',
+    emailVerified: false,
+    attributes: { org_id: ['org_a'], member_id: ['mem_a'] },
+  };
+  let linked = false;
+  const kc = createKeycloakAdminClient('https://login.example/realms/fasrun', 'sync', 'fixture', (url) => {
+    const path = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+    if (path.endsWith('/token')) return Promise.resolve(Response.json({ access_token: 'fixture', expires_in: 120 }));
+    if (path.endsWith('/federated-identity'))
+      return Promise.resolve(Response.json(linked ? [{ identityProvider: 'feishu' }] : []));
+    return Promise.resolve(Response.json(user));
+  });
+  const eligible = () => kc.needsInitialSetup('sub', 'org_a', 'mem_a', user.email);
+  expect(await eligible()).toBe(true);
+  expect(await kc.needsInitialSetup('sub', 'org_b', 'mem_a', user.email)).toBe(false);
+  expect(await kc.needsInitialSetup('sub', 'org_a', 'mem_b', user.email)).toBe(false);
+  user.emailVerified = true;
+  expect(await eligible()).toBe(false);
+  user.emailVerified = false;
+  linked = true;
+  expect(await eligible()).toBe(false);
+});

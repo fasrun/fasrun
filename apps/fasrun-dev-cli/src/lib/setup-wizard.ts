@@ -174,6 +174,9 @@ export async function runSetupWizard(
   if (!rawIdentityUrl.trim()) {
     throw new CliError(CliErrorCodes.USAGE, 'Missing required flag --identity-url (or provide --resume <stateFile>)');
   }
+  const portalUrl = new URL(validateUrl(domain.includes('://') ? domain : 'https://' + domain, '--domain'));
+  if (portalUrl.username || portalUrl.password || portalUrl.pathname !== '/' || portalUrl.search || portalUrl.hash)
+    throw new CliError(CliErrorCodes.USAGE, '--domain must be a bare domain or portal origin');
   const identityUrl = validateUrl(rawIdentityUrl, '--identity-url');
   if (!storageLocation) {
     throw new CliError(CliErrorCodes.USAGE, 'Missing required flag --storage (or provide --resume <stateFile>)');
@@ -251,13 +254,14 @@ export async function runSetupWizard(
         const valuesPath = join(outputDir, 'values.override.yaml');
         const manifestPath = join(outputDir, 'setup-manifest.json');
         const helmValues = {
-          global: {
-            domain,
-            identityIssuerUrl: identityUrl,
-            storageLocation,
-          },
-          telemetry: {
-            level: telemetryLevel,
+          portal: { proxyEnabled: true, baseUrl: portalUrl.origin, oidc: { issuer: identityUrl } },
+          core: {
+            oidc: { issuer: identityUrl },
+            portalBaseUrl: portalUrl.origin,
+            workbenchUrl: portalUrl.origin,
+            // Legacy storage descriptions are not container mount paths.
+            storageDir: storageLocation.startsWith('/') ? storageLocation : '/var/lib/fasrun',
+            telemetry: { level: telemetryLevel },
           },
           observability: {
             enabled: observabilityEnabled,

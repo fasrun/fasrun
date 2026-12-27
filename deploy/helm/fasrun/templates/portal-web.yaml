@@ -34,6 +34,32 @@ spec:
               value: "0.0.0.0"
             - name: FASRUN_PORTAL_PORT
               value: {{ .Values.portal.port | quote }}
+            {{- if or .Values.portal.proxyEnabled .Values.portal.coreUrl }}
+            - name: FASRUN_PORTAL_CORE_URL
+              value: {{ default (printf "http://%s-core-svc:%v" (include "fasrun.fullname" .) .Values.core.port) .Values.portal.coreUrl | quote }}
+            {{- end }}
+            {{- with .Values.portal.baseUrl }}
+            - name: FASRUN_PORTAL_BASE_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.portal.oidc.issuer }}
+            - name: FASRUN_OIDC_ISSUER
+              value: {{ . | quote }}
+            - name: FASRUN_OIDC_CLIENT_ID
+              value: {{ $.Values.portal.oidc.clientId | quote }}
+            {{- end }}
+            {{- with .Values.portal.secretsName }}
+            - name: FASRUN_PORTAL_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: session-secret
+                  optional: true
+            {{- end }}
+            {{- with .Values.portal.cspExtraOrigins }}
+            - name: FASRUN_PORTAL_CSP_EXTRA_ORIGINS
+              value: {{ . | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

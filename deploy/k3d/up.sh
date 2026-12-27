@@ -52,7 +52,7 @@ CONNECT_IMAGE="${IMAGE_PREFIX}/fasrun-connect-svc:${CONNECT_TAG}"
 PORTAL_IMAGE="${IMAGE_PREFIX}/fasrun-portal-web:${PORTAL_TAG}"
 CLI_IMAGE="${IMAGE_PREFIX}/fasrun-dev-cli:${CLI_TAG}"
 
-FASRUN_IMAGE_PREFIX="$IMAGE_PREFIX" "${REPO_ROOT}/deploy/docker/build.sh" >/dev/null
+FASRUN_IMAGE_PREFIX="$IMAGE_PREFIX" "${REPO_ROOT}/deploy/docker/build.sh" fasrun-core-svc fasrun-connect-svc fasrun-portal-web fasrun-dev-cli >/dev/null
 
 echo "Importing images into k3d cluster ${CLUSTER_NAME} ..." >&2
 k3d image import -c "$CLUSTER_NAME" "$CORE_IMAGE" "$CONNECT_IMAGE" "$PORTAL_IMAGE" "$CLI_IMAGE"

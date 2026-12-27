@@ -91,7 +91,8 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              fasrun.dev/component: core
+              app.kubernetes.io/name: fasrun-core-svc
+              app.kubernetes.io/instance: {{ $.Release.Name }}
       ports:
         - protocol: TCP
           port: {{ $.Values.pluginRunner.port }}
@@ -99,10 +100,12 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              fasrun.dev/component: core
+              app.kubernetes.io/name: fasrun-core-svc
+              app.kubernetes.io/instance: {{ $.Release.Name }}
         - podSelector:
             matchLabels:
-              fasrun.dev/component: connect
+              app.kubernetes.io/name: fasrun-connect-svc
+              app.kubernetes.io/instance: {{ $.Release.Name }}
       ports:
         - protocol: TCP
           port: {{ $.Values.core.port }}

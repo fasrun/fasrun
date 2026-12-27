@@ -26,9 +26,20 @@ core:
   port: 7010
   # Optional M1 control-plane settings (all optional so M0 k3d deploy works unchanged).
   storageDir: ''
+  storageClaimName: '' # Existing PVC, otherwise use ephemeral storage.
+  publicApiUrl: ''
+  workbenchUrl: ''
+  portalBaseUrl: ''
+  outboxEnabled: null # Inherit the service default unless explicitly set.
+  mailAllowPrivateHosts: ''
+  telemetry:
+    level: null
+    deploymentMode: ''
+    dataAgreementRef: ''
   oidc:
     issuer: ''
-    audience: 'fasrun-core'
+    audience: 'fasrun-api'
+    jwksUri: ''
     mcpAudience: 'fasrun-mcp'
   # Optional Kubernetes Secret name containing keys `agent-token-secret` and/or `internal-token`.
   # Secrets are never committed to Git.
@@ -38,7 +49,7 @@ core:
   grpc:
     enabled: false
     port: 7015
-    # Optional Kubernetes Secret name containing `ca.crt`, `tls.crt`, and `tls.key`.
+    # Optional Kubernetes Secret name containing `ca.crt`, optional enrollment signer `ca.key`, `tls.crt`, and `tls.key`.
     tlsSecretName: ''
     minNodeVersion: ''
     maxNodeVersion: ''
@@ -69,7 +80,22 @@ connect:
     limits:
       memory: 256Mi
 
+ingress:
+  enabled: false
+  className: ''
+  host: ''
+  tlsSecretName: ''
+  annotations: {}
+
 portal:
+  proxyEnabled: false
+  coreUrl: ''
+  baseUrl: ''
+  secretsName: ''
+  cspExtraOrigins: ''
+  oidc:
+    issuer: ''
+    clientId: fasrun-web
   replicas: 1
   port: 7013
   resources:
@@ -105,8 +131,18 @@ keycloak:
   issuerUrl: ''
   port: 8080
   image:
-    repository: quay.io/keycloak/keycloak
-    tag: '26.0'
+    repository: fasrun/fasrun-keycloak
+    tag: '26.8.2'
+  hostname: ''
+  database:
+    vendor: ''
+    url: ''
+    secretName: '' # username and password
+  persistence:
+    enabled: false
+    existingClaim: ''
+    storageClassName: ''
+    size: 2Gi
   realmImport:
     provider: feishu
     enabled: false
@@ -186,6 +222,11 @@ observability:
 # Disabled by default so M0 k3d one-command deploy remains unaffected.
 tokenhub:
   enabled: false
+  persistence:
+    enabled: false
+    existingClaim: ''
+    storageClassName: ''
+    size: 2Gi
   port: 8088
   openrouterBaseUrl: https://openrouter.ai/api/v1
   secretName: fasrun-tokenhub-secrets

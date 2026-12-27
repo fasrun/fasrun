@@ -209,17 +209,15 @@ export function createInvitationService(o: MembershipOptions) {
       const inviteeName = entry?.name ?? first?.name ?? input.inviteeName ?? null;
       let setupFailed = false;
       if (first && kc) {
-        const account = await ensure(store, m, first.id, first.email, first.name, teamIds, roleCode);
-        if (account.id) {
-          await store.directory.updateMemberExternalSubject(m.orgId, first.id, account.id);
-          if (account.created) {
-            try {
-              await kc.sendSetupPasswordEmail(account.id);
-            } catch {
-              setupFailed = true;
-              await audit(m, 'invitation_setup_email_failed', { memberId: first.id, id });
-            }
+        try {
+          const account = await ensure(store, m, first.id, first.email, first.name, teamIds, roleCode);
+          if (account.id) {
+            await store.directory.updateMemberExternalSubject(m.orgId, first.id, account.id);
+            if (account.created) await kc.sendSetupPasswordEmail(account.id);
           }
+        } catch {
+          setupFailed = true;
+          await audit(m, 'invitation_provisioning_failed', { memberId: first.id, id });
         }
       }
       const row = await store.insert({
@@ -428,7 +426,18 @@ export function createInvitationService(o: MembershipOptions) {
           roleCode,
           invitedBy: row.invitedBy,
         });
-        return { memberId: id, sub, email, display, teamIds, roleCode, row, m, verificationRequired: false as const };
+        return {
+          memberId: id,
+          sub,
+          retrySetup: !!existing && !trusted && roleCode === 'org_admin' && !row.externalProvider,
+          email,
+          display,
+          teamIds,
+          roleCode,
+          row,
+          m,
+          verificationRequired: false as const,
+        };
       });
       // Never hold the organization's write lock while waiting for SMTP, an IdP or directory IO.
       if (result.verificationRequired) {
@@ -449,7 +458,20 @@ export function createInvitationService(o: MembershipOptions) {
       const { memberId, email, display, teamIds, roleCode, row, m } = result;
       let loginReady = !!result.sub,
         setupSent = false;
-      if (!loginReady) {
+      // Only the original single-use administrator invitation can retry initial setup.
+      async function retrySetup(sub: string) {
+        if (result.retrySetup && kc && (await kc.needsInitialSetup(sub, orgId, memberId, email))) {
+          await kc.sendSetupPasswordEmail(sub);
+          setupSent = true;
+        }
+      }
+      if (result.sub && result.retrySetup) {
+        try {
+          await retrySetup(result.sub);
+        } catch {
+          await audit(m, 'invitation_provisioning_failed', { memberId });
+        }
+      } else if (!loginReady) {
         try {
           const account = await ensure(
             invitationStore(o.database, orgId),
@@ -482,7 +504,7 @@ export function createInvitationService(o: MembershipOptions) {
             if (account.created && !account.linked && kc) {
               await kc.sendSetupPasswordEmail(sub);
               setupSent = true;
-            }
+            } else if (!account.linked) await retrySetup(sub);
           }
         } catch {
           await audit(m, 'invitation_provisioning_failed', { memberId });

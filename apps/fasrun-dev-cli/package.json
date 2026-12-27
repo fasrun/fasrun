@@ -42,6 +42,7 @@
     "@fasrun/plugin-governance-backend": "workspace:*",
     "@fasrun/plugin-identity-backend": "workspace:*",
     "@fasrun/plugin-knowledge-backend": "workspace:*",
+    "@fasrun/plugin-orchestration-backend": "workspace:*",
     "@fasrun/plugin-runtime": "workspace:*",
     "@fasrun/plugin-sdk-wasm": "workspace:*",
     "@fasrun/plugin-spec-common": "workspace:*",

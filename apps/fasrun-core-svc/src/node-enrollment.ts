@@ -1,9 +1,5 @@
-import { execFile } from 'node:child_process';
-import { createHash, createPublicKey, randomBytes, X509Certificate } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { createHash, createPrivateKey, createPublicKey, randomBytes, X509Certificate } from 'node:crypto';
+import { signNodeCertificate } from './node-certificate.js';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { newId } from '@fasrun/contracts-core';
 import {
@@ -29,8 +25,7 @@ interface JoinOptions {
   repository: EnvironmentRepository;
   audit: AuditService;
   versionPolicy: NodeVersionPolicy;
-  caPath: string;
-  keyPath: string;
+  caKeyPem: Buffer | string;
   caPem: string;
   serverName?: string;
   lanAddress?: () => string | undefined;
@@ -38,51 +33,10 @@ interface JoinOptions {
   allowedTeams: (orgId: string, memberId: string) => Promise<string[]>;
 }
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
-const run = promisify(execFile);
-
-// Only the public key crosses the network. The issuer controls the entire certificate profile.
-async function sign(options: JoinOptions, publicKey: string, orgId: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'fasrun-enroll-'));
-  try {
-    const pub = join(dir, 'node.pub'),
-      extensions = join(dir, 'extensions');
-    await writeFile(pub, publicKey);
-    await writeFile(
-      extensions,
-      'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n',
-    );
-    const serial = randomBytes(16).toString('hex');
-    const { stdout } = await run(
-      'openssl',
-      [
-        'x509',
-        '-new',
-        '-force_pubkey',
-        pub,
-        '-subj',
-        '/CN=frn-join-' + serial + '/OU=' + orgId,
-        '-set_serial',
-        '0x' + serial,
-        '-days',
-        '90',
-        '-sha256',
-        '-extfile',
-        extensions,
-        '-CA',
-        options.caPath,
-        '-CAkey',
-        options.keyPath,
-      ],
-      { timeout: 10000 },
-    );
-    const cert = new X509Certificate(stdout);
-    if (!cert.verify(new X509Certificate(options.caPem).publicKey)) throw Error('Unexpected node issuer');
-    return stdout;
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
 export function createNodeEnrollment(server: FastifyInstance, options: JoinOptions) {
+  const ca = new X509Certificate(options.caPem);
+  const caKey = createPrivateKey(options.caKeyPem);
+  if (!ca.checkPrivateKey(caKey)) throw Error('Enrollment CA key mismatch');
   // Single-host grants. Only a digest is retained. Restart and refresh both invalidate unused grants.
   const grants = new Map<string, Grant>();
   function issue(orgId: string, memberId: string, teamIds: string[]) {
@@ -92,10 +46,7 @@ export function createNodeEnrollment(server: FastifyInstance, options: JoinOptio
     const lanAddress = options.lanAddress?.();
     // The authenticated portal carries the public trust anchor out of band.
     const suffix = lanAddress
-      ? '.' +
-        new X509Certificate(options.caPem).raw.toString('base64url') +
-        '.' +
-        (options.serverName ?? new URL(lanAddress).hostname)
+      ? '.' + ca.raw.toString('base64url') + '.' + (options.serverName ?? new URL(lanAddress).hostname)
       : '';
     const token = 'frn_join_' + randomBytes(32).toString('base64url') + suffix;
     const expires = now + 600000;
@@ -126,11 +77,10 @@ export function createNodeEnrollment(server: FastifyInstance, options: JoinOptio
       const body = req.body as { publicKey?: unknown; declaration?: Record<string, unknown> } | null;
       if (typeof body?.publicKey !== 'string' || !body.publicKey.startsWith('-----BEGIN PUBLIC KEY-----'))
         return reply.code(422).send();
-      let pem: string;
+      let keyObject: ReturnType<typeof createPublicKey>;
       try {
-        const keyObject = createPublicKey(body.publicKey);
+        keyObject = createPublicKey(body.publicKey);
         if (keyObject.asymmetricKeyDetails?.namedCurve !== 'prime256v1') return reply.code(422).send();
-        pem = keyObject.export({ format: 'pem', type: 'spki' }).toString();
         assertNoLocalCredentialFields(body.declaration, 'declaration');
       } catch {
         return reply.code(422).send();
@@ -152,13 +102,14 @@ export function createNodeEnrollment(server: FastifyInstance, options: JoinOptio
       const allowed = await options.allowedTeams(orgId, memberId);
       if (!grant.teamIds.every((id) => allowed.includes(id))) return reply.code(403).send();
       if (!/^org_[A-Za-z0-9_-]+$/.test(orgId)) throw new Error('Invalid enrollment organization');
-      const certificate = await sign(options, pem, orgId);
+      const cert = signNodeCertificate(ca, caKey, keyObject, orgId);
+      const certificate = cert.toString();
       const declaration = { ...parsed.data, certFingerprint: computePemCertFingerprint256(certificate) };
       const node = await options.repository.upsertNodeByCertFingerprint({
         orgId,
         createdBy: memberId,
         declaration,
-        certExpiresAt: new Date(new X509Certificate(certificate).validTo),
+        certExpiresAt: cert.validToDate,
         status: 'offline',
       });
       await options.audit.record({ orgId, actorId: memberId, requestId: newId('req') }, 'environment.node.enrolled', {

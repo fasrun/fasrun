@@ -8,6 +8,10 @@ metadata:
     app.kubernetes.io/name: fasrun-keycloak
 spec:
   replicas: 1
+  {{- if .Values.keycloak.persistence.enabled }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: fasrun-keycloak
@@ -29,6 +33,9 @@ spec:
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           args:
             - start
+            {{- if not .Values.keycloak.hostname }}
+            - --hostname-strict=false
+            {{- end }}
             - --http-port={{ .Values.keycloak.port }}
             {{- if .Values.keycloak.realmImport.enabled }}
             - --import-realm
@@ -36,8 +43,55 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.keycloak.port }}
+            - name: management
+              containerPort: 9000
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            failureThreshold: 60
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
           env:
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            {{- with .Values.keycloak.hostname }}
+            - name: KC_HOSTNAME
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.keycloak.database.vendor }}
+            - name: KC_DB
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.keycloak.database.url }}
+            - name: KC_DB_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.keycloak.database.secretName }}
+            {{- range $key := list "username" "password" }}
+            - name: KC_DB_{{ upper $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.keycloak.database.secretName }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.keycloak.realmImport.enabled }}
+            {{- range $key := list "HOST" "PORT" "FROM" "USER" "PASSWORD" "STARTTLS" "TLS" }}
+            - name: env.FASRUN_KEYCLOAK_SMTP_{{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.keycloak.realmImport.secretName }}
+                  key: FASRUN_KEYCLOAK_SMTP_{{ $key }}
+                  optional: true
+            {{- end }}
             - name: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -59,8 +113,12 @@ spec:
             - name: KC_SPI_THEME_DEFAULT
               value: {{ .Values.keycloak.theme.name | quote }}
             {{- end }}
-          {{- if or .Values.keycloak.theme.enabled .Values.keycloak.realmImport.enabled }}
+          {{- if or .Values.keycloak.persistence.enabled .Values.keycloak.theme.enabled .Values.keycloak.realmImport.enabled }}
           volumeMounts:
+            {{- if .Values.keycloak.persistence.enabled }}
+            - name: data
+              mountPath: /opt/keycloak/data
+            {{- end }}
             {{- if .Values.keycloak.realmImport.enabled }}
             - name: realm-import
               mountPath: /opt/keycloak/data/import
@@ -77,8 +135,13 @@ spec:
             capabilities:
               drop:
                 - ALL
-      {{- if or .Values.keycloak.theme.enabled .Values.keycloak.realmImport.enabled }}
+      {{- if or .Values.keycloak.persistence.enabled .Values.keycloak.theme.enabled .Values.keycloak.realmImport.enabled }}
       volumes:
+        {{- if .Values.keycloak.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-keycloak-data" (include "fasrun.fullname" .)) .Values.keycloak.persistence.existingClaim }}
+        {{- end }}
         {{- if .Values.keycloak.realmImport.enabled }}
         - name: realm-import
           configMap:

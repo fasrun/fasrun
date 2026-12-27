@@ -1,7 +1,7 @@
 import { platformMember } from './platform-fixture.js';
 // PostgreSQL RLS + CoreHost integration tests for scope switcher, per-request withOrg isolation, and B20 About Fasrun (SF-7 T002, D-2, R-identity-006.S2, TC-PRF-002).
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPairSync, X509Certificate } from 'node:crypto';
@@ -48,7 +48,7 @@ afterEach(async () => {
 });
 
 describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R-identity-006.S2)', () => {
-  it('TC-PRF-002 lists only authorized scopes, resets withOrg per request without cross-org leaks, and returns full B20 compliance info', async () => {
+  it.each(['path', 'inline'])('TC-PRF-002 scopes, isolation, B20 and enrollment (%s CA)', async (mode) => {
     const db = await createTestDatabase(inject('fasrunPostgres'));
     dbs.push(db);
     await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
@@ -201,8 +201,15 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     const host = createCoreHost({
       env: {
         FASRUN_CORE_DATABASE_URL: db.appUrl,
-        FASRUN_CORE_GRPC_CA_CERT_PATH: join(ca, 'ca.crt'),
-        FASRUN_CORE_GRPC_CA_KEY_PATH: join(ca, 'ca.key'),
+        ...(mode === 'inline'
+          ? {
+              FASRUN_CORE_GRPC_CA_CERT: readFileSync(join(ca, 'ca.crt'), 'utf8'),
+              FASRUN_CORE_GRPC_CA_KEY: readFileSync(join(ca, 'ca.key'), 'utf8'),
+            }
+          : {
+              FASRUN_CORE_GRPC_CA_CERT_PATH: join(ca, 'ca.crt'),
+              FASRUN_CORE_GRPC_CA_KEY_PATH: join(ca, 'ca.key'),
+            }),
         FASRUN_CORE_GRPC_CERT_PATH: join(ca, 'server.crt'),
         FASRUN_CORE_GRPC_KEY_PATH: join(ca, 'server.key'),
         FASRUN_CORE_GRPC_HOST: '127.0.0.1',

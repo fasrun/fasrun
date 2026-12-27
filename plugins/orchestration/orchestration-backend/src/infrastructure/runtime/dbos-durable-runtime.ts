@@ -725,3 +725,8 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
     },
   };
 }
+
+// The SDK's initial CREATE SCHEMA requires database CREATE even with IF NOT EXISTS.
+export function migrateDbos(connectionString: string) {
+  return DBOS.migrate(connectionString);
+}

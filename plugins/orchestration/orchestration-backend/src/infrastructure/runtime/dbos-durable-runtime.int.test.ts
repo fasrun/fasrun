@@ -1,3 +1,4 @@
+import { migrateDbos } from './dbos-durable-runtime.js';
 // Real DBOS Transact + PostgreSQL integration tests for durable execution, replan idempotency reuse, human gates, persistent deadlines, and priority message queue (SF-5 T012, D-13, R-orchestration-006).
 // TC-CF-003 — R-orchestration-006.S1: replan modifying 1 step reuses unchanged step outputs & original idempotency keys while generating new keys and rerunning changed/downstream steps.
 // TC-CF-004 — R-orchestration-006.S2: human gate waits durably via DBOS.recv across restart WITHOUT occupying work_queue concurrency slots.
@@ -44,7 +45,7 @@ async function waitForCondition(predicate: () => Promise<boolean> | boolean, tim
 async function setupDb() {
   const db = await createTestDatabase(inject('fasrunPostgres'));
   dbs.push(db);
-  await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+  await runMigrations({ migrateDbos, connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
 
   const appPool = new pg.Pool({ connectionString: db.appUrl, max: 6 });
   pools.push(appPool);
@@ -96,7 +97,7 @@ describe('DBOS Transact + PostgreSQL DurableRuntime integration (SF-5 T012)', ()
       [];
 
     const runtime = createDbosDurableRuntime({
-      systemDatabaseUrl: db.ownerUrl,
+      systemDatabaseUrl: db.appUrl,
       applicationName: `fasrun-tc-cf-003-${newId('req').slice(-6)}`,
       executorId: `exec-cf-003-${newId('req').slice(-6)}`,
       workQueueConcurrency: 4,
@@ -244,7 +245,7 @@ describe('DBOS Transact + PostgreSQL DurableRuntime integration (SF-5 T012)', ()
     };
 
     const runtime1 = createDbosDurableRuntime({
-      systemDatabaseUrl: db.ownerUrl,
+      systemDatabaseUrl: db.appUrl,
       applicationName: appName,
       executorId,
       workQueueConcurrency: 1,
@@ -334,7 +335,7 @@ describe('DBOS Transact + PostgreSQL DurableRuntime integration (SF-5 T012)', ()
     runtimes.pop();
 
     const runtime2 = createDbosDurableRuntime({
-      systemDatabaseUrl: db.ownerUrl,
+      systemDatabaseUrl: db.appUrl,
       applicationName: appName,
       executorId,
       workQueueConcurrency: 1,
@@ -375,7 +376,7 @@ describe('DBOS Transact + PostgreSQL DurableRuntime integration (SF-5 T012)', ()
     };
 
     const runtime1 = createDbosDurableRuntime({
-      systemDatabaseUrl: db.ownerUrl,
+      systemDatabaseUrl: db.appUrl,
       applicationName: appName,
       executorId,
       workQueueConcurrency: 2,
@@ -452,7 +453,7 @@ describe('DBOS Transact + PostgreSQL DurableRuntime integration (SF-5 T012)', ()
     runtimes.pop();
 
     const runtime2 = createDbosDurableRuntime({
-      systemDatabaseUrl: db.ownerUrl,
+      systemDatabaseUrl: db.appUrl,
       applicationName: appName,
       executorId,
       workQueueConcurrency: 2,
@@ -490,7 +491,7 @@ describe('DBOS Transact + PostgreSQL DurableRuntime integration (SF-5 T012)', ()
     runtimes.pop();
 
     const runtime3 = createDbosDurableRuntime({
-      systemDatabaseUrl: db.ownerUrl,
+      systemDatabaseUrl: db.appUrl,
       applicationName: appName,
       executorId: `${executorId}-b`,
       workQueueConcurrency: 2,
@@ -581,7 +582,7 @@ describe('DBOS Transact + PostgreSQL DurableRuntime integration (SF-5 T012)', ()
     const handledMessages: string[] = [];
 
     const runtime = createDbosDurableRuntime({
-      systemDatabaseUrl: db.ownerUrl,
+      systemDatabaseUrl: db.appUrl,
       applicationName: `fasrun-tc-cf-017-${newId('req').slice(-6)}`,
       executorId: `exec-cf-017-${newId('req').slice(-6)}`,
       workQueueConcurrency: 1,

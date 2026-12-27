@@ -1,0 +1,23 @@
+{{- range $name := list "keycloak" "tokenhub" }}
+{{- $service := index $.Values $name }}
+{{- $config := $service.persistence }}
+{{- if and $service.enabled $config.enabled (not $config.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "fasrun.fullname" $ }}-{{ $name }}-data
+  labels:
+    {{- include "fasrun.commonLabels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $config.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $config.size | quote }}
+{{- end }}
+{{- end }}

@@ -15,7 +15,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     -h|--help)
       echo "Usage: $0 [--prefix <registry/repo-prefix>] [service ...]"
-      echo "Default services: fasrun-core-svc fasrun-connect-svc fasrun-portal-web fasrun-dev-cli"
+      echo "Default services: fasrun-core-svc fasrun-connect-svc fasrun-portal-web fasrun-dev-cli fasrun-keycloak"
       exit 0
       ;;
     *)
@@ -26,11 +26,17 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "${#SERVICES[@]}" -eq 0 ]; then
-  SERVICES=(fasrun-core-svc fasrun-connect-svc fasrun-portal-web fasrun-dev-cli)
+  SERVICES=(fasrun-core-svc fasrun-connect-svc fasrun-portal-web fasrun-dev-cli fasrun-keycloak)
 fi
 
 cd "$REPO_ROOT"
 for svc in "${SERVICES[@]}"; do
+  if [ "$svc" = fasrun-keycloak ]; then
+    image="${IMAGE_PREFIX}/fasrun-keycloak:26.8.2"
+    docker build -f deploy/keycloak/Dockerfile -t "$image" deploy/keycloak >&2
+    printf '%s=%s\n' "$svc" "$image"
+    continue
+  fi
   tag="$("${SCRIPT_DIR}/content-tag.sh" "$svc")"
   image="${IMAGE_PREFIX}/${svc}:${tag}"
   echo "Building ${image} ..." >&2

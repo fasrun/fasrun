@@ -14,6 +14,7 @@ interface User {
   id: string;
   email: string;
   enabled: boolean;
+  emailVerified?: boolean;
   attributes?: Record<string, string[]>;
 }
 export type KeycloakAdminClient = ReturnType<typeof createKeycloakAdminClient>;
@@ -129,6 +130,19 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
         userId: externalUserId,
         userName: externalUserId,
       });
+    },
+    async needsInitialSetup(id: string, orgId: string, memberId: string, email: string) {
+      const current = await representation(id);
+      if (
+        !current.enabled ||
+        current.emailVerified !== false ||
+        current.email.toLowerCase() !== email.toLowerCase() ||
+        current.attributes?.['org_id']?.[0] !== orgId ||
+        current.attributes?.['member_id']?.[0] !== memberId
+      )
+        return false;
+      const links: unknown = await (await call(user(id) + '/federated-identity')).json();
+      return Array.isArray(links) && links.length === 0;
     },
     async sendSetupPasswordEmail(id: string) {
       await call(user(id) + '/execute-actions-email', 'PUT', ['UPDATE_PASSWORD', 'VERIFY_EMAIL']);

@@ -35,6 +35,10 @@ metadata:
     app.kubernetes.io/name: fasrun-tokenhub
 spec:
   replicas: 1
+  {{- if .Values.tokenhub.persistence.enabled }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: fasrun-tokenhub
@@ -83,7 +87,12 @@ spec:
           configMap:
             name: {{ include "fasrun.fullname" . }}-tokenhub-config
         - name: data
+          {{- if .Values.tokenhub.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-tokenhub-data" (include "fasrun.fullname" .)) .Values.tokenhub.persistence.existingClaim }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
 ---
 apiVersion: v1
 kind: Service

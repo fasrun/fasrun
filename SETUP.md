@@ -94,9 +94,15 @@ fasrun setup \
 ### 执行步骤（全部幂等）
 
 1. `validate_inputs`：校验域名、身份系统 URL、存储配置与遥测级别合法性。
-2. `generate_config`：在 `--output-dir` 生成非敏感 Helm 覆写文件 `values.override.yaml` 与 `setup-manifest.json`（含 `telemetry.level: 0` 与 `observability.enabled: false` 默认值）。
+2. `generate_config`：在 `--output-dir` 生成非敏感 Helm 覆写文件 `values.override.yaml` 与 `setup-manifest.json`（含 `core.telemetry.level: 0` 与 `observability.enabled: false` 默认值）。
 3. `verify_migrations_plan`：校验数据库迁移命令与版本基线准备就绪（后续按环境执行 `fasrun migrate` 与 `helm upgrade --install`）。
 4. `health_and_smoke_check`：当提供 `--core-url` 时，对控制平面执行 `/healthz` 与 `/readyz` 健康探测与基础冒烟校验。
+
+### 生产部署覆写
+
+- 安装时用 `-f .fasrun-setup/values.override.yaml` 启用 Portal 代理。Portal 与 Core 使用同一 OIDC issuer，默认 audience 为 `fasrun-api`。将 `portal.secretsName` 指向含 `session-secret`（至少 32 个字符）的 Secret。需要 Ingress 时，设置 `ingress.enabled`、`ingress.host` 和 `ingress.tlsSecretName`。
+- `--storage` 为绝对路径时用作 Core 容器挂载点。使用示例中的存储标识时，标识保存在清单中，挂载点默认为 `/var/lib/fasrun`。生产环境请设置 `core.storageClaimName` 指向已有 PVC，否则该目录使用临时卷。Keycloak 与 TokenHub 可分别开启 `keycloak.persistence.enabled` 与 `tokenhub.persistence.enabled`。
+- 在 Core 启动前，以迁移账号执行 `fasrun migrate`，初始化 DBOS 系统表及身份权限矩阵。运行账号无需数据库级建库或建模式权限。开启节点签发时，请在 `core.grpc.tlsSecretName` 指向的 Secret 中同时配置 `ca.crt` 和 `ca.key`，并限制其读取权限。
 
 ### 断点续做
 

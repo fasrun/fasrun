@@ -227,11 +227,13 @@ describe('Customer Usage Insights & 3-Level Product Telemetry with Real PostgreS
         FASRUN_CORE_DATABASE_URL: db.appUrl,
         FASRUN_CORE_HOST: '127.0.0.1',
         FASRUN_CORE_PORT: '0',
+        FASRUN_TELEMETRY_HMAC_SECRET: hmacSecret,
+        FASRUN_TELEMETRY_DEPLOYMENT_MODE: 'fasrun_team',
+        FASRUN_TELEMETRY_LEVEL: '0',
       },
       logger: silent,
       auth,
       listCandidateOrgIds: () => [orgA.id, orgB.id],
-      productTelemetryHmacSecret: hmacSecret,
       productTelemetryTransport: async (req) => {
         outboundAttempts.push(req);
         // Forward to the closed local 127.0.0.1 socket so real TCP ECONNREFUSED occurs cleanly.
@@ -427,7 +429,7 @@ describe('Customer Usage Insights & 3-Level Product Telemetry with Real PostgreS
     // 4. Platform admin: initial Level 0 makes ZERO outbound requests.
     const telCfg0 = await api('tok-platform-admin', 'GET', '/api/insight/v1/platform/telemetry');
     expect(telCfg0.status).toBe(200);
-    expect((telCfg0.json as TelemetryConfigRecord).level).toBe(0);
+    expect(telCfg0.json as TelemetryConfigRecord).toMatchObject({ level: 0, deploymentMode: 'fasrun_team' });
     expect((telCfg0.json as TelemetryConfigRecord).endpoint).toBe(PRODUCT_TELEMETRY_ENDPOINT);
 
     const lvl0SendRes = await api('tok-platform-admin', 'POST', '/api/insight/v1/platform/telemetry/send', {

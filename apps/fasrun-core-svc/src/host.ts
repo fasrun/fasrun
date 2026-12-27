@@ -1675,17 +1675,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   const productTelemetryRepo = createProductTelemetryRepository(insightDb);
   const hostPlatformAdminRef: { current?: PlatformAdminService } = {};
-  const envTelemetryMode = config.get('FASRUN_TELEMETRY_DEPLOYMENT_MODE');
+  const envTelemetryMode = env['FASRUN_TELEMETRY_DEPLOYMENT_MODE'] ?? config.get('TELEMETRY_DEPLOYMENT_MODE');
   const telemetryDeploymentMode =
     options.productTelemetryDeploymentMode ?? (envTelemetryMode === 'fasrun_team' ? 'fasrun_team' : 'self_hosted');
-  const envTelemetrySecret = config.get('FASRUN_TELEMETRY_HMAC_SECRET');
-  const envTelemetryAgreement = config.get('FASRUN_TELEMETRY_DATA_AGREEMENT_REF');
+  const envTelemetrySecret = env['FASRUN_TELEMETRY_HMAC_SECRET'] ?? config.get('TELEMETRY_HMAC_SECRET');
+  const envTelemetryAgreement =
+    env['FASRUN_TELEMETRY_DATA_AGREEMENT_REF'] ?? config.get('TELEMETRY_DATA_AGREEMENT_REF');
+  const initialLevel = env['FASRUN_TELEMETRY_LEVEL'] ?? config.get('TELEMETRY_LEVEL');
   const resolvedTelemetrySecret = options.productTelemetryHmacSecret ?? envTelemetrySecret;
   const resolvedTelemetryAgreement = options.productTelemetryDefaultAgreementRef ?? envTelemetryAgreement;
   const productTelemetryService = createProductTelemetryService({
     repository: productTelemetryRepo,
     audit,
     deploymentMode: telemetryDeploymentMode,
+    ...(initialLevel === '0' || initialLevel === '1' || initialLevel === '2'
+      ? { initialLevel: Number(initialLevel) as 0 | 1 | 2 }
+      : {}),
     ...(resolvedTelemetrySecret ? { hmacSecret: resolvedTelemetrySecret } : {}),
     ...(resolvedTelemetryAgreement ? { defaultDataAgreementRef: resolvedTelemetryAgreement } : {}),
     ...(options.productTelemetryTransport ? { transport: options.productTelemetryTransport } : {}),
@@ -2166,17 +2171,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   const nodeGrpcCfg = options.nodeGrpc ?? resolveNodeGrpcFromEnv(config);
   let nodeGrpcServer: NodeGrpcServer | undefined;
-  const caPath = config.get('GRPC_CA_CERT_PATH'),
-    keyPath = config.get('GRPC_CA_KEY_PATH');
+  const caKeyPem = nodeGrpcCfg && readPemOrFile(config.get('GRPC_CA_KEY'), config.get('GRPC_CA_KEY_PATH'));
   const name = config.get('GRPC_SERVER_NAME');
   const lanHost = config.get('NODE_LAN_HOST');
   if (
     lanHost &&
-    (!isPrivateIPv4(lanHost) ||
-      !nodeGrpcCfg ||
-      !caPath ||
-      !keyPath ||
-      (config.get('HOST') ?? DEFAULT_HOST) !== DEFAULT_HOST)
+    (!isPrivateIPv4(lanHost) || !nodeGrpcCfg || !caKeyPem || (config.get('HOST') ?? DEFAULT_HOST) !== DEFAULT_HOST)
   )
     throw new Error('NODE_LAN_HOST 需要指定内网 IPv4、仅本机的主服务以及已启用的节点证书签发。');
   const lan =
@@ -2185,10 +2185,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       : undefined;
   let lanAddress: string | undefined;
   const enrollment =
-    nodeGrpcCfg && caPath && keyPath
+    nodeGrpcCfg && caKeyPem
       ? createNodeEnrollment(assembled.server, {
-          caPath,
-          keyPath,
+          caKeyPem,
           caPem: nodeGrpcCfg.tls.caCertPem.toString(),
           repository: environmentRepository,
           versionPolicy,

@@ -1,4 +1,4 @@
-export { createDbosDurableRuntime, type DbosDurableRuntimeOptions } from './dbos-durable-runtime.js';
+export { migrateDbos, createDbosDurableRuntime, type DbosDurableRuntimeOptions } from './dbos-durable-runtime.js';
 export {
   INTERPRETER_PROTOCOL_VERSION,
   type DurableRuntime,

@@ -167,6 +167,7 @@ export {
   type OrchestrationRepository,
 } from './infrastructure/orchestration-repository.js';
 export {
+  migrateDbos,
   createDbosDurableRuntime,
   INTERPRETER_PROTOCOL_VERSION,
   type DbosDurableRuntimeOptions,

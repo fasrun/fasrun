@@ -51,6 +51,24 @@ describe('fasrun migrate CLI (R-platform-008)', () => {
     expect(firstPayload.ok).toBe(true);
     expect(firstPayload.result.totalApplied).toBeGreaterThanOrEqual(2);
 
+    const owner = new pg.Client({ connectionString: db.ownerUrl });
+    const app = new pg.Client({ connectionString: db.appUrl });
+    await owner.connect();
+    await app.connect();
+    try {
+      expect((await owner.query('SELECT 1 FROM identity.permission_rule LIMIT 1')).rowCount).toBe(1);
+      expect(
+        (await owner.query("SELECT 1 FROM identity.base_data_sync WHERE key='identity.permission_matrix'")).rowCount,
+      ).toBe(1);
+      expect((await app.query('SELECT version FROM dbos.dbos_migrations')).rowCount).toBe(1);
+      await owner.query('CREATE TABLE dbos.owner_probe (id serial primary key)');
+      await app.query('CREATE TABLE dbos.app_probe (id integer)');
+      expect((await app.query('INSERT INTO dbos.owner_probe DEFAULT VALUES RETURNING id')).rows).toEqual([{ id: 1 }]);
+    } finally {
+      await app.end();
+      await owner.end();
+    }
+
     const second = await runCli(['migrate'], { FASRUN_MIGRATE_DATABASE_URL: db.ownerUrl });
     expect(second.code).toBe(0);
     expect(second.stderr).toContain(NO_PENDING_MIGRATIONS_MESSAGE);

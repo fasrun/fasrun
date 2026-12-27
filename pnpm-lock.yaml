@@ -408,6 +408,9 @@ importers:
       '@fasrun/plugin-knowledge-backend':
         specifier: workspace:*
         version: link:../../plugins/knowledge/knowledge-backend
+      '@fasrun/plugin-orchestration-backend':
+        specifier: workspace:*
+        version: link:../../plugins/orchestration/orchestration-backend
       '@fasrun/plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime
