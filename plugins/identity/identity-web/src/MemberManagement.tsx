@@ -136,6 +136,7 @@ export function MemberManagement({
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (tab !== 1) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [tab]);
@@ -175,7 +176,7 @@ export function MemberManagement({
     open(p);
   };
   useEffect(() => {
-    if (panel) dialog.current?.showModal?.();
+    if (panel && !dialog.current?.open) dialog.current?.showModal?.();
   }, [panel]);
   useEffect(() => {
     if (panel !== '邀请成员' || source !== 'directory') return;
@@ -309,6 +310,7 @@ export function MemberManagement({
           scopeRefId: value('scope') || api.orgId,
         });
       case '重新激活':
+        if (teamOnlyRoles.has(roles) && !teamIds.length) return fail('请选择目标团队');
         return send('members/' + target + '/reactivate', grant);
       case '5 步离职':
         return send('members/' + target + '/deactivate', { reason: value('reason') });

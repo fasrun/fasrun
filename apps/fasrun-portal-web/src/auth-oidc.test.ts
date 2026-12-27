@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { expect, it, vi } from 'vitest';
+import type { PortalAuthSession } from './auth.js';
 import { createPortalHost } from './host.js';
 
 it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy and revokes only its session', async () => {
@@ -22,7 +23,13 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   let idToken = '';
   let logoutCalls = 0;
   let confirmLogout = true;
-  let retired = false;
+  let teamOnly = false;
+  const leadTeams = ['team-a', 'team-c', 'team-d'].map((teamId) => ({
+    teamId,
+    name: teamId,
+    slug: teamId,
+    roles: teamId === 'team-d' ? ['member'] : ['team_lead'],
+  }));
   let preference: string | undefined;
   const paths: string[] = [];
   const stub = createServer((req, res) => {
@@ -110,39 +117,63 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         expect(req.headers.cookie).toBeUndefined();
         return res.end(JSON.stringify({ status: 'pending' }));
       }
-      if (retired && req.url?.startsWith('/api/identity/v1/me/')) {
+      if (teamOnly && req.url?.startsWith('/api/identity/v1/me/')) {
         const org = req.headers['x-fasrun-org-id'],
           team = req.headers['x-fasrun-team-id'];
-        if (org === 'org-a' || (org === 'org-b' && team !== 'team-b')) {
+        const teams = org === 'org-b' ? [{ teamId: 'team-b', roles: ['member'] }] : leadTeams;
+        const selected = teams.find((t) => t.teamId === team);
+        if ((org && !teams.length) || (team && !selected) || org === 'empty') {
           res.writeHead(403);
           return res.end();
         }
         if (req.url.endsWith('/scopes'))
           return res.end(
             JSON.stringify({
-              currentOrgId: 'org-b',
-              currentTeamId: 'team-b',
+              currentOrgId: org ?? 'org-a',
+              currentTeamId: team ?? null,
               adminScopes: [],
               workbenchScopes: [
+                { orgId: 'empty', memberId: 'empty-member', orgRoles: [], teams: [], allTeamsOption: false },
                 {
                   orgId: 'org-b',
                   memberId: 'member-b',
                   name: 'Next',
                   slug: 'next',
-                  teams: [{ teamId: 'team-b', name: 'Dev', roles: ['member'], slug: 'dev' }],
                   orgRoles: [],
                   allTeamsOption: false,
+                  teams: [{ teamId: 'team-b', name: 'Dev', roles: ['member'], slug: 'dev' }],
+                },
+                {
+                  orgId: 'org-a',
+                  memberId: 'member-a',
+                  name: 'Home',
+                  slug: 'home',
+                  orgRoles: [],
+                  allTeamsOption: leadTeams.length > 1,
+                  teams: leadTeams,
                 },
               ],
             }),
           );
-        return res.end(
-          JSON.stringify({
-            orgId: 'org-b',
-            memberId: 'member-b',
-            effective: { roles: ['member'], permissions: [{ permission: 'work.view', allowed: true }] },
-          }),
-        );
+        if (req.url.includes('/me/permissions')) {
+          expect(new URL(req.url, issuer).searchParams.get('teamId')).toBe(team ?? null);
+          return res.end(
+            JSON.stringify({
+              orgId: org,
+              memberId: org === 'org-b' ? 'member-b' : 'member-a',
+              effective: {
+                roles: selected?.roles ?? [],
+                permissions: [
+                  { permission: 'work.view', allowed: !!selected },
+                  { permission: 'repo.settings', allowed: selected?.roles.includes('team_lead') ?? false },
+                  { permission: 'work.create', allowed: team === 'team-d' },
+                  { permission: 'member.manage', allowed: false },
+                ],
+              },
+            }),
+          );
+        }
+        return res.end('{}');
       }
       paths.push(req.url!);
       if (
@@ -337,14 +368,58 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       });
     }
     preference = undefined;
-    retired = true;
-    const loginB = await (await start('/'))('ok');
-    const cookieB = loginB.cookies.find((c) => c.name === 'fasrun_session')!;
-    expect((await get('/auth/session', cookieB.name + '=' + cookieB.value)).json()).toMatchObject({
+    teamOnly = true;
+    const loginTeamUser = async () => {
+      const result = await (await start('/'))('ok');
+      const session = result.cookies.find((c) => c.name === 'fasrun_session')!;
+      return session.name + '=' + session.value;
+    };
+    const leadCookie = await loginTeamUser();
+    const changeTeam = (url: string, teamId: string | null) =>
+      host.server.inject({
+        url,
+        method: 'POST',
+        headers: { cookie: leadCookie },
+        payload: { orgId: 'org-a', teamId },
+      });
+    expect((await changeTeam('/auth/scope', null)).statusCode).toBe(204);
+    const all = (await get('/auth/session', leadCookie)).json<PortalAuthSession>();
+    expect(all).toMatchObject({
+      orgId: 'org-a',
+      teamId: null,
+      roles: ['team_lead', 'member'],
+      permissions: ['work.view', 'repo.settings', 'work.create'],
+    });
+    expect(all.scopes.workbenchScopes.find((o) => o.orgId === 'org-a')?.orgRoles).toEqual([]);
+    expect((await changeTeam('/auth/scope', 'team-a')).statusCode).toBe(204);
+    leadTeams[0]!.name = 'Renamed';
+    expect((await changeTeam('/auth/scopes/refresh', 'team-a')).statusCode).toBe(200);
+    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({ teamId: 'team-a', teamName: 'Renamed' });
+    leadTeams.shift();
+    const removed = await changeTeam('/auth/scopes/refresh', 'team-a');
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json()).toMatchObject({ reload: true });
+    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({
+      teamId: 'team-c',
+      teamName: 'team-c',
+      roles: ['team_lead'],
+    });
+    // A retired default team must not move a fresh login to a different organization.
+    expect((await get('/auth/session', await loginTeamUser())).json()).toMatchObject({
+      orgId: 'org-a',
+      teamId: 'team-c',
+    });
+    expect((await changeTeam('/auth/scope', null)).statusCode).toBe(204);
+    leadTeams.shift();
+    expect((await changeTeam('/auth/scopes/refresh', null)).statusCode).toBe(200);
+    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({ teamId: 'team-d', roles: ['member'] });
+    // When home is gone, skip organizations that have no roles or teams.
+    leadTeams.length = 0;
+    expect((await get('/auth/session', await loginTeamUser())).json()).toMatchObject({
       orgId: 'org-b',
       teamId: 'team-b',
     });
-    retired = false;
+    teamOnly = false;
     const sleepyLogin = await (await start('/'))('ok');
     const sleepySession = sleepyLogin.cookies.find((c) => c.name === 'fasrun_session')!;
     const sleepyCookie = sleepySession.name + '=' + sleepySession.value;

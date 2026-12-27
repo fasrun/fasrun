@@ -102,9 +102,9 @@ async function snapshot(
   let permissions: string[];
   let organizations: readonly PlatformOrganizationSummary[] | undefined;
   if (core) {
-    const get = async (path: string) => {
+    const get = async (path: string, selectedTeam = teamId) => {
       const res = await fetch(core + identity + path, {
-        headers: headers(token, orgId, teamId),
+        headers: headers(token, orgId, selectedTeam),
         redirect: 'error',
         signal: AbortSignal.timeout(5000),
       });
@@ -126,7 +126,12 @@ async function snapshot(
       });
       if (!result.ok) throw error;
       const available = (await result.json()) as AccessibleScopesResponse;
-      const target = available.workbenchScopes.find((o) => o.orgId !== orgId) || available.workbenchScopes[0];
+      const usable = available.workbenchScopes.filter((o) => o.orgRoles.length || o.teams.length);
+      const home = usable.find((o) => o.orgId === orgId);
+      const target =
+        home && teamId !== null && !home.teams.some((t) => t.teamId === teamId)
+          ? home
+          : (usable.find((o) => o.orgId !== orgId) ?? usable[0]);
       if (!target) throw error;
       return [
         available,
@@ -161,9 +166,27 @@ async function snapshot(
       }
     }
     const effective = access as MemberPermissionsResponse;
-    if (effective.orgId !== orgId || effective.memberId !== memberId) throw new Error('Unexpected principal');
-    roles = rolesFrom(effective.effective.roles);
-    permissions = effective.effective.permissions.filter((p) => p.allowed === true).map((p) => claim(p.permission));
+    const checked = (response: MemberPermissionsResponse) => {
+      if (response.orgId !== orgId || response.memberId !== memberId) throw new Error('Unexpected principal');
+      return response.effective;
+    };
+    const current = checked(effective);
+    const org = scopes.workbenchScopes.find((o) => o.orgId === orgId && o.memberId === memberId);
+    // Combine navigation capabilities only. Core still authorizes each operation in its target scope.
+    const grants =
+      teamId === null && current.roles.length === 0 && org?.allTeamsOption && org.teams.length
+        ? await Promise.all(
+            org.teams.map(async ({ teamId: id }) =>
+              checked((await get('/me/permissions?teamId=' + encodeURIComponent(id), id)) as MemberPermissionsResponse),
+            ),
+          )
+        : [current];
+    roles = rolesFrom(grants.flatMap((g) => g.roles));
+    permissions = [
+      ...new Set(
+        grants.flatMap((g) => g.permissions.filter((p) => p.allowed === true).map((p) => claim(p.permission))),
+      ),
+    ];
     if (roles.includes('platform_admin') && permissions.includes('org.provision')) {
       const registry = (await get('/platform/organizations')) as { items: PlatformOrganizationSummary[] };
       organizations = registry.items;
@@ -621,8 +644,9 @@ export function registerOidc(
       const org = scopes.workbenchScopes.find(
         (o) => o.orgId === previous.orgId && o.memberId === previous.user.memberId,
       );
-      if (!org) return reply.code(403).send();
-      const removed = previous.teamId !== null && !org.teams.some((t) => t.teamId === previous.teamId);
+      if (!org || (!org.orgRoles.length && !org.teams.length)) return reply.code(403).send();
+      const team = org.teams.find((t) => t.teamId === previous.teamId);
+      const removed = previous.teamId === null ? !org.allTeamsOption : !team;
       const next = removed
         ? await snapshot(
             {
@@ -631,13 +655,13 @@ export function registerOidc(
               email: previous.user.email,
               member_id: org.memberId,
               org_id: org.orgId,
-              team_id: org.allTeamsOption ? null : org.teams[0]?.teamId,
+              team_id: org.orgRoles.length ? null : (org.teams[0]?.teamId ?? null),
               identity_provider: previous.provider,
             },
             session.token,
             core,
           )
-        : { ...previous, scopes: { ...scopes, currentTeamId: previous.teamId } };
+        : { ...previous, teamName: team?.name ?? null, scopes: { ...scopes, currentTeamId: previous.teamId } };
       if (session.view !== previous) return reply.code(409).send();
       session.view = next;
       return reply.send({ scopes: next.scopes, reload: removed });

@@ -17,7 +17,7 @@ vi.mock('../infrastructure/invitation-repository.js', () => ({
 }));
 afterEach(() => vi.clearAllMocks());
 
-function fixture() {
+function fixture(scopes?: string[]) {
   const orgId = newId('org'),
     actorId = newId('mem');
   const user = { id: actorId, orgId, name: 'Ada', email: 'a@example.org', deactivatedAt: null };
@@ -86,7 +86,7 @@ function fixture() {
   const manager = { orgId, actorId, requestId: 'test', admin: true, teams: teamIds };
   const app = fastify();
   app.addHook('onRequest', (req, _reply, done) => {
-    Object.assign(req, { fasrunPrincipal: { kind: 'member', principalId: actorId, memberId: actorId, orgId } });
+    Object.assign(req, { fasrunPrincipal: { kind: 'member', principalId: actorId, memberId: actorId, orgId, scopes } });
     if (['/members', '/invitations'].includes(req.url))
       expect(req.routeOptions.config.fasrunAuth?.permission).toBe('authenticated');
     done();
@@ -119,6 +119,49 @@ function fixture() {
   };
 }
 describe('Tenant membership boundaries', () => {
+  it('binds a first administrator before sending the Keycloak setup email', async () => {
+    const { manager, directory, keycloak, service, app } = fixture();
+    const first = {
+      id: manager.actorId,
+      orgId: manager.orgId,
+      email: 'admin@example.org',
+      name: 'Ada',
+      source: 'invite' as const,
+      externalSubject: null,
+      deactivatedAt: null,
+      createdBy: manager.actorId,
+      createdAt: '',
+      updatedAt: '',
+      version: 1,
+    };
+    directory.findMemberByEmail.mockResolvedValue(first);
+    keycloak.ensureUser.mockResolvedValue({ id: 'first-sub', created: true });
+    await service.create(manager, { emails: [first.email], roleCode: 'org_admin' }, first);
+    expect(directory.updateMemberExternalSubject).toHaveBeenCalledWith(manager.orgId, first.id, 'first-sub');
+    expect(directory.updateMemberExternalSubject).toHaveBeenCalledBefore(keycloak.sendSetupPasswordEmail);
+    expect(keycloak.sendSetupPasswordEmail).toHaveBeenCalledWith('first-sub');
+    await app.close();
+  });
+  it('keeps an accepted login ready when only the setup email fails', async () => {
+    const { manager, keycloak, service, token, directory, app } = fixture();
+    keycloak.ensureUser.mockResolvedValue({ id: 'new-sub', created: true });
+    keycloak.sendSetupPasswordEmail.mockRejectedValue(new Error('mail unavailable'));
+    await service.create(manager, { emails: ['new@example.org'] });
+    const result = await service.accept({ token: token() });
+    expect(directory.updateMemberExternalSubject).toHaveBeenCalledWith(manager.orgId, result.memberId, 'new-sub');
+    expect(keycloak.sendSetupPasswordEmail).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ loginReady: true, setupSent: false });
+    await app.close();
+  });
+  it.each([
+    ['machine.own', 403],
+    ['work.view', 200],
+  ] as const)('checks the %s PAT before listing team statistics', async (permission, status) => {
+    const { app, directory } = fixture([permission]);
+    expect((await app.inject({ url: '/teams' })).statusCode).toBe(status);
+    if (status === 403) expect(directory.listTeams).not.toHaveBeenCalled();
+    await app.close();
+  });
   it('previews without locking and never provisions a directory invite before accepting or binds foreign contacts', async () => {
     const { service, manager, token, keycloak, candidate, store, directory, app } = fixture();
     keycloak.ensureUser.mockResolvedValue({ id: 'new', created: true });

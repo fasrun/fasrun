@@ -82,6 +82,7 @@ export function membershipRoutes(
         try {
           const principal = req.fasrunPrincipal;
           if (!principal || principal.kind !== 'member' || principal.orgId === PLATFORM_ORG_ID) denied();
+          if (access === 'view' && principal.scopes?.length && !principal.scopes.includes('work.view')) denied();
           const { orgId } = principal,
             actorId = principal.memberId ?? principal.principalId;
           const store = invitationStore(db, orgId);

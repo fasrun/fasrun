@@ -209,7 +209,10 @@ export function createInvitationService(o: MembershipOptions) {
       const inviteeName = entry?.name ?? first?.name ?? input.inviteeName ?? null;
       if (first && kc) {
         const account = await ensure(store, m, first.id, first.email, first.name, teamIds, roleCode);
-        if (account.created && account.id) await kc.sendSetupPasswordEmail(account.id);
+        if (account.id) {
+          await store.directory.updateMemberExternalSubject(m.orgId, first.id, account.id);
+          if (account.created) await kc.sendSetupPasswordEmail(account.id);
+        }
       }
       const row = await store.insert({
         orgId: m.orgId,
@@ -474,7 +477,7 @@ export function createInvitationService(o: MembershipOptions) {
           }
         } catch {
           await audit(m, 'invitation_provisioning_failed', { memberId });
-          return { orgId, memberId, setupSent, loginReady: false };
+          return { orgId, memberId, setupSent, loginReady };
         }
       }
       return { orgId, memberId, loginReady, setupSent };

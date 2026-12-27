@@ -375,6 +375,64 @@ it('isolates provider inputs and permits disabling incomplete outgoing mail', as
   }
 });
 
+it('switches an open invitation dialog to reactivation without reopening it and requires a team for leads', async () => {
+  const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (
+    this: HTMLDialogElement,
+  ) {
+    if (this.open) throw new DOMException('Already open', 'InvalidStateError');
+    this.open = true;
+  });
+  const write = vi.fn().mockRejectedValue(Object.assign(new Error('成员已离职'), { memberId: 'old' }));
+  const api = {
+    orgId: 'org',
+    write,
+    refresh: vi.fn(),
+    candidates: () => Promise.resolve([]),
+    data: {
+      canAdmin: true,
+      teams: ['one', 'two'].map((id) => ({ id, name: id, slug: id, memberCount: 0, nodeCount: 0, repoCount: 0 })),
+      members: [{ id: 'old', name: 'Old', email: 'old@example.org', status: 'deactivated', teams: [], roles: [] }],
+      invitations: [],
+      runs: [],
+      links: [],
+      accounts: [],
+    },
+  };
+  const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
+  const click = async (text: string) =>
+    act(async () => {
+      const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(text));
+      expect(button, text).toBeDefined();
+      button!.click();
+      await Promise.resolve();
+    });
+  try {
+    await click('邀请成员');
+    const dialog = container.querySelector('dialog')!;
+    expect(dialog.open).toBe(true);
+    act(() => {
+      const email = dialog.querySelector('textarea')!;
+      Reflect.set(HTMLTextAreaElement.prototype, 'value', 'old@example.org', email);
+      email.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('发送邀请');
+    await click('重新激活该成员');
+    expect(container.querySelector('dialog[aria-label="重新激活"]')).toBe(dialog);
+    expect(showModal).toHaveBeenCalledOnce();
+    act(() => {
+      const select = dialog.querySelector('select')!;
+      select.value = 'team_lead';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await click('确认重新激活');
+    expect(dialog.textContent).toContain('请选择目标团队');
+    expect(write).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+    showModal.mockRestore();
+  }
+});
+
 it.each([false, true])('shows only permitted invitations and writes team/member changes (admin=%s)', async (admin) => {
   const write = vi.fn(() => Promise.resolve({ items: [] }));
   const api = {
@@ -440,6 +498,18 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       expect.objectContaining({ source: 'link', teamIds: ['tem'] }),
       undefined,
     );
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120000);
+    try {
+      Object.assign(api.data.invitations[0]!, { lastSentAt: new Date(Date.now()).toISOString() });
+      await click('组织成员');
+      await click('待接受邀请');
+      expect(container.textContent).toContain('60 秒后可重发');
+      clock.mockReturnValue(Date.now() + 61000);
+      await click('组织成员');
+      await click('待接受邀请');
+    } finally {
+      clock.mockRestore();
+    }
     await click('重发邮件');
     expect(write).toHaveBeenCalledWith('invitations/inv/resend', {}, undefined);
     await click('撤销邀请');
@@ -556,7 +626,9 @@ it('applies organization provisioning, deactivation and archive receipts from th
     createdAt: '2026-01-01',
     updatedAt: '2026-01-01',
   };
-  const provision = vi.fn(() => Promise.resolve({ organization }));
+  const provision = vi.fn(() =>
+    Promise.resolve({ organization, invitations: { items: [{ acceptUrl: '/invite/accept?token=fixture' }] } }),
+  );
   const deactivate = vi.fn(() =>
     Promise.resolve({ organization: { ...organization, status: 'deactivated' as const } }),
   );
@@ -591,6 +663,9 @@ it('applies organization provisioning, deactivation and archive receipts from th
       container.querySelector<HTMLButtonElement>('[data-testid=c14-deactivate-live]')!.click();
       await Promise.resolve();
     });
+    const copyRow = container.querySelector<HTMLInputElement>('input[aria-label^="首位管理员邀请链接"]')?.parentElement;
+    expect(copyRow?.style.display).toBe('flex');
+    expect(copyRow?.style.alignItems).toBe('center');
     expect(deactivate).not.toHaveBeenCalled();
     await act(async () => {
       [...document.querySelectorAll('button')].find((b) => b.textContent === '确认停用')!.click();

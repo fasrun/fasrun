@@ -19,7 +19,7 @@ export function SecretCopy({ value, label, hide }: { value: string; label: strin
     setMessage('已选中，请手动复制');
   }
   return (
-    <div className="mi-row">
+    <div className="mi-row" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <input ref={input} aria-label={label} value={value} readOnly onFocus={(e) => e.target.select()} />
       <Button type="button" onClick={() => void copy()}>
         {label.includes('Token') ? '复制 Token' : '复制链接'}
