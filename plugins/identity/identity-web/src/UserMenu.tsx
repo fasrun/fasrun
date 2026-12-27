@@ -289,16 +289,9 @@ export function UserMenu({
               {confirming ? msg('再次点击确认退出') : msg('退出登录')}
               {confirming && <small>{msg('防误触保护')}</small>}
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="fr-id-about"
-              data-testid={`user-menu-about-${placement}`}
-              onClick={() => select(onOpenAbout)}
-            >
-              {msg('关于 Fasrun')}
-              {productVersion && <span>{productVersion}</span>}
-            </button>
+            <div className="fr-id-version" data-testid={`user-menu-version-${placement}`}>
+              {msg('当前版本：')} {productVersion ? 'v' + productVersion.replace(/^v/i, '') : '—'}
+            </div>
           </div>
         </div>
       ) : open ? (

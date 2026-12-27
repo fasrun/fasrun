@@ -454,22 +454,19 @@
   font-weight: 600;
 }
 
-.onboarding-modal {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  border: 1px solid var(--border-default);
-  border-radius: 16px;
-  width: min(430px, 90vw);
-  padding: 24px;
-  box-shadow: var(--shadow-modal);
+.fr-dialog.fr-session-warning {
+  width: min(440px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--fasrun-border-default);
 }
-.onboarding-modal::backdrop {
-  background: rgb(0 0 0 / 45%);
+.fr-session-warning::backdrop {
+  background: rgb(15 23 42 / 36%);
 }
-.onboarding-modal h2 {
-  margin: 0;
-  font-size: 18px;
+.fr-session-warning > header > svg {
+  color: var(--fasrun-color-warning);
+  flex: none;
 }
-.onboarding-modal p {
-  margin: 16px 0;
+.fr-session-warning .fr-overlay-content {
+  color: var(--fasrun-color-text-secondary);
+  line-height: 1.7;
 }

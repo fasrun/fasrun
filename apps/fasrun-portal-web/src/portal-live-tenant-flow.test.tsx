@@ -444,6 +444,7 @@ it.each(['light', 'dark'] as const)(
           });
         if (path.endsWith('/about'))
           return respond({
+            productVersion: '7.0.46',
             memberNodes:
               active.orgId === org.orgId && works.length
                 ? [{ nodeId: 'node-1', name: 'runner-orders', status: 'online', version: '1.2.0' }]
@@ -823,6 +824,11 @@ it.each(['light', 'dark'] as const)(
         window.dispatchEvent(new Event('fasrun:session-expiring'));
       });
       expect(el.querySelector('#session-warning')?.textContent).toContain('登录会话即将过期');
+      const warning = el.querySelector('dialog.fr-session-warning')!;
+      expect(warning.querySelector('footer [data-fasrun-button-variant=primary]')?.textContent).toBe('立即重新登录');
+      expect(warning.textContent).not.toContain('工作草稿已暂存');
+      await press(warning.querySelector('footer [data-fasrun-button-variant=secondary]'));
+      expect(el.querySelector('#session-warning')).toBeNull();
       await render('/');
       expect(get('workbench-card-machines')).toBeTruthy();
       expect(get('workbench-card-cost')).toBeTruthy();
@@ -1611,6 +1617,7 @@ it.each(['light', 'dark'] as const)(
       active = { ...tenant, permissions: [...permissions, 'policy.propose'] };
       await render('/repos');
       await press(get('user-menu-trigger-sidebar'));
+      expect(get('user-menu-version-sidebar')?.textContent).toBe('当前版本： v7.0.46');
       expect(get('menu-quota')?.textContent).toContain('47%');
       expect(get('menu-quota')?.textContent).not.toContain('示例数据');
       await press(get('menu-quota'));

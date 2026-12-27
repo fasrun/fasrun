@@ -353,7 +353,14 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
         expect(container.querySelector('.topbar-inner')).toBeNull();
       }
       click('user-menu-trigger-sidebar');
-      click('user-menu-about-sidebar');
+      const version = find('user-menu-version-sidebar')!;
+      expect(version.textContent).toBe('当前版本： —');
+      expect(version.matches('button, a, [role=menuitem], [tabindex]')).toBe(false);
+      act(() => version.click());
+      expect(find('user-menu-popover-sidebar')).not.toBeNull();
+      expect(find('insights-toolbar')).not.toBeNull();
+      click('help-trigger');
+      click('help-about');
       click('quick-actions');
       expect(container.textContent).toContain('接入执行节点');
     } finally {

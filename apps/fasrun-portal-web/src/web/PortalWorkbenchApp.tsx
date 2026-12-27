@@ -10,7 +10,7 @@ import { PortalLanguage } from './shell/PortalLanguage.js';
 import type { PortalAuthSession } from '../auth.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
-import { sessionWarning, LoginRedirect, redirectToLogin } from './api/login.js';
+import { dismissSessionWarning, sessionWarning, LoginRedirect, redirectToLogin } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
 import { QuickComposer, quickKey, WizardLeaveDialog, type Draft, readWizard, persistWizard } from './WorkComposer.js';
 import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from './TenantPage.js';
@@ -135,6 +135,9 @@ import {
   TopProgressBar,
   ToastStack,
   SystemBanner,
+  Button,
+  Clock,
+  X,
   ConfirmDialog,
   ChevronDown,
   ChevronLeft,
@@ -2734,7 +2737,7 @@ function Workspace({
                 {msg('快捷键一览')}
                 <kbd className="kbd-cap">?</kbd>
               </button>
-              <button type="button" onClick={() => navigate('/about')}>
+              <button type="button" data-testid="help-about" onClick={() => navigate('/about')}>
                 {msg('版本更新日志')}
                 <small>v2.4</small>
               </button>
@@ -2759,7 +2762,7 @@ function Workspace({
             placement="sidebar"
             expanded={accountOpen}
             onExpandedChange={(open) => setPopup(open ? 'user' : '')}
-            productVersion={live ? productVersion : XINGHE_ABOUT_DATA.productVersion}
+            productVersion={live ? productVersion : undefined}
             scopeSwitcher={
               (workspace.surface === 'admin' ? workspace.scopes.adminScopes : workspace.scopes.workbenchScopes).length >
                 0 && (
@@ -3438,7 +3441,11 @@ function Workspace({
           )}
           {live && expiring && (
             <SessionWarning
-              close={() => setExpiring(false)}
+              saved={!!(readWizard(draftScope, quickKey) ?? readWizard(draftScope))}
+              close={() => {
+                dismissSessionWarning();
+                setExpiring(false);
+              }}
               login={() => {
                 if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current, quickKey);
                 redirectToLogin();
@@ -3612,43 +3619,63 @@ function Workspace({
   );
 }
 
-function SessionWarning({ login, close }: { login: () => void; close: () => void }) {
+function SessionWarning({ login, close, saved }: { login: () => void; close: () => void; saved: boolean }) {
   const locale = useFasrunLocale();
-  const [title, body, relogin, defer] =
+  const [title, body, relogin, defer, dismiss] =
     locale === 'en'
       ? [
           'Your session is expiring',
-          'Your work draft was saved. You will return here after signing in.',
-          'Sign in again and keep draft',
-          'Stay here to copy unsaved text',
+          saved
+            ? 'Your work draft has been saved. You will return to this page after signing in.'
+            : 'Sign in again to return to this page. Copy any unsaved changes first.',
+          'Sign in again',
+          'Stay here',
+          'Close',
         ]
       : locale === 'zh-TW'
         ? [
             '登入工作階段即將到期',
-            '已自動暫存目前工作草稿。重新登入後將返回此頁。',
-            '立即重新登入（保留返回路徑與草稿）',
-            '暫不跳轉（複製未儲存內容）',
+            saved ? '已暫存工作草稿。重新登入後會返回此頁。' : '重新登入後會返回此頁。如有未儲存的內容，請先複製。',
+            '立即重新登入',
+            '暫不跳轉',
+            '關閉',
           ]
         : [
             '登录会话即将过期',
-            '已自动暂存当前工作草稿。重新登录后将返回此页。',
-            '立即重新登录（保留返回路径与草稿）',
-            '暂不跳转（复制未保存内容）',
+            saved ? '工作草稿已暂存，重新登录后将返回此页。' : '重新登录后将返回此页。如有未保存的内容，请先复制。',
+            '立即重新登录',
+            '暂不跳转',
+            '关闭',
           ];
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    ref.current?.showModal();
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
   }, []);
   return (
-    <dialog className="onboarding-modal" ref={ref} aria-labelledby="session-warning" onCancel={close}>
-      <h2 id="session-warning">{title}</h2>
-      <p>{body}</p>
-      <button className="btn btn-primary" onClick={login}>
-        {relogin}
-      </button>
-      <button className="btn" onClick={close}>
-        {defer}
-      </button>
+    <dialog
+      className="fr-dialog fr-session-warning"
+      ref={ref}
+      aria-labelledby="session-warning"
+      aria-describedby="session-warning-body"
+      onCancel={close}
+    >
+      <header>
+        <Clock size={20} aria-hidden="true" />
+        <strong id="session-warning">{title}</strong>
+        <Button iconOnly variant="ghost" className="fr-dialog-close" aria-label={dismiss} onClick={close}>
+          <X size={16} />
+        </Button>
+      </header>
+      <div className="fr-overlay-content" id="session-warning-body">
+        {body}
+      </div>
+      <footer>
+        <Button onClick={close}>{defer}</Button>
+        <Button variant="primary" onClick={login}>
+          {relogin}
+        </Button>
+      </footer>
     </dialog>
   );
 }

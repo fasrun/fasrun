@@ -104,6 +104,12 @@ fasrun setup \
 - `--storage` 为绝对路径时用作 Core 容器挂载点。使用示例中的存储标识时，标识保存在清单中，挂载点默认为 `/var/lib/fasrun`。生产环境请设置 `core.storageClaimName` 指向已有 PVC，否则该目录使用临时卷。Keycloak 与 TokenHub 可分别开启 `keycloak.persistence.enabled` 与 `tokenhub.persistence.enabled`。
 - 在 Core 启动前，以迁移账号执行 `fasrun migrate`，初始化 DBOS 系统表及身份权限矩阵。运行账号无需数据库级建库或建模式权限。开启节点签发时，请在 `core.grpc.tlsSecretName` 指向的 Secret 中同时配置 `ca.crt` 和 `ca.key`，并限制其读取权限。
 
+### 工作台登录会话
+
+Portal 的 `FASRUN_PORTAL_SESSION_MAX_MINUTES` 设置单次登录的最长时长，默认 480 分钟，允许 1 至 1440 的整数。修改后重启 Portal 并重新登录。Portal 在内存中保存会话，重启会使已有会话失效。
+
+在 Keycloak 的 `fasrun` Realm 下，进入 **Realm settings → Sessions** 设置 SSO 和客户端空闲时间、最长会话时间。**Tokens → Access Token Lifespan** 控制短期访问令牌。Portal 在访问令牌到期前尝试静默续期，按 Keycloak 每次返回的刷新令牌有效期更新可续期窗口，无法超过 Portal 的单次登录上限。未签发刷新令牌时仅能使用当前访问令牌。平台设置中展示的会话时长不会修改 Keycloak 或 Portal 的配置。
+
 ### 断点续做
 
 每完成一步，进度会自动落盘至 `--state-file`（默认 `<output-dir>/setup-state.json`）。若因网络或集群权限中断，修复后运行以下命令从失败/未完成步骤续做，**已完成的步骤自动跳过**：

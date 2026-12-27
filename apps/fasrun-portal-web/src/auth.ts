@@ -289,6 +289,7 @@ interface Session {
   refreshToken?: string;
   refreshing?: Promise<boolean>;
   refreshAfter?: number;
+  refreshUntil: number;
   deadline: number;
   token: string;
   idToken: string;
@@ -327,6 +328,9 @@ export function registerOidc(
   if (new URL(portal).origin !== portal) throw new Error('Expected portal origin');
   const clientId = options.clientId ?? env.FASRUN_OIDC_CLIENT_ID ?? 'fasrun-web';
   const clientSecret = options.clientSecret ?? env.FASRUN_OIDC_CLIENT_SECRET;
+  const maxMinutes = Number(env.FASRUN_PORTAL_SESSION_MAX_MINUTES ?? 480);
+  if (!Number.isInteger(maxMinutes) || maxMinutes < 1 || maxMinutes > 1440)
+    throw new Error('FASRUN_PORTAL_SESSION_MAX_MINUTES must be an integer between 1 and 1440');
   const secret = options.sessionSecret ?? env.FASRUN_PORTAL_SESSION_SECRET;
   if (secret !== undefined && secret.length < 32) throw new Error('Session secret must be at least 32 characters');
   const key = createHash('sha256')
@@ -341,7 +345,7 @@ export function registerOidc(
   const transactions = new Map<string, LoginTransaction>();
   function prune() {
     const now = Date.now();
-    for (const [id, s] of sessions) if (s.deadline <= now || (!s.refreshToken && s.expires <= now)) sessions.delete(id);
+    for (const [id, s] of sessions) if (s.expires <= now && s.refreshUntil <= now) sessions.delete(id);
     for (const [handle, ticket] of transactions) if (ticket.expires <= now) transactions.delete(handle);
   }
   const timer = setInterval(prune, 60000);
@@ -399,10 +403,15 @@ export function registerOidc(
         : [];
     });
   }
+  // Keycloak rotates the refresh token and its idle window. Only the Portal cap is fixed at login.
+  function refreshDeadline(seconds: unknown, deadline: number) {
+    const ttl = Number(seconds);
+    return ttl > 0 ? Math.min(deadline, Date.now() + ttl * 1000) : deadline;
+  }
   async function renew(session: Session, force = false): Promise<boolean> {
     if (session.refreshing) return session.refreshing;
     const refresh = session.refreshToken;
-    if (!refresh || session.deadline <= Date.now()) return false;
+    if (!refresh || session.refreshUntil <= Date.now()) return false;
     if (!force && session.refreshAfter && session.refreshAfter > Date.now()) return false;
     const exchange = async () => {
       const body = new URLSearchParams({ client_id: clientId, grant_type: 'refresh_token', refresh_token: refresh });
@@ -432,7 +441,10 @@ export function registerOidc(
         if (payload.sub !== session.view.user.sub || (payload.azp && payload.azp !== clientId)) return false;
         session.idToken = id;
       }
-      if (typeof tokens.refresh_token === 'string') session.refreshToken = tokens.refresh_token;
+      if (typeof tokens.refresh_token === 'string' && tokens.refresh_token) {
+        session.refreshToken = tokens.refresh_token;
+        session.refreshUntil = refreshDeadline(tokens.refresh_expires_in, session.deadline);
+      }
       session.token = token;
       session.expires = expires;
       return true;
@@ -586,7 +598,8 @@ export function registerOidc(
       if (sessions.size >= 4096) return reply.code(503).send();
       const id = random();
       const refreshToken = typeof tokens.refresh_token === 'string' ? tokens.refresh_token : undefined;
-      const lifetime = refreshToken ? Math.max(age, Math.min(86400, Number(tokens.refresh_expires_in) || 28800)) : age;
+      const lifetime = refreshToken ? maxMinutes * 60 : Math.min(age, maxMinutes * 60);
+      const deadline = Date.now() + lifetime * 1000;
       const encrypted = await seal(sid, { jti: id }, lifetime);
       const old = await read(req, sid);
       if (old?.jti) sessions.delete(old.jti);
@@ -595,8 +608,9 @@ export function registerOidc(
         idToken,
         view,
         ...(refreshToken ? { refreshToken } : {}),
-        deadline: Date.now() + lifetime * 1000,
-        expires: Date.now() + age * 1000,
+        deadline,
+        refreshUntil: refreshToken ? refreshDeadline(tokens.refresh_expires_in, deadline) : 0,
+        expires: Math.min(deadline, Date.now() + age * 1000),
       });
       return reply.header('set-cookie', cookie(sid, encrypted, lifetime)).redirect(safeReturn(ticket.returnTo));
     } catch {
@@ -616,6 +630,7 @@ export function registerOidc(
     if (!session) return reply.code(401).send();
     return reply
       .header('x-fasrun-session-ttl-ms', Math.max(1, session.expires - Date.now()))
+      .header('x-fasrun-session-renewable', String(session.refreshUntil > session.expires))
       .send({ expiresInMs: session.expires - Date.now() });
   });
   server.get('/auth/session', async (req, reply) => {

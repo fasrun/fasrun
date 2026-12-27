@@ -158,7 +158,7 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
     }
   });
 
-  it('supports light/dark toggle, mobile drawer, B7 assistant placeholder, B18 ⌘K search, and sidebar UserMenu B20 navigation', () => {
+  it('supports light/dark toggle, mobile drawer, B7 assistant placeholder, B18 ⌘K search, and sidebar help B20 navigation', () => {
     const { container, unmount } = renderApp(<PortalWorkbenchApp mobileViewport rolePreset="team_lead" />);
     try {
       const shell = container.querySelector('[data-testid="fasrun-portal-shell"]');
@@ -177,17 +177,17 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(localStorage.getItem('fasrun.personal.offline.theme')).toBe('dark');
       localStorage.removeItem('fasrun.personal.offline.theme');
       act(() => container.querySelector<HTMLButtonElement>('[data-testid="profile-drawer"] .fr-drawer-close')!.click());
-      // Open mobile drawer and navigate to B20 About via sidebar UserMenu
+      // Open mobile drawer and navigate to B20 About via sidebar help
       act(() => {
         (container.querySelector('[data-testid="mobile-menu-toggle"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="mobile-nav-drawer"]')).not.toBeNull();
 
       act(() => {
-        (container.querySelector('[data-testid="user-menu-trigger-sidebar"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="help-trigger"]') as HTMLButtonElement).click();
       });
       act(() => {
-        (container.querySelector('[data-testid="user-menu-about-sidebar"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="help-about"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="page-about-fasrun"]')).not.toBeNull();
 

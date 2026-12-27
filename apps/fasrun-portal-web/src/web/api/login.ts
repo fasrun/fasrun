@@ -26,9 +26,15 @@ export function unauthorized(): never {
 }
 
 let expiryWarning = false;
-export const sessionWarning = () => expiryWarning;
+let dismissed = false;
+export const sessionWarning = () => expiryWarning && !dismissed;
+export function dismissSessionWarning() {
+  // Keep blocking automatic redirects while the user copies unsaved work.
+  dismissed = true;
+}
 let timer: number | undefined;
 function warn() {
+  if (expiryWarning) return;
   expiryWarning = true;
   window.dispatchEvent(new Event('fasrun:session-expiring'));
 }
@@ -36,24 +42,35 @@ export function scheduleLogin(ttl: number, renewed = false) {
   if (!Number.isFinite(ttl) || ttl <= 0) return;
   const deadline = Date.now() + ttl;
   window.clearTimeout(timer);
-  timer = window.setTimeout(
-    () => {
-      void fetch('/auth/refresh', {
+  expiryWarning = false;
+  dismissed = false;
+  async function refresh(recheck = false) {
+    try {
+      const response = await fetch('/auth/refresh', {
         method: 'POST',
         cache: 'no-store',
         signal: AbortSignal.timeout(Math.min(10000, Math.max(5000, deadline - Date.now()))),
-      })
-        .then((response) => {
-          const remaining = Number(response.headers.get('x-fasrun-session-ttl-ms'));
-          if (!response.ok || !Number.isFinite(remaining) || remaining <= 60000) throw Error();
+      });
+      const remaining = Number(response.headers.get('x-fasrun-session-ttl-ms'));
+      if (response.ok && Number.isFinite(remaining) && remaining > 0) {
+        if (response.headers.get('x-fasrun-session-renewable') === 'false') {
+          timer = window.setTimeout(warn, Math.max(0, remaining - 60000));
+          return;
+        }
+        if (remaining > 60000 || response.headers.get('x-fasrun-session-renewable') === 'true') {
           scheduleLogin(remaining, true);
-        })
-        .catch(() => {
-          timer = window.setTimeout(warn, Math.max(0, deadline - Date.now() - 60000));
-        });
-    },
-    Math.max(0, Math.min(ttl - 60000, ttl > 120000 ? ttl - 120000 : renewed ? ttl / 5 : 0)),
-  );
+          return;
+        }
+      }
+    } catch {
+      // A transient network failure need not interrupt a still-valid session.
+    }
+    const delay = deadline - Date.now() - 60000;
+    if (!recheck && delay > 0) timer = window.setTimeout(() => void refresh(true), delay);
+    else warn();
+  }
+  const delay = ttl > 120000 ? ttl - 120000 : renewed ? ttl / 2 : 0;
+  timer = window.setTimeout(() => void refresh(), delay);
   window.addEventListener('pagehide', clearTimer, { once: true });
   window.addEventListener('pageshow', restore);
 }

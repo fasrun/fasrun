@@ -1304,9 +1304,12 @@
 .fr-shell .shell-pop.fr-help {
   width: 240px;
 }
+.fr-shell .shell-pop.fr-account,
+.fr-shell .fr-team-options {
+  border-radius: var(--fasrun-radius-sm, 4px);
+}
 .fr-shell .shell-pop.fr-account {
   width: min(282px, calc(100vw - 32px));
-  border-radius: 8px;
   overflow: visible;
   padding: 0;
 }
@@ -1506,7 +1509,11 @@
   border-top: 1px solid var(--border-default);
   font-size: 14px;
 }
-.fr-shell .fr-account-scroll .fr-id-about {
+.fr-shell .fr-account-scroll .fr-id-version {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-default);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--text-tertiary);
 }
@@ -1547,7 +1554,6 @@
   max-height: min(440px, calc(100dvh - var(--topbar-h) - var(--fasrun-statusbar-h) - 28px));
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
   box-shadow: var(--shadow-float);
   padding: 8px 6px;
 }
@@ -1602,7 +1608,6 @@
     padding: 0;
   }
   .fr-shell .fr-team-options {
-    border-radius: 0;
     box-shadow: none;
     max-height: none;
     background: var(--bg-subtle);

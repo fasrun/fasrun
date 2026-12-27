@@ -46,6 +46,16 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         for await (const chunk of req) data += String(chunk);
         const body = new URLSearchParams(data);
         if (body.get('grant_type') === 'refresh_token') {
+          if (body.get('refresh_token') === 'rolling') {
+            return res.end(
+              JSON.stringify({
+                access_token: token,
+                refresh_token: 'rolling',
+                expires_in: 300,
+                refresh_expires_in: 360,
+              }),
+            );
+          }
           if (body.get('refresh_token') !== 'never-forward') {
             res.writeHead(400);
             return res.end();
@@ -81,7 +91,13 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
           .sign(code === 'bad' ? invalid.privateKey : privateKey);
         idToken = signed;
         return res.end(
-          JSON.stringify({ access_token: token, id_token: signed, refresh_token: 'never-forward', expires_in: 110 }),
+          JSON.stringify({
+            access_token: token,
+            id_token: signed,
+            refresh_token: code === 'rolling' ? 'rolling' : 'never-forward',
+            expires_in: 110,
+            ...(code === 'rolling' ? { refresh_expires_in: 360 } : {}),
+          }),
         );
       }
       if (req.url?.endsWith('/openid-connect/logout')) {
@@ -420,6 +436,30 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       teamId: 'team-b',
     });
     teamOnly = false;
+    // A 6-minute rotating refresh token must not cap an active Portal session at 6 minutes.
+    const rolling = (await (await start('/'))('rolling')).cookies.find((c) => c.name === 'fasrun_session')!;
+    const rollingCookie = rolling.name + '=' + rolling.value;
+    expect(rolling.maxAge).toBe(480 * 60);
+    const idle = (await (await start('/'))('rolling')).cookies.find((c) => c.name === 'fasrun_session')!;
+    const issued = Date.now();
+    const time = vi.spyOn(Date, 'now');
+    try {
+      for (const elapsed of [90, 300, 510]) {
+        time.mockReturnValue(issued + elapsed * 1000);
+        const renewed = await host.server.inject({
+          method: 'POST',
+          url: '/auth/refresh',
+          headers: { cookie: rollingCookie },
+        });
+        expect(renewed.statusCode).toBe(200);
+        expect(renewed.headers['x-fasrun-session-renewable']).toBe('true');
+      }
+      expect((await get('/auth/session', idle.name + '=' + idle.value)).statusCode).toBe(401);
+      time.mockReturnValue(issued + 481 * 60000);
+      expect((await get('/auth/session', rollingCookie)).statusCode).toBe(401);
+    } finally {
+      time.mockRestore();
+    }
     const sleepyLogin = await (await start('/'))('ok');
     const sleepySession = sleepyLogin.cookies.find((c) => c.name === 'fasrun_session')!;
     const sleepyCookie = sleepySession.name + '=' + sleepySession.value;

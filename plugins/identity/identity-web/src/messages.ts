@@ -18,6 +18,7 @@ export const messages = createMessages({
   免打扰: ['Do not disturb', '免打擾'],
   用户菜单: ['User menu', '使用者菜單'],
   '关于 Fasrun': ['About Fasrun', '關於 Fasrun'],
+  '当前版本：': ['Current version:', '目前版本：'],
   在线状态: ['Presence', '在線狀態'],
   个人信息中心: ['Profile', '個人資訊中心'],
   '· 个人设置': ['· Settings', '· 個人設定'],
