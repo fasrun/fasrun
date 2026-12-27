@@ -27,7 +27,7 @@ export function usePagedRows<T>(items: readonly T[]) {
   const pages = Math.ceil(total / size) || 1;
   const page = Math.min(requested, pages - 1);
   const offset = page * size;
-  const scroll = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLTableSectionElement>(null);
   function reset() {
     setPage(0);
     if (scroll.current) scroll.current.scrollTop = 0;

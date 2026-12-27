@@ -1127,7 +1127,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(prev.disabled).toBe(true);
       expect(rows()).toHaveLength(10);
       expect(footer.textContent).toContain('显示 1–10 / 共 21 个仓库');
-      const scroller = container.querySelector<HTMLElement>('.repo-scroll')!;
+      const scroller = container.querySelector<HTMLElement>('.repo-scroll tbody')!;
       scroller.scrollTop = 200;
       act(() => next.click());
       expect(scroller.scrollTop).toBe(0);

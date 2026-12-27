@@ -234,7 +234,7 @@ export function Processes({
   const pager = useTablePage(shown, '工作流', q, sort, group.id);
   return (
     <section className="main-card" data-testid="knowledge-processes-panel">
-      <div className="table-scroll" ref={pager.scroll}>
+      <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
@@ -245,7 +245,7 @@ export function Processes({
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={pager.scroll}>
             {pager.rows.map(({ flow: f, usage, active }) => (
               <tr key={f.id} onClick={() => detail(f)}>
                 <td>

@@ -2386,6 +2386,66 @@
   }
 }
 
+/* Only the row group scrolls vertically. The outer viewport keeps horizontal scrolling in sync. */
+.fr-shell
+  :is(.knowledge-page, .living-specs, .machines-page, .repo-page)
+  :is(.table-scroll, .repo-scroll):has(> table) {
+  overflow: auto hidden;
+}
+.fr-shell :is(.table-scroll, .repo-scroll) > table:is(.data-table, .node-table, .spec-table, .repo-table) {
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.fr-shell .table-scroll > .data-table {
+  --columns: 24fr 31fr 23fr 10fr minmax(154px, 12fr);
+}
+.fr-shell .table-scroll > .policy-table {
+  --columns: 28fr 12fr 38fr 13fr minmax(110px, 9fr);
+}
+.fr-shell .table-scroll > .spec-table {
+  --columns: 32fr 12fr 17fr 12fr 14fr 13fr;
+}
+.fr-shell .table-scroll > .node-table {
+  --columns: 27fr 17fr 18fr 10fr 17fr 11fr;
+}
+.fr-shell .repo-scroll > .repo-table {
+  --columns: minmax(314px, 2.7fr) 1fr 1.6fr 1fr 1.2fr 1fr minmax(140px, 1fr);
+}
+.fr-shell
+  :is(.table-scroll, .repo-scroll)
+  > table:is(.data-table, .node-table, .spec-table, .repo-table)
+  > :is(thead, tbody) {
+  display: block;
+  min-height: 0;
+  scrollbar-gutter: stable;
+  overflow: hidden;
+}
+.fr-shell :is(.table-scroll, .repo-scroll) > table:is(.data-table, .node-table, .spec-table, .repo-table) > tbody {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fr-shell
+  :is(.table-scroll, .repo-scroll)
+  > table:is(.data-table, .node-table, .spec-table, .repo-table)
+  > :is(thead, tbody)
+  > tr {
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: stretch;
+}
+.fr-shell
+  :is(.table-scroll, .repo-scroll)
+  > table:is(.data-table, .node-table, .spec-table, .repo-table)
+  > :is(thead, tbody)
+  > tr
+  > :is(td, th) {
+  width: auto !important;
+  min-width: 0;
+  max-width: none;
+  align-content: center;
+}
+
 .fr-shell .fr-notifications article[data-unread='true'] {
   background: color-mix(in srgb, var(--fasrun-color-accent) 6%, transparent);
 }
@@ -2458,4 +2518,9 @@
   color: var(--fasrun-color-accent-contrast);
   padding: 8px 14px;
   border-radius: 6px;
+}
+.fr-shell
+  :is(.table-scroll, .repo-scroll)
+  > table:is(.data-table, .node-table, .spec-table, .repo-table):not(:has(tbody > tr)) {
+  height: auto;
 }

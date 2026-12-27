@@ -128,7 +128,7 @@ it('B11 filters visible machines, paginates, loads bounded history and only edit
     expect(container.querySelector('.toolbar-select')?.textContent).toContain('按节点名称');
     await click('.toolbar-select');
     await click('.toolbar-right [role=option]:first-child');
-    const scroll = container.querySelector<HTMLElement>('.table-scroll')!;
+    const scroll = container.querySelector<HTMLElement>('.table-scroll tbody')!;
     scroll.scrollTop = 160;
     await click('[aria-label="下一页"]');
     expect(scroll.scrollTop).toBe(0);

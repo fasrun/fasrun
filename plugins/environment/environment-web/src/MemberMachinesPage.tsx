@@ -561,7 +561,7 @@ function MachinePool(props: MemberMachinesPageProps) {
               ))}
             </div>
           </div>
-          <div className="table-scroll" ref={scroll}>
+          <div className="table-scroll">
             <table className="node-table">
               <thead>
                 <tr>
@@ -572,7 +572,7 @@ function MachinePool(props: MemberMachinesPageProps) {
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody ref={scroll}>
                 {rows.map((n) => (
                   <tr key={n.nodeId} className={warning(n) ? 'has-warn' : ''} onClick={() => open({ node: n })}>
                     <td>

@@ -515,7 +515,7 @@ function RepositoryContent({
           </div>
         ) : (
           <>
-            <div ref={scroller} className="repo-scroll" role="region" aria-label={msg('仓库参数')} tabIndex={0}>
+            <div className="repo-scroll" role="region" aria-label={msg('仓库参数')} tabIndex={0}>
               <table className="repo-table" aria-label={msg('仓库列表')}>
                 <thead>
                   <tr>
@@ -534,7 +534,7 @@ function RepositoryContent({
                     ))}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody ref={scroller}>
                   {visible.map((r, index) => {
                     const file = files.get(r.repo);
                     const platform = r.provider ?? 'github';

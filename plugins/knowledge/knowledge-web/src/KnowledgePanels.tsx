@@ -177,7 +177,7 @@ export function Guidelines({
           <span className="wf-sub">由组织管理员维护 · 作为所有 agent 的必选上下文基线</span>
         </div>
       </div>
-      <div className="table-scroll" ref={pager.scroll}>
+      <div className="table-scroll">
         <table className="data-table policy-table">
           <thead>
             <tr>
@@ -188,7 +188,7 @@ export function Guidelines({
               <th>操作</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={pager.scroll}>
             {pager.rows.map((g) => (
               <tr key={g.id} onClick={() => open(g)}>
                 <td>
