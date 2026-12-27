@@ -78,7 +78,7 @@ it('TC-UI-011 shows the admin console for a server-authorized organization admin
           authSession={{
             ...session,
             roles: ['org_admin'],
-            permissions: ['work.view', 'member.manage', 'team.manage'],
+            permissions: ['work.view', 'member.manage'],
             scopes: { ...session.scopes, adminScopes: [org] },
           }}
         />,

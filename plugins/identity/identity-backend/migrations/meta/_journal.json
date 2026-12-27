@@ -99,6 +99,13 @@
       "when": 1798448000000,
       "tag": "0013_member_options",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798448000001,
+      "tag": "0014_create_invitations",
+      "breakpoints": true
     }
   ]
 }

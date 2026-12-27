@@ -501,3 +501,25 @@ it('keeps same-name directory users distinct and protects saved subjects on repl
   expect(startupConflict(saved, { ...saved, users: {} })).toContain('已有账号关联');
   expect(startupConflict(saved, { ...saved, feishuAppId: 'cli_different' })).toContain('已有登录配置');
 });
+
+it('generates a confidential directory client without persisting its secret and permits UUID-backed linked accounts', async () => {
+  const outputDir = temp();
+  const secret = randomUUID();
+  await runStartup({ outputDir, confirm: true }, { FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET: secret });
+  const raw = readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8');
+  expect(raw).not.toContain(secret);
+  const realm = JSON.parse(raw) as { registrationAllowed: boolean; clients: object[]; users: object[] };
+  expect(realm.registrationAllowed).toBe(false);
+  expect(realm.clients).toContainEqual(
+    expect.objectContaining({ clientId: 'fasrun-admin-sync', publicClient: false, serviceAccountsEnabled: true }),
+  );
+  expect(realm.users).toContainEqual(
+    expect.objectContaining({
+      serviceAccountClientId: 'fasrun-admin-sync',
+      clientRoles: { 'realm-management': ['manage-users', 'view-users'] },
+    }),
+  );
+  const java = readFileSync(new URL('../../../deploy/keycloak/FeishuFactory.java', import.meta.url), 'utf8');
+  expect(java.split('getFirstAttribute("member_id").isBlank')).toHaveLength(3);
+  expect(java).not.toContain('getId().equals(');
+});

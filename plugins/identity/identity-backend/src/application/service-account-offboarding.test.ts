@@ -64,6 +64,11 @@ function createInMemoryRepos() {
   const syncRuns: DirectorySyncRun[] = [];
 
   const directoryRepository: IdentityDirectoryRepository = {
+    updateTeam: vi.fn(),
+    deactivateTeam: vi.fn(),
+    removeMemberFromTeam: vi.fn(),
+    reactivateMember: vi.fn(),
+    updateMemberExternalSubject: vi.fn(),
     createOrganization: vi.fn(),
     getOrganization: vi.fn(),
     deactivateOrganization: vi.fn(),

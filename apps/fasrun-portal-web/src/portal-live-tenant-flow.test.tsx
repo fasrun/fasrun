@@ -114,6 +114,18 @@ it.each(['light', 'dark'] as const)(
         }
         const body = JSON.parse(typeof options.body === 'string' ? options.body : '{}') as Record<string, string>;
         const path = url.split('?')[0]!;
+        if (path === '/api/identity/v1/members')
+          return respond({
+            items: [
+              { id: 'member-a', name: '真实成员', status: 'active', email: 'a@example.org', teams: [], roles: [] },
+            ],
+          });
+        if (
+          ['teams', 'invitations', 'directory-sync/runs', 'external-links/pending', 'service-accounts'].some(
+            (key) => path === '/api/identity/v1/' + key,
+          )
+        )
+          return respond({ items: [] });
         if (path.endsWith('/budgets'))
           return respond({
             items: [
@@ -891,6 +903,9 @@ it.each(['light', 'dark'] as const)(
       await render('/admin/integrations');
       expect(navCounts()).toEqual(['0', '1', '0', '2', '3']);
       expect(get('nav-badge-governance.nav.admin.plugins')?.classList.contains('fr-alert-count')).toBe(true);
+      await render('/admin/members');
+      expect(el.querySelector('.mi')?.textContent).toContain('真实成员');
+      expect(el.querySelector('.mi')?.textContent).toContain('邀请成员');
       active = { ...active, teamId: 'team-c' };
       await render('/admin/integrations');
       expect(navCounts()).toEqual(['0', '0', '0', '2', '3']);

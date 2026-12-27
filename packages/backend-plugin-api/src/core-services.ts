@@ -146,7 +146,10 @@ export interface AuthzEvaluationResult {
 
 export interface AuthService {
   /** Resolves the principal of a request credential (bearer token or agent token). */
-  authenticate(credential: string, options?: { audience?: string }): Promise<AuthenticatedPrincipal>;
+  authenticate(
+    credential: string,
+    options?: { audience?: string; discoverMembership?: boolean },
+  ): Promise<AuthenticatedPrincipal>;
   /** Evaluates whether the authenticated principal has `permission` on the target scope/resource. */
   authorize?(input: AuthzEvaluationInput): Promise<AuthzEvaluationResult>;
 }

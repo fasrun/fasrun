@@ -104,6 +104,11 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         res.statusCode = coreReady ? 200 : 503;
         return res.end(JSON.stringify({ status: coreReady ? 'ready' : 'not_ready' }));
       }
+      if (req.url?.startsWith('/api/identity/v1/invitations/')) {
+        expect(req.headers.authorization).toBeUndefined();
+        expect(req.headers.cookie).toBeUndefined();
+        return res.end(JSON.stringify({ status: 'pending' }));
+      }
       paths.push(req.url!);
       if (
         req.headers.authorization !== 'Bearer ' + token ||
@@ -196,6 +201,20 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     });
     expect(image.statusCode).toBe(404);
     expect(image.headers.location).toBeUndefined();
+    const invitationPage = await get('/invite/accept?token=fixture');
+    expect(invitationPage.statusCode).toBe(200);
+    expect(invitationPage.headers['referrer-policy']).toBe('no-referrer');
+    expect((await get('/api/identity/v1/invitations/preview?token=fixture')).json()).toEqual({ status: 'pending' });
+    expect(
+      (
+        await host.server.inject({
+          method: 'POST',
+          url: '/api/identity/v1/invitations/accept',
+          payload: { token: 'fixture' },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await get('/api/identity/v1/invitations')).statusCode).toBe(401);
     expect((await get('/')).headers.location).toBe('/auth/login?returnTo=%2F');
     expect((await get('/auth/session')).statusCode).toBe(401);
     expect((await get('/api/private')).statusCode).toBe(401);

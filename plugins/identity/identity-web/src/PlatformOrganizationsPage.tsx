@@ -1,5 +1,6 @@
+import type { ProvisionOrganizationPayload } from '@fasrun/plugin-identity-common';
 // C14 Platform Settings — Organization Provisioning & Lifecycle Page (SF-8 T012, D-9, R-identity-009, TC-UI-007).
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ProvisionOrganizationInputSchema,
   type PlatformOrganizationStatus,
@@ -10,7 +11,12 @@ import { XINGHE_PLATFORM_ORGANIZATIONS } from './xinghe-platform-data.js';
 
 export interface PlatformOrganizationsPageProps {
   readonly organizations?: readonly PlatformOrganizationSummary[];
-  readonly onProvisionOrganization?: (org: PlatformOrganizationSummary) => void;
+  readonly onProvisionOrganization?: (
+    body: ProvisionOrganizationPayload,
+  ) => Promise<{ organization: PlatformOrganizationSummary; invitations?: { items: { acceptUrl?: string }[] } }>;
+  readonly onDeactivateOrganization?: (id: string) => Promise<{ organization: PlatformOrganizationSummary }>;
+  readonly onArchiveOrganization?: (id: string) => Promise<{ organization: PlatformOrganizationSummary }>;
+  readonly loadOrganizations?: () => Promise<PlatformOrganizationSummary[]>;
 }
 
 const STATUS_META: Readonly<
@@ -24,11 +30,31 @@ const STATUS_META: Readonly<
 export function PlatformOrganizationsPage({
   organizations: initialOrgs,
   onProvisionOrganization,
+  onDeactivateOrganization,
+  onArchiveOrganization,
+  loadOrganizations,
 }: PlatformOrganizationsPageProps) {
   const [localOrgs, setLocalOrgs] = useState<readonly PlatformOrganizationSummary[]>(
     initialOrgs ?? XINGHE_PLATFORM_ORGANIZATIONS,
   );
-  const orgs = initialOrgs ?? localOrgs;
+  const orgs = localOrgs;
+  const [busy, working] = useState(false),
+    [invite, setInvite] = useState('');
+  useEffect(() => {
+    if (!loadOrganizations) return;
+    let active = true;
+    void loadOrganizations().then(
+      (rows) => {
+        if (active) setLocalOrgs(rows);
+      },
+      () => {
+        if (active) setError('组织清单加载失败');
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [loadOrganizations]);
 
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -39,7 +65,7 @@ export function PlatformOrganizationsPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const handleProvision = (event: FormEvent) => {
+  const handleProvision = async (event: FormEvent) => {
     event.preventDefault();
     const trimmedName = name.trim();
     const trimmedSlug = slug.trim();
@@ -64,6 +90,34 @@ export function PlatformOrganizationsPage({
       return;
     }
     setError(null);
+    if (onProvisionOrganization) {
+      working(true);
+      setInvite('');
+      setNotice(null);
+      try {
+        const result = await onProvisionOrganization({
+          name: trimmedName,
+          slug: trimmedSlug,
+          firstAdminName: adminName.trim(),
+          firstAdminEmail: trimmedEmail,
+          initialMonthlyBudgetUsd: parsedBudget,
+          maxPatDays: parsedPat,
+        });
+        setLocalOrgs((rows) => [result.organization, ...rows]);
+        const path = result.invitations?.items[0]?.acceptUrl;
+        if (path) setInvite(new URL(path, location.origin).href);
+        setNotice(path ? '已开通组织，邮件未送达，请复制首位管理员邀请链接。' : '已开通组织并邀请首位管理员。');
+        setName('');
+        setSlug('');
+        setAdminName('');
+        setAdminEmail('');
+      } catch {
+        setError('开通失败，请核对组织标识、管理员邮箱与权限。');
+      } finally {
+        working(false);
+      }
+      return;
+    }
     const now = new Date().toISOString();
     const created: PlatformOrganizationSummary = {
       orgId: `org_01J0NEW${Date.now().toString(36).toUpperCase().padEnd(19, '0').slice(0, 19)}`,
@@ -83,7 +137,7 @@ export function PlatformOrganizationsPage({
     if (!initialOrgs) {
       setLocalOrgs((prev) => [created, ...prev]);
     }
-    onProvisionOrganization?.(created);
+
     setName('');
     setSlug('');
     setAdminName('');
@@ -93,7 +147,25 @@ export function PlatformOrganizationsPage({
     );
   };
 
-  const handleDeactivate = (orgId: string) => {
+  const handleDeactivate = async (orgId: string, archive = false) => {
+    const action = archive ? onArchiveOrganization : onDeactivateOrganization;
+    if (action) {
+      working(true);
+      setNotice(null);
+      setError(null);
+      setInvite('');
+      try {
+        const { organization } = await action(orgId);
+        setLocalOrgs((rows) => rows.map((r) => (r.orgId === orgId ? organization : r)));
+        setNotice(archive ? '已归档组织' : '已停用组织');
+      } catch {
+        setError('操作失败，请核对组织状态与权限。');
+      } finally {
+        working(false);
+      }
+      return;
+    }
+
     if (!initialOrgs) {
       setLocalOrgs((prev) =>
         prev.map((o) =>
@@ -125,6 +197,9 @@ export function PlatformOrganizationsPage({
         </p>
       </header>
 
+      {invite && (
+        <input aria-label="首位管理员邀请链接，仅显示一次" readOnly value={invite} onFocus={(e) => e.target.select()} />
+      )}
       {notice ? (
         <div
           role="status"
@@ -147,7 +222,7 @@ export function PlatformOrganizationsPage({
       ) : null}
 
       <Card title="开通新组织" subtitle="自动初始化组织隔离上下文、首位组织管理员账号及初始月度预算，并写入平台审计链">
-        <form onSubmit={handleProvision} style={{ display: 'grid', gap: '10px' }}>
+        <form onSubmit={(e) => void handleProvision(e)} style={{ display: 'grid', gap: '10px' }}>
           <div
             style={{
               display: 'grid',
@@ -247,7 +322,7 @@ export function PlatformOrganizationsPage({
           ) : null}
 
           <div>
-            <Button type="submit" variant="primary" data-testid="c14-provision-btn">
+            <Button type="submit" disabled={busy} variant="primary" data-testid="c14-provision-btn">
               <Plus size={14} aria-hidden="true" />
               <span>开通组织并创建首位管理员</span>
             </Button>
@@ -302,10 +377,15 @@ export function PlatformOrganizationsPage({
                   <Button
                     variant="secondary"
                     data-testid={`c14-deactivate-${org.slug}`}
-                    onClick={() => handleDeactivate(org.orgId)}
+                    disabled={busy}
+                    onClick={() => void handleDeactivate(org.orgId)}
                   >
                     <Ban size={13} aria-hidden="true" />
                     <span>停用组织</span>
+                  </Button>
+                ) : org.status === 'deactivated' && onArchiveOrganization ? (
+                  <Button disabled={busy} onClick={() => void handleDeactivate(org.orgId, true)}>
+                    归档组织
                   </Button>
                 ) : null}
               </div>

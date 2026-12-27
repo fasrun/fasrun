@@ -1,5 +1,4 @@
-import type { Member } from '@fasrun/plugin-identity-common';
-import type { OrgMemberView } from '@fasrun/plugin-identity-web';
+import type { DirectoryData } from '@fasrun/plugin-identity-web';
 import type { PortalAuthSession } from '../../auth.js';
 import type { EnvironmentNodesStateSnapshot, EnvTemplateAdminItem } from '@fasrun/plugin-environment-web';
 import type {
@@ -53,7 +52,7 @@ type Automation = NonNullable<AdminProactiveWorkPageProps['automation']>;
 type Write = <T>(url: string, body: object, method: 'POST' | 'PATCH' | 'PUT') => Promise<T>;
 
 export interface AdminData {
-  members?: OrgMemberView[];
+  directory?: DirectoryData;
   budgets?: BudgetPolicyView[];
   events?: GovernanceAuditEventView[];
   report?: AdminUsageInsightsPageProps['report'];
@@ -164,24 +163,20 @@ export async function adminData(
   const { orgId, teamId, label, team, governance, orch, list } = adminScope(session, get);
   switch (path) {
     case '/admin/members': {
-      if (!permissions.has('member.manage')) break;
-      const members = await list<Member>('/api/identity/v1/members');
-      return {
-        members: members.map((m) => ({
-          orgId,
-          id: m.id,
-          name: m.name,
-          email: m.email,
-          source: m.source,
-          active: !m.deactivatedAt,
-          deactivatedAt: m.deactivatedAt,
-          teamName: m.id === session.user.memberId ? (session.teamName ?? '—') : '—',
-          roles: m.id === session.user.memberId ? session.roles : [],
-          ownedNodesCount: null,
-          pendingTodosCount: null,
-          activeWorksCount: null,
-        })),
-      };
+      const admin = permissions.has('member.manage');
+      if (!admin && !session.roles.includes('team_lead')) break;
+      const base = '/api/identity/v1/';
+      const rows = async <K extends keyof Omit<DirectoryData, 'canAdmin'>>(path: string) =>
+        (await get<{ items: DirectoryData[K] }>(base + path)).items;
+      const [members, teams, invitations, runs, links, accounts] = await Promise.all([
+        rows<'members'>('members'),
+        rows<'teams'>('teams'),
+        rows<'invitations'>('invitations'),
+        admin ? rows<'runs'>('directory-sync/runs') : [],
+        admin ? rows<'links'>('external-links/pending') : [],
+        permissions.has('service_account.manage') ? rows<'accounts'>('service-accounts') : [],
+      ]);
+      return { directory: { canAdmin: admin, members, teams, invitations, runs, links, accounts } };
     }
     case '/admin/budgets': {
       if (!permissions.has('cost.view')) break;

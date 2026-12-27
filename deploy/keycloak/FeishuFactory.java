@@ -53,7 +53,7 @@ public final class FeishuFactory extends OIDCIdentityProviderFactory {
             String id = team + "." + token.getSubject();
             var linked = session.users().getUserByFederatedIdentity(session.getContext().getRealm(),
                 new FederatedIdentityModel("slack", id, id));
-            if (linked == null || !linked.isEnabled() || !linked.getId().equals(linked.getFirstAttribute("member_id")) && !id.equals(linked.getId())) {
+            if (linked == null || !linked.isEnabled() || linked.getFirstAttribute("member_id") == null || linked.getFirstAttribute("member_id").isBlank()) {
                 throw new IdentityBrokerException("Unregistered Slack account");
             }
             var identity = super.extractIdentity(response, accessToken, token);
@@ -106,7 +106,7 @@ public final class FeishuFactory extends OIDCIdentityProviderFactory {
                 String id = required(profile, "open_id");
                 var link = new FederatedIdentityModel("feishu", id, id);
                 var user = session.users().getUserByFederatedIdentity(session.getContext().getRealm(), link);
-                if (user == null || !user.isEnabled() || !user.getId().equals(user.getFirstAttribute("member_id")) && !id.equals(user.getId())) {
+                if (user == null || !user.isEnabled() || user.getFirstAttribute("member_id") == null || user.getFirstAttribute("member_id").isBlank()) {
                     throw new IdentityBrokerException("Unregistered Feishu account");
                 }
                 var identity = new BrokeredIdentityContext(id, getConfig());

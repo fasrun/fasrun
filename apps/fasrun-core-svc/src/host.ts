@@ -83,6 +83,7 @@ import {
   createExecutionKeyClient,
   createWebhookSubscriptionRepository,
   createWebhookSubscriptionService,
+  decryptSecretEnvelope,
   parseMasterKeyring,
   collaborationClient,
   githubClient,
@@ -192,6 +193,12 @@ import {
   createPersonalSettingsRepository,
   createPersonalSettingsService,
   createPlatformAdminRepository,
+  hasInvitationProgress,
+  createInvitationService,
+  createKeycloakAdminClient,
+  type MembershipRoutes,
+  syncFeishuDirectory,
+  syncSlack,
   createPlatformAdminService,
   createRbacRepository,
   createScopeService,
@@ -644,6 +651,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             audience: oidcAudience ?? DEFAULT_OIDC_AUDIENCE,
             ...(jwksUri ? { jwksUri } : {}),
             audit,
+            async fallbackMembership(primary, sub) {
+              const home = await identityDirectoryRepo.findMemberBySubject(primary, sub);
+              if (home && !home.deactivatedAt && (await isOrganizationActive(primary))) return;
+              for (const orgId of await candidateOrgs()) {
+                if (orgId === primary || !(await isOrganizationActive(orgId))) continue;
+                const target = await identityDirectoryRepo.findMemberBySubject(orgId, sub);
+                if (target && !target.deactivatedAt) return { orgId, memberId: target.id, name: target.name };
+              }
+            },
             memberLookup: { findBySubject: (orgId, sub) => identityDirectoryRepo.findMemberBySubject(orgId, sub) },
           }),
           authzService: identityAuthzService,
@@ -1111,16 +1127,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       { createEnvironmentRepository, createGovernanceRepository },
       limit,
     );
+  async function candidateOrgs() {
+    const tenants = options.listCandidateOrgIds
+      ? await options.listCandidateOrgIds()
+      : ((await hostPlatformAdminRef.current?.listOrganizations()) ?? []).map((o) => o.orgId);
+    return [...new Set([PLATFORM_ORG_ID, ...tenants])];
+  }
   const scopeService = createScopeService({
     directoryRepository: identityDirectoryRepo,
     rbacRepository: rbacRepo,
     audit,
-    listCandidateOrgIds: async () => {
-      const tenants = options.listCandidateOrgIds
-        ? await options.listCandidateOrgIds()
-        : ((await hostPlatformAdminRef.current?.listOrganizations()) ?? []).map((o) => o.orgId);
-      return [...new Set([PLATFORM_ORG_ID, ...tenants])];
-    },
+    listCandidateOrgIds: candidateOrgs,
   });
   const productVersion = config.get('PRODUCT_VERSION');
   const distribution = registerCliDistribution(
@@ -2309,8 +2326,94 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       })
       .catch(() => logger.warn('Welcome notification failed'));
   }
+  const clientId = env['FASRUN_KEYCLOAK_ADMIN_CLIENT_ID'],
+    secret = env['FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET'];
+  const keycloak =
+    oidcIssuer && clientId && secret ? createKeycloakAdminClient(oidcIssuer, clientId, secret) : undefined;
+  const membership: MembershipRoutes = {
+    database: identityDb,
+    audit,
+    keycloak,
+    async session(token) {
+      const actor = await wrappedHostAuth?.authenticate(token, { discoverMembership: true });
+      if (actor?.kind !== 'member' || actor.credentialKind !== 'oidc') return;
+      const user = await identityDirectoryRepo.getMemberById(actor.orgId, actor.memberId ?? actor.principalId);
+      return user && !user.deactivatedAt ? user : undefined;
+    },
+    async stats(orgId) {
+      const [repos, nodes] = await Promise.all([
+        knowledgeRepo.listRepoSettings(orgId),
+        environmentRepository.listNodes(orgId),
+      ]);
+      return (id) => ({
+        repoCount: repos.filter((r) => r.teamId === id).length,
+        nodeCount: nodes.filter((n) => !n.certRevokedAt && n.teamIds.includes(id)).length,
+      });
+    },
+    async send(email, path) {
+      await mail.deliver(undefined, email, path);
+    },
+    async subject(org, email) {
+      for (const id of await candidateOrgs()) {
+        if (id === org || id === PLATFORM_ORG_ID || !(await isOrganizationActive(id))) continue;
+        const person = await identityDirectoryRepo.findMemberByEmail(id, email);
+        if (person?.externalSubject && !person.deactivatedAt && person.source === 'idp') return person.externalSubject;
+      }
+    },
+    async candidates(org, provider) {
+      const connector = (await connectRepo.listIntegrations(org)).find(
+        (c) =>
+          !c.disabledAt &&
+          (c.provider === provider ||
+            (provider === 'slack' && c.provider === 'custom' && c.config['provider'] === 'slack')),
+      );
+      const key = env['FASRUN_CONNECT_MASTER_KEY'] ?? config.get('WEBHOOK_MASTER_KEY');
+      const envelope =
+        connector &&
+        (await connectRepo.listEnvelopes(org, connector.id)).find(
+          (e) => e.secretKind === (provider === 'feishu' ? 'app_secret' : 'access_token'),
+        );
+      const credential = key && envelope ? decryptSecretEnvelope(parseMasterKeyring(key), envelope) : undefined;
+      const startupOrg = env['FASRUN_DIRECTORY_ORG_ID'] === org;
+      const appId = connector?.config['appId'] ?? (startupOrg ? env['FASRUN_FEISHU_APP_ID'] : undefined);
+      const value =
+        credential ??
+        (startupOrg ? env[provider === 'feishu' ? 'FASRUN_FEISHU_APP_SECRET' : 'FASRUN_SLACK_BOT_TOKEN'] : undefined);
+      if (!value || (provider === 'feishu' && !appId))
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '当前组织未配置通讯录连接器');
+      try {
+        const { people } =
+          provider === 'feishu'
+            ? await syncFeishuDirectory(typeof appId === 'string' ? appId : '', value)
+            : await syncSlack(value);
+        const entries = people.flatMap((person) =>
+          person.email
+            ? [
+                {
+                  externalProvider: provider,
+                  externalUserId: person.subject,
+                  name: person.name,
+                  email: person.email.trim().toLowerCase(),
+                },
+              ]
+            : [],
+        );
+        if (!entries.length) throw Error();
+        return entries;
+      } catch {
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无法读取通讯录，请检查连接与邮箱读取权限');
+      }
+    },
+  };
+  const invitations = createInvitationService(membership);
   const platformAdminService = createPlatformAdminService({
-    onWelcome,
+    async inviteAdmin(first, actorId, requestId) {
+      return invitations.create(
+        { orgId: first.orgId, actorId, requestId, teams: [], admin: true },
+        { emails: [first.email], roleCode: 'org_admin' },
+        first,
+      );
+    },
     sealMailSecret: mail.sealMailSecret,
     sendTestMail: (recipient) => mail.sendTestMail(recipient),
     repository: platformAdminRepo,
@@ -2390,9 +2493,28 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     directoryRepository: identityDirectoryRepo,
     rbacRepository: rbacRepo,
     audit,
-    revokeSessionsAndCredentials:
-      options.onMemberOffboardingSessionRevoke ??
-      ((hookInput) => personalSettingsService.revokeAllMemberCredentialsForOffboarding(hookInput)),
+    async revokeSessionsAndCredentials(input) {
+      const revoked = await (
+        options.onMemberOffboardingSessionRevoke ??
+        ((i) => personalSettingsService.revokeAllMemberCredentialsForOffboarding(i))
+      )(input);
+      if (keycloak) {
+        const sub = (await identityDirectoryRepo.getMemberById(input.orgId, input.memberId))?.externalSubject;
+        if (sub) {
+          let disable = true;
+          for (const id of await candidateOrgs()) {
+            if (id === input.orgId || !(await isOrganizationActive(id))) continue;
+            const other = await identityDirectoryRepo.findMemberBySubject(id, sub);
+            if (other && !other.deactivatedAt) {
+              disable = false;
+              break;
+            }
+          }
+          await keycloak.logoutAndDisableUser(sub, disable);
+        }
+      }
+      return revoked;
+    },
     revokeMemberNodes: async (hookInput) => {
       const ownedNodes = (await environmentRepository.listNodes(hookInput.orgId)).filter(
         (n) => n.ownerMemberId === hookInput.memberId && n.certRevokedAt === null,
@@ -2534,12 +2656,40 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
   const directorySyncService = createDirectorySyncService({
+    async linkIdentity(person, provider, externalId) {
+      if (!keycloak || (provider !== 'slack' && provider !== 'feishu')) return;
+      const org = await identityDirectoryRepo.getOrganization(person.orgId);
+      if (!org || org.deactivatedAt || org.archivedAt) return;
+      const sub = await keycloak.ensureUser({
+        email: person.email,
+        name: person.name,
+        memberId: person.id,
+        orgId: person.orgId,
+        orgName: org.name,
+        orgSlug: org.slug,
+        roleCode: 'member',
+      });
+      await keycloak.linkFederatedIdentity(sub, provider, externalId);
+      return sub;
+    },
+    async assignDefault(orgId, memberId, actorId, requestId) {
+      await identityAuthzService.assignRole({
+        orgId,
+        memberId,
+        actorId,
+        requestId,
+        roleCode: 'member',
+        scopeType: 'organization',
+        scopeRefId: orgId,
+      });
+    },
     directoryRepository: identityDirectoryRepo,
     serviceAccountRepository: serviceAccountRepo,
     offboardingService: memberOffboardingService,
     audit,
   });
   registerIdentityAdminRoutes(assembled.server, {
+    membership,
     onWelcome,
 
     audit,
@@ -5429,6 +5579,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               durationMs: r.activeElapsedMs,
               startedAt: r.startedAt,
             })),
+          invitationProgress: organizationAdmin ? await hasInvitationProgress(identityDb, orgId) : undefined,
           completedThisWeek: validWeek
             ? visible.filter(
                 (w) => w.status === 'completed' && Date.parse(w.updatedAt) >= start && Date.parse(w.updatedAt) <= now,

@@ -32,3 +32,6 @@ export {
   XINGHE_PLATFORM_RELEASES,
   XINGHE_PLATFORM_SETTINGS,
 } from './xinghe-platform-data.js';
+
+export type { MemberApi, DirectoryData } from './MemberManagement.js';
+export { InviteAcceptPage } from './InviteAcceptPage.js';

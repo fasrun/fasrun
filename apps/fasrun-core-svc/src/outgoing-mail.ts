@@ -72,7 +72,7 @@ export function outgoingMail(options: {
     };
     return data.expires > Date.now() && data.action === action ? data : undefined;
   }
-  async function deliver(entry?: NotificationOutboxEntry, recipient?: string) {
+  async function deliver(entry?: NotificationOutboxEntry, recipient?: string, invitePath?: string) {
     if (entry && entry.channel !== 'email') return 'skipped' as const;
     const doc = await options.document();
     const config = doc?.['notificationChannels'] as PlatformNotificationChannelsSettings | undefined;
@@ -86,7 +86,11 @@ export function outgoingMail(options: {
     const items = entry?.payload['items'];
     const batch = Array.isArray(items) ? items : [entry?.payload ?? {}];
     const first = batch[0] as Record<string, unknown>;
-    const [scenario, topic] = entry ? describe(first) : ['platform_smtp_test' as const, 'test'];
+    const [scenario, topic] = invitePath
+      ? ['member_welcome_invite' as const, 'invite']
+      : entry
+        ? describe(first)
+        : ['platform_smtp_test' as const, 'test'];
     const workId = typeof first['workId'] === 'string' ? first['workId'] : undefined;
     const reference = entry && workId && batch.length === 1 ? await options.workKey(entry.orgId, workId) : undefined;
     const specific =
@@ -128,7 +132,7 @@ export function outgoingMail(options: {
       locale: person?.mail?.locale ?? 'zh-CN',
       count: batch.length,
       level: Number(first['escalationLevel']),
-      link: signed('open', { action: 'open', path }),
+      link: invitePath ? new URL(invitePath, options.portal).href : signed('open', { action: 'open', path }),
       settingsUrl: signed('open', { action: 'open', path: '/?profile=notifications' }),
       unsubscribeUrl: signed('unsubscribe', {
         action: 'unsubscribe',

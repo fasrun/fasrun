@@ -364,6 +364,7 @@ export function createIdentityAuthProvider(options: {
 
       if (options.oidcVerifier) {
         return options.oidcVerifier.verifyToken(credential, {
+          discoverMembership: !!authOptions?.discoverMembership,
           ...(authOptions?.audience ? { expectedAudience: authOptions.audience } : {}),
         });
       }

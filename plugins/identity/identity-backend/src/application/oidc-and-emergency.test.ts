@@ -34,6 +34,10 @@ describe('Keycloak OIDC/JWT verifier (R-identity-001.S1)', () => {
         audience: 'fasrun-api',
         mcpAudience: 'fasrun-mcp',
         audit,
+        fallbackMembership: (_org, sub) =>
+          Promise.resolve(
+            sub === 'kc-sub-disabled' ? { orgId: 'alternate', memberId: 'elsewhere', name: 'Bob' } : undefined,
+          ),
         memberLookup: {
           findBySubject(_orgId, sub) {
             if (sub === 'kc-sub-active') {
@@ -62,6 +66,11 @@ describe('Keycloak OIDC/JWT verifier (R-identity-001.S1)', () => {
       };
 
       // Valid general API token
+      const recovered = await verifier.verifyToken(
+        await sign({ sub: 'kc-sub-disabled', aud: 'fasrun-api', org_id: orgId, member_id: deactivatedMemberId }),
+        { discoverMembership: true },
+      );
+      expect(recovered).toMatchObject({ memberId: 'elsewhere', orgId: 'alternate' });
       const validToken = await sign({ sub: 'kc-sub-active', aud: 'fasrun-api', org_id: orgId });
       const principal = await verifier.verifyToken(validToken);
       expect(principal).toMatchObject({

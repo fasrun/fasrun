@@ -11,7 +11,7 @@ import type {
   TeamMembership,
   TeamSyncSource,
 } from '@fasrun/plugin-identity-common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { LocalAdminRecord, LocalAdminRepository } from '../application/local-admin.js';
 import { externalAccountLink, localAdminAccount, member, organization, team, teamMember } from './schema/index.js';
 
@@ -130,6 +130,11 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   }): Promise<Member>;
   getMemberById(orgId: string, memberId: string): Promise<Member | undefined>;
   findMemberBySubject(orgId: string, externalSubject: string): Promise<Member | undefined>;
+  updateTeam(orgId: string, id: string, fields: { name?: string; slug?: string }): Promise<Team | undefined>;
+  deactivateTeam(orgId: string, id: string): Promise<Team | undefined>;
+  removeMemberFromTeam(orgId: string, teamId: string, memberId: string): Promise<void>;
+  reactivateMember(orgId: string, memberId: string, actorId: string): Promise<Member | undefined>;
+  updateMemberExternalSubject(orgId: string, memberId: string, externalSubject: string): Promise<Member | undefined>;
   findMemberByEmail(orgId: string, email: string): Promise<Member | undefined>;
   listMembers(orgId: string): Promise<readonly Member[]>;
   deactivateMember(orgId: string, memberId: string): Promise<Member | undefined>;
@@ -262,7 +267,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
             id: input.id ?? newId('mem'),
             orgId: input.orgId,
             name: input.name,
-            email: input.email,
+            email: input.email.trim().toLowerCase(),
             source: input.source ?? 'idp',
             externalSubject: input.externalSubject ?? null,
             createdBy: input.createdBy,
@@ -292,12 +297,59 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       });
     },
 
+    async updateTeam(orgId, id, fields) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .update(team)
+          .set({ ...fields, updatedAt: new Date(), version: sql`${team.version} + 1` })
+          .where(and(eq(team.orgId, orgId), eq(team.id, id)))
+          .returning();
+        return row ? toTeam(row) : undefined;
+      });
+    },
+    async deactivateTeam(orgId, id) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .update(team)
+          .set({ deactivatedAt: new Date(), updatedAt: new Date(), version: sql`${team.version} + 1` })
+          .where(and(eq(team.orgId, orgId), eq(team.id, id)))
+          .returning();
+        return row ? toTeam(row) : undefined;
+      });
+    },
+    async reactivateMember(orgId, id) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .update(member)
+          .set({ deactivatedAt: null, updatedAt: new Date(), version: sql`${member.version} + 1` })
+          .where(and(eq(member.orgId, orgId), eq(member.id, id)))
+          .returning();
+        return row ? toMember(row) : undefined;
+      });
+    },
+    async updateMemberExternalSubject(orgId, id, externalSubject) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .update(member)
+          .set({ externalSubject, updatedAt: new Date(), version: sql`${member.version} + 1` })
+          .where(and(eq(member.orgId, orgId), eq(member.id, id)))
+          .returning();
+        return row ? toMember(row) : undefined;
+      });
+    },
+    async removeMemberFromTeam(orgId, teamId, memberId) {
+      await database.withOrg(orgId, async (tx) => {
+        await tx
+          .delete(teamMember)
+          .where(and(eq(teamMember.orgId, orgId), eq(teamMember.teamId, teamId), eq(teamMember.memberId, memberId)));
+      });
+    },
     async findMemberByEmail(orgId, email) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
           .select()
           .from(member)
-          .where(and(eq(member.orgId, orgId), eq(member.email, email)));
+          .where(and(eq(member.orgId, orgId), sql`lower(trim(${member.email})) = ${email.trim().toLowerCase()}`));
         return row ? toMember(row) : undefined;
       });
     },

@@ -444,7 +444,7 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
 
     const platformAdminPerms = new Set(['org.provision', 'platform.backup_view']);
     const operatorPerms = new Set(['observe.view', 'platform.backup_view']);
-    const orgAdminPerms = new Set(['work.view', 'observe.view', 'org.manage']);
+    const orgAdminPerms = new Set(['work.view', 'observe.view', 'member.manage']);
 
     expect(reg.canAccessPlatformSettings(platformAdminPerms)).toBe(true);
     expect(reg.getVisiblePlatformNavItems(platformAdminPerms).map((n) => n.id)).toEqual([

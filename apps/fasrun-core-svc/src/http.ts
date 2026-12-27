@@ -40,7 +40,7 @@ export function registerHostRoutes(server: FastifyInstance, logger: Logger, opti
       {
         reqId: request.reqId,
         method: request.method,
-        url: request.url,
+        url: request.url.split('?')[0],
         statusCode: reply.statusCode,
         responseTime: Math.round(reply.elapsedTime),
       },

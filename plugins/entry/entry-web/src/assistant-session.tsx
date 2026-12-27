@@ -127,10 +127,7 @@ function buildLocalContextualReply(input: {
 
   // Dual-control security policy proposal
   if (/(修改|变更|新增|更新).{0,6}安全策略|security\s+policy/i.test(text)) {
-    const canPropose =
-      input.effectivePermissions.has('policy.propose') ||
-      input.effectivePermissions.has('security.manage') ||
-      input.effectivePermissions.has('org.manage');
+    const canPropose = input.effectivePermissions.has('policy.propose');
     if (!canPropose) {
       return {
         id: input.id,
@@ -169,10 +166,7 @@ function buildLocalContextualReply(input: {
 
   // Single-user mutating action: pause work
   if (/(暂停|挂起).{0,8}工作|pause\s+work/i.test(text)) {
-    const canIntervene =
-      input.effectivePermissions.has('work.intervene') ||
-      input.effectivePermissions.has('team.manage') ||
-      input.effectivePermissions.has('org.manage');
+    const canIntervene = input.effectivePermissions.has('work.intervene');
     if (!canIntervene) {
       return {
         id: input.id,
@@ -225,7 +219,7 @@ function buildLocalContextualReply(input: {
 export type TeamModel = { provider: string; modelId: string };
 export const sameModel = (a: TeamModel, b: TeamModel) => a.provider === b.provider && a.modelId === b.modelId;
 
-const demoPermissions = new Set(['work.view', 'work.create', 'team.manage']);
+const demoPermissions = new Set(['work.view', 'work.create', 'work.intervene']);
 export function conflictLabel(name: unknown, channel: unknown) {
   const labels: Record<string, string> = {
     feishu: '飞书',

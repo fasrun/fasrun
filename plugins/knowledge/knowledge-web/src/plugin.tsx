@@ -50,9 +50,7 @@ export function createKnowledgeWebPlugin(options: CreateKnowledgeWebPluginOption
           <KnowledgeAndProcessesPage
             state={options.getState()}
             actions={options.actions}
-            canEditKnowledge={
-              ctx.hasPermission('knowledge.edit') || ctx.hasPermission('team.manage') || ctx.hasPermission('org.manage')
-            }
+            canEditKnowledge={ctx.hasPermission('knowledge.edit')}
           />
         ),
       }),
@@ -66,9 +64,7 @@ export function createKnowledgeWebPlugin(options: CreateKnowledgeWebPluginOption
           <RepositoriesPage
             state={options.getState()}
             actions={options.actions}
-            canEditRepoSettings={
-              ctx.hasPermission('repo.settings') || ctx.hasPermission('team.manage') || ctx.hasPermission('org.manage')
-            }
+            canEditRepoSettings={ctx.hasPermission('repo.settings')}
           />
         ),
       }),

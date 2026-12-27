@@ -17,13 +17,17 @@ export interface OidcVerifierOptions {
   readonly jwksUri?: string;
   readonly localJwks?: JSONWebKeySet;
   readonly audit: AuditService;
+  readonly fallbackMembership?: (
+    org: string,
+    sub: string,
+  ) => Promise<{ orgId: string; memberId: string; name: string } | undefined>;
   readonly memberLookup?: MemberLookup;
 }
 
 export interface OidcVerifier {
   verifyToken(
     token: string,
-    options?: { expectedAudience?: string; requestId?: string },
+    options?: { discoverMembership?: boolean; expectedAudience?: string; requestId?: string },
   ): Promise<AuthenticatedPrincipal>;
 }
 
@@ -73,7 +77,7 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
       if (!payload.sub) {
         return reject('missing_sub', requestId);
       }
-      const orgId = typeof payload.org_id === 'string' ? payload.org_id : undefined;
+      let orgId = typeof payload.org_id === 'string' ? payload.org_id : undefined;
       if (!orgId) {
         return reject('missing_org_id', requestId);
       }
@@ -83,14 +87,20 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
 
       if (options.memberLookup) {
         const member = await options.memberLookup.findBySubject(orgId, payload.sub);
-        if (!member || (memberId !== undefined && member.id !== memberId)) {
-          return reject('member_mismatch', requestId, orgId);
+        if (member && memberId && memberId !== member.id) return reject('member_mismatch', requestId, orgId);
+        const alternate = verifyOptions.discoverMembership
+          ? await options.fallbackMembership?.(orgId, payload.sub)
+          : undefined;
+        if (alternate) {
+          orgId = alternate.orgId;
+          memberId = alternate.memberId;
+          memberName = alternate.name;
+        } else {
+          if (!member) return reject('member_mismatch', requestId, orgId);
+          if (member.deactivatedAt !== null) return reject('member_deactivated', requestId, orgId);
+          memberId = member.id;
+          memberName = member.name;
         }
-        if (member.deactivatedAt !== null) {
-          return reject('member_deactivated', requestId, orgId);
-        }
-        memberId = member.id;
-        memberName = member.name;
       }
 
       const clientName =

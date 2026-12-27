@@ -492,6 +492,15 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     });
     expect(provRes.statusCode).toBe(201);
     const provBody = provRes.json<{ organization: PlatformOrganizationSummary; firstAdmin: Member }>();
+    const firstInvite = provRes.json<{ invitations: { items: { acceptUrl: string }[] } }>().invitations.items[0]!;
+    expect(firstInvite.acceptUrl).toMatch(/^\/invite\/accept\?token=/);
+    const confirmFirst = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/invitations/accept',
+      payload: { token: firstInvite.acceptUrl.split('token=')[1] },
+    });
+    expect(confirmFirst.statusCode, confirmFirst.body).toBe(200);
+    expect(confirmFirst.json()).toMatchObject({ orgId: provBody.organization.orgId, memberId: provBody.firstAdmin.id });
     expect(provBody.organization.slug).toBe('aurora-rd');
     expect(provBody.firstAdmin.email).toBe('admin@aurora.test');
 

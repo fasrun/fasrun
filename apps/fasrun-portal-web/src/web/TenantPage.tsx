@@ -353,6 +353,11 @@ function useTenantData({
         if (next.permissions.has('work.view'))
           onHomeReady?.(
             [
+              (next.summary?.overview?.invitationProgress ||
+                (next.admin.directory &&
+                  (next.admin.directory.members.length > 1 ||
+                    next.admin.directory.invitations.some((i) => i.status === 'pending')))) &&
+                'invite',
               next.repos.length && 'repo',
               (next.summary?.onlineNodes ||
                 next.machines?.items.some((n) => n.status === 'online' || n.status === 'busy')) &&

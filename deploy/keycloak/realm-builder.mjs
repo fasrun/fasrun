@@ -85,6 +85,20 @@ export function buildRealm({ plan, portalUrl, env = process.env }) {
     ],
     bruteForceProtected: true,
     clients: [
+      ...(env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET
+        ? [
+            {
+              clientId: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_ID || 'fasrun-admin-sync',
+              enabled: true,
+              protocol: 'openid-connect',
+              standardFlowEnabled: false,
+              directAccessGrantsEnabled: false,
+              publicClient: false,
+              serviceAccountsEnabled: true,
+              secret: '${env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET}',
+            },
+          ]
+        : []),
       {
         ...client,
         clientId: 'fasrun-web',
@@ -150,38 +164,50 @@ export function buildRealm({ plan, portalUrl, env = process.env }) {
                 },
               },
             ],
-    users: accounts.map(({ memberId, username, role, name, email, subject }) => {
-      const local = role === 'platform_admin';
-      const userOrg = local ? plan.platformOrganization : organization;
-      const linked = !local && subject !== memberId;
-      return {
-        id: memberId,
-        username,
-        enabled: local || linked,
-        firstName: name,
-        email,
-        attributes: {
-          org_id: [userOrg.id],
-          org_name: [userOrg.name],
-          org_slug: [userOrg.slug],
-          member_id: [memberId],
-          roles: [role],
-          ...(local ? {} : { team_id: [team.id], team_name: [team.name] }),
-        },
-        ...(linked
-          ? {
-              federatedIdentities: [
-                { identityProvider: plan.identityProvider.provider, userId: subject, userName: username },
-              ],
-            }
-          : {}),
-        ...(local
-          ? {
-              credentials: [{ type: 'password', value: '${env.FASRUN_STARTUP_ADMIN_PASSWORD}', temporary: true }],
-              requiredActions: ['UPDATE_PASSWORD'],
-            }
-          : {}),
-      };
-    }),
+    users: [
+      ...(env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET
+        ? [
+            {
+              username: 'service-account-' + (env.FASRUN_KEYCLOAK_ADMIN_CLIENT_ID || 'fasrun-admin-sync'),
+              enabled: true,
+              serviceAccountClientId: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_ID || 'fasrun-admin-sync',
+              clientRoles: { 'realm-management': ['manage-users', 'view-users'] },
+            },
+          ]
+        : []),
+      ...accounts.map(({ memberId, username, role, name, email, subject }) => {
+        const local = role === 'platform_admin';
+        const userOrg = local ? plan.platformOrganization : organization;
+        const linked = !local && subject !== memberId;
+        return {
+          id: memberId,
+          username,
+          enabled: local || linked,
+          firstName: name,
+          email,
+          attributes: {
+            org_id: [userOrg.id],
+            org_name: [userOrg.name],
+            org_slug: [userOrg.slug],
+            member_id: [memberId],
+            roles: [role],
+            ...(local ? {} : { team_id: [team.id], team_name: [team.name] }),
+          },
+          ...(linked
+            ? {
+                federatedIdentities: [
+                  { identityProvider: plan.identityProvider.provider, userId: subject, userName: username },
+                ],
+              }
+            : {}),
+          ...(local
+            ? {
+                credentials: [{ type: 'password', value: '${env.FASRUN_STARTUP_ADMIN_PASSWORD}', temporary: true }],
+                requiredActions: ['UPDATE_PASSWORD'],
+              }
+            : {}),
+        };
+      }),
+    ],
   };
 }

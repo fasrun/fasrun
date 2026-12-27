@@ -17,7 +17,7 @@ const flows: Record<string, Step[]> = {
     ['repo', '连接仓库', '/repos', '通过连接器接入开发仓库。'],
     ['online', '接入在线节点', '/machines', '确认至少一个节点在线。'],
     ['budget', '设定工作流与预算护栏', '/admin/budgets', '核对知识与工作流中的默认规则，并设置预算。'],
-    ['invite', '邀请成员并发起首个工作', '/admin/members', '添加团队成员后，在工作台发起首项工作。'],
+    ['invite', '邀请成员加入组织', '/admin/members', '添加组织成员或发送首封邀请。'],
   ],
   team_lead: [
     ['spec', '确认 Fasfile 规格基线', '/specs', '核对主干现行规格与项目约束。'],

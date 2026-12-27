@@ -122,8 +122,8 @@ const ADMIN_CONSOLE_PERMISSIONS = [
   'observe.view',
   'node.view',
   'dispatch.view',
-  'org.manage',
-  'team.manage',
+  'member.manage',
+  'automation.manage',
   'security.manage',
   'platform.manage',
 ] as const;

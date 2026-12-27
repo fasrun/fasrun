@@ -15,6 +15,8 @@ export interface CreateDirectorySyncServiceOptions {
   readonly directoryRepository: IdentityDirectoryRepository;
   readonly serviceAccountRepository: ServiceAccountRepository;
   readonly offboardingService: MemberOffboardingService;
+  linkIdentity?: (member: Member, provider: string, externalId: string) => Promise<string | undefined>;
+  assignDefault?: (orgId: string, memberId: string, actorId: string, requestId: string) => Promise<void>;
   readonly audit: AuditService;
 }
 
@@ -56,19 +58,24 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
           bySubject.set(entry.externalSubject, target);
           byEmail.set(entry.email.toLowerCase(), target);
 
-          for (const slug of entry.teamSlugs) {
+          await options.assignDefault?.(input.orgId, target.id, input.actorId, input.requestId);
+        }
+        if (target && entry.active && !target.deactivatedAt) {
+          const current = await options.directoryRepository.listTeamsForMember(input.orgId, target.id);
+          for (const slug of new Set(entry.teamSlugs)) {
             const team = teamBySlug.get(slug);
-            if (team) {
+            if (team && !team.deactivatedAt && !current.some((t) => t.id === team.id))
               await options.directoryRepository.addMemberToTeam({
                 orgId: input.orgId,
                 teamId: team.id,
                 memberId: target.id,
                 createdBy: input.actorId,
               });
-            }
           }
+          for (const t of current)
+            if (t.syncSource !== 'manual' && !entry.teamSlugs.includes(t.slug))
+              await options.directoryRepository.removeMemberFromTeam(input.orgId, t.id, target.id);
         }
-
         if (target) {
           seenMemberIds.add(target.id);
           if (!entry.active && target.deactivatedAt === null) {
@@ -96,6 +103,11 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
               });
               pendingLinks.push(pending);
             } else {
+              if (input.trustedDirectory && entry.active && !target.deactivatedAt) {
+                const sub = await options.linkIdentity?.(target, extLink.provider, extLink.externalUserId);
+                if (sub && sub !== target.externalSubject)
+                  await options.directoryRepository.updateMemberExternalSubject(input.orgId, target.id, sub);
+              }
               await options.directoryRepository.upsertExternalAccountLink({
                 orgId: input.orgId,
                 provider: extLink.provider,
@@ -150,7 +162,7 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
         addedCount: addedMembers.length,
         deactivatedCount: offboardedMembers.length,
         pendingLinkCount: pendingLinks.length,
-        status: 'completed',
+        status: pendingLinks.length ? 'partial' : 'completed',
         summary: {
           addedMemberIds: addedMembers.map((m) => m.id),
           offboardedMemberIds: offboardedMembers.map((r) => r.memberId),

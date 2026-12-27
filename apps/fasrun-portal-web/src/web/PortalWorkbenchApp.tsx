@@ -16,6 +16,8 @@ import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from
 import { GettingStarted, GuideBar, UsageGuide, useGettingStarted, useGuideFacts } from './shell/GettingStarted.js';
 import {
   platformApi,
+  memberApi,
+  organizationApi,
   portalApi,
   scopeChangedMessage,
   scopedStreamUrl,
@@ -188,7 +190,6 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'plugin.view',
       'automation.manage',
       'merge.auto_rule',
-      'team.manage',
     ]),
     hasTeamRole: true,
   },
@@ -216,8 +217,6 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'plugin.approve',
       'automation.manage',
       'merge.auto_rule',
-      'org.manage',
-      'team.manage',
     ]),
     hasTeamRole: true,
   },
@@ -1551,6 +1550,7 @@ function Workspace({
 
   const bindings = useAdminBindings({
     session: tenantAdmin ? authSession : undefined,
+    onHomeReady,
     path: currentPath,
     inbox,
     notify,
@@ -1619,16 +1619,19 @@ function Workspace({
       ...(authSession
         ? {
             ...(live ? { getPlatformSettingsProps: () => ({ api: platformApi }) } : {}),
-            getPlatformOrgsProps: () => ({ organizations: authSession.organizations ?? [] }),
-            getAdminMembersProps: () => ({
-              readOnly: true,
-              orgName: authSession.orgName,
-              teamName: authSession.teamName ?? msg('全部团队'),
-              members: adminRef.current.data?.admin.members ?? [],
-              syncRuns: [],
-              pendingLinks: [],
-              serviceAccounts: [],
+            teamLead: authSession.roles.includes('team_lead') && !authSession.roles.includes('org_admin'),
+            getPlatformOrgsProps: () => ({
+              organizations: authSession.organizations ?? [],
+              ...(live ? organizationApi : {}),
             }),
+            getAdminMembersProps: () => {
+              const data = adminRef.current.data?.admin.directory;
+              return {
+                liveDirectory: data
+                  ? { ...memberApi, data, orgId: authSession.orgId, refresh: adminRef.current.refresh }
+                  : null,
+              };
+            },
           }
         : {}),
       getPlatformBackupsProps: () => ({
@@ -2272,8 +2275,8 @@ function Workspace({
       const nodes = XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (!id || n.teamIds.includes(id)));
       return nodes.filter((n) => ['busy', 'online'].includes(n.status)).length + '/' + nodes.length + msg(' 节点');
     },
-    ...(!platformOnly && (persona.permissions.has('team.manage') || persona.permissions.has('org.manage'))
-      ? { onCreateTeam: () => navigate('/admin/members') }
+    ...(!platformOnly && persona.permissions.has('member.manage')
+      ? { onCreateTeam: () => navigate('/admin/members?tab=teams&action=create') }
       : {}),
     scopes: live
       ? {

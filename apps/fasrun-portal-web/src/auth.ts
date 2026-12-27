@@ -117,7 +117,23 @@ async function snapshot(
     const [accessible, access] = await Promise.all([
       get('/me/scopes'),
       get('/me/permissions' + (teamId ? '?teamId=' + encodeURIComponent(teamId) : '')),
-    ]);
+    ]).catch(async (error: unknown) => {
+      if (!initial || !(error instanceof ScopeResponseError)) throw error;
+      const result = await fetch(core + identity + '/me/scopes', {
+        headers: { Authorization: 'Bearer ' + token },
+        signal: AbortSignal.timeout(5000),
+        redirect: 'error',
+      });
+      if (!result.ok) throw error;
+      const available = (await result.json()) as AccessibleScopesResponse;
+      const target = available.workbenchScopes.find((o) => o.orgId !== orgId) || available.workbenchScopes[0];
+      if (!target) throw error;
+      return [
+        available,
+        await snapshot({ ...payload, org_id: target.orgId, member_id: target.memberId, team_id: null }, token, core),
+      ];
+    });
+    if (access && typeof access === 'object' && 'authMode' in access) return access as PortalAuthSession;
     scopes = accessible as AccessibleScopesResponse;
     if (initial && !teamId) {
       try {
@@ -518,7 +534,21 @@ export function registerOidc(
       )
         throw new Error('Invalid token binding');
       const token = claim(tokens.access_token);
-      const view = await snapshot(payload, token, core, true);
+      let view = await snapshot(payload, token, core, true);
+      const invited = new URL(ticket.returnTo, portal).searchParams.get('welcome');
+      const destination = view.scopes.workbenchScopes.find((o) => o.orgId === invited);
+      if (destination && destination.orgId !== view.orgId)
+        view = await snapshot(
+          {
+            ...payload,
+            org_id: destination.orgId,
+            member_id: destination.memberId,
+            team_id: destination.teams[0]?.teamId ?? null,
+          },
+          token,
+          core,
+        );
+
       const age = Math.floor(Math.min(3600, payload.exp! - Date.now() / 1000, Number(tokens.expires_in ?? 300)));
       if (!(age > 0)) throw new Error('Expired token');
       if (sessions.size >= 4096) return reply.code(503).send();

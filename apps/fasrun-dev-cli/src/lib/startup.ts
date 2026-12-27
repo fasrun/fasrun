@@ -115,6 +115,13 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   const { buildRealm } = await loadRealmBuilder();
   const slack = options.provider === 'slack';
   const template = [
+    'FASRUN_DIRECTORY_ORG_ID=' + plan.organization.id,
+    ...(env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET
+      ? [
+          'FASRUN_KEYCLOAK_ADMIN_CLIENT_ID=${FASRUN_KEYCLOAK_ADMIN_CLIENT_ID:-fasrun-admin-sync}',
+          'FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET=${FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET}',
+        ]
+      : []),
     'FASRUN_PORTAL_BASE_URL=' + portalUrl,
     'FASRUN_OIDC_ISSUER=' + plan.identityProvider.issuer,
     'FASRUN_OIDC_CLIENT_ID=fasrun-web',

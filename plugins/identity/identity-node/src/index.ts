@@ -408,6 +408,7 @@ export const memberOffboardingServiceRef = createServiceRef<MemberOffboardingSer
 /** External directory synchronization and admin confirmation for ambiguous external links (SF-8 T002, D-2, R-identity-007). */
 export interface DirectorySyncService {
   syncDirectory(input: {
+    readonly trustedDirectory?: boolean;
     readonly orgId: string;
     readonly payload: DirectorySyncPayload;
     readonly actorId: string;
@@ -575,3 +576,10 @@ export const platformAdminServiceRef = createServiceRef<PlatformAdminService>({
   id: 'identity.platformAdminService',
   scope: 'root',
 });
+
+export type {
+  InvitationInput,
+  InvitationSummary,
+  InvitationPreview,
+  DirectoryCandidate,
+} from '@fasrun/plugin-identity-common';

@@ -253,3 +253,5 @@ export function buildOAuthServerMetadata(options: {
     response_types_supported: ['code'],
   };
 }
+
+export * from './invitation.js';

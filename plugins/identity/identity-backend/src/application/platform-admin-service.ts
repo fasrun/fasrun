@@ -1,3 +1,4 @@
+import type { Member } from '@fasrun/plugin-identity-common';
 // Platform-level organization provisioning, 5-category platform settings, release approval gates, and backup health monitoring (SF-8 T003, D-3, R-identity-009, TC-PLT-001).
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
@@ -41,6 +42,7 @@ export interface CreatePlatformAdminServiceOptions {
   readonly directoryRepository: IdentityDirectoryRepository;
   readonly authzService: AuthzService;
   readonly audit: AuditService;
+  readonly inviteAdmin?: (member: Member, actor: string, requestId: string) => Promise<unknown>;
   readonly onWelcome?: (orgId: string, memberId: string) => Promise<void>;
   readonly onOrganizationProvisioned?: ProvisionedOrganizationBudgetHook;
   readonly listIncompatibleNodes?: (policy: {
@@ -311,7 +313,8 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
       );
 
       await options.onWelcome?.(firstAdmin.orgId, firstAdmin.id);
-      return { organization: summary, firstAdmin };
+      const invitations = await options.inviteAdmin?.(firstAdmin, input.actorId, input.requestId);
+      return { organization: summary, firstAdmin, ...(invitations ? { invitations } : {}) };
     },
 
     async deactivateOrganization(input): Promise<PlatformOrganizationSummary> {

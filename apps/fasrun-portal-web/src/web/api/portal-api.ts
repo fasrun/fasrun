@@ -69,6 +69,7 @@ export const livePaths = [
 ];
 export interface WorkbenchSummary {
   overview?: {
+    invitationProgress?: boolean;
     failed24h: number;
     completedThisWeek?: number;
     tokens?: number;
@@ -269,6 +270,12 @@ async function request<T>(
       throw new Error(scopeChangedMessage);
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
+    if (body && url.startsWith('/api/identity/v1/') && response.headers.get('content-type')?.includes('json')) {
+      const problem = JSON.parse(text) as { detail?: string; code?: string };
+      if (problem.code === 'identity.member_deactivated') throw Error('成员已离职，请由组织管理员重新激活');
+      if (response.status === 403) throw Error('当前身份无权管理这个团队或角色');
+      if ([409, 422].includes(response.status)) throw Error(problem.detail ?? '请检查输入和当前状态');
+    }
     // Connector forms display only localized errors selected by status and a known API code.
     if (body && url.startsWith(integrations + '/') && !url.endsWith('/sync-issues')) {
       let code: unknown;
@@ -580,6 +587,32 @@ function workRows(
 }
 
 type WorkPage = { items: Work[]; nextCursor?: string | null; activeWorks?: number; scopeVersion?: string };
+import type { MemberApi } from '@fasrun/plugin-identity-web';
+import type {
+  PlatformOrganizationSummary,
+  ProvisionOrganizationPayload,
+  DirectoryCandidate,
+} from '@fasrun/plugin-identity-common';
+const identityAdmin = '/api/identity/v1/';
+export const memberApi: Pick<MemberApi, 'candidates' | 'write'> = {
+  candidates: async (provider) =>
+    (await request<{ items: DirectoryCandidate[] }>(identityAdmin + 'directory-candidates?provider=' + provider)).items,
+  write: (path, body, method) => request(identityAdmin + path, undefined, body, undefined, method),
+};
+const organizationsUrl = identityAdmin + 'platform/organizations';
+type OrganizationResponse = {
+  organization: PlatformOrganizationSummary;
+  invitations?: { items: { acceptUrl?: string }[] };
+};
+export const organizationApi = {
+  onProvisionOrganization: (body: ProvisionOrganizationPayload) =>
+    request<OrganizationResponse>(organizationsUrl, undefined, body),
+  onDeactivateOrganization: (id: string) =>
+    request<OrganizationResponse>(organizationsUrl + '/' + id + '/deactivate', undefined, {}),
+  onArchiveOrganization: (id: string) =>
+    request<OrganizationResponse>(organizationsUrl + '/' + id + '/archive', undefined, {}),
+  loadOrganizations: async () => (await request<{ items: PlatformOrganizationSummary[] }>(organizationsUrl)).items,
+};
 const platformSettings = '/api/identity/v1/platform/settings';
 type SettingsResponse = { settings: PlatformSettingsDocument };
 export const platformApi = {

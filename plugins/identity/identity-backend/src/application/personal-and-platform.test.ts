@@ -88,6 +88,11 @@ function createInMemoryStores() {
   });
 
   const directoryRepository: IdentityDirectoryRepository = {
+    updateTeam: vi.fn(),
+    deactivateTeam: vi.fn(),
+    removeMemberFromTeam: vi.fn(),
+    reactivateMember: vi.fn(),
+    updateMemberExternalSubject: vi.fn(),
     createOrganization(input) {
       const id = input.id ?? newId('org');
       const now = new Date().toISOString();

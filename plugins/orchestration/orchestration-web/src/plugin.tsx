@@ -191,7 +191,7 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
           <AdminProactiveWorkPage
             orgName={options.getState().orgName}
             currentActorName={ctx.memberDisplayName}
-            isOrgAdmin={ctx.effectivePermissions.has('org.manage')}
+            isOrgAdmin={ctx.effectivePermissions.has('member.manage')}
             {...(options.getProactiveProps?.() ?? {})}
           />
         ),

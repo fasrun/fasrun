@@ -155,6 +155,7 @@ export const RotateServiceAccountTokenInputSchema = z.object({
 export type RotateServiceAccountTokenPayload = z.infer<typeof RotateServiceAccountTokenInputSchema>;
 
 export const CreateMemberInputSchema = z.object({
+  roleCode: z.enum(BUILT_IN_ROLE_CODES).default('member'),
   name: z.string().trim().min(1).max(200),
   email: z.string().trim().email().max(320),
   source: z.enum(['idp', 'invite', 'local']).optional().default('invite'),

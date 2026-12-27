@@ -389,8 +389,10 @@ export function installScopeAwareAuthGuard(
       });
     }
 
-    let principal = await deps.auth.authenticate(token);
     const requestedOrgId = readSingleHeader(request, FASRUN_ORG_HEADER);
+    let principal = await deps.auth.authenticate(token, {
+      discoverMembership: !!requestedOrgId || request.routeOptions.url?.endsWith('/me/scopes') === true,
+    });
     const requestedTeamId = readSingleHeader(request, FASRUN_TEAM_HEADER);
 
     if (requestedOrgId || requestedTeamId || principal.serviceScope) {

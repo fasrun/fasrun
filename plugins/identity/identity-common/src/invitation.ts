@@ -1,0 +1,75 @@
+import { z } from 'zod';
+import { BUILT_IN_ROLE_CODES } from './rbac.js';
+export const tenantRoles = BUILT_IN_ROLE_CODES.filter(
+  (role) => role !== 'platform_admin' && role !== 'platform_auditor',
+);
+export const emailAddress = z.string().trim().email().max(320).toLowerCase();
+export const tenantGrant = z.object({
+  teamIds: z
+    .array(z.string().min(1).max(128))
+    .max(100)
+    .default([])
+    .transform((ids) => [...new Set(ids)]),
+  roleCode: z.enum(BUILT_IN_ROLE_CODES).default('member'),
+});
+export const candidate = z.object({
+  email: emailAddress,
+  name: z.string().trim().min(1).max(200),
+  externalProvider: z.enum(['feishu', 'slack']),
+  externalUserId: z.string().trim().min(1).max(200),
+});
+export type DirectoryCandidate = z.infer<typeof candidate>;
+export const invitationInput = tenantGrant
+  .extend({
+    source: z.enum(['email', 'directory', 'link']).default('email'),
+    emails: z.array(emailAddress).max(100).default([]),
+    directoryEntries: z.array(candidate).max(100).default([]),
+    inviteeName: z.string().trim().min(1).max(200).optional(),
+    maxUses: z.number().int().min(1).max(1000).default(1),
+    expiresInHours: z.number().int().min(1).max(720).default(168),
+    allowedDomains: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .max(253)
+          .regex(/^(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}$/),
+      )
+      .max(50)
+      .default([]),
+  })
+  .refine((v) =>
+    v.source === 'link'
+      ? v.teamIds.length > 0
+      : v.source === 'email'
+        ? v.emails.length > 0
+        : v.directoryEntries.length > 0,
+  );
+export const acceptInvitation = z.object({
+  token: z.string().max(160),
+  email: emailAddress.optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+});
+export type InvitationInput = z.infer<typeof invitationInput>;
+export interface InvitationSummary {
+  id: string;
+  source: 'email' | 'directory' | 'link';
+  teamIds: string[];
+  email: string | null;
+  roleCode: string;
+  status: 'pending' | 'accepted' | 'revoked' | 'expired';
+  expiresAt: string;
+  usedCount: number;
+  maxUses: number;
+  allowedDomains: string[];
+}
+export interface InvitationPreview {
+  organizationName: string;
+  teamNames: string[];
+  roleCode: string;
+  status: InvitationSummary['status'];
+  maskedEmail: string | null;
+  loginMethods: string[];
+  allowedDomains: string[];
+}

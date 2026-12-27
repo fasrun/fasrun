@@ -6,6 +6,7 @@ import {
   check,
   foreignKey,
   index,
+  jsonb,
   integer,
   primaryKey,
   text,
@@ -157,5 +158,56 @@ export const localAdminAccount = identitySchema.table(
     ),
     check('ck_local_admin_account_version_positive', sql`${t.version} >= 1`),
     uniqueIndex('uq_local_admin_account_org_username').on(t.orgId, t.username),
+  ],
+);
+
+export const invitation = identitySchema.table(
+  'invitation',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    source: text('source').notNull(),
+    email: text('email'),
+    inviteeName: text('invitee_name'),
+    externalProvider: text('external_provider'),
+    externalUserId: text('external_user_id'),
+    teamIds: jsonb('team_ids')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    roleCode: text('role_code').notNull().default('member'),
+    tokenHash: text('token_hash').notNull(),
+    status: text('status').notNull().default('pending'),
+    expiresAt: timestamp('expires_at', { withTimezone: true })
+      .notNull()
+      .default(sql`(now() + '7 days'::interval)`),
+    maxUses: integer('max_uses').notNull().default(1),
+    usedCount: integer('used_count').notNull().default(0),
+    allowedDomains: jsonb('allowed_domains')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    parentId: text('parent_id'),
+    invitedBy: text('invited_by').notNull(),
+    acceptedMemberId: text('accepted_member_id'),
+    lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text('created_by').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_invitation', columns: [t.id] }),
+    idCheck(t.id, 'inv'),
+    idCheck(t.orgId, 'org'),
+    check('ck_invitation_source', sql`source in ('email','directory','link')`),
+    check(
+      'ck_invitation_email',
+      sql`(source = 'link' and email is null) or (source <> 'link' and email is not null and email = lower(trim(email)))`,
+    ),
+    check('ck_invitation_status', sql`status in ('pending','accepted','revoked','expired')`),
+    check('ck_invitation_uses', sql`max_uses >= 1 and used_count >= 0 and used_count <= max_uses`),
+    check('ck_invitation_version_positive', sql`version >= 1`),
+    uniqueIndex('uq_invitation_org_token').on(t.orgId, t.tokenHash),
   ],
 );

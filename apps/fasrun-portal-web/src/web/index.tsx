@@ -77,6 +77,17 @@ function BrowserApp({
 }
 
 async function mount(root: HTMLElement) {
+  if (location.pathname === '/invite/accept') {
+    const token = new URLSearchParams(location.search).get('token') ?? '';
+    const { InviteAcceptPage } = await import('@fasrun/plugin-identity-web');
+    const { FasrunThemeProvider } = await import('@fasrun/ui');
+    createRoot(root).render(
+      <FasrunThemeProvider theme={window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'}>
+        <InviteAcceptPage token={token} />
+      </FasrunThemeProvider>,
+    );
+    return;
+  }
   const progress = root.querySelector('progress');
   const locale = readPortalLocale();
   const brand = applyLanguage(locale);

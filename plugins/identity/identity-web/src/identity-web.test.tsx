@@ -9,6 +9,7 @@ import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AboutFasrunPage,
+  InviteAcceptPage,
   AdminMembersRolesPage,
   createIdentityWebPlugin,
   formatRoleListZh,
@@ -368,6 +369,197 @@ it('isolates provider inputs and permits disabling incomplete outgoing mail', as
       await Promise.resolve();
     });
     expect(save).toHaveBeenCalledWith({ notificationChannels: { emailProvider: 'http_api', emailEnabled: false } });
+  } finally {
+    unmount();
+  }
+});
+
+it.each([false, true])('shows only permitted invitations and writes team/member changes (admin=%s)', async (admin) => {
+  const write = vi.fn(() => Promise.resolve({ items: [] }));
+  const api = {
+    orgId: 'org',
+    write,
+    candidates: () => Promise.resolve([]),
+    refresh: vi.fn(),
+    data: {
+      canAdmin: admin,
+      teams: [{ id: 'tem', name: 'Core', slug: 'core', memberCount: 1, nodeCount: 0, repoCount: 0 }],
+      members: [
+        {
+          id: 'mem',
+          name: 'Alice',
+          status: 'active',
+          email: 'a@test.example',
+          teams: [],
+          roles: [{ assignmentId: 'ras', scopeName: 'Core', roleCode: 'member' }],
+        },
+        { id: 'old', name: 'Old', status: 'deactivated', email: 'b@test.example', teams: [], roles: [] },
+      ],
+      invitations: [
+        {
+          canManage: true,
+          id: 'inv',
+          email: 'x@test.example',
+          status: 'pending' as const,
+          source: 'email' as const,
+          roleCode: 'viewer',
+          maxUses: 1,
+          usedCount: 0,
+          teamIds: ['tem'],
+          allowedDomains: [],
+          expiresAt: '2027-01-01',
+        },
+      ],
+      runs: [],
+      accounts: [],
+      links: [],
+    },
+  };
+  const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
+  const click = async (text: string) => {
+    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(text));
+    expect(btn, text).toBeDefined();
+    await act(async () => {
+      btn!.click();
+      await Promise.resolve();
+    });
+  };
+  try {
+    expect(container.textContent?.includes('新建团队')).toBe(admin);
+    await click('邀请成员');
+    const role = container.querySelector<HTMLSelectElement>('select[aria-label="初始角色"]')!;
+    expect([...role.options].some((o) => o.value === 'org_admin')).toBe(admin);
+    expect(role.innerHTML).not.toContain('platform_');
+    await click('通讯录');
+    expect(container.textContent).toContain('Slack');
+    await click('受控链接');
+    await click('生成一次性展示链接');
+    expect(write).toHaveBeenCalledWith(
+      'invitations',
+      expect.objectContaining({ source: 'link', teamIds: ['tem'] }),
+      undefined,
+    );
+    await click('重发邮件');
+    expect(write).toHaveBeenCalledWith('invitations/inv/resend', {}, undefined);
+    await click('撤销邀请');
+    await click('确认撤销邀请');
+    expect(write).toHaveBeenCalledWith('invitations/inv/revoke', {}, undefined);
+    if (admin) {
+      await click('组织成员');
+      await click('重新激活');
+      await click('确认重新激活');
+      expect(write).toHaveBeenCalledWith('members/old/reactivate', expect.any(Object), undefined);
+      await click('×');
+      await click('确认撤销角色');
+      expect(write).toHaveBeenCalledWith('roles/ras/revoke', {}, undefined);
+      await click('团队管理');
+      await click('编辑团队');
+      await click('确认编辑团队');
+      expect(write).toHaveBeenCalledWith('teams/tem', expect.objectContaining({ slug: 'core' }), 'PATCH');
+      await click('新建团队');
+      for (const input of container.querySelectorAll<HTMLInputElement>('dialog input')) input.value = 'new';
+      await click('确认新建团队');
+      expect(write).toHaveBeenCalledWith('teams', expect.objectContaining({ name: 'new' }), undefined);
+    }
+  } finally {
+    unmount();
+  }
+});
+it.each(['pending', 'expired', 'revoked'])('previews and redeems a %s invitation', async (status) => {
+  const request = vi.fn((url: string) =>
+    Promise.resolve(
+      Response.json(
+        url.endsWith('accept')
+          ? { orgId: 'org' }
+          : {
+              organizationName: 'Core',
+              teamNames: ['Dev'],
+              roleCode: 'member',
+              status,
+              loginMethods: ['SSO'],
+              allowedDomains: [],
+            },
+      ),
+    ),
+  );
+  vi.stubGlobal('fetch', request);
+  const { container, unmount } = renderElement(<InviteAcceptPage token="invite" />);
+  try {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    if (status === 'pending') {
+      expect(container.textContent).toContain('接受邀请');
+      await act(async () => {
+        container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(container.textContent).toContain('已加入 Core');
+    } else expect(container.textContent).toContain(status === 'expired' ? '已过期' : '已撤销');
+  } finally {
+    unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('applies organization provisioning, deactivation and archive receipts from the platform API', async () => {
+  const organization = {
+    orgId: 'org_live',
+    slug: 'live',
+    status: 'active' as const,
+    name: 'Live',
+    firstAdminEmail: 'admin@example.org',
+    firstAdminMemberId: 'admin',
+    initialMonthlyBudgetUsd: 900,
+    maxPatDays: 90,
+    deactivatedAt: null,
+    archivedAt: null,
+    retentionCleanupAfter: null,
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+  };
+  const provision = vi.fn(() => Promise.resolve({ organization }));
+  const deactivate = vi.fn(() =>
+    Promise.resolve({ organization: { ...organization, status: 'deactivated' as const } }),
+  );
+  const archive = vi.fn(() => Promise.resolve({ organization: { ...organization, status: 'archived' as const } }));
+  const { container, unmount } = renderElement(
+    <PlatformOrganizationsPage
+      organizations={[]}
+      onProvisionOrganization={provision}
+      onDeactivateOrganization={deactivate}
+      onArchiveOrganization={archive}
+    />,
+  );
+  try {
+    for (const [key, value] of Object.entries({
+      'org-name': 'Live',
+      'org-slug': 'live',
+      'admin-name': 'Admin',
+      'admin-email': 'admin@example.org',
+    })) {
+      const input = container.querySelector<HTMLInputElement>('[data-testid=c14-' + key + '-input]')!;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid=c14-provision-btn]')!.click();
+      await Promise.resolve();
+    });
+    expect(provision).toHaveBeenCalledWith(expect.objectContaining({ slug: 'live', firstAdminName: 'Admin' }));
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid=c14-deactivate-live]')!.click();
+      await Promise.resolve();
+    });
+    expect(deactivate).toHaveBeenCalledWith('org_live');
+    await act(async () => {
+      [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('归档组织'))!.click();
+      await Promise.resolve();
+    });
+    expect(archive).toHaveBeenCalledWith('org_live');
+    expect(container.textContent).toContain('已归档');
   } finally {
     unmount();
   }

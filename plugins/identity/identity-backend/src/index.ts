@@ -163,3 +163,13 @@ export {
 } from './application/startup-bootstrap.js';
 
 export { registerPersonalGithubRoutes } from './application/personal-github.js';
+
+export * from './infrastructure/feishu-directory.js';
+
+export * from './infrastructure/slack-directory.js';
+
+export * from './infrastructure/keycloak-admin.js';
+
+export { hasInvitationProgress } from './infrastructure/invitation-repository.js';
+export { createInvitationService } from './application/invitation-service.js';
+export type { MembershipRoutes } from './application/membership-routes.js';

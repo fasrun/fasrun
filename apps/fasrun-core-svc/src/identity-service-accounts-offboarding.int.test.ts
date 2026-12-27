@@ -13,6 +13,7 @@ import {
   createAuthorizationRepository,
   createAuthorizationService,
   createAuthzService,
+  createInvitationService,
   createIdentityAuthProvider,
   createIdentityDirectoryRepository,
   createRbacRepository,
@@ -48,6 +49,49 @@ afterEach(async () => {
 });
 
 describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-ID-001, TC-ID-002)', () => {
+  it('requires mailbox proof for reusable links and enforces the parent limit across concurrent redemptions', async () => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    dbs.push(db);
+    await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+    const pool = new pg.Pool({ connectionString: db.appUrl, max: 8 });
+    pools.push(pool);
+    const database = createDatabaseService(pool, 'identity');
+    const directory = createIdentityDirectoryRepository(database);
+    const actorId = newId('mem');
+    const org = await directory.createOrganization({ name: '邀请测试', slug: 'proof', createdBy: actorId });
+    const team = await directory.createTeam({ orgId: org.id, slug: 'one', name: '第一组', createdBy: actorId });
+    const sent = new Map<string, string>();
+    const service = createInvitationService({
+      database,
+      audit: createPostgresAuditService(pool),
+      candidates: () => Promise.resolve([]),
+      subject: () => Promise.resolve(undefined),
+      send: (email, path) => {
+        sent.set(email, path.split('token=')[1]!);
+        return Promise.resolve();
+      },
+    });
+    const manager = { orgId: org.id, actorId, teams: [team.id], admin: false, requestId: newId('req') };
+    const { items } = await service.create(manager, {
+      source: 'link',
+      teamIds: [team.id],
+      maxUses: 1,
+      allowedDomains: ['example.org'],
+    });
+    const link = items[0]!;
+    if (!('acceptUrl' in link)) throw Error('missing link');
+    const token = link.acceptUrl.split('token=')[1]!;
+    for (const email of ['one@example.org', 'two@example.org']) {
+      expect(await service.accept({ token, email })).toEqual({ verificationRequired: true });
+      expect(await directory.findMemberByEmail(org.id, email)).toBeUndefined();
+    }
+    expect(sent.size).toBe(2);
+    const attempts = await Promise.allSettled(Array.from(sent.values(), (proof) => service.accept({ token: proof })));
+    expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await directory.listMembersInTeam(org.id, team.id)).toHaveLength(1);
+    expect((await service.preview(token)).status).toBe('accepted');
+    expect((await service.list(manager)).items).toMatchObject([{ usedCount: 1, status: 'accepted' }]);
+  });
   it('TC-ID-001 TC-ID-002 enforces service account security boundaries, RLS isolation, and full 5-step offboarding workflow with real PostgreSQL', async () => {
     const db = await createTestDatabase(inject('fasrunPostgres'));
     dbs.push(db);
@@ -176,6 +220,7 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
 
     const tokens = new Map<string, { orgId: string; memberId: string }>([
       ['tok-admin-a', { orgId: orgA.id, memberId: orgAdmin.id }],
+      ['tok-lead', { orgId: orgA.id, memberId: teamLead.id }],
       ['tok-admin-b', { orgId: orgB.id, memberId: orgBAdmin.id }],
     ]);
 
@@ -198,6 +243,7 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     const revokedSessionMemberIds: string[] = [];
     const host = createCoreHost({
       env: { FASRUN_CORE_DATABASE_URL: db.appUrl, FASRUN_CORE_PORT: '0' },
+      listCandidateOrgIds: () => [orgA.id, orgB.id],
       logger: silent,
       auth,
       onMemberOffboardingSessionRevoke: ({ memberId }) => {
@@ -679,6 +725,98 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     });
     expect(missing.statusCode).toBe(401);
     expect(missing.body).toContain('identity.member_not_found_or_deactivated');
+    // Invitations use real routes, scoped roles and the same RLS database as offboarding.
+    const api = (
+      route: string,
+      payload?: object,
+      as = 'tok-admin-a',
+      method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = payload ? 'POST' : 'GET',
+    ) =>
+      host.backend.server.inject({
+        method,
+        url: '/api/identity/v1/' + route,
+        headers: as ? { ...authHeaders(as), ...(as === 'tok-lead' ? { 'x-fasrun-team-id': teamAlpha.id } : {}) } : {},
+        ...(payload ? { payload } : {}),
+      });
+    const teamResult = await api('teams', { name: '新增团队', slug: 'fresh' });
+    expect(teamResult.statusCode, teamResult.body).toBe(201);
+    const teamId = teamResult.json<{ team: { id: string } }>().team.id;
+    expect((await api('teams/' + teamId, { name: '更新团队' }, 'tok-admin-a', 'PATCH')).statusCode).toBe(200);
+    expect((await api('teams/' + teamId + '/members', { memberId: orgAdmin.id })).statusCode).toBe(200);
+    expect(
+      (await api('teams/' + teamId + '/members/' + orgAdmin.id, undefined, 'tok-admin-a', 'DELETE')).statusCode,
+    ).toBe(200);
+    const invite = { teamIds: [teamAlpha.id], emails: ['New@identity.test'], roleCode: 'viewer' };
+    for (const roleCode of [
+      'org_admin',
+      'team_lead',
+      'budget_admin',
+      'security_admin',
+      'platform_admin',
+      'platform_auditor',
+    ]) {
+      expect((await api('invitations', { ...invite, roleCode }, 'tok-lead')).statusCode).toBe(403);
+    }
+    expect((await api('invitations', { ...invite, teamIds: [teamId] }, 'tok-lead')).statusCode).toBe(403);
+    expect((await api('invitations', { ...invite, roleCode: 'platform_admin' })).statusCode).toBe(403);
+    const issuedInvitation = await api('invitations', invite, 'tok-lead');
+    expect(issuedInvitation.statusCode, issuedInvitation.body).toBe(201);
+    const extract = (r: typeof issuedInvitation) => r.json<{ items: { id: string; acceptUrl: string }[] }>().items[0]!;
+    const issuedRow = extract(issuedInvitation);
+    let code = issuedRow.acceptUrl.split('token=')[1]!;
+    const pending = await api('invitations');
+    expect(pending.body).not.toContain(code);
+    expect(pending.body).not.toContain('tokenHash');
+    expect((await api('invitations/' + issuedRow.id + '/resend', {}, 'tok-lead')).statusCode).toBe(409);
+    const conn = await appPool.connect();
+    try {
+      await conn.query('BEGIN');
+      await conn.query("select set_config('fasrun.org_id', $1, true)", [orgA.id]);
+      await conn.query(
+        "update identity.invitation set last_sent_at=now()-interval '61 seconds' where org_id=$1 and id=$2",
+        [orgA.id, issuedRow.id],
+      );
+      await conn.query('COMMIT');
+    } finally {
+      conn.release();
+    }
+    const resent = await api('invitations/' + issuedRow.id + '/resend', {}, 'tok-lead');
+    expect(resent.statusCode, resent.body).toBe(200);
+    expect((await api('invitations/preview?token=' + code, undefined, '')).statusCode).toBe(409);
+    code = resent.json<{ acceptUrl: string }>().acceptUrl.split('token=')[1]!;
+    const preview = await api('invitations/preview?token=' + code, undefined, '');
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.body).not.toContain('new@identity.test');
+    expect((await api('invitations/accept', { token: code, email: 'other@identity.test' }, '')).statusCode).toBe(403);
+    const responses = await Promise.all([1, 2].map(() => api('invitations/accept', { token: code, name: 'new' }, '')));
+    expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const added = await directoryRepo.findMemberByEmail(orgA.id, 'NEW@identity.test');
+    expect(added?.email).toBe('new@identity.test');
+    const memberList = await api('members?q=new&teamId=' + teamAlpha.id, undefined, 'tok-lead');
+    expect(memberList.statusCode, memberList.body).toBe(200);
+    const role = memberList.json<{ items: { roles: { assignmentId: string; roleCode: string }[] }[] }>().items[0]!
+      .roles[0]!;
+    expect(role.roleCode).toBe('viewer');
+    expect((await api('roles/' + role.assignmentId + '/revoke', {}, 'tok-lead')).statusCode).toBe(403);
+    expect((await api('roles/' + role.assignmentId + '/revoke', {})).statusCode).toBe(200);
+    const link = extract(
+      await api(
+        'invitations',
+        { source: 'link', teamIds: [teamAlpha.id], allowedDomains: ['identity.test'], maxUses: 2 },
+        'tok-lead',
+      ),
+    );
+    const linkToken = link.acceptUrl.split('token=')[1]!;
+    expect((await api('invitations/accept', { token: linkToken, email: 'a@other.test' }, '')).statusCode).toBe(403);
+    expect((await api('invitations/' + link.id + '/revoke', {}, 'tok-lead')).statusCode).toBe(200);
+    expect((await api('invitations/accept', { token: linkToken, email: 'a@identity.test' }, '')).statusCode).toBe(409);
+    const second = await api('invitations', { emails: [teamLead.email], roleCode: 'org_admin' }, 'tok-admin-b');
+    expect(
+      (await api('invitations/accept', { token: extract(second).acceptUrl.split('token=')[1] }, '')).statusCode,
+    ).toBe(200);
+    expect((await directoryRepo.findMemberByEmail(orgB.id, teamLead.email))?.externalSubject).toBe('sub-lead');
+    expect((await api('me/scopes', undefined, 'tok-lead')).body).toContain(orgB.id);
+    expect((await api('teams/' + teamId + '/deactivate', {})).statusCode).toBe(200);
     await directoryRepo.deactivateOrganization(orgB.id);
     const disabled = await host.backend.server.inject({
       url: '/api/identity/v1/about',
@@ -693,6 +831,10 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       headers: authHeaders('tok-admin-a'),
       payload: { reason: 'manual_admin_offboarding' },
     });
+    expect((await api('members', { email: bob.email, name: '重复' })).statusCode).toBe(409);
+    expect((await api('invitations', { emails: [bob.email] })).statusCode).toBe(409);
+    expect((await api('members/' + bob.id + '/reactivate', { teamIds: [teamAlpha.id] })).statusCode).toBe(200);
+    expect((await directoryRepo.getMemberById(orgA.id, bob.id))?.deactivatedAt).toBeNull();
     expect(manualDeactivateRes.statusCode).toBe(200);
     expect(manualDeactivateRes.json<{ offboarding: MemberOffboardingResult }>().offboarding.triggeredBy).toBe('manual');
   });

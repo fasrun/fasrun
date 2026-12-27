@@ -22,7 +22,9 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { ZodError } from 'zod';
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 
+import { membershipRoutes, type MembershipRoutes } from './membership-routes.js';
 export interface RegisterIdentityAdminRoutesOptions {
+  membership?: MembershipRoutes;
   onWelcome?: (orgId: string, memberId: string) => Promise<void>;
   readonly prefix?: string;
   readonly directoryRepository: IdentityDirectoryRepository;
@@ -72,6 +74,7 @@ function sendIdentityError(reply: FastifyReply, error: unknown): FastifyReply {
         type: `https://fasrun.dev/errors/${problemCode}`,
         title: error.message,
         status,
+        ...(typeof error.details?.['memberId'] === 'string' ? { memberId: error.details['memberId'] } : {}),
         code: problemCode,
         detail: error.message,
       });
@@ -85,76 +88,78 @@ export function registerIdentityAdminRoutes(
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
-  // --- Members & Role Management ---
-  server.get(
-    `${prefix}/members`,
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'member.manage',
-          risk: { readOnly: true, destructive: false, idempotent: true },
-          summary: 'List organization members including deactivated accounts',
+  if (options.membership) membershipRoutes(server, prefix, options, options.membership, sendIdentityError);
+  else {
+    // --- Members & Role Management ---
+    server.get(
+      `${prefix}/members`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'member.manage',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'List organization members including deactivated accounts',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await options.directoryRepository.listMembers(principal.orgId);
-      return reply.status(200).send({ items, count: items.length });
-    },
-  );
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        const items = await options.directoryRepository.listMembers(principal.orgId);
+        return reply.status(200).send({ items, count: items.length });
+      },
+    );
 
-  server.post(
-    `${prefix}/members`,
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'member.manage',
-          risk: { readOnly: false, destructive: false, idempotent: false },
-          summary: 'Create or invite an organization member and attach optional teams',
+    server.post(
+      `${prefix}/members`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'member.manage',
+            risk: { readOnly: false, destructive: false, idempotent: false },
+            summary: 'Create or invite an organization member and attach optional teams',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      try {
-        const payload = CreateMemberInputSchema.parse(request.body);
-        if (payload.teamIds.length) {
-          const active = new Set(
-            (await options.directoryRepository.listTeams(principal.orgId))
-              .filter((t) => t.deactivatedAt === null)
-              .map((t) => t.id),
-          );
-          if (payload.teamIds.some((id) => !active.has(id)))
-            throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid team');
-        }
-        const actorId = principal.memberId ?? principal.principalId;
-        const created = await options.directoryRepository.createMember({
-          orgId: principal.orgId,
-          name: payload.name,
-          email: payload.email,
-          source: payload.source,
-          ...(payload.externalSubject !== undefined ? { externalSubject: payload.externalSubject } : {}),
-          createdBy: actorId,
-        });
-        for (const teamId of payload.teamIds) {
-          await options.directoryRepository.addMemberToTeam({
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const payload = CreateMemberInputSchema.parse(request.body);
+          if (payload.teamIds.length) {
+            const active = new Set(
+              (await options.directoryRepository.listTeams(principal.orgId))
+                .filter((t) => t.deactivatedAt === null)
+                .map((t) => t.id),
+            );
+            if (payload.teamIds.some((id) => !active.has(id)))
+              throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid team');
+          }
+          const actorId = principal.memberId ?? principal.principalId;
+          const created = await options.directoryRepository.createMember({
             orgId: principal.orgId,
-            teamId,
-            memberId: created.id,
+            name: payload.name,
+            email: payload.email,
+            source: payload.source,
+            ...(payload.externalSubject !== undefined ? { externalSubject: payload.externalSubject } : {}),
             createdBy: actorId,
           });
+          for (const teamId of payload.teamIds) {
+            await options.directoryRepository.addMemberToTeam({
+              orgId: principal.orgId,
+              teamId,
+              memberId: created.id,
+              createdBy: actorId,
+            });
+          }
+          await options.onWelcome?.(principal.orgId, created.id);
+          return reply.status(201).send({ member: created });
+        } catch (error) {
+          return sendIdentityError(reply, error);
         }
-        await options.onWelcome?.(principal.orgId, created.id);
-        return reply.status(201).send({ member: created });
-      } catch (error) {
-        return sendIdentityError(reply, error);
-      }
-    },
-  );
-
+      },
+    );
+  }
   server.post(
     `${prefix}/members/:id/deactivate`,
     {
@@ -306,8 +311,27 @@ export function registerIdentityAdminRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
-        const payload = DirectorySyncInputSchema.parse(request.body);
+        const source = request.body as { provider?: string; fromConnector?: boolean };
+        let data = request.body;
+        if (source?.fromConnector === true && options.membership) {
+          const provider = source.provider;
+          if (provider !== 'feishu' && provider !== 'slack')
+            throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无效目录来源');
+          const people = await options.membership.candidates(principal.orgId, provider);
+          data = {
+            provider,
+            deactivateMissing: false,
+            members: people.map((person) => ({
+              email: person.email,
+              name: person.name,
+              externalSubject: person.externalUserId,
+              externalLinks: [{ provider, externalUserId: person.externalUserId }],
+            })),
+          };
+        }
+        const payload = DirectorySyncInputSchema.parse(data);
         const result = await options.directorySyncService.syncDirectory({
+          trustedDirectory: source?.fromConnector === true && !!options.membership,
           orgId: principal.orgId,
           payload,
           actorId: principal.memberId ?? principal.principalId,

@@ -22,6 +22,7 @@ export interface CreateIdentityWebPluginOptions {
     readonly provider?: 'feishu' | 'slack' | 'local_admin';
     readonly roleSummary: string;
   };
+  readonly teamLead?: boolean;
   readonly getAdminMembersProps?: () => AdminMembersRolesPageProps;
   readonly getPlatformOrgsProps?: () => PlatformOrganizationsPageProps;
   readonly getPlatformSettingsProps?: () => PlatformSettingsPageProps;
@@ -89,14 +90,14 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
         label: '成员与角色',
         path: '/admin/members',
         order: 40,
-        requiredPermissions: ['member.manage'],
+        requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
       }),
       createPageExtension({
         id: 'identity.page.admin.members',
         surface: 'admin',
         path: '/admin/members',
         title: '成员与角色',
-        requiredPermissions: ['member.manage'],
+        requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
         render: (ctx) => (
           <AdminMembersRolesPage
             {...(options.getAdminMembersProps?.() ?? {})}

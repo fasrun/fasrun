@@ -184,7 +184,11 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   });
   server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
     const trusted = await auth?.proxyHeaders(request);
-    if (auth && !trusted) return reply.code(401).send();
+    const invitation =
+      (request.method === 'GET' && request.url.split('?')[0] === '/api/identity/v1/invitations/preview') ||
+      (request.method === 'POST' && request.url === '/api/identity/v1/invitations/accept');
+    if (invitation) reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
+    if (auth && !trusted && !invitation) return reply.code(401).send();
     const target = new URL('http://portal.invalid' + request.url);
     const query = target.searchParams;
     const expectedOrg = request.headers['x-fasrun-expected-org-id'];
@@ -226,6 +230,12 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
 
     delete headers['x-fasrun-expected-org-id'];
     delete headers['x-fasrun-expected-team-id'];
+    if (invitation) {
+      delete headers.authorization;
+      delete headers.cookie;
+      delete headers['x-fasrun-org-id'];
+      delete headers['x-fasrun-team-id'];
+    }
     if (trusted) {
       delete headers.cookie;
       delete headers['x-fasrun-team-id'];
@@ -328,6 +338,12 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     if (contentType.startsWith('text/html')) {
       reply.header('content-security-policy', cspHeader);
       reply.header('x-content-type-options', 'nosniff');
+      if (path === '/invite/accept')
+        return reply
+          .header('cache-control', 'no-store')
+          .header('referrer-policy', 'no-referrer')
+          .type(contentType)
+          .send(body);
       if (coreUrl && !auth)
         return reply
           .header('cache-control', 'no-store')

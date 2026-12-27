@@ -251,7 +251,10 @@ export const XINGHE_SERVICE_ACCOUNTS: readonly ServiceAccountView[] = [
   },
 ];
 
+import { MemberManagement, type MemberApi } from './MemberManagement.js';
 export interface AdminMembersRolesPageProps {
+  liveDirectory?: MemberApi | null;
+
   readonly orgName?: string;
   readonly teamName?: string;
   readonly readOnly?: boolean;
@@ -288,9 +291,14 @@ const SYNC_STATUS_LABELS: Readonly<Record<DirectorySyncStatus, string>> = {
   failed: '同步失败',
 };
 
-const ASSIGNABLE_ROLES: readonly BuiltInRoleCode[] = BUILT_IN_ROLE_CODES.filter((r) => r !== 'platform_admin');
+const ASSIGNABLE_ROLES: readonly BuiltInRoleCode[] = BUILT_IN_ROLE_CODES.filter((r) => !r.startsWith('platform_'));
 
-export function AdminMembersRolesPage({
+export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
+  if (props.liveDirectory !== undefined)
+    return props.liveDirectory ? <MemberManagement api={props.liveDirectory} /> : <p>正在加载成员与团队…</p>;
+  return <PreviewMembers {...props} />;
+}
+function PreviewMembers({
   orgName = '星河科技',
   teamName = '平台研发组',
   readOnly = false,
