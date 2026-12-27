@@ -118,6 +118,8 @@ export interface CreateNotificationInput {
   readonly summary: string;
   readonly workId?: string | null;
   readonly urgent?: boolean;
+  readonly nodeCode?: string;
+  readonly certExpiresAt?: string;
   readonly externalChannels?: readonly string[];
   readonly actorId: string;
 }
@@ -205,6 +207,7 @@ export interface TodoNotificationService {
   }): Promise<NotificationPreference>;
 
   listOutboxEntries(orgId: string): Promise<readonly NotificationOutboxEntry[]>;
+  retryOutbox(orgId: string, id: string, actorId: string, requestId: string): Promise<boolean>;
   dispatchPendingOutbox(orgId: string): Promise<OutboxDispatchResult>;
 
   configureTeamPendingLimit(input: {

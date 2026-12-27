@@ -1,417 +1,314 @@
+import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { LanguageSwitch } from './PortalLanguage.js';
-import { useFasrunLocale } from '@fasrun/ui';
-import { messages } from '../messages.js';
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Button, Check, CheckCircle2, CircleHelp, FileText, GitBranch, Play, X } from '@fasrun/ui';
-
-type Intro = 'welcome' | 'guide' | null;
-const initial = { index: 0, done: [] as number[] };
-
-function stepsFor(msg: ReturnType<typeof messages>, canConnect: boolean, canCreate: boolean) {
-  return [
-    {
-      title: msg('接入开发仓库'),
-      tag: msg('基础准备'),
-      description: canConnect
-        ? msg('请管理员在「连接器」登记 GitHub 凭据，再到「仓库」选择团队和执行环境，工作流将自动匹配。')
-        : msg('请联系管理员接入 GitHub 仓库。你可以在「仓库」查看当前团队可用的项目。'),
-      path: '/repos',
-      action: msg('前往仓库'),
-    },
-    {
-      title: msg('查看现行规格'),
-      tag: msg('研发约束'),
-      description: msg('仓库接入后，Fasrun 会同步默认分支的 Fasfile 和现行规格。打开「规格」查看需求和验收场景。'),
-      path: '/specs',
-      action: msg('查看现行规格'),
-    },
-    {
-      title: msg('了解知识与工作流'),
-      tag: msg('团队协同'),
-      description: msg('查看组织的研发规范、规格模板和工作流，了解一项工作从提出到交付的步骤。'),
-      path: '/knowledge',
-      action: msg('前往知识与工作流'),
-    },
-    {
-      title: canCreate ? msg('发起工作') : msg('查看工作'),
-      tag: msg('核心流转'),
-      description: canCreate
-        ? msg(
-            '点击顶栏「发起工作」，选定仓库，填写目标和验收要求，确认自动匹配的工作流。提交后可在「工作」中跟踪进度。',
-          )
-        : msg('在「工作」中打开一项工作，查看目标、处理状态和关联仓库。'),
-      path: canCreate ? '/works/new' : '/works',
-      action: canCreate ? msg('前往发起工作') : msg('查看工作列表'),
-    },
-    {
-      title: msg('处理待办'),
-      tag: msg('人工介入'),
-      description: msg('需要你确认或补充信息时，打开「收件箱」查看上下文和可选操作。'),
-      path: '/todos',
-      action: msg('前往收件箱'),
-    },
-    {
-      title: msg('回到工作台'),
-      tag: msg('全局总览'),
-      description: msg('查看工作进度、执行节点和本周成本。通过「编辑卡片」调整工作台布局。'),
-      path: '/',
-      action: msg('回到工作台'),
-    },
-  ];
-}
-
-export function firstVisit(orgId: string, memberId: string) {
-  const key = 'fasrun.welcome.' + JSON.stringify([orgId, memberId]);
-  try {
-    if (localStorage.getItem(key)) return false;
-    localStorage.setItem(key, 'seen');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function readProgress(key: string, count: number) {
-  if (!key) return initial;
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (!value || typeof value !== 'object' || !('index' in value) || !('done' in value)) return initial;
-    const valid = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < count;
-    if (valid(value.index) && Array.isArray(value.done) && value.done.every(valid))
-      return { index: value.index, done: Array.from(new Set<number>(value.done)) };
-  } catch {
-    /* Storage can be disabled or contain an obsolete value. */
-  }
-  return initial;
-}
-
-export function useGettingStarted(scope: string, canConnect: boolean, canCreate: boolean) {
-  const steps = stepsFor(messages(useFasrunLocale()), canConnect, canCreate);
-  const key = scope ? 'fasrun.welcome.progress.' + scope : '';
-  const [mode, setMode] = useState<Intro>(null);
-  const [progress, setProgress] = useState(() => readProgress(key, steps.length));
-  const [review, setReview] = useState(false);
-  const [owner, setOwner] = useState(key);
-  if (owner !== key) {
-    setOwner(key);
-    setReview(false);
-    setProgress(readProgress(key, steps.length));
+import { Button, Check, X } from '@fasrun/ui';
+import { useState, useEffect, useRef } from 'react';
+import { profileApi, platformApi } from '../api/portal-api.js';
+type Progress = NonNullable<MemberOptions['onboarding']>;
+type Mode = 'mini' | 'guide' | 'welcome' | null;
+type Step = [string, string, string, string];
+const flows: Record<string, Step[]> = {
+  platform_admin: [
+    ['org', '核查组织与 SSO', '/admin/platform/orgs', '确认组织与单点登录配置。'],
+    ['mail', '配置平台发信并实测', '/admin/platform/settings', '选择 SMTP 或 HTTP 邮件网关，保存后发送测试邮件。'],
+    ['backup', '核验备份演练', '/admin/platform/backups', '检查最近一次恢复演练的时间和结果。'],
+    ['version', '核查节点兼容策略', '/admin/platform/releases', '检查最低兼容版本和受影响的节点。'],
+  ],
+  org_admin: [
+    ['repo', '连接仓库', '/repos', '通过连接器接入开发仓库。'],
+    ['online', '接入在线节点', '/machines', '确认至少一个节点在线。'],
+    ['budget', '设定工作流与预算护栏', '/admin/budgets', '核对知识与工作流中的默认规则，并设置预算。'],
+    ['invite', '邀请成员并发起首个工作', '/admin/members', '添加团队成员后，在工作台发起首项工作。'],
+  ],
+  team_lead: [
+    ['spec', '确认 Fasfile 规格基线', '/specs', '核对主干现行规格与项目约束。'],
+    ['online', '绑定团队节点', '/machines', '确保团队可以调度在线节点。'],
+    ['review', '配置评审与合并规则', '/admin/security-policies', '核对团队评审权限和合并策略。'],
+    ['first', '处理首条待办或发起工作', '/todos', '检查收件箱的待处理项目。'],
+  ],
+  member: [
+    ['notice', '配置个人通知偏好', '/settings', '选择邮件语言、投递频率与静默时段。'],
+    ['local', '接入本机节点（可选）', '/machines', '使用一次性令牌接入自己的开发机器。'],
+    ['mine', '发起首个工作', '/works/new', '按 ⌘J 打开助手，或使用快捷发起弹窗。'],
+    ['inbox', '体验 ⌘K 与收件箱', '/todos', '用全局搜索打开工作，查看需要处理的待办。'],
+  ],
+};
+const blank: Progress = { welcomedAt: null, dismissed: false, completedStepIds: [], skippedStepIds: [] };
+export function useGettingStarted(scope: string, roles: readonly string[], create: boolean, facts: string) {
+  const role = ['platform_admin', 'org_admin', 'team_lead'].find((r) => roles.includes(r)) ?? 'member';
+  const steps = flows[role]!.map(([id, title, path, description]) =>
+    id === 'mine' && !create
+      ? { id, title: '查看工作', path: '/works', description: '在工作列表中查看任务进展。' }
+      : { id, title, path, description },
+  );
+  const [mode, setMode] = useState<Mode>(null);
+  const [index, select] = useState(0);
+  const [progress, set] = useState<Progress>();
+  const [error, fail] = useState(false);
+  const [signals, signal] = useState<string[]>([]);
+  const lastSaved = useRef('');
+  const writes = useRef(Promise.resolve());
+  const prefix = role + '.';
+  useEffect(() => {
+    set(undefined);
+    select(0);
     setMode(null);
-  }
-  function save(index: number, done = progress.done, reviewing = false) {
-    const next = { index, done };
-    setProgress(next);
-    setReview(reviewing);
-    try {
-      if (key) localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      /* Keep this session usable without persistence. */
-    }
-  }
-
-  const complete = progress.done.length === steps.length && !review;
-  function open(index = progress.index) {
-    save(index, progress.done, true);
+    signal([]);
+    if (!scope) return;
+    let active = true;
+    const add = (s: string) => {
+      if (active) signal((prev) => [...prev, s]);
+    };
+    const tested = () => add('mail'),
+      preferred = () => add('notice');
+    window.addEventListener('fasrun:mail-tested', tested);
+    window.addEventListener('fasrun:mail-preference', preferred);
+    if (role === 'platform_admin')
+      void platformApi
+        .load()
+        .then((d) => {
+          if (d.notificationChannels.lastTestStatus === 'ok') tested();
+        })
+        .catch(() => undefined);
+    void profileApi
+      .preferences()
+      .then((pref) => {
+        if (!active || !pref) return;
+        if (pref.mail) preferred();
+        const saved = pref.onboarding ?? blank;
+        lastSaved.current = JSON.stringify(saved);
+        set(saved);
+        if (!saved.welcomedAt && !saved.dismissed) setMode('welcome');
+      })
+      .catch(() => {
+        if (active) fail(true);
+      });
+    return () => {
+      active = false;
+      window.removeEventListener('fasrun:mail-tested', tested);
+      window.removeEventListener('fasrun:mail-preference', preferred);
+    };
+  }, [scope, role]);
+  const ready = progress !== undefined;
+  const value = progress ?? blank;
+  const real = new Set([...facts.split(','), ...signals]);
+  const completed = [
+    ...new Set([...value.completedStepIds, ...steps.filter((s) => real.has(s.id)).map((s) => prefix + s.id)]),
+  ];
+  const done = steps.flatMap(({ id }, i) =>
+    completed.includes(prefix + id) || value.skippedStepIds.includes(prefix + id) ? [i] : [],
+  );
+  const updated = { ...value, completedStepIds: completed };
+  const serialized = JSON.stringify(updated);
+  useEffect(() => {
+    if (!ready || !scope || !updated.welcomedAt || serialized === lastSaved.current) return;
+    lastSaved.current = serialized;
+    writes.current = writes.current
+      .then(async () => {
+        await profileApi.savePreferences({ onboarding: JSON.parse(serialized) as Progress });
+        fail(false);
+      })
+      .catch(() => fail(true));
+  }, [scope, ready, serialized, updated.welcomedAt]);
+  function open(i = index) {
+    select(i);
     setMode('guide');
+  }
+  function mark(skip = false) {
+    const id = prefix + steps[index]!.id;
+    const list = skip ? 'skippedStepIds' : 'completedStepIds';
+    set({ ...updated, [list]: [...new Set([...updated[list], id])] });
   }
   function reset() {
-    save(0, []);
-    setMode('guide');
+    set({
+      ...value,
+      completedStepIds: value.completedStepIds.filter((id) => !id.startsWith(prefix)),
+      skippedStepIds: value.skippedStepIds.filter((id) => !id.startsWith(prefix)),
+    });
+    open(0);
   }
-  const step = steps[progress.index]!;
+  useEffect(() => {
+    if (ready && mode !== null)
+      set((prev) =>
+        prev ? { ...prev, dismissed: false, welcomedAt: prev.welcomedAt ?? new Date().toISOString() } : prev,
+      );
+  }, [mode, ready]);
   return {
-    canConnect,
-    canCreate,
-    mode,
-    setMode,
-    open,
-    reset,
-    save,
     steps,
-    step,
-    complete,
-    ...progress,
-    target: mode === 'guide' && !complete ? step.path : undefined,
+    done,
+    complete: done.length === 4,
+    step: steps[index]!,
+    index,
+    mode,
+    open,
+    setMode,
+    mark,
+    reset,
+    ready,
+    error,
+    visible: ready && !value.dismissed,
+    target: mode === 'guide' ? steps[index]?.path : undefined,
+    dismiss() {
+      setMode(null);
+      if (ready) set({ ...updated, dismissed: true, welcomedAt: value.welcomedAt ?? new Date().toISOString() });
+    },
   };
 }
-
-interface Props {
-  guide: ReturnType<typeof useGettingStarted>;
-  orgName: string;
-  close: () => void;
-  navigate: (path: string, after: () => void) => void;
-}
-
-function Compass() {
+type Guide = ReturnType<typeof useGettingStarted>;
+export function GuideBar({ guide: g }: { guide: Guide }) {
+  if (!g.visible || g.complete) return null;
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="10" />
-      <path d="m16 8-2.5 5.5L8 16l2.5-5.5Z" />
-    </svg>
+    <details className="fr-guide-bar">
+      <summary>
+        工作台启航向导 · {g.done.length}/4 <progress value={g.done.length} max="4" />
+      </summary>
+      {g.steps.map((s, i) => (
+        <Button key={s.id} variant="ghost" onClick={() => g.open(i)}>
+          {g.done.includes(i) ? '✓ ' : i + 1 + ' '}
+          {s.title}
+        </Button>
+      ))}
+    </details>
   );
 }
-
-function Welcome({ guide, orgName, close, navigate }: Props) {
-  const locale = useFasrunLocale();
-  const msg = messages(locale);
+export function GettingStarted({
+  guide: g,
+  orgName,
+  close,
+  navigate,
+}: {
+  guide: Guide;
+  orgName: string;
+  close: () => void;
+  navigate: (path: string) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  const connect = guide.canConnect;
-  const create = guide.canCreate;
-  const cards = [
-    {
-      index: 0,
-      label: connect ? msg('接入仓库') : msg('查看仓库'),
-      caption: connect ? msg('登记 GitHub 凭据并绑定执行环境') : msg('查看当前团队可用的开发仓库'),
-    },
-    { index: 1, label: msg('了解规格'), caption: msg('自动同步项目现行规格与研发约束') },
-    {
-      index: 3,
-      label: create ? msg('发起工作') : msg('跟踪工作'),
-      caption: create ? msg('从工作台发起任务或同步仓库 Issue') : msg('从工作列表查看目标和处理状态'),
-    },
-  ];
-  return (
-    <dialog
-      ref={dialog}
-      className="fr-intro fr-intro-welcome"
-      aria-labelledby="intro-heading"
-      onCancel={close}
-      onKeyDown={(event) => event.stopPropagation()}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      <header>
-        <div className="intro-row">
-          <div>
-            <strong>
-              {msg('Fasrun 帆驭 ·')} {orgName}
-            </strong>
-            <h2 id="intro-heading">{msg('从开发仓库开始，跟踪每一次交付')}</h2>
+    if (g.mode === 'welcome') dialog.current?.showModal();
+  }, [g.mode]);
+  if (g.mode === 'welcome')
+    return (
+      <dialog className="fr-intro fr-intro-welcome" ref={dialog} onCancel={close} aria-labelledby="intro-heading">
+        <header>
+          <div className="intro-row">
+            <strong>Fasrun · {orgName}</strong>
+            <LanguageSwitch />
+            <Button aria-label="关闭欢迎引导" variant="ghost" onClick={close}>
+              <X size={16} />
+            </Button>
           </div>
-          <LanguageSwitch />
-          <Button size="xs" iconOnly variant="ghost" aria-label={msg('关闭欢迎引导')} onClick={close}>
-            <X size={16} />
-          </Button>
+          <h2 id="intro-heading">欢迎使用 Fasrun</h2>
+        </header>
+        <div className="intro-body">
+          <p>按你的职责准备工作台。进度随个人账号保存，随时可以回看。</p>
+          <ol>
+            {g.steps.map((s, i) => (
+              <li key={s.id}>
+                <button onClick={() => g.open(i)}>
+                  <strong>
+                    <b>0{i + 1}</b>
+                    {s.title}
+                  </strong>
+                  <span>{s.description}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="intro-actions">
+            <Button variant="primary" onClick={() => g.open(0)}>
+              了解功能
+            </Button>
+            <Button onClick={close}>稍后再说</Button>
+          </div>
         </div>
-        <div className="intro-pipeline" aria-hidden="true">
-          <span>
-            <GitBranch size={14} />
-            {msg('GitHub 仓库')}
-          </span>
-          <ArrowRight size={14} />
-          <span>
-            <FileText size={14} />
-            {msg('同步现行规格')}
-          </span>
-          <ArrowRight size={14} />
-          <span>
-            <Play size={14} />
-            {create ? msg('发起与交付工作') : msg('跟踪工作进度')}
-          </span>
-        </div>
+      </dialog>
+    );
+  if (g.mode === 'mini')
+    return (
+      <button className="fr-guide-mini" onClick={() => g.open()}>
+        启航向导 {g.done.length}/4
+      </button>
+    );
+  if (!g.mode) return null;
+  return (
+    <aside className="fr-intro fr-intro-guide" aria-label="工作台启航向导">
+      <div className="intro-track">
+        <div style={{ width: g.done.length * 25 + '%' }} />
+      </div>
+      <header className="intro-row">
+        <h2>工作台启航向导</h2>
+        <span className="intro-chip">{g.done.length}/4</span>
+        <Button size="xs" variant="ghost" aria-label="收起引导" onClick={() => g.setMode('mini')}>
+          −
+        </Button>
+        <Button size="xs" variant="ghost" aria-label="关闭新手入门" onClick={close}>
+          <X size={16} />
+        </Button>
       </header>
-      <div className="intro-body">
-        <h3>{msg('欢迎使用 Fasrun')}</h3>
-        <p>
-          {msg('接入 GitHub 仓库后，Fasrun 会同步项目规格和研发约束。')}
-          {create
-            ? msg('你可以从工作台发起工作，也可以跟踪从仓库 Issue 同步的工作。')
-            : msg('你可以在这里查看项目规格、跟踪工作进度和处理待办。')}
-        </p>
+      <div className="intro-scroll">
+        <div className="intro-focus">
+          <h3>{g.step.title}</h3>
+          <p>{g.step.description}</p>
+          <div className="intro-row">
+            <Button variant="primary" onClick={() => navigate(g.step.path)}>
+              前往{g.step.title}
+            </Button>
+            {g.step.id === 'local' && !g.done.includes(g.index) && <Button onClick={() => g.mark(true)}>跳过</Button>}
+            {!g.done.includes(g.index) &&
+              !['mail', 'local', 'online', 'repo', 'notice', 'mine'].includes(g.step.id) && (
+                <Button onClick={() => g.mark()}>标记完成</Button>
+              )}
+          </div>
+        </div>
+        <div className="intro-row">
+          <h4>你的入门路径</h4>
+          <span>已完成 {g.done.length} / 4</span>
+        </div>
         <ol>
-          {cards.map(({ index, label, caption }, i) => (
-            <li key={index}>
-              <button type="button" onClick={() => guide.open(index)}>
-                <strong>
-                  <b>0{i + 1}</b>
-                  {label}
-                </strong>
-                <span>{caption}</span>
+          {g.steps.map((s, i) => (
+            <li key={s.id}>
+              <button
+                aria-current={i === g.index ? 'step' : undefined}
+                data-complete={g.done.includes(i)}
+                onClick={() => g.open(i)}
+              >
+                <b>{g.done.includes(i) ? <Check size={14} /> : i + 1}</b>
+                {s.title}
               </button>
             </li>
           ))}
         </ol>
-        <div className="intro-actions">
-          <Button variant="primary" onClick={() => navigate('/repos', () => guide.open(0))}>
-            <GitBranch size={16} />
-            {connect ? msg('接入第一个开发仓库') : msg('查看仓库')}
-          </Button>
-          <Button onClick={() => guide.open(0)}>
-            <Compass />
-            {msg('了解功能')}
-          </Button>
-        </div>
-        <div className="intro-skip">
-          <Button variant="ghost" size="sm" onClick={close}>
-            {msg('稍后再说')}
-          </Button>
-        </div>
-      </div>
-    </dialog>
-  );
-}
-
-export function GettingStarted(props: Props) {
-  const locale = useFasrunLocale();
-  const msg = messages(locale);
-  const { guide, close, navigate } = props;
-  const { steps, step, index, complete, done, save, mode } = guide;
-  const count = steps.length;
-  const marked = done.includes(index);
-  const includingCurrent = marked ? done : [...done, index];
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (mode === 'guide') heading.current?.focus({ preventScroll: true });
-  }, [mode]);
-  const body = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (body.current) body.current.scrollTop = 0;
-  }, [index, complete]);
-  if (mode === 'welcome') return <Welcome {...props} />;
-  if (!mode) return null;
-  function next() {
-    const missing = steps.findIndex((_, i) => !includingCurrent.includes(i));
-    save(index < count - 1 ? index + 1 : missing < 0 ? index : missing, includingCurrent);
-  }
-  return (
-    <aside className="fr-intro fr-intro-guide" aria-labelledby="intro-heading">
-      <div className="intro-track">
-        <div style={{ width: (Math.max(index + 1, done.length) * 100) / count + '%' }} data-complete={complete} />
-      </div>
-      <header className="intro-row">
-        <Compass />
-        <h2 id="intro-heading" ref={heading} tabIndex={-1}>
-          {msg('新手入门')}
-        </h2>
-        <span className="intro-chip" data-complete={complete}>
-          {complete ? count : index + 1} / {count}
-          {complete ? msg(' 已完成') : ''}
-        </span>
-        <Button size="xs" iconOnly variant="ghost" aria-label={msg('收起引导')} onClick={close}>
-          −
-        </Button>
-        <Button size="xs" iconOnly variant="ghost" aria-label={msg('关闭新手入门')} onClick={close}>
-          <X size={16} />
-        </Button>
-      </header>
-      <div className="intro-scroll" ref={body}>
-        <div aria-live="polite">
-          {complete ? (
-            <div className="intro-complete">
-              <CheckCircle2 size={32} />
-              <h3>{msg('入门路径已全部完成')}</h3>
-              <p>{msg('你已浏览从仓库接入、现行规格同步到工作交付的完整流程。')}</p>
-            </div>
-          ) : (
-            <div className="intro-focus">
-              <div className="intro-row">
-                <span className="intro-chip">
-                  {msg('第')} {index + 1} {msg('步 ·')} {step.tag}
-                </span>
-                {marked && (
-                  <span className="intro-chip" data-complete="true">
-                    {msg('已完成')}
-                  </span>
-                )}
-              </div>
-              <h3>{step.title}</h3>
-              <p>{step.description}</p>
-              <div className="intro-row">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  style={{ color: 'var(--accent)' }}
-                  onClick={() =>
-                    navigate(step.path, () => {
-                      save(index, includingCurrent);
-                      if (window.matchMedia('(max-width: 1180px)').matches) close();
-                    })
-                  }
-                >
-                  {step.action}
-                  <ArrowRight size={14} />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  aria-pressed={marked}
-                  aria-label={marked ? msg('撤销完成标记') : msg('标记完成')}
-                  onClick={() => save(index, marked ? done.filter((i) => i !== index) : includingCurrent)}
-                >
-                  <Check size={14} />
-                  {marked ? msg('已完成') : msg('标记完成')}
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="intro-row">
-          <h4>{msg('你的入门路径')}</h4>
-          <span>
-            {msg('已完成')} {done.length} / {count}
-          </span>
-        </div>
-        <ol>
-          {steps.map((item, i) => {
-            const current = !complete && i === index;
-            const checked = done.includes(i);
-            return (
-              <li key={item.path}>
-                <button
-                  type="button"
-                  disabled={complete}
-                  aria-current={current ? 'step' : undefined}
-                  data-complete={checked}
-                  onClick={() => save(i, done, true)}
-                >
-                  <b>{checked ? <Check size={14} /> : i + 1}</b>
-                  {item.title}
-                  <small>{checked ? msg('已完成') : current ? msg('当前') : ''}</small>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+        {g.error && <p role="alert">向导进度未能同步，请刷新重试。</p>}
       </div>
       <footer>
-        <p>
-          <CircleHelp size={14} />
-          {msg('可随时从「帮助 → 新手入门」重新打开')}
-        </p>
         <div className="intro-actions">
-          {complete ? (
-            <>
-              <Button onClick={guide.reset}>{msg('重新浏览')}</Button>
-              <Button variant="primary" onClick={() => navigate('/', close)}>
-                {msg('开始使用')}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button onClick={index ? () => save(index - 1, done, true) : close}>
-                {index ? msg('上一步') : msg('稍后再说')}
-              </Button>
-              <Button variant="primary" onClick={next}>
-                {index === count - 1 ? msg('完成引导') : msg('下一步')}
-              </Button>
-            </>
-          )}
+          <Button onClick={() => g.open((g.index + 3) % 4)}>上一步</Button>
+          <Button onClick={() => g.open((g.index + 1) % 4)}>下一步</Button>
         </div>
       </footer>
+    </aside>
+  );
+}
+export function UsageGuide({ close, act }: { close: () => void; act: (path: string) => void }) {
+  return (
+    <aside
+      className="fr-intro fr-intro-guide"
+      aria-label="使用指南与快捷键"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') close();
+      }}
+    >
+      <header className="intro-row">
+        <h2>使用指南与快捷键</h2>
+        <Button onClick={close}>关闭</Button>
+      </header>
+      <div className="intro-scroll">
+        <Button onClick={() => act('search')}>⌘K 全局搜索</Button>
+        <Button onClick={() => act('assistant')}>⌘J 打开助手</Button>
+        <h3>CLI 节点入网</h3>
+        <p>打开执行节点，选择接入节点，切到手动终端接入。在目标机器上运行页面生成的一次性命令，15 分钟内完成注册。</p>
+        <Button onClick={() => act('/machines')}>执行节点</Button>
+        <Button onClick={() => act('/docs')}>查看文档 ↗</Button>
+      </div>
     </aside>
   );
 }

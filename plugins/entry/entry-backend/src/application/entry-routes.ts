@@ -18,6 +18,7 @@ export interface RegisterEntryDocsRoutesOptions {
 }
 
 export interface RegisterEntryTodoNotificationRoutesOptions {
+  isOrgAdmin?: (request: FastifyRequest) => Promise<boolean>;
   visibleTeams?: (request: FastifyRequest) => Promise<readonly string[] | undefined>;
   canManageTeam?: (request: FastifyRequest, teamId: string) => Promise<boolean>;
   decorateNotifications?: (orgId: string, items: readonly NotificationItem[]) => Promise<readonly NotificationItem[]>;
@@ -37,6 +38,30 @@ export function registerEntryTodoNotificationRoutes(
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
   const svc = options.todoNotificationService;
 
+  server.post(
+    `${prefix}/notification-outbox/:id/retry`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Retry a failed notification in this organization',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal || !(await options.isOrgAdmin?.(request)))
+        return reply.code(403).send({ code: 'entry.forbidden' });
+      const ok = await svc.retryOutbox(
+        principal.orgId,
+        (request.params as { id: string }).id,
+        principal.memberId ?? principal.principalId,
+        request.id,
+      );
+      return ok ? { ok } : reply.code(409).send({ code: 'entry.outbox_not_failed' });
+    },
+  );
   server.get(
     `${prefix}/todos`,
     {

@@ -37,6 +37,13 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         let data = '';
         for await (const chunk of req) data += String(chunk);
         const body = new URLSearchParams(data);
+        if (body.get('grant_type') === 'refresh_token') {
+          if (body.get('refresh_token') !== 'never-forward') {
+            res.writeHead(400);
+            return res.end();
+          }
+          return res.end(JSON.stringify({ access_token: token, refresh_token: 'server-rotated', expires_in: 600 }));
+        }
         const code = body.get('code');
         if (
           createHash('sha256')
@@ -65,7 +72,9 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
           .setSubject('ou_test')
           .sign(code === 'bad' ? invalid.privateKey : privateKey);
         idToken = signed;
-        return res.end(JSON.stringify({ access_token: token, id_token: signed, refresh_token: 'never-forward' }));
+        return res.end(
+          JSON.stringify({ access_token: token, id_token: signed, refresh_token: 'never-forward', expires_in: 110 }),
+        );
       }
       if (req.url?.endsWith('/openid-connect/logout')) {
         logoutCalls++;
@@ -335,6 +344,10 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       expect(paths.at(-1)).toBe('/api/stream?keep=1');
       expect(paths).not.toContain('/api/stale-write');
       expect(result.body).not.toContain(token);
+      const refreshed = await host.server.inject({ method: 'POST', url: '/auth/refresh', headers: { cookie } });
+      expect(refreshed.statusCode).toBe(200);
+      expect(Number(refreshed.headers['x-fasrun-session-ttl-ms'])).toBeGreaterThan(120000);
+      expect(refreshed.body + result.body).not.toContain('server-rotated');
       expect(result.body).not.toContain('never-forward');
       expect(
         (

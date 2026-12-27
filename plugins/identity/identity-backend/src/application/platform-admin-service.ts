@@ -35,10 +35,13 @@ export interface ProvisionedOrganizationBudgetHook {
 }
 
 export interface CreatePlatformAdminServiceOptions {
+  readonly sealMailSecret?: (secret: string) => unknown;
+  readonly sendTestMail?: (recipient: string) => Promise<void>;
   readonly repository: PlatformAdminRepository;
   readonly directoryRepository: IdentityDirectoryRepository;
   readonly authzService: AuthzService;
   readonly audit: AuditService;
+  readonly onWelcome?: (orgId: string, memberId: string) => Promise<void>;
   readonly onOrganizationProvisioned?: ProvisionedOrganizationBudgetHook;
   readonly listIncompatibleNodes?: (policy: {
     readonly minNodeVersion: string;
@@ -81,6 +84,21 @@ function buildDefaultSettings(nowIso: string): PlatformSettingsDocument {
       auditRetentionImmutable: true,
     },
     notificationChannels: {
+      emailProvider: 'smtp',
+      emailSmtpPort: 587,
+      emailSmtpSecurity: 'starttls',
+      emailSmtpUser: null,
+      emailSmtpPasswordConfigured: false,
+      emailHttpEndpointUrl: null,
+      emailHttpPreset: 'resend',
+      emailHttpAuthHeader: 'Authorization',
+      emailHttpSecretConfigured: false,
+      emailFromAddress: null,
+      emailFromName: 'Fasrun 帆驭',
+      emailReplyTo: null,
+      lastTestRecipient: null,
+      lastTestError: null,
+      lastTestLatencyMs: null,
       emailEnabled: false,
       emailSmtpHost: null,
       feishuEnabled: false,
@@ -292,6 +310,7 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
         },
       );
 
+      await options.onWelcome?.(firstAdmin.orgId, firstAdmin.id);
       return { organization: summary, firstAdmin };
     },
 
@@ -426,18 +445,55 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
       validateRetentionBounds(nextRetention);
 
       const now = clock();
+      const { emailSmtpPassword, emailHttpSecret, ...changes } = parsed.notificationChannels ?? {};
+      const mailSecrets = {
+        ...((await options.repository.getPlatformSetting(SETTINGS_KEY_PLATFORM))?.payload['mailSecrets'] as Record<
+          string,
+          unknown
+        >),
+      };
+      const channels = mergeDefined(current.notificationChannels, changes);
+      for (const [kind, value, changed] of [
+        [
+          'smtp',
+          emailSmtpPassword,
+          channels.emailSmtpHost !== current.notificationChannels.emailSmtpHost ||
+            channels.emailSmtpPort !== current.notificationChannels.emailSmtpPort ||
+            channels.emailSmtpSecurity !== current.notificationChannels.emailSmtpSecurity,
+        ],
+        ['http', emailHttpSecret, channels.emailHttpEndpointUrl !== current.notificationChannels.emailHttpEndpointUrl],
+      ] as const) {
+        if (value) {
+          if (!options.sealMailSecret)
+            throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Mail encryption is not configured');
+          mailSecrets[kind] = options.sealMailSecret(value);
+        } else if (changed || value === null) delete mailSecrets[kind];
+      }
       const nextDoc: PlatformSettingsDocument = {
         identityProvider: mergeDefined(current.identityProvider, parsed.identityProvider),
         domainTls: mergeDefined(current.domainTls, parsed.domainTls),
         dataRetention: nextRetention,
-        notificationChannels: mergeDefined(current.notificationChannels, parsed.notificationChannels),
+        notificationChannels: {
+          ...channels,
+          emailHttpSecretConfigured: !!mailSecrets['http'],
+          emailSmtpPasswordConfigured: !!mailSecrets['smtp'],
+          ...(parsed.notificationChannels
+            ? {
+                lastTestStatus: 'never',
+                lastTestError: null,
+                lastTestSentAt: null,
+                lastTestLatencyMs: null,
+                lastTestRecipient: null,
+              }
+            : {}),
+        },
         pluginSources: mergeDefined(current.pluginSources, parsed.pluginSources),
         updatedAt: now.toISOString(),
       };
 
       await options.repository.upsertPlatformSetting({
         settingKey: SETTINGS_KEY_PLATFORM,
-        payload: nextDoc as unknown as Readonly<Record<string, unknown>>,
+        payload: { ...nextDoc, mailSecrets },
         actorId: input.actorId,
         now,
       });
@@ -457,28 +513,59 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
     async testNotificationChannel(input) {
       const current = await loadSettingsDocument();
       const now = clock();
+      const recipient = input.recipientEmail?.trim();
+      if (
+        input.channel !== 'email' ||
+        !current.notificationChannels.emailEnabled ||
+        !options.sendTestMail ||
+        !recipient ||
+        !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(recipient) ||
+        recipient.length > 254
+      )
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Configure email and provide a valid recipient', {
+          problemCode: 'identity.mail_unconfigured',
+        });
+      const started = Date.now();
+      let failure: string | null = null;
+      try {
+        await options.sendTestMail(recipient);
+      } catch (e) {
+        failure =
+          e instanceof Error &&
+          /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|configuration invalid|connection failed)$/.test(e.message)
+            ? e.message
+            : 'Mail connection failed';
+      }
+      const latencyMs = Date.now() - started;
+      const saved = await options.repository.getPlatformSetting(SETTINGS_KEY_PLATFORM);
+      if (saved?.updatedAt !== current.updatedAt) throw new FasrunError(ErrorCodes.CONFLICT, 'Mail settings changed');
       const testedAt = now.toISOString();
       const nextDoc: PlatformSettingsDocument = {
         ...current,
         notificationChannels: {
           ...current.notificationChannels,
           lastTestSentAt: testedAt,
-          lastTestStatus: 'ok',
+          lastTestStatus: failure ? 'failed' : 'ok',
+          lastTestRecipient: recipient,
+          lastTestLatencyMs: latencyMs,
+          lastTestError: failure,
         },
         updatedAt: testedAt,
       };
       await options.repository.upsertPlatformSetting({
         settingKey: SETTINGS_KEY_PLATFORM,
-        payload: nextDoc as unknown as Readonly<Record<string, unknown>>,
+        payload: { ...nextDoc, mailSecrets: saved?.payload['mailSecrets'] },
         actorId: input.actorId,
         now,
       });
       await options.audit.record(
         { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
         'platform.notification_channel_tested',
-        { channel: input.channel, testedAt },
+        { channel: input.channel, testedAt, latencyMs, failure },
       );
-      return { ok: true as const, channel: input.channel, testedAt };
+      if (failure)
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, failure, { problemCode: 'identity.mail_test_failed' });
+      return { ok: true as const, channel: input.channel, testedAt, latencyMs };
     },
 
     async listReleases() {

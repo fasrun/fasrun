@@ -102,6 +102,21 @@ export interface PlatformDataRetentionSettings {
 }
 
 export interface PlatformNotificationChannelsSettings {
+  readonly emailProvider?: 'smtp' | 'http_api';
+  readonly emailSmtpPort?: number;
+  readonly emailSmtpSecurity?: 'starttls' | 'tls' | 'none';
+  readonly emailSmtpUser?: string | null;
+  readonly emailSmtpPasswordConfigured?: boolean;
+  readonly emailHttpEndpointUrl?: string | null;
+  readonly emailHttpPreset?: 'resend' | 'generic_webhook';
+  readonly emailHttpAuthHeader?: string;
+  readonly emailHttpSecretConfigured?: boolean;
+  readonly emailFromAddress?: string | null;
+  readonly emailFromName?: string;
+  readonly emailReplyTo?: string | null;
+  readonly lastTestRecipient?: string | null;
+  readonly lastTestError?: string | null;
+  readonly lastTestLatencyMs?: number | null;
   readonly emailEnabled: boolean;
   readonly emailSmtpHost: string | null;
   readonly feishuEnabled: boolean;
@@ -160,7 +175,58 @@ export const UpdatePlatformSettingsInputSchema = z.object({
   notificationChannels: z
     .object({
       emailEnabled: z.boolean().optional(),
-      emailSmtpHost: z.string().trim().max(255).nullable().optional(),
+      emailSmtpHost: z
+        .string()
+        .trim()
+        .max(255)
+        .regex(/^[\w.:-]+$/)
+        .nullable()
+        .optional(),
+      emailProvider: z.enum(['smtp', 'http_api']).optional(),
+      emailSmtpPort: z.number().int().min(1).max(65535).optional(),
+      emailSmtpSecurity: z.enum(['starttls', 'tls', 'none']).optional(),
+      emailSmtpUser: z
+        .string()
+        .max(255)
+        .regex(/^[^\r\n\0]*$/)
+        .nullable()
+        .optional(),
+      emailSmtpPassword: z.string().min(1).max(4096).nullable().optional(),
+      emailHttpEndpointUrl: z
+        .string()
+        .url()
+        .max(1024)
+        .refine((value) => {
+          try {
+            const u = new URL(value);
+            return !u.password && !u.username && !u.search && !u.hash && u.protocol === 'https:';
+          } catch {
+            return false;
+          }
+        })
+        .nullable()
+        .optional(),
+      emailHttpPreset: z.enum(['resend', 'generic_webhook']).optional(),
+      emailHttpAuthHeader: z
+        .string()
+        .regex(/^(authorization|api-key|x-[a-z0-9-]{1,80})$/i)
+        .optional(),
+      emailHttpSecret: z
+        .string()
+        .min(1)
+        .max(4096)
+        .regex(/^[^\r\n]+$/)
+        .nullable()
+        .optional(),
+      emailFromAddress: z.string().email().nullable().optional(),
+      emailFromName: z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .regex(/^[^<>\r\n]+$/)
+        .optional(),
+      emailReplyTo: z.string().email().nullable().optional(),
       feishuEnabled: z.boolean().optional(),
       feishuAppId: z.string().trim().max(128).nullable().optional(),
     })

@@ -10,6 +10,7 @@ export function redirectToLogin(returnTo = window.location.pathname + window.loc
 
 // Avoid bouncing between a valid SSO session and a repeatedly unauthorized upstream.
 export function unauthorized(): never {
+  if (expiryWarning) throw new LoginRedirect();
   if (!redirecting) {
     let last = 0;
     try {
@@ -24,11 +25,41 @@ export function unauthorized(): never {
   throw new LoginRedirect();
 }
 
-export function scheduleLogin(ttl: number) {
+let expiryWarning = false;
+export const sessionWarning = () => expiryWarning;
+let timer: number | undefined;
+function warn() {
+  expiryWarning = true;
+  window.dispatchEvent(new Event('fasrun:session-expiring'));
+}
+export function scheduleLogin(ttl: number, renewed = false) {
   if (!Number.isFinite(ttl) || ttl <= 0) return;
-  const timer = window.setTimeout(() => redirectToLogin(), ttl);
-  window.addEventListener('pagehide', () => window.clearTimeout(timer), { once: true });
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) window.location.reload();
-  });
+  const deadline = Date.now() + ttl;
+  window.clearTimeout(timer);
+  timer = window.setTimeout(
+    () => {
+      void fetch('/auth/refresh', {
+        method: 'POST',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(Math.max(1, Math.min(10000, deadline - Date.now() - 60000))),
+      })
+        .then((response) => {
+          const remaining = Number(response.headers.get('x-fasrun-session-ttl-ms'));
+          if (!response.ok || !Number.isFinite(remaining) || remaining <= 60000) throw Error();
+          scheduleLogin(remaining, true);
+        })
+        .catch(() => {
+          timer = window.setTimeout(warn, Math.max(0, deadline - Date.now() - 60000));
+        });
+    },
+    Math.max(0, Math.min(ttl - 60000, ttl > 120000 ? ttl - 120000 : renewed ? ttl / 5 : 0)),
+  );
+  window.addEventListener('pagehide', clearTimer, { once: true });
+  window.addEventListener('pageshow', restore);
+}
+function clearTimer() {
+  window.clearTimeout(timer);
+}
+function restore(event: PageTransitionEvent) {
+  if (event.persisted) window.location.reload();
 }

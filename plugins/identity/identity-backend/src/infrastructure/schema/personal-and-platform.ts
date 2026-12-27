@@ -1,3 +1,4 @@
+import type { MemberOptions } from '@fasrun/plugin-identity-common';
 // Drizzle schemas for personal settings (org RLS) and platform-level administration tables (platformLevel=true) (SF-8 T003, D-3, R-identity-008, R-identity-009).
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
@@ -27,6 +28,10 @@ export const memberPreference = identitySchema.table(
     timezone: text('timezone').notNull().default('Asia/Shanghai'),
     theme: text('theme').notNull().default('system'),
     defaultOrgId: text('default_org_id'),
+    options: jsonb('options')
+      .$type<MemberOptions>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     defaultTeamId: text('default_team_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

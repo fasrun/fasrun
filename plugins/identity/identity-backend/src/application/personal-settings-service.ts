@@ -186,6 +186,7 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
       const saved = await options.repository.upsertMemberPreference({
         orgId: input.orgId,
         memberId: input.memberId,
+        options: { mail: parsed.mail, onboarding: parsed.onboarding },
         timezone: parsed.timezone ?? existing?.timezone ?? DEFAULT_TIMEZONE,
         theme: parsed.theme ?? existing?.theme ?? 'system',
         defaultOrgId: parsed.defaultOrgId !== undefined ? parsed.defaultOrgId : (existing?.defaultOrgId ?? input.orgId),

@@ -39,6 +39,7 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
   expect(realm).toMatchObject({
     realm: 'fasrun',
     loginTheme: 'fasrun',
+    emailTheme: 'fasrun',
     displayName: '灵控智能',
     defaultLocale: 'zh-CN',
     clients: [

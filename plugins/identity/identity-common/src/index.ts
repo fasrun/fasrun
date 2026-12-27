@@ -103,6 +103,7 @@ export {
   type MemberConnectionsResponse,
   type MemberNotificationChannelPreference,
   type MemberPermissionsResponse,
+  type MemberOptions,
   type MemberPreference,
   type MemberProfileMachineSummary,
   type MemberProfileResponse,

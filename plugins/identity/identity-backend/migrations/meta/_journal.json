@@ -92,6 +92,13 @@
       "when": 1798096464115,
       "tag": "0012_github_issue_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798448000000,
+      "tag": "0013_member_options",
+      "breakpoints": true
     }
   ]
 }

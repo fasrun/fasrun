@@ -41,7 +41,7 @@ export function buildThemeProperties() {
   return `parent=keycloak.v2
 import=common/keycloak
 styles=css/fasrun-tokens.css css/fasrun-login.css
-locales=zh-CN,en
+locales=zh-CN,zh-TW,en
 `;
 }
 
@@ -50,7 +50,18 @@ const messages = {
   Auth: ['身份认证', 'Authentication'],
   Managed: ['身份认证由 Keycloak 提供', 'Identity powered by Keycloak'],
   ProductLicense: ['产品授权 · Fasrun Team', 'Product license · Fasrun Team'],
-  Sso: ['飞书 SSO 登录', 'Feishu SSO'],
+  Sso: ['组织单点登录', 'Organization SSO'],
+  SlackLogin: ['使用 Slack 登录', 'Sign in with Slack'],
+  GitHubLogin: ['使用 GitHub 登录', 'Sign in with GitHub'],
+  OidcLogin: ['使用 {0} 登录', 'Sign in with {0}'],
+  ProviderHint: ['使用组织已启用的身份提供方继续', 'Continue with your organization’s identity provider'],
+  SetupOtp: ['绑定身份验证器', 'Set up your authenticator'],
+  Scan: ['使用验证器扫描二维码，或手动输入密钥', 'Scan this QR code or enter the key manually'],
+  Reset: ['重置密码', 'Reset password'],
+  Send: ['发送重置链接', 'Send reset link'],
+  Continue: ['继续', 'Continue'],
+  Logout: ['确认退出', 'Confirm sign out'],
+  Device: ['设备名称', 'Device name'],
   SignIn: ['登录', 'Sign in'],
   Org: ['登录到 {0}', 'Sign in to {0}'],
   LoginSubtitle: ['使用组织的飞书账号快速进入工作台', 'Access your workspace with your organization Feishu account'],
@@ -145,13 +156,13 @@ function shell(t, step, marker, org, language, content) {
   </main>
 </div>`;
 }
-const alert = `<#if message?has_content><div class="alert alert-error" role="alert">\${kcSanitize(message.summary)?no_esc}</div></#if>`;
+const alert = `<#if message?has_content><div class="alert <#if message.type == "success">alert-success<#elseif message.type == "info">alert-info<#elseif message.type == "warning">alert-warning<#else>alert-error</#if>" role="alert">\${kcSanitize(message.summary)?no_esc}</div></#if>`;
 export function buildTemplateFtl() {
   const marker = `<#if step == "fasrunSso" || step == "fasrunUpdatePassword">${liveDot}<#else>${stepBadge('${number}')}</#if>`;
   const language = `<#if realm.internationalizationEnabled && locale?? && locale.supported?size gt 1>
       <nav class="lang-switch" aria-label="\${locale.current}">
         <#list locale.supported as lang>
-          <a class="lang-btn<#if lang.languageTag == locale.currentLanguageTag> is-active</#if>" href="\${lang.url}" hreflang="\${lang.languageTag}"><#if lang.languageTag == "en">EN<#elseif lang.languageTag?starts_with("zh")>中文<#else>\${lang.label}</#if></a>
+          <a class="lang-btn<#if lang.languageTag == locale.currentLanguageTag> is-active</#if>" href="\${lang.url}" hreflang="\${lang.languageTag}"><#if lang.languageTag == "en">EN<#elseif lang.languageTag == "zh-TW">繁體<#elseif lang.languageTag?starts_with("zh")>简体<#else>\${lang.label}</#if></a>
         </#list>
       </nav>
     </#if>`;
@@ -168,7 +179,7 @@ export function buildTemplateFtl() {
   <script src="\${url.resourcesPath}/js/auth.js" defer></script>
 </head>
 <body class="fasrun-auth-body \${bodyClass}">
-${shell(msg, '${msg(step)}', marker, '<#if realm.displayName?has_content>${realm.displayName}<#else>Fasrun Team</#if>', language, '<#if displayMessage>' + alert + '</#if><#nested "form">')}
+${shell(msg, '<#if step == "fasrunSso"><#if (social.providers)?has_content><#list social.providers as idp>${idp.displayName!idp.alias}<#sep> · </#sep></#list> · ${msg(step)}<#else>${msg("fasrunLocal")}</#if><#else>${msg(step)}</#if>', marker, '<#if realm.displayName?has_content>${realm.displayName}<#else>Fasrun Team</#if>', language, '<#if displayMessage>' + alert + '</#if><#nested "form">')}
 </body>
 </html>
 </#macro>
@@ -245,6 +256,7 @@ function localLogin(t, action, username, open) {
         ${passwordField(t, 'password', 'Password', 'PassHint')}
         ${submit('kc-login', t('SignIn'))}
       </form>
+      ${t === msg ? '<#if realm.resetPasswordAllowed><a href="${url.loginResetCredentialsUrl}">' + t('Reset') + '</a></#if>' : ''}
       <p class="alert alert-warning">${t('Emergency')}</p>
       <button hidden type="button" id="back" class="btn btn-link btn-full">← ${t('Back')}</button>
     </details>`;
@@ -252,13 +264,16 @@ function localLogin(t, action, username, open) {
 export function buildLoginFtl() {
   const links = `<#if (social.providers)?has_content>
         <#list social.providers as p>
-          <a id="social-\${p.alias}" class="btn btn-full <#if p.alias == 'feishu'>btn-primary feishu<#elseif p.alias == "slack">btn-primary<#else>btn-secondary</#if>" href="\${p.loginUrl}">
-            <#if p.alias == 'feishu'>\${msg("fasrunFeishuLogin")}<#elseif p.alias == 'slack'>使用 Slack 登录<#else>\${p.displayName!p.alias}</#if>
+          <a id="social-\${p.alias}" class="btn btn-full btn-primary <#if p.alias == 'feishu'>feishu<#elseif p.alias == 'slack'>slack<#elseif p.alias == 'github'>github<#else>oidc</#if>" href="\${p.loginUrl}">
+<#if p.alias == 'feishu'>\${msg("fasrunFeishuLogin")}<#elseif p.alias == 'slack'>\${msg("fasrunSlackLogin")}<#elseif p.alias == 'github'>\${msg("fasrunGitHubLogin")}<#else>\${msg("fasrunOidcLogin",p.displayName!p.alias)}</#if>
           </a>
         </#list>
       </#if>`;
   const title = `<#if realm.displayName?has_content>\${msg("fasrunOrg",realm.displayName)}<#else>\${msg("fasrunSignIn")}</#if>`;
-  const t = (key) => (['LoginSubtitle', 'Caption'].includes(key) ? `<#if hasFeishu>${msg(key)}</#if>` : msg(key));
+  const t = (key) =>
+    ['LoginSubtitle', 'Caption'].includes(key)
+      ? `<#if hasFeishu>${msg(key)}${key === 'LoginSubtitle' ? '<#elseif (social.providers)?has_content>' + msg('ProviderHint') : ''}</#if>`
+      : msg(key);
   return layout(
     'login',
     `<#assign hasFeishu = false>
@@ -358,10 +373,34 @@ export function buildKeycloakTheme(options = {}) {
     'resources/css/fasrun-tokens.css': tokensCss,
     'resources/css/fasrun-login.css': buildLoginCss(),
     'messages/messages_zh_CN.properties': buildMessagesZhCn(),
+    'messages/messages_zh_TW.properties': readFileSync(join(MODULE_DIR, 'messages_zh_TW.properties'), 'utf8'),
     'messages/messages_en.properties': buildMessagesEn(),
     'template.ftl': buildTemplateFtl(),
     'login.ftl': buildLoginFtl(),
     'login-update-password.ftl': buildUpdatePasswordFtl(),
+    'login-config-totp.ftl': layout(
+      'mfa',
+      `${heading(msg('SetupOtp'), msg('Scan'))}
+<img class="totp-qr" alt="QR" src="data:image/png;base64,\${totp.totpSecretQrCode}"/>
+<code class="device-code-value">\${totp.totpSecretEncoded}</code><button hidden id="copy" class="btn btn-secondary" data-manual="${msg('Manual')}" data-done="${msg('Copied')}">${msg('Copy')}</button>
+<form id="kc-totp-settings-form" method="post" action="\${url.loginAction}">
+<input type="hidden" name="totpSecret" value="\${totp.totpSecret}"/>
+<label class="field-label" for="userLabel">${msg('Device')}</label><input class="field-input" id="userLabel" name="userLabel" required/>
+<label for="otp">${msg('Otp')}</label><div class="otp-wrap"><input class="field-input" id="otp" name="totp" required autocomplete="one-time-code" inputmode="numeric"/><div class="otp-grid" aria-hidden="true" hidden>${'<span class="otp-box"></span>'.repeat(6)}</div></div>
+${submit('saveTOTP', msg('Verify'))}</form>`,
+    ),
+    'login-reset-password.ftl': layout(
+      'login',
+      `${heading(msg('Reset'))}<form method="post" action="\${url.loginAction}"><label for="username">${msg('Account')}</label><input required name="username" id="username" class="field-input" autocomplete="username" value="\${(auth.attemptedUsername)!''}"/>${submit('reset', msg('Send'))}</form><a href="\${url.loginUrl}">${msg('Back')}</a>`,
+    ),
+    'info.ftl': layout(
+      'login',
+      `<#if !skipLink??><#if pageRedirectUri?has_content><a class="btn btn-primary" href="\${pageRedirectUri}">${msg('Continue')}</a><#elseif actionUri?has_content><a class="btn btn-primary" href="\${actionUri}">${msg('Continue')}</a><#elseif (client.baseUrl)?has_content><a href="\${client.baseUrl}">${msg('Back')}</a></#if></#if>`,
+    ),
+    'logout-confirm.ftl': layout(
+      'login',
+      `${heading(msg('Logout'))}<form method="post" action="\${url.logoutConfirmAction}"><input type="hidden" name="session_code" value="\${logoutConfirm.code}"/><button class="btn btn-primary btn-full" name="confirmLogout" value="true">${msg('Logout')}</button></form>`,
+    ),
     'login-otp.ftl': buildLoginOtpFtl(),
     'error.ftl': buildErrorFtl(),
     'login-page-expired.ftl': buildExpiredFtl(),
@@ -369,8 +408,25 @@ export function buildKeycloakTheme(options = {}) {
     'login-oauth-grant.ftl': buildOAuthGrantFtl(),
   };
 
+  const emailFiles = {};
+  for (const path of [
+    'theme.properties',
+    ...['zh_CN', 'zh_TW', 'en'].map((locale) => 'messages/messages_' + locale + '.properties'),
+    ...['html', 'text'].flatMap((mode) =>
+      ['template', 'email-verification', 'password-reset', 'executeActions'].map((file) => mode + '/' + file + '.ftl'),
+    ),
+  ]) {
+    emailFiles[path] = readFileSync(join(DEFAULT_THEME_OUTPUT_DIR, '../email', path), 'utf8');
+  }
   if (options.write !== false) {
     const outputDir = options.outputDir ?? DEFAULT_THEME_OUTPUT_DIR;
+    if (resolve(outputDir) !== DEFAULT_THEME_OUTPUT_DIR) {
+      for (const [path, content] of Object.entries(emailFiles)) {
+        const target = join(outputDir, '../email', path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, content);
+      }
+    }
     for (const [relativePath, content] of Object.entries(files)) {
       const fullPath = join(outputDir, relativePath);
       if (
@@ -385,6 +441,7 @@ export function buildKeycloakTheme(options = {}) {
   }
 
   return {
+    emailFiles,
     themeName: THEME_NAME,
     brandName: THEME_BRAND_NAME,
     files,
@@ -403,7 +460,15 @@ export function renderThemePreviewHtml(options) {
     userCode = 'ABCD-EFGH',
     scopes = ['work.view'],
   } = options;
-  const t = (key) => messages[key][locale === 'en' ? 1 : 0];
+  const traditional =
+    locale === 'zh-TW'
+      ? Object.fromEntries(
+          readFileSync(join(MODULE_DIR, 'messages_zh_TW.properties'), 'utf8')
+            .split('\n')
+            .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+        )
+      : {};
+  const t = (key) => traditional['fasrun' + key] ?? messages[key][locale === 'en' ? 1 : 0];
   const [key, number] = pages[page];
   const action = '/realms/fasrun/login-actions/authenticate';
   let body;

@@ -1,3 +1,4 @@
+import type { MemberOptions, MemberPreference, PlatformSettingsDocument } from '@fasrun/plugin-identity-common';
 import type { TicketReference } from '@fasrun/ui';
 import type { TraceDetailResponse } from '@fasrun/plugin-insight-web';
 import type {
@@ -478,6 +479,9 @@ async function loadActivity(days: number, signal: AbortSignal) {
 }
 
 export const profileApi = {
+  preferences: async () => (await request<{ preferences: MemberPreference }>(me + 'preferences')).preferences,
+  savePreferences: (value: MemberOptions) => request(me + 'preferences', undefined, value, undefined, 'PUT'),
+
   connections: (signal?: AbortSignal) => request<MemberConnectionsResponse>(me + 'connections', signal),
   issue: (payload: CreatePatPayload) => request<IssuedPersonalAccessToken>(me + 'tokens', undefined, payload),
   revoke: (kind: 'tokens' | 'clients', id: string) =>
@@ -576,6 +580,16 @@ function workRows(
 }
 
 type WorkPage = { items: Work[]; nextCursor?: string | null; activeWorks?: number; scopeVersion?: string };
+const platformSettings = '/api/identity/v1/platform/settings';
+type SettingsResponse = { settings: PlatformSettingsDocument };
+export const platformApi = {
+  load: async () => (await request<SettingsResponse>(platformSettings)).settings,
+  save: async (input: object) =>
+    (await request<SettingsResponse>(platformSettings, undefined, input, undefined, 'PUT')).settings,
+  test: async (recipientEmail: string) => {
+    await request(platformSettings + '/notifications/test', undefined, { channel: 'email', recipientEmail });
+  },
+};
 export const portalApi = {
   async moreWorks(
     session: PortalAuthSession,

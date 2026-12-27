@@ -60,7 +60,44 @@ export interface MemberPermissionsResponse {
 }
 
 /** Writable B19 tab 3: member preferences persisted locally in Fasrun (never written back to Keycloak). */
-export interface MemberPreference {
+const guideStepIds = z.array(z.string().max(80)).max(80);
+const clockTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+  .nullable();
+const preferenceOptions = z.object({
+  onboarding: z
+    .object({
+      welcomedAt: z.string().datetime().nullable(),
+      dismissed: z.boolean(),
+      skippedStepIds: guideStepIds,
+      completedStepIds: guideStepIds.default([]),
+    })
+    .optional(),
+  mail: z
+    .object({
+      frequency: z.enum(['immediate', 'batch', 'daily']),
+      quietStart: clockTime,
+      quietEnd: clockTime,
+      timezone: z
+        .string()
+        .max(80)
+        .refine((timeZone) => {
+          try {
+            new Intl.DateTimeFormat('en', { timeZone });
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      urgentBypass: z.boolean(),
+      locale: z.enum(['zh-CN', 'zh-TW', 'en']),
+    })
+    .refine((v) => (v.quietStart === null) === (v.quietEnd === null))
+    .optional(),
+});
+export type MemberOptions = z.infer<typeof preferenceOptions>;
+export interface MemberPreference extends MemberOptions {
   readonly id: string;
   readonly orgId: string;
   readonly memberId: string;
@@ -74,6 +111,7 @@ export interface MemberPreference {
 }
 
 export const UpdateMemberPreferenceInputSchema = z.object({
+  ...preferenceOptions.shape,
   timezone: z.string().trim().min(1).max(80).optional(),
   theme: z.enum(PREFERENCE_THEMES).optional(),
   defaultOrgId: z.string().trim().min(1).max(128).nullable().optional(),

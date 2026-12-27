@@ -538,6 +538,7 @@ export interface PlatformAdminService {
     readonly requestId: string;
   }): Promise<PlatformSettingsDocument>;
   testNotificationChannel(input: {
+    readonly recipientEmail?: string;
     readonly channel: 'email' | 'feishu';
     readonly actorId: string;
     readonly requestId: string;

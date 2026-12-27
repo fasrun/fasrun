@@ -9,12 +9,13 @@ import { PortalLanguage } from './shell/PortalLanguage.js';
 import type { PortalAuthSession } from '../auth.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
-import { LoginRedirect, redirectToLogin } from './api/login.js';
+import { sessionWarning, LoginRedirect, redirectToLogin } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
 import { QuickComposer, WizardLeaveDialog, type Draft, readWizard, persistWizard } from './WorkComposer.js';
 import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from './TenantPage.js';
-import { GettingStarted, firstVisit, useGettingStarted } from './shell/GettingStarted.js';
+import { GettingStarted, GuideBar, UsageGuide, useGettingStarted } from './shell/GettingStarted.js';
 import {
+  platformApi,
   portalApi,
   scopeChangedMessage,
   scopedStreamUrl,
@@ -380,25 +381,22 @@ function Workspace({
   const live = authSession?.apiBacked === true;
 
   const [summary, setSummary] = useState<WorkbenchSummary>();
-  const guideEnabled = live && authSession.permissions.includes('work.view');
+  const guideEnabled =
+    live && (authSession.permissions.includes('work.view') || authSession.roles.includes('platform_admin'));
+  const [facts, onHomeReady] = useState('');
+  const [helpOpen, showUsage] = useState(false);
   const guide = useGettingStarted(
     guideEnabled ? JSON.stringify([authSession.orgId, authSession.user.memberId]) : '',
-    live && authSession.permissions.includes('repo.settings'),
-    live && authSession.permissions.includes('work.create'),
+    authSession?.roles ?? [],
+    !!authSession?.permissions.includes('work.create'),
+    facts,
   );
   const { mode: intro, setMode: setIntro } = guide;
   const helpButton = useRef<HTMLButtonElement>(null);
-  const closeGuide = useCallback(() => {
-    setIntro(null);
+  const closeGuide = () => {
+    guide.dismiss();
     helpButton.current?.focus({ preventScroll: true });
-  }, [setIntro]);
-  const onHomeReady = useCallback(
-    (empty: boolean) => {
-      if (authSession?.apiBacked && empty && firstVisit(authSession.orgId, authSession.user.memberId))
-        setIntro('welcome');
-    },
-    [authSession, setIntro],
-  );
+  };
   const portalScopes = authSession?.scopes ?? XINGHE_PORTAL_SCOPES;
   const persona = authSession
     ? {
@@ -572,6 +570,7 @@ function Workspace({
         else if (panel) setPanel(null);
         else if (popup) setPopup('');
         else if (drawerOpen) setDrawerOpen(false);
+        else if (helpOpen) showUsage(false);
         else if (intro === 'guide') closeGuide();
         return;
       }
@@ -606,6 +605,7 @@ function Workspace({
     return () => window.removeEventListener('keydown', key);
   }, [
     intro,
+    helpOpen,
     closeGuide,
     drawerOpen,
     dialog,
@@ -894,6 +894,14 @@ function Workspace({
     window.addEventListener('fasrun:scope-changed', changed);
     return () => window.removeEventListener('fasrun:scope-changed', changed);
   }, [notify]);
+  useEffect(() => {
+    if (!live) return;
+    const tab = new URLSearchParams(window.location.search).get('profile');
+    if (tab === 'notifications' || tab === 'pat') {
+      setSettingsTab(tab);
+      shell.open('profile');
+    }
+  }, [live]);
   const assistantDirty = useRef(false);
   const onAssistantDirty = useCallback((value: boolean) => {
     assistantDirty.current = value;
@@ -1606,6 +1614,7 @@ function Workspace({
       getSettingsMeta: () => settingsMetaRef.current,
       ...(authSession
         ? {
+            ...(live ? { getPlatformSettingsProps: () => ({ api: platformApi }) } : {}),
             getPlatformOrgsProps: () => ({ organizations: authSession.organizations ?? [] }),
             getAdminMembersProps: () => ({
               readOnly: true,
@@ -2064,6 +2073,16 @@ function Workspace({
   const quickSnapshot = useRef<Draft | undefined>(undefined);
   const wizardSnapshot = useRef<Draft | undefined>(undefined);
   const [retained, setRetained] = useState(() => readWizard(draftScope));
+  const [expiring, setExpiring] = useState(sessionWarning);
+  useEffect(() => {
+    if (!live) return;
+    function hold() {
+      if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current);
+      setExpiring(true);
+    }
+    window.addEventListener('fasrun:session-expiring', hold);
+    return () => window.removeEventListener('fasrun:session-expiring', hold);
+  }, [draftScope, live]);
   const lastDraftScope = useRef(draftScope);
   const rememberWizard = useCallback(
     (value: Draft | undefined, dirty = true) => {
@@ -2805,7 +2824,7 @@ function Workspace({
                         type="button"
                         onClick={() => {
                           setPopup('');
-                          notify(msg('使用指南 · 切换工作空间，按 ⌘K 搜索页面，按 ⌘J 打开助手。'), 'info');
+                          showUsage(true);
                         }}
                       >
                         {msg('使用指南')}
@@ -2953,6 +2972,7 @@ function Workspace({
                   markDirty(true);
               }}
             >
+              {guideEnabled && currentPath === '/' && <GuideBar guide={guide} />}
               {pure && resolution.status === 'ok' ? (
                 <>
                   {admin && (
@@ -3208,8 +3228,44 @@ function Workspace({
               }}
             />
           )}
+          {live && expiring && (
+            <SessionWarning
+              login={() => {
+                if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current);
+                redirectToLogin();
+              }}
+            />
+          )}
+          {helpOpen && (
+            <UsageGuide
+              close={() => showUsage(false)}
+              act={(path) => {
+                showUsage(false);
+                if (path === 'search') setCommandPaletteOpen(true);
+                else if (path === 'assistant') shell.open('assistant');
+                else navigate(path);
+              }}
+            />
+          )}
           {guideEnabled && intro && (
-            <GettingStarted guide={guide} orgName={orgName} close={closeGuide} navigate={navigate} />
+            <GettingStarted
+              guide={guide}
+              orgName={orgName}
+              close={closeGuide}
+              navigate={(path) => {
+                if (path === '/settings') {
+                  setSettingsTab('notifications');
+                  shell.open('profile');
+                  guide.setMode('mini');
+                } else if (path === '/works/new' && canQuickCreate) {
+                  handleCreateWork();
+                  guide.setMode('mini');
+                } else
+                  navigate(path, () => {
+                    if (window.matchMedia('(max-width: 1180px)').matches) guide.setMode('mini');
+                  });
+              }}
+            />
           )}
           {shortcuts && (
             <ConfirmDialog
@@ -3340,5 +3396,26 @@ function Workspace({
         </div>
       </AssistantBridge>
     </FasrunThemeProvider>
+  );
+}
+
+function SessionWarning({ login }: { login: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      className="onboarding-modal"
+      ref={ref}
+      aria-labelledby="session-warning"
+      onCancel={(e) => e.preventDefault()}
+    >
+      <h2 id="session-warning">登录会话即将过期</h2>
+      <p>已自动暂存当前工作草稿。重新登录后将返回此页。</p>
+      <button className="btn btn-primary" onClick={login}>
+        立即重新登录（保留返回路径与草稿）
+      </button>
+    </dialog>
   );
 }

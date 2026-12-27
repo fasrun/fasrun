@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pino } from 'pino';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPortalHost } from './host.js';
 
 const dirs: string[] = [];
@@ -72,6 +72,32 @@ describe('fasrun-portal-web', () => {
     await host.stop();
   });
 
+  it('preserves the verified gate or node in mail links and rejects external destinations', async () => {
+    const host = createPortalHost({
+      env: {},
+      webRoot: webRoot(true),
+      logger: silent,
+      coreUrl: 'http://127.0.0.1:8080',
+    });
+    const verify = vi.spyOn(globalThis, 'fetch');
+    try {
+      for (const path of [
+        '/todos?todo=tod_01JABC',
+        '/machines?node=NOD-001',
+        '/?profile=notifications',
+        '//other.example',
+        '/todos?todo=wrong',
+      ]) {
+        verify.mockResolvedValueOnce(Response.json({ path }));
+        const res = await host.server.inject({ method: 'GET', url: '/api/entry/v1/mail/open?token=signed' });
+        if (path.includes('other.example') || path.includes('wrong')) expect(res.statusCode).toBe(400);
+        else expect(res.headers.location).toBe(path);
+      }
+    } finally {
+      verify.mockRestore();
+      await host.stop();
+    }
+  });
   it('refuses an unauthenticated production Core proxy', () => {
     expect(() => createPortalHost({ coreUrl: 'http://127.0.0.1:8080', env: { NODE_ENV: 'production' } })).toThrow(
       /requires Portal authentication/,

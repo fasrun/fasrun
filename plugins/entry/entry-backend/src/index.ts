@@ -100,3 +100,6 @@ export {
 } from './infrastructure/entry-repository.js';
 export { createEntrySearchRepository, type EntrySearchRepository } from './infrastructure/search-repository.js';
 export { entryPlugin as default, entryPlugin } from './starter/plugin.js';
+
+export * from './application/email-templates.js';
+export { sendMail } from './infrastructure/email-transport.js';

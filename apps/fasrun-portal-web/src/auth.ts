@@ -203,21 +203,45 @@ interface LoginTransaction {
   expires: number;
 }
 
-function loginRecovery(returnTo: string) {
+export function loginLocale(req: FastifyRequest) {
+  const pref =
+    /(?:^|;\s*)(?:fasrun[-_.](?:locale|lang|language)|locale|lang|KEYCLOAK_LOCALE)=([^;]+)/i.exec(
+      req.headers.cookie ?? '',
+    )?.[1] ??
+    req.headers['accept-language'] ??
+    '';
+  return /^en/i.test(pref) ? 'en' : /^zh[-_](TW|HK|Hant)/i.test(pref) ? 'zh-TW' : 'zh-CN';
+}
+function loginRecovery(returnTo: string, req: FastifyRequest) {
+  const lang = loginLocale(req);
+  const [heading, description, action] =
+    lang === 'en'
+      ? [
+          'Sign-in was not completed',
+          'The link may have expired or already been used. Sign in again or return to your signed-in tab.',
+          'Sign in again',
+        ]
+      : lang === 'zh-TW'
+        ? ['本次登入未完成', '登入連結可能已過期或已使用。請重新登入，或返回已登入的分頁。', '重新登入']
+        : ['本次登录未完成', '登录链接可能已过期或已使用。请重新登录，或返回已登录的标签页继续操作。', '重新登录'];
   const login = '/auth/login?returnTo=' + encodeURIComponent(safeReturn(returnTo));
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>重新登录 · Fasrun</title>
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${action} · Fasrun</title>
 <style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f8fafc;color:#0f172a;font:15px/1.6 system-ui,sans-serif}
 main{max-width:24rem;margin:20px;padding:32px;border:1px solid #e2e8f0;border-radius:14px;background:white}
 strong{color:#2563eb}h1{font-size:22px;margin:12px 0 8px}p{margin:0 0 24px;color:#475569}
 a{display:inline-block;border-radius:8px;background:#1d4ed8;color:white;text-decoration:none;padding:8px 16px}
-</style></head><body><main><strong>Fasrun</strong><h1>本次登录未完成</h1>
-<p>登录链接可能已过期或已使用。请重新登录，或返回已登录的标签页继续操作。</p>
-<a href="${login}">重新登录</a></main></body></html>`;
+</style></head><body><main><strong>Fasrun</strong><h1>${heading}</h1>
+<p>${description}</p>
+<a href="${login}">${action}</a></main></body></html>`;
 }
 
 interface Session {
+  refreshToken?: string;
+  refreshing?: Promise<boolean>;
+  refreshAfter?: number;
+  deadline: number;
   token: string;
   idToken: string;
   expires: number;
@@ -247,7 +271,7 @@ export function registerOidc(
   env: Readonly<Record<string, string | undefined>>,
   core: string | null,
   ready: (login: boolean) => Promise<boolean>,
-  maintenance: () => Promise<string>,
+  maintenance: (request: FastifyRequest) => Promise<string>,
   csp: string,
 ) {
   const issuer = endpoint(options.issuer);
@@ -327,14 +351,60 @@ export function registerOidc(
         : [];
     });
   }
+  async function renew(session: Session): Promise<boolean> {
+    if (session.refreshing) return session.refreshing;
+    const refresh = session.refreshToken;
+    if (!refresh || session.deadline <= Date.now()) return false;
+    if (session.refreshAfter && session.refreshAfter > Date.now()) return false;
+    const exchange = async () => {
+      const body = new URLSearchParams({ client_id: clientId, grant_type: 'refresh_token', refresh_token: refresh });
+      if (clientSecret) body.set('client_secret', clientSecret);
+      const res = await fetch(base + 'token', {
+        method: 'POST',
+        body,
+        signal: AbortSignal.timeout(8000),
+        redirect: 'error',
+      });
+      if (!res.ok) return false;
+      const tokens = (await res.json()) as Record<string, unknown>;
+      const token = claim(tokens.access_token);
+      const expires = Math.min(session.deadline, Date.now() + Math.min(3600, Number(tokens.expires_in ?? 300)) * 1000);
+      if (!(expires > Date.now())) return false;
+      if (tokens.id_token) {
+        const id = claim(tokens.id_token);
+        const { payload } = await jwtVerify(id, jwks, {
+          issuer,
+          audience: clientId,
+          algorithms: ['RS256'],
+          requiredClaims: ['sub', 'exp', 'iat'],
+        });
+        if (payload.sub !== session.view.user.sub || (payload.azp && payload.azp !== clientId)) return false;
+        session.idToken = id;
+      }
+      if (typeof tokens.refresh_token === 'string') session.refreshToken = tokens.refresh_token;
+      session.token = token;
+      session.expires = expires;
+      return true;
+    };
+    session.refreshAfter = Date.now() + 10000;
+    session.refreshing = exchange()
+      .catch(() => false)
+      .finally(() => {
+        delete session.refreshing;
+      });
+    return session.refreshing;
+  }
   async function current(req: FastifyRequest) {
     const id = (await read(req, sid))?.jti;
     const session = id ? sessions.get(id) : undefined;
-    return session && session.expires > Date.now() ? session : undefined;
+    if (!session || session.expires <= Date.now()) return;
+    if (session.expires - Date.now() <= 120000 && req.url !== '/auth/refresh') await renew(session);
+    return session.expires > Date.now() && id && sessions.has(id) ? session : undefined;
   }
   const sameOrigin = (req: FastifyRequest) =>
     (!req.headers.origin || req.headers.origin === portal) && req.headers['sec-fetch-site'] !== 'cross-site';
   server.addHook('onRequest', async (req, reply) => {
+    if (req.method === 'POST' && req.routeOptions.url === '/api/entry/v1/mail/unsubscribe') return;
     if (req.url.startsWith('/auth/'))
       reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     if (
@@ -353,7 +423,7 @@ export function registerOidc(
         .header('retry-after', '3')
         .header('content-security-policy', csp)
         .type('text/html; charset=utf-8')
-        .send(await maintenance());
+        .send(await maintenance(req));
     }
     const state = random(),
       nonce = random(),
@@ -394,7 +464,7 @@ export function registerOidc(
           .code(status)
           .header('content-security-policy', csp)
           .type('text/html; charset=utf-8')
-          .send(loginRecovery(returnTo));
+          .send(loginRecovery(returnTo, req));
       return reply.code(status).send({ error: '登录验证失败，请重新登录。' });
     };
     if (typeof state !== 'string') return failure(400);
@@ -441,11 +511,20 @@ export function registerOidc(
       if (!(age > 0)) throw new Error('Expired token');
       if (sessions.size >= 4096) return reply.code(503).send();
       const id = random();
-      const encrypted = await seal(sid, { jti: id }, age);
+      const refreshToken = typeof tokens.refresh_token === 'string' ? tokens.refresh_token : undefined;
+      const lifetime = refreshToken ? Math.max(age, Math.min(86400, Number(tokens.refresh_expires_in) || 28800)) : age;
+      const encrypted = await seal(sid, { jti: id }, lifetime);
       const old = await read(req, sid);
       if (old?.jti) sessions.delete(old.jti);
-      sessions.set(id, { token, idToken, view, expires: Date.now() + age * 1000 });
-      return reply.header('set-cookie', cookie(sid, encrypted, age)).redirect(safeReturn(ticket.returnTo));
+      sessions.set(id, {
+        token,
+        idToken,
+        view,
+        ...(refreshToken ? { refreshToken } : {}),
+        deadline: Date.now() + lifetime * 1000,
+        expires: Date.now() + age * 1000,
+      });
+      return reply.header('set-cookie', cookie(sid, encrypted, lifetime)).redirect(safeReturn(ticket.returnTo));
     } catch {
       if (!(await ready(true)))
         return reply.redirect('/auth/login?returnTo=' + encodeURIComponent(safeReturn(ticket.returnTo)));
@@ -458,6 +537,14 @@ export function registerOidc(
     upstream && ['http:', 'https:'].includes(upstream.protocol)
       ? upstream.origin + upstream.pathname.replace(/\/+$/, '')
       : undefined;
+  server.post('/auth/refresh', async (req, reply) => {
+    const session = await current(req);
+    if (!session) return reply.code(401).send();
+    if (session.expires - Date.now() <= 120000 && !(await renew(session))) return reply.code(401).send();
+    return reply
+      .header('x-fasrun-session-ttl-ms', Math.max(1, session.expires - Date.now()))
+      .send({ expiresInMs: session.expires - Date.now() });
+  });
   server.get('/auth/session', async (req, reply) => {
     const session = await current(req);
     return session

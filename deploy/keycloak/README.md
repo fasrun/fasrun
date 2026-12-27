@@ -55,3 +55,13 @@ pnpm --filter @fasrun/fasrun-portal-web start
 - Compose 仅用于本机联调。镜像基于 Keycloak 26.8.2，内含与飞书 v1 接口交互的适配器，升级 Keycloak 时需重新构建并验证。适配器处理 `fasrun` Realm 的 `feishu`，通过应用凭据换取授权并按 `open_id` 匹配预先绑定的账号。
 - Helm 默认关闭 Realm 导入。启用 `keycloak.realmImport.enabled` 时，将 `keycloak.image` 指向本目录 Dockerfile 构建的镜像，配置 `keycloak.theme`、`keycloak.realmImport.configMapName`（键 `realm-fasrun.json`）和 `keycloak.realmImport.secretName`（应急密码和所选应用的两个凭据，使用同名键。Slack 需设置 `keycloak.realmImport.provider=slack`）。
 - [Keycloak 启动导入](https://www.keycloak.org/server/importExport)会跳过已有 Realm。向导更新本地文件和已连接的数据库后，需在 Keycloak 中同步修改已有客户端、身份源或用户绑定。请保留已有数据卷。
+
+## 身份邮件与工作台邮件
+
+首次生成并导入 Realm 时，可设置 `FASRUN_KEYCLOAK_SMTP_HOST`、`FASRUN_KEYCLOAK_SMTP_FROM` 和 `FASRUN_KEYCLOAK_SMTP_PORT`（默认 587）。默认启用 STARTTLS。使用隐式 TLS 时将 `FASRUN_KEYCLOAK_SMTP_TLS` 设为 `true`、`FASRUN_KEYCLOAK_SMTP_STARTTLS` 设为 `false`。需要认证时一并注入 `FASRUN_KEYCLOAK_SMTP_USER` 与 `FASRUN_KEYCLOAK_SMTP_PASSWORD`。已有 Realm 需在 Keycloak 中选用 fasrun 登录和邮件主题并配置 SMTP。验证邮箱、密码重置与首次操作邮件由 Keycloak 发送。
+
+工作台业务通知由 Core 发出。升级前应用 identity 的 `0013_member_options` 迁移，保留现有成员的默认偏好。为所有副本注入同一份独立的 `FASRUN_MAIL_MASTER_KEY`（32 字节随机密钥的 Base64 编码，用于信封加密与链接签名），并将 `FASRUN_PORTAL_BASE_URL` 设为外部可访问的 HTTPS 门户地址。密钥通过部署密钥管理系统提供，避免写入仓库或构建产物。
+
+平台管理员在 `/admin/platform/settings` 选择 SMTP 或 HTTPS 邮件网关，保存并发送测试邮件。SMTP 认证必须使用 TLS 或 STARTTLS。Resend 预设自动添加 Bearer 前缀，通用网关按指定请求头发送密钥。域名认证与 DKIM 签名由上游邮件服务负责。
+
+生产环境默认启用后台扫描。可用 `FASRUN_OUTBOX_ENABLED` 开关和 `FASRUN_OUTBOX_INTERVAL_MS`（默认 15000 毫秒）调整。投递按至少一次处理，网关已接收但回执丢失时可能重复。组织管理员核对上游记录并修复失败原因后，可通过 `POST /api/entry/v1/notification-outbox/:id/retry` 重放本组织死信。

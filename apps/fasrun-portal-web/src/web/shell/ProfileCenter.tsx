@@ -1,3 +1,4 @@
+import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { defaultNotificationChannels } from '@fasrun/plugin-entry-common';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -49,11 +50,13 @@ type Props = {
 type Task = (fn: () => Promise<void>, success?: string) => Promise<boolean>;
 const expiry = (date: string) => new Date(date).toLocaleDateString();
 const events = [
-  ['todo.review', '待评审'],
-  ['todo.acceptance', '待验收'],
+  ['todo.review', '评审与验收'],
   ['todo.waiting_input', '等待输入'],
   ['todo.needs_human', '需人处理'],
   ['todo.due', '到期提醒'],
+  ['governance.budget', '预算放行'],
+  ['environment.node', '节点健康'],
+  ['work.digest', '工作摘要'],
 ] as const;
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message && error.message !== 'An unexpected internal error occurred'
@@ -526,16 +529,18 @@ export function ProfileCenter(props: Props) {
               <tbody>
                 {events.map(([id, label], i) => {
                   const preference = data.notificationPreferences?.find((p) => p.eventType === id);
+                  const mandatory = preference?.mandatory;
                   const channels = preference?.channels ?? defaultNotificationChannels(id);
                   const event = t(
                     label,
-                    ['Review', 'Acceptance', 'Input', 'Intervention', 'Due soon'][i]!,
-                    ['待評審', '待驗收', '等待輸入', '需人處理', '到期提醒'][i]!,
+                    ['Reviews and acceptance', 'Input', 'Intervention', 'Due soon', 'Budget', 'Nodes', 'Digest'][i]!,
+                    ['評審與驗收', '等待輸入', '需人處理', '到期提醒', '預算放行', '節點健康', '工作摘要'][i]!,
                   );
                   return (
                     <tr key={id}>
                       <td>
                         {event}
+                        {mandatory && <small>强制</small>}
                         {id === 'todo.waiting_input' && (
                           <small>{t('执行器提问', 'Executor questions', '執行器提問')}</small>
                         )}
@@ -548,7 +553,7 @@ export function ProfileCenter(props: Props) {
                           <input
                             aria-label={event + ' ' + ch}
                             type="checkbox"
-                            disabled={ch === 'workbench' || busy || loading || preference?.mandatory}
+                            disabled={ch === 'workbench' || busy || loading || mandatory}
                             checked={ch === 'workbench' || channels.includes(ch)}
                             onChange={(e) => {
                               const next = channels.filter((c) => c !== ch);
@@ -564,6 +569,7 @@ export function ProfileCenter(props: Props) {
               </tbody>
             </table>
           )}
+          {live && <MailPreferences />}
           <p className="pc-note">
             {t(
               '工作台通知不能关闭，到期提醒会按工作流的关卡时限发送',
@@ -943,5 +949,95 @@ function Tokens({
         )}
       </section>
     </>
+  );
+}
+
+type Timing = NonNullable<MemberOptions['mail']>;
+function MailPreferences() {
+  const [value, set] = useState<Timing>();
+  const [status, report] = useState('');
+  useEffect(() => {
+    void api
+      .preferences()
+      .then((pref) =>
+        set(
+          pref.mail ?? {
+            frequency: 'batch',
+            quietStart: null,
+            quietEnd: null,
+            timezone: pref.timezone || 'Asia/Shanghai',
+            urgentBypass: true,
+            locale: 'zh-CN',
+          },
+        ),
+      )
+      .catch(() => report('无法读取邮件偏好'));
+  }, []);
+  if (!value) return <p>{status}</p>;
+  return (
+    <form
+      className="fr-profile-preferences"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void api
+          .savePreferences({ mail: value })
+          .then(() => {
+            report('已保存邮件偏好');
+            window.dispatchEvent(new Event('fasrun:mail-preference'));
+          })
+          .catch(() => report('请检查时区与静默时段'));
+      }}
+    >
+      <label>
+        投递频率{' '}
+        <select
+          value={value.frequency}
+          onChange={(e) => set({ ...value, frequency: e.target.value as Timing['frequency'] })}
+        >
+          <option value="immediate">即时</option>
+          <option value="batch">5 分钟合并</option>
+          <option value="daily">仅每日摘要（09:00）</option>
+        </select>
+      </label>
+      <label>
+        邮件语言{' '}
+        <select value={value.locale} onChange={(e) => set({ ...value, locale: e.target.value as Timing['locale'] })}>
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label>
+        时区 <input required value={value.timezone} onChange={(e) => set({ ...value, timezone: e.target.value })} />
+      </label>
+      <label>
+        静默开始{' '}
+        <input
+          type="time"
+          required={!!value.quietEnd}
+          value={value.quietStart ?? ''}
+          onChange={(e) => set({ ...value, quietStart: e.target.value || null })}
+        />
+      </label>
+      <label>
+        静默结束{' '}
+        <input
+          type="time"
+          required={!!value.quietStart}
+          value={value.quietEnd ?? ''}
+          onChange={(e) => set({ ...value, quietEnd: e.target.value || null })}
+        />
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={value.urgentBypass}
+          onChange={(e) => set({ ...value, urgentBypass: e.target.checked })}
+        />{' '}
+        允许紧急通知穿透静默时段
+      </label>
+      <button type="submit">保存邮件偏好</button>
+      <small role="status">{status}</small>
+    </form>
   );
 }

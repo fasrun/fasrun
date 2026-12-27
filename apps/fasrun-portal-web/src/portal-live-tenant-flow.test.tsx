@@ -47,6 +47,7 @@ it.each(['light', 'dark'] as const)(
     const el = document.createElement('div');
     document.body.appendChild(el);
     const root = createRoot(el);
+    const prefs = new Map<string, object>();
     let active = tenant,
       revision = 0;
     let assistantReady = false;
@@ -267,6 +268,24 @@ it.each(['light', 'dark'] as const)(
           return Promise.resolve(
             Response.json({ detail: '请管理员配置 GitHub OAuth 应用并启用设备授权。' }, { status: 409 }),
           );
+        if (path.endsWith('/me/preferences')) {
+          const member = active.user.memberId;
+          if (typeof options?.body === 'string') prefs.set(member, JSON.parse(options.body) as object);
+          return respond({
+            preferences:
+              prefs.get(member) ??
+              (member === 'read-only'
+                ? {
+                    onboarding: {
+                      welcomedAt: '2026-01-01T00:00:00.000Z',
+                      skippedStepIds: [],
+                      completedStepIds: [],
+                      dismissed: true,
+                    },
+                  }
+                : {}),
+          });
+        }
         if (path.endsWith('/me/profile')) return respond({ member: { name: '组织管理员', orgId: active.orgId } });
         if (path.endsWith('/me/permissions'))
           return respond({
@@ -767,28 +786,30 @@ it.each(['light', 'dark'] as const)(
       const get = (testId: string) => el.querySelector<HTMLElement>('[data-testid="' + testId + '"]');
       expect(get('page-workbench-home')).toBeTruthy();
       expect(get('home-todos-empty')?.textContent).not.toContain('接入第一个开发仓库');
-      expect(el.querySelector('dialog[open]')?.textContent).toContain('接入第一个开发仓库');
+      expect(el.querySelector('dialog[open]')?.textContent).toContain('配置个人通知偏好');
       expect(get('nav-item-environment.nav.machines')).toBeTruthy();
       expect(get('toggle-surface-btn')).toBeNull();
       expect(get('quota-trigger')?.textContent).toContain('团队机器在线0 / 0 节点在线');
       await accessible();
       await click('了解功能');
-      expect(el.querySelector('[aria-current="step"]')?.textContent).toContain('接入开发仓库');
+      expect(el.querySelector('[aria-current="step"]')?.textContent).toContain('配置个人通知偏好');
       await click('下一步');
-      expect(el.querySelector('[aria-current="step"]')?.textContent).toContain('查看现行规格');
+      expect(el.querySelector('[data-guide-target]')?.textContent).toContain('节点');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 4');
+      await click('跳过');
       await accessible();
-      expect(el.querySelector('dialog[open]')).toBeNull();
-      expect(el.querySelector('[data-guide-target]')?.textContent).toContain('规格');
-      await click('标记完成');
-      await click('撤销完成标记');
-      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 1 / 6');
       await click('收起引导');
+      expect(el.querySelector('.fr-guide-mini')?.textContent).toContain('1/4');
       expect(el.querySelector('[data-guide-target]')).toBeNull();
-      expect(document.activeElement).toBe(get('help-trigger'));
       await render('/');
       expect(el.querySelector('dialog[open]')).toBeNull();
       expect(el.textContent).not.toContain('接入第一个开发仓库');
       expect(get('kpi-running-value')?.textContent).toBe('0');
+      act(() => {
+        window.dispatchEvent(new Event('fasrun:session-expiring'));
+      });
+      expect(el.querySelector('#session-warning')?.textContent).toContain('登录会话即将过期');
+      await render('/');
       expect(get('workbench-card-machines')).toBeTruthy();
       expect(get('workbench-card-cost')).toBeTruthy();
       await click('编辑卡片');
@@ -940,31 +961,9 @@ it.each(['light', 'dark'] as const)(
       await render('/');
       act(() => get('help-trigger')!.click());
       await click('新手入门');
-      const path = () => el.querySelector('[aria-current="step"]')?.textContent;
-      expect(path()).toContain('查看现行规格');
-      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 1 / 6');
-      const jump = (i: number) =>
-        act(() => el.querySelectorAll<HTMLButtonElement>('.fr-intro-guide ol button')[i]!.click());
-      jump(5);
-      await click('完成引导');
-      expect(path()).toContain('查看现行规格');
-      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 2 / 6');
-      await click('下一步');
-      await click('下一步');
-      expect(get('topbar-create-work')!.parentElement?.hasAttribute('data-guide-target')).toBe(true);
-      await click('下一步');
-      await click('下一步');
-      expect(el.textContent).toContain('入门路径已全部完成');
-      await click('重新浏览');
-      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 6');
-      await click('前往仓库');
-      if (window.matchMedia('(max-width: 1180px)').matches) {
-        expect(el.querySelector('.fr-intro-guide')).toBeNull();
-        act(() => get('help-trigger')!.click());
-        await click('新手入门');
-      }
-      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 1 / 6');
+      expect(el.querySelector('.fr-intro-guide ol')?.children).toHaveLength(4);
       await click('关闭新手入门');
+      await press(get('nav-item-knowledge.nav.repos'));
       expect(el.querySelector('.repo-panel .empty')?.textContent).toContain('暂无已接入的代码仓库');
       await press(el.querySelector('.repo-guide'));
       expect(el.querySelector('.fr-dialog')).toBeNull();
@@ -1674,10 +1673,9 @@ it.each(['light', 'dark'] as const)(
       expect(get('nav-item-entry.nav.home')?.textContent).toBe('概览');
       expect(get('nav-item-orchestration.nav.works')?.querySelector('.nav-item-label')?.textContent).toBe('工作');
       expect(get('nav-item-entry.nav.todos')?.querySelector('.nav-item-label')?.textContent).toBe('收件箱');
-      await click('接入第一个开发仓库');
-      expect(get('page-repositories')?.querySelector('h1')?.textContent).toBe('仓库');
-      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 6');
-      await click('稍后再说');
+      await click('了解功能');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 4');
+      await click('关闭新手入门');
       await press(get('user-menu-trigger-topbar'));
       expect(get('user-menu-popover-topbar')?.contains(get('toggle-surface-btn'))).toBe(true);
       await act(async () => {
@@ -1706,7 +1704,7 @@ it.each(['light', 'dark'] as const)(
       await click('查看欢迎引导');
       expect(el.textContent).not.toContain('接入第一个开发仓库');
       await click('了解功能');
-      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 6');
+      expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 4');
       expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('查看工作');
       expect(el.querySelector('.fr-intro-guide')?.textContent).not.toContain('发起工作');
       act(() => {

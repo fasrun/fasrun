@@ -1,18 +1,40 @@
 // C15 Platform Settings — 5-Category Platform Configuration & Retention Floor Validation Page (SF-8 T012, D-9, R-identity-009, TC-UI-007).
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { RETENTION_MINIMUM_DAYS, type PlatformSettingsDocument } from '@fasrun/plugin-identity-common';
 import { AlertTriangle, Button, Card, CheckCircle2, Settings, ShieldCheck, TabularNumber } from '@fasrun/ui';
 import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 
 export interface PlatformSettingsPageProps {
+  readonly api?: {
+    load: () => Promise<PlatformSettingsDocument>;
+    save: (input: object) => Promise<PlatformSettingsDocument>;
+    test: (address: string) => Promise<void>;
+  };
   readonly initialSettings?: PlatformSettingsDocument;
   readonly onSaveSettings?: (next: PlatformSettingsDocument) => void;
 }
 
-export function PlatformSettingsPage({
-  initialSettings = XINGHE_PLATFORM_SETTINGS,
-  onSaveSettings,
-}: PlatformSettingsPageProps) {
+export function PlatformSettingsPage(props: PlatformSettingsPageProps) {
+  const [doc, set] = useState<PlatformSettingsDocument>();
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void props.api
+      ?.load()
+      .then((d) => {
+        if (active) set(d);
+      })
+      .catch(() => {
+        if (active) fail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [props.api]);
+  if (props.api && !doc) return <p role="status">{failed ? '平台设置加载失败，请刷新重试' : '正在读取平台设置…'}</p>;
+  return <SettingsForm {...props} {...(doc ? { initialSettings: doc } : {})} />;
+}
+function SettingsForm({ api, initialSettings = XINGHE_PLATFORM_SETTINGS, onSaveSettings }: PlatformSettingsPageProps) {
   const [settings, setSettings] = useState<PlatformSettingsDocument>(initialSettings);
   const [tracesDays, setTracesDays] = useState(String(initialSettings.dataRetention.traces));
   const [logsDays, setLogsDays] = useState(String(initialSettings.dataRetention.logs));
@@ -22,7 +44,6 @@ export function PlatformSettingsPage({
   const [archivedOrgDays, setArchivedOrgDays] = useState(String(initialSettings.dataRetention.archivedOrgData));
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [testNotifyStatus, setTestNotifyStatus] = useState<string | null>(null);
 
   const handleSaveRetention = (event: FormEvent) => {
     event.preventDefault();
@@ -63,6 +84,16 @@ export function PlatformSettingsPage({
       },
       updatedAt: new Date().toISOString(),
     };
+    if (api) {
+      void api
+        .save({ dataRetention: values })
+        .then((saved) => {
+          setSettings(saved);
+          setSavedNotice('已保存平台数据保留策略');
+        })
+        .catch(() => setError('未能保存保留策略'));
+      return;
+    }
     setSettings(next);
     onSaveSettings?.(next);
     setSavedNotice('已保存平台数据保留策略（审计日志保留期受不可变策略保护，已写入平台级审计）。');
@@ -285,43 +316,7 @@ export function PlatformSettingsPage({
           gap: 'var(--fasrun-space-3)',
         }}
       >
-        <Card
-          title="4. 平台通知通道（SMTP / 飞书）"
-          subtitle="用于发送系统告警、备份异常与组织开通通知"
-          actions={
-            <Button
-              variant="secondary"
-              data-testid="c15-test-notify-btn"
-              onClick={() => setTestNotifyStatus('已成功向平台管理员邮箱与飞书通道发送测试通知。')}
-            >
-              发送测试通知
-            </Button>
-          }
-        >
-          <dl style={dlStyle}>
-            <div>
-              <dt style={dtStyle}>SMTP 服务器</dt>
-              <dd style={ddStyle}>
-                <code>{settings.notificationChannels.emailSmtpHost ?? '未配置'}</code>
-              </dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>飞书通知应用</dt>
-              <dd style={ddStyle}>
-                <code>{settings.notificationChannels.feishuAppId ?? '未配置'}</code>（最近测试：成功）
-              </dd>
-            </div>
-          </dl>
-          {testNotifyStatus ? (
-            <div
-              role="status"
-              style={{ marginTop: '8px', fontSize: '12px', color: 'var(--fasrun-color-success)', fontWeight: 600 }}
-            >
-              {testNotifyStatus}
-            </div>
-          ) : null}
-        </Card>
-
+        <OutgoingSettings api={api} initial={settings.notificationChannels} />
         <Card title="5. 插件来源与可信发布者" subtitle="仅允许从签名白名单仓库拉取经审核插件">
           <dl style={dlStyle}>
             <div>
@@ -381,3 +376,173 @@ const inputStyle: React.CSSProperties = {
   color: 'var(--fasrun-color-text-primary)',
   fontSize: '13px',
 };
+
+function OutgoingSettings({
+  api,
+  initial,
+}: {
+  api: PlatformSettingsPageProps['api'];
+  initial: PlatformSettingsDocument['notificationChannels'];
+}) {
+  const [cfg, set] = useState(initial);
+  const [http, toggle] = useState(initial.emailProvider === 'http_api');
+  const [recipient, address] = useState('');
+  const [status, report] = useState('');
+  const [busy, lock] = useState(false);
+  const [dirty, edit] = useState(false);
+  const key = http ? 'emailHttpSecret' : 'emailSmtpPassword';
+  const configured = http ? cfg.emailHttpSecretConfigured : cfg.emailSmtpPasswordConfigured;
+  const field = (id: keyof typeof cfg, label: string, type = 'text') => (
+    <label>
+      {label}
+      <input
+        name={id}
+        type={type}
+        defaultValue={String(cfg[id] ?? '')}
+        required={[
+          'emailFromAddress',
+          'emailFromName',
+          'emailSmtpHost',
+          'emailSmtpPort',
+          'emailHttpEndpointUrl',
+          'emailHttpAuthHeader',
+        ].includes(id)}
+      />
+    </label>
+  );
+  async function save(form: HTMLFormElement) {
+    if (!api) return;
+    lock(true);
+    const data = new FormData(form);
+    const values: Record<string, unknown> = {
+      emailEnabled: data.has('enabled'),
+      emailProvider: http ? 'http_api' : 'smtp',
+    };
+    for (const [name, v] of data)
+      if (name !== 'enabled' && name !== 'clear' && name !== key)
+        values[name] = name === 'emailSmtpPort' ? Number(v) : v || null;
+    if (data.has('clear')) values[key] = null;
+    else if (data.get(key)) values[key] = data.get(key);
+    try {
+      const updated = await api.save({ notificationChannels: values });
+      set(updated.notificationChannels);
+      edit(false);
+      report('已保存。请发送测试邮件验证投递。');
+    } catch {
+      report('保存失败，请检查发件地址、端点与加密配置');
+    } finally {
+      (form.elements.namedItem(key) as HTMLInputElement).value = '';
+      lock(false);
+    }
+  }
+  async function test() {
+    if (!api) return;
+    lock(true);
+    try {
+      await api.test(recipient);
+      report('测试邮件已交付发信通道');
+      window.dispatchEvent(new Event('fasrun:mail-tested'));
+    } catch {
+      report('投递失败，请核对启用状态、收件人和连接配置');
+    } finally {
+      try {
+        set((await api.load()).notificationChannels);
+      } catch {
+        report('未能读取测试回执');
+      }
+      lock(false);
+    }
+  }
+  return (
+    <Card title="4. 平台通知通道" subtitle="保存后可发送测试邮件。更换端点会清除旧凭据。">
+      <form
+        onChange={() => edit(true)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(e.currentTarget);
+        }}
+      >
+        <fieldset disabled={busy || !api} style={{ display: 'grid', gap: 12, border: 0, padding: 0 }}>
+          <label>
+            <input name="enabled" type="checkbox" defaultChecked={cfg.emailEnabled} /> 启用邮件
+          </label>
+          <label>
+            发信方式{' '}
+            <select value={http ? 'http_api' : 'smtp'} onChange={(e) => toggle(e.target.value === 'http_api')}>
+              <option value="smtp">SMTP / TLS</option>
+              <option value="http_api">HTTP 邮件网关</option>
+            </select>
+          </label>
+          {http ? (
+            <>
+              {field('emailHttpEndpointUrl', 'HTTPS 端点', 'url')}
+              <label>
+                网关预设{' '}
+                <select name="emailHttpPreset" defaultValue={cfg.emailHttpPreset}>
+                  <option value="resend">Resend</option>
+                  <option value="generic_webhook">通用 Webhook</option>
+                </select>
+              </label>
+              {field('emailHttpAuthHeader', '认证头')}
+            </>
+          ) : (
+            <>
+              {field('emailSmtpHost', 'SMTP 主机')}
+              {field('emailSmtpPort', '端口', 'number')}
+              <label>
+                安全模式{' '}
+                <select name="emailSmtpSecurity" defaultValue={cfg.emailSmtpSecurity}>
+                  <option value="starttls">STARTTLS</option>
+                  <option value="tls">TLS</option>
+                  <option value="none">无加密（仅匿名中继）</option>
+                </select>
+              </label>
+              {field('emailSmtpUser', '用户名')}
+            </>
+          )}
+          <label key={key}>
+            {http ? '网关密钥' : 'SMTP 密码'}{' '}
+            <input
+              type="password"
+              name={key}
+              autoComplete="new-password"
+              placeholder={configured ? '已配置，留空保留' : '未配置'}
+            />
+          </label>
+          {configured && (
+            <label>
+              <input type="checkbox" name="clear" /> 清除凭据
+            </label>
+          )}
+          {field('emailFromAddress', '发件地址', 'email')}
+          {field('emailFromName', '发件名称')}
+          {field('emailReplyTo', '回复地址', 'email')}
+          <Button type="submit" variant="primary">
+            保存发信设置
+          </Button>
+        </fieldset>
+      </form>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void test();
+        }}
+      >
+        <label>
+          测试收件箱 <input type="email" required value={recipient} onChange={(e) => address(e.target.value)} />
+        </label>
+        <Button type="submit" disabled={busy || dirty || !api || !cfg.emailEnabled} data-testid="c15-test-notify-btn">
+          发送测试邮件
+        </Button>
+      </form>
+      <p role="status">{status}</p>
+      {cfg.lastTestSentAt && (
+        <p>
+          {cfg.lastTestStatus === 'ok' ? '成功' : '失败'} · {cfg.lastTestRecipient} · {cfg.lastTestSentAt} ·{' '}
+          {cfg.lastTestLatencyMs} ms {cfg.lastTestError}
+        </p>
+      )}
+      <p>飞书应用 · {cfg.feishuAppId ?? '未配置'}</p>
+    </Card>
+  );
+}

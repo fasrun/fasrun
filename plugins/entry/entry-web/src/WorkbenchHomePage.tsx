@@ -155,35 +155,6 @@ export interface WorkbenchHomePageProps {
   readonly saveLayout?: (layout: Layout) => void;
 }
 
-function Launch({ state, cards, onNavigate, onOpenQuickCreate, total }: WorkbenchHomePageProps & { total: number }) {
-  const msg = messages(useFasrunLocale());
-  const steps = [
-    { title: msg('连接代码仓库'), done: state.repos.length > 0, open: () => onNavigate('/repos') },
-    { title: msg('接入执行节点'), done: total > 0, open: () => onNavigate('/machines') },
-    {
-      title: msg('发起第一项工作'),
-      done: state.works.length > 0 || !!cards?.overview?.completedThisWeek,
-      open: onOpenQuickCreate,
-    },
-  ];
-  const done = steps.filter((step) => step.done).length;
-  if (done === 3) return null;
-  return (
-    <details open className="hb-launch">
-      <summary>
-        {msg('3 步极速启航')} · {done}/3
-      </summary>
-      <div>
-        {steps.map((step, i) => (
-          <button type="button" key={step.title} disabled={!step.open} onClick={step.open}>
-            {step.done ? <CheckCircle2 size={16} aria-label={msg('已完成')} /> : i + 1} {step.title}
-          </button>
-        ))}
-      </div>
-    </details>
-  );
-}
-
 function Attention({ state, cards, onNavigate, memberId }: WorkbenchHomePageProps) {
   const msg = messages(useFasrunLocale());
   const key = 'fasrun.home.attention:' + JSON.stringify([memberId, state.orgId, state.teamName]);
@@ -1110,7 +1081,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
         </div>
       )}
       {saveError && <div role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</div>}
-      <Launch {...props} total={online.total} />
+
       <Metrics {...props} />
       <Attention key={JSON.stringify([props.memberId, state.orgId, state.teamName])} {...props} />
       <HomeInbox key={state.orgId} {...props} editing={editing} />

@@ -1018,6 +1018,19 @@ export function createWorkLifecycle(deps: Deps) {
       const complete = async () => {
         await stopGates();
         await update({ status: 'completed' });
+        if (work.triggerMemberId)
+          await todos
+            .createNotification({
+              orgId,
+              actorId,
+              workId,
+              recipientMemberId: work.triggerMemberId,
+              topic: 'work.digest',
+              severity: 'info',
+              title: '工作交付完成',
+              summary: work.workKey,
+            })
+            .catch(() => deps.audit.record(actor, 'entry.digest_failed', { workId }));
         writeback('completed');
         if (work.sourceEventKey.startsWith('github:issue:'))
           after.push(() => {

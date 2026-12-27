@@ -92,9 +92,6 @@ export function PersonalSettingsPage({
   onLogout,
 }: PersonalSettingsPageProps) {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>('profile');
-  const [feishuNotify, setFeishuNotify] = useState(true);
-  const [emailNotify, setEmailNotify] = useState(true);
-  const [prefSaved, setPrefSaved] = useState(false);
 
   // PAT state (<= 90 days, plaintext shown ONCE on creation)
   const [pats, setPats] = useState<readonly PersonalPatView[]>(provider ? [] : INITIAL_PATS);
@@ -320,28 +317,7 @@ export function PersonalSettingsPage({
                 borderTop: '1px solid var(--fasrun-color-border)',
               }}
             >
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
-                <input
-                  type="checkbox"
-                  checked={feishuNotify}
-                  onChange={(e) => {
-                    setFeishuNotify(e.target.checked);
-                    setPrefSaved(true);
-                  }}
-                />
-                <span>接收飞书卡片待办与执行进展通知</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
-                <input
-                  type="checkbox"
-                  checked={emailNotify}
-                  onChange={(e) => {
-                    setEmailNotify(e.target.checked);
-                    setPrefSaved(true);
-                  }}
-                />
-                <span>接收工作完成与每日摘要邮件</span>
-              </label>
+              <p>请在个人中心的「通知」中管理邮件、飞书与静默时段。</p>
               <div
                 style={{
                   fontSize: '12px',
@@ -354,15 +330,6 @@ export function PersonalSettingsPage({
                 <ShieldCheck size={14} aria-hidden="true" />
                 <span>审批门禁与安全确认事件强制送达工作台收件箱，确保不遗漏。</span>
               </div>
-              {prefSaved ? (
-                <div
-                  role="status"
-                  data-testid="settings-pref-saved"
-                  style={{ fontSize: '12px', color: 'var(--fasrun-color-success)', fontWeight: 600 }}
-                >
-                  个人偏好已保存。
-                </div>
-              ) : null}
             </div>
           </div>
         </Card>

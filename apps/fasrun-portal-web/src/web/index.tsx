@@ -120,9 +120,6 @@ async function mount(root: HTMLElement) {
     stage(3, labelFor('正在准备工作台', 'Preparing workspace', '正在準備工作台'));
     await document.fonts.ready;
     stage(4, labelFor('准备就绪', 'Ready', '準備就緒'));
-    // As in setup, keep the first frame visible even on a warm cache.
-    if (authenticated && progress && performance.now() < 800)
-      await new Promise((resolve) => window.setTimeout(resolve, 800 - performance.now()));
     createRoot(root).render(
       <StrictMode>
         <BrowserApp PortalWorkbenchApp={module.PortalWorkbenchApp} {...(session ? { session } : {})} />

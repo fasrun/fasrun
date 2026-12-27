@@ -49,7 +49,7 @@ export interface ExternalChannelSyncAdapter {
 }
 
 export interface OutboxChannelDeliveryAdapter {
-  deliver(entry: NotificationOutboxEntry): Promise<void>;
+  deliver(entry: NotificationOutboxEntry): Promise<void | 'skipped'>;
 }
 
 export interface CreateTodoNotificationServiceOptions {
@@ -65,6 +65,7 @@ export interface CreateTodoNotificationServiceOptions {
   readonly notificationTeam?: (orgId: string, workId: string) => Promise<string | null | undefined>;
   readonly eventHub?: EntryEventStreamHub;
   readonly channelSync?: ExternalChannelSyncAdapter;
+  readonly mailPreference?: (orgId: string, memberId: string) => Promise<DeliveryTiming | undefined>;
   readonly outboxDelivery?: OutboxChannelDeliveryAdapter;
   readonly coalesceWindowMs?: number;
   readonly maxOutboxAttempts?: number;
@@ -86,25 +87,32 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
   async function deliveryChannels(orgId: string, memberId: string, topic: string, requested?: readonly string[]) {
     const category = topic.split('.').slice(0, 2).join('.');
-    const eventType = category.startsWith('intake.')
-      ? 'todo.waiting_input'
-      : [
-            'todo.spec_review',
-            'todo.code_review',
-            'todo.plugin_review',
-            'spec.pr_opened',
-            'todo.merge_approval',
-            'todo.release_approval',
-            'todo.policy_confirm',
-          ].includes(category)
-        ? 'todo.review'
-        : ['todo.escalated', 'todo.overdue', 'todo.reminder'].includes(category)
-          ? 'todo.due'
-          : category;
+    const eventType =
+      category === 'todo.release_approval'
+        ? 'governance.budget'
+        : category.includes('ci_repair')
+          ? 'todo.needs_human'
+          : category.startsWith('intake.')
+            ? 'todo.waiting_input'
+            : [
+                  'todo.spec_review',
+                  'todo.code_review',
+                  'todo.acceptance',
+                  'todo.plugin_review',
+                  'spec.pr_opened',
+                  'todo.merge_approval',
+                  'todo.policy_confirm',
+                ].includes(category)
+              ? 'todo.review'
+              : ['todo.escalated', 'todo.overdue', 'todo.reminder'].includes(category)
+                ? 'todo.due'
+                : category;
     // Keep existing per-event organization policy ahead of the personal grouping.
     const specific = topic === eventType ? undefined : await options.repository.getPreference(orgId, memberId, topic);
     const pref = specific ?? (await options.repository.getPreference(orgId, memberId, eventType));
-    const chosen = pref?.channels ?? requested ?? defaultNotificationChannels(eventType);
+    const chosen = ['security.account', 'member.welcome', 'todo.escalated'].includes(topic)
+      ? ['workbench', 'feishu', 'email']
+      : (pref?.channels ?? requested ?? defaultNotificationChannels(eventType));
     return [...new Set(chosen.filter((c) => c !== 'workbench' && (!requested || requested.includes(c))))];
   }
 
@@ -113,7 +121,19 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     item: Omit<Parameters<EntryTodoNotificationRepository['enqueueOutbox']>[0], 'channel'>,
   ) {
     for (const channel of await deliveryChannels(item.orgId, item.recipientMemberId, topic)) {
-      await options.repository.enqueueOutbox({ ...item, channel });
+      const preference =
+        channel === 'email' ? await options.mailPreference?.(item.orgId, item.recipientMemberId) : undefined;
+      await options.repository.enqueueOutbox({
+        ...item,
+        channel,
+        itemPayload: { ...item.itemPayload, topic },
+        nextAttemptAt: deliveryTime(
+          item.nextAttemptAt,
+          true,
+          coalesceWindowMs,
+          ['todo.escalated', 'todo.release_approval'].includes(topic) ? undefined : preference,
+        ),
+      });
     }
   }
 
@@ -148,6 +168,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
             workId: created.workId,
             gateId: created.gateId,
             title: created.title,
+            deadlineAt: created.deadlineAt,
             blockingReason: created.decisionCard.blockingReason,
           },
           nextAttemptAt: now,
@@ -439,6 +460,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
                   todoId: todo.id,
                   workId: todo.workId,
                   title: todo.title,
+                  deadlineAt: todo.deadlineAt,
                   escalationLevel: 1,
                 },
                 nextAttemptAt: now,
@@ -490,6 +512,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
                   todoId: todo.id,
                   workId: todo.workId,
                   title: todo.title,
+                  deadlineAt: todo.deadlineAt,
                   escalationLevel: 2,
                 },
                 nextAttemptAt: now,
@@ -547,10 +570,22 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       });
 
       const urgent = Boolean(input.urgent);
-      const bucket = Math.floor(now.getTime() / coalesceWindowMs);
+      const preference = channels.includes('email')
+        ? await options.mailPreference?.(input.orgId, input.recipientMemberId)
+        : undefined;
       for (const channel of channels) {
         if (channel === 'workbench') continue;
-        const coalesceKey = urgent ? null : `${input.recipientMemberId}:${channel}:${String(bucket)}`;
+        const timing = channel === 'email' && input.topic !== 'security.account' ? preference : undefined;
+        const nextAttemptAt = deliveryTime(now, urgent, coalesceWindowMs, timing);
+        const coalesceKey =
+          urgent || timing?.frequency === 'immediate'
+            ? null
+            : [
+                input.recipientMemberId,
+                channel,
+                ...(channel === 'email' ? [input.topic.split('.')[0]] : []),
+                nextAttemptAt.getTime(),
+              ].join(':');
         await options.repository.enqueueOutbox({
           orgId: input.orgId,
           recipientMemberId: input.recipientMemberId,
@@ -559,6 +594,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           urgent,
           notificationId: created.id,
           itemPayload: {
+            ...(input.nodeCode ? { nodeCode: input.nodeCode } : {}),
+            ...(input.certExpiresAt ? { certExpiresAt: input.certExpiresAt } : {}),
             notificationId: created.id,
             topic: created.topic,
             severity: created.severity,
@@ -566,7 +603,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
             summary: created.summary,
             workId: created.workId,
           },
-          nextAttemptAt: now,
+          nextAttemptAt,
           createdBy: input.actorId,
         });
       }
@@ -647,6 +684,12 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       return options.repository.listOutboxEntries(orgId);
     },
 
+    async retryOutbox(orgId, id, actorId, requestId) {
+      const entry = await options.repository.retryFailed(orgId, id, clock());
+      if (!entry) return false;
+      await options.audit.record({ orgId, actorId, requestId }, 'entry.outbox_retried', { id, channel: entry.channel });
+      return true;
+    },
     async dispatchPendingOutbox(orgId): Promise<OutboxDispatchResult> {
       const now = clock();
       const due = await options.repository.listDueOutboxEntries(orgId, now);
@@ -654,41 +697,64 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       const failedIds: string[] = [];
 
       for (const entry of due) {
+        let outcome: void | 'skipped';
         try {
-          if (options.outboxDelivery) {
-            await options.outboxDelivery.deliver(entry);
+          // Re-evaluate local quiet hours on retries and after downtime or preference changes.
+          if (
+            entry.channel === 'email' &&
+            !['security.account', 'todo.escalated', 'todo.release_approval'].includes(
+              typeof entry.payload['topic'] === 'string' ? entry.payload['topic'] : '',
+            )
+          ) {
+            const pref = await options.mailPreference?.(orgId, entry.recipientMemberId);
+            if (pref?.quietStart) {
+              const current = clock();
+              const sendAt = deliveryTime(current, entry.urgent, coalesceWindowMs, { ...pref, frequency: 'immediate' });
+              if (sendAt > current) {
+                await options.repository.deferOutbox(orgId, entry.id, sendAt);
+                continue;
+              }
+            }
           }
-          await options.repository.markOutboxSent(orgId, entry.id, now);
-          await options.repository.updateNotificationChannelStatus(
-            orgId,
-            entry.notificationIds,
-            entry.channel,
-            'delivered',
-            now,
-          );
-          sentIds.push(entry.id);
+
+          outcome = options.outboxDelivery ? await options.outboxDelivery.deliver(entry) : 'skipped';
         } catch (error) {
           const nextAttempts = entry.attempts + 1;
           const terminal = nextAttempts >= maxOutboxAttempts;
           const backoffMs = Math.min(60_000, 1000 * 2 ** (nextAttempts - 1));
-          const errorMessage = error instanceof Error ? error.message : String(error);
+          const errorMessage =
+            error instanceof Error &&
+            /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|configuration invalid|connection failed)$/.test(error.message)
+              ? error.message
+              : 'Delivery failed';
           await options.repository.markOutboxFailed({
             orgId,
             outboxId: entry.id,
             errorMessage,
             terminal,
-            nextAttemptAt: new Date(now.getTime() + backoffMs),
+            nextAttemptAt: new Date(clock().getTime() + backoffMs),
             now,
           });
           await options.repository.updateNotificationChannelStatus(
             orgId,
             entry.notificationIds,
             entry.channel,
-            'failed',
+            terminal ? 'failed' : 'pending',
             now,
           );
           failedIds.push(entry.id);
+          continue;
         }
+        // A status-write failure must never schedule a second delivery.
+        await options.repository.markOutboxSent(orgId, entry.id, now);
+        await options.repository.updateNotificationChannelStatus(
+          orgId,
+          entry.notificationIds,
+          entry.channel,
+          outcome === 'skipped' ? 'skipped' : 'delivered',
+          now,
+        );
+        if (outcome !== 'skipped') sentIds.push(entry.id);
       }
 
       return {
@@ -803,4 +869,41 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       return updated;
     },
   };
+}
+
+interface DeliveryTiming {
+  frequency: 'daily' | 'batch' | 'immediate';
+  quietStart: string | null;
+  quietEnd: string | null;
+  timezone: string;
+  urgentBypass: boolean;
+}
+export function deliveryTime(now: Date, urgent: boolean, windowMs: number, timing?: DeliveryTiming) {
+  if (urgent && (!timing || timing.urgentBypass)) return now;
+  const daily = !urgent && timing?.frequency === 'daily';
+  let at =
+    urgent || timing?.frequency === 'immediate' || daily
+      ? now
+      : new Date((Math.floor(now.getTime() / windowMs) + 1) * windowMs);
+  if (!timing || (!daily && !timing.quietStart)) return at;
+  const { quietStart: start, quietEnd: end } = timing;
+  const format = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timing.timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  // Walk actual instants so daylight-saving gaps and repeated local hours remain valid.
+  let waiting = daily;
+  for (let minute = 0; minute < 3000; minute++) {
+    const time = format.format(at);
+    if (waiting && minute > 0 && time === '09:00') waiting = false;
+    if (
+      !waiting &&
+      !(start && end && start !== end && (start < end ? time >= start && time < end : time >= start || time < end))
+    )
+      break;
+    at = new Date(Math.floor(at.getTime() / 60000) * 60000 + 60000);
+  }
+  return at;
 }

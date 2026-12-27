@@ -143,7 +143,7 @@ export {
 
 /** Default delivery channels when a member has not chosen an override. */
 export function defaultNotificationChannels(eventType: string): string[] {
-  return eventType === 'todo.needs_human' || eventType === 'todo.due'
+  return ['todo.needs_human', 'todo.due', 'environment.node', 'governance.budget', 'work.digest'].includes(eventType)
     ? ['workbench', 'feishu', 'email']
     : ['workbench', 'feishu'];
 }

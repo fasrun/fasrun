@@ -32,7 +32,7 @@ export const TODO_CHANNEL_LABELS: Readonly<Record<TodoResolutionChannel, string>
 export const NOTIFICATION_SEVERITIES = ['info', 'warning', 'error'] as const;
 export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number];
 
-export type NotificationDeliveryState = 'delivered' | 'pending' | 'failed';
+export type NotificationDeliveryState = 'skipped' | 'delivered' | 'pending' | 'failed';
 export type NotificationChannelDeliveryStatus = Readonly<Record<string, NotificationDeliveryState>>;
 
 export type OutboxDeliveryStatus = 'pending' | 'sent' | 'failed';

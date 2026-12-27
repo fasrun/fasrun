@@ -1,3 +1,4 @@
+import type { MemberOptions } from '@fasrun/plugin-identity-common';
 // PostgreSQL repository for personal settings (org RLS) and platform-level admin tables (SF-8 T003, D-3, R-identity-008, R-identity-009).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
@@ -31,6 +32,7 @@ function toMemberPreference(row: typeof memberPreference.$inferSelect): MemberPr
     timezone: row.timezone,
     theme: row.theme as PreferenceTheme,
     defaultOrgId: row.defaultOrgId,
+    ...row.options,
     defaultTeamId: row.defaultTeamId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -119,6 +121,7 @@ export interface PersonalSettingsRepository {
     readonly timezone: string;
     readonly theme: PreferenceTheme;
     readonly defaultOrgId: string | null;
+    readonly options?: MemberOptions;
     readonly defaultTeamId: string | null;
     readonly createdBy: string;
   }): Promise<MemberPreference>;
@@ -248,6 +251,7 @@ export function createPersonalSettingsRepository(database: OrgScopedDatabaseServ
               timezone: input.timezone,
               theme: input.theme,
               defaultOrgId: input.defaultOrgId,
+              options: sql`${memberPreference.options} || ${JSON.stringify(input.options ?? {})}::jsonb`,
               defaultTeamId: input.defaultTeamId,
               updatedAt: new Date(),
               version: existing.version + 1,
@@ -266,6 +270,7 @@ export function createPersonalSettingsRepository(database: OrgScopedDatabaseServ
             theme: input.theme,
             defaultOrgId: input.defaultOrgId,
             defaultTeamId: input.defaultTeamId,
+            options: input.options ?? {},
             createdBy: input.createdBy,
           })
           .returning();

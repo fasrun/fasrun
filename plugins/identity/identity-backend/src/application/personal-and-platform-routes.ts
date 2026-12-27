@@ -544,14 +544,19 @@ export function registerPersonalAndPlatformRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const body = (request.body ?? {}) as { channel?: 'email' | 'feishu' };
+      const body = (request.body ?? {}) as { channel?: 'email' | 'feishu'; recipientEmail?: string };
       const channel = body.channel === 'feishu' ? 'feishu' : 'email';
-      const result = await options.platformAdminService.testNotificationChannel({
-        channel,
-        actorId: principal.memberId ?? principal.principalId,
-        requestId: String(request.headers['x-request-id'] ?? newId('req')),
-      });
-      return reply.status(200).send(result);
+      try {
+        const result = await options.platformAdminService.testNotificationChannel({
+          ...(typeof body.recipientEmail === 'string' ? { recipientEmail: body.recipientEmail } : {}),
+          channel,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.headers['x-request-id'] ?? newId('req')),
+        });
+        return reply.status(200).send(result);
+      } catch (error) {
+        return sendRouteError(reply, error);
+      }
     },
   );
 

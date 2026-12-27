@@ -58,6 +58,19 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
 
     const template = readFileSync(join(THEME_LOGIN_DIR, 'template.ftl'), 'utf8');
     expect(template).toContain('class="brand-team-badge">Team');
+    for (const kind of ['success', 'warning', 'error', 'info']) expect(template).toContain('alert-' + kind);
+    expect(readFileSync(join(THEME_LOGIN_DIR, 'theme.properties'), 'utf8')).toContain('zh-CN,zh-TW,en');
+    for (const name of [
+      'login-config-totp.ftl',
+      'login-reset-password.ftl',
+      'info.ftl',
+      'logout-confirm.ftl',
+      'messages/messages_zh_TW.properties',
+    ])
+      expect(readFileSync(join(THEME_LOGIN_DIR, name), 'utf8').length).toBeGreaterThan(20);
+    for (const mode of ['html', 'text'])
+      for (const page of ['template', 'email-verification', 'password-reset', 'executeActions'])
+        expect(readFileSync(join(THEME_LOGIN_DIR, '../email', mode, page + '.ftl'), 'utf8').length).toBeGreaterThan(20);
     expect(template).toContain('lang.url');
     for (const page of requiredFiles.filter((name) => name.endsWith('.ftl') && name !== 'template.ftl')) {
       expect(readFileSync(join(THEME_LOGIN_DIR, page), 'utf8')).toContain('; section>');
@@ -65,6 +78,7 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
     const login = readFileSync(join(THEME_LOGIN_DIR, 'login.ftl'), 'utf8');
     expect(template).toContain('class="lang-switch"');
     expect(template).toContain('<footer class="auth-footer">Fasrun · ${msg("fasrunManaged")}</footer>');
+    expect(login).toContain('msg("fasrunSlackLogin")');
     expect(login).toContain('realm.password');
     expect(login).toContain('p.loginUrl');
     expect(login).toContain('url.loginAction');

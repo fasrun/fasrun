@@ -663,8 +663,19 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
 
     // 7. Outbox delivery failure marks notification.channelDeliveryStatus.feishu = 'failed' for workbench display.
     failExternalDelivery = true;
+    expect((await host.todoNotificationService.dispatchPendingOutbox(org.id)).dispatchedCount).toBe(0);
+    nowMs += 300000;
     const failedDispatch = await host.todoNotificationService.dispatchPendingOutbox(org.id);
     expect(failedDispatch.failedIds).toContain(coalescedEntry!.id);
+    expect(
+      (await host.todoNotificationService.listNotifications({ orgId: org.id, recipientMemberId: member.id })).find(
+        (n) => n.id === n1.id,
+      )?.channelDeliveryStatus['feishu'],
+    ).toBe('pending');
+    for (const delay of [1000, 2000]) {
+      nowMs += delay;
+      await host.todoNotificationService.dispatchPendingOutbox(org.id);
+    }
     const memberNotifications = await host.todoNotificationService.listNotifications({
       orgId: org.id,
       recipientMemberId: member.id,
@@ -673,6 +684,21 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect(failedN1?.channelDeliveryStatus['feishu']).toBe('failed');
     expect(failedN1?.channelDeliveryStatus['workbench']).toBe('delivered');
 
+    const replay = (token: string) =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: '/api/entry/v1/notification-outbox/' + coalescedEntry!.id + '/retry',
+        headers: { authorization: 'Bearer ' + token },
+      });
+    expect((await replay('tok-member')).statusCode).toBe(403);
+    expect((await replay('tok-admin')).statusCode).toBe(200);
+    expect((await replay('tok-admin')).statusCode).toBe(409);
+    failExternalDelivery = false;
+    const consumers = await Promise.all([
+      host.todoNotificationService.dispatchPendingOutbox(org.id),
+      host.todoNotificationService.dispatchPendingOutbox(org.id),
+    ]);
+    expect(consumers.flatMap((r) => r.sentIds).filter((id) => id === coalescedEntry!.id)).toHaveLength(1);
     // 8. Mandatory notification preference cannot be disabled.
     await host.todoNotificationService.upsertPreference({
       orgId: org.id,

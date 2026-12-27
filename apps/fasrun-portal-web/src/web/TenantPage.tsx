@@ -49,7 +49,7 @@ interface Props {
   workTab: WorkDetailTabKey;
   openWork: (id: string, tab?: Parameters<OrchestrationActions['onOpenWorkDetail']>[1], runId?: string) => void;
   onSummary: (summary: WorkbenchSummary | undefined) => void;
-  onHomeReady: (empty: boolean) => void;
+  onHomeReady: (facts: string) => void;
   inbox: ReturnType<typeof useTenantNotifications>;
 }
 const titles: Record<string, string> = {
@@ -351,7 +351,18 @@ function useTenantData({
         setResult({ session, path, data: next, refreshedAt: Date.now() });
         onSummary(next.summary);
         if (path === '/' && next.permissions.has('work.view'))
-          onHomeReady?.(!next.repos.length && !next.workList.length);
+          onHomeReady?.(
+            [
+              next.repos.length && 'repo',
+              next.summary?.onlineNodes && 'online',
+              next.summary?.currentSpecs && 'spec',
+              next.workList.some((w) => w.triggerMemberId === session.user.memberId) && 'mine',
+              next.workList.length && 'first',
+              next.machines?.items.some((n) => n.owned) && 'local',
+            ]
+              .filter(Boolean)
+              .join(','),
+          );
       })
       .catch((err: Error) => {
         if (!controller.signal.aborted && !(err instanceof LoginRedirect)) {

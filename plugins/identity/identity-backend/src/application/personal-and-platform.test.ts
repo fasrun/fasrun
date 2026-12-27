@@ -900,12 +900,13 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     });
     expect(updatedSettings.dataRetention.logs).toBe(14);
     expect(updatedSettings.pluginSources.trustedPublishers).toEqual(['@fasrun', '@xinghe']);
-    const testProbe = await platformService.testNotificationChannel({
-      channel: 'feishu',
-      actorId: 'mem_platform_admin',
-      requestId: 'req-probe',
-    });
-    expect(testProbe.ok).toBe(true);
+    await expect(
+      platformService.testNotificationChannel({
+        channel: 'feishu',
+        actorId: 'mem_platform_admin',
+        requestId: 'req-probe',
+      }),
+    ).rejects.toThrow();
 
     // Release approval: minor without passed staging blocked (422); patch or passed minor allowed
     const minorUnverified = await platformService.createRelease({
@@ -1200,7 +1201,7 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
           payload: { channel: 'email' },
         })
       ).statusCode,
-    ).toBe(200);
+    ).toBe(422);
     expect((await app.inject({ method: 'GET', url: '/api/identity/v1/platform/releases' })).statusCode).toBe(200);
     expect(
       (

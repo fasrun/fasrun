@@ -1,3 +1,7 @@
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
+import { once } from 'node:events';
 import { platformMember } from './platform-fixture.js';
 // Real PostgreSQL RLS + CoreHost integration tests for B19 personal settings (<= 90-day PAT + logout) and platform-level organization provisioning & settings (SF-8 T003, D-3, R-identity-008, R-identity-009, TC-PRF-003, TC-PLT-001).
 import { fileURLToPath } from 'node:url';
@@ -169,7 +173,13 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     };
 
     const host = createCoreHost({
-      env: { FASRUN_CORE_DATABASE_URL: db.appUrl, FASRUN_CORE_PORT: '0', FASRUN_CORE_GITHUB_CLIENT_ID: 'test-app' },
+      env: {
+        FASRUN_MAIL_MASTER_KEY: randomBytes(32).toString('base64'),
+        FASRUN_PORTAL_BASE_URL: 'https://portal.example.test',
+        FASRUN_CORE_DATABASE_URL: db.appUrl,
+        FASRUN_CORE_PORT: '0',
+        FASRUN_CORE_GITHUB_CLIENT_ID: 'test-app',
+      },
       githubDeviceFetch: (url, init) => {
         if (url === 'https://github.com/login/device/code')
           return Promise.resolve(
@@ -259,6 +269,40 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     expect(prefPutRes.statusCode).toBe(200);
     expect(prefPutRes.json<{ preferences: MemberPreference }>().preferences.theme).toBe('dark');
 
+    const onboarding = {
+      welcomedAt: new Date().toISOString(),
+      dismissed: true,
+      skippedStepIds: ['member.local'],
+      completedStepIds: ['member.mine'],
+    };
+    const mail = {
+      locale: 'zh-TW',
+      frequency: 'daily',
+      quietStart: '22:00',
+      quietEnd: '07:30',
+      timezone: 'Asia/Taipei',
+      urgentBypass: true,
+    };
+    for (const payload of [{ onboarding }, { mail }]) {
+      expect(
+        (
+          await host.backend.server.inject({
+            method: 'PUT',
+            url: '/api/identity/v1/me/preferences',
+            headers: authHeaders('sess-dev-browser'),
+            payload,
+          })
+        ).statusCode,
+      ).toBe(200);
+    }
+    expect(
+      (
+        await host.backend.server.inject({
+          url: '/api/identity/v1/me/preferences',
+          headers: authHeaders('sess-dev-browser'),
+        })
+      ).json(),
+    ).toMatchObject({ preferences: { onboarding, mail, theme: 'dark' } });
     // 120-day PAT rejected with 422 identity.pat_ttl_exceeded
     const pat120Res = await host.backend.server.inject({
       method: 'POST',
@@ -456,6 +500,105 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     );
 
     // Reject logs retention = 3 days (< 7d minimum) with 422
+    const settingsUrl = '/api/identity/v1/platform/settings';
+    const platformHeaders = authHeaders('sess-platform-admin');
+    const password = randomBytes(20).toString('base64');
+    const savedMail = await host.backend.server.inject({
+      method: 'PUT',
+      url: settingsUrl,
+      headers: platformHeaders,
+      payload: { notificationChannels: { emailSmtpPassword: password, emailHttpSecret: password } },
+    });
+    expect(savedMail.json()).toMatchObject({
+      settings: { notificationChannels: { emailSmtpPasswordConfigured: true, emailHttpSecretConfigured: true } },
+    });
+    expect(savedMail.body).not.toContain(password);
+    expect(
+      JSON.stringify(
+        (await ownerPool.query("select * from identity.platform_setting where setting_key='platform_settings'")).rows,
+      ),
+    ).not.toContain(password);
+    const probe = () =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: settingsUrl + '/notifications/test',
+        headers: platformHeaders,
+        payload: { channel: 'email', recipientEmail: 'test@example.com' },
+      });
+    expect((await probe()).statusCode).toBe(422);
+    const unsubscribe: string[] = [];
+    let sent = false;
+    const smtp = createServer((socket) => {
+      socket.write('220 ready\r\n');
+      let data = false;
+      createInterface({ input: socket })
+        .on('error', () => undefined)
+        .on('line', (line) => {
+          if (line.startsWith('List-Unsubscribe: <')) unsubscribe.push(line.slice('List-Unsubscribe: <'.length, -1));
+          if (line === 'QUIT' || (data && line !== '.')) return;
+          if (data) sent = true;
+          data = line === 'DATA';
+          socket.write(data ? '354 data\r\n' : '250 ok\r\n');
+        });
+    });
+    smtp.listen(0, '127.0.0.1');
+    await once(smtp, 'listening');
+    try {
+      const configured = await host.backend.server.inject({
+        method: 'PUT',
+        url: settingsUrl,
+        headers: platformHeaders,
+        payload: {
+          notificationChannels: {
+            emailEnabled: true,
+            emailSmtpHost: '127.0.0.1',
+            emailSmtpPort: (smtp.address() as { port: number }).port,
+            emailSmtpSecurity: 'none',
+            emailFromAddress: 'mail@example.com',
+          },
+        },
+      });
+      expect(configured.statusCode).toBe(200);
+      expect((await probe()).statusCode).toBe(200);
+      expect(sent).toBe(true);
+      const receipt = await host.backend.server.inject({ url: settingsUrl, headers: platformHeaders });
+      expect(receipt.json()).toMatchObject({
+        settings: {
+          notificationChannels: {
+            lastTestStatus: 'ok',
+            lastTestRecipient: 'test@example.com',
+            emailSmtpPasswordConfigured: false,
+            emailHttpSecretConfigured: true,
+          },
+        },
+      });
+      const service = host.todoNotificationService;
+      await service.createNotification({
+        orgId: orgA.id,
+        recipientMemberId: devMember.id,
+        actorId: devMember.id,
+        topic: 'environment.node',
+        severity: 'warning',
+        urgent: true,
+        title: 'private note',
+        summary: 'private log',
+      });
+      const result = await service.dispatchPendingOutbox(orgA.id);
+      expect(result.failedIds).toEqual([]);
+      expect(unsubscribe.length).toBeGreaterThan(0);
+      const grant = new URL(unsubscribe.at(-1)!).searchParams.get('token')!;
+      const click = (token: string) =>
+        host.backend.server.inject({ method: 'POST', url: '/api/entry/v1/mail/unsubscribe', payload: { token } });
+      expect((await click(grant + 'x')).statusCode).toBe(403);
+      expect((await click(grant)).statusCode).toBe(200);
+      expect(
+        (await service.listPreferences(orgA.id, devMember.id)).find((r) => r.eventType === 'environment.node')
+          ?.channels,
+      ).not.toContain('email');
+      expect(receipt.body).not.toContain(password);
+    } finally {
+      smtp.close();
+    }
     const lowRetentionRes = await host.backend.server.inject({
       method: 'PUT',
       url: '/api/identity/v1/platform/settings',

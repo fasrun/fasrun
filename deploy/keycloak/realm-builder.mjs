@@ -41,8 +41,27 @@ export function buildRealm({ plan, portalUrl }) {
     enabled: true,
     displayName: organization.name,
     loginTheme: 'fasrun',
+    emailTheme: 'fasrun',
+    ...(process.env.FASRUN_KEYCLOAK_SMTP_HOST
+      ? {
+          smtpServer: {
+            host: '${env.FASRUN_KEYCLOAK_SMTP_HOST}',
+            port: '${env.FASRUN_KEYCLOAK_SMTP_PORT:587}',
+            from: '${env.FASRUN_KEYCLOAK_SMTP_FROM}',
+            starttls: '${env.FASRUN_KEYCLOAK_SMTP_STARTTLS:true}',
+            ssl: '${env.FASRUN_KEYCLOAK_SMTP_TLS:false}',
+            ...(process.env.FASRUN_KEYCLOAK_SMTP_USER
+              ? {
+                  auth: 'true',
+                  user: '${env.FASRUN_KEYCLOAK_SMTP_USER}',
+                  password: '${env.FASRUN_KEYCLOAK_SMTP_PASSWORD}',
+                }
+              : {}),
+          },
+        }
+      : {}),
     internationalizationEnabled: true,
-    supportedLocales: ['zh-CN', 'en'],
+    supportedLocales: ['zh-CN', 'zh-TW', 'en'],
     defaultLocale: 'zh-CN',
     registrationAllowed: false,
     // Pre-provisioned users have one display name. Do not interrupt SSO for a Western surname.

@@ -23,6 +23,7 @@ import { ZodError } from 'zod';
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 
 export interface RegisterIdentityAdminRoutesOptions {
+  onWelcome?: (orgId: string, memberId: string) => Promise<void>;
   readonly prefix?: string;
   readonly directoryRepository: IdentityDirectoryRepository;
   readonly audit?: AuditService;
@@ -146,6 +147,7 @@ export function registerIdentityAdminRoutes(
             createdBy: actorId,
           });
         }
+        await options.onWelcome?.(principal.orgId, created.id);
         return reply.status(201).send({ member: created });
       } catch (error) {
         return sendIdentityError(reply, error);

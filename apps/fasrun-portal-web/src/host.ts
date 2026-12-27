@@ -8,7 +8,7 @@ import { buildPortalCspHeader } from '@fasrun/frontend-app';
 import type { FrontendPluginManifest } from '@fasrun/frontend-plugin-api';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { pino, type Logger } from 'pino';
-import { localRealmReady, registerOidc, type PortalOidcOptions } from './auth.js';
+import { loginLocale, localRealmReady, registerOidc, type PortalOidcOptions } from './auth.js';
 import { registerHostRoutes } from './http.js';
 
 /** Loopback by default; container images and the Helm chart set 0.0.0.0 (SF-1 T018, T019). */
@@ -98,14 +98,21 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       return false;
     }
   };
-  const maintenance = async () => {
+  const maintenance = async (req: FastifyRequest) => {
+    const lang = loginLocale(req);
+    const notice =
+      lang === 'en'
+        ? 'Maintenance in progress. This page will refresh automatically.'
+        : lang === 'zh-TW'
+          ? '正在維護或更新，服務恢復後將自動重新整理。'
+          : '正在维护或更新，服务恢复后将自动刷新。';
     const html = await readFile(index, 'utf8').catch(() => '');
     // Reuse only the boot frame. No application entry points, session or tenant data.
     const style = html.match(/<style>[\s\S]*?<\/style>/)?.[0] ?? '';
     const frame =
       html.match(/<section class="boot"[\s\S]*?<\/section>/)?.[0] ??
-      '<section class="boot" role="status"><strong>Fasrun</strong><progress></progress><span></span></section>';
-    return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭</title>${style}<script defer src="/maintenance.js"></script></head><body data-maintenance>${frame.replace('正在准备工作空间', '正在维护或更新，服务恢复后将自动刷新。')}</body></html>`;
+      '<section class="boot" role="status"><strong>Fasrun</strong><progress></progress><span>正在准备工作空间</span></section>';
+    return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭</title>${style}<script defer src="/maintenance.js"></script></head><body data-maintenance>${frame.replace('正在准备工作空间', notice)}</body></html>`;
   };
   server.get('/portal-ready', async (request, reply) => {
     const login = (request.query as { login?: string }).login === '1';
@@ -114,13 +121,13 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       .code((await ready(login)) ? 204 : 503)
       .send();
   });
-  server.get('/maintenance.html', async (_, reply) =>
+  server.get('/maintenance.html', async (request, reply) =>
     reply
       .header('content-security-policy', cspHeader)
       .header('referrer-policy', 'no-referrer')
       .header('cache-control', 'no-store')
       .type('text/html; charset=utf-8')
-      .send(await maintenance()),
+      .send(await maintenance(request)),
   );
   const auth = oidc ? registerOidc(server, oidc, env, coreUrl, ready, maintenance, cspHeader) : undefined;
   if (coreUrl && !auth && env.NODE_ENV === 'production')
@@ -128,6 +135,35 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   registerHostRoutes(server, logger, { ready: () => access(index, constants.R_OK) });
 
   // Reverse proxy /api/* to FASRUN-CORE-SVC (including SSE streaming passthrough per SF-7 D-8)
+  // These two endpoints carry signed capabilities only. Never forward cookies or identity headers.
+  server.get('/api/entry/v1/mail/open', async (req, reply) => {
+    if (!coreUrl) return reply.code(503).send();
+    const response = await fetch(
+      coreUrl +
+        '/api/entry/v1/mail/open?token=' +
+        encodeURIComponent(String((req.query as { token?: string }).token ?? '')),
+      { redirect: 'error' },
+    );
+    if (!response.ok) return reply.code(response.status).send();
+    const { path } = (await response.json()) as { path: string };
+    const destination =
+      /^\/(?:admin\/platform\/settings|todos(?:\?todo=tod_[a-zA-Z0-9_-]+)?|machines(?:\?node=NOD-\d+)?|\?profile=(?:pat|notifications))?$/;
+    if (!destination.test(path)) return reply.code(400).send();
+    return reply.header('referrer-policy', 'no-referrer').redirect(path);
+  });
+  server.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_, body, done) =>
+    done(null, String(body)),
+  );
+  server.post('/api/entry/v1/mail/unsubscribe', async (req, reply) => {
+    if (!coreUrl || req.body !== 'List-Unsubscribe=One-Click') return reply.code(400).send();
+    const response = await fetch(coreUrl + '/api/entry/v1/mail/unsubscribe', {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: String((req.query as { token?: string }).token ?? '') }),
+    });
+    return reply.code(response.status).send();
+  });
   server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
     const trusted = await auth?.proxyHeaders(request);
     if (auth && !trusted) return reply.code(401).send();
@@ -287,7 +323,7 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
           return reply
             .code(503)
             .type(contentType)
-            .send(await maintenance());
+            .send(await maintenance(request));
         if (!(await auth.current(request))) {
           if (path.startsWith('/auth/') || path.startsWith('/static/')) return reply.code(404).send();
           return reply.redirect('/auth/login?returnTo=' + encodeURIComponent(request.url));

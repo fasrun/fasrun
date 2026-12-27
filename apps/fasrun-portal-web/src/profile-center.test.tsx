@@ -108,7 +108,7 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
     expect(container.innerHTML).not.toContain(secret);
     expect(container.querySelector<HTMLInputElement>('input[aria-label="到期提醒 email"]')?.checked).toBe(true);
     expect(container.querySelector<HTMLInputElement>('input[aria-label="需人处理 email"]')?.checked).toBe(true);
-    const email = 'input[aria-label="待评审 email"]';
+    const email = 'input[aria-label="评审与验收 email"]';
     await click(email);
     expect(requests).toContainEqual({
       url: '/api/entry/v1/notification-preferences',
@@ -116,7 +116,7 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
       body: { eventType: 'todo.review', channels: ['workbench', 'feishu', 'email'] },
     });
     expect(container.querySelector<HTMLInputElement>(email)?.checked).toBe(true);
-    expect(container.querySelector<HTMLInputElement>('input[aria-label="待评审 workbench"]')?.disabled).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="评审与验收 workbench"]')?.disabled).toBe(true);
     await click('.pc-expand');
     const expanded = container.querySelector('[data-testid=page-personal-settings][data-fullscreen]');
     expect(expanded?.querySelector('#pc-tab-notifications')?.getAttribute('aria-selected')).toBe('true');

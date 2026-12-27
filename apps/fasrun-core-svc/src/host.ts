@@ -1,3 +1,4 @@
+import { outgoingMail } from './outgoing-mail.js';
 import type { McpToolExecutionContext } from '@fasrun/plugin-entry-common';
 import {
   referenceContext,
@@ -1167,9 +1168,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerAboutRoute(assembled.server, aboutService, { prefix: '/api/identity/v1' });
 
   const entryDb = createDatabaseService(pool, 'entry');
+  const entryRepository = createEntryTodoNotificationRepository(entryDb, resolveWorkSeq);
+  const mail = outgoingMail({
+    workKey: async (org, id) => (await orchestrationRepository.workLabels(org, [id])).get(id)?.workKey,
+    preference: (org, id, topic) => entryRepository.getPreference(org, id, topic),
+
+    key: env['FASRUN_MAIL_MASTER_KEY'],
+    portal: env['FASRUN_PORTAL_BASE_URL'],
+    document: async () => (await platformAdminRepo.getPlatformSetting('platform_settings'))?.payload,
+    member: async (org, id) => {
+      const member = await identityDirectoryRepo.getMemberById(org, id);
+      if (!member?.email || member.deactivatedAt) return;
+      return { email: member.email, mail: (await personalSettingsRepo.getMemberPreference(org, id))?.mail };
+    },
+  });
   const entryEventStreamHub = createEntryEventStreamHub();
   const todoNotificationService = createTodoNotificationService({
-    repository: createEntryTodoNotificationRepository(entryDb, resolveWorkSeq),
+    repository: entryRepository,
     audit,
     async notificationTeam(orgId, workId) {
       return (await orchestrationRepository.workLabels(orgId, [workId])).get(workId)?.teamId;
@@ -1178,9 +1193,55 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
     onTodoResolved: (event) => lifecycle.resolved(event),
     ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
-    ...(options.entryOutboxDelivery ? { outboxDelivery: options.entryOutboxDelivery } : {}),
+    outboxDelivery: options.entryOutboxDelivery ?? mail,
+    mailPreference: async (org, id) => (await personalSettingsRepo.getMemberPreference(org, id))?.mail,
     ...(options.entryClock ? { clock: options.entryClock } : {}),
   });
+  assembled.server.get(
+    '/api/entry/v1/mail/open',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'public',
+          summary: 'Validate a signed mail destination',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+        },
+      },
+    },
+    async (req, reply) => {
+      const grant = mail.verify(String((req.query as { token?: string }).token ?? ''), 'open');
+      if (!grant) return reply.code(403).send();
+      return { path: grant.path };
+    },
+  );
+  assembled.server.post(
+    '/api/entry/v1/mail/unsubscribe',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'public',
+          summary: 'One-click opt out for signed recipient and event',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+        },
+      },
+    },
+    async (req, reply) => {
+      const grant = mail.verify(String((req.body as { token?: string })?.token ?? ''), 'unsubscribe');
+      if (!grant || !grant.member || !grant.org) return reply.code(403).send();
+      const pref = (await todoNotificationService.listPreferences(grant.org, grant.member)).find(
+        (p) => p.eventType === grant.topic,
+      );
+      if (pref?.mandatory) return reply.code(403).send();
+      await todoNotificationService.upsertPreference({
+        orgId: grant.org,
+        memberId: grant.member,
+        actorId: grant.member,
+        eventType: grant.topic,
+        channels: (pref?.channels ?? ['workbench', 'feishu']).filter((c) => c !== 'email'),
+      });
+      return { ok: true };
+    },
+  );
   const entrySearchRepo = createEntrySearchRepository(entryDb);
   const tickets = (orgId: string, ids: string[]) => entrySearchRepo.ticketLabels!(orgId, ids);
   function workTicket(sourceEventKey: string, indexed: ReturnType<typeof externalTicketFields> | undefined) {
@@ -1237,6 +1298,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
   }
   registerEntryTodoNotificationRoutes(assembled.server, {
+    async isOrgAdmin(request) {
+      const a = request.fasrunPrincipal!;
+      return (await rbacRepo.listActiveRoleAssignments(a.orgId, a.memberId ?? a.principalId)).some(
+        (r) => r.scopeType === 'organization' && r.roleCode === 'org_admin',
+      );
+    },
+
     canViewTeam,
     visibleTeams: entryTeams,
     canManageTeam: (request, teamId) => allowedInScope(request, 'automation.manage', teamId),
@@ -2222,7 +2290,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
   hostPersonalSettingsRef.current = personalSettingsService;
+  async function onWelcome(orgId: string, memberId: string) {
+    await todoNotificationService
+      .createNotification({
+        orgId,
+        recipientMemberId: memberId,
+        topic: 'member.welcome',
+        severity: 'info',
+        title: '欢迎加入 Fasrun',
+        summary: '登录工作台完成启航设置',
+        urgent: true,
+        actorId: 'system',
+      })
+      .catch(() => logger.warn('Welcome notification failed'));
+  }
   const platformAdminService = createPlatformAdminService({
+    onWelcome,
+    sealMailSecret: mail.sealMailSecret,
+    sendTestMail: (recipient) => mail.sendTestMail(recipient),
     repository: platformAdminRepo,
     directoryRepository: identityDirectoryRepo,
     authzService: identityAuthzService,
@@ -2450,6 +2535,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
   });
   registerIdentityAdminRoutes(assembled.server, {
+    onWelcome,
+
     audit,
     authorizeAssignment: async (principal, permission) =>
       (
@@ -6707,6 +6794,82 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
     }
   };
+  let mailTimer: ReturnType<typeof setInterval> | undefined;
+  let mailing: Promise<void> | undefined;
+  const scanned = new Map<string, number>();
+  async function scanAccountWarnings(orgId: string) {
+    const now = Date.now();
+    if (now - (scanned.get(orgId) ?? 0) < 3600000) return;
+    const warn = async (memberId: string, topic: string, title: string, nodeCode?: string, certExpiresAt?: string) => {
+      const previous = await todoNotificationService.listNotifications({ orgId, recipientMemberId: memberId });
+      if (previous.some((n) => n.topic === topic && Date.parse(n.createdAt) > now - 86400000)) return;
+      await todoNotificationService.createNotification({
+        orgId,
+        actorId: 'system',
+        recipientMemberId: memberId,
+        topic,
+        title,
+        ...(nodeCode ? { nodeCode } : {}),
+        ...(certExpiresAt ? { certExpiresAt } : {}),
+        summary: '请登录工作台核查',
+        urgent: topic === 'security.account',
+        severity: 'warning',
+      });
+    };
+    const soon = (date: string, days = 14) => Date.parse(date) > now && Date.parse(date) - now <= days * 86400000;
+    for (const node of await environmentRepository.listNodes(orgId)) {
+      if (
+        node.ownerMemberId &&
+        !node.certRevokedAt &&
+        (node.status === 'offline' || soon(node.labels['fasrun.certExpiresAt'] ?? ''))
+      )
+        await warn(
+          node.ownerMemberId,
+          'environment.node',
+          '节点离线或证书即将过期',
+          node.nodeCode,
+          node.labels['fasrun.certExpiresAt'],
+        );
+    }
+    for (const user of await identityDirectoryRepo.listMembers(orgId)) {
+      if (
+        !user.deactivatedAt &&
+        (await personalSettingsRepo.listPersonalAccessTokens(orgId, user.id)).some(
+          (t) => !t.revokedAt && soon(t.expiresAt, 7),
+        )
+      )
+        await warn(user.id, 'security.account', '访问令牌即将到期');
+    }
+    scanned.set(orgId, now);
+  }
+  async function mailTick() {
+    const tenants = await platformAdminService.listOrganizations();
+    for (const orgId of new Set([
+      PLATFORM_ORG_ID,
+      ...tenants.filter((o) => o.status === 'active').map((o) => o.orgId),
+    ])) {
+      if (!mailTimer) return;
+      try {
+        const org = await identityDirectoryRepo.getOrganization(orgId);
+        if (!org || org.deactivatedAt || org.archivedAt) continue;
+        const roles = await rbacRepo.listAllActiveRoleAssignments(orgId);
+        await todoNotificationService.runReminderAndEscalationScan({
+          orgId,
+          requestId: newId('req'),
+          resolveOrgAdminIds: () =>
+            roles.filter((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin').map((a) => a.memberId),
+          resolveTeamLeadIds: (team) =>
+            roles
+              .filter((a) => a.scopeType === 'team' && a.scopeRefId === team && a.roleCode === 'team_lead')
+              .map((a) => a.memberId),
+        });
+        await todoNotificationService.dispatchPendingOutbox(orgId);
+        await scanAccountWarnings(orgId);
+      } catch {
+        logger.warn({ orgId }, 'Notification processing failed');
+      }
+    }
+  }
   const backend: Backend = {
     server: assembled.server,
     add: (feature) => assembled.add(feature),
@@ -6718,6 +6881,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         assertNonBypassRls(result.rows[0]);
       }
       await assembled.start();
+      const mailMs = Number(env['FASRUN_OUTBOX_INTERVAL_MS'] ?? 15000);
+      if (
+        (env['FASRUN_OUTBOX_ENABLED'] ?? String(env.NODE_ENV === 'production')) === 'true' &&
+        Number.isFinite(mailMs) &&
+        mailMs >= 1000 &&
+        !mailTimer
+      ) {
+        mailTimer = setInterval(() => {
+          mailing ??= mailTick()
+            .catch(() => logger.warn('Notification scan failed'))
+            .finally(() => {
+              mailing = undefined;
+            });
+        }, mailMs).unref();
+      }
       const tick = Number(env['FASRUN_CORE_SCHEDULE_TICK_MS'] ?? 30000);
       if (Number.isFinite(tick) && tick > 0 && !scheduleTimer) {
         scheduleTimer = setInterval(() => {
@@ -6754,6 +6932,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
     },
     stop: async () => {
+      clearInterval(mailTimer);
+      mailTimer = undefined;
+      await mailing;
       clearInterval(scheduleTimer);
       scheduleTimer = undefined;
       clearInterval(pollTimer);

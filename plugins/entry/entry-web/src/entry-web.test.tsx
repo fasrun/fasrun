@@ -308,7 +308,7 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       unmount();
     }
   });
-  it('shows three onboarding steps without a false alert for a quiet workspace', () => {
+  it('leaves onboarding to the portal without a false alert for a quiet workspace', () => {
     const onOpenQuickCreate = vi.fn(),
       onNavigate = vi.fn();
     const { container, unmount } = renderElement(
@@ -322,11 +322,7 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     );
     try {
       expect(container.querySelector('.hb-attention')).toBeNull();
-      const steps = container.querySelectorAll<HTMLButtonElement>('.hb-launch button');
-      expect(steps).toHaveLength(3);
-      act(() => steps.forEach((btn) => btn.click()));
-      expect(onNavigate.mock.calls).toEqual([['/repos'], ['/machines']]);
-      expect(onOpenQuickCreate).toHaveBeenCalledOnce();
+      expect(container.querySelector('.hb-launch')).toBeNull();
     } finally {
       unmount();
     }
