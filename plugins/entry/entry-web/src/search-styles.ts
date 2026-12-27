@@ -33,10 +33,11 @@ export const searchStyles = `
 .fr-advanced-search nav h2 {font-weight:500;color:var(--as-muted);font-size:12px;line-height:20px;margin:12px 0 2px;padding-inline:20px}
 .fr-advanced-search nav button {width:100%;justify-content:space-between;padding:0 20px;height:34px;border-radius:6px;white-space:nowrap}
 .fr-advanced-search nav button span {font-variant-numeric:tabular-nums;color:var(--as-muted);font-size:13px}
-.fr-advanced-search nav button:hover,.fr-advanced-search li button:hover {background:var(--fasrun-bg-subtle,#f6f8fb)}
+.fr-advanced-search nav button:hover {background:var(--fasrun-bg-subtle,#f6f8fb)}
 .fr-advanced-search nav button[aria-pressed=true] {background:var(--as-active);color:var(--as-accent);font-weight:500}
 .fr-advanced-search nav button[aria-pressed=true] span {color:inherit}
 .fr-advanced-search .as-results {overflow:auto;min-width:0;padding:0 20px}
+.fr-advanced-search .as-results-end {margin:0;padding:12px 0 20px;color:var(--as-muted);font-size:13px;line-height:21px}
 .fr-advanced-search ul {margin:0;padding:0;list-style:none}
 .fr-advanced-search li {border-bottom:1px solid var(--as-border)}
 .fr-advanced-search li button {flex-direction:column;align-items:stretch;width:100%;text-align:left;padding:15px 0;gap:5px;line-height:21px;overflow-wrap:anywhere}

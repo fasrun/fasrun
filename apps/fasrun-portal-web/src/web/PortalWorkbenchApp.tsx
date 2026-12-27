@@ -2553,9 +2553,10 @@ function Workspace({
     setPopup('');
     setCommandPaletteOpen(true);
   }
+  const notificationsActive = currentPath === '/notifications';
   function openNotifications() {
     setDrawerOpen(false);
-    shell.open('notifications');
+    if (!notificationsActive) shell.open('notifications');
   }
   const notificationsLabel = msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读');
   const sidebar = (
@@ -2606,10 +2607,11 @@ function Workspace({
         {!platformOnly && (
           <button
             type="button"
-            className="nav-item"
+            className={'nav-item sidebar-notifications' + (notificationsActive ? ' active' : '')}
+            aria-current={notificationsActive ? 'page' : undefined}
             data-testid="sidebar-notifications-btn"
             aria-label={notificationsLabel}
-            aria-expanded={panel === 'notifications'}
+            aria-expanded={notificationsActive ? undefined : panel === 'notifications'}
             data-shell-tip={mini ? notificationsLabel : undefined}
             onClick={openNotifications}
           >
@@ -2955,7 +2957,12 @@ function Workspace({
                 )}
               </div>
             )}
-            {toolbar === 'standard' && (
+            {notificationsActive && (
+              <div className="works-toolbar notifications-heading">
+                <h1>{msg('通知')}</h1>
+              </div>
+            )}
+            {!notificationsActive && toolbar === 'standard' && (
               <div className="topbar-inner">
                 <div className="topbar-breadcrumb">
                   <span className="breadcrumb-parent" data-testid="scope-switcher-label">

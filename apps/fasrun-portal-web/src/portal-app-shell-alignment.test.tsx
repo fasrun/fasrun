@@ -422,8 +422,14 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       click('sidebar-notifications-btn');
       const drawer = find('notifications-drawer')!;
       expect(drawer.dataset.layout).toBe('panel');
-      expect(drawer.querySelectorAll('nav button')).toHaveLength(2);
-      expect(drawer.querySelector('article button:last-of-type')?.textContent).toBe('前往关联页面');
+      expect(drawer.querySelectorAll('[role=tablist]')).toHaveLength(1);
+      expect(drawer.querySelector('nav')).toBeNull();
+      expect(drawer.querySelector('footer button:last-child')).toBe(find('view-all-notifications'));
+      const row = drawer.querySelector('article[data-unread="true"]')!;
+      expect(row.querySelector('time')?.textContent).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
+      expect(row.querySelector('header button')?.textContent).toBe('标为已读');
+      expect(row.querySelector('.fr-notice-link')?.getAttribute('title')).toBe('前往关联页面');
+      expect(row.querySelector('.fr-notice-link svg')).toBeTruthy();
       text('全部标为已读');
       expect(find('topbar-unread-badge')).toBeNull();
       expect(find('sidebar-unread-badge')).toBeNull();
@@ -529,9 +535,9 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       click('topbar-notifications-btn');
       const drawer = find('notifications-drawer')!;
       expect(drawer.dataset.size).toBe('notifications');
-      expect(drawer.querySelectorAll('nav button')).toHaveLength(3);
+      expect(drawer.querySelector('nav')).toBeNull();
       text('严重告警');
-      expect(drawer.querySelector('nav [aria-pressed=true]')?.textContent).toBe('严重告警');
+      expect(drawer.querySelector('header [aria-pressed=true]')?.textContent).toBe('严重告警');
     } finally {
       unmount();
     }

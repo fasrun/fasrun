@@ -428,6 +428,55 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     }
   });
 
+  it('groups the latest 200 notifications by date and scopes actions to the active category', () => {
+    const sample = buildMainOrgState().notifications[0]!;
+    const stamp = (day: number) => new Date(2026, 11, day, 12).toISOString();
+    const notifications = [
+      ...Array.from({ length: 200 }, (_, i) => ({ ...sample, id: 'w' + i, createdAt: stamp(1), topic: 'work.digest' })),
+      { ...sample, id: 'review', createdAt: stamp(2), topic: 'spec.pr_opened', readAt: null },
+      { ...sample, id: 'budget', createdAt: stamp(2), topic: 'todo.release_approval', readAt: null },
+    ];
+    const onReadTeam = vi.fn();
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light">
+        <NotificationsPage
+          state={{ notifications }}
+          actions={buildMockActions()}
+          onReadTeam={onReadTeam}
+          onNavigate={vi.fn()}
+        />
+      </FasrunThemeProvider>,
+    );
+    const click = (id: string) =>
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="' + id + '"]')!.click());
+    try {
+      expect(container.querySelectorAll('article')).toHaveLength(200);
+      expect([...container.querySelectorAll('h2')].map((e) => e.textContent)).toEqual([
+        '2026年12月2日',
+        '2026年12月1日',
+      ]);
+      expect(container.querySelector('footer')?.textContent).toContain('仅显示最近 200 条通知');
+      click('notification-tab-todo');
+      expect(container.querySelectorAll('article')).toHaveLength(1);
+      click('mark-all-notifications-read');
+      expect(onReadTeam).toHaveBeenCalledWith(['review']);
+      click('notification-tab-resource');
+      expect(container.querySelector('article')?.dataset.testid).toBe('notification-item-budget');
+      const filter = container.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="通知筛选"]')!;
+      expect(filter.textContent).toContain('全部通知 (1)');
+      act(() => filter.click());
+      const options = container.querySelectorAll<HTMLElement>('[role="option"]');
+      expect(options).toHaveLength(3);
+      act(() => options[1]!.click());
+      expect(filter.textContent).toContain('未读 (1)');
+      expect(container.querySelector('[role="listbox"]')).toBeNull();
+      click('notification-tab-account');
+      expect(container.textContent).toContain('暂无通知');
+    } finally {
+      unmount();
+    }
+  });
+
   it('renders B17 NotificationsPage with separated failed-channel warning badge and real B7 ContextAssistantDrawer', async () => {
     const state = buildMainOrgState();
     const actions = buildMockActions();
@@ -1397,16 +1446,24 @@ it('keeps advanced search counts and navigation in both the results and empty la
   const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
   try {
     expect(container.querySelector('mark')?.textContent).toBe('A[1]');
+    expect(container.querySelector('.as-results-end')?.textContent).toContain('权限限制');
     click('[data-testid="search-filter-repo"]');
     expect(container.querySelector('.as-empty')?.textContent).toContain('当前分类没有匹配结果');
+    expect(container.querySelector('.as-results-end')).toBeNull();
     expect(container.querySelector('[data-testid="search-filter-all"] span')?.textContent).toBe('1');
     click('.as-empty button');
     expect(container.querySelector('li strong')?.textContent).toBe('修复 A[1]');
     const input = container.querySelector<HTMLInputElement>('[data-testid="search-page-input"]')!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'missing');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const search = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    search('01');
+    expect(container.querySelector('li span mark')?.textContent).toBe('01');
+    expect(container.querySelectorAll('.as-results-end')).toHaveLength(1);
+    search('missing');
+    expect(container.querySelector('.as-results-end')).toBeNull();
     expect(container.querySelector('.as-empty')?.textContent).toContain('未找到匹配结果');
     expect(container.querySelector('[data-testid="search-filter-work"] span')?.textContent).toBe('0');
     click('.as-empty button');

@@ -2,8 +2,8 @@ import type { Runtime } from '../api/admin.js';
 import type { WorkbenchSummary } from '../api/portal-api.js';
 import { Fragment, useEffect, useState } from 'react';
 import { messages } from '../messages.js';
-import { useFasrunLocale, FASRUN_EDITION, ArrowRight, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
-import type { WorkbenchStateSnapshot } from '@fasrun/plugin-entry-web';
+import { useFasrunLocale, FASRUN_EDITION, ExternalLink, ChevronRight, ShellIcon, SlideOverDrawer } from '@fasrun/ui';
+import { useNotificationTabs, type WorkbenchStateSnapshot } from '@fasrun/plugin-entry-web';
 import type { OrchestrationStateSnapshot } from '@fasrun/plugin-orchestration-web';
 import type { EnvironmentNodesStateSnapshot } from '@fasrun/plugin-environment-web';
 import type { BudgetPolicyView } from '@fasrun/plugin-governance-web';
@@ -205,32 +205,13 @@ export function StatusBar({
   );
 }
 
-function Tabs({ titles, index, change }: { titles: string[]; index: number; change: (i: number) => void }) {
-  return (
-    <nav aria-label="切换分类">
-      {titles.map((name, i) => (
-        <button type="button" key={name} aria-pressed={index === i} onClick={() => change(i)}>
-          {name}
-        </button>
-      ))}
-    </nav>
-  );
-}
-function relativeTime(value: string, msg: (v: string) => string) {
+function notificationTime(value: string) {
   const date = new Date(value);
-  const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
-  if (!Number.isFinite(minutes)) return value;
-  if (minutes < 1) return msg('刚刚');
-  if (minutes < 60) return minutes + msg(' 分钟前');
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString())
-    return (
-      msg('昨天') + ' ' + String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0')
-    );
-  if (minutes < 1440) return Math.floor(minutes / 60) + msg(' 小时前');
-  return Math.floor(minutes / 1440) + msg(' 天前');
+  if (!Number.isFinite(date.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
 export function NotificationDrawer({
   admin,
   busy,
@@ -253,9 +234,10 @@ export function NotificationDrawer({
   navigate: (path: string) => void;
 }) {
   const msg = messages(useFasrunLocale());
-  const [index, change] = useState(0);
-  const list = state.notifications.filter((n) => index === 0 || (index === 1 ? !n.readAt : n.severity === 'error'));
-  const unread = state.notifications.filter((n) => !n.readAt);
+  const [criticalOnly, setCriticalOnly] = useState(false);
+  const items = admin && criticalOnly ? state.notifications.filter((n) => n.severity === 'error') : state.notifications;
+  const { tabs, selected, category, panelProps } = useNotificationTabs(items, true);
+  const unread = selected.filter((n) => !n.readAt);
   return (
     <SlideOverDrawer
       title={msg('通知中心')}
@@ -264,59 +246,75 @@ export function NotificationDrawer({
       testId="notifications-drawer"
       onClose={close}
       actions={
-        <button
-          className="fr-read-all"
-          type="button"
-          disabled={busy || !unread.length}
-          onClick={() => read(unread.map((n) => n.id))}
-        >
-          {msg('全部标为已读')}
-        </button>
+        admin && (
+          <button
+            type="button"
+            className="fr-critical-only"
+            aria-pressed={criticalOnly}
+            onClick={() => setCriticalOnly(!criticalOnly)}
+          >
+            {msg('严重告警')}
+          </button>
+        )
       }
     >
       <div className="fr-list fr-notifications">
-        <Tabs
-          titles={[
-            msg('全部 (') + state.notifications.length + ')',
-            msg('未读 (') + unread.length + ')',
-            ...(admin ? [msg('严重告警')] : []),
-          ]}
-          index={index}
-          change={change}
-        />
-        <section>
+        {tabs}
+        <section {...panelProps} key={category + criticalOnly}>
           {retry && (
             <button type="button" onClick={retry}>
               {msg('重新加载通知')}
             </button>
           )}
-          {!retry && !list.length && <p>{index === 1 ? msg('暂无未读通知') : msg('暂无通知')}</p>}
-          {list.map((n) => (
+          {!retry && !selected.length && <p>{msg('暂无通知')}</p>}
+          {selected.map((n) => (
             <article key={n.id} data-unread={!n.readAt}>
               <header>
-                <strong>{n.title}</strong>
-                <time dateTime={n.createdAt}>{relativeTime(n.createdAt, msg)}</time>
+                <span>{n.title}</span>
+                <time dateTime={n.createdAt}>{notificationTime(n.createdAt)}</time>
+                {!n.readAt && (
+                  <button type="button" disabled={busy} onClick={() => read([n.id])}>
+                    {msg('标为已读')}
+                  </button>
+                )}
               </header>
-              <p>{n.summary}</p>
-              {!n.readAt && (
-                <button type="button" disabled={busy} onClick={() => read([n.id])}>
-                  {msg('标为已读')}
-                </button>
-              )}
               <button
+                className="fr-notice-link"
                 type="button"
+                title={msg('前往关联页面')}
                 onClick={() => {
                   if (!n.readAt && !busy) read([n.id]);
                   if (n.workId && (canVisit ?? state.works?.some((w) => w.id === n.workId))) visit(n.workId);
                   else navigate('/notifications');
                 }}
               >
-                {msg('前往关联页面')}
-                <ArrowRight size={12} aria-hidden />
+                <span>
+                  <span className="fr-sr">{msg('前往关联页面')} </span>
+                  {n.summary || n.title}
+                </span>
+                <ExternalLink size={16} strokeWidth={2.5} aria-hidden="true" />
               </button>
             </article>
           ))}
         </section>
+        <footer>
+          <button
+            className="fr-read-all"
+            type="button"
+            disabled={busy || !unread.length}
+            onClick={() => read(unread.map((n) => n.id))}
+          >
+            {msg('全部标为已读')}
+          </button>
+          <button
+            type="button"
+            className="fr-all-notices"
+            data-testid="view-all-notifications"
+            onClick={() => navigate('/notifications')}
+          >
+            {msg('查看全部通知')} <ChevronRight size={15} aria-hidden="true" />
+          </button>
+        </footer>
       </div>
     </SlideOverDrawer>
   );

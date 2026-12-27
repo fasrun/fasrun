@@ -515,6 +515,12 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
               </ul>
             ))
           )}
+          {shown.length > 0 && (
+            <p className="as-results-end">
+              {selectedType === 'all' ? '已展示本次返回的全部搜索结果' : '已展示当前分类的搜索结果'}
+              ，部分内容可能因权限限制未显示。
+            </p>
+          )}
         </div>
       </div>
     </section>

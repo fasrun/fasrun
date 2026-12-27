@@ -69,6 +69,7 @@ it.each(['light', 'dark'] as const)(
       recipientMemberId: org.memberId,
       teamId: index === 2 ? 'team-b' : 'team-a',
       teamName: index === 2 ? '第二组' : '核心研发组',
+      topic: index === 1 ? 'environment.node' : 'work.digest',
       title: '订单更新 ' + id,
       summary: '已受理',
       workId: 'wrk_1',
@@ -1182,24 +1183,38 @@ it.each(['light', 'dark'] as const)(
       expect(get('topbar-notifications-btn')).toBeNull();
       await press(get('sidebar-notifications-btn'));
       const drawer = get('notifications-drawer')!;
-      expect(drawer.textContent).toContain('全部 (3)');
-      expect(drawer.textContent).toContain('未读 (2)');
+      expect(drawer.querySelector('nav')).toBeNull();
+      expect(get('notification-tab-all')?.querySelector('span')?.textContent).toBe('2');
+      expect(drawer.querySelectorAll('article')).toHaveLength(3);
+      expect(get('notification-tab-work')?.querySelector('span')?.textContent).toBe('1');
+      await press(get('notification-tab-resource'));
+      expect(drawer.querySelectorAll('article')).toHaveLength(1);
+      expect(drawer.textContent).toContain('订单更新 n2');
+      await press(get('notification-tab-all'));
       expect(drawer.textContent).not.toMatch(/外部组织私信|其他收件人/);
-      await press(drawer.querySelector<HTMLElement>('nav button:nth-child(2)'));
-      expect(drawer.querySelectorAll('article')).toHaveLength(2);
+      expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(2);
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
       expect(get('toast-stack')?.textContent).toContain('1 条通知更新失败');
-      expect(drawer.querySelectorAll('article')).toHaveLength(1);
+      expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(1);
       expect(get('sidebar-notifications-btn')?.getAttribute('aria-label')).toContain('1 条未读');
       failRead = false;
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
-      expect(drawer.textContent).toContain('暂无未读通知');
-      await render('/notifications');
+      expect(drawer.querySelectorAll('article[data-unread=true]')).toHaveLength(0);
+      expect(drawer.querySelectorAll('article')).toHaveLength(3);
+      expect(get('notification-tab-all')?.querySelector('span')?.textContent).toBe('0');
+      await press(get('view-all-notifications'));
+      expect(get('notifications-drawer')).toBeNull();
+      expect(el.querySelector('.notifications-heading h1')?.textContent).toBe('通知');
+      expect(get('sidebar-notifications-btn')?.getAttribute('aria-current')).toBe('page');
+      expect(get('sidebar-notifications-btn')?.classList.contains('active')).toBe(true);
       expect(get('page-notifications')?.textContent).toContain('第二组');
       await press(get('page-notifications')?.querySelector<HTMLElement>('[aria-label="通知范围"] button'));
+      await press(get('sidebar-notifications-btn'));
+      expect(get('notifications-drawer')).toBeNull();
+      expect(get('page-notifications')?.textContent).toContain('订单更新 n1');
       expect(get('page-notifications')?.textContent).not.toContain('第二组');
       expect(get('page-notifications')?.textContent).not.toMatch(/外部组织私信|其他收件人/);
-      expect(get('topbar-notifications-btn')?.getAttribute('aria-label')).toContain('0 条未读');
+      expect(get('sidebar-notifications-btn')?.getAttribute('aria-label')).toContain('0 条未读');
       await press(get('notif-save-n1'));
       await render('/notifications');
       expect(get('notif-save-n1')?.textContent).toBe('取消保存');

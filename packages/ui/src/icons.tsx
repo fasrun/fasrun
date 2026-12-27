@@ -33,6 +33,7 @@ export {
   ArrowDownUp,
   ArrowLeft,
   ArrowRight,
+  ExternalLink,
   Workflow,
   Shield,
   EllipsisVertical,
