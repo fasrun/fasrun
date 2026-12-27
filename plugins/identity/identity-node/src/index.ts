@@ -232,6 +232,7 @@ export interface ScopeService {
     readonly candidateOrgIds?: readonly string[];
   }): Promise<AccessibleScopesResponse>;
   resolveRequestScope(input: {
+    readonly serviceScope?: { readonly scopeType: 'organization' | 'team'; readonly scopeRefId: string };
     readonly principalId: string;
     readonly sourceOrgId?: string;
     readonly externalSubject?: string;

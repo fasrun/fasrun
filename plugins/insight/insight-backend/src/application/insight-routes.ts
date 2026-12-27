@@ -235,7 +235,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
 
-      const allowedTeamIds = options.resolveAllowedTeamIds
+      const grants = options.resolveAllowedTeamIds
         ? await options.resolveAllowedTeamIds({
             orgId: principal.orgId,
             principalId: principal.memberId ?? principal.principalId,
@@ -243,12 +243,16 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         : undefined;
 
       const query = request.query as { workId?: string; executionId?: string; teamId?: string; limit?: string };
+      const teamId = options.teamScope?.(request) ?? query.teamId;
+      if (teamId && ((query.teamId && teamId !== query.teamId) || (grants && !grants.includes(teamId))))
+        return reply.code(403).send({ code: 'identity.scope_forbidden' });
+      const allowedTeamIds = teamId ? [teamId] : grants;
       const limit = query.limit && Number.isFinite(Number(query.limit)) ? Number(query.limit) : undefined;
       const summary = await options.insightQueryService.getGateMetrics({
         orgId: principal.orgId,
         ...(query.workId ? { workId: query.workId } : {}),
         ...(query.executionId ? { executionId: query.executionId } : {}),
-        ...(query.teamId ? { teamId: query.teamId } : {}),
+        ...(teamId ? { teamId } : {}),
         ...(allowedTeamIds !== undefined ? { allowedTeamIds } : {}),
         ...(limit !== undefined ? { limit } : {}),
       });
@@ -284,7 +288,11 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const scope = await getScope(principal.orgId, principal.memberId ?? principal.principalId);
-          const q = request.query as UsageInsightQuery;
+          const requested = request.query as UsageInsightQuery;
+          const selected = options.teamScope?.(request);
+          if (selected && requested.teamId && selected !== requested.teamId)
+            return reply.code(403).send({ code: 'identity.scope_forbidden' });
+          const q = selected ? { ...requested, teamId: selected } : requested;
           const report = await usageService.queryUsageInsight({
             orgId: principal.orgId,
             query: {
@@ -319,7 +327,11 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         try {
           const actorId = principal.memberId ?? principal.principalId;
           const scope = await getScope(principal.orgId, actorId);
-          const body = (request.body ?? {}) as UsageInsightQuery;
+          const requested = (request.body ?? {}) as UsageInsightQuery;
+          const selected = options.teamScope?.(request);
+          if (selected && requested.teamId && selected !== requested.teamId)
+            return reply.code(403).send({ code: 'identity.scope_forbidden' });
+          const body = selected ? { ...requested, teamId: selected } : requested;
           const exported = await usageService.exportUsageInsightCsv({
             orgId: principal.orgId,
             query: {
@@ -434,6 +446,13 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const actorId = principal.memberId ?? principal.principalId;
+          const teamId = (request.body as { teamId?: unknown } | null)?.teamId;
+          const selected = options.teamScope?.(request);
+          if (teamId != null) {
+            const grants = await options.resolveAllowedTeamIds?.({ orgId: principal.orgId, principalId: actorId });
+            if (typeof teamId !== 'string' || (selected && selected !== teamId) || (grants && !grants.includes(teamId)))
+              return reply.code(403).send({ code: 'identity.scope_forbidden' });
+          }
           const claimed = (request.body as { orgId?: unknown } | null)?.orgId;
           if (claimed !== undefined && claimed !== principal.orgId)
             return reply.code(403).send({ code: 'identity.scope_forbidden' });

@@ -446,6 +446,7 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const payload = IndexArchivedDesignInputSchema.parse(request.body);
+          if (options.binding && !(await options.binding(await scope(request), payload.repo))) return missing(reply);
           const entry = await designIdxSvc.indexArchivedDesign({
             orgId: principal.orgId,
             payload,

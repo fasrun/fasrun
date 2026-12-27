@@ -228,6 +228,13 @@ let expectedScope: Record<string, string> = {};
 export function bindPortalScope(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>) {
   expectedScope = { 'x-fasrun-expected-org-id': session.orgId, 'x-fasrun-expected-team-id': session.teamId ?? '' };
 }
+export function scopedStreamUrl(path: string, session: Pick<PortalAuthSession, 'orgId' | 'teamId'>) {
+  const url = new URL(path, window.location.href);
+  if (url.origin !== window.location.origin) return path;
+  url.searchParams.set('_expectedOrg', session.orgId);
+  url.searchParams.set('_expectedTeam', session.teamId ?? '');
+  return url.href;
+}
 export const scopeChangedMessage = '工作空间已在其他标签页切换，请刷新当前页';
 async function request<T>(
   url: string,

@@ -834,6 +834,11 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     ).rejects.toMatchObject({ code: ErrorCodes.CONFLICT });
 
     // Deactivate & archive org; missing org throws 404
+    for (const method of ['deactivateOrganization', 'archiveOrganization'] as const) {
+      await expect(
+        platformService[method]({ orgId: PLATFORM_ORG_ID, actorId: 'mem_platform_admin', requestId: 'req-protected' }),
+      ).rejects.toThrow('Platform organization is protected');
+    }
     const deact = await platformService.deactivateOrganization({
       orgId: provisioned.organization.orgId,
       actorId: 'mem_platform_admin',

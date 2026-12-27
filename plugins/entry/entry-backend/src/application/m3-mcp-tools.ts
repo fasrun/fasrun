@@ -42,7 +42,7 @@ export function createM3EntryMcpTools(deps: {
           input['status'] === 'pending' || input['status'] === 'completed' || input['status'] === 'invalidated'
             ? input['status']
             : undefined;
-        const teamId = typeof input['teamId'] === 'string' ? input['teamId'] : undefined;
+        const teamId = ctx.teamId ?? (typeof input['teamId'] === 'string' ? input['teamId'] : undefined);
         const workId = typeof input['workId'] === 'string' ? input['workId'] : undefined;
         const items = await deps.todoNotificationService.listTodos({
           orgId: ctx.orgId,
@@ -52,17 +52,19 @@ export function createM3EntryMcpTools(deps: {
           ...(workId ? { workId } : {}),
         });
         return {
-          items: items.map((t) => ({
-            id: t.id,
-            workId: t.workId,
-            gateId: t.gateId,
-            teamId: t.teamId,
-            kind: t.kind,
-            title: t.title,
-            status: t.status,
-            escalationLevel: t.escalationLevel,
-            deadlineAt: t.deadlineAt,
-          })),
+          items: items
+            .filter((t) => !ctx.visibleTeamIds || ctx.visibleTeamIds.includes(t.teamId))
+            .map((t) => ({
+              id: t.id,
+              workId: t.workId,
+              gateId: t.gateId,
+              teamId: t.teamId,
+              kind: t.kind,
+              title: t.title,
+              status: t.status,
+              escalationLevel: t.escalationLevel,
+              deadlineAt: t.deadlineAt,
+            })),
           pendingCount: items.filter((t) => t.status === 'pending').length,
         };
       },
@@ -167,7 +169,7 @@ export function createM3SearchMcpTool(deps: { readonly searchService: UnifiedSea
       const entityTypes = Array.isArray(input['entityTypes'])
         ? (input['entityTypes'] as SearchEntityType[])
         : undefined;
-      const teamId = typeof input['teamId'] === 'string' ? input['teamId'] : undefined;
+      const teamId = ctx.teamId ?? (typeof input['teamId'] === 'string' ? input['teamId'] : undefined);
       const limit = typeof input['limit'] === 'number' ? input['limit'] : undefined;
       return deps.searchService.search({
         orgId: ctx.orgId,

@@ -47,6 +47,23 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
   const memberBearer = 't006-member-token';
   const otherOrgBearer = 't006-other-org-token';
 
+  const createWork = async (title: string, repo = 'xinghe/payment-svc') => {
+    const authRec = await coreHost.orchestrationRepository.insertWork({
+      orgId,
+      projectId: 'prj_pay',
+      sourceEventKey: `evt:${newId('evt')}`,
+      title,
+      status: 'front_running',
+      phase: 'front',
+      triggerMemberId: memberId,
+      authorizationRecordId: newId('auth'),
+      createdBy: memberId,
+      teamId,
+      repo,
+    });
+    return authRec.id;
+  };
+
   beforeAll(async () => {
     db = await createTestDatabase(inject('fasrunPostgres'));
     await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
@@ -176,6 +193,12 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
     expect(JSON.stringify(updatedBody.codeMap)).not.toContain('secrets/stripe.key');
 
     // Query via MCP knowledge.query_code_map
+    await coreHost.knowledgeService.upsertRepoSetting({
+      orgId,
+      actorId: memberId,
+      requestId: newId('req'),
+      payload: { repo: 'xinghe/payment-svc', teamId, autonomyLevel: 'L1' },
+    });
     const mcpRes = await coreHost.backend.server.inject({
       method: 'POST',
       url: '/api/entry/v1/mcp',
@@ -200,23 +223,6 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
     expect(mcpData?.modules[0]?.specReferences).toContain('TC-KNW-001');
 
     // Triage confidence recording & sorting (low -> medium -> high) without reducing gates
-
-    const createWork = async (title: string) => {
-      const authRec = await coreHost.orchestrationRepository.insertWork({
-        orgId,
-        projectId: 'prj_pay',
-        sourceEventKey: `evt:${newId('evt')}`,
-        title,
-        status: 'front_running',
-        phase: 'front',
-        triggerMemberId: memberId,
-        authorizationRecordId: newId('auth'),
-        createdBy: memberId,
-        teamId,
-        repo: 'xinghe/payment-svc',
-      });
-      return authRec.id;
-    };
 
     const wHigh = await createWork('High confidence tweak');
     const wLow = await createWork('Low confidence ambiguous ticket');
@@ -299,7 +305,7 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
           arguments: {
             sourceId: diagSource.id,
             query: 'CheckoutController',
-            workId: newId('wrk'),
+            workId: await createWork('诊断请求', 'xinghe/fasrun-demo'),
           },
         },
       },
@@ -377,7 +383,7 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
       url: '/api/knowledge/v1/retrospectives',
       headers: { authorization: `Bearer ${memberBearer}` },
       payload: {
-        workId: newId('wrk'),
+        workId: await createWork('Migrate CRM auth middleware', 'xinghe/legacy-crm'),
         repo: 'xinghe/legacy-crm',
         workTitle: 'Migrate CRM auth middleware',
         repairReasons: ['Missing migration-check validation'],

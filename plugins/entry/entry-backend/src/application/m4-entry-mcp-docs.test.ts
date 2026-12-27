@@ -27,6 +27,9 @@ function createM4McpTestHarness() {
   let seq = 0;
 
   const todoSvc = {
+    getTodo: vi.fn(() =>
+      Promise.resolve({ teamId: 'team_a', assigneeMemberIds: ['mem_dev'], escalatedToMemberIds: [] }),
+    ),
     listTodos: vi.fn(() =>
       Promise.resolve([
         {

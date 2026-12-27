@@ -218,6 +218,26 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     // =========================================================================
     // Part 1: TC-ID-001 (R-identity-007.S1) — Service accounts, token rotation/revocation, security boundaries & RLS
     // =========================================================================
+    const otherTeam = await directoryRepo.createTeam({
+      orgId: orgB.id,
+      name: 'Other team',
+      slug: 'foreign-team',
+      createdBy: 'sys',
+    });
+    for (const [route, payload] of [
+      ['members', { name: 'Invalid member', email: 'invalid@example.com', teamIds: [otherTeam.id] }],
+      ['roles/assign', { memberId: alice.id, roleCode: 'member', scopeType: 'team', scopeRefId: otherTeam.id }],
+      ['roles/assign', { memberId: orgBAdmin.id, roleCode: 'member', scopeType: 'team', scopeRefId: teamAlpha.id }],
+      ['service-accounts', { scopeType: 'team', scopeRefId: otherTeam.id, name: 'misbound-service' }],
+    ] as const) {
+      const res = await host.backend.server.inject({
+        method: 'POST',
+        url: '/api/identity/v1/' + route,
+        headers: authHeaders('tok-admin-a'),
+        payload,
+      });
+      expect(res.statusCode, res.body).toBe(403);
+    }
     const createSaRes = await host.backend.server.inject({
       method: 'POST',
       url: '/api/identity/v1/service-accounts',
@@ -296,6 +316,11 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       headers: authHeaders(issued.plaintextToken),
     });
     expect(saAboutRes.statusCode).toBe(200);
+    const switched = await host.backend.server.inject({
+      url: '/api/identity/v1/about',
+      headers: { ...authHeaders(issued.plaintextToken), 'x-fasrun-team-id': otherTeam.id },
+    });
+    expect(switched.statusCode).toBe(403);
     // Out-of-scope admin endpoint is forbidden for this token
     const saForbiddenRes = await host.backend.server.inject({
       method: 'GET',

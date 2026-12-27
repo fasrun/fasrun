@@ -94,7 +94,7 @@ describe('RBAC PostgreSQL integration (R-identity-003)', () => {
         memberId: alice.id,
         roleCode: 'platform_auditor',
         scopeType: 'platform',
-        scopeRefId: 'plt_01J00000000000000000000001',
+        scopeRefId: PLATFORM_ORG_ID,
         actorId: alice.id,
         requestId: 'req-assign-2',
       }),

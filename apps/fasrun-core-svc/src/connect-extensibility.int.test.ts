@@ -56,7 +56,8 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
 
   const orgId = newId('org');
   const otherOrgId = newId('org');
-  const adminMemberId = newId('usr');
+  const adminMemberId = newId('mem');
+  let teamId: string;
   const internalToken = `int-token-${randomBytes(12).toString('hex')}`;
   const webhookSigningSecret = `test-wh-key-${randomBytes(16).toString('hex')}`;
   const adminBearer = 'admin-e2e-token-t005';
@@ -76,6 +77,15 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
           slug: id.toLowerCase().replace('_', '-'),
           createdBy: 'sys',
         });
+      teamId = (await directory.createTeam({ orgId, name: 'Billing', slug: 'billing', createdBy: 'sys' })).id;
+      await directory.createMember({
+        orgId,
+        id: adminMemberId,
+        name: 'Billing maintainer',
+        email: 'billing@example.net',
+        createdBy: 'sys',
+      });
+      await directory.addMemberToTeam({ orgId, teamId, memberId: adminMemberId, createdBy: 'sys' });
     } finally {
       await tenantPool.end();
     }
@@ -330,7 +340,19 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
     ).rejects.toThrow(/media attachment/i);
 
     // 4. Evaluate external check via HTTP API & check pipeline: fail blocks merge with detailsUrl, pass allows merge
-    const workId = newId('wrk');
+    const { id: workId } = await coreHost.orchestrationRepository.insertWork({
+      orgId,
+      projectId: 'prj_billing',
+      sourceEventKey: newId('evt'),
+      title: 'Billing external checks',
+      status: 'front_running',
+      phase: 'front',
+      triggerMemberId: adminMemberId,
+      authorizationRecordId: newId('auth'),
+      createdBy: adminMemberId,
+      teamId,
+      repo: 'xinghe/billing-api',
+    });
     const failEvalRes = await coreHost.backend.server.inject({
       method: 'POST',
       url: '/api/connect/v1/external-checks/evaluate',
@@ -435,7 +457,7 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
     // 2. Call Open API POST /api/orchestration/v1/works TWICE with same Idempotency-Key
     const idemKey = 'ext-workflow-run-2026-001';
     const workPayload = {
-      teamId: newId('tm'),
+      teamId,
       projectId: 'prj_billing',
       repo: 'xinghe/billing-api',
       title: 'Automated release prep from external workflow',

@@ -65,14 +65,18 @@ export function registerEntryTodoNotificationRoutes(
         return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
       const teamId = scope ?? query.teamId;
       const mineOnly = query.mineOnly !== 'false';
+      const teams = !mineOnly ? await options.visibleTeams?.(request) : undefined;
+      if (teamId && teams && !teams.includes(teamId))
+        return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
       const memberId = principal.memberId ?? principal.principalId;
-      const items = await svc.listTodos({
+      const rows = await svc.listTodos({
         orgId: principal.orgId,
         ...(mineOnly ? { memberId } : {}),
         ...(teamId ? { teamId } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.workId ? { workId: query.workId } : {}),
       });
+      const items = teams ? rows.filter((t) => teams.includes(t.teamId)) : rows;
       const pendingCount = items.filter((item) => item.status === 'pending').length;
       const [decorated, capacity] = await Promise.all([
         options.decorateTodos?.(principal.orgId, items),
@@ -129,7 +133,7 @@ export function registerEntryTodoNotificationRoutes(
       const teamId = options.teamScope?.(request);
       if (!todo || (teamId && todo.teamId !== teamId))
         return reply.status(404).send({ status: 404, code: 'entry.todo_not_found' });
-      if (!todo.assigneeMemberIds.includes(actorId))
+      if (!todo.assigneeMemberIds.includes(actorId) && !todo.escalatedToMemberIds?.includes(actorId))
         return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
       const card = todo.decisionCard;
       const note = typeof effectiveAnswerText === 'string' ? effectiveAnswerText.trim() : '';

@@ -1,5 +1,5 @@
 // M5 MCP tools: `knowledge.query_code_map`, `knowledge.query_external_context`, and `spec.query_archived_designs` (SF-9 T006, D-6, R-knowledge-002, R-spec-010, TC-KNW-001, TC-KNW-003, TC-EXT-003).
-import type { McpToolDefinition } from '@fasrun/plugin-entry-common';
+import type { McpToolDefinition, McpToolExecutionContext } from '@fasrun/plugin-entry-common';
 import { z } from 'zod';
 
 export interface M5McpToolDependencies {
@@ -12,6 +12,7 @@ export interface M5McpToolDependencies {
       readonly symbolName?: string | undefined;
       readonly specRef?: string | undefined;
     },
+    ctx: McpToolExecutionContext,
   ) => Promise<{
     readonly repo: string;
     readonly branch: string;
@@ -38,6 +39,7 @@ export interface M5McpToolDependencies {
   }>;
 
   readonly queryExternalContext?: (input: {
+    readonly context: McpToolExecutionContext;
     readonly orgId: string;
     readonly sourceId: string;
     readonly operation: 'read' | 'write' | 'mutate' | 'delete' | 'update';
@@ -70,7 +72,8 @@ export interface M5McpToolDependencies {
   readonly queryArchivedDesigns?: (
     orgId: string,
     capability: string,
-    repo?: string,
+    repo: string | undefined,
+    ctx: McpToolExecutionContext,
   ) => Promise<
     readonly {
       readonly id: string;
@@ -146,13 +149,17 @@ export function createM5McpTools(deps: M5McpToolDependencies): readonly McpToolD
         ),
       }),
       execute(input, ctx) {
-        return queryFn(ctx.orgId, {
-          repo: String(input['repo']),
-          ...(typeof input['branch'] === 'string' ? { branch: input['branch'] } : {}),
-          ...(typeof input['modulePath'] === 'string' ? { modulePath: input['modulePath'] } : {}),
-          ...(typeof input['symbolName'] === 'string' ? { symbolName: input['symbolName'] } : {}),
-          ...(typeof input['specRef'] === 'string' ? { specRef: input['specRef'] } : {}),
-        });
+        return queryFn(
+          ctx.orgId,
+          {
+            repo: String(input['repo']),
+            ...(typeof input['branch'] === 'string' ? { branch: input['branch'] } : {}),
+            ...(typeof input['modulePath'] === 'string' ? { modulePath: input['modulePath'] } : {}),
+            ...(typeof input['symbolName'] === 'string' ? { symbolName: input['symbolName'] } : {}),
+            ...(typeof input['specRef'] === 'string' ? { specRef: input['specRef'] } : {}),
+          },
+          ctx,
+        );
       },
     });
   }
@@ -207,6 +214,7 @@ export function createM5McpTools(deps: M5McpToolDependencies): readonly McpToolD
             ? input['operation']
             : 'read';
         return queryCtxFn({
+          context: ctx,
           orgId: ctx.orgId,
           sourceId: String(input['sourceId']),
           operation: op,
@@ -266,7 +274,7 @@ export function createM5McpTools(deps: M5McpToolDependencies): readonly McpToolD
       async execute(input, ctx) {
         const capability = String(input['capability']);
         const repo = typeof input['repo'] === 'string' ? input['repo'] : undefined;
-        const items = await queryDesignsFn(ctx.orgId, capability, repo);
+        const items = await queryDesignsFn(ctx.orgId, capability, repo, ctx);
         return {
           capability,
           count: items.length,

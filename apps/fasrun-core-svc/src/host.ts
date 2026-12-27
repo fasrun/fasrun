@@ -1,3 +1,4 @@
+import type { McpToolExecutionContext } from '@fasrun/plugin-entry-common';
 import {
   referenceContext,
   saveFeishuExchange,
@@ -558,6 +559,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const verified = await hostServiceAccountServiceRef.current.verifyToken(credential);
       return {
         credentialKind: 'service',
+        serviceScope: { scopeType: verified.serviceAccount.scopeType, scopeRefId: verified.serviceAccount.scopeRefId },
         principalId: verified.serviceAccount.id,
         orgId: verified.serviceAccount.orgId,
         kind: 'service',
@@ -667,8 +669,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 if (input.principal.orgId !== PLATFORM_ORG_ID && PLATFORM_ONLY_PERMISSIONS.has(input.permission))
                   return { allowed: false, matchedRule: 'identity.platform_scope_required' };
                 if (input.principal.kind === 'service') {
+                  if (
+                    input.principal.serviceScope?.scopeType === 'team' &&
+                    input.scopeType &&
+                    (input.scopeType !== 'team' || input.scopeId !== input.principal.serviceScope.scopeRefId)
+                  )
+                    return { allowed: false, matchedRule: 'identity.scope_forbidden' };
                   if (input.permission === 'authenticated') return { allowed: true };
-                  if (APPROVAL_PERMISSIONS.has(input.permission)) {
+                  if (APPROVAL_PERMISSIONS.has(input.permission) || PLATFORM_ONLY_PERMISSIONS.has(input.permission)) {
                     return {
                       allowed: false,
                       matchedRule: 'identity.service_account_approval_scope_forbidden',
@@ -866,6 +874,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(options.webhookDurableWorkflowRunner ? { durableWorkflowRunner: options.webhookDurableWorkflowRunner } : {}),
   });
   registerConnectExtensibilityRoutes(assembled.server, {
+    async canEvaluate(request, workId, repo) {
+      const scope = await machineScope(request);
+      const work = await orchestrationRepository.findWorkById(scope.orgId, workId);
+      if (!work || work.repo !== repo || !canViewWork(work, scope)) return false;
+      const setting = await knowledgeRepo.getRepoSetting(scope.orgId, repo);
+      return !setting?.teamId || setting.teamId === work.teamId;
+    },
     prefix: '/api/connect/v1',
     externalCheckService,
     webhookSubscriptionService,
@@ -1099,9 +1114,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     directoryRepository: identityDirectoryRepo,
     rbacRepository: rbacRepo,
     audit,
-    listCandidateOrgIds:
-      options.listCandidateOrgIds ??
-      (async () => ((await hostPlatformAdminRef.current?.listOrganizations()) ?? []).map((o) => o.orgId)),
+    listCandidateOrgIds: async () => {
+      const tenants = options.listCandidateOrgIds
+        ? await options.listCandidateOrgIds()
+        : ((await hostPlatformAdminRef.current?.listOrganizations()) ?? []).map((o) => o.orgId);
+      return [...new Set([PLATFORM_ORG_ID, ...tenants])];
+    },
   });
   const productVersion = config.get('PRODUCT_VERSION');
   const distribution = registerCliDistribution(
@@ -1173,7 +1191,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   async function allowedInScope(
     request: FastifyRequest,
-    permission: 'automation.manage' | 'knowledge.edit' | 'merge.auto_rule' | 'work.view',
+    permission:
+      | 'automation.manage'
+      | 'knowledge.edit'
+      | 'merge.auto_rule'
+      | 'work.view'
+      | 'work.create'
+      | 'work.transfer'
+      | 'schedule.dispatch'
+      | 'budget.release'
+      | 'budget.manage'
+      | 'cost.view',
     teamId?: string | null,
   ) {
     const principal = request.fasrunPrincipal!;
@@ -1197,6 +1225,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   function entryTeams(request: FastifyRequest) {
     const p = request.fasrunPrincipal!;
+    if (p.serviceScope) return Promise.resolve(request.fasrunScope?.teamId ? [request.fasrunScope.teamId] : []);
     return entryTeamIds(p.orgId, p.memberId ?? p.principalId);
   }
   async function notificationTeams(orgId: string, workIds: string[]) {
@@ -1420,7 +1449,65 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: pluginGovernanceRepo,
     audit,
   });
+  async function budgetTeams(request: FastifyRequest) {
+    const p = request.fasrunPrincipal!;
+    if (p.serviceScope) return entryTeams(request);
+    const roles = await rbacRepo.listActiveRoleAssignments(p.orgId, p.memberId ?? p.principalId);
+    if (
+      roles.some(
+        (r) =>
+          r.scopeType === 'organization' &&
+          r.scopeRefId === p.orgId &&
+          (r.roleCode === 'budget_admin' || r.roleCode === 'org_admin'),
+      )
+    )
+      return undefined;
+    return (await machineTeams(p.orgId, p.memberId ?? p.principalId)).teams.map((t) => t.id);
+  }
+  async function releaseTeams(orgId: string, releases: readonly { id: string; workId: string }[]) {
+    const works = await orchestrationRepository.workLabels(
+      orgId,
+      releases.map((row) => row.workId),
+    );
+    const missing = releases.filter((row) => !works.has(row.workId));
+    const byGate = new Map<string, string>();
+    if (missing.length) {
+      const pending = await todoNotificationService.listTodos({ orgId });
+      const requestedWorks = new Map(missing.map((row) => [row.id, row.workId]));
+      for (const t of pending)
+        if (t.kind === 'release_approval' && requestedWorks.get(t.gateId) === t.workId) byGate.set(t.gateId, t.teamId);
+    }
+    return new Map(releases.map((row) => [row.id, works.get(row.workId)?.teamId ?? byGate.get(row.id) ?? null]));
+  }
+  async function canDecideRelease(request: FastifyRequest, teamId: string | null) {
+    const selected = request.fasrunScope?.teamId;
+    if (selected && selected !== teamId) return false;
+    const ids = await budgetTeams(request);
+    if (ids && (!teamId || !ids.includes(teamId))) return false;
+    return allowedInScope(request, 'budget.release', teamId);
+  }
   registerGovernanceRoutes(assembled.server, {
+    teamScope: (request) => request.fasrunScope?.teamId,
+    visibleTeams: budgetTeams,
+    canViewTeam: async (request, id) => (await machineScope(request)).visibleIds.includes(id),
+    releaseTeams,
+    canDecideRelease,
+    canManageBudget: async (request, kind, id) => {
+      const team = kind === 'team' ? id : null;
+      if (
+        team &&
+        !(await identityDirectoryRepo.listTeams(request.fasrunPrincipal!.orgId)).some(
+          (t) => t.id === team && !t.deactivatedAt,
+        )
+      )
+        return false;
+      return allowedInScope(request, 'budget.manage', team);
+    },
+    canEvaluate: async (request, workId, teamId) => {
+      const work = await orchestrationRepository.findWorkById(request.fasrunPrincipal!.orgId, workId);
+      return (!work || work.teamId === teamId) && allowedInScope(request, 'cost.view', teamId);
+    },
+
     prefix: '/api/governance/v1',
     budgetService: governanceBudgetService,
     securityPolicyService,
@@ -1541,7 +1628,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return { admin, teams: all.filter((t) => t.deactivatedAt === null && (admin || lead || ids.includes(t.id))) };
   }
   function canViewWork(
-    work: WorkRecord,
+    work: Pick<WorkRecord, 'teamId' | 'triggerMemberId'>,
     scope: { admin: boolean; teams: readonly { id: string }[]; teamId?: string | null | undefined; memberId: string },
   ) {
     if (scope.teamId && scope.teamId !== work.teamId) return false;
@@ -1561,7 +1648,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const { orgId } = principal,
       memberId = principal.memberId ?? principal.principalId,
       teamId = request.fasrunScope?.teamId;
-    const { admin, teams } = await machineTeams(orgId, memberId);
+    const { admin, teams } = principal.serviceScope
+      ? {
+          admin: false,
+          teams: (await identityDirectoryRepo.listTeams(orgId)).filter((t) => !t.deactivatedAt && teamId === t.id),
+        }
+      : await machineTeams(orgId, memberId);
     const visibleIds = teams.map((t) => t.id).filter((id) => !teamId || id === teamId);
     const visible = (n: ExecutionNodeRecord) =>
       !n.certRevokedAt &&
@@ -2198,6 +2290,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   const serviceAccountRepo = createServiceAccountRepository(identityDb);
   const serviceAccountService = createServiceAccountService({
+    isActiveTeam: async (orgId, teamId) =>
+      (await identityDirectoryRepo.listTeams(orgId)).some((t) => t.id === teamId && !t.deactivatedAt),
     repository: serviceAccountRepo,
     audit,
   });
@@ -3195,6 +3289,28 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
   }
   registerOrchestrationRoutes(assembled.server, {
+    async canWriteWorks(request, ids, permission) {
+      const scope = await machineScope(request);
+      const requested = (request.body as { teamId?: unknown } | undefined)?.teamId;
+      if (requested !== undefined && (typeof requested !== 'string' || !scope.visibleIds.includes(requested)))
+        return false;
+      const rows = await orchestrationRepository.workLabels(scope.orgId, ids);
+      const teams = new Set<string | null>();
+      for (const id of ids) {
+        const work = rows.get(id);
+        if (!work || (requested !== undefined && requested !== work.teamId) || !canViewWork(work, scope)) return false;
+        teams.add(work.teamId ?? null);
+      }
+      for (const team of teams) if (!(await allowedInScope(request, permission, team))) return false;
+      return true;
+    },
+    async canRelease(request, releaseId) {
+      const orgId = request.fasrunPrincipal!.orgId;
+      const release = await governanceRepo.findBudgetReleaseById(orgId, releaseId);
+      if (!release) return false;
+      return canDecideRelease(request, (await releaseTeams(orgId, [release])).get(releaseId) ?? null);
+    },
+
     workSummaries,
     async relatedWorkIds(orgId, q, teams) {
       const [runs, tickets] = await Promise.all([
@@ -3205,8 +3321,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     async workListScope(request) {
       const { orgId, memberId, principalId } = request.fasrunPrincipal!;
-      const { admin, teams } = await machineTeams(orgId, memberId ?? principalId);
-      const teamId = request.fasrunScope?.teamId;
+      const { admin, teams, teamId } = await machineScope(request);
       const visibleTeamIds = admin ? undefined : teams.map((t) => t.id).sort();
       // Invalidate cached continuation pages even if the first page boundary did not move.
       const scopeVersion = createHash('sha256')
@@ -3901,6 +4016,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return { cache, binding, excluded };
   }
   registerM5KnowledgeRoutes(assembled.server, {
+    canEdit: (request) => allowedInScope(request, 'knowledge.edit', null),
+    async visibleWorkIds(request, ids, repo) {
+      const scope = await machineScope(request);
+      const queryTeam = (request.query as { teamId?: string }).teamId;
+      const bodyTeam = (request.body as { teamId?: string } | undefined)?.teamId;
+      for (const id of [queryTeam, bodyTeam])
+        if (id && !scope.visibleIds.includes(id)) throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
+      if (queryTeam && bodyTeam && queryTeam !== bodyTeam)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
+      const teamId = scope.teamId ?? queryTeam ?? bodyTeam;
+      const rows = await orchestrationRepository.workLabels(scope.orgId, ids);
+      return new Set(
+        [...rows]
+          .filter(([, work]) => (!repo || work.repo === repo) && canViewWork(work, { ...scope, teamId }))
+          .map(([id]) => id),
+      );
+    },
     redact: (text) => redactNodeText(text),
     async checkRepo(request, repo, write) {
       const { cache, binding, excluded } = await trunkScope(request, repo);
@@ -5927,16 +6059,45 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   );
 
   const mcpTimelineEvents: McpTimelineEvent[] = [];
+  type ToolContext = McpToolExecutionContext;
+  function mcpCanView(work: WorkRecord, ctx: ToolContext) {
+    return canViewWork(work, {
+      memberId: ctx.principalId,
+      teamId: ctx.teamId,
+      admin: ctx.visibleTeamIds === undefined,
+      teams: ctx.visibleTeamIds?.map((id) => ({ id })) ?? [],
+    });
+  }
+  async function mcpWork(id: string, ctx: ToolContext) {
+    const work = await orchestrationRepository.findWorkById(ctx.orgId, id);
+    if (!work || !mcpCanView(work, ctx)) throw new FasrunError(ErrorCodes.FORBIDDEN, 'Work outside MCP scope');
+    return work;
+  }
+  async function mcpRepos(ctx: ToolContext) {
+    if (!ctx.teamId && !ctx.visibleTeamIds) return undefined;
+    const ids = ctx.teamId ? [ctx.teamId] : ctx.visibleTeamIds!;
+    return new Set(
+      (await knowledgeRepo.listRepoSettings(ctx.orgId))
+        .filter((r) => r.teamId && ids.includes(r.teamId))
+        .map((r) => r.repo),
+    );
+  }
   const mcpToolRegistry = createMcpToolRegistry();
   for (const tool of createM1McpTools({
     workbenchBaseUrl,
     startWork: async (input, ctx) => {
       const isServiceAccount = ctx.principalId.startsWith('sac_') || ctx.principalId.startsWith('svc_');
-      const memberTeams = isServiceAccount
-        ? []
-        : await identityDirectoryRepo.listTeamsForMember(ctx.orgId, ctx.principalId);
-      const teamId = input.teamId ?? memberTeams[0]?.id ?? ctx.orgId;
-      const repo = input.repo ?? `org/${input.projectId}`;
+      const requestedTeam = input.teamId ?? ctx.teamId;
+      const active = (await identityDirectoryRepo.listTeams(ctx.orgId)).filter(
+        (t) => !t.deactivatedAt && (!ctx.visibleTeamIds || ctx.visibleTeamIds.includes(t.id)),
+      );
+      const teamId = requestedTeam ?? active[0]?.id;
+      if (!teamId || (ctx.teamId && ctx.teamId !== teamId) || !active.some((t) => t.id === teamId))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid MCP work team');
+      const repo = input.repo ?? 'org/' + input.projectId;
+      const binding = await knowledgeRepo.getRepoSetting(ctx.orgId, repo);
+      if (binding?.teamId && binding.teamId !== teamId)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Repository outside team');
       const idempotencyKey = mcpRequestMetaStore.getStore()?.idempotencyKey;
       const created = await teamOrchestrationService.createWorkFromWorkbench({
         orgId: ctx.orgId,
@@ -5978,11 +6139,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return toMcpWorkSummary(created.work)!;
     },
     getWork: async (workId, ctx) => {
-      const found = await orchestrationRepository.findWorkById(ctx.orgId, workId);
+      const found = await mcpWork(workId, ctx);
       return toMcpWorkSummary(found);
     },
     listWorks: async (opts, ctx) => {
-      const works = await orchestrationRepository.listWorks(ctx.orgId);
+      const works = (await orchestrationRepository.listWorks(ctx.orgId)).filter((w) => mcpCanView(w, ctx));
       const items = works.slice(0, opts.limit).map((w) => toMcpWorkSummary(w)!);
       return {
         items,
@@ -5990,16 +6151,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         hasMore: works.length > opts.limit,
       };
     },
-    answerQuestion: (input, ctx) =>
-      Promise.resolve({
+    answerQuestion: async (input, ctx) => {
+      await mcpWork(input.workId, ctx);
+      return {
         workId: input.workId,
         questionId: input.questionId,
         recorded: true,
         actorDisplay: ctx.actorDisplay,
-      }),
+      };
+    },
     getSpecLayer: async (specLayerId, ctx) => {
       const layer = await specRepo.findSpecLayerById(ctx.orgId, specLayerId);
       if (!layer) return null;
+      const work = await mcpWork(layer.workId, ctx);
+      const repos = await mcpRepos(ctx);
+      if (repos && (!work.repo || !repos.has(work.repo)))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Specification outside repository scope');
       return {
         id: layer.id,
         workId: layer.workId,
@@ -6013,6 +6180,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     readDataRef: async (dataRef, ctx) => {
       const obj = await orchestrationRepository.findDataObjectByRef(ctx.orgId, dataRef);
       if (!obj) return null;
+      if (
+        obj.isExcluded ||
+        !obj.workId ||
+        (obj.readScope.length && !obj.readScope.some((key) => ['org', 'mcp', ctx.principalId].includes(key)))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Restricted data reference');
+      await mcpWork(obj.workId, ctx);
       const meta = obj.workId ? mcpWorkTicketMetadata.get(obj.workId) : undefined;
       return {
         dataRef: obj.dataRef,
@@ -6045,8 +6219,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   for (const tool of createM4McpTools({
     todoNotificationService,
     docsService,
-    listGuidelines: async (orgId) => {
-      const items = await knowledgeService.listGuidelines(orgId);
+    listGuidelines: async (orgId, ctx) => {
+      const items = (await knowledgeService.listGuidelines(orgId)).filter(
+        (g) =>
+          g.teamId === null ||
+          (ctx.teamId ? g.teamId === ctx.teamId : !ctx.visibleTeamIds || ctx.visibleTeamIds.includes(g.teamId)),
+      );
       return items.map((g) => ({
         id: g.id,
         title: g.title,
@@ -6054,8 +6232,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         status: 'active',
       }));
     },
-    listSpecDrifts: async (orgId) => {
-      const items = await specDriftDetectionService.listDrifts(orgId);
+    listSpecDrifts: async (orgId, ctx) => {
+      const repos = await mcpRepos(ctx);
+      const items = (await specDriftDetectionService.listDrifts(orgId)).filter((d) => !repos || repos.has(d.repo));
       return items.map((d) => ({
         id: d.id,
         source: d.sourceKind,
@@ -6068,9 +6247,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     mcpToolRegistry.registerMcpTool(tool);
   }
   for (const tool of createM5McpTools({
-    queryCodeMap: (orgId, query) => codeMapService.queryCodeMap(orgId, query),
-    queryExternalContext: (input) =>
-      contextSourceService.queryContext({
+    queryCodeMap: async (orgId, query, ctx) => {
+      const repos = await mcpRepos(ctx);
+      if (repos && !repos.has(query.repo)) throw new FasrunError(ErrorCodes.FORBIDDEN, 'Repository outside MCP scope');
+      return codeMapService.queryCodeMap(orgId, query);
+    },
+    queryExternalContext: async (input) => {
+      if (input.workId) await mcpWork(input.workId, input.context);
+      return contextSourceService.queryContext({
         orgId: input.orgId,
         payload: {
           sourceId: input.sourceId,
@@ -6082,9 +6266,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         },
         actorId: input.actorId,
         requestId: input.requestId,
-      }),
-    queryArchivedDesigns: (orgId, capability, repo) =>
-      archivedDesignIndexService.queryByCapability(orgId, capability, repo ? { repo } : undefined),
+      });
+    },
+    queryArchivedDesigns: async (orgId, capability, repo, ctx) => {
+      const repos = await mcpRepos(ctx);
+      if (repo && repos && !repos.has(repo))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Repository outside MCP scope');
+      return (
+        await archivedDesignIndexService.queryByCapability(orgId, capability, repo ? { repo } : undefined)
+      ).filter((d) => !repos || repos.has(d.repo));
+    },
   })) {
     mcpToolRegistry.registerMcpTool(tool);
   }
@@ -6128,7 +6319,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         principalId: input.principal.principalId,
         ...(input.principal.kind ? { principalKind: input.principal.kind } : {}),
         permission: input.permission,
-        scope: { orgId: input.principal.orgId },
+        scope: {
+          orgId: input.principal.orgId,
+          ...(input.scopeType === 'team' && input.scopeId ? { teamId: input.scopeId } : {}),
+        },
         requestId: newId('req'),
       });
       return {
@@ -6160,6 +6354,30 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     workbenchBaseUrl,
     installErrorHandler: false,
     ...(productVersion ? { serverVersion: productVersion } : {}),
+    async resolveScope(principal, teamId, requestId) {
+      const { orgId, serviceScope } = principal;
+      const principalId = principal.memberId ?? principal.principalId;
+      if (teamId || serviceScope) {
+        try {
+          await scopeService.resolveRequestScope({
+            principalId,
+            sourceOrgId: orgId,
+            targetOrgId: orgId,
+            targetTeamId: teamId,
+            requestId,
+            ...(serviceScope ? { serviceScope } : {}),
+          });
+        } catch {
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid MCP team', { problemCode: 'identity.scope_forbidden' });
+        }
+      }
+      const visible = serviceScope ? undefined : await entryTeamIds(orgId, principalId);
+      if (teamId && visible && !visible.includes(teamId))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Team outside MCP scope', {
+          problemCode: 'identity.scope_forbidden',
+        });
+      return { teamId, visibleTeamIds: teamId ? [teamId] : visible };
+    },
     resolveClientId: (principal) => principal.clientId,
     onTimelineEvent: async (evt) => {
       mcpTimelineEvents.push(evt);

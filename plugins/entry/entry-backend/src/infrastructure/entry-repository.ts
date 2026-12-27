@@ -149,6 +149,7 @@ export interface EntryTodoNotificationRepository {
   }): Promise<TodoItem>;
   getTodoById(orgId: string, todoId: string): Promise<TodoItem | undefined>;
   listTodos(input: {
+    readonly gateId?: string;
     readonly orgId: string;
     readonly teamId?: string;
     readonly status?: TodoStatus;
@@ -319,6 +320,7 @@ export function createEntryTodoNotificationRepository(
         const conditions = [eq(todoItem.orgId, input.orgId)];
         if (input.teamId) conditions.push(eq(todoItem.teamId, input.teamId));
         if (input.status) conditions.push(eq(todoItem.status, input.status));
+        if (input.gateId) conditions.push(eq(todoItem.gateId, input.gateId));
         if (input.workId) conditions.push(eq(todoItem.workId, input.workId));
         const rows = await tx
           .select()

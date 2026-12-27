@@ -57,6 +57,12 @@ export interface McpClientAccessVerificationResult {
 }
 
 export interface MountStatelessMcpOptions {
+  readonly resolveScope?: (
+    principal: AuthenticatedPrincipal,
+    teamId: string | null,
+    requestId: string,
+  ) => Promise<{ teamId: string | null; visibleTeamIds: readonly string[] | undefined }>;
+
   readonly toolRegistry: McpToolRegistry;
   readonly auth: AuthService;
   readonly audit?: AuditService;
@@ -230,6 +236,8 @@ function buildWebRequest(
 }
 
 function createPerRequestMcpServer(params: {
+  readonly teamId: string | null;
+  readonly visibleTeamIds: readonly string[] | undefined;
   readonly serverName: string;
   readonly serverVersion: string;
   readonly allowedTools: readonly McpToolDefinition[];
@@ -307,13 +315,20 @@ function createPerRequestMcpServer(params: {
       );
     }
 
+    const requestedTeam = rawArgs['teamId'];
+    if (
+      typeof requestedTeam === 'string' &&
+      ((params.teamId && params.teamId !== requestedTeam) ||
+        (params.visibleTeamIds && !params.visibleTeamIds.includes(requestedTeam)))
+    )
+      return buildToolErrorResult('identity.scope_forbidden', 'Team is outside the current scope', {});
     // 2) RBAC authorization check shared with HTTP (R-entry-002).
     if (params.auth.authorize) {
       const decision = await params.auth.authorize({
         principal: params.principal,
         permission: tool.permission,
-        scopeType: 'organization',
-        scopeId: params.principal.orgId,
+        scopeType: params.teamId ? 'team' : 'organization',
+        scopeId: params.teamId ?? params.principal.orgId,
       });
       if (!decision.allowed) {
         await recordMcpAuditAndTimeline(params, {
@@ -364,8 +379,16 @@ function createPerRequestMcpServer(params: {
 
     // 5) Execute tool handler with full delegated execution context.
     const ctx: McpToolExecutionContext = {
+      teamId: params.teamId,
+      // An organization token may target an active team for intake without gaining a directory-wide read grant.
+      visibleTeamIds:
+        params.principal.serviceScope?.scopeType === 'organization' &&
+        !params.teamId &&
+        tool.name !== 'orchestration.start_work'
+          ? []
+          : params.visibleTeamIds,
       orgId: params.principal.orgId,
-      principalId: params.principal.principalId,
+      principalId: params.principal.memberId ?? params.principal.principalId,
       actorDisplay,
       ...(params.principal.clientName ? { oauthClientName: params.principal.clientName } : {}),
       permissions: [tool.permission],
@@ -519,6 +542,17 @@ export function mountStatelessMcpRoutes(server: FastifyInstance, initialOptions:
       );
     }
 
+    const requested = request.headers['x-fasrun-team-id'];
+    const locked = principal.serviceScope?.scopeType === 'team' ? principal.serviceScope.scopeRefId : null;
+    if (
+      requested !== undefined &&
+      (typeof requested !== 'string' || !requested.trim() || (locked && requested !== locked) || !options.resolveScope)
+    )
+      throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid MCP team');
+    const scope = (await options.resolveScope?.(principal, locked ?? requested ?? null, request.id)) ?? {
+      teamId: locked,
+      visibleTeamIds: locked ? [locked] : undefined,
+    };
     // 3b) Enforce pre-registered MCP client check & allowedGroups when authenticated via third-party OAuth client (R-entry-007.S1).
     const resolvedClientId = options.resolveClientId?.(principal) ?? principal.clientName;
     if (options.verifyMcpClientAccess && resolvedClientId && !FIRST_PARTY_CLIENT_IDS.has(resolvedClientId)) {
@@ -678,6 +712,7 @@ export function mountStatelessMcpRoutes(server: FastifyInstance, initialOptions:
       enableJsonResponse: true,
     });
     const mcpServer = createPerRequestMcpServer({
+      ...scope,
       serverName,
       serverVersion,
       allowedTools,

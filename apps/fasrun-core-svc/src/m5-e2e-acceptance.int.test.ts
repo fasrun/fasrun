@@ -1130,10 +1130,16 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
 
     // A bound repository accepts only a default-branch connector snapshot.
     expect((await updateMap(saWorkPayload.repo)).statusCode).toBe(403);
-    // Exercise the original M5 offline import and MCP query on a separate, unbound fixture.
+    // Import offline before binding the repository to the team that will query it via MCP.
     const offlineRepo = 'xinghe/billing-offline';
     const cmRes = await updateMap(offlineRepo);
     expect(cmRes.statusCode).toBe(200);
+    await coreHost.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: orgAdmin.id,
+      requestId: newId('req'),
+      payload: { repo: offlineRepo, teamId: teamProduct.id, autonomyLevel: 'L1' },
+    });
     const mcpCmRes = await server.inject({
       method: 'POST',
       url: '/api/entry/v1/mcp',
@@ -1159,7 +1165,7 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
     const regDiagRes = await server.inject({
       method: 'POST',
       url: '/api/knowledge/v1/context-sources',
-      headers: { authorization: 'Bearer tok-team-lead' },
+      headers: { authorization: 'Bearer tok-org-admin' },
       payload: {
         name: 'Prod Error Diagnostics',
         sourceKind: 'diagnostic_errors',
@@ -1218,7 +1224,7 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
       headers: { authorization: 'Bearer tok-team-lead' },
       payload: {
         workId: saWork1Body.work.id,
-        repo: 'xinghe/legacy-erp',
+        repo: saWorkPayload.repo,
         workTitle: 'M5 E2E Archive Retrospective',
         repairReasons: ['Missing RLS negative test'],
         clarificationQuestions: ['Confirm rounding rule'],

@@ -201,6 +201,23 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Organization inactive', {
           problemCode: 'identity.organization_inactive',
         });
+      const service = input.serviceScope;
+      if (service) {
+        const teamId = service.scopeType === 'team' ? service.scopeRefId : (input.targetTeamId ?? null);
+        if (
+          input.sourceOrgId !== input.targetOrgId ||
+          (service.scopeType === 'organization' && service.scopeRefId !== input.targetOrgId) ||
+          (input.targetTeamId && input.targetTeamId !== teamId) ||
+          (teamId &&
+            !(await options.directoryRepository.listTeams(input.targetOrgId)).some(
+              (t) => t.id === teamId && !t.deactivatedAt,
+            ))
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid service account scope', {
+            problemCode: 'identity.scope_forbidden',
+          });
+        return { orgId: input.targetOrgId, memberId: input.principalId, roles: [], teamId };
+      }
       const effectiveSubject = await inferExternalSubject(input.sourceOrgId, input.principalId, input.externalSubject);
 
       const memberRecord = await resolveMemberInOrg(
@@ -318,13 +335,14 @@ export function installRequestScopeHook(server: FastifyInstance, scopeService: S
 
     const requestedOrgId = readSingleHeader(request, FASRUN_ORG_HEADER);
     const requestedTeamId = readSingleHeader(request, FASRUN_TEAM_HEADER);
-    if (!requestedOrgId && !requestedTeamId) return;
+    if (!requestedOrgId && !requestedTeamId && !principal.serviceScope) return;
 
     const targetOrgId = requestedOrgId ?? principal.orgId;
     checkCredentialOrg(principal, targetOrgId);
     const resolved = await scopeService.resolveRequestScope({
       principalId: principal.principalId,
       sourceOrgId: principal.orgId,
+      ...(principal.serviceScope ? { serviceScope: principal.serviceScope } : {}),
       targetOrgId,
       ...(requestedTeamId ? { targetTeamId: requestedTeamId } : {}),
       requestId: String(request.id),
@@ -375,12 +393,13 @@ export function installScopeAwareAuthGuard(
     const requestedOrgId = readSingleHeader(request, FASRUN_ORG_HEADER);
     const requestedTeamId = readSingleHeader(request, FASRUN_TEAM_HEADER);
 
-    if (requestedOrgId || requestedTeamId) {
+    if (requestedOrgId || requestedTeamId || principal.serviceScope) {
       const targetOrgId = requestedOrgId ?? principal.orgId;
       checkCredentialOrg(principal, targetOrgId);
       const resolved = await deps.scopeService.resolveRequestScope({
         principalId: principal.principalId,
         sourceOrgId: principal.orgId,
+        ...(principal.serviceScope ? { serviceScope: principal.serviceScope } : {}),
         targetOrgId,
         ...(requestedTeamId ? { targetTeamId: requestedTeamId } : {}),
         requestId: String(request.id),

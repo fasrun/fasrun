@@ -184,6 +184,7 @@ export interface OnboardingAndRetrospectiveService {
   }): Promise<KnowledgeChangeProposalRecord>;
 
   runWeeklyRetrospective(input: {
+    visibleWorkIds?: ((ids: readonly string[]) => Promise<ReadonlySet<string>>) | undefined;
     readonly orgId: string;
     readonly payload?: RunWeeklyRetrospectiveInput | undefined;
     readonly actorId: string;
@@ -587,11 +588,16 @@ export function createOnboardingAndRetrospectiveService(
         ? new Date(parsed.periodStart)
         : new Date(endDate.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-      const retros = await options.repository.listRetrospectives(input.orgId, {
+      const allRetros = await options.repository.listRetrospectives(input.orgId, {
         periodStart: startDate,
         periodEnd: endDate,
       });
-      const pendingProposals = await options.repository.listChangeProposals(input.orgId, 'proposed');
+      const proposals = await options.repository.listChangeProposals(input.orgId, 'proposed');
+      const visible = await input.visibleWorkIds?.([
+        ...new Set([...allRetros.map((r) => r.workId), ...proposals.flatMap((p) => (p.workId ? [p.workId] : []))]),
+      ]);
+      const retros = visible ? allRetros.filter((r) => visible.has(r.workId)) : allRetros;
+      const pendingProposals = visible ? proposals.filter((p) => p.workId && visible.has(p.workId)) : proposals;
 
       const reasonCounts = new Map<string, number>();
       let evalCandidateCount = 0;

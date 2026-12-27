@@ -22,6 +22,8 @@ import type { ExternalContextSourceService } from './context-source-service.js';
 import type { OnboardingAndRetrospectiveService } from './onboarding-retrospective-service.js';
 
 export interface RegisterM5KnowledgeRoutesOptions {
+  canEdit?(request: FastifyRequest): Promise<boolean>;
+  visibleWorkIds?(request: FastifyRequest, ids: readonly string[], repo?: string): Promise<ReadonlySet<string>>;
   trunk?: (
     request: FastifyRequest,
     input: { repo: string; gateTimeoutHours?: number | undefined },
@@ -224,6 +226,8 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
+          if (options.canEdit && !(await options.canEdit(request)))
+            return reply.code(403).send({ code: 'identity.forbidden' });
           const payload = RegisterContextSourceInputSchema.parse(request.body);
           const source = await ctxSvc.registerSource({
             orgId: principal.orgId,
@@ -334,9 +338,14 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         const q = request.query as { evalCandidateOnly?: string };
-        const items = await svc.listRetrospectives(principal.orgId, {
+        const rows = await svc.listRetrospectives(principal.orgId, {
           ...(q.evalCandidateOnly === 'true' ? { evalCandidateOnly: true } : {}),
         });
+        const visible = await options.visibleWorkIds?.(
+          request,
+          rows.map((r) => r.workId),
+        );
+        const items = visible ? rows.filter((r) => visible.has(r.workId)) : rows;
         return reply.status(200).send({ items, count: items.length });
       },
     );
@@ -357,6 +366,11 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const payload = CreateRetrospectiveInputSchema.parse(request.body);
+          if (
+            options.visibleWorkIds &&
+            !(await options.visibleWorkIds(request, [payload.workId], payload.repo)).has(payload.workId)
+          )
+            return reply.code(403).send({ code: 'identity.forbidden' });
           const result = await svc.createArchiveRetrospective({
             orgId: principal.orgId,
             payload,
@@ -387,6 +401,11 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         try {
           const params = request.params as { id: string };
           const payload = MarkEvalCandidateInputSchema.parse(request.body);
+          if (options.visibleWorkIds) {
+            const row = (await svc.listRetrospectives(principal.orgId, {})).find((r) => r.id === params.id);
+            if (!row || !(await options.visibleWorkIds(request, [row.workId], row.repo)).has(row.workId))
+              return reply.code(403).send({ code: 'identity.forbidden' });
+          }
           const retrospective = await svc.markEvalCandidate({
             orgId: principal.orgId,
             retrospectiveId: params.id,
@@ -418,6 +437,7 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         try {
           const payload = RunWeeklyRetrospectiveInputSchema.parse(request.body ?? {});
           const report = await svc.runWeeklyRetrospective({
+            visibleWorkIds: options.visibleWorkIds ? (ids) => options.visibleWorkIds!(request, ids) : undefined,
             orgId: principal.orgId,
             payload,
             actorId: principal.memberId ?? principal.principalId,

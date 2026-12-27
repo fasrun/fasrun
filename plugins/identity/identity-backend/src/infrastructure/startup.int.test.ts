@@ -41,6 +41,11 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     const rbac = createRbacRepository(database);
     expect((await directory.listTeams(org)).map((t) => t.slug)).toEqual(['core-engineering']);
     expect(await directory.listMembers(org)).toHaveLength(4);
+    expect(result.plan.platformOrganization.id).toBe(PLATFORM_ORG_ID);
+    const platformId = result.plan.accounts.find((a) => a.role === 'platform_admin')!.memberId;
+    expect(await directory.getMemberById(result.plan.platformOrganization.id, platformId)).toMatchObject({
+      id: platformId,
+    });
     expect(await rbac.listAllActiveRoleAssignments(PLATFORM_ORG_ID)).toMatchObject([
       { roleCode: 'platform_admin', scopeType: 'platform' },
     ]);

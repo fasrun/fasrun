@@ -5,6 +5,7 @@ import {
   DocsSearchResponseSchema,
   McpTodoAnswerResultSchema,
   type McpToolDefinition,
+  type McpToolExecutionContext,
 } from '@fasrun/plugin-entry-common';
 import type { DocsService, TodoNotificationService } from '@fasrun/plugin-entry-node';
 import { z } from 'zod';
@@ -12,7 +13,10 @@ import { z } from 'zod';
 export interface M4McpToolDependencies {
   readonly todoNotificationService?: TodoNotificationService;
   readonly docsService: DocsService;
-  readonly listGuidelines?: (orgId: string) => Promise<
+  readonly listGuidelines?: (
+    orgId: string,
+    ctx: McpToolExecutionContext,
+  ) => Promise<
     readonly {
       readonly id: string;
       readonly title: string;
@@ -20,7 +24,10 @@ export interface M4McpToolDependencies {
       readonly status: string;
     }[]
   >;
-  readonly listSpecDrifts?: (orgId: string) => Promise<
+  readonly listSpecDrifts?: (
+    orgId: string,
+    ctx: McpToolExecutionContext,
+  ) => Promise<
     readonly {
       readonly id: string;
       readonly source: string;
@@ -82,6 +89,18 @@ export function createM4McpTools(deps: M4McpToolDependencies): readonly McpToolD
           );
         }
 
+        const todo = await todoSvc.getTodo(ctx.orgId, todoId);
+        if (
+          !todo ||
+          (ctx.teamId && ctx.teamId !== todo.teamId) ||
+          (ctx.visibleTeamIds && !ctx.visibleTeamIds.includes(todo.teamId)) ||
+          (todo.assigneeMemberIds.length &&
+            !todo.assigneeMemberIds.includes(ctx.principalId) &&
+            !todo.escalatedToMemberIds.includes(ctx.principalId))
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Todo not assigned in this team', {
+            problemCode: 'identity.scope_forbidden',
+          });
         const resolved = await todoSvc.resolveTodo({
           orgId: ctx.orgId,
           todoId,
@@ -174,7 +193,7 @@ export function createM4McpTools(deps: M4McpToolDependencies): readonly McpToolD
         totalCount: z.number().int(),
       }),
       async execute(_input, ctx) {
-        const items = await listGuidelines(ctx.orgId);
+        const items = await listGuidelines(ctx.orgId, ctx);
         return { items: [...items], totalCount: items.length };
       },
     });
@@ -203,7 +222,7 @@ export function createM4McpTools(deps: M4McpToolDependencies): readonly McpToolD
         totalCount: z.number().int(),
       }),
       async execute(_input, ctx) {
-        const items = await listSpecDrifts(ctx.orgId);
+        const items = await listSpecDrifts(ctx.orgId, ctx);
         return { items: [...items], totalCount: items.length };
       },
     });

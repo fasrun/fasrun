@@ -121,6 +121,7 @@ export interface AuthenticatedPrincipal {
   readonly memberId?: string;
   readonly agentIdentityId?: string;
   readonly authorizationRecordId?: string;
+  readonly serviceScope?: { readonly scopeType: 'organization' | 'team'; readonly scopeRefId: string };
   readonly credentialKind?: 'oidc' | 'pat' | 'device' | 'service';
   readonly clientId?: string;
   readonly clientName?: string;

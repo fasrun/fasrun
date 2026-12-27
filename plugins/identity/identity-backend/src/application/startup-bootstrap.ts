@@ -102,6 +102,7 @@ export function startupPlan(input: StartupInput = {}) {
   });
   if (new Set(accounts.map((a) => a.subject)).size !== accounts.length) throw new Error('Duplicate subject');
   return {
+    platformOrganization: { id: PLATFORM_ORG_ID, name: 'Fasrun Platform', slug: 'fasrun-platform' },
     organization,
     team,
     accounts,
@@ -202,12 +203,7 @@ export async function runStartupBootstrap(
     }
     const platformOrg = await directory.getOrganization(PLATFORM_ORG_ID);
     if (!platformOrg) {
-      await directory.createOrganization({
-        id: PLATFORM_ORG_ID,
-        name: 'Fasrun Platform',
-        slug: 'fasrun-platform',
-        createdBy: actorId,
-      });
+      await directory.createOrganization({ ...plan.platformOrganization, createdBy: actorId });
       changed = true;
     } else if (platformOrg.archivedAt || platformOrg.deactivatedAt) throw Error('Platform organization inactive');
     for (const account of accounts) {

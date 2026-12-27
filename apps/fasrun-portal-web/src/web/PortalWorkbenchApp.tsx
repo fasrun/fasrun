@@ -17,6 +17,7 @@ import { GettingStarted, firstVisit, useGettingStarted } from './shell/GettingSt
 import {
   portalApi,
   scopeChangedMessage,
+  scopedStreamUrl,
   createAssistantClient,
   livePaths,
   type WorkbenchSummary,
@@ -1691,7 +1692,9 @@ function Workspace({
       getSelectedWorkTab: () => selectedWorkTabRef.current,
       getSelectedExecutionId: () => selectedExecutionIdRef.current,
       ...(subscribeExecutionEvents ? { subscribeExecutionEvents } : {}),
-      ...(sseStreamUrl ? { sseStreamUrl } : {}),
+      ...(sseStreamUrl
+        ? { sseStreamUrl: authSession ? scopedStreamUrl(sseStreamUrl, authSession) : sseStreamUrl }
+        : {}),
       getCreateWorkRepos: () =>
         knowledgeStateRef.current.repoSettings.map((r) => ({
           repo: r.repo,

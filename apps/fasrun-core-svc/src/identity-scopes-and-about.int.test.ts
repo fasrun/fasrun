@@ -308,6 +308,27 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       headers: { authorization: 'Bearer token-alice-orga' },
     });
     expect(scopesRes.statusCode).toBe(200);
+    const platformPeer = await directoryRepo.createMember({
+      orgId: auditorA.orgId,
+      name: 'Platform peer',
+      email: 'platform-peer@example.com',
+      externalSubject: 'dual-scope',
+      createdBy: 'sys',
+    });
+    await rbacRepo.insertRoleAssignment({
+      orgId: auditorA.orgId,
+      memberId: platformPeer.id,
+      roleCode: 'platform_admin',
+      scopeType: 'platform',
+      scopeRefId: auditorA.orgId,
+      createdBy: 'sys',
+    });
+    const discovered = await host.scopeService.listAccessibleScopes({
+      principalId: aliceA.id,
+      currentOrgId: orgA.id,
+      externalSubject: 'dual-scope',
+    });
+    expect(discovered.adminScopes.map((s) => s.orgId)).toContain(auditorA.orgId);
     const scopes = scopesRes.json<AccessibleScopesResponse>();
     expect(scopes.workbenchScopes.map((s) => s.orgId)).toEqual([orgA.id, orgB.id]);
     expect(scopes.adminScopes.map((s) => s.orgId)).toEqual([orgB.id]);

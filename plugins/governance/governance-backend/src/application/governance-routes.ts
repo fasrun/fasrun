@@ -23,6 +23,17 @@ import { ZodError } from 'zod';
 import { registerPluginGovernanceRoutes } from './plugin-governance-routes.js';
 
 export interface RegisterGovernanceRoutesOptions {
+  teamScope?: (request: FastifyRequest) => string | null | undefined;
+  canViewTeam?: (request: FastifyRequest, id: string) => Promise<boolean>;
+  visibleTeams?: (request: FastifyRequest) => Promise<readonly string[] | undefined>;
+  canManageBudget?: (request: FastifyRequest, scopeType: string, scopeRefId: string) => Promise<boolean>;
+  canDecideRelease?: (request: FastifyRequest, teamId: string | null) => Promise<boolean>;
+  releaseTeams?: (
+    orgId: string,
+    releases: readonly { id: string; workId: string }[],
+  ) => Promise<Map<string, string | null>>;
+  canEvaluate?: (request: FastifyRequest, workId: string, teamId?: string) => Promise<boolean>;
+
   readonly prefix?: string;
   readonly budgetService: BudgetEvaluator;
   readonly securityPolicyService: SecurityPolicyEvaluator;
@@ -79,6 +90,15 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
   const checkPlatformAuditor = options.isPlatformAuditor ?? (() => false);
 
+  async function budgetScope(request: FastifyRequest) {
+    const selected = options.teamScope?.(request),
+      requested = (request.query as { teamId?: string }).teamId;
+    const teams = await options.visibleTeams?.(request);
+    const includes = (id: string) =>
+      !!id && (!selected || id === selected) && (!requested || requested === id) && (!teams || teams.includes(id));
+    return { includes, forbidden: !!requested && !includes(requested), orgWide: !teams && !selected && !requested };
+  }
+  const denied = (reply: FastifyReply) => reply.status(403).send({ status: 403, code: 'identity.forbidden' });
   // --- Budgets (R-governance-001) ---
   server.get(
     `${prefix}/budgets`,
@@ -94,7 +114,11 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await options.budgetService.listBudgetUsageSummaries(principal.orgId);
+      const access = await budgetScope(request);
+      if (access.forbidden) return denied(reply);
+      const items = (await options.budgetService.listBudgetUsageSummaries(principal.orgId)).filter(
+        ({ policy }) => access.orgWide || (policy.scopeType === 'team' && access.includes(policy.scopeRefId)),
+      );
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -115,6 +139,14 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = UpsertBudgetPolicyInputSchema.parse(request.body);
+        const access = await budgetScope(request);
+        if (
+          access.forbidden ||
+          (payload.scopeType === 'organization' && payload.scopeRefId !== principal.orgId) ||
+          (payload.scopeType === 'team' ? !access.includes(payload.scopeRefId) : !access.orgWide) ||
+          (options.canManageBudget && !(await options.canManageBudget(request, payload.scopeType, payload.scopeRefId)))
+        )
+          return denied(reply);
         const policy = await options.budgetService.upsertBudgetPolicy({
           orgId: principal.orgId,
           payload,
@@ -150,6 +182,13 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
           actorId: principal.memberId ?? principal.principalId,
           requestId: String(request.headers['x-request-id'] ?? newId('req')),
         });
+        const access = await budgetScope(request);
+        if (
+          access.forbidden ||
+          (payload.teamId ? !access.includes(payload.teamId) : !access.orgWide) ||
+          (options.canEvaluate && !(await options.canEvaluate(request, payload.workId, payload.teamId)))
+        )
+          return denied(reply);
         const result = await options.budgetService.evaluateExecutionBudget(payload);
         return reply.status(200).send(result);
       } catch (error) {
@@ -177,7 +216,11 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
         query.status === 'pending' || query.status === 'approved' || query.status === 'rejected'
           ? query.status
           : undefined;
-      const items = await options.budgetService.listBudgetReleases(principal.orgId, status);
+      const access = await budgetScope(request);
+      if (access.forbidden) return denied(reply);
+      const rows = await options.budgetService.listBudgetReleases(principal.orgId, status);
+      const teams = access.orgWide ? undefined : await options.releaseTeams?.(principal.orgId, rows);
+      const items = rows.filter((row) => access.orgWide || access.includes(teams?.get(row.id) ?? ''));
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -199,6 +242,17 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
       try {
         const params = request.params as { id: string };
         const payload = DecideBudgetReleaseInputSchema.parse(request.body);
+        const access = await budgetScope(request);
+        const current = (await options.budgetService.listBudgetReleases(principal.orgId)).find(
+          (row) => row.id === params.id,
+        );
+        if (!current || access.forbidden) return denied(reply);
+        const teamId = (await options.releaseTeams?.(principal.orgId, [current]))?.get(params.id) ?? null;
+        if (
+          (teamId ? !access.includes(teamId) : !access.orgWide) ||
+          (options.canDecideRelease && !(await options.canDecideRelease(request, teamId)))
+        )
+          return denied(reply);
         const release = await options.budgetService.decideBudgetRelease({
           orgId: principal.orgId,
           releaseId: params.id,
@@ -493,6 +547,8 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     registerPluginGovernanceRoutes(server, {
       prefix,
       pluginGovernanceService: options.pluginGovernanceService,
+      canViewTeam: options.canViewTeam ?? (async (request, id) => (await budgetScope(request)).includes(id)),
+      teamScope: options.teamScope,
     });
   }
 }

@@ -7,10 +7,11 @@ import {
   UpdateWebhookSubscriptionInputSchema,
 } from '@fasrun/plugin-connect-common';
 import type { ExternalCheckService, WebhookSubscriptionService } from '@fasrun/plugin-connect-node';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { ZodError } from 'zod';
 
 export interface RegisterConnectExtensibilityRoutesOptions {
+  canEvaluate?(request: FastifyRequest, workId: string, repo: string): Promise<boolean>;
   readonly prefix?: string | undefined;
   readonly externalCheckService?: ExternalCheckService | undefined;
   readonly webhookSubscriptionService?: WebhookSubscriptionService | undefined;
@@ -102,6 +103,8 @@ export function registerConnectExtensibilityRoutes(
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const payload = EvaluateExternalChecksInputSchema.parse(request.body);
+          if (options.canEvaluate && !(await options.canEvaluate(request, payload.workId, payload.repo)))
+            return reply.code(403).send({ code: 'identity.forbidden' });
           const result = await checkService.evaluateChecks({
             orgId: principal.orgId,
             workId: payload.workId,

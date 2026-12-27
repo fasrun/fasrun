@@ -131,11 +131,15 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
     const trusted = await auth?.proxyHeaders(request);
     if (auth && !trusted) return reply.code(401).send();
+    const target = new URL('http://portal.invalid' + request.url);
+    const query = target.searchParams;
     const expectedOrg = request.headers['x-fasrun-expected-org-id'];
     const expectedTeam = request.headers['x-fasrun-expected-team-id'];
     if (
       trusted &&
-      ((expectedOrg !== undefined && expectedOrg !== trusted['x-fasrun-org-id']) ||
+      (query.getAll('_expectedOrg').some((id) => id !== trusted['x-fasrun-org-id']) ||
+        query.getAll('_expectedTeam').some((id) => id !== (trusted['x-fasrun-team-id'] ?? '')) ||
+        (expectedOrg !== undefined && expectedOrg !== trusted['x-fasrun-org-id']) ||
         (expectedTeam !== undefined && expectedTeam !== (trusted['x-fasrun-team-id'] ?? '')))
     ) {
       return reply.code(409).type('application/problem+json').send({
@@ -154,7 +158,10 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       });
     }
 
-    const upstreamUrl = `${coreUrl}${request.url}`;
+    const hasExpected = query.has('_expectedOrg') || query.has('_expectedTeam');
+    query.delete('_expectedOrg');
+    query.delete('_expectedTeam');
+    const upstreamUrl = coreUrl + (hasExpected ? target.pathname + target.search : request.url);
     const headers: Record<string, string> = {};
     for (const key of FORWARDED_REQUEST_HEADERS) {
       const value = request.headers[key];

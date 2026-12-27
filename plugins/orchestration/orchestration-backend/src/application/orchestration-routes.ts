@@ -58,7 +58,7 @@ const RecordTriageConfidenceInputSchema = z.object({
   confidence: z.enum(TRIAGE_CONFIDENCE_LEVELS),
   reason: z.string().trim().min(1).max(1000),
 });
-import type { ManagementScope } from './management-scope.js';
+import { managementScope, type ManagementScope } from './management-scope.js';
 import { registerProactiveWorkRoutes } from './proactive-work-routes.js';
 import { registerRiskMergeRoutes } from './risk-merge-routes.js';
 
@@ -81,6 +81,13 @@ const EditWorkDetails = z
   .strict();
 
 export interface RegisterOrchestrationRoutesOptions extends ManagementScope {
+  canWriteWorks?: (
+    request: FastifyRequest,
+    ids: readonly string[],
+    permission: 'work.create' | 'work.transfer' | 'schedule.dispatch',
+  ) => Promise<boolean>;
+  canRelease?: (request: FastifyRequest, releaseId: string) => Promise<boolean>;
+
   editWorkDetails?: (id: string, details: z.infer<typeof EditWorkDetails>, request: FastifyRequest) => Promise<unknown>;
   intervene?: (input: {
     orgId: string;
@@ -406,6 +413,8 @@ export function registerOrchestrationRoutes(
       try {
         const params = request.params as { id: string };
         const payload = RecordTriageConfidenceInputSchema.parse(request.body);
+        if (options.canWriteWorks && !(await options.canWriteWorks(request, [params.id], 'work.create')))
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const result = await options.teamOrchestrationService.recordTriageConfidence({
           orgId: principal.orgId,
           workId: params.id,
@@ -490,6 +499,8 @@ export function registerOrchestrationRoutes(
       try {
         const params = request.params as { id: string };
         const payload = TransferWorkInputSchema.parse(request.body ?? {});
+        if (options.canWriteWorks && !(await options.canWriteWorks(request, [params.id], 'work.transfer')))
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const result = await options.teamOrchestrationService.transferWork({
           orgId: principal.orgId,
           workId: params.id,
@@ -519,11 +530,14 @@ export function registerOrchestrationRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const query = request.query as { teamId?: string };
-      const items = await options.scheduleRuleService.listRules(
-        principal.orgId,
-        query.teamId ? { teamId: query.teamId } : undefined,
-      );
+      const scope = await managementScope(request, options);
+      if (scope.forbidden) return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+      const items = (
+        await options.scheduleRuleService.listRules(
+          principal.orgId,
+          scope.teamId ? { teamId: scope.teamId } : undefined,
+        )
+      ).filter(scope.includes);
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -544,6 +558,10 @@ export function registerOrchestrationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = CreateScheduleRuleInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        if (scope.forbidden) return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+        if (!scope.includes(payload) || !(await scope.write('automation.manage', payload.teamId)))
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const rule = await options.scheduleRuleService.createRule({
           orgId: principal.orgId,
           payload,
@@ -574,6 +592,11 @@ export function registerOrchestrationRoutes(
       try {
         const params = request.params as { id: string };
         const payload = UpdateScheduleRuleInputSchema.parse(request.body ?? {});
+        const scope = await managementScope(request, options);
+        if (scope.forbidden) return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+        const current = await options.scheduleRuleService.getRule(principal.orgId, params.id);
+        if (!current || !scope.includes(current) || !(await scope.write('automation.manage', current.teamId)))
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const rule = await options.scheduleRuleService.updateRule({
           orgId: principal.orgId,
           ruleId: params.id,
@@ -604,6 +627,11 @@ export function registerOrchestrationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const params = request.params as { id: string };
+        const scope = await managementScope(request, options);
+        if (scope.forbidden) return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+        const current = await options.scheduleRuleService.getRule(principal.orgId, params.id);
+        if (!current || !scope.includes(current) || !(await scope.write('automation.manage', current.teamId)))
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const outcome = await options.scheduleRuleService.triggerScheduledRule({
           orgId: principal.orgId,
           ruleId: params.id,
@@ -634,6 +662,11 @@ export function registerOrchestrationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = DispatchReorderInputSchema.parse(request.body);
+        if (
+          options.canWriteWorks &&
+          !(await options.canWriteWorks(request, payload.orderedWorkIds, 'schedule.dispatch'))
+        )
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const result = await options.teamOrchestrationService.reorderDispatchQueue({
           orgId: principal.orgId,
           payload,
@@ -663,6 +696,8 @@ export function registerOrchestrationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = DispatchBudgetReleaseInputSchema.parse(request.body);
+        if (options.canRelease && !(await options.canRelease(request, payload.releaseId)))
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const result = await options.teamOrchestrationService.releaseBudgetBlockedExecution({
           orgId: principal.orgId,
           payload,

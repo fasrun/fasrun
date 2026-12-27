@@ -308,6 +308,8 @@ export function createAuthzService(options: {
         const allowed =
           platform &&
           input.orgId === PLATFORM_ORG_ID &&
+          input.scopeRefId === PLATFORM_ORG_ID &&
+          ['platform_admin', 'platform_auditor'].includes(input.roleCode) &&
           input.scopeType === 'platform' &&
           (await options.repository.listActiveRoleAssignments(PLATFORM_ORG_ID, input.actorId)).some(
             (a) => a.scopeType === 'platform' && a.roleCode === 'platform_admin' && a.revokedAt === null,

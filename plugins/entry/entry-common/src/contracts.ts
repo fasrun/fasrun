@@ -84,6 +84,9 @@ export interface HttpContractDefinition {
 export type McpToolGroup = 'work' | 'spec' | 'todo' | 'knowledge' | 'data' | 'admin';
 
 export interface McpToolExecutionContext {
+  readonly teamId?: string | null;
+  readonly visibleTeamIds?: readonly string[] | undefined;
+
   readonly orgId: string;
   readonly principalId: string;
   readonly actorDisplay: string;

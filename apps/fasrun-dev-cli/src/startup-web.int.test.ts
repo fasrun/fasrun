@@ -84,6 +84,12 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
         if (first) realmInode = ino;
         else expect(ino).toBe(realmInode);
         expect(realm).toContain('LIKONE');
+        const { users } = JSON.parse(realm) as { users: { username: string; attributes: Record<string, string[]> }[] };
+        expect(users.find((user) => user.username === 'fasrun-admin')?.attributes).toMatchObject({
+          org_id: ['org_00000000000000000000000000'],
+          org_slug: ['fasrun-platform'],
+          org_name: ['Fasrun Platform'],
+        });
         expect(realm.includes(temporary)).toBe(false);
         expect(realm).toContain('UPDATE_PASSWORD');
         expect(realm).not.toContain('CONFIGURE_TOTP');

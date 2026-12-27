@@ -296,6 +296,10 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
     },
 
     async deactivateOrganization(input): Promise<PlatformOrganizationSummary> {
+      if (input.orgId === PLATFORM_ORG_ID)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Platform organization is protected', {
+          problemCode: 'identity.platform_org_protected',
+        });
       const now = clock();
       const updatedOrg = await options.directoryRepository.deactivateOrganization(input.orgId, now);
       if (!updatedOrg) {
@@ -337,6 +341,10 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
     },
 
     async archiveOrganization(input): Promise<PlatformOrganizationSummary> {
+      if (input.orgId === PLATFORM_ORG_ID)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Platform organization is protected', {
+          problemCode: 'identity.platform_org_protected',
+        });
       const now = clock();
       const settings = await loadSettingsDocument();
       const retentionDays = Math.max(RETENTION_MINIMUM_DAYS.archivedOrgData, settings.dataRetention.archivedOrgData);

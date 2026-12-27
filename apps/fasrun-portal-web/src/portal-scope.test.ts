@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from 'vitest';
-import { bindPortalScope, portalApi, scopeChangedMessage } from './web/api/portal-api.js';
+import { scopedStreamUrl, bindPortalScope, portalApi, scopeChangedMessage } from './web/api/portal-api.js';
 
 it('pins writes to the document scope and signals a stale session without retrying', async () => {
   const stale = vi.fn();
@@ -28,5 +28,16 @@ it('pins writes to the document scope and signals a stale session without retryi
   } finally {
     window.removeEventListener('fasrun:scope-changed', stale);
     vi.unstubAllGlobals();
+  }
+});
+
+it('binds EventSource reconnects to the document scope, including all teams', () => {
+  for (const teamId of [null, 'team-a']) {
+    const url = new URL(scopedStreamUrl('/api/stream?since=3', { orgId: 'org-a', teamId }));
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      since: '3',
+      _expectedOrg: 'org-a',
+      _expectedTeam: teamId ?? '',
+    });
   }
 });

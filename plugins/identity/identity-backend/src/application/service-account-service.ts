@@ -73,6 +73,7 @@ function validateServiceAccountScopes(scopes: readonly string[]): readonly strin
 }
 
 export interface CreateServiceAccountServiceOptions {
+  readonly isActiveTeam?: (orgId: string, teamId: string) => Promise<boolean>;
   readonly repository: ServiceAccountRepository;
   readonly audit: AuditService;
   readonly clock?: () => Date;
@@ -84,6 +85,14 @@ export function createServiceAccountService(options: CreateServiceAccountService
   return {
     async createServiceAccount(input): Promise<ServiceAccount> {
       const parsed = CreateServiceAccountInputSchema.parse(input.payload);
+      if (
+        parsed.scopeType === 'team' &&
+        options.isActiveTeam &&
+        !(await options.isActiveTeam(input.orgId, parsed.scopeRefId))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid service account team', {
+          problemCode: 'identity.scope_forbidden',
+        });
       if (parsed.scopeType === 'organization' && parsed.scopeRefId !== input.orgId) {
         throw new FasrunError(
           ErrorCodes.FORBIDDEN,

@@ -120,6 +120,15 @@ export function registerIdentityAdminRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = CreateMemberInputSchema.parse(request.body);
+        if (payload.teamIds.length) {
+          const active = new Set(
+            (await options.directoryRepository.listTeams(principal.orgId))
+              .filter((t) => t.deactivatedAt === null)
+              .map((t) => t.id),
+          );
+          if (payload.teamIds.some((id) => !active.has(id)))
+            throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid team');
+        }
         const actorId = principal.memberId ?? principal.principalId;
         const created = await options.directoryRepository.createMember({
           orgId: principal.orgId,
@@ -203,6 +212,8 @@ export function registerIdentityAdminRoutes(
           (platform &&
             (principal.orgId !== PLATFORM_ORG_ID ||
               payload.scopeType !== 'platform' ||
+              payload.scopeRefId !== PLATFORM_ORG_ID ||
+              !['platform_admin', 'platform_auditor'].includes(payload.roleCode) ||
               !(await options.isPlatformAdmin?.(actorId)))) ||
           (payload.scopeType === 'organization' && payload.scopeRefId !== principal.orgId)
         ) {
@@ -228,8 +239,11 @@ export function registerIdentityAdminRoutes(
             problemCode: 'identity.forbidden',
           });
         }
-        if (platform && !(await options.directoryRepository.getMemberById(principal.orgId, payload.memberId))) {
-          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid platform member', {
+        if (
+          !payload.memberId.startsWith('sac_') &&
+          !(await options.directoryRepository.getMemberById(principal.orgId, payload.memberId))
+        ) {
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid member', {
             problemCode: 'identity.scope_forbidden',
           });
         }
@@ -250,6 +264,13 @@ export function registerIdentityAdminRoutes(
             },
           );
         }
+        if (
+          payload.scopeType === 'team' &&
+          !(await options.directoryRepository.listTeams(principal.orgId)).some(
+            (t) => t.id === payload.scopeRefId && t.deactivatedAt === null,
+          )
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid team');
         const assignment = await options.authzService.assignRole({
           orgId: principal.orgId,
           memberId: payload.memberId,

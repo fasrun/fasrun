@@ -133,6 +133,7 @@ export function buildRealm({ plan, portalUrl }) {
             ],
     users: accounts.map(({ memberId, username, role, name, email, subject }) => {
       const local = role === 'platform_admin';
+      const userOrg = local ? plan.platformOrganization : organization;
       const linked = !local && subject !== memberId;
       return {
         id: memberId,
@@ -141,9 +142,9 @@ export function buildRealm({ plan, portalUrl }) {
         firstName: name,
         email,
         attributes: {
-          org_id: [organization.id],
-          org_name: [organization.name],
-          org_slug: [organization.slug],
+          org_id: [userOrg.id],
+          org_name: [userOrg.name],
+          org_slug: [userOrg.slug],
           member_id: [memberId],
           roles: [role],
           ...(local ? {} : { team_id: [team.id], team_name: [team.name] }),

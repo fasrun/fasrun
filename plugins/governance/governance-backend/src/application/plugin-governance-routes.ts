@@ -11,7 +11,7 @@ import {
   UpsertPluginConfigInputSchema,
 } from '@fasrun/plugin-governance-common';
 import type { PluginGovernanceService } from '@fasrun/plugin-governance-node';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 
 function sendPluginError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -55,7 +55,12 @@ function sendPluginError(reply: FastifyReply, error: unknown): FastifyReply {
 
 export function registerPluginGovernanceRoutes(
   server: FastifyInstance,
-  options: { readonly prefix?: string; readonly pluginGovernanceService: PluginGovernanceService },
+  options: {
+    canViewTeam?: (request: FastifyRequest, id: string) => Promise<boolean>;
+    teamScope?: ((request: FastifyRequest) => string | null | undefined) | undefined;
+    readonly prefix?: string;
+    readonly pluginGovernanceService: PluginGovernanceService;
+  },
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
   const svc = options.pluginGovernanceService;
@@ -237,10 +242,16 @@ export function registerPluginGovernanceRoutes(
       try {
         const params = request.params as { id: string };
         const query = request.query as { teamId?: string; projectId?: string };
+        const selected = options.teamScope?.(request);
+        if (selected && query.teamId && selected !== query.teamId)
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+        const teamId = selected ?? query.teamId;
+        if (teamId && options.canViewTeam && !(await options.canViewTeam(request, teamId)))
+          return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const resolved = await svc.resolveEffectiveConfig({
           orgId: principal.orgId,
           installationId: params.id,
-          ...(query.teamId ? { teamId: query.teamId } : {}),
+          ...(teamId ? { teamId } : {}),
           ...(query.projectId ? { projectId: query.projectId } : {}),
         });
         return reply.status(200).send(resolved);

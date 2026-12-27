@@ -205,23 +205,27 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     },
 
     async resolveTodo(input: ResolveTodoInput) {
-      let targetGateId = input.gateId;
-      if (!targetGateId && input.todoId) {
-        const todo = await options.repository.getTodoById(input.orgId, input.todoId);
-        if (!todo) {
-          throw new FasrunError(ErrorCodes.NOT_FOUND, `Todo item "${input.todoId}" not found`, {
-            todoId: input.todoId,
-            problemCode: 'entry.todo_not_found',
-          });
-        }
-        targetGateId = todo.gateId;
-      }
-      if (!targetGateId) {
+      if (!input.todoId && !input.gateId)
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Resolving a todo requires todoId or gateId', {
           problemCode: 'entry.todo_identifier_missing',
         });
-      }
-
+      const candidates = input.todoId
+        ? [await options.repository.getTodoById(input.orgId, input.todoId)]
+        : (await options.repository.listTodos({ orgId: input.orgId, gateId: input.gateId! })).filter(
+            (t) => t.gateId === input.gateId,
+          );
+      const todo = candidates.find(
+        (t) =>
+          t &&
+          (!t.assigneeMemberIds.length ||
+            t.assigneeMemberIds.includes(input.actorId) ||
+            t.escalatedToMemberIds.includes(input.actorId)),
+      );
+      if (!candidates[0])
+        throw new FasrunError(ErrorCodes.NOT_FOUND, 'Todo not found', { problemCode: 'entry.todo_not_found' });
+      if (!todo || (input.gateId && todo.gateId !== input.gateId))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Todo not assigned', { problemCode: 'identity.scope_forbidden' });
+      const targetGateId = todo.gateId;
       const now = clock();
       const resolutionPayload: Record<string, unknown> = {
         ...(input.confirmedRisk ? { confirmedRisk: true } : {}),

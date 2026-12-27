@@ -313,6 +313,26 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         expect(stale.statusCode).toBe(409);
         expect(stale.json()).toMatchObject({ problemCode: 'portal.scope_changed' });
       }
+      const beforeStream = paths.length;
+      for (const query of [
+        '_expectedOrg=other',
+        '_expectedTeam=other',
+        '_expectedTeam=',
+        '_expectedOrg=org-a&_expectedOrg=other',
+      ]) {
+        const stale = await host.server.inject({
+          url: '/api/stream?' + query,
+          headers: { cookie, accept: 'text/event-stream' },
+        });
+        expect(stale.statusCode).toBe(409);
+        expect(stale.json()).toMatchObject({ problemCode: 'portal.scope_changed' });
+      }
+      expect(paths.slice(beforeStream).filter((url) => url.startsWith('/api/stream'))).toEqual([]);
+      await host.server.inject({
+        url: '/api/stream?_expectedOrg=org-a&_expectedTeam=team-a&keep=1',
+        headers: { cookie, accept: 'text/event-stream' },
+      });
+      expect(paths.at(-1)).toBe('/api/stream?keep=1');
       expect(paths).not.toContain('/api/stale-write');
       expect(result.body).not.toContain(token);
       expect(result.body).not.toContain('never-forward');
