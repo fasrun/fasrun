@@ -1,4 +1,4 @@
-import { nextRepair, type RepairTarget } from './work-delivery.js';
+import { requiresPrApproval, nextRepair, type RepairTarget } from './work-delivery.js';
 import { createDataRefService } from '@fasrun/backend-defaults';
 import { expect, it, vi } from 'vitest';
 import { attemptDelivery, readSpecBodies, referencedContext, runDelivery, sandboxLabel } from './work-context.js';
@@ -93,4 +93,17 @@ it('retries a blocked review against the same PR head with bounded, untrusted di
   expect(retry.diagnostics[1]).toBe('previous 0');
   expect(original.attempt).toBe(1);
   expect(nextRepair(retry, 2)).toBeUndefined();
+});
+
+it('applies assistant approval restrictions to code PRs and only the matching active spec PR gate', () => {
+  const todo = { kind: 'spec_review', gateId: 'spec_review:work:run' };
+  const step = {
+    status: 'waiting_gate' as const,
+    metadata: { gateId: todo.gateId, gateKind: 'awaiting_spec_pr_merge' },
+  };
+  expect(requiresPrApproval({ kind: 'merge_approval', gateId: 'merge_approval:work:run' }, [])).toBe(true);
+  expect(requiresPrApproval(todo, [step])).toBe(true);
+  expect(requiresPrApproval(todo, [])).toBe(false);
+  expect(requiresPrApproval({ ...todo, gateId: 'spec_review:other:run' }, [step])).toBe(false);
+  expect(requiresPrApproval(todo, [{ ...step, status: 'completed' }])).toBe(false);
 });

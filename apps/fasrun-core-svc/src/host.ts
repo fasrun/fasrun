@@ -29,7 +29,7 @@ import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/c
 
 import { launchModelOptions } from './work-executors.js';
 import { matchesFasfilePathPattern, matchPreConfirmDomains, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
-import { policyFor } from './work-delivery.js';
+import { policyFor, requiresPrApproval } from './work-delivery.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz checks core migrations; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
@@ -4551,13 +4551,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!candidates.length) return [];
       const works = new Map((await orchestrationRepository.listWorks(orgId, { teamId })).map((w) => [w.id, w]));
       const visibility = await machineTeams(orgId, memberId);
-      const policy = candidates.some((t) => t.kind === 'merge_approval') ? await loadApprovalPolicy(orgId) : undefined;
-      return candidates.flatMap(({ id, todoCode, title, workId, kind, decisionCard }) => {
+      const specTodos = candidates.filter((t) => t.kind === 'spec_review' && works.has(t.workId));
+      const steps = specTodos.length
+        ? await orchestrationRepository.listStepRunsByWork(
+            orgId,
+            specTodos.map((t) => t.workId),
+          )
+        : [];
+      const approvalGates = new Set(candidates.filter((t) => requiresPrApproval(t, steps)).map((t) => t.gateId));
+      const policy = approvalGates.size ? await loadApprovalPolicy(orgId) : undefined;
+      return candidates.flatMap(({ id, todoCode, title, workId, kind, decisionCard, gateId }) => {
         const work = works.get(workId);
         if (!work || !canViewWork(work, { ...visibility, memberId, teamId })) return [];
-        if (kind === 'merge_approval') {
-          if (!policy?.(work).approvers.includes(memberId)) return [];
-        }
+        if (approvalGates.has(gateId) && !policy?.(work).approvers.includes(memberId)) return [];
         return [{ id, ...(todoCode ? { todoCode } : {}), title, workId, workKey: work.workKey, kind, decisionCard }];
       });
     },
@@ -4966,7 +4972,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         )
           throw new FasrunError(ErrorCodes.FORBIDDEN, '当前待办不在您的处理范围。');
         const work = await requireVisibleWork(actionInput.orgId, todo.workId, actionInput.actorId, todo.teamId);
-        if (todo.kind === 'merge_approval' && !(await approvalPolicy(work)).approvers.includes(actionInput.actorId))
+        const requiresApproval = requiresPrApproval(
+          todo,
+          todo.kind === 'spec_review' ? await orchestrationRepository.listStepRunsByWork(work.orgId, work.id) : [],
+        );
+        if (requiresApproval && !(await approvalPolicy(work)).approvers.includes(actionInput.actorId))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '工作触发人不能单独批准合并');
         const card = todo.decisionCard;
         const recommended = card.recommendedOptionId ?? card.options.find((o) => o.recommended)?.id;
@@ -6889,7 +6899,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       });
     pendingWrites.set(key, task);
   }
-  async function githubEnabled(orgId: string, repo: string, id: unknown) {
+  async function githubEnabled(orgId: string, repo: string, id: unknown, access: 'read' | 'write' = 'write') {
     if (typeof id !== 'string') return false;
     const link = await connectRepo.findIntegrationById(orgId, id);
     return (
@@ -6897,6 +6907,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       !link.disabledAt &&
       link.provider === 'github' &&
       link.healthStatus === 'healthy' &&
+      (access === 'read' || !(link.config.policies as { readOnly?: boolean } | undefined)?.readOnly) &&
       matchesIntegrationScope(link.scope, repo)
     );
   }

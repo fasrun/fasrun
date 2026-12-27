@@ -1304,6 +1304,39 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         }[];
       };
       const context = (id: string) => request<Detail>(works + '/' + id + '?context=1');
+      // Hold the todo UPDATE after beforeResolve commits the merge, then force a poll in that gap.
+      async function approveWithConcurrentSync(workId: string, kind: 'spec_review' | 'merge_approval') {
+        const lock = new pg.Client({ connectionString: db.ownerUrl });
+        const orchestration = createOrchestrationRepository(createDatabaseService(pool, 'orchestration'));
+        const stepId = kind === 'spec_review' ? 'front_draft_spec' : 'open_code_pr';
+        await lock.connect();
+        let approval: Promise<void> | undefined;
+        try {
+          await lock.query('BEGIN');
+          const pending = await lock.query(
+            "SELECT id FROM entry.todo_item WHERE org_id=$1 AND work_id=$2 AND kind=$3 AND status='pending' FOR UPDATE",
+            [orgId, workId, kind],
+          );
+          expect(pending.rowCount).toBeGreaterThan(0);
+          approval = resolveGate(workId, kind, 'approve');
+          await Promise.race([
+            approval,
+            vi.waitFor(
+              async () => {
+                const step = (await orchestration.listStepRunsByWork(orgId, workId)).find((s) => s.stepId === stepId);
+                expect(step?.metadata).toMatchObject({ mergedBy: memberId, pr: { merged: true } });
+              },
+              { timeout: 5000 },
+            ),
+          ]);
+          await request(works + '/' + workId + '/sync-pr', {});
+          expect(await request(works + '/' + workId)).toMatchObject({ status: 'waiting_human_gate' });
+        } finally {
+          await lock.query('ROLLBACK');
+          await lock.end();
+          await approval;
+        }
+      }
       const direct = created.work.id;
       const owner = new pg.Pool({ connectionString: db.ownerUrl });
       try {
@@ -1638,7 +1671,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow(/合并冲突|提交已变化/);
             expect(await request(works + '/' + id)).toMatchObject({ status: 'waiting_human_gate' });
             git('--git-dir=' + publishRepo, 'update-ref', source, commitSha, baseCommitSha);
-            await resolveGate(id, 'merge_approval', 'approve');
+            await approveWithConcurrentSync(id, 'merge_approval');
             const target = 'refs/heads/' + deliveryInfo.reviewPrs[0]!.baseBranch;
             expect(
               git('--git-dir=' + publishRepo, 'rev-parse', target)
@@ -2209,7 +2242,28 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await vi.waitFor(async () =>
           expect(await context(draftOnly.work.id)).toMatchObject({ deliveryStage: 'awaiting_spec_pr_merge' }),
         );
-        await resolveGate(draftOnly.work.id, 'spec_review', 'approve');
+        const draftPath = works + '/' + draftOnly.work.id;
+        const branch = 'refs/heads/fasrun/' + (await context(draftOnly.work.id)).workKey + '-spec';
+        const external = commit(['fasrun/changes/SF-12-self-hosting/design.md']);
+        git('push', '-q', publishRepo, 'HEAD:' + branch);
+        await request(draftPath + '/sync-pr', {});
+        await expect(resolveGate(draftOnly.work.id, 'spec_review', 'approve')).rejects.toThrow(
+          '规格 PR 提交与已校验版本不一致',
+        );
+        expect(await request(draftPath)).toMatchObject({ status: 'waiting_human_gate' });
+        expect(
+          git('--git-dir=' + publishRepo, 'rev-parse', spec.base.ref)
+            .toString()
+            .trim(),
+        ).toBe(mergedRevision.commitSha);
+        git('--git-dir=' + publishRepo, 'update-ref', branch, draftResult.commitSha, external.commitSha);
+        await request(draftPath + '/sync-pr', {});
+        await approveWithConcurrentSync(draftOnly.work.id, 'spec_review');
+        const approvedLayers = await createSpecRepository(createDatabaseService(pool, 'spec')).listSpecLayersByWork(
+          orgId,
+          draftOnly.work.id,
+        );
+        expect(approvedLayers.map((l) => l.approvedBy)).toEqual([[memberId], [memberId], [memberId]]);
         expect(await request(works + '/' + draftOnly.work.id)).toMatchObject({ status: 'completed' });
         expect(
           git('--git-dir=' + publishRepo, 'rev-parse', spec.base.ref)

@@ -15,6 +15,22 @@ import {
   sfChangeDir,
 } from '@fasrun/plugin-spec-common';
 
+export function requiresPrApproval(
+  todo: { kind: string; gateId: string },
+  steps: readonly Pick<StepRunRecord, 'status' | 'metadata'>[],
+) {
+  return (
+    todo.kind === 'merge_approval' ||
+    (todo.kind === 'spec_review' &&
+      steps.some(
+        (step) =>
+          step.status === 'waiting_gate' &&
+          step.metadata['gateKind'] === 'awaiting_spec_pr_merge' &&
+          step.metadata['gateId'] === todo.gateId,
+      ))
+  );
+}
+
 export function planTasks(tasks: string, requirements: string, goal: string) {
   const matches = (value: string, re: RegExp) =>
     [...value.matchAll(re)].map((m) => redactNodeText(m[1], 500)).filter(Boolean);

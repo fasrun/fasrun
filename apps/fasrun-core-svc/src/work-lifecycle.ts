@@ -21,6 +21,7 @@ import {
   validateControlFlowPlan,
   executionPlan,
   planTasks,
+  requiresPrApproval,
   specDraftMetadata,
   codePrTitle,
   collectDelivery,
@@ -95,7 +96,7 @@ type Deps = {
   refs: DataRefService;
   scheduler: Omit<ExecutionSchedulerDeps, 'repository' | 'onDispatch'>;
   transport: () => NodeGrpcServer | undefined;
-  githubEnabled: (orgId: string, repo: string, id: unknown) => Promise<boolean>;
+  githubEnabled: (orgId: string, repo: string, id: unknown, access?: 'read' | 'write') => Promise<boolean>;
   launchContext: (
     work: WorkRecord,
     launch: ReturnType<typeof WorkLaunchSchema.parse> | undefined,
@@ -219,7 +220,7 @@ export function createWorkLifecycle(deps: Deps) {
     const { nodeId, run, template, callMode, orgId } = event;
     const repo = work.repo ?? '';
     const cache = repo ? await createKnowledgeRepository(deps.db).getLatestFasfileCache(orgId, repo) : undefined;
-    const github = await deps.githubEnabled(orgId, repo, cache?.parsedSummary.integrationId);
+    const github = await deps.githubEnabled(orgId, repo, cache?.parsedSummary.integrationId, 'read');
     if (callMode === 'team_api' && run.modelTier === 'cli_default') return '团队调用必须指定可审计的模型';
     if (callMode === 'personal_subscription') {
       const provider = { codex: 'openai', 'claude-code': 'anthropic', agy: 'google' }[run.executorKey];
@@ -808,6 +809,7 @@ export function createWorkLifecycle(deps: Deps) {
               summary: null,
               stageRole: null,
               manualReview: false,
+              mergedBy: null,
               ...(repair ? {} : { pr: null }),
               review: null,
               scope: null,
@@ -1324,6 +1326,7 @@ export function createWorkLifecycle(deps: Deps) {
       };
       const specGate = byId('front_spec_review_gate');
       const advanceSpec = async (pr: GithubPrSnapshot, specGate: StepRunRecord) => {
+        const mergedBy = 'todo' in event ? actorId : draftStep?.metadata['mergedBy'];
         specPr = pr;
         await stopGates();
         await setStep(specGate, 'completed', { summary: '规格 PR 已合入', gateKind: 'spec_merged' });
@@ -1334,19 +1337,52 @@ export function createWorkLifecycle(deps: Deps) {
               specLayerId: layer.id,
               status: 'approved',
               approvedBy:
-                'todo' in event ? [actorId] : pr.reviewers.filter((r) => r.state === 'APPROVED').map((r) => r.login),
+                typeof mergedBy === 'string'
+                  ? [mergedBy]
+                  : pr.reviewers.filter((r) => r.state === 'APPROVED').map((r) => r.login),
               approvedAt: new Date(pr.mergedAt ?? pr.updatedAt),
             });
         }
         return begin();
       };
+      // The merge and the todo resolution commit separately. Don't invalidate a pending
+      // approval or replace its verified snapshot with a stale webhook/poll response.
+      if ('sync' in event && !event.review && !event.repair) {
+        const spec = work.phase === 'front';
+        const gateStep = spec ? specGate : merge;
+        const mergedBy = (spec ? draftStep : publish)?.metadata['mergedBy'];
+        const gateId = gateStep?.metadata['gateId'];
+        if (
+          typeof mergedBy === 'string' &&
+          typeof gateId === 'string' &&
+          gateStep?.status === 'waiting_gate' &&
+          (spec ? specPr : previous)?.merged
+        ) {
+          if (event.gate) {
+            if (event.gate !== gateId || mergedBy !== actorId) return conflict('该门禁已由其他审批人合并');
+            return;
+          }
+          const approved = (await entry.listTodos({ orgId, workId, gateId })).some((todo) => {
+            const resolution = todo.resolutionPayload;
+            const choice = resolution?.['selectedOptionId'] ?? resolution?.['decision'];
+            return (
+              todo.status === 'completed' &&
+              todo.resolvedBy === mergedBy &&
+              (choice === 'approve' || choice === 'adopt_recommendation')
+            );
+          });
+          if (!approved) return;
+          if (spec && specPr) return advanceSpec(specPr, gateStep);
+          return finishDelivery(previous, mergedBy, 'approve');
+        }
+      }
       if ('sync' in event && work.phase === 'front' && draftStep && specPr && front) {
         if (event.review) return conflict('请先合入规格 PR 并完成编码');
         const id = draftStep.metadata['integrationId'];
         if (
           typeof id !== 'string' ||
           config?.parsedSummary.integrationId !== id ||
-          !(await deps.githubEnabled(orgId, repo, id))
+          !(await deps.githubEnabled(orgId, repo, id, event.gate || event.repair ? 'write' : 'read'))
         )
           return conflict('规格 PR 连接器已变化');
         let pr = await deps.github<GithubPrSnapshot>(orgId, actorId, {
@@ -1366,6 +1402,9 @@ export function createWorkLifecycle(deps: Deps) {
           return event.gate ? conflict('仍有执行任务进行中') : undefined;
         const changed = pr.commitSha !== specPr.commitSha;
         if (event.gate) {
+          const draftDelivery = draftStep.metadata['delivery'] as Delivery | undefined;
+          if (!draftDelivery || pr.commitSha !== draftDelivery.commitSha)
+            return conflict('规格 PR 提交与已校验版本不一致，请重新起草或同步确认');
           if (
             changed ||
             draftStep.status !== 'completed' ||
@@ -1378,6 +1417,7 @@ export function createWorkLifecycle(deps: Deps) {
         }
         await setStep(draftStep, draftStep.status, {
           pr,
+          ...(event.gate ? { mergedBy: actorId } : {}),
           ...(pr.merged
             ? { summary: '规格 PR 已合入' }
             : changed
@@ -1405,7 +1445,12 @@ export function createWorkLifecycle(deps: Deps) {
         const linked =
           typeof integrationId === 'string' &&
           integrationId === cache?.parsedSummary.integrationId &&
-          (await deps.githubEnabled(orgId, repo, integrationId));
+          (await deps.githubEnabled(
+            orgId,
+            repo,
+            integrationId,
+            'sync' in event && !event.gate && !event.repair ? 'read' : 'write',
+          ));
         const required = (meta?.['requiredChecks'] ?? []) as string[];
         const baseBranch = String(meta?.['baseBranch']);
         const headBranch =
@@ -1559,6 +1604,7 @@ export function createWorkLifecycle(deps: Deps) {
           });
           await setStep(publish, 'completed', {
             pr,
+            ...('sync' in event && event.gate ? { mergedBy: actorId } : {}),
             prRef: body.ref,
             riskAssessment: riskAssessment
               ? { ...riskAssessment, ruleReleased: released, autoMerged: released && snapshot.merged }
@@ -2098,6 +2144,7 @@ export function createWorkLifecycle(deps: Deps) {
           await setStep(current, 'completed', {
             ...metadata,
             pr,
+            mergedBy: null,
             integrationId: id,
             delivery,
             modelId: actualModel ?? run.resolvedModel,
@@ -2437,12 +2484,7 @@ export function createWorkLifecycle(deps: Deps) {
       const work = await repository.findWorkById(input.orgId, id);
       if (!work) return;
       if (kind === 'spec_review') {
-        if (
-          !(await repository.listStepRunsByWork(input.orgId, id)).some(
-            (s) => s.metadata['gateKind'] === 'awaiting_spec_pr_merge' && s.status === 'waiting_gate',
-          )
-        )
-          return;
+        if (!requiresPrApproval({ kind, gateId }, await repository.listStepRunsByWork(input.orgId, id))) return;
       } else if (work.phase !== 'execution') return;
       const action = input.selectedOptionId ?? input.decision;
       if (action === 'cancel' || action === 'reject') return;

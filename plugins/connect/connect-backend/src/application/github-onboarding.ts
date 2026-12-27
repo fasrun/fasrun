@@ -101,6 +101,7 @@ export interface GithubSnapshot {
   testTraces?: TestTraceEntry[] | undefined;
 }
 const endpoint = '/internal/connect/v1/github';
+const readOnlyMessage = '当前仓库连接器为只读模式，禁止写回或合并 PR';
 function invalid(message: string): never {
   throw new FasrunError(ErrorCodes.VALIDATION_FAILED, message);
 }
@@ -119,16 +120,21 @@ export function githubClient(url?: string, internalToken?: string) {
       body: JSON.stringify({ orgId, actorId, ...command.parse(operation) }),
       signal: signal ?? AbortSignal.timeout(120000),
     }).catch(() => invalid('接入网关不可用。'));
-    if (!response.ok && operation.action === 'mergePr') {
+    if (!response.ok) {
       const problem = z
-        .object({ code: z.literal('connect.merge_conflict'), detail: z.string().max(200) })
+        .object({ code: z.string(), detail: z.string().max(200) })
         .safeParse(await response.json().catch(() => null));
-      throw new FasrunError(
-        ErrorCodes.CONFLICT,
-        problem.success ? problem.data.detail : '无法确认 GitHub 合并结果，请同步后重试。',
-      );
+      if (response.status === 403 && problem.success && problem.data.code === 'connect.read_only')
+        throw new FasrunError(ErrorCodes.FORBIDDEN, readOnlyMessage);
+      if (operation.action === 'mergePr')
+        throw new FasrunError(
+          ErrorCodes.CONFLICT,
+          problem.success && problem.data.code === 'connect.merge_conflict'
+            ? problem.data.detail
+            : '无法确认 GitHub 合并结果，请同步后重试。',
+        );
+      invalid('仓库操作失败，请检查仓库名称、凭据、读取权限及网关状态。');
     }
-    if (!response.ok) invalid('仓库操作失败，请检查仓库名称、凭据、读取权限及网关状态。');
     const result = (await response.json()) as T;
     if (
       operation.action === 'verify' &&
@@ -332,6 +338,9 @@ export function registerGithubOnboarding(
         !matchesIntegrationScope(scope, repo)
       )
         invalid('仓库超出授权范围');
+      const readOnly = Boolean((integration?.config.policies as { readOnly?: boolean } | undefined)?.readOnly);
+      if (readOnly && (op.action === 'publishPr' || op.action === 'mergePr' || op.action === 'completed'))
+        return reply.code(403).send({ code: 'connect.read_only', detail: readOnlyMessage });
       let token =
         op.action === 'register'
           ? op.payload.token

@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { it, expect } from 'vitest';
-import { githubApi } from './github-onboarding.js';
+import Fastify from 'fastify';
+import { it, expect, vi } from 'vitest';
+import { githubApi, registerGithubOnboarding } from './github-onboarding.js';
 import { githubPr } from './github-pr.js';
 import { readBaseBundle, pushDelivery } from './git-remote.js';
 
@@ -205,4 +206,54 @@ it.each([200, 405, 409])('guards GitHub PUT merge against stale heads and handle
       { sha, merge_method: 'squash', commit_title: 'change' },
     ],
   ]);
+});
+
+it.each([
+  { action: 'mergePr', expectedHeadSha: 'a'.repeat(40), prNumber: 1 },
+  {
+    action: 'publishPr',
+    headBranch: 'fasrun/WRK-123',
+    baseBranch: 'main',
+    commitSha: 'a'.repeat(40),
+    baseCommitSha: 'b'.repeat(40),
+    bundleBase64: 'YQ==',
+    title: 'change',
+    body: '',
+  },
+  { action: 'completed', issue: 1, workId: 'wrk_test' },
+])('rejects $action for read-only GitHub before accessing credentials', async (op) => {
+  const server = Fastify();
+  const resolveDecryptedSecret = vi.fn(),
+    fetchFn = vi.fn();
+  const repo = 'example/local';
+  registerGithubOnboarding(server, {
+    gateway: {
+      getIntegration: vi.fn().mockResolvedValue({
+        provider: 'github',
+        scope: [repo],
+        healthStatus: 'healthy',
+        config: { policies: { readOnly: true } },
+      }),
+      resolveDecryptedSecret,
+    },
+    internalToken: 'test',
+    fetchFn,
+  } as unknown as Parameters<typeof registerGithubOnboarding>[1]);
+  try {
+    const response = await server.inject({
+      method: 'POST',
+      url: '/internal/connect/v1/github',
+      headers: { 'x-fasrun-internal-token': 'test' },
+      payload: { orgId: 'org', actorId: 'member', id: 'github', repo, idempotencyKey: 'readonly.test', ...op },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({
+      code: 'connect.read_only',
+      detail: '当前仓库连接器为只读模式，禁止写回或合并 PR',
+    });
+    expect(resolveDecryptedSecret).not.toHaveBeenCalled();
+    expect(fetchFn).not.toHaveBeenCalled();
+  } finally {
+    await server.close();
+  }
 });
