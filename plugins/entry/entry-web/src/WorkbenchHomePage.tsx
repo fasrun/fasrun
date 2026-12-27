@@ -26,6 +26,7 @@ import {
 } from '@fasrun/ui';
 import type { WorkbenchActions, WorkbenchStateSnapshot } from './types.js';
 import { HomeInbox } from './HomeInbox.js';
+import { useLocalGreeting } from './useLocalGreeting.js';
 import { homeStyles } from './home-styles.js';
 
 export interface OptionalWorkbenchCardConfig {
@@ -948,20 +949,14 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
   }, []);
-  const greeting = now.getHours() < 12 ? msg('上午好') : now.getHours() < 18 ? msg('下午好') : msg('晚上好');
+  const greeting = useLocalGreeting(memberName);
   return (
     <div className="hb-home" data-testid="page-workbench-home">
       <style>{homeStyles}</style>
       <header className="hb-row hb-heading">
         <div>
           <div className="hb-row hb-greeting">
-            <h1 className="hb-title">
-              {memberName === undefined
-                ? msg('工作台')
-                : memberName
-                  ? greeting + (locale === 'en' ? ', ' : '，') + memberName
-                  : greeting}
-            </h1>
+            <h1 className="hb-title">{memberName === undefined ? msg('工作台') : greeting}</h1>
             <button
               type="button"
               className="hb-online"

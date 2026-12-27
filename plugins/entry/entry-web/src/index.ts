@@ -32,6 +32,7 @@ export {
   type CommandPaletteModalProps,
   type SearchResultsPageProps,
 } from './CommandPaletteAndSearch.js';
+export { useLocalGreeting } from './useLocalGreeting.js';
 export { NotificationContent, useNotificationTabs, notificationDestination } from './NotificationTabs.js';
 export { NotificationsPage, type NotificationsPageProps } from './NotificationsPage.js';
 export { createEntryWebPlugin, type CreateEntryWebPluginOptions } from './plugin.js';

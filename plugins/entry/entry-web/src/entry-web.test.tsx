@@ -1671,3 +1671,37 @@ it('formats an old node warning without guessing its cause or changing its desti
     unmount();
   }
 });
+
+it('updates the welcome message at local time boundaries without reloading', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 11, 28, 3, 40));
+  const { container, unmount } = renderElement(
+    <WorkbenchHomePage
+      state={buildMainOrgState()}
+      actions={buildMockActions()}
+      onNavigate={vi.fn()}
+      memberName="远洋"
+    />,
+  );
+  try {
+    const title = () => container.querySelector('.hb-title')?.textContent;
+    expect(title()).toBe('远洋，夜深了，记得早点休息');
+    for (const [hour, message] of [
+      [5, '早上好'],
+      [9, '上午好'],
+      [12, '中午好'],
+      [14, '下午好'],
+      [18, '晚上好'],
+      [24, '远洋，夜深了，记得早点休息'],
+    ] as const) {
+      const boundary = new Date(2026, 11, 28, hour);
+      act(() => {
+        vi.advanceTimersByTime(boundary.getTime() - Date.now());
+      });
+      expect(title()).toBe(hour === 24 ? message : message + '，远洋');
+    }
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});

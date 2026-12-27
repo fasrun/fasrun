@@ -27,11 +27,13 @@ import {
   AssistantTrustBar,
   AttachmentBar,
   useAssistant,
+  useLocalGreeting,
   type AssistantHost,
   type AssistantCatalog,
   type ContextAssistantDrawerProps,
   type AssistantAttachment,
 } from '@fasrun/plugin-entry-web';
+import { AgentSkillCenter, skillCount } from './AgentSkillCenter.js';
 import { statusOf } from '../TenantHome.js';
 import type { PortalAuthSession } from '../../auth.js';
 import { portalApi, specSource, type TenantData, type WorkbenchSummary } from '../api/portal-api.js';
@@ -49,10 +51,6 @@ const labels = createMessages({
   新建对话: ['New chat', '新增對話'],
   历史对话: ['Chat history', '歷史對話'],
   搜索历史对话: ['Search chats', '搜尋歷史對話'],
-  暂无对话: ['No conversations', '暫無對話'],
-  上午好: ['Good morning', '早安'],
-  下午好: ['Good afternoon', '午安'],
-  晚上好: ['Good evening', '晚安'],
   '结合现行规格、工作和执行记录，协助你推进研发任务。': [
     'Get help with work, specs and execution history.',
     '結合現行規格、工作和執行記錄，協助你推進研發任務。',
@@ -298,9 +296,24 @@ function timeInfo(value: string) {
             : Math.floor(mins / 1440) + ' 天前',
   };
 }
-function History({ collapsed, show, hide }: { collapsed: boolean; show: () => void; hide: () => void }) {
-  const { history, historyError, retry, thread, pending, reset, busy, select, memberDisplayName, teamName, setDraft } =
-    useAssistant();
+function History({
+  collapsed,
+  show,
+  hide,
+  skillsOpen,
+  onSkills,
+}: {
+  collapsed: boolean;
+  show: () => void;
+  hide: () => void;
+  skillsOpen: boolean;
+  onSkills: (open: boolean) => void;
+}) {
+  const { history, historyError, retry, thread, pending, reset, busy, select } = useAssistant();
+  function switchView(skills: boolean) {
+    onSkills(skills);
+    if (window.innerWidth < 1200) hide();
+  }
   const [query, filter] = useState('');
   const [only, toggle] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -338,7 +351,6 @@ function History({ collapsed, show, hide }: { collapsed: boolean; show: () => vo
   return (
     <aside hidden={collapsed} className="agent-history" data-testid="agent-history">
       <header>
-        <b>F</b>
         <strong>Fasrun AI 助手</strong>
         <button type="button" aria-label="收起历史对话" onClick={hide}>
           <PanelLeft size={15} />
@@ -349,29 +361,20 @@ function History({ collapsed, show, hide }: { collapsed: boolean; show: () => vo
         disabled={!!busy}
         onClick={() => {
           reset();
-          if (window.innerWidth < 1200) hide();
+          switchView(false);
         }}
       >
         <PenLine size={14} /> 新建对话
       </button>
-      <details className="agent-skills">
-        <summary>
-          <Workflow size={14} /> 技能中心 <span>{skills.length}</span>
-        </summary>
-        {skills.map(([name, prompt]) => (
-          <button
-            key={name}
-            disabled={!!busy}
-            onClick={(e) => {
-              e.currentTarget.closest('details')!.open = false;
-              setDraft(prompt);
-              if (window.innerWidth < 1200) hide();
-            }}
-          >
-            {name}
-          </button>
-        ))}
-      </details>
+      <button
+        type="button"
+        className="agent-skills"
+        data-testid="agent-skills"
+        aria-pressed={skillsOpen}
+        onClick={() => switchView(!skillsOpen)}
+      >
+        <Workflow size={14} /> 技能中心 <span>{skillCount}</span>
+      </button>
       <label>
         <Search size={14} />
         <input
@@ -390,7 +393,7 @@ function History({ collapsed, show, hide }: { collapsed: boolean; show: () => vo
         </button>
       )}
       <div className="agent-threads">
-        {historyError ? <Button onClick={retry}>重新加载会话</Button> : !rows.length && <small>暂无对话</small>}
+        {historyError && <Button onClick={retry}>重新加载会话</Button>}
         {['今天', '昨天', '近 7 天', '更早'].map((group) => {
           const list = rows.filter((r) => r.group === group);
           return (
@@ -401,11 +404,11 @@ function History({ collapsed, show, hide }: { collapsed: boolean; show: () => vo
                   <button
                     type="button"
                     key={c.id}
-                    aria-current={thread?.id === c.id}
+                    aria-current={!skillsOpen && thread?.id === c.id}
                     disabled={!!busy}
                     onClick={() => {
                       void select(c);
-                      if (window.innerWidth < 1200) hide();
+                      switchView(false);
                     }}
                   >
                     <strong>
@@ -423,18 +426,10 @@ function History({ collapsed, show, hide }: { collapsed: boolean; show: () => vo
           );
         })}
       </div>
-      <footer>
-        <b>{memberDisplayName.slice(0, 1)}</b>
-        <div>
-          <strong>{memberDisplayName}</strong>
-          <small>{teamName} · 仅本人可见</small>
-        </div>
-        <kbd>⌘K</kbd>
-      </footer>
     </aside>
   );
 }
-const skills = [
+const shortcuts = [
   ['快速上手 Fasrun', '介绍如何使用 Fasrun 从需求开始推进一次工作。', Sparkles],
   ['拆解工作项计划', '请把当前工作拆解为可执行的任务，并列出验收标准。', ListChecks],
   ['新建工作项', '帮我起草一个新工作项，需求是：', Plus],
@@ -455,9 +450,8 @@ function Welcome() {
   const specs = [...recent, ...items].filter((i) => i.ref.entityType === 'spec');
   const visits = recent.filter((i) => i.ref.workId);
   const cards = spec ? specs : visits.length ? visits : works;
-  const hour = new Date().getHours();
   const msg = labels(useFasrunLocale());
-  const greeting = hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好';
+  const greeting = useLocalGreeting(memberDisplayName);
   function attach(item: AssistantAttachment) {
     mount(item);
     document.querySelector<HTMLTextAreaElement>('.fr-agent .composer-input')?.focus();
@@ -466,13 +460,13 @@ function Welcome() {
     <div className="agent-welcome">
       <h2>
         <Sparkles size={17} />
-        {msg(greeting)}，{memberDisplayName}
+        {greeting}
       </h2>
       <p>{msg('结合现行规格、工作和执行记录，协助你推进研发任务。')}</p>
       {gateway !== 'ready' && <GatewayHelp />}
       <AssistantComposer landing />
       <div className="agent-shortcuts">
-        {skills.slice(0, more ? skills.length : 4).map(([label, prompt, Icon]) => (
+        {shortcuts.slice(0, more ? shortcuts.length : 4).map(([label, prompt, Icon]) => (
           <button
             type="button"
             key={label}
@@ -591,8 +585,22 @@ function SessionInfo() {
     </aside>
   );
 }
-export function AgentPage() {
-  const { client, visit, host, thread, gateway, messages } = useAssistant();
+export function AgentPage({ onSearch }: { onSearch: () => void }) {
+  const { client, visit, host, thread, gateway, messages, busy, draft, setDraft } = useAssistant();
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const main = useRef<HTMLDivElement>(null);
+  const focusDraft = useRef(false);
+  useLayoutEffect(() => {
+    if (!skillsOpen && focusDraft.current) {
+      focusDraft.current = false;
+      main.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus();
+    }
+  }, [skillsOpen]);
+  function applySkill(prompt: string) {
+    setDraft(draft.trim() ? draft + '\n' + prompt : prompt);
+    focusDraft.current = true;
+    setSkillsOpen(false);
+  }
   const [left, collapse] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1200);
   const [right, hide] = useState(true);
   useEffect(() => {
@@ -606,8 +614,14 @@ export function AgentPage() {
   const dest = host.path === '/agent' ? '/' : (host.returnUrl ?? host.path);
   return (
     <section data-testid="agent-page" className="fr-agent">
-      <History collapsed={left} show={() => collapse(false)} hide={() => collapse(true)} />
-      <div className="agent-main">
+      <History
+        collapsed={left}
+        show={() => collapse(false)}
+        hide={() => collapse(true)}
+        skillsOpen={skillsOpen}
+        onSkills={setSkillsOpen}
+      />
+      <div className="agent-main" ref={main}>
         <div className="agent-top">
           {left && (
             <button
@@ -622,7 +636,7 @@ export function AgentPage() {
               <PanelLeft size={16} />
             </button>
           )}
-          <strong>{thread?.title ?? '新对话'}</strong>
+          <strong>{skillsOpen ? '技能中心' : (thread?.title ?? '新对话')}</strong>
           <span className="agent-gateway" data-ready={gateway === 'ready'}>
             {
               {
@@ -634,26 +648,36 @@ export function AgentPage() {
               }[gateway]
             }
           </span>
-          <button
-            type="button"
-            aria-label="伴随抽屉模式"
-            title="伴随抽屉模式"
-            data-testid="agent-companion"
-            onClick={() => visit(dest)}
-          >
-            <MessageSquare size={15} />
-          </button>
-          <button
-            type="button"
-            aria-expanded={!right}
-            aria-label="会话信息"
-            title="会话信息"
-            onClick={() => hide(!right)}
-          >
-            <Info size={15} />
-          </button>
+          {skillsOpen ? (
+            <button type="button" className="agent-command" aria-label="打开命令面板" onClick={onSearch}>
+              ⌘K
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-label="伴随抽屉模式"
+                title="伴随抽屉模式"
+                data-testid="agent-companion"
+                onClick={() => visit(dest)}
+              >
+                <MessageSquare size={15} />
+              </button>
+              <button
+                type="button"
+                aria-expanded={!right}
+                aria-label="会话信息"
+                title="会话信息"
+                onClick={() => hide(!right)}
+              >
+                <Info size={15} />
+              </button>
+            </>
+          )}
         </div>
-        {messages.length ? (
+        {skillsOpen ? (
+          <AgentSkillCenter busy={!!busy} onApply={applySkill} />
+        ) : messages.length ? (
           <>
             <AssistantTrustBar />
             <AssistantCore />
@@ -662,7 +686,7 @@ export function AgentPage() {
           <AssistantMessageStream gatewayInWelcome welcome={<Welcome />} />
         )}
       </div>
-      {!right && <SessionInfo />}
+      {!skillsOpen && !right && <SessionInfo />}
     </section>
   );
 }

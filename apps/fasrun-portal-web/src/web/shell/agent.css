@@ -86,7 +86,7 @@
   box-sizing: border-box;
 }
 
-.fr-agent :is(aside, .agent-top, .agent-welcome) :is(button, summary) {
+.fr-agent :is(aside, .agent-top, .agent-welcome) button {
   cursor: pointer;
   color: inherit;
   background: transparent;
@@ -99,7 +99,7 @@
 }
 .fr-agent
   :is(aside, .agent-top, .agent-welcome)
-  :is(button:not(:disabled):hover, summary:hover, [aria-current='true'], [aria-pressed='true']) {
+  :is(button:not(:disabled):hover, [aria-current='true'], [aria-pressed='true']) {
   background: var(--agent-tint);
   color: var(--agent-blue);
 }
@@ -125,10 +125,9 @@
   :is(
     .agent-top,
     .agent-history header,
-    .agent-history footer,
     .agent-history label,
     .agent-new,
-    .agent-skills summary,
+    .agent-skills,
     .agent-recent,
     .agent-shortcuts,
     .agent-shortcuts button,
@@ -150,7 +149,6 @@
   font-size: 14px;
   margin-bottom: -4px;
 }
-.fr-agent .agent-history :is(header, footer) b,
 section.fr-agent .agent-main .agent-welcome h2 svg {
   display: grid;
   place-items: center;
@@ -183,14 +181,10 @@ section.fr-agent .agent-main .agent-welcome h2 svg {
   font-weight: 600;
   padding: 0 12px;
 }
-.fr-agent .agent-history summary {
-  list-style: none;
+.fr-agent .agent-history .agent-skills {
   padding: 6px 10px;
   font-weight: 500;
   color: var(--text-secondary);
-}
-.fr-agent .agent-history summary::-webkit-details-marker {
-  display: none;
 }
 .fr-agent .agent-skills span {
   font-size: 11px;
@@ -220,7 +214,7 @@ section.fr-agent .agent-main .agent-welcome h2 svg {
   overflow: auto;
   padding-bottom: 12px;
 }
-.fr-agent .agent-history :is(.agent-threads, .agent-skills) button,
+.fr-agent .agent-history .agent-threads button,
 .fr-agent .agent-info button {
   display: block;
   width: 100%;
@@ -253,18 +247,6 @@ section.fr-agent .agent-main .agent-welcome h2 svg {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-muted);
-}
-.fr-agent .agent-history footer {
-  border-top: 1px solid var(--agent-line);
-  margin: 0 -12px;
-  padding: 10px 12px;
-  font-size: 12px;
-}
-.fr-agent .agent-history footer div {
-  min-width: 0;
-}
-.fr-agent .agent-history footer b {
-  border-radius: 50%;
 }
 .fr-agent .agent-history kbd {
   font-size: 11px;
@@ -578,5 +560,150 @@ section.fr-agent .agent-main .agent-welcome :is(.agent-cards, .agent-lists) smal
     position: static;
     flex: 1;
     max-width: calc(100% - 150px);
+  }
+}
+
+.fr-agent .agent-top .agent-command {
+  width: auto;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--agent-line);
+  border-radius: 6px;
+}
+.fr-agent .agent-skill-center {
+  --skill-border: var(--fasrun-border-default, var(--agent-line));
+  --skill-accent-border: color-mix(in srgb, var(--agent-blue) 26%, var(--bg-surface));
+  container-type: inline-size;
+  overflow-y: auto;
+  flex: 1;
+  padding: 26px 28px 48px;
+  font-size: 13px;
+}
+.agent-skill-center .skill-inner {
+  max-width: 880px;
+  margin-inline: auto;
+}
+.agent-skill-center :is(header, article > div) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.agent-skill-center header {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.agent-skill-center :is(h1, h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.agent-skill-center h1 {
+  font-size: 20px;
+  font-weight: 600;
+}
+.agent-skill-center header p {
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+.agent-skill-center label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(220px, 100%);
+  height: 32px;
+  border: 1px solid var(--skill-border);
+  border-radius: 8px;
+  padding-inline: 10px;
+  color: var(--text-muted);
+}
+.agent-skill-center label:focus-within {
+  border-color: var(--agent-blue);
+}
+.agent-skill-center input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+}
+.agent-skill-center .skill-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.agent-skill-center button {
+  font: 500 12.5px/1.4 var(--font-sans);
+  cursor: pointer;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--skill-border);
+  border-radius: 8px;
+}
+.agent-skill-center :is(button[aria-pressed='true'], article button, article span, button:hover) {
+  color: var(--agent-blue);
+  border-color: var(--skill-accent-border);
+  background: var(--agent-tint);
+}
+.agent-skill-center .skill-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.agent-skill-center article {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border: 1px solid var(--skill-border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+.agent-skill-center article:is(:hover, :focus-within) {
+  border-color: var(--skill-accent-border);
+  background: var(--fasrun-bg-subtle);
+}
+.agent-skill-center h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.agent-skill-center article span {
+  flex: none;
+  font-size: 11px;
+  border: 1px solid var(--skill-accent-border);
+  border-radius: 16px;
+  padding: 2px 7px;
+}
+.agent-skill-center article p {
+  margin: 6px 0 12px;
+  color: var(--text-secondary);
+}
+.agent-skill-center article button {
+  margin-top: auto;
+  align-self: flex-end;
+}
+.agent-skill-center article button:disabled {
+  opacity: 0.55;
+}
+.agent-skill-center [role='status'] {
+  text-align: center;
+  color: var(--text-muted);
+  padding-block: 48px;
+}
+@container (max-width:640px) {
+  .agent-skill-center .skill-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agent-skill-center label {
+    width: 100%;
+  }
+}
+@media (max-width: 640px) {
+  .fr-agent .agent-skill-center {
+    padding: 18px 14px 32px;
   }
 }

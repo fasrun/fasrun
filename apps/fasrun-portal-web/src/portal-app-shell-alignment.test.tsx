@@ -41,6 +41,64 @@ afterEach(() => {
 });
 
 describe('TC-UI-010 · R-entry-011.S1/S2', () => {
+  it('shows a personal late-night reminder in Agent and switches at 5am', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 28, 4, 59, 59));
+    const { container, unmount } = mount({ initialPath: '/agent' });
+    try {
+      const heading = () => container.querySelector('.agent-welcome h2')?.textContent;
+      expect(heading()).toMatch(/^.+，夜深了，记得早点休息$/);
+      advance(1000);
+      expect(heading()).toMatch(/^早上好，.+$/);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('opens the skill center, searches within a category and applies a skill without sending the draft', () => {
+    const { find, click, unmount } = mount();
+    try {
+      key('j', true);
+      click('assistant-expand');
+      expect(find('agent-history')?.textContent).not.toContain('暂无对话');
+      const draft = find('assistant-prompt-input')!;
+      act(() => {
+        Reflect.set(HTMLTextAreaElement.prototype, 'value', '请看这个 PR', draft);
+        draft.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      click('agent-skills');
+      const center = find('agent-skill-center')!;
+      const cards = () => center.querySelectorAll('article');
+      expect(cards()).toHaveLength(8);
+      expect(find('agent-skills')?.getAttribute('aria-pressed')).toBe('true');
+      const categories = center.querySelectorAll<HTMLButtonElement>('.skill-categories button');
+      expect(categories).toHaveLength(5);
+      act(() => categories[3]!.click());
+      expect(cards()).toHaveLength(2);
+      const search = center.querySelector('input')!;
+      const type = (value: string) =>
+        act(() => {
+          Reflect.set(HTMLInputElement.prototype, 'value', value, search);
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      type(' PR ');
+      expect(cards()).toHaveLength(0);
+      expect(center.textContent).toContain('未找到匹配的技能');
+      type('webhook');
+      expect(cards()).toHaveLength(1);
+      expect(cards()[0]?.textContent).toContain('连接器诊断');
+      type('PR');
+      act(() => categories[4]!.click());
+      act(() => center.querySelector<HTMLButtonElement>('article button')!.click());
+      expect(find('agent-skill-center')).toBeNull();
+      const composer = find('assistant-prompt-input') as HTMLTextAreaElement;
+      expect(composer.value).toContain('请看这个 PR\n请从安全');
+      expect(document.activeElement).toBe(composer);
+    } finally {
+      unmount();
+    }
+  });
+
   it('keeps the draft between the companion and the workspace, with independent / and command search', () => {
     const { find, click, unmount } = mount();
     try {
@@ -54,6 +112,9 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('context-assistant-drawer')).toBeNull();
       expect(find('agent-page')).toBeTruthy();
       expect((find('assistant-prompt-input') as HTMLTextAreaElement).value).toBe('待确认草稿');
+      expect(find('agent-history')?.querySelector('header')?.textContent).toBe('Fasrun AI 助手');
+      expect(find('agent-history')?.querySelector('footer')).toBeNull();
+      expect(find('agent-history')?.querySelector('kbd')?.textContent).toBe('/');
       key('/');
       expect(document.activeElement).toBe(find('agent-history')?.querySelector('input'));
       key('k', true);

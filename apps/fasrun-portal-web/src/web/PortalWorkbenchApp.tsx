@@ -3302,7 +3302,7 @@ function Workspace({
                   >
                     {scopePending && <PageSkeleton path={currentPath} />}
                     <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
-                      {agentActive && <AgentPage />}
+                      {agentActive && <AgentPage onSearch={openSearch} />}
                       {agentActive ? null : live && currentPath === '/settings' && resolution.status === 'ok' ? (
                         <ProfileCenter
                           {...profileProps}
