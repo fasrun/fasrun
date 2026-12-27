@@ -1812,7 +1812,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         wave4 = true;
         const dual = {
           ...pinned(nodeId),
-          maxReplans: 2,
+          maxReplans: 4,
           launch: {
             ...pinned(nodeId).launch,
             reference: { ...launch.reference, writeback: true },
@@ -1987,6 +1987,16 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         code.complete(firstCode);
         const review = await stage(2, 'ai_review', 'agy');
         expect(review.payload.reviewBundle).toBeDefined();
+        expect(code.payload.baseBundle).toMatchObject({
+          headSha: mergedRevision.commitSha,
+          ref: 'refs/heads/' + spec.base.ref,
+        });
+        expect(review.payload.goal).toContain('fasrun/changes/SF-12-self-hosting/');
+        expect(review.payload).toMatchObject({
+          title: code.payload.title,
+          specChangeDir: 'SF-12-self-hosting',
+          baseBundle: { headSha: firstCode.baseCommitSha },
+        });
         review.complete({ reviewModel: 'gemini-4-neon-medium', reviewFindings: [] });
         await waitPr(217);
         await vi.waitFor(() =>
@@ -2016,7 +2026,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             try {
               await policyDb.query(
                 'update knowledge.fasfile_cache set raw_content=raw_content || $3 where org_id=$1 and repo=$2',
-                [orgId, repo, '\nautoRepairOnCiFailure: true\n'],
+                [orgId, repo, '\nautoRepairOnCiFailure: true\nmaxCiRepairAttempts: 4\n'],
               );
             } finally {
               await policyDb.end();
@@ -2039,6 +2049,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           }
           const repair = await stage(index, 'ci_repair', 'codex');
           expect(repair.payload).toMatchObject({
+            baseBundle: { ref: 'refs/heads/fasrun/' + key, headSha: git('rev-parse', 'HEAD').toString().trim() },
             resumeBranch: 'fasrun/' + key,
             headSha: git('rev-parse', 'HEAD').toString().trim(),
             diagnostics: { taint: 'untrusted' },
@@ -2066,16 +2077,38 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           expect.arrayContaining([specResult.commitSha, firstCode.commitSha]),
         );
         expect(history.runs.filter((r) => 'delivery' in r)).toHaveLength(4);
+        await request(path + '/review', {});
+        const rerun = await stage(7, 'ai_review', 'agy');
+        expect(rerun.payload.reviewBundle).toMatchObject({ head: git('rev-parse', 'HEAD').toString().trim() });
+        rerun.complete({ reviewFindings: [], reviewModel: 'gemini-4-neon-medium' });
+        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }));
+        const manual = await request<{ canReturn: boolean; evidenceRunId: string }>(path + '?context=1');
+        expect(manual.canReturn).toBe(true);
+        await request(path + '/return-for-repair', { runId: manual.evidenceRunId, reason: '完善说明' });
+        const returned = await stage(8, 'ci_repair', 'codex');
+        expect(JSON.stringify(returned.payload.diagnostics)).toContain('完善说明');
+        const base = git('rev-parse', 'HEAD').toString().trim();
+        returned.complete(commit(['README.md']));
+        (await stage(9, 'ai_review', 'agy')).complete({
+          reviewFindings: [{ file: 'README.md', severity: 'blocking', message: '遗漏安装说明' }],
+        });
+        const again = await stage(10, 'ci_repair', 'codex');
+        expect(JSON.stringify(again.payload.diagnostics)).toContain('遗漏安装说明');
+        expect(again.payload.headSha).toBe(base);
+        git('checkout', '-q', '--detach', base);
+        again.complete(commit(['README.md']));
+        (await stage(11, 'ai_review', 'agy')).complete({ reviewFindings: [] });
+        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }));
         await request(path + '/repair-pr', {});
-        expect(await request(path)).toMatchObject({ status: 'needs_human', replanCount: 2 });
+        expect(await request(path)).toMatchObject({ status: 'needs_human', replanCount: 4 });
         expect((await context(self)).availableActions).not.toContain('retry');
-        expect(stages).toHaveLength(7);
+        expect(stages).toHaveLength(12);
         expect(prs.size).toBe(2);
         const restorePolicy = new pg.Pool({ connectionString: db.ownerUrl });
         try {
           await restorePolicy.query(
             "update knowledge.fasfile_cache set raw_content=replace(raw_content,$3,'') where org_id=$1 and repo=$2",
-            [orgId, repo, '\nautoRepairOnCiFailure: true\n'],
+            [orgId, repo, '\nautoRepairOnCiFailure: true\nmaxCiRepairAttempts: 4\n'],
           );
         } finally {
           await restorePolicy.end();

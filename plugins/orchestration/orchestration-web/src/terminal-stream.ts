@@ -103,6 +103,23 @@ export function terminalEntries(frames: readonly LogFrame[], executor = '执行�
       entries.push({ ...entry, kind: 'err', diagnostic: diagnostic(frame), ...failure(frame.text) });
       continue;
     }
+    const readable = text.match(/^\$ ([^\n]+?)(?: \(exit (-?\d+)\))?(?:\n([\s\S]*))?$/);
+    if (readable) {
+      const exit = readable[2] === undefined ? undefined : Number(readable[2]);
+      entries.push({
+        ...entry,
+        kind: 'cmd',
+        label: 'Bash',
+        command: shellCommand(readable[1]!).command,
+        output: readable[3] ?? '',
+        ...(exit === undefined ? {} : { exit, status: exit ? 'failed' : 'done' }),
+      });
+      continue;
+    }
+    if (text.startsWith('修改文件: ')) {
+      entries.push({ ...entry, kind: 'cmd', label: 'Write', command: text.slice('修改文件: '.length), output: '' });
+      continue;
+    }
     const marker = text.match(/^\[tool_use:([^\]]+)\]$/);
     const event = parse(text);
     const item = record(event['item']);

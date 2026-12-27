@@ -5,7 +5,7 @@ import { repositoryScope } from './repository-scope.js';
 import { snapshotTraces, testBlobs } from './snapshot-traces.js';
 import type { MainlineCheck, TestTraceEntry } from '@fasrun/plugin-spec-common';
 // The public contract cannot select a base URL, submit arbitrary config, or read decrypted secrets.
-import { gitEndpoint, gitRegistration, gitRepo, readGitRemote, type GitReader } from './git-remote.js';
+import { readBaseBundle, gitEndpoint, gitRegistration, gitRepo, readGitRemote, type GitReader } from './git-remote.js';
 import { sign } from 'node:crypto';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
@@ -41,6 +41,17 @@ const registration = z
     d.token ? !d.privateKey && !d.appId && !d.installationId : !!(d.privateKey && d.appId && d.installationId),
   );
 const command = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('baseBundle'),
+    id: z.string().min(1),
+    repo: githubRepo,
+    branch: z.string().min(1).max(255),
+    expected: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
+    exact: z.boolean().optional(),
+  }),
   ...prCommands(githubRepo),
   z.object({ action: z.literal('registerGit'), payload: gitRegistration }),
   z.object({ action: z.literal('register'), payload: registration }),
@@ -223,6 +234,7 @@ export function registerGithubOnboarding(
         if (
           op.action === 'publishPr' ||
           op.action === 'syncPr' ||
+          op.action === 'baseBundle' ||
           op.action === 'completed' ||
           op.action === 'verifyMember' ||
           op.action === 'register' ||
@@ -298,6 +310,7 @@ export function registerGithubOnboarding(
       if (
         (op.action === 'publishPr' ||
           op.action === 'syncPr' ||
+          op.action === 'baseBundle' ||
           op.action === 'issues' ||
           op.action === 'snapshot' ||
           op.action === 'completed' ||
@@ -377,6 +390,17 @@ export function registerGithubOnboarding(
       if (op.action === 'verify') return { id: op.id, repo, healthStatus: 'healthy' };
       const base = '/repos/' + repo;
       const metadata = await metadataFor(repo);
+      if (op.action === 'baseBundle') {
+        if (integration?.healthStatus !== 'healthy' || (options.fetchFn && !options.localPublishRepo))
+          invalid('接入不可用');
+        return await readBaseBundle(
+          options.localPublishRepo ?? 'https://github.com/' + repo + '.git',
+          options.localPublishRepo ? '' : token,
+          op.branch,
+          op.expected,
+          op.exact,
+        );
+      }
       if (op.action === 'publishPr' || op.action === 'syncPr') {
         if (integration?.healthStatus !== 'healthy') invalid('接入不可用');
         if (op.action === 'publishPr' && options.fetchFn && !options.localPublishRepo)

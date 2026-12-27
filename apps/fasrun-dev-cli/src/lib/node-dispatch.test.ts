@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { it, expect, vi } from 'vitest';
 import type { NodeStreamFrame } from '@fasrun/plugin-environment-common';
-import { createDispatchHandler, prepareRepository } from './node-dispatch.js';
+import { extractReviewReport, createDispatchHandler, prepareRepository } from './node-dispatch.js';
 import { discoverModels, executors, runtimeLabels } from './node-capabilities.js';
 
 it('detects version labels and checks only local login state with silent CLI probes', { timeout: 20000 }, async () => {
@@ -27,11 +27,12 @@ it('detects version labels and checks only local login state with silent CLI pro
         { mode: 0o700 },
       );
     }
+    writeFileSync(join(root, 'valid-login'), '');
     mkdirSync(join(root, '.gemini'));
     writeFileSync(join(root, '.gemini/google_accounts.json'), '');
     writeFileSync(
       join(bin, 'agy'),
-      '#!/bin/sh\nif [ "$1" = usage ]; then touch "$HOME/usage-called"; exit 1; fi\necho 1.6.4\n',
+      '#!/bin/sh\nif [ "$*" = "login --status" ]; then touch "$HOME/status-called"; test -e "$HOME/valid-login"; exit $?; fi\necho 1.6.4\n',
       { mode: 0o700 },
     );
     mkdirSync(join(root, '.codex'));
@@ -53,13 +54,13 @@ it('detects version labels and checks only local login state with silent CLI pro
     expect((await executors()).map((e) => e.personalSubscriptionLoggedIn)).toEqual([true, false, true]);
     expect(readFileSync(join(root, 'probe-user'), 'utf8').trim()).toBe(userInfo().username);
     expect(existsSync(join(root, 'usage-called'))).toBe(false);
-    rmSync(join(root, '.gemini/google_accounts.json'));
+    rmSync(join(root, 'valid-login'));
     expect((await executors({ 'claude-code': true })).map((e) => e.personalSubscriptionLoggedIn)).toEqual([
       true,
       true,
       false,
     ]);
-    expect(existsSync(join(root, 'usage-called'))).toBe(true);
+    expect(existsSync(join(root, 'status-called'))).toBe(true);
   } finally {
     vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
@@ -299,7 +300,7 @@ it('discovers bounded model catalogs without forwarding instructions or diagnost
     const json = cmd + '.json';
     writeFileSync(
       cmd,
-      '#!/bin/sh\ncase "$*" in\nmodels) printf "Fetching available models...\\ngemini-4-neon-high\\tGemini Neon (High)\\ngemini-4-neon-high\\tduplicate\\nbad id\\tinvalid\\n";;\n"debug models") cat "$0.json";;\n*) exit 1;;\nesac\n',
+      '#!/bin/sh\ncase "$*" in\nmodels) printf "Fetching available models...\\n  gemini-4-neon-high   Gemini Neon (High)\\ngemini-4-neon-high\\tduplicate\\nbad id\\tinvalid\\n";;\n"debug models") cat "$0.json";;\n*) exit 1;;\nesac\n',
       { mode: 0o700 },
     );
     expect(await discoverModels('agy', cmd)).toEqual([{ id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' }]);
@@ -315,7 +316,7 @@ it('discovers bounded model catalogs without forwarding instructions or diagnost
             display_name: 'GPT-6.3-Astra',
             priority: 1,
             visibility: 'list',
-            model_messages: 'a'.repeat(1100000),
+            model_messages: 'a'.repeat(9000000),
             base_instructions: 'private',
             default_reasoning_level: 'xhigh',
             supported_reasoning_levels: [
@@ -426,7 +427,7 @@ it(
               );
             }
             git(cwd, 'add', 'fasrun');
-            git(cwd, 'commit', '-qsm', 'docs: draft');
+            git(cwd, 'commit', '-qm', 'docs: draft');
             return Promise.resolve({ exitCode: 0, summary: 'drafted' });
           },
         },
@@ -494,6 +495,53 @@ it('uses only a matching mapped ref after a private remote authentication failur
     await expect(prepareRepository(...args, { expected: 'a'.repeat(40), log })).rejects.toThrow('请先执行 git pull');
   } finally {
     server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('extracts the first complete review array across markdown and streamed fragments', () => {
+  const report = [{ message: 'check ] " and [', issues: [1, 2] }];
+  expect(
+    extractReviewReport(
+      [
+        '说明 FASRUN_REV',
+        'IEW_JSON:\n',
+        '\x60\x60\x60json\n',
+        JSON.stringify(report),
+        '\n\x60\x60\x60 trailing []',
+      ].join(''),
+    ),
+  ).toEqual(report);
+  expect(extractReviewReport('FASRUN_REVIEW_JSON: [broken] text FASRUN_REVIEW_JSON:\n[]')).toEqual([]);
+  expect(extractReviewReport('FASRUN_REVIEW_JSON: [')).toBeUndefined();
+});
+it('restores a private branch from a verified offline baseline without an origin', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'offline-base-'));
+  try {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const branch = 'fasrun/WRK-15',
+      ref = 'refs/heads/' + branch;
+    git('init', '-qb', branch);
+    git('-c', 'user.name=test', '-c', 'user.email=t@example.test', 'commit', '-qm', 'empty', '--allow-empty');
+    const headSha = git('rev-parse', 'HEAD');
+    git('bundle', 'create', '--version=2', 'file.bundle', ref);
+    const bundle = { headSha, ref, data: readFileSync(join(root, 'file.bundle')).toString('base64') };
+    const repo = join(root, 'offline');
+    const args = [
+      repo,
+      'private/repo',
+      branch,
+      true,
+      new AbortController().signal,
+      true,
+      { expected: headSha, log: vi.fn() },
+    ] as const;
+    await expect(prepareRepository(...args, { ...bundle, headSha: 'a'.repeat(40) })).rejects.toThrow('不匹配');
+    const start = await prepareRepository(...args, bundle);
+    expect(git('-C', repo, 'rev-parse', start)).toBe(headSha);
+    expect(git('-C', repo, 'remote')).toBe('');
+    expect(existsSync(join(repo, 'base.bundle'))).toBe(false);
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

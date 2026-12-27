@@ -134,6 +134,17 @@ describe('Scheduler policy: personal subscription isolation, quota fallback, and
     expect(dispatch(makeNode({ teamIds: [], enabledCallModes: ['team_api'] }), 'team_api').dispatched).toBe(true);
   });
 
+  it('does not dispatch to a stale or invalid heartbeat even if status is online', () => {
+    for (const lastSeenAt of [PAST, 'invalid']) {
+      const result = selectNodeForExecution({
+        request: makeRequest(),
+        nodes: [makeNode({ lastSeenAt })],
+        concurrency: { orgActiveRuns: 0, activeRunsByTeam: {} },
+        now: NOW,
+      });
+      expect(result).toMatchObject({ dispatched: false, queueReason: 'no_online_node' });
+    }
+  });
   it('keeps a paused online node out of new dispatches', () => {
     const input = {
       request: makeRequest(),

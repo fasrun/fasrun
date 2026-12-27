@@ -40,6 +40,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   evaluateNodeVersionPolicy,
+  hasFreshHeartbeat,
   MemberNodeSettingsSchema,
   isManagedNodeLabel,
   RemoveMemberNodeSchema,
@@ -1815,7 +1816,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const items = visibleNodes.map((n) => {
         const owned = n.ownerMemberId === memberId;
         const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
-        const stale = n.status === 'online' && now - Date.parse(n.lastSeenAt) > heartbeatTimeout;
+        const stale = n.status === 'online' && !hasFreshHeartbeat(n.lastSeenAt, now, heartbeatTimeout);
         const teamIds = n.teamIds.filter((id) => (owned ? teams.some((t) => t.id === id) : visibleIds.includes(id)));
         return {
           nodeId: n.id,
@@ -3209,6 +3210,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const owned = n.ownerMemberId === memberId;
         const online =
           n.status === 'online' &&
+          hasFreshHeartbeat(
+            n.lastSeenAt,
+            Date.now(),
+            nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
+          ) &&
           n.labels['fasrun.paused'] !== 'true' &&
           evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy).compatible;
         return {
@@ -5457,7 +5463,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             hostname: n.name,
             ownerName: memberNames.get(n.ownerMemberId) ?? '—',
             osArch: [n.labels.os, n.labels.arch].filter(Boolean).join('/') || '—',
-            status: n.status === 'online' && n.activeRuns ? 'busy' : n.status,
+            status:
+              n.status === 'online' &&
+              !hasFreshHeartbeat(
+                n.lastSeenAt,
+                Date.now(),
+                nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
+              )
+                ? 'offline'
+                : n.status === 'online' && n.activeRuns
+                  ? 'busy'
+                  : n.status,
             version: n.nodeVersion,
             compatible: n.status !== 'incompatible',
             callMode: n.enabledCallModes[0],
@@ -5692,6 +5708,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         .send(Buffer.from(bytes));
     },
   );
+  async function mayReturnAsAdmin(request: FastifyRequest, teamId: string) {
+    const principal = request.fasrunPrincipal!;
+    if (!principal.memberId) return false;
+    const roles = await rbacRepo.listActiveRoleAssignments(principal.orgId, principal.memberId);
+    return (
+      roles.some((role) => role.scopeType === 'organization' && role.roleCode === 'org_admin') &&
+      !!(
+        await wrappedHostAuth?.authorize?.({
+          principal,
+          permission: 'work.intervene',
+          scopeType: 'team',
+          scopeId: teamId,
+        })
+      )?.allowed
+    );
+  }
   assembled.server.post(
     '/api/orchestration/v1/works/:id/return-for-repair',
     {
@@ -5722,46 +5754,60 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         !principal.memberId
       )
         return reply.status(400).send();
-      return lifecycle.returnForRepair(principal.orgId, id, principal.memberId, request.id, runId, reason);
+      return lifecycle.returnForRepair(
+        principal.orgId,
+        id,
+        principal.memberId,
+        request.id,
+        runId,
+        reason,
+        await mayReturnAsAdmin(request, work.teamId),
+      );
     },
   );
-  assembled.server.post(
-    '/api/orchestration/v1/works/:id/repair-pr',
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'work.view',
-          risk: { readOnly: false, destructive: false, idempotent: false },
-          summary: '原分支续修',
+  for (const operation of ['repair-pr', 'review'] as const)
+    assembled.server.post(
+      '/api/orchestration/v1/works/:id/' + operation,
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.view',
+            risk: { readOnly: false, destructive: false, idempotent: false },
+            summary: operation === 'review' ? '触发独立评审' : '原分支续修',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal!;
-      const { id } = request.params as { id: string };
-      const work = await orchestrationRepository.findWorkById(principal.orgId, id);
-      if (
-        !work?.teamId ||
-        !(await machineScope(request)).visibleIds.includes(work.teamId) ||
-        (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)
-      )
-        return reply.status(404).send();
-      const allowed = await Promise.all(
-        ['work.create', 'work.operate'].map((permission) =>
-          Promise.resolve(
-            wrappedHostAuth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: work.teamId! }),
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal!;
+        const { id } = request.params as { id: string };
+        const work = await orchestrationRepository.findWorkById(principal.orgId, id);
+        if (
+          !work?.teamId ||
+          !(await machineScope(request)).visibleIds.includes(work.teamId) ||
+          (request.fasrunScope?.teamId && request.fasrunScope.teamId !== work.teamId)
+        )
+          return reply.status(404).send();
+        const allowed = await Promise.all(
+          ['work.create', 'work.intervene'].map((permission) =>
+            Promise.resolve(
+              wrappedHostAuth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: work.teamId! }),
+            ),
           ),
-        ),
-      );
-      if (!allowed.some((v) => v?.allowed)) return reply.status(403).send();
-      const parsed = StepExecutorSchema.optional().safeParse(
-        (request.body as { override?: unknown } | undefined)?.override,
-      );
-      if (!parsed.success) return reply.status(422).send();
-      await lifecycle.repairPr(principal.orgId, id, principal.memberId ?? principal.principalId, parsed.data);
-      return { ok: true };
-    },
-  );
+        );
+        if (!allowed.some((v) => v?.allowed)) return reply.status(403).send();
+        const actor = principal.memberId ?? principal.principalId;
+        if (operation === 'review') return lifecycle.reviewPr(principal.orgId, id, actor);
+        const reason = (request.body as { reason?: unknown } | undefined)?.reason;
+        if (reason !== undefined && (typeof reason !== 'string' || reason.length > 1000))
+          return reply.status(422).send();
+        const parsed = StepExecutorSchema.optional().safeParse(
+          (request.body as { override?: unknown } | undefined)?.override,
+        );
+        if (!parsed.success) return reply.status(422).send();
+        await lifecycle.repairPr(principal.orgId, id, actor, parsed.data, reason?.trim());
+        return { ok: true };
+      },
+    );
   assembled.server.post(
     '/api/orchestration/v1/works/:id/sync-pr',
     {
@@ -5982,7 +6028,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const canReturn =
           !!latest &&
           !!principal.memberId &&
-          layers.some((l) => l.layer === 'requirements' && l.requiredApprovers.includes(principal.memberId!)) &&
+          (layers.some((l) => l.layer === 'requirements' && l.requiredApprovers.includes(principal.memberId!)) ||
+            (!!work.teamId && (await mayReturnAsAdmin(request, work.teamId)))) &&
           steps.some(
             (s) => s.cfvId === work.currentCfvId && s.stepId === 'merge_review_gate' && s.status === 'waiting_gate',
           );
@@ -6675,6 +6722,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   );
   const orgMaxConcurrency = Number(config.get('ORG_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.orgMaxConcurrency);
   const schedulerOptions: Omit<ExecutionSchedulerDeps, 'repository'> = {
+    heartbeatTimeoutMs: nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
     resolveWorkSeq,
     async resolvePlacement(input) {
       const work = await orchestrationRepository.findWorkById(input.orgId, input.workId);

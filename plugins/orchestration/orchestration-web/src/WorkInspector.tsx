@@ -1,4 +1,4 @@
-import type { StepExecutor, WorkExecutor } from '@fasrun/plugin-orchestration-common';
+import type { WorkCreateOptions, StepExecutor, WorkExecutor } from '@fasrun/plugin-orchestration-common';
 import { ControlFlow, PlanSide, workflowTitle, type Flow } from './WorkControlFlow.js';
 import { runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
@@ -67,7 +67,9 @@ export interface InspectorContext {
   evidenceRunId?: string;
   canReturn?: boolean;
   returnForRepair?: (reason: string) => Promise<void>;
-  repairPr?: (override?: StepExecutor) => Promise<void>;
+  repairPr?: (override?: StepExecutor, reason?: string) => Promise<void>;
+  reviewPr?: () => Promise<void>;
+  loadRepairNodes?: (signal: AbortSignal) => Promise<WorkCreateOptions['nodes']>;
   repairing?: boolean;
   repairAttempts?: number;
   prChain?: {

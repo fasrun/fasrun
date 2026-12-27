@@ -262,10 +262,18 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
-        ...(data.permissions.has('work.create') || data.permissions.has('work.operate')
+        ...(data.permissions.has('work.create') || data.permissions.has('work.intervene')
           ? {
-              repairPr: async (override?: Parameters<typeof portalApi.repairPr>[1]) => {
-                await portalApi.repairPr(id, override);
+              reviewPr: async () => {
+                await portalApi.reviewPr(id);
+              },
+              loadRepairNodes: async (signal: AbortSignal) => {
+                const teamId = summary?.teamId ?? session.teamId;
+                if (!teamId || !repo) return [];
+                return (await portalApi.workCreateOptions(teamId, repo, signal)).nodes;
+              },
+              repairPr: async (override?: Parameters<typeof portalApi.repairPr>[1], reason?: string) => {
+                await portalApi.repairPr(id, override, reason);
               },
             }
           : {}),
@@ -330,7 +338,17 @@ export function TenantWorks({
         })),
       };
     },
-    [data.member, data.permissions, detail, works, data.todos, data.providers, session.user.memberId, refresh],
+    [
+      data.member,
+      data.permissions,
+      detail,
+      works,
+      data.todos,
+      data.providers,
+      session.teamId,
+      session.user.memberId,
+      refresh,
+    ],
   );
   const loadBudget = useCallback(
     async (teamId: string, signal: AbortSignal) => {

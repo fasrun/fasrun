@@ -1,8 +1,12 @@
 // Shared SandboxPolicyEnforcer and streaming adapter executor for Claude Code, Codex, and Agy (SF-6 T005, D-5, R-environment-005, TC-DSP-006, TC-SEC-007).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
-  chmodSync,
-  copyFileSync,
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -166,6 +170,7 @@ export function buildSeatbeltProfile(options: {
   readonly pnpmStoreDir?: string | undefined;
   readonly cliReleaseDir?: string | undefined;
   readonly deniedReadPaths: readonly string[];
+  readonly codexPackages?: boolean;
 }): string {
   const roots = [safeRealpath(options.worktreeDir), safeRealpath(options.tmpDir)];
   const [worktreeReal, tmpReal] = roots.map(escapeSeatbeltString);
@@ -183,6 +188,11 @@ export function buildSeatbeltProfile(options: {
     )
       throw Error('Unsafe CLI release path');
     readOnly.push(cli);
+  }
+  if (options.codexPackages) {
+    const packages = join(safeRealpath(homedir()), '.codex/packages');
+    if (lstatSync(packages, { throwIfNoEntry: false })?.isDirectory() && realpathSync(packages) === packages)
+      readOnly.push(packages);
   }
   const ancestors = new Set<string>();
   // realpath walks from the filesystem root. Grant stat on each denied
@@ -256,6 +266,46 @@ export function wrapCommandWithSandbox(
   }
 }
 
+// Copy only executor-owned files into the fresh home. Never follow a linked
+// directory (including daemon) or a linked credential, or share a writable inode.
+function copyPersonalState(home: string, executor: ExecutorKey, auth: string) {
+  const root = realpathSync(homedir());
+  function local(relative: string) {
+    const path = join(root, relative);
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    return stat && !stat.isSymbolicLink() && realpathSync(path) === path ? stat : undefined;
+  }
+  function copy(relative: string, limit = 1024 * 1024) {
+    const stat = local(relative);
+    if (!stat?.isFile() || stat.size > limit || stat.nlink !== 1) return;
+    const fd = openSync(join(root, relative), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const file = fstatSync(fd);
+      if (file.ino !== stat.ino || file.dev !== stat.dev || !file.isFile() || file.size > limit) return;
+      const target = join(home, relative);
+      mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+      writeFileSync(target, readFileSync(fd), { flag: 'wx', mode: 0o600 });
+    } finally {
+      closeSync(fd);
+    }
+  }
+  copy(auth);
+  if (executor === 'codex') copy('.codex/config.toml');
+  if (executor !== 'agy') return;
+  for (const item of [
+    'google_accounts.json',
+    'antigravity-unified-session',
+    'antigravity-cli/installation_id',
+    'antigravity-cli/jetski_state.pbtxt',
+    'antigravity-cli/settings.json',
+  ])
+    copy(join('.gemini', item));
+  const daemon = '.gemini/antigravity-cli/daemon';
+  if (local(daemon)?.isDirectory()) {
+    for (const item of readdirSync(join(root, daemon)).slice(0, 64)) copy(join(daemon, item), 64 * 1024);
+  }
+}
+
 function prepareCommand(
   adapterCmd: ReturnType<ExecutorAdapter['buildCommand']>,
   ctx: ExecutorInvocationContext,
@@ -278,11 +328,7 @@ function prepareCommand(
     ctx.callMode === 'personal_subscription' &&
     (seatbelt || (platform === 'linux' && options.requireIsolation && !isNodeExecutable(adapterCmd.command)))
   ) {
-    const target = join(homedir(), auth);
-    if (lstatSync(target, { throwIfNoEntry: false })?.isFile()) {
-      copyFileSync(target, copy);
-      chmodSync(copy, 0o600);
-    }
+    copyPersonalState(sandboxHomeDir, ctx.executorKey, auth);
   }
 
   const store = options.pnpmStoreDir && safeRealpath(options.pnpmStoreDir);
@@ -304,12 +350,7 @@ function prepareCommand(
 
   const deniedReadPaths = resolveDeniedReadPaths([
     ...(options.deniedReadPaths ?? []),
-    // Codex can be installed inside ~/.codex/packages. Mask just its
-    // original login file for the active adapter, not its binaries.
-    ...(seatbelt && ctx.callMode === 'personal_subscription' ? [join(homedir(), auth)] : []),
-    ...Object.values(authFiles)
-      .filter((path) => ctx.callMode !== 'personal_subscription' || path !== auth)
-      .map((path) => join(homedir(), dirname(path))),
+    ...Object.values(authFiles).map((path) => join(homedir(), dirname(path))),
   ]);
 
   if (
@@ -327,6 +368,7 @@ function prepareCommand(
       worktreeDir: options.worktreeDir,
       tmpDir: options.tmpDir,
       deniedReadPaths,
+      codexPackages: ctx.executorKey === 'codex',
       pnpmStoreDir: store,
       cliReleaseDir: options.cliReleaseDir,
     });

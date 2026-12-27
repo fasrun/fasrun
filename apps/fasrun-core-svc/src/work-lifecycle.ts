@@ -14,6 +14,7 @@ import { EvaluateMergeRiskInputSchema } from '@fasrun/plugin-orchestration-commo
 import type { RiskGradedMergeService } from '@fasrun/plugin-orchestration-backend';
 import {
   repairTarget,
+  nextRepair,
   type RepairTarget,
   riskSignals,
   riskInputs,
@@ -242,6 +243,35 @@ export function createWorkLifecycle(deps: Deps) {
       }
       context = await deps.launchContext(work, launch);
     }
+    const baseBranch = branch ?? cache?.branch ?? 'main';
+    const resume = stage['resumeBranch'];
+    const review = stage['reviewBundle'] as { base: string } | undefined;
+    let baseBundle: { ref: string; headSha: string; data: string } | undefined;
+    if (github && (stage['fetchBaseBeforeAttempt'] || resume || review)) {
+      const id = cache?.parsedSummary.integrationId;
+      if (typeof id !== 'string') return '缺少仓库连接器';
+      const target = typeof resume === 'string' ? resume : baseBranch;
+      const expected = typeof stage['headSha'] === 'string' ? stage['headSha'] : review?.base;
+      try {
+        baseBundle = await deps.github(orgId, work.triggerMemberId, {
+          action: 'baseBundle',
+          repo,
+          id,
+          branch: target,
+          expected,
+          exact: !!resume && !review,
+        });
+        if (
+          !baseBundle?.data ||
+          baseBundle.ref !== 'refs/heads/' + target ||
+          !/^[a-f0-9]{40}$/.test(baseBundle.headSha) ||
+          (expected && baseBundle.headSha !== expected)
+        )
+          return '仓库基线与目标提交不符，请同步 PR。';
+      } catch {
+        return '获取仓库基线包失败，请检查连接器、分支和提交状态。';
+      }
+    }
     const key = callMode === 'team_api' ? await issue(event, work, run.resolvedModel ?? configuredModel) : undefined;
     if (typeof key === 'string') return key;
     return (traceId: string, parentSpanId: string, answer = '') => {
@@ -271,7 +301,8 @@ export function createWorkLifecycle(deps: Deps) {
           repo,
           title: redactNodeText(work.title),
           goal: withChatContext(goal, context.source) + context.suffix,
-          baseBranch: branch ?? cache?.branch ?? 'main',
+          baseBranch,
+          ...(baseBundle ? { baseBundle, expectedBase: baseBundle.headSha } : {}),
           fasfileSummary: redactNodeText(cache?.rawContent, 8192),
           reviewRequested: true,
           ...stage,
@@ -358,8 +389,15 @@ export function createWorkLifecycle(deps: Deps) {
     requestId: string,
     event:
       | { advance: string }
-      | { returnRun: string; reason: string }
-      | { sync: true; gate?: string; repair?: boolean; override?: StepExecutor | undefined }
+      | { returnRun: string; reason: string; admin: boolean }
+      | {
+          sync: true;
+          gate?: string;
+          repair?: boolean;
+          review?: boolean;
+          reason?: string | undefined;
+          override?: StepExecutor | undefined;
+        }
       | { todo: Resolution }
       | { frame: NodeFrameEvent }
       | { action: Action; teamId: string | null; override?: StepExecutor }
@@ -407,7 +445,7 @@ export function createWorkLifecycle(deps: Deps) {
       if (ended(work) && 'returnRun' in event) throw new FasrunError(ErrorCodes.CONFLICT, '工作已结束');
       if (
         'sync' in event &&
-        event.repair &&
+        (event.repair || event.review) &&
         (ended(work) ||
           runs.some((r) => active(r) || r.status === 'queued') ||
           !steps.some(
@@ -599,7 +637,8 @@ export function createWorkLifecycle(deps: Deps) {
       const defaults = StepExecutorsSchema.parse(definition?.['stepExecutors'] ?? {});
       let specPr = draftStep?.metadata['pr'] as GithubPrSnapshot | undefined;
       const separateReview =
-        !launch?.overrideWorkflowExecutors && !!(specPr || defaults.ai_review || launch?.stepExecutors?.ai_review);
+        !!reviewStep?.metadata['manualReview'] ||
+        (!launch?.overrideWorkflowExecutors && !!(specPr || defaults.ai_review || launch?.stepExecutors?.ai_review));
       const scheduler = createExecutionScheduler({
         ...deps.scheduler,
         isNodeReady: (nodeId) => deps.transport()?.isNodeConnected(nodeId) ?? false,
@@ -667,18 +706,19 @@ export function createWorkLifecycle(deps: Deps) {
         s: StepRunRecord,
         index: number,
         queued?: ExecutionRunRecord,
-        repair = s.metadata['repair'] as RepairTarget | undefined,
+        requestedRepair?: RepairTarget,
         override?: StepExecutor,
       ) {
+        let repair = requestedRepair ?? (s.metadata['repair'] as RepairTarget | undefined);
         if (s.metadata['replanExhausted'] && work!.replanCount >= work!.maxReplans)
           throw new FasrunError(ErrorCodes.CONFLICT, '已达到最大重规划次数，请人工处理。');
         const spec = s.stepId === 'front_draft_spec';
         const reviewing = s.stepId === 'ai_review';
-        if (repair && !queued && s.metadata['repair'] === repair) {
-          const next = count(s.metadata['repairAttempts']) + 1;
-          if (next > policy.maxRepairs) return needHuman(s, '已达到原分支续修上限，请人工处理。');
+        if (repair && !queued && !requestedRepair) {
+          const next = nextRepair(repair, policy.maxRepairs);
+          if (!next) return needHuman(s, '已达到原分支续修上限，请人工处理。');
           if (!(await consumeReplan(s, 'repair_retry'))) return;
-          repair = { ...repair, attempt: next };
+          repair = next;
         }
         const stageRole: StepExecutorRole = reviewing
           ? 'ai_review'
@@ -696,7 +736,7 @@ export function createWorkLifecycle(deps: Deps) {
         const strict = !!(spec || repair || routeConfig.step || specPr || separateReview);
         if (strict && (!(await deps.planLimits(work!)).permissions.includes('work.create') || policy.invalid))
           return needHuman(s, '发起人执行权限或仓库策略无效');
-        if (repair && index > 0) return needHuman(s, '原分支续修失败，请检查诊断后重新发起续修。');
+
         if (!spec && versions.some((v) => v.id === s.cfvId && !v.validationOk)) return begin();
 
         const setting = await knowledge.getRepoSetting(orgId, repo);
@@ -760,6 +800,7 @@ export function createWorkLifecycle(deps: Deps) {
             await setStep(old, 'pending', {
               summary: null,
               stageRole: null,
+              manualReview: false,
               ...(repair ? {} : { pr: null }),
               review: null,
               scope: null,
@@ -898,6 +939,7 @@ export function createWorkLifecycle(deps: Deps) {
               ...(reviewBase ? { resumeBranch: reviewBase.targetBranch, headSha: reviewBase.headSha } : {}),
               ...(reviewing && bytes && code
                 ? {
+                    ...(savedDir || specPr ? { specChangeDir: changeDir } : {}),
                     reviewBundle: {
                       base: code.baseCommitSha,
                       head: code.commitSha,
@@ -1110,16 +1152,17 @@ export function createWorkLifecycle(deps: Deps) {
       };
       if ('returnRun' in event) {
         const layers = await specs.listSpecLayersByWork(orgId, workId);
-        if (!layers.some((l) => l.layer === 'requirements' && l.requiredApprovers.includes(actorId)))
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '仅需求评审人可打回');
+        if (!event.admin && !layers.some((l) => l.layer === 'requirements' && l.requiredApprovers.includes(actorId)))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仅组织管理员或需求评审人可打回');
         const run = runs.find((r) => r.id === event.returnRun && r.teamId === work.teamId);
         if (
           !current ||
-          !run?.evidenceRefs.length ||
+          !run ||
           current.metadata['runId'] !== run.id ||
           merge?.status !== 'waiting_gate' ||
           work.status !== 'waiting_human_gate' ||
-          previous?.merged
+          previous?.merged ||
+          previous?.status === 'closed'
         )
           return conflict('当前执行不可打回');
         answer = redactNodeText(event.reason, 1000);
@@ -1154,6 +1197,9 @@ export function createWorkLifecycle(deps: Deps) {
         }
         const attempt = count(target.metadata['repairAttempts']) + 1;
         const next = repairTarget(pr, attempt);
+        if (review?.aiBlockingIssuesCount)
+          next.diagnostics.unshift(redactNodeText(JSON.stringify(review.findings), 1200));
+        if (event.reason) next.diagnostics.unshift(redactNodeText(event.reason, 1000));
         if (
           !event.repair &&
           (!policy.autoRepair ||
@@ -1210,6 +1256,7 @@ export function createWorkLifecycle(deps: Deps) {
       }
       const specGate = byId('front_spec_review_gate');
       if ('sync' in event && work.phase === 'front' && draftStep && specPr && front) {
+        if (event.review) return conflict('请先合入规格 PR 并完成编码');
         const id = draftStep.metadata['integrationId'];
         if (
           typeof id !== 'string' ||
@@ -1260,7 +1307,7 @@ export function createWorkLifecycle(deps: Deps) {
       }
       if ('advance' in event || 'sync' in event) {
         if (!cfv || !current || !scope || !ai || !merge || !publish || !delivery) {
-          if ('sync' in event && event.gate) conflict('交付记录不完整');
+          if ('sync' in event && (event.gate || event.review || event.repair)) conflict('交付记录不完整');
           return;
         }
         const run = runs.find((r) => r.id === current.metadata['runId']);
@@ -1436,6 +1483,7 @@ export function createWorkLifecycle(deps: Deps) {
           )
             return conflict('验收门禁已变化或检查尚未通过');
           if (!previous) {
+            if (event.review || event.repair) return conflict('尚无可用代码 PR');
             if (event.gate && publish.status !== 'skipped') return conflict('尚未完成 PR 检查');
             return;
           }
@@ -1447,6 +1495,33 @@ export function createWorkLifecycle(deps: Deps) {
             prNumber: previous.prNumber,
           });
           if (snapshot.prNumber !== previous.prNumber) return conflict('PR 编号不一致');
+          if (event.review) {
+            if (
+              snapshot.merged ||
+              snapshot.state !== 'open' ||
+              snapshot.commitSha !== delivery.commitSha ||
+              snapshot.headBranch !== headBranch ||
+              snapshot.baseBranch !== baseBranch ||
+              !checked?.passed ||
+              !delivery.bundleRef
+            )
+              return conflict('当前 PR 已变更或缺少通过检查的提交包');
+            await stopGates();
+            await setStep(merge, 'pending', { gateId: null });
+            await setStep(ai, 'pending', { manualReview: true, review: null, reviewFindings: null, reviewRef: null });
+            await deps.audit.record(actor, 'orchestration.pr.review_requested', {
+              workId,
+              commitSha: delivery.commitSha,
+            });
+            await dispatch(
+              ai,
+              0,
+              undefined,
+              undefined,
+              launch?.stepExecutors?.ai_review ?? defaults.ai_review ?? { executor: 'agy' },
+            );
+            return;
+          }
           const pr = await persist(snapshot);
           if (
             !event.gate &&
@@ -1464,8 +1539,13 @@ export function createWorkLifecycle(deps: Deps) {
         const fail = async (s: StepRunRecord, reason: string) => {
           await setStep(s, 'failed', { summary: reason });
           answer = reason;
+          const next = repair && nextRepair(repair, policy.maxRepairs, reason);
+          if (repair && !next) return needHuman(current, '已达到原分支续修上限，请人工处理。');
           if (!(await consumeReplan(current, 'review_rejected'))) return;
-          await dispatch(current, count(current.metadata['chainIndex']) + 1);
+          if (next) {
+            answer = '';
+            await dispatch(current, 0, undefined, next, current.metadata['override'] as StepExecutor | undefined);
+          } else await dispatch(current, count(current.metadata['chainIndex']) + 1);
         };
         if (scope.status === 'running') {
           const result = checkScope(delivery, raw);
@@ -1507,6 +1587,51 @@ export function createWorkLifecycle(deps: Deps) {
             countsAsHumanApproval: false,
             blockingCount: result.aiBlockingIssuesCount,
           });
+          if (ai.metadata['manualReview']) {
+            if (result.aiBlockingIssuesCount) {
+              if (previous)
+                await setStep(publish, publish.status, {
+                  pr: {
+                    ...previous,
+                    ready: false,
+                    aiBlockingIssuesCount: result.aiBlockingIssuesCount,
+                    aiReviewSummary: result.aiReviewSummary,
+                  },
+                });
+              return needHuman(ai, result.aiReviewSummary);
+            }
+            // Re-check the remote head without publishing a second PR or reusing a human approval.
+            if (!previous || !linked) return needHuman(ai, '原 PR 不可用');
+            const snapshot = await deps
+              .github<GithubPrSnapshot>(orgId, actorId, {
+                action: 'syncPr',
+                repo,
+                id: integrationId,
+                prNumber: previous.prNumber,
+              })
+              .catch(() => undefined);
+            if (
+              !snapshot ||
+              snapshot.merged ||
+              snapshot.state !== 'open' ||
+              snapshot.commitSha !== delivery.commitSha ||
+              snapshot.headBranch !== headBranch ||
+              snapshot.baseBranch !== baseBranch
+            )
+              return needHuman(ai, '评审期间 PR 已变更，请同步 PR。');
+            await setStep(publish, publish.status, {
+              pr: prView(snapshot, repo, delivery, result, checked, required, await deps.triggerAccounts(work)),
+            });
+            const gateRun = String(ai.metadata['runId']);
+            await setStep(merge, 'waiting_gate', {
+              gateId: 'merge_approval:' + workId + ':' + gateRun,
+              gateKind: 'merge_approval',
+              summary: result.aiReviewSummary,
+            });
+            await gate('merge_approval', [work.title, delivery.commitSha, result.aiReviewSummary].join('\n'), gateRun);
+            await update({ status: 'waiting_human_gate' });
+            return;
+          }
           if (result.aiBlockingIssuesCount)
             return fail(ai, result.aiReviewSummary + ' ' + JSON.stringify(result.findings).slice(0, 1200));
           await setStep(publish, 'running');
@@ -2211,8 +2336,12 @@ export function createWorkLifecycle(deps: Deps) {
         throw new FasrunError(ErrorCodes.CONFLICT, '请明确选择验收结果');
       await change(input.orgId, id, input.actorId, input.requestId, { sync: true, gate: gateId });
     },
-    async repairPr(orgId: string, id: string, actorId: string, override?: StepExecutor) {
-      await change(orgId, id, actorId, newId('req'), { sync: true, repair: true, override });
+    async reviewPr(orgId: string, id: string, actorId: string) {
+      await change(orgId, id, actorId, newId('req'), { sync: true, review: true });
+      return { ok: true };
+    },
+    async repairPr(orgId: string, id: string, actorId: string, override?: StepExecutor, reason?: string) {
+      await change(orgId, id, actorId, newId('req'), { sync: true, repair: true, override, reason });
     },
     async syncPr(orgId: string, id: string, actorId: string) {
       await change(orgId, id, actorId, newId('req'), { sync: true });
@@ -2250,8 +2379,9 @@ export function createWorkLifecycle(deps: Deps) {
       request: string,
       returnRun: string,
       reason: string,
+      admin = false,
     ) {
-      await change(orgId, id, member, request, { returnRun, reason });
+      await change(orgId, id, member, request, { returnRun, reason, admin });
       return { ok: true };
     },
     async intervene(input: {

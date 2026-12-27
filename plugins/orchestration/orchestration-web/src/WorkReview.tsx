@@ -1,7 +1,12 @@
-import { StepExecutorSchema, type StepExecutor } from '@fasrun/plugin-orchestration-common';
+import {
+  eligibleModels,
+  type WorkExecutor,
+  StepExecutorSchema,
+  type StepExecutor,
+} from '@fasrun/plugin-orchestration-common';
 import { Select } from '@fasrun/ui';
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Check, RefreshCw, Play, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import type { InspectorContext } from './WorkInspector.js';
@@ -665,33 +670,74 @@ export function RepairAction({
   const [custom, setCustom] = useState(false);
   const [executor, setExecutor] = useState<StepExecutor['executor']>('auto');
   const [model, setModel] = useState('');
+  const [reason, setReason] = useState('');
+  const [models, setModels] = useState<Partial<Record<WorkExecutor, string[]>>>({});
+  const [failure, setFailure] = useState('');
+  const load = context.loadRepairNodes;
+  useEffect(() => {
+    if (!custom || !load) return;
+    const controller = new AbortController();
+    void load(controller.signal)
+      .then((nodes) => {
+        if (!controller.signal.aborted)
+          setModels(
+            Object.fromEntries(
+              (['codex', 'agy', 'claude-code'] as const).map((key) => [
+                key,
+                eligibleModels(nodes, key, null)?.map((model) => model.id) ?? [],
+              ]),
+            ),
+          );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setModels({});
+      });
+    return () => controller.abort();
+  }, [custom, load]);
+  const choices = executor === 'auto' ? [...new Set(Object.values(models).flat())] : (models[executor] ?? []);
   const override = StepExecutorSchema.safeParse({
     executor,
     ...(model.trim() ? { modelPolicy: 'explicit', modelId: model.trim() } : {}),
   });
-  async function requestRepair() {
+  async function requestRepair(review = false) {
     if (!context?.repairPr) return;
     setRepair('busy');
     try {
-      if (custom && override.success) await context.repairPr(override.data);
+      if (review && context.reviewPr) await context.reviewPr();
+      else if (reason.trim())
+        await context.repairPr(custom && override.success ? override.data : undefined, reason.trim());
+      else if (custom && override.success) await context.repairPr(override.data);
       else await context.repairPr();
       onRefresh?.();
+      setReason('');
       setRepair('idle');
-    } catch {
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : '操作失败，请确认权限和 PR 最新状态。');
       setRepair('error');
     }
   }
   const pr = context.prChain?.at(-1);
-  if (!pr || ['merged', 'closed', 'auto_released'].includes(pr.status)) return null;
+  if (
+    !pr ||
+    ['completed', 'cancelled'].includes(context.workStatus ?? '') ||
+    ['merged', 'closed', 'auto_released'].includes(pr.status)
+  )
+    return null;
   return (
     <div className="wi-line">
       {!!context.repairAttempts && <span>已续修 {context.repairAttempts} 次</span>}
       {context.repairing ? (
         <span role="status">原分支续修中…</span>
       ) : (
-        context.repairPr &&
-        (!!pr.ciSummary?.failed || pr.status === 'changes_requested') && (
+        context.repairPr && (
           <>
+            <input
+              aria-label="续修说明"
+              placeholder="续修说明或验收问题（可选）"
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
             <button
               type="button"
               disabled={repair === 'busy' || (custom && !override.success)}
@@ -702,18 +748,47 @@ export function RepairAction({
             <button type="button" aria-expanded={custom} onClick={() => setCustom(!custom)}>
               续修执行器/模型覆盖
             </button>
+            {context.reviewPr && pr.kind === 'code' && (
+              <button type="button" disabled={repair === 'busy'} onClick={() => void requestRepair(true)}>
+                触发独立评审
+              </button>
+            )}
             {custom && (
               <div className="wi-line">
                 <Select
                   aria-label="续修执行器"
                   value={executor}
-                  onValueChange={(value) => setExecutor(value as StepExecutor['executor'])}
+                  onValueChange={(value) => {
+                    setExecutor(value as StepExecutor['executor']);
+                    setModel('');
+                  }}
                 >
                   <option value="auto">自动选择</option>
                   <option value="codex">Codex</option>
                   <option value="claude-code">Claude Code</option>
                   <option value="agy">AGY</option>
                 </Select>
+                {choices.length > 0 && (
+                  <select
+                    aria-label="节点上报模型"
+                    value={choices.includes(model) ? model : ''}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setModel(value);
+                      if (executor === 'auto' && value) {
+                        const owners = Object.entries(models).filter(([, ids]) => ids.includes(value));
+                        if (owners.length === 1) setExecutor(owners[0]![0] as StepExecutor['executor']);
+                      }
+                    }}
+                  >
+                    <option value="">默认或自定义模型</option>
+                    {choices.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <input
                   aria-label="续修模型 ID"
                   placeholder="模型 ID（可选）"
@@ -727,7 +802,7 @@ export function RepairAction({
           </>
         )
       )}
-      {repair === 'error' && <small role="alert">无法续修，请确认权限和 PR 最新状态。</small>}
+      {repair === 'error' && <small role="alert">{failure}</small>}
     </div>
   );
 }

@@ -100,7 +100,11 @@ export function createNodeGrpcClient(options: NodeGrpcClientOptions): NodeGrpcCl
       }
     : {};
 
-  const grpcClient = new NodeControlGrpcClientCtor(options.target, credentials, channelOptions);
+  // Base (64 MiB) and review (8 MiB) bundles, base64 encoded plus dispatch metadata.
+  const grpcClient = new NodeControlGrpcClientCtor(options.target, credentials, {
+    ...channelOptions,
+    'grpc.max_receive_message_length': 100 * 1024 * 1024,
+  });
   const bootId = randomUUID();
   const buffer = new SequenceStreamBuffer();
 

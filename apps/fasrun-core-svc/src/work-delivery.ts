@@ -462,6 +462,15 @@ export type RepairTarget = {
   taint: 'untrusted';
   diagnostics: string[];
 };
+export function nextRepair(previous: RepairTarget, maxRepairs: number, reason?: string): RepairTarget | undefined {
+  if (previous.attempt >= maxRepairs) return;
+  return {
+    ...previous,
+    attempt: previous.attempt + 1,
+    diagnostics: reason ? [redactNodeText(reason, 1200), ...previous.diagnostics].slice(0, 12) : previous.diagnostics,
+  };
+}
+
 export function repairTarget(
   pr: Pick<GithubPrSnapshot, 'prNumber' | 'headBranch' | 'commitSha' | 'checks' | 'reviewers' | 'reviewComments'>,
   attempt: number,

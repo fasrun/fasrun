@@ -1,3 +1,4 @@
+import { nextRepair, type RepairTarget } from './work-delivery.js';
 import { createDataRefService } from '@fasrun/backend-defaults';
 import { expect, it, vi } from 'vitest';
 import { attemptDelivery, readSpecBodies, referencedContext, runDelivery, sandboxLabel } from './work-context.js';
@@ -73,4 +74,23 @@ it('shows legacy commits only for the matching attempt and respects retry resets
   expect(attemptDelivery(old, 'other')).toBeUndefined();
   expect(attemptDelivery({ ...old, delivery: null, runId: 'second' }, 'second')).toBeUndefined();
   expect(attemptDelivery({ ...old, commitSha: 'invalid' }, 'first')).toBeUndefined();
+});
+
+it('retries a blocked review against the same PR head with bounded, untrusted diagnostics', () => {
+  const original: RepairTarget = {
+    prNumber: 17,
+    targetBranch: 'fasrun/WRK-17',
+    headSha: 'a'.repeat(40),
+    attempt: 1,
+    taint: 'untrusted',
+    diagnostics: Array.from({ length: 12 }, (_, i) => 'previous ' + i),
+  };
+  const retry = nextRepair(original, 2, '缺少回归测试 password=never-show')!;
+  expect(retry).toMatchObject({ ...original, attempt: 2, diagnostics: retry.diagnostics });
+  expect(retry.diagnostics).toHaveLength(12);
+  expect(retry.diagnostics[0]).toContain('缺少回归测试');
+  expect(retry.diagnostics[0]).not.toContain('never-show');
+  expect(retry.diagnostics[1]).toBe('previous 0');
+  expect(original.attempt).toBe(1);
+  expect(nextRepair(retry, 2)).toBeUndefined();
 });

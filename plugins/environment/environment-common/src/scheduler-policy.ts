@@ -66,7 +66,7 @@ export type SchedulingNode = Pick<
   | 'maxConcurrency'
   | 'activeRuns'
   | 'certRevokedAt'
->;
+> & { lastSeenAt?: string };
 export type SchedulingRequest = Pick<
   ExecutionDispatchRequest,
   'teamId' | 'triggerMemberId' | 'executorKey' | 'budgetHold' | 'repoFullName' | 'poolScope' | 'requestedCallMode'
@@ -168,6 +168,10 @@ export function resolveCallModeForNode(
   return { eligible: false, reason: isOwner ? 'no_team_api' : 'no_personal_access' };
 }
 
+export function hasFreshHeartbeat(lastSeenAt: string, now = Date.now(), timeoutMs = 90_000) {
+  return now - Date.parse(lastSeenAt) <= timeoutMs;
+}
+
 export function selectNodeForExecution<T extends SchedulingNode = ExecutionNodeRecord>(input: {
   readonly routeCandidates?: ((nodes: Candidate<T>[]) => Candidate<T>[]) | undefined;
   readonly placement?: { readonly nodeId: string; readonly callMode: CallMode };
@@ -177,6 +181,7 @@ export function selectNodeForExecution<T extends SchedulingNode = ExecutionNodeR
   readonly limits?: ConcurrencyLimits;
   readonly versionPolicy?: NodeVersionPolicy;
   readonly now?: Date;
+  readonly heartbeatTimeoutMs?: number | undefined;
 }): NodeSelectionResult<T> {
   const limits = input.limits ?? DEFAULT_CONCURRENCY_LIMITS;
   const versionPolicy = input.versionPolicy ?? DEFAULT_NODE_VERSION_POLICY;
@@ -202,6 +207,7 @@ export function selectNodeForExecution<T extends SchedulingNode = ExecutionNodeR
       (request.poolScope !== 'team' ||
         (node.ownerMemberId !== request.triggerMemberId && node.enabledCallModes.includes('team_api'))) &&
       node.status === 'online' &&
+      (node.lastSeenAt === undefined || hasFreshHeartbeat(node.lastSeenAt, now.getTime(), input.heartbeatTimeoutMs)) &&
       node.labels['fasrun.paused'] !== 'true' &&
       node.certRevokedAt === null &&
       evaluateNodeVersionPolicy(node.nodeVersion, versionPolicy).compatible &&

@@ -655,6 +655,15 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             failureDetail = '评审不得修改提交';
           }
           if (finalStatus === 'completed' && newCommitCount > 0) {
+            if (
+              job.commitPolicy?.requireDco &&
+              !job.reviewBundle &&
+              !(await git(worktreeDir, ['log', '-1', '--pretty=%(trailers:key=Signed-off-by,valueonly)']))
+            ) {
+              // Never sweep uncommitted changes into the executor's last commit.
+              await git(worktreeDir, ['commit', '--amend', '--only', '--no-edit', '--signoff', '--no-gpg-sign']);
+              headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
+            }
             const diagnostic =
               (await checkCommits(worktreeDir, baseCommitSha + '..HEAD', job.commitPolicy ?? {})) ||
               (await job.validateSpec?.(worktreeDir, tmpDir, abortController.signal));

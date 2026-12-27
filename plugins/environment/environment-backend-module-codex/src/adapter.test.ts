@@ -74,3 +74,31 @@ it('passes model options and reports the effective stream model', () => {
   ])
     expect(adapter.parseStreamLine(JSON.stringify(frame))).toContainEqual({ type: 'model', model });
 });
+
+it('formats and redacts commands and file changes without leaking tool output to review', () => {
+  const parse = (item: object) =>
+    createCodexAdapter().parseStreamLine(JSON.stringify({ type: 'item.completed', item }))[0];
+  const event = parse({
+    type: 'command_execution',
+    command: 'git status',
+    exit_code: 0,
+    aggregated_output: 'token=never-show\n' + '文'.repeat(4096),
+  });
+  expect(event).toMatchObject({
+    type: 'log',
+    toolOutput: true,
+  });
+  if (event?.type !== 'log') throw Error();
+  expect(event.text).toContain('$ git status (exit 0)');
+  expect(event.text).not.toContain('never-show');
+  expect(Buffer.byteLength(event.text.split('\n').slice(1).join('\n'))).toBeLessThanOrEqual(2048);
+  expect(
+    parse({
+      type: 'file_change',
+      changes: [
+        { path: 'a.ts', kind: 'update' },
+        { path: 'b.ts', kind: 'add' },
+      ],
+    }),
+  ).toMatchObject({ text: '修改文件: a.ts (update), b.ts (add)' });
+});

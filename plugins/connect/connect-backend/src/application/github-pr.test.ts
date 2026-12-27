@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { it, expect } from 'vitest';
 import { githubPr } from './github-pr.js';
-import { pushDelivery } from './git-remote.js';
+import { readBaseBundle, pushDelivery } from './git-remote.js';
 
 it('publishes only a verified attempt, updates an open PR and never posts an approval', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'publish-test-'));
@@ -40,6 +40,9 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
     git('commit', '-qm', 'update');
     const commitSha = git('rev-parse', 'HEAD');
     git('bundle', 'create', '--version=2', 'delivery.bundle', baseCommitSha + '..HEAD');
+    const baseline = await readBaseBundle(local, '', 'main');
+    expect(baseline).toMatchObject({ ref: 'refs/heads/main', headSha: baseCommitSha });
+    await expect(readBaseBundle(local, '', 'main', commitSha, true)).rejects.toThrow();
     const op = {
       action: 'publishPr' as const,
       id: 'local',

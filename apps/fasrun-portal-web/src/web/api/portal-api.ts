@@ -1140,8 +1140,9 @@ export const portalApi = {
     ),
   returnForRepair: (id: string, runId: string, reason: string) =>
     request(works + '/' + encodeURIComponent(id) + '/return-for-repair', undefined, { runId, reason }),
-  repairPr: (id: string, override?: Parameters<NonNullable<WorkContext['repairPr']>>[0]) =>
-    request(works + '/' + encodeURIComponent(id) + '/repair-pr', undefined, override ? { override } : {}),
+  reviewPr: (id: string) => request(works + '/' + encodeURIComponent(id) + '/review', undefined, {}),
+  repairPr: (id: string, override?: Parameters<NonNullable<WorkContext['repairPr']>>[0], reason?: string) =>
+    request(works + '/' + encodeURIComponent(id) + '/repair-pr', undefined, { override, reason }),
   syncPr: (id: string) =>
     request<Pick<WorkContext, 'reviewPrs'>>(works + '/' + encodeURIComponent(id) + '/sync-pr', undefined, {}),
   workContext: (id: string, signal: AbortSignal) =>

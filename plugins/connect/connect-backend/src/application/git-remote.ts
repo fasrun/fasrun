@@ -4,7 +4,7 @@ import { registrationOptions } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
 // Shared read-only Git smart HTTPS transport. No checkout, hooks, credential helpers or user Git config.
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -196,45 +196,8 @@ export const deliveryBranch = z
   .max(96)
   .regex(/^fasrun\/WRK-\d+(?:-spec|-attempt-\d+)?$/);
 export const bundleLimit = 8 * 1024 * 1024;
-export async function pushDelivery(
-  remote: string,
-  token: string,
-  input: {
-    baseBranch: string;
-    headBranch: string;
-    baseCommitSha: string;
-    commitSha: string;
-    bundleBase64: string;
-    repairPrNumber?: number | undefined;
-    changedFiles?: string[] | undefined;
-  },
-) {
-  const { baseBranch, headBranch, baseCommitSha, commitSha, bundleBase64 } = input;
-  const local = remote.startsWith('file:///') && !token;
-  if (!local && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(remote)) throw Error('Invalid remote');
-  deliveryBranch.parse(headBranch);
-  if (
-    headBranch === baseBranch ||
-    ![commitSha, baseCommitSha].every((s) => /^[a-f0-9]{40}$/.test(s)) ||
-    commitSha === baseCommitSha ||
-    bundleBase64.length > 4 * Math.ceil(bundleLimit / 3)
-  )
-    throw Error('Invalid delivery');
-  const bytes = Buffer.from(bundleBase64, 'base64');
-  const sep = bytes.indexOf('\n\n');
-  const lines = bytes.subarray(0, sep).toString().split('\n');
-  if (
-    bytes.length > bundleLimit ||
-    bytes.toString('base64') !== bundleBase64 ||
-    sep < 0 ||
-    lines.length !== 3 ||
-    lines[0] !== '# v2 git bundle' ||
-    lines[1]?.split(' ')[0] !== '-' + baseCommitSha ||
-    lines[2] !== commitSha + ' HEAD'
-  )
-    throw Error('Invalid bundle');
-  const cwd = await mkdtemp(join(tmpdir(), 'fasrun-publish-'));
-  async function git(args: string[], network = false) {
+function deliveryGit(cwd: string, local: boolean, token: string) {
+  return async function git(args: string[], network = false) {
     const { stdout } = await execute(
       'git',
       [
@@ -273,7 +236,77 @@ export async function pushDelivery(
       },
     );
     return args.includes('-z') ? stdout : stdout.trim();
+  };
+}
+
+// A single advertised ref, without remotes, config, hooks or credential helpers.
+export async function readBaseBundle(remote: string, token: string, branch: string, expected?: string, exact = false) {
+  const local = remote.startsWith('file:///') && !token;
+  if (!local && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(remote)) throw Error('Invalid remote');
+  if (!branch.split('/').every((part) => /^[\w][\w.-]*$/.test(part)) || (expected && !/^[a-f0-9]{40}$/.test(expected)))
+    throw Error('Invalid base');
+  const cwd = await mkdtemp(join(tmpdir(), 'fasrun-base-'));
+  const git = deliveryGit(cwd, local, token);
+  const ref = 'refs/heads/' + branch;
+  try {
+    await git(['init', '--bare', '--quiet', '--template=', '.']);
+    await git(['check-ref-format', ref]);
+    await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', remote, ref], true);
+    const tip = await git(['rev-parse', 'FETCH_HEAD']);
+    if (expected && tip !== expected) {
+      if (exact) throw Error('PR head changed');
+      // An independent review can still target an older mainline snapshot.
+      await git(['merge-base', '--is-ancestor', expected, tip]);
+    }
+    const headSha = expected ?? tip;
+    await git(['update-ref', ref, headSha]);
+    const path = join(cwd, 'base.bundle');
+    await git(['bundle', 'create', '--version=2', path, ref]);
+    if ((await stat(path)).size > 64 * 1024 * 1024) throw Error('Base bundle too large');
+    return { ref, headSha, data: (await readFile(path)).toString('base64') };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
   }
+}
+export async function pushDelivery(
+  remote: string,
+  token: string,
+  input: {
+    baseBranch: string;
+    headBranch: string;
+    baseCommitSha: string;
+    commitSha: string;
+    bundleBase64: string;
+    repairPrNumber?: number | undefined;
+    changedFiles?: string[] | undefined;
+  },
+) {
+  const { baseBranch, headBranch, baseCommitSha, commitSha, bundleBase64 } = input;
+  const local = remote.startsWith('file:///') && !token;
+  if (!local && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(remote)) throw Error('Invalid remote');
+  deliveryBranch.parse(headBranch);
+  if (
+    headBranch === baseBranch ||
+    ![commitSha, baseCommitSha].every((s) => /^[a-f0-9]{40}$/.test(s)) ||
+    commitSha === baseCommitSha ||
+    bundleBase64.length > 4 * Math.ceil(bundleLimit / 3)
+  )
+    throw Error('Invalid delivery');
+  const bytes = Buffer.from(bundleBase64, 'base64');
+  const sep = bytes.indexOf('\n\n');
+  const lines = bytes.subarray(0, sep).toString().split('\n');
+  if (
+    bytes.length > bundleLimit ||
+    bytes.toString('base64') !== bundleBase64 ||
+    sep < 0 ||
+    lines.length !== 3 ||
+    lines[0] !== '# v2 git bundle' ||
+    lines[1]?.split(' ')[0] !== '-' + baseCommitSha ||
+    lines[2] !== commitSha + ' HEAD'
+  )
+    throw Error('Invalid bundle');
+  const cwd = await mkdtemp(join(tmpdir(), 'fasrun-publish-'));
+  const git = deliveryGit(cwd, local, token);
   try {
     await git(['init', '--bare', '--quiet', '--template=', '.']);
     await git(['check-ref-format', 'refs/heads/' + baseBranch]);

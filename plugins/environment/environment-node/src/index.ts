@@ -15,6 +15,7 @@ import type {
 
 export interface ExecutorInvocationContext {
   /** Set by the sandbox enforcer only after verifying the outer Seatbelt. */
+  readonly stageRole?: 'ai_review' | 'spec_draft' | 'code_execute' | 'ci_repair';
   readonly outerSeatbelt?: boolean;
   readonly runId: string;
   readonly workId: string;
@@ -39,7 +40,7 @@ export interface ExecutorInvocationContext {
 export type ExecutorStreamEvent =
   | { type: 'model'; model: string }
   | { readonly type: 'status'; readonly status: string; readonly message?: string }
-  | { readonly type: 'log'; readonly stream: 'stdout' | 'stderr'; readonly text: string }
+  | { readonly type: 'log'; readonly toolOutput?: boolean; readonly stream: 'stdout' | 'stderr'; readonly text: string }
   | { readonly type: 'question'; readonly questionId: string; readonly prompt: string }
   | { readonly type: 'usage'; readonly usage: ExecutionUsageSummary; readonly cumulative?: boolean }
   | { readonly type: 'quota_exhausted'; readonly retryAfterSeconds?: number; readonly message: string }

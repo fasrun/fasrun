@@ -38,7 +38,7 @@ describe('Agy adapter (TC-DSP-006)', () => {
     expect(cmd.args).toContain('gemini-2.5-pro');
     expect(cmd.tempFiles).toHaveLength(1);
     expect(cmd.tempFiles?.[0]?.content).toContain('Bearer jwt-agent-agy');
-    expect(cmd.tempFiles?.[0]?.content).toContain('registry.npmjs.org');
+    expect(Object.keys(JSON.parse(cmd.tempFiles![0]!.content) as Record<string, unknown>)).toEqual(['mcpServers']);
 
     expect(adapter.parseStreamLine(JSON.stringify({ type: 'init', status: 'ready' }))).toEqual([
       { type: 'status', status: 'ready' },
@@ -77,3 +77,17 @@ it('passes model options and reports the effective stream model', () => {
   ])
     expect(adapter.parseStreamLine(JSON.stringify(frame))).toContainEqual({ type: 'model', model });
 });
+
+it.each(['spec_draft', 'code_execute', 'ci_repair', 'ai_review'] as const)(
+  'isolates agy mode for %s and forwards effort',
+  (stageRole) => {
+    const cmd = createAgyAdapter().buildCommand({ ...CTX, stageRole, reasoningEffort: 'high', agentToken: '' });
+    expect(cmd.args.slice(cmd.args.indexOf('--mode'), cmd.args.indexOf('--mode') + 4)).toEqual([
+      '--mode',
+      stageRole === 'ai_review' ? 'plan' : 'auto',
+      '--effort',
+      'high',
+    ]);
+    expect(JSON.parse(cmd.tempFiles![0]!.content)).toEqual({ mcpServers: {} });
+  },
+);

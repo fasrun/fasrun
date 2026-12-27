@@ -1,4 +1,5 @@
 // Codex executor adapter module for FASRUN-NODE-SVC (SF-6 T005, D-5, R-environment-005, TC-DSP-006).
+import { redactExecutorOutput } from '@fasrun/plugin-environment-common';
 import { coreServices, createBackendModule } from '@fasrun/backend-plugin-api';
 import {
   executorAdapterExtensionPoint,
@@ -6,6 +7,14 @@ import {
   type ExecutorInvocationContext,
   type ExecutorStreamEvent,
 } from '@fasrun/plugin-environment-node';
+
+function preview(input: unknown) {
+  const text = redactExecutorOutput(typeof input === 'string' ? input : '', 2048);
+  return Buffer.from(text)
+    .subarray(0, 2048)
+    .toString()
+    .replace(/\uFFFD$/, '');
+}
 
 export interface CodexAdapterOptions {
   readonly executable?: string;
@@ -99,6 +108,30 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
             type: 'question',
             questionId: typeof item['id'] === 'string' ? item['id'] : 'q-codex',
             prompt: typeof item['text'] === 'string' ? item['text'] : JSON.stringify(item),
+          });
+        } else if (itemType === 'command_execution') {
+          const exit = item['exit_code'];
+          const command = preview(item['command']).replace(/[\r\n]+/g, ' ');
+          const output = preview(item['aggregated_output']);
+          events.push({
+            type: 'log',
+            stream: 'stdout',
+            text:
+              '$ ' + command + (typeof exit === 'number' ? ' (exit ' + exit + ')' : '') + (output ? '\n' + output : ''),
+            toolOutput: true,
+          });
+        } else if (itemType === 'file_change') {
+          const files = Array.isArray(item['changes'])
+            ? item['changes'].flatMap((row: unknown) => {
+                if (!row || typeof row !== 'object' || !('path' in row) || typeof row.path !== 'string') return [];
+                return [row.path + ('kind' in row && typeof row.kind === 'string' ? ' (' + row.kind + ')' : '')];
+              })
+            : [];
+          events.push({
+            type: 'log',
+            stream: 'stdout',
+            text: '修改文件: ' + preview(files.join(', ')),
+            toolOutput: true,
           });
         } else if (typeof item['text'] === 'string') {
           events.push({ type: 'log', stream: 'stdout', text: item['text'] });

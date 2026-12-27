@@ -295,6 +295,7 @@ describe('PostgreSQL 3-tier concurrency scheduler & personal subscription isolat
 
     // Advance past cooldown (12:35) and re-dispatch the queued run -> resumes personal_subscription!
     now = new Date('2026-12-08T12:35:00.000Z');
+    await envRepo.touchNodeHeartbeat(orgId, node.id, now);
     const resumed = await scheduler.dispatchExecutionRun({
       runId: queuedRes.run.id,
       orgId,

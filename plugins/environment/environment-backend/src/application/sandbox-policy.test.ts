@@ -700,3 +700,46 @@ it.runIf(process.platform === 'darwin')(
     }
   },
 );
+
+it('copies only the active executor state, skipping links and oversized daemon files', () => {
+  const ctx = makeContext({ callMode: 'personal_subscription', executorKey: 'agy' });
+  const host = realpathSync(dirname(ctx.tmpDir));
+  vi.stubEnv('HOME', host);
+  const files = [
+    '.gemini/google_accounts.json',
+    '.gemini/antigravity-unified-session',
+    ...['installation_id', 'jetski_state.pbtxt', 'settings.json', 'daemon/session'].map(
+      (x) => '.gemini/antigravity-cli/' + x,
+    ),
+  ];
+  const excluded = [
+    '.gemini/antigravity-cli/brain/secret',
+    '.gemini/antigravity-cli/log/x',
+    '.gemini/antigravity-cli/conversations/test',
+    '.codex/auth.json',
+    '.codex/config.toml',
+  ];
+  for (const path of [...files, ...excluded]) {
+    mkdirSync(dirname(join(host, path)), { recursive: true });
+    writeFileSync(join(host, path), 'test');
+  }
+  const daemon = '.gemini/antigravity-cli/daemon/';
+  symlinkSync(join(host, '.codex/auth.json'), join(host, daemon + 'link'));
+  writeFileSync(join(host, daemon + 'large'), Buffer.alloc(70000));
+  const wrap = (executorKey: 'agy' | 'codex') =>
+    wrapCommandWithSandbox(
+      { command: '/bin/echo', args: [], env: {} },
+      { ...ctx, executorKey },
+      { ...ctx, platform: 'darwin', seatbeltBinary: '/usr/bin/true' },
+    );
+  const agy = wrap('agy');
+  for (const path of files) expect(lstatSync(join(agy.sandboxHomeDir, path)).mode & 0o777).toBe(0o600);
+  for (const path of [...excluded, daemon + 'link', daemon + 'large'])
+    expect(existsSync(join(agy.sandboxHomeDir, path))).toBe(false);
+  const profile = readFileSync(agy.profilePath!, 'utf8');
+  for (const dir of ['.codex', '.gemini'])
+    expect(profile).toContain('(deny file-read* (subpath "' + join(host, dir) + '"))');
+  const codex = wrap('codex');
+  expect(lstatSync(join(codex.sandboxHomeDir, '.codex/config.toml')).mode & 0o777).toBe(0o600);
+  expect(existsSync(join(codex.sandboxHomeDir, '.gemini'))).toBe(false);
+});

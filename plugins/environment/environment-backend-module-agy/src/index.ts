@@ -22,7 +22,6 @@ function composePrompt(ctx: ExecutorInvocationContext): string {
 export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapter {
   const executable = options.executable ?? 'agy';
   const extraPrefixArgs = options.extraPrefixArgs ?? [];
-  const mode = options.mode ?? 'accept-edits';
 
   return {
     executorKey: 'agy',
@@ -44,12 +43,6 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
                   },
                 }
               : {},
-          tools: {
-            ...(ctx.allowedTools.length > 0 ? { allowed: [...ctx.allowedTools] } : {}),
-          },
-          security: {
-            allowedDomains: [...ctx.allowedDomains],
-          },
         },
         null,
         2,
@@ -65,7 +58,8 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         '--settings',
         settingsPath,
         '--mode',
-        mode,
+        ctx.stageRole === 'ai_review' ? 'plan' : (options.mode ?? (ctx.stageRole ? 'auto' : 'accept-edits')),
+        ...(ctx.reasoningEffort ? ['--effort', ctx.reasoningEffort] : []),
       ];
 
       if (ctx.model) {
@@ -114,7 +108,12 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
             : typeof parsed['text'] === 'string'
               ? parsed['text']
               : JSON.stringify(parsed);
-        events.push({ type: 'log', stream: 'stdout', text });
+        events.push({
+          type: 'log',
+          stream: 'stdout',
+          text,
+          ...(type.startsWith('tool_') || parsed['role'] === 'user' ? { toolOutput: true } : {}),
+        });
         return events;
       }
 

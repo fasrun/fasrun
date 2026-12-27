@@ -55,6 +55,7 @@ export interface ExecutionSchedulerDeps {
   readonly audit?: AuditService;
   readonly limits?: ConcurrencyLimits;
   readonly versionPolicy?: NodeVersionPolicy;
+  readonly heartbeatTimeoutMs?: number;
   readonly clock?: () => Date;
   readonly isNodeReady?: (nodeId: string) => boolean;
   readonly onRunReleased?: (run: ExecutionRunRecord) => Promise<void>;
@@ -108,6 +109,7 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
         routeCandidates: input.routeCandidates,
         ...(placement ? { placement } : {}),
         nodes: deps.isNodeReady ? nodes.filter((n) => deps.isNodeReady!(n.id)) : nodes,
+        heartbeatTimeoutMs: deps.heartbeatTimeoutMs,
         concurrency,
         limits,
         versionPolicy,

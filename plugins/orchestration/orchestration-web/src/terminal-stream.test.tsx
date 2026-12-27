@@ -254,3 +254,15 @@ it('renders numbered commands, source-aware rejection details and plain agent li
     act(() => root.unmount());
   }
 });
+
+it('keeps readable Codex commands, exit status and changed files visible', () => {
+  expect(
+    terminalEntries([
+      { ...start, text: '$ pnpm test (exit 1)\nfailed' },
+      { ...finish, text: '修改文件: src/index.ts (update)' },
+    ]),
+  ).toMatchObject([
+    { kind: 'cmd', command: 'pnpm test', exit: 1, status: 'failed', output: 'failed' },
+    { kind: 'cmd', label: 'Write', command: 'src/index.ts (update)' },
+  ]);
+});

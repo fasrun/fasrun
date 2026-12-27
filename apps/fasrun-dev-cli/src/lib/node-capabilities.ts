@@ -18,6 +18,9 @@ export function servicePath() {
   const dirs = [
     ...(process.env.PATH ?? '').split(delimiter),
     dirname(process.execPath),
+    join(home, 'Library/pnpm'),
+    join(home, '.npm-global/bin'),
+    join(home, '.volta/bin'),
     join(home, '.local/bin'),
     join(home, '.fasrun/bin'),
     '/opt/homebrew/bin',
@@ -71,23 +74,23 @@ export async function runtimeLabels() {
   };
 }
 // Never open a credential file or capture the output of an authentication command.
-function loggedIn(key: ExecutorKey, command: string): Promise<boolean> {
+export function loggedIn(key: ExecutorKey, command: string): Promise<boolean> {
   const commandPath = executable(command);
   if (!commandPath) return Promise.resolve(false);
   const markers = {
     codex: ['.codex/auth.json'],
     'claude-code': ['.claude/.credentials.json'],
-    agy: ['.gemini/oauth_creds.json', '.gemini/google_accounts.json'],
+    agy: [],
   }[key];
   if (markers.some((marker) => existsSync(join(homedir(), marker)))) return Promise.resolve(true);
   return new Promise((resolve) => {
     const child = spawn(
       commandPath,
-      key === 'codex' ? ['login', 'status'] : key === 'agy' ? ['usage'] : ['auth', 'status'],
+      key === 'codex' ? ['login', 'status'] : key === 'agy' ? ['login', '--status'] : ['auth', 'status'],
       {
         env: env(),
         stdio: 'ignore',
-        timeout: 4000,
+        timeout: key === 'agy' ? 8000 : 4000,
         killSignal: 'SIGKILL',
       },
     );
@@ -120,13 +123,13 @@ export async function discoverModels(executor: ExecutorKey, commandPath: string)
     const codex = executor === 'codex';
     const { stdout } = await exec(commandPath, codex ? ['debug', 'models'] : ['models'], {
       env: env(),
-      timeout: 10000,
+      timeout: codex ? 10000 : 20000,
       killSignal: 'SIGKILL',
-      maxBuffer: (codex ? 8 : 1) * 1024 * 1024,
+      maxBuffer: (codex ? 16 : 1) * 1024 * 1024,
     });
     if (!codex) {
       for (const line of stdout.split(/\r?\n/)) {
-        const match = /^([A-Za-z0-9][A-Za-z0-9._:/-]{0,127})\t(.+)$/.exec(line);
+        const match = /^\s*([A-Za-z0-9][A-Za-z0-9._:/-]{0,127})(?:\t|\s{2,})(.+?)\s*$/.exec(line);
         if (match) add({ id: match[1], label: match[2] });
         if (catalog.size === 100) break;
       }
