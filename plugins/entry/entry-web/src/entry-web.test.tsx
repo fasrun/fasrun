@@ -171,6 +171,9 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       expect(ids('.hb-main')).toEqual(['running', 'recent_works', 'completed']);
       expect(ids('.hb-side')).toEqual(['machines', 'cost', 'connected_repos']);
       click('[data-testid=workbench-edit-toggle]');
+      const form = container.querySelector('[data-testid=home-card-editor] .fr-overlay-content > .fr-drawer-form');
+      expect(form?.querySelector('.fr-form-body .hb-presets')).toBeTruthy();
+      expect(form?.querySelector('.fr-form-body + .fr-form-footer')).toBeTruthy();
       for (const [index, count] of [
         [2, 8],
         [3, 12],

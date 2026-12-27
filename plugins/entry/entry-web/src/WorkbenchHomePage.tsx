@@ -1290,8 +1290,8 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       </div>
       {catalog && (
         <SlideOverDrawer title={msg('编辑卡片')} onClose={() => setCatalog(false)} testId="home-card-editor">
-          <div className="hb-editor" data-fasrun-form="">
-            <div className="hb-editor-fields">
+          <div className="hb-editor fr-drawer-form" data-fasrun-form="">
+            <div className="hb-editor-fields fr-form-body">
               <div className="hb-row hb-presets">
                 {presets.map((p) => (
                   <button key={p.title} type="button" aria-pressed={current === p} onClick={() => update(p.layout)}>
@@ -1342,7 +1342,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 );
               })}
             </div>
-            <div className="hb-row hb-submit-bar">
+            <div className="hb-row hb-submit-bar fr-form-footer">
               <Button variant="secondary" onClick={() => update(overviewLayout)}>
                 {msg('显示全部')}
               </Button>

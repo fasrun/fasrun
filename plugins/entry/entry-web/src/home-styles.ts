@@ -477,19 +477,14 @@ export const homeStyles = `
   border-top: 1px solid var(--hb-border);
   padding: 14px 0;
 }
-.hb-editor {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-.hb-editor-fields {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  flex: 1;
-  padding: 0 20px;
+.hb-editor .hb-editor-fields {
+  background: var(--hb-surface);
 }
 .hb-editor .hint-muted {
   color: var(--hb-muted);
+}
+.hb-editor .hb-presets {
+  padding-bottom: 6px;
 }
 .hb-editor p {
   margin: var(--fasrun-form-gap) 0;
@@ -508,21 +503,23 @@ export const homeStyles = `
 .hb-edit-item .hb-row {
   margin-top: var(--fasrun-field-gap);
 }
-.hb-editor .btn {
-  min-height: var(--fasrun-control-height);
-}
 .hb-editor .hb-submit-bar {
   position: static;
-  flex-shrink: 0;
-  justify-content: flex-end;
-  padding: var(--fasrun-form-gap) 20px;
 }
 .hb-editor .hb-submit-bar > :first-child {
   margin-right: auto;
 }
-@media (max-width: 365px) {
+@media (max-width: 460px) {
+  .hb-editor .hb-presets button {
+    padding-inline: 6px;
+    flex: 1;
+  }
+  .hb-editor.fr-drawer-form > .hb-submit-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .hb-editor .hb-submit-bar > :first-child {
-    width: 100%;
+    margin-right: 0;
   }
 }
 .hb-home button.hb-switch {
@@ -1148,8 +1145,21 @@ export const homeStyles = `
 .hb-launch svg{color:var(--fasrun-color-success)}
 .hb-attention{background:var(--fasrun-color-warning-bg);padding-block:8px}
 .hb-attention>svg,.hb-machine-name .hb-machine-expiry{color:var(--fasrun-color-warning)}
-.hb-home .hb-attention button,.hb-home .hb-repo .hb-drift{min-height:26px;font-size:12px;border-radius:20px}
-.hb-home .hb-repo .hb-drift,.hb-line[data-failed=true] :is(b,small),.hb-machine:has([data-status=incompatible]) .hb-slots small{color:var(--fasrun-color-danger)}
+.hb-home .hb-attention button{min-height:26px;font-size:12px;border-radius:20px}
+.hb-home .hb-repo .hb-drift {
+  flex: none;
+  white-space: nowrap;
+  min-height: 22px;
+  padding: 2px 7px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fasrun-color-danger);
+  background: var(--fasrun-color-danger-bg);
+  border: 1px solid transparent;
+  border-radius: var(--fasrun-radius-sm, 4px);
+}
+.hb-home .hb-repo .hb-drift:hover { border-color: currentColor; }
+.hb-line[data-failed=true] :is(b,small),.hb-machine:has([data-status=incompatible]) .hb-slots small{color:var(--fasrun-color-danger)}
 .hb-repo{display:flex;align-items:center;gap:6px}
 .hb-home .hb-card-body button:is(.hb-line,.hb-completed,.hb-machine){
   min-width:0;width:100%;justify-content:space-between;border:0;text-align:left;background:transparent;
