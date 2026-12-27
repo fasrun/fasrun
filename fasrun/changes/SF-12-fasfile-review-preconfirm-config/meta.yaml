@@ -1,0 +1,13 @@
+# Maintained by Fasrun (during bootstrap phase A: by hand).
+work: SF-12
+title: 补全 tools/scripts 中 Fasfile 扩展字段校验并明确 protected_paths 归档例外
+issue: https://github.com/fasrun/fasrun/issues/17
+size: small
+template_version: 1
+layers:
+  requirements:
+    status: in_review
+  design:
+    status: in_review
+  tasks:
+    status: in_review
