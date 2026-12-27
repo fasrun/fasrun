@@ -164,14 +164,10 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
               toolOutput: true,
             });
         }
+        // Even DONE may carry only a final fragment. The result frame owns the full answer.
         const text = frame['text_delta'];
-        if (typeof text === 'string' && text)
-          events.push({
-            type: 'log',
-            stream: 'stdout',
-            text,
-            ...(frame['step_type'] === 'agent_response' ? {} : { toolOutput: true }),
-          });
+        if (frame['step_type'] !== 'agent_response' && typeof text === 'string' && text)
+          events.push({ type: 'log', stream: 'stdout', text, toolOutput: true });
         emitUsage(frame['usage']);
         return events;
       }
@@ -243,7 +239,7 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         const response = frame['response'];
         const structured = frame['structured_output'];
         const json = structured != null ? JSON.stringify(structured) : undefined;
-        if (typeof response === 'string' && response && response !== json)
+        if (typeof response === 'string' && response && response.trim() !== json)
           events.push({ type: 'log', stream: 'stdout', text: response });
         if (json) events.push({ type: 'log', stream: 'stdout', text: json });
         // The final invocation total replaces any partial step usage in the runner.

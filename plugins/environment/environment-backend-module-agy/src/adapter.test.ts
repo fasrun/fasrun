@@ -148,7 +148,6 @@ it('decodes agy 1.6.4 review streams and separates tool output from the final an
   const usage = { input_tokens: 3, output_tokens: 2, total_tokens: 5 };
   const totals = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
   expect(parse('step_update', { state: 'DONE', step_type: 'agent_response', text_delta: 'review', usage })).toEqual([
-    { type: 'log', stream: 'stdout', text: 'review' },
     { type: 'usage', usage: totals },
   ]);
   const response = 'FASRUN_REVIEW_JSON: []';
@@ -159,6 +158,31 @@ it('decodes agy 1.6.4 review streams and separates tool output from the final an
   ]);
   expect(parse('result', { status: 'ERROR' })).toMatchObject([{ type: 'result', exitCode: 1 }]);
   expect(parse('error', { message: '429' })).toMatchObject([{ type: 'quota_exhausted' }]);
+});
+
+it('logs one final answer across many agent deltas and streams tools immediately', () => {
+  const adapter = createAgyAdapter();
+  const step = (step_update: unknown) => adapter.parseStreamLine(JSON.stringify({ event: 'step_update', step_update }));
+  const fragments = ['开始检查', '本次变更', '和测试。'].flatMap((text) => Array<string>(100).fill(text));
+  for (const text_delta of fragments) {
+    expect(step({ step_type: 'agent_response', state: 'ACTIVE', text_delta })).toEqual([]);
+  }
+  expect(step({ step_type: 'tool', state: 'ACTIVE', tool_name: 'read_file', tool_info: 'review.diff' })).toEqual([
+    { type: 'log', stream: 'stdout', text: 'read_file: review.diff', toolOutput: true },
+  ]);
+  const response = fragments.join('');
+  expect(step({ step_type: 'agent_response', state: 'DONE', text_delta: response })).toEqual([]);
+  const events = adapter.parseStreamLine(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response } }));
+  expect(events.filter((e) => e.type === 'log')).toEqual([{ type: 'log', stream: 'stdout', text: response }]);
+});
+
+it('does not duplicate structured output when the response has a trailing newline', () => {
+  const structured_output = { findings: [] };
+  const text = JSON.stringify(structured_output);
+  const events = createAgyAdapter().parseStreamLine(
+    JSON.stringify({ event: 'result', result: { status: 'SUCCESS', structured_output, response: text + '\n' } }),
+  );
+  expect(events.filter((e) => e.type === 'log')).toEqual([{ type: 'log', stream: 'stdout', text }]);
 });
 
 it('isolates personal settings and restricts host reads without an MCP token', () => {

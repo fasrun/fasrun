@@ -85,7 +85,8 @@ if (mode === 'hang') {
     server.command===process.execPath && server.args.some(arg=>arg.includes('FASRUN_AGENT_TOKEN'));
   const usage={ input_tokens:200, output_tokens:90,total_tokens:290 };
   console.log(JSON.stringify({event:'init',init:{model:'gemini-4-neon-medium'}}));
-  console.log(JSON.stringify({event:'step_update',step_update:{step_type:'agent_response',text_delta:'agy-mcp-ok:'+ok,usage}}));
+  console.log(JSON.stringify({event:'step_update',step_update:{step_type:'tool_call',state:'DONE',text_delta:'agy-mcp-ok:'+ok}}));
+  console.log(JSON.stringify({event:'step_update',step_update:{step_type:'agent_response',state:'ACTIVE',text_delta:'FASRUN_',usage}}));
   console.error(process.env.FASRUN_AGENT_TOKEN);
   console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:'FASRUN_REVIEW_JSON: []',usage}}));
 }
@@ -148,7 +149,9 @@ if (mode === 'hang') {
       expect(res.exitCode).toBe(0);
       if (item.adapter.executorKey === 'agy') {
         expect(JSON.stringify(res)).not.toContain('jwt-short-agy');
-        expect(res.events).toContainEqual({ type: 'log', stream: 'stdout', text: 'FASRUN_REVIEW_JSON: []' });
+        expect(res.events.filter((e) => e.type === 'log' && e.stream === 'stdout' && !e.toolOutput)).toEqual([
+          { type: 'log', stream: 'stdout', text: 'FASRUN_REVIEW_JSON: []' },
+        ]);
       }
       expect(res.cancelled).toBe(false);
       expect(res.tempFilesCleaned).toBe(true);

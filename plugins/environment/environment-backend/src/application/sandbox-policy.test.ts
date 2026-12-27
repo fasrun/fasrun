@@ -183,6 +183,48 @@ describe('SandboxPolicyEnforcer: minimal env whitelist, MCP config, and OS sandb
     expect(sb).toContain('(deny file-read*');
   });
 
+  it('allows only the PTY device patterns needed by writable stages and keeps review writes restricted', () => {
+    const ctx = makeContext();
+    const options = { worktreeDir: ctx.worktreeDir, tmpDir: ctx.tmpDir, deniedReadPaths: [] };
+    const writable = buildSeatbeltProfile(options);
+    const review = buildSeatbeltProfile({ ...options, readOnlyWorktree: true });
+    for (const rule of ['(literal "/dev/ptmx")', '(literal "/dev/tty")', '(regex #"^/dev/ttys[0-9]+$")']) {
+      expect(writable).toContain(rule);
+      expect(review).not.toContain(rule);
+    }
+    expect(writable).not.toContain('(subpath "/dev")');
+    expect(review.split('\n').filter((line) => line.startsWith('(allow file-write'))).toEqual([
+      `(allow file-write* (subpath "${ctx.tmpDir}") (literal "/dev/null"))`,
+    ]);
+  });
+
+  it.runIf(process.platform === 'darwin')('opens a PTY under real Seatbelt only outside ai_review', () => {
+    const ctx = makeContext();
+    const python = execFileSync('/usr/bin/xcrun', ['--find', 'python3'], { encoding: 'utf8' }).trim();
+    const probe = [
+      'import os',
+      'try:',
+      '    master, slave = os.openpty()',
+      'except PermissionError:',
+      '    print("denied")',
+      'else:',
+      '    print(os.ttyname(slave))',
+      '    os.close(slave)',
+      '    os.close(master)',
+    ].join('\n');
+    const run = (stageRole: 'code_execute' | 'ai_review') => {
+      const command = wrapCommandWithSandbox(
+        { command: python, args: ['-IBS', '-c', probe], env: {} },
+        { ...ctx, stageRole },
+        { worktreeDir: ctx.worktreeDir, tmpDir: ctx.tmpDir, requireIsolation: true },
+      );
+      expect(command.mode).toBe('macos_seatbelt');
+      return execFileSync(command.command, command.args, { env: command.env, encoding: 'utf8' }).trim();
+    };
+    expect(run('code_execute')).toMatch(/^\/dev\/ttys[0-9]+$/);
+    expect(run('ai_review')).toBe('denied');
+  });
+
   it('allows only literal metadata on shared and distinct ancestors of nested job roots', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'seatbelt-profile-')));
     tempDirs.push(root);

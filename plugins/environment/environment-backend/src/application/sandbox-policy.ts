@@ -165,7 +165,7 @@ export function resolveDeniedReadPaths(extraDeniedPaths: readonly string[] = [])
   return [...combined];
 }
 
-/** Generates a macOS Seatbelt (.sb) sandbox profile allowing writes ONLY in worktreeDir & tmpDir and denying sensitive credential reads. */
+/** Restrict writes to job paths and devices, with no worktree or PTY writes during review. */
 export function buildSeatbeltProfile(options: {
   readonly worktreeDir: string;
   readonly tmpDir: string;
@@ -213,7 +213,7 @@ export function buildSeatbeltProfile(options: {
     '(deny file-write*)',
     options.readOnlyWorktree
       ? `(allow file-write* (subpath "${tmpReal}") (literal "/dev/null"))`
-      : `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null"))`,
+      : `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null") (literal "/dev/ptmx") (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$"))`,
     ...denied.map((path) => `(deny file-read* (subpath "${escapeSeatbeltString(path)}"))`),
     ...Array.from(ancestors, (path) => `(allow file-read-metadata (literal "${escapeSeatbeltString(path)}"))`),
     ...readOnly.map((dir) => '(allow file-read* (subpath "' + escapeSeatbeltString(dir) + '"))'),
