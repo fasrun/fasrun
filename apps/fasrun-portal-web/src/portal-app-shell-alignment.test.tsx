@@ -94,7 +94,9 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
         Reflect.set(HTMLTextAreaElement.prototype, 'value', '请看这个 PR', draft);
         draft.dispatchEvent(new Event('input', { bubbles: true }));
       });
+      expect(find('agent-new')?.getAttribute('aria-current')).toBe('true');
       click('agent-skills');
+      expect(find('agent-new')?.getAttribute('aria-current')).toBe('false');
       const center = find('agent-skill-center')!;
       const cards = () => center.querySelectorAll('article');
       expect(cards()).toHaveLength(8);
@@ -119,6 +121,8 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       act(() => categories[4]!.click());
       act(() => center.querySelector<HTMLButtonElement>('article button')!.click());
       expect(find('agent-skill-center')).toBeNull();
+      expect(find('agent-skills')?.getAttribute('aria-pressed')).toBe('false');
+      expect(find('agent-new')?.getAttribute('aria-current')).toBe('true');
       const composer = find('assistant-prompt-input') as HTMLTextAreaElement;
       expect(composer.value).toContain('请看这个 PR\n请从安全');
       expect(document.activeElement).toBe(composer);

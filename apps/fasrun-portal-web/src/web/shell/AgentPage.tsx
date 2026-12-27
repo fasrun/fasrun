@@ -357,7 +357,10 @@ function History({
         </button>
       </header>
       <button
+        type="button"
         className="agent-new"
+        data-testid="agent-new"
+        aria-current={!skillsOpen && !thread}
         disabled={!!busy}
         onClick={() => {
           reset();

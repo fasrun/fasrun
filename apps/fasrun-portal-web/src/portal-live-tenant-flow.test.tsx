@@ -1183,6 +1183,10 @@ it.each(['light', 'dark'] as const)(
       expect(followUp).toBe('conversation-1-workbench');
       await press(get('assistant-expand'));
       await press(get('agent-history')?.querySelector('.agent-threads section button:last-child'));
+      expect(get('agent-new')?.getAttribute('aria-current')).toBe('false');
+      expect(get('agent-history')?.querySelector('.agent-threads button[aria-current="true"]')?.textContent).toContain(
+        '管理台治理记录',
+      );
       draft('查询策略');
       await press(get('assistant-send-btn'));
       expect(followUp).toBe('admin-thread-admin');

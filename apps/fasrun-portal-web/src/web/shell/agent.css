@@ -172,19 +172,17 @@ section.fr-agent .agent-main .agent-welcome h2 svg {
 .fr-agent .agent-skills span {
   margin-left: auto;
 }
-.fr-agent .agent-history .agent-new {
+.fr-agent .agent-history :is(.agent-new, .agent-skills) {
   height: 38px;
   flex: none;
-  border: 1px solid color-mix(in srgb, var(--agent-blue) 25%, var(--bg-surface));
-  background: var(--agent-tint);
-  color: var(--agent-blue);
-  font-weight: 600;
+  border: 1px solid transparent;
   padding: 0 12px;
-}
-.fr-agent .agent-history .agent-skills {
-  padding: 6px 10px;
   font-weight: 500;
   color: var(--text-secondary);
+}
+.fr-agent .agent-history :is(.agent-new, .agent-skills):is([aria-current='true'], [aria-pressed='true']) {
+  border-color: color-mix(in srgb, var(--agent-blue) 25%, var(--bg-surface));
+  font-weight: 600;
 }
 .fr-agent .agent-skills span {
   font-size: 11px;
