@@ -1,10 +1,10 @@
 import { useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 // Shared Organization & Team Scope Switcher for Workbench & Admin Console (SF-7 T008, D-2, D-8, 1.6 Figma 范围切换).
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FrontendSurface } from '@fasrun/frontend-plugin-api';
 import type { AccessibleScopesResponse, ScopeOrganizationEntry } from '@fasrun/plugin-identity-common';
-import { Button, Check, ChevronsUpDown, Layers, X } from '@fasrun/ui';
+import { Button, Check, ChevronRight, ChevronsUpDown, Layers, X } from '@fasrun/ui';
 import { formatRoleListZh } from './role-labels.js';
 
 export interface ScopeSwitcherProps {
@@ -12,7 +12,7 @@ export interface ScopeSwitcherProps {
   readonly onCreateTeam?: () => void;
   readonly expanded?: boolean;
   readonly onExpandedChange?: (open: boolean) => void;
-  readonly variant?: 'default' | 'workspace-card' | 'breadcrumb';
+  readonly variant?: 'default' | 'workspace-card' | 'breadcrumb' | 'account';
   readonly collapsed?: boolean;
   readonly roleLabel?: string;
   readonly scopes: AccessibleScopesResponse;
@@ -57,21 +57,158 @@ export function ScopeSwitcher({
         : Array.from(new Set(activeOrg.teams.flatMap((t) => t.roles)))
       : [];
 
+  const account = variant === 'account';
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
+  const cancelClose = () => window.clearTimeout(closeTimer.current);
+  useEffect(() => cancelClose, [open]);
   const card = variant === 'workspace-card';
   const prefix = variant === 'breadcrumb' ? 'breadcrumb-scope' : 'scope-switcher';
   const org = activeOrg?.name ?? '星河科技',
-    team = activeTeam?.name ?? msg('全部团队');
+    team = activeTeam?.name ?? (account ? msg('选择团队') : msg('全部团队'));
   const label = org + ' / ' + team;
   function choose(id: string | null, orgId = currentOrgId) {
-    onSelectScope(orgId, id);
     setOpen(false);
+    onSelectScope(orgId, id);
   }
   const teams = activeOrg
-    ? [...(activeOrg.allTeamsOption ? [{ teamId: null, name: msg('全部团队') }] : []), ...activeOrg.teams]
+    ? [...(!account && activeOrg.allTeamsOption ? [{ teamId: null, name: msg('全部团队') }] : []), ...activeOrg.teams]
     : [];
+  const options =
+    open &&
+    variant !== 'default' &&
+    (activeOrg ? (
+      <>
+        {!account && <h3>{surface === 'admin' ? msg('切换团队视角') : msg('切换团队工作空间')}</h3>}
+        {account && !teams.length && <p>{msg('暂无可切换的团队')}</p>}
+        {teams.map(({ teamId, name }) => (
+          <button
+            type="button"
+            key={teamId ?? 'all'}
+            data-testid={'scope-option-' + activeOrg.orgId + '-' + (teamId ?? 'all')}
+            aria-pressed={teamId === currentTeamId}
+            onClick={() => choose(teamId, activeOrg.orgId)}
+          >
+            <span>{name}</span>
+            <small>{teamHint?.(teamId)}</small>
+            {teamId === currentTeamId && <Check size={16} />}
+          </button>
+        ))}
+        {(!account || availableOrgs.length > 1) && (
+          <>
+            <hr />
+            <h3>{msg('切换所属组织')}</h3>
+            {availableOrgs.map((o) => (
+              <button
+                key={o.orgId}
+                type="button"
+                data-scope-org-id={o.orgId}
+                data-testid={
+                  o.orgId !== activeOrg.orgId && o.allTeamsOption ? 'scope-option-' + o.orgId + '-all' : undefined
+                }
+                aria-pressed={currentOrgId === o.orgId}
+                disabled={!o.allTeamsOption && !o.teams.length}
+                onClick={() =>
+                  choose(
+                    o.orgId === currentOrgId ? currentTeamId : o.allTeamsOption ? null : (o.teams[0]?.teamId ?? null),
+                    o.orgId,
+                  )
+                }
+              >
+                {o.name}
+                {o.orgId === currentOrgId && <Check size={14} />}
+              </button>
+            ))}
+          </>
+        )}
+        {onCreateTeam && (
+          <>
+            <hr />
+            <button
+              className="fr-create-team"
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onCreateTeam();
+              }}
+            >
+              {msg('+ 创建新团队 / 工作空间')}
+            </button>
+          </>
+        )}
+      </>
+    ) : (
+      <p>{msg('当前账号在此视图暂无可切换的授权范围。')}</p>
+    ));
   return (
-    <div style={{ position: 'relative', minWidth: 0 }} data-testid={prefix}>
-      {variant !== 'default' ? (
+    <div
+      style={account ? undefined : { position: 'relative', minWidth: 0 }}
+      data-testid={prefix}
+      className={account ? 'fr-account-scope' : undefined}
+      onPointerEnter={account ? cancelClose : undefined}
+      onPointerLeave={
+        account
+          ? (event) => {
+              if (event.pointerType !== 'mouse' || window.innerWidth <= 815 || !open) return;
+              if (event.currentTarget.querySelector('[role="dialog"]')?.contains(document.activeElement)) return;
+              // Allow diagonal travel from the team row to the first or last option.
+              cancelClose();
+              closeTimer.current = window.setTimeout(() => setOpen(false), 220);
+            }
+          : undefined
+      }
+      onFocus={account ? cancelClose : undefined}
+      onBlur={
+        account
+          ? (event) => {
+              if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+            }
+          : undefined
+      }
+      onKeyDown={
+        account
+          ? (event) => {
+              if (open && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
+                event.preventDefault();
+                event.stopPropagation();
+                setOpen(false);
+                trigger.current?.focus();
+              }
+            }
+          : undefined
+      }
+    >
+      {account ? (
+        <button
+          ref={trigger}
+          type="button"
+          role="menuitem"
+          className="fr-team-trigger"
+          data-testid={prefix + '-trigger'}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse' && window.innerWidth > 815) setOpen(true);
+          }}
+          onClick={() => setOpen(window.innerWidth > 815 || !open)}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            setOpen(true);
+            requestAnimationFrame(() => {
+              const list = trigger.current?.parentElement?.querySelector('[role="dialog"]');
+              (
+                list?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled') ??
+                list?.querySelector<HTMLButtonElement>('button:enabled')
+              )?.focus();
+            });
+          }}
+        >
+          <small>{org}</small>
+          <span>{team}</span>
+          <ChevronRight size={16} />
+        </button>
+      ) : variant !== 'default' ? (
         <button
           type="button"
           className={card ? 'workspace-card' : 'breadcrumb-parent'}
@@ -156,68 +293,9 @@ export function ScopeSwitcher({
           role="dialog"
           aria-label={msg('切换组织与团队范围')}
           data-testid={prefix + '-popover'}
-          className="shell-pop fr-scope"
+          className={account ? 'fr-team-flyout' : 'shell-pop fr-scope'}
         >
-          {activeOrg ? (
-            <>
-              <h3>{surface === 'admin' ? msg('切换团队视角') : msg('切换团队工作空间')}</h3>
-              {teams.map(({ teamId, name }) => (
-                <button
-                  type="button"
-                  key={teamId ?? 'all'}
-                  data-testid={'scope-option-' + activeOrg.orgId + '-' + (teamId ?? 'all')}
-                  aria-pressed={teamId === currentTeamId}
-                  onClick={() => choose(teamId, activeOrg.orgId)}
-                >
-                  {name}
-                  <small>
-                    {teamHint?.(teamId)}
-                    {teamId === currentTeamId && <Check size={14} />}
-                  </small>
-                </button>
-              ))}
-              <hr />
-              <h3>{msg('切换所属组织')}</h3>
-              {availableOrgs.map((o) => (
-                <button
-                  key={o.orgId}
-                  type="button"
-                  data-scope-org-id={o.orgId}
-                  data-testid={
-                    o.orgId !== activeOrg.orgId && o.allTeamsOption ? 'scope-option-' + o.orgId + '-all' : undefined
-                  }
-                  aria-pressed={currentOrgId === o.orgId}
-                  disabled={!o.allTeamsOption && !o.teams.length}
-                  onClick={() =>
-                    choose(
-                      o.orgId === currentOrgId ? currentTeamId : o.allTeamsOption ? null : (o.teams[0]?.teamId ?? null),
-                      o.orgId,
-                    )
-                  }
-                >
-                  {o.name}
-                  {o.orgId === currentOrgId && <Check size={14} />}
-                </button>
-              ))}
-              {onCreateTeam && (
-                <>
-                  <hr />
-                  <button
-                    className="fr-create-team"
-                    type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      onCreateTeam();
-                    }}
-                  >
-                    {msg('+ 创建新团队 / 工作空间')}
-                  </button>
-                </>
-              )}
-            </>
-          ) : (
-            <p>{msg('当前账号在此视图暂无可切换的授权范围。')}</p>
-          )}
+          {account ? <div className="fr-team-options">{options}</div> : options}
         </div>
       ) : open ? (
         <div

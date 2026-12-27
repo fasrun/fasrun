@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react';
 import { PanelLeft, Plus, Sparkles, Button, useFasrunLocale, createMessages } from '@fasrun/ui';
 import {
   AssistantProvider,
@@ -60,29 +60,32 @@ const labels = createMessages({
 export type AgentState = '在线' | '运行中' | '待确认' | '离线';
 export function AgentEntry({ active, status, visit }: { active: boolean; status: AgentState; visit: () => void }) {
   const msg = labels(useFasrunLocale());
+  const gradient = useId();
   const title = 'Fasrun Agent · ' + msg(status);
   return (
     <button
       type="button"
       data-testid="agent-entry"
-      className="fr-agent-entry"
+      className={'nav-item' + (active ? ' active' : '')}
       onClick={visit}
       aria-current={active ? 'page' : undefined}
       data-shell-tip={title}
       aria-label={title}
     >
-      <span className="fr-agent-icon">
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none">
-          <path
-            d="M4.5 2.5H13L17.5 7V15.5A2 2 0 0 1 15.5 17.5H4.5A2 2 0 0 1 2.5 15.5V4.5A2 2 0 0 1 4.5 2.5Z"
-            stroke="white"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-          <path d="M7.8 8.8v2.8m4.4-2.8v2.8" stroke="white" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      </span>
-      <span className="fr-agent-name">Fasrun Agent</span>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+        <defs>
+          <linearGradient id={gradient}>
+            <stop stopColor="#1677ff" />
+            <stop offset="1" stopColor="#00c997" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M12 12C9.5 8.4 8.2 7 6 7a5 5 0 0 0 0 10c2.2 0 3.5-1.4 6-5s3.8-5 6-5a5 5 0 0 1 0 10c-2.2 0-3.5-1.4-6-5Z"
+          stroke={`url(#${gradient})`}
+          strokeWidth="3"
+        />
+      </svg>
+      <span className="nav-item-label">Agent</span>
       <span className="fr-agent-dot" data-state={status} aria-hidden="true" />
     </button>
   );

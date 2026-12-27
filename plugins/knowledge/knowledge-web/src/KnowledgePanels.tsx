@@ -1,6 +1,6 @@
 import { RemoveRow } from './ProcessConditions.js';
 import { useState } from 'react';
-import { Plus, Select, PenLine } from '@fasrun/ui';
+import { FileText, Layers, ListChecks, Select, PenLine } from '@fasrun/ui';
 import {
   REQUIRED_SPEC_TEMPLATE_SECTIONS as required,
   REQUIRED_SPEC_ID_RULES as rules,
@@ -8,7 +8,7 @@ import {
   validateSpecTemplateAdditiveOnly,
   type SpecTemplateLayer,
 } from '@fasrun/plugin-knowledge-common';
-import { useTablePage, Sheet, Find, PreviewToolbar, NumberedSource } from './KnowledgeControls.js';
+import { useTablePage, Sheet, PreviewToolbar, NumberedSource } from './KnowledgeControls.js';
 import type {
   KnowledgeWebStateSnapshot as Data,
   KnowledgeWebActions as Actions,
@@ -127,6 +127,7 @@ function GuidelineDetail({ rule, close, edit }: { rule: Rule; close: () => void;
 }
 
 export function Guidelines({
+  q,
   teams,
   canEditShared = true,
   currentTeamId,
@@ -136,6 +137,7 @@ export function Guidelines({
   creating,
   onClose,
 }: {
+  q: string;
   items: Data['guidelines'];
   canEditShared?: boolean;
   currentTeamId?: string | null;
@@ -145,8 +147,7 @@ export function Guidelines({
   creating: boolean;
   onClose: () => void;
 }) {
-  const [q, query] = useState(''),
-    [selected, open] = useState<Rule>(),
+  const [selected, open] = useState<Rule>(),
     [editing, edit] = useState(false),
     [dirty, mark] = useState(false);
   const teamLabel = (id: string) => teamNames?.get(id) ?? teams.find((r) => r.teamId === id)?.teamName ?? id;
@@ -163,7 +164,7 @@ export function Guidelines({
     mark(false);
     onClose();
   }
-  const pager = useTablePage(shown, '规范');
+  const pager = useTablePage(shown, '规范', q);
   return (
     <section className="main-card">
       <div className="table-toolbar">
@@ -174,16 +175,6 @@ export function Guidelines({
             只读
           </span>
           <span className="wf-sub">由组织管理员维护 · 作为所有 agent 的必选上下文基线</span>
-        </div>
-        <div className="toolbar-right">
-          <Find
-            placeholder="搜索组织规范名称或条款…"
-            value={q}
-            change={(value) => {
-              query(value);
-              pager.reset();
-            }}
-          />
         </div>
       </div>
       <div className="table-scroll" ref={pager.scroll}>
@@ -422,10 +413,22 @@ function chapters(body: string) {
     return { title: m[1]!.trim(), start: m.index, end, description: body.slice(m.index + m[0].length, end).trim() };
   });
 }
-export function Templates({ items, save }: { items: Data['specTemplates']; save: Actions['saveTemplate'] }) {
+const layerIcons = { requirements: FileText, design: Layers, tasks: ListChecks };
+
+export function Templates({
+  items,
+  save,
+  creating,
+  onClose,
+}: {
+  items: Data['specTemplates'];
+  save: Actions['saveTemplate'];
+  creating: boolean;
+  onClose: () => void;
+}) {
   const [layer, select] = useState<SpecTemplateLayer>('requirements');
   const [source, showSource] = useState(false);
-  const [action, setAction] = useState<'add' | (ReturnType<typeof chapters>[number] & { version: number })>();
+  const [action, setAction] = useState<ReturnType<typeof chapters>[number] & { version: number }>();
   const [result, message] = useState('');
   const versions = items.filter((t) => t.layer === layer).sort((a, b) => b.templateVersion - a.templateVersion);
   const current = versions[0];
@@ -459,38 +462,29 @@ export function Templates({ items, save }: { items: Data['specTemplates']; save:
     message('');
   }
   return (
-    <section className="main-card">
-      <div className="table-toolbar">
-        <div className="k-row">
-          <strong>规格模板</strong>
-          <span className="wf-sub">决定新规格 PR 的标准章节结构 · 只能新增章节，不能删除或修改默认章节</span>
-        </div>
-        <div className="k-row">
-          <div className="process-modes" role="group" aria-label="规格层级">
-            {layers.map((l) => (
-              <button
-                type="button"
-                className="template-item"
-                aria-pressed={layer === l}
-                key={l}
-                onClick={() => {
-                  select(l);
-                  message('');
-                }}
-              >
-                {names[l]}
-              </button>
-            ))}
-          </div>
-          {save && (
-            <button type="button" className="btn btn-primary btn-sm chapter-add" onClick={() => setAction('add')}>
-              <Plus size={14} />
-              新增定制章节
+    <section className="main-card template-layout">
+      <div className="template-nav" role="group" aria-label="规格层级">
+        <strong>规格模板</strong>
+        {layers.map((l) => {
+          const Icon = layerIcons[l];
+          return (
+            <button
+              type="button"
+              className="template-item"
+              aria-pressed={layer === l}
+              key={l}
+              onClick={() => {
+                select(l);
+                message('');
+              }}
+            >
+              <Icon size={16} aria-hidden="true" />
+              {names[l]}
             </button>
-          )}
-        </div>
+          );
+        })}
       </div>
-      <div className="templates-body">
+      <div className="templates-body" key={layer}>
         {!current && <div>暂无规格模板{save ? '，可从必需章节创建首个版本。' : ''}</div>}
         {(current || save) && (
           <>
@@ -626,9 +620,9 @@ export function Templates({ items, save }: { items: Data['specTemplates']; save:
           </>
         )}
       </div>
-      {save && action === 'add' && (
+      {save && creating && (
         <ChapterForm
-          close={() => setAction(undefined)}
+          close={onClose}
           add={async (title, description) => {
             if (all.some((c) => c.title === title) || required[layer].some((h) => title === h))
               throw Error('请输入不重复的章节名称');
@@ -636,7 +630,7 @@ export function Templates({ items, save }: { items: Data['specTemplates']; save:
           }}
         />
       )}
-      {save && action && action !== 'add' && (
+      {save && action && (
         <Sheet
           small
           title="移除定制章节"

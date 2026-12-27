@@ -47,8 +47,11 @@ it.each(['light', 'dark'] as const)(
         ),
       );
       expect(el.textContent).toContain('陈月');
-      expect(el.textContent).toContain('灵控智能');
-      act(() => el.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
+      const summary = el.querySelector('[data-testid="workbench-count-definition"]')?.textContent;
+      expect(summary).toContain(' · 核心研发组');
+      expect(summary).not.toContain('灵控智能');
+      act(() => el.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
+      expect(el.querySelector('[data-testid="scope-switcher-trigger"]')?.textContent).toContain('灵控智能');
       expect(el.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       const results = await axe.run(el);
       expect(results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
@@ -84,7 +87,7 @@ it('TC-UI-011 shows the admin console for a server-authorized organization admin
         />,
       ),
     );
-    act(() => el.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
+    act(() => el.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
     expect(el.querySelector('[data-testid="toggle-surface-btn"]')).not.toBeNull();
   } finally {
     act(() => root.unmount());

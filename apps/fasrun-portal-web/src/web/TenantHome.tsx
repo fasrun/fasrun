@@ -1,5 +1,6 @@
 import { isArchivedWork } from '@fasrun/plugin-orchestration-web';
 import { useFasrunLocale } from '@fasrun/ui';
+import { personName } from './member-display.js';
 import { messages } from './messages.js';
 import { WorkbenchHomePage, type WorkbenchHomePageProps } from '@fasrun/plugin-entry-web';
 import { WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
@@ -89,7 +90,7 @@ export function TenantHome({
   const nodes: HomeState['nodes'] = visibleNodes.map((n) => ({
     id: n.nodeId,
     hostname: n.hostname,
-    ownerName: n.orgShared ? msg('组织共享') : n.ownerName || msg('团队共享'),
+    ownerName: n.orgShared ? msg('组织共享') : (personName(n.ownerName) ?? (n.owned ? data.member : msg('团队共享'))),
     version: n.version,
     status: n.status === 'online' || n.status === 'busy' ? n.status : 'offline',
   }));

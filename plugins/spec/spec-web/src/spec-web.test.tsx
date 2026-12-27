@@ -240,6 +240,20 @@ describe('多仓库现行规格', () => {
       expect(table.querySelector('.status-inline.ok')?.textContent).toBe('CI 通过');
       expect(table.querySelector('.status-inline.warn')?.textContent).toBe('缺少用例');
       expect(table.textContent).not.toContain('全部通过');
+      const filters = container.querySelectorAll<HTMLButtonElement>('[aria-label="规格状态筛选"] button');
+      expect(filters).toHaveLength(4);
+      expect(filters[0]?.getAttribute('aria-pressed')).toBe('true');
+      act(() => filters[1]!.click());
+      expect(filters[0]?.getAttribute('aria-pressed')).toBe('false');
+      expect(filters[1]?.getAttribute('aria-pressed')).toBe('true');
+      const rows = () => container.querySelectorAll('.spec-table tbody tr');
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]?.textContent).toContain('缺少用例');
+      act(() => filters[2]!.click());
+      expect(filters[2]?.getAttribute('aria-pressed')).toBe('true');
+      expect(rows()).toHaveLength(0);
+      act(() => filters[0]!.click());
+      expect(rows()).toHaveLength(2);
     } finally {
       unmount();
     }
@@ -685,9 +699,9 @@ describe('多仓库现行规格', () => {
           expect(get('tbody tr td:nth-child(2)').textContent).toBe('乙');
           await click('[aria-label="所属团队"]');
           await click('[role=option]:first-child');
-          await click('.repo-overview .df-pill:last-child');
+          await click('.fr-list-top .df-pill:last-child');
           expect(get('tbody button').textContent).toBe('org/app-099');
-          await click('.repo-overview .df-pill:first-child');
+          await click('.fr-list-top .df-pill:first-child');
           expect(get('tbody button').textContent).toBe(hit.repo);
           expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
           expect(get('.pager-group').textContent).toContain('10 条/页');

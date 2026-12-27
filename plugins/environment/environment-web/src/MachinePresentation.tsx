@@ -144,7 +144,7 @@ export function Capacity({
   const total = online.reduce((sum, n) => sum + (n.maxConcurrency ?? 0), 0);
   const warnings = nodes.filter((n) => n.status === 'offline' || n.status === 'incompatible' || cooling(n, now)).length;
   return (
-    <section className="pool-kpis" aria-label="节点池健康">
+    <section className="pool-kpis fr-list-stats" aria-label="节点池健康">
       <article>
         <header>
           在线 / 繁忙节点<span className="pill pill-green">mTLS 15s 心跳</span>

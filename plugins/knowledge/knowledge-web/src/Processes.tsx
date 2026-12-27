@@ -16,7 +16,7 @@ import {
   type KnowledgeWorkType,
 } from '@fasrun/plugin-knowledge-common';
 import { Conditions, ConditionEditor, groupsFor, ruleDrafts, RemoveRow } from './ProcessConditions.js';
-import { useTablePage, Sheet, Source, Find, PreviewToolbar, NumberedSource } from './KnowledgeControls.js';
+import { useTablePage, Sheet, Source, PreviewToolbar, NumberedSource } from './KnowledgeControls.js';
 import type { ProcessTemplateView as Flow, KnowledgeWebActions } from './types.js';
 const labels = { feature: '新功能', bug: '缺陷修复', maintenance: '维护', exploration: '技术调研' };
 const levelNames = { small: '小改动', standard: '标准', clarify: '先澄清' };
@@ -166,20 +166,7 @@ export function Chain({ flow, mini = false }: { flow: Flow; mini?: boolean }) {
     </div>
   );
 }
-export function Processes({
-  flows,
-  clone,
-  edit,
-  detail,
-}: {
-  flows: Flow[][];
-  clone: ((f: Flow) => void) | undefined;
-  edit: ((f: Flow) => void) | undefined;
-  detail: (f: Flow) => void;
-}) {
-  const [q, query] = useState(''),
-    [which, filter] = useState(0),
-    [sort, order] = useState('usage');
+export function processGroups(flows: Flow[][], q: string) {
   const items = flows
     .map((rows) => ({ flow: rows[0]!, usage: total(rows, 'usage30d'), active: total(rows, 'activeCount') }))
     .filter(({ flow: f }) =>
@@ -197,65 +184,56 @@ export function Processes({
         .toLowerCase()
         .includes(q.trim().toLowerCase()),
     );
-  const groups = [
-    items,
-    items.filter((x) => (x.usage ?? 0) >= 20),
-    items.filter((x) => groupsFor(x.flow).some((g) => g.type !== 'all')),
-    items.filter(({ flow }) => workflowStages(flow.frontPhaseDefinition?.['stepExecutors']).some((s) => s.configured)),
+  return [
+    { id: 'all', label: '全部工作流', rows: items },
+    {
+      id: 'frequent',
+      label: '高频使用（≥20次）',
+      rows: items.filter((x) => (x.usage ?? 0) >= 20),
+      unknown: items.some((x) => x.usage === undefined),
+    },
+    {
+      id: 'rules',
+      label: '含任一/排除规则',
+      rows: items.filter((x) => groupsFor(x.flow).some((g) => g.type !== 'all')),
+    },
+    {
+      id: 'executors',
+      label: '已配多执行器分工',
+      rows: items.filter(({ flow }) =>
+        workflowStages(flow.frontPhaseDefinition?.['stepExecutors']).some((s) => s.configured),
+      ),
+    },
   ];
-  const shown = groups[which]!.sort((a, b) =>
+}
+
+export function Processes({
+  q,
+  sort,
+  group,
+  hasFlows,
+  clone,
+  edit,
+  detail,
+}: {
+  q: string;
+  sort: string;
+  group: ReturnType<typeof processGroups>[number];
+  hasFlows: boolean;
+  clone: ((f: Flow) => void) | undefined;
+  edit: ((f: Flow) => void) | undefined;
+  detail: (f: Flow) => void;
+}) {
+  const shown = group.rows.toSorted((a, b) =>
     sort === 'name'
       ? a.flow.name.localeCompare(b.flow.name, 'zh')
       : sort === 'new'
         ? (b.flow.createdAt ?? '').localeCompare(a.flow.createdAt ?? '')
         : (b.usage ?? -1) - (a.usage ?? -1),
   );
-  const pager = useTablePage(shown, '工作流');
+  const pager = useTablePage(shown, '工作流', q, sort, group.id);
   return (
     <section className="main-card" data-testid="knowledge-processes-panel">
-      <div className="table-toolbar">
-        <div className="filter-pill-bar">
-          {['全部工作流', '高频使用（≥20次）', '含任一/排除规则', '已配多执行器分工'].map((v, i) => (
-            <button
-              key={v}
-              aria-pressed={which === i}
-              className={'filter-pill-btn' + (which === i ? ' active' : '')}
-              onClick={() => {
-                filter(i);
-                pager.reset();
-              }}
-            >
-              {v}
-              <span className="pill-cnt">
-                {i === 1 && items.some((x) => x.usage === undefined) ? '—' : groups[i]!.length}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="toolbar-right">
-          <Find
-            placeholder="搜索工作流名称、适用条件或步骤..."
-            value={q}
-            change={(value) => {
-              query(value);
-              pager.reset();
-            }}
-          />
-          <Select
-            className="select toolbar-select"
-            aria-label="排序方式"
-            value={sort}
-            onValueChange={(value) => {
-              order(value);
-              pager.reset();
-            }}
-          >
-            <option value="usage">按近 30 天使用</option>
-            <option value="name">按名称</option>
-            <option value="new">按最近更新</option>
-          </Select>
-        </div>
-      </div>
       <div className="table-scroll" ref={pager.scroll}>
         <table className="data-table">
           <thead>
@@ -341,7 +319,7 @@ export function Processes({
             ))}
           </tbody>
         </table>
-        {!shown.length && <p className="k-empty">{flows.length ? '没有匹配的工作流' : '暂无工作流'}</p>}
+        {!shown.length && <p className="k-empty">{hasFlows ? '没有匹配的工作流' : '暂无工作流'}</p>}
       </div>
       {pager.footer}
     </section>

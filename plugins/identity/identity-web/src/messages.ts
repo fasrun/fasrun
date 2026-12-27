@@ -29,6 +29,8 @@ export const messages = createMessages({
   浅色: ['Light', '淺色'],
   深色: ['Dark', '深色'],
   全部团队: ['All teams', '全部團隊'],
+  选择团队: ['Select a team', '選擇團隊'],
+  暂无可切换的团队: ['No teams available', '暫無可切換的團隊'],
   切换组织与团队范围: ['Switch organization or team', '切換組織與團隊範圍'],
   切换团队视角: ['Switch teams', '切換團隊視角'],
   切换团队工作空间: ['Switch team workspace', '切換團隊工作空間'],

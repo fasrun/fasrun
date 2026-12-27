@@ -42,7 +42,7 @@ export const FASRUN_LIGHT_TOKENS: Readonly<Record<string, string>> = {
   '--fasrun-shadow-lg':
     '0 0 0 1px rgba(15, 23, 42, 0.08), 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 8px 16px -4px rgba(15, 23, 42, 0.08)',
   '--fasrun-topbar-h': '56px',
-  '--fasrun-sidebar-w': '240px',
+  '--fasrun-sidebar-w': '200px',
   '--fasrun-sidebar-w-collapsed': '64px',
   '--fasrun-statusbar-h': '32px',
   '--fasrun-ease': 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -108,7 +108,7 @@ export const FASRUN_DARK_TOKENS: Readonly<Record<string, string>> = {
   '--fasrun-shadow-lg':
     '0 0 0 1px rgba(0, 0, 0, 0.8), 0 24px 48px -12px rgba(0, 0, 0, 0.52), 0 8px 16px -4px rgba(0, 0, 0, 0.8)',
   '--fasrun-topbar-h': '56px',
-  '--fasrun-sidebar-w': '240px',
+  '--fasrun-sidebar-w': '200px',
   '--fasrun-sidebar-w-collapsed': '64px',
   '--fasrun-statusbar-h': '32px',
   '--fasrun-ease': 'cubic-bezier(0.22, 1, 0.36, 1)',

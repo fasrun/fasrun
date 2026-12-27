@@ -341,7 +341,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(parse(lines.join('\n'))).toHaveProperty('frontend_pipeline.0.actor', '系统');
       expect(container.querySelector('.process-source-bar')?.textContent).toContain(lines.length + ' 行');
       click('.drawer-footer .btn-secondary');
-      click('#panel-processes .filter-pill-btn:nth-child(3)');
+      click('.fr-list-options .process-filter');
+      click('.fr-list-options [role=option]:nth-child(3)');
       expect(panel.querySelectorAll('tbody tr')).toHaveLength(3);
       expect(panel.textContent).toContain('依赖安全修复');
     } finally {
@@ -393,8 +394,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     try {
       expect(container.querySelector('select')).toBeNull();
       expect(container.querySelector('.field-search input.field-input[type=search]')).toBeTruthy();
-      click('#panel-processes .toolbar-select[role=combobox]');
-      click('#panel-processes .toolbar-right [role=option]:last-child');
+      click('.fr-list-options .toolbar-select[role=combobox]');
+      click('.fr-list-options [role=option]:last-child');
       expect(container.querySelector('.toolbar-select')?.textContent).toContain('按最近更新');
       expect(count('processes')).toBe(10);
       click('#panel-processes [aria-label="下一页"]');
@@ -413,9 +414,17 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
 
       click('#tab-processes');
       expect(count('processes')).toBe(3);
-      click('.filter-pill-btn:nth-child(2)');
+      expect(container.querySelector('#panel-processes .table-toolbar')).toBeNull();
+      click('.fr-list-options .process-filter');
+      const options = container.querySelectorAll('.fr-list-options [role=option]');
+      expect(options).toHaveLength(4);
+      expect(options[0]?.textContent).toBe('全部工作流 13');
+      expect(options[1]?.textContent).toBe('高频使用（≥20次） 1');
+      click('.fr-list-options [role=option]:nth-child(2)');
+      expect(container.querySelector('.fr-list-total')?.textContent).toBe('共 1 项');
       expect(count('processes')).toBe(1);
-      click('.filter-pill-btn:first-child');
+      click('.fr-list-options .process-filter');
+      click('.fr-list-options [role=option]:nth-child(1)');
       expect(count('processes')).toBe(10);
       expect(container.querySelector('#panel-processes [aria-label="上一页"]')?.hasAttribute('disabled')).toBe(true);
     } finally {
@@ -503,7 +512,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         await Promise.resolve();
       });
     try {
-      await click('#panel-processes .filter-pill-btn:nth-child(4)');
+      await click('.fr-list-options .process-filter');
+      await click('.fr-list-options [role=option]:nth-child(4)');
       await click('.clone-flow');
       expect(get('dialog input[required]').value).toContain('（自定义副本）');
       expect(get('[data-rule=scan]').getAttribute('aria-pressed')).toBe('true');
@@ -581,7 +591,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(window.dispatchEvent(key('k'))).toBe(true);
       for (const tab of ['processes', 'guidelines', 'fasfile']) {
         act(() => container.querySelector<HTMLButtonElement>('#tab-' + tab)!.click());
-        const input = container.querySelector<HTMLInputElement>('#panel-' + tab + ' input[type=search]')!;
+        const input = container.querySelector<HTMLInputElement>('.fr-list-options input[type=search]')!;
         expect(window.dispatchEvent(key('/'))).toBe(false);
         expect(document.activeElement).toBe(input);
         expect(input.dispatchEvent(key('/'))).toBe(true);
@@ -609,7 +619,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       click('.open-repo');
       expect(onOpenRepo).toHaveBeenCalledWith(missing.repo);
       click('.repo-filter button:first-child');
-      const input = container.querySelector<HTMLInputElement>('.repo-filter input')!;
+      const input = container.querySelector<HTMLInputElement>('.fr-list-options input')!;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', missing.repo, input);
         input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -730,7 +740,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(errors.mock.calls.flat().join(' ')).not.toContain('Encountered two children with the same key');
       expect(container.querySelector('.drawer-footer .btn-primary')).toBeNull();
       await click('.drawer-footer .btn-secondary');
-      await click('.filter-pill-btn:nth-child(2)');
+      await click('.fr-list-options .process-filter');
+      await click('.fr-list-options [role=option]:nth-child(2)');
       await click('.text-action-btn');
       expect(container.querySelector('.drawer-sub-row')?.textContent).toContain('v2.0 → v2.1');
       await click('.drawer-back');
@@ -839,6 +850,35 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       }
     }
   });
+  it('keeps creation scoped to the selected tab and switches the template preview from the left column', () => {
+    const { container, unmount } = renderElement(
+      <KnowledgeAndProcessesPage
+        state={state}
+        actions={{ saveProcess: vi.fn(), saveTemplate: vi.fn() }}
+        canEditKnowledge
+      />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    const primary = () => container.querySelector('.fr-list-create .btn-primary')?.textContent;
+    try {
+      expect(primary()).toContain('新建工作流');
+      click('#tab-fasfile');
+      expect(primary()).toBeUndefined();
+      click('#tab-spec_templates');
+      expect(primary()).toContain('新增定制章节');
+      expect(container.querySelector('.process-filter')).toBeNull();
+      const nav = '.template-nav .template-item';
+      expect(Array.from(container.querySelectorAll(nav), (item) => item.textContent)).toEqual(['需求', '设计', '任务']);
+      click(nav + ':nth-of-type(2)');
+      expect(container.querySelector(nav + '[aria-pressed=true]')?.textContent).toBe('设计');
+      expect(container.querySelector('.templates-body .process-preview')?.textContent).toContain('design.md');
+      click('.fr-list-create .chapter-add');
+      expect(container.querySelector('dialog .drawer-title')?.textContent).toContain('新增定制章节');
+    } finally {
+      unmount();
+    }
+  });
+
   it('switches the primary action to create a guideline and previews the selected policy', () => {
     const { container, unmount } = renderElement(
       <KnowledgeAndProcessesPage
@@ -987,7 +1027,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       try {
         expect(container.querySelector('.repo-title svg')).not.toBeNull();
         expect(container.querySelector('.repo-title')?.textContent).not.toContain(state.orgName);
-        click('.repo-heading .repo-actions button');
+        click('.repo-heading .fr-list-create button');
         expect(mode()).toBe('新增仓库');
         const advanced = container.querySelector('details:has([name=defaultProcessTemplateId])')!;
         expect(advanced.hasAttribute('open')).toBe(false);
@@ -1031,6 +1071,38 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       }
     },
   );
+
+  it('filters repositories by platform in the toolbar and resets pagination', () => {
+    const repoSettings = Array.from({ length: 12 }, (_, i) => ({
+      ...state.repoSettings[0]!,
+      repo: 'org/repo-' + i,
+      provider: i === 11 ? ('gitlab' as const) : ('github' as const),
+    }));
+    const { container, unmount } = renderElement(<RepositoriesPage state={{ ...state, repoSettings }} actions={{}} />);
+    const click = (selector: string) => act(() => container.querySelector<HTMLElement>(selector)!.click());
+    const select = '.fr-list-options [role=combobox][aria-label="代码平台"]';
+    try {
+      expect(container.querySelector('.repo-toolbar')).toBeNull();
+      click('.repo-foot [aria-label="下一页"]');
+      click(select);
+      expect(Array.from(container.querySelectorAll('.repo-search [role=option]'), (item) => item.textContent)).toEqual([
+        '全部平台 12',
+        'GitHub 11',
+        'GitLab 1',
+        'Gitee 0',
+        '自建 Git 0',
+      ]);
+      click('.repo-search [role=option]:nth-child(3)');
+      expect(container.querySelector(select)?.textContent).toBe('GitLab 1');
+      expect(container.querySelector('.fr-list-total')?.textContent).toBe('共 1 个仓库');
+      expect(container.querySelector('.repo-table tbody')?.textContent).toContain('org/repo-11');
+      click(select);
+      click('.repo-search [role=option]:first-child');
+      expect(container.querySelector('.repo-foot')?.textContent).toContain('显示 1–10 / 共 12 个仓库');
+    } finally {
+      unmount();
+    }
+  });
 
   it('pages filtered repositories from the footer and resets to page one when filters change', () => {
     const repoSettings = Array.from({ length: 21 }, (_, i) => ({

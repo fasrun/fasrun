@@ -1,4 +1,4 @@
-import { WorkNavigation } from '@fasrun/ui';
+import { ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
 import { useFasrunLocale, ProviderLogo } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { platforms, platformName } from './repository-address.js';
@@ -147,6 +147,7 @@ function RepositoryContent({
   const matches = (r: RepoSettingView, key: Scope) => matchesScope(r, key, hasFasfile(files.get(r.repo)));
   const synced = (r: RepoSettingView) => Date.parse(files.get(r.repo)?.syncedAt ?? '') || 0;
   const canEdit = canEditRepoSettings && (!!management || !!actions.updateRepoSetting);
+  const addRepo = () => setEditing('new');
   const connect = (label: string) =>
     management &&
     canEdit && (
@@ -154,7 +155,7 @@ function RepositoryContent({
         variant="primary"
         style={{ height: 38, padding: '0 16px', fontSize: 13.5, gap: 7 }}
         disabled={management.busy}
-        onClick={() => setEditing('new')}
+        onClick={addRepo}
       >
         <Plus size={16} />
         {label}
@@ -237,83 +238,189 @@ function RepositoryContent({
     management.sync(repo, () => setSyncing(''));
   };
   return (
-    <div className="repo-page" data-testid="page-repositories">
+    <div className="repo-page fr-list-page" data-testid="page-repositories">
       <style>{repositoryStyles}</style>
-      <header className="repo-heading">
-        <div className="repo-title">
-          <span className="repo-page-icon" aria-hidden="true">
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
-              <circle cx="14.5" cy="14.5" r="1.5" />
-              <circle cx="10.5" cy="11.5" r="1.5" />
-              <path d="M10.5 13v2a1 1 0 0 0 1 1h1.5" />
-            </svg>
-          </span>
-          <div>
-            <h1>{msg('仓库')}</h1>
-            <p>{msg('查看仓库的工作流匹配方式、执行环境和自主等级')}</p>
+      <ListPageHeader
+        className="repo-heading"
+        caption={
+          <div className="repo-title">
+            <span className="repo-page-icon" aria-hidden="true">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+                <circle cx="14.5" cy="14.5" r="1.5" />
+                <circle cx="10.5" cy="11.5" r="1.5" />
+                <path d="M10.5 13v2a1 1 0 0 0 1 1h1.5" />
+              </svg>
+            </span>
+            <div>
+              <h1>{msg('仓库')}</h1>
+              <p>{msg('查看仓库的工作流匹配方式、执行环境和自主等级')}</p>
+            </div>
           </div>
-        </div>
-        <div className="repo-actions" data-fasrun-page-actions="">
-          <span tabIndex={0} className="cap" aria-describedby="repo-limit-info">
-            <ShieldAlert size={15} />
-            <span>
-              {msg('组织自主等级上限')} <strong>{state.orgMaxAutonomyLevel}</strong>
+        }
+        tabs={
+          <div role="group" aria-label={msg('仓库筛选')} className="repo-tabs">
+            {(['all', 'legacy', 'issues', 'l3', 'active'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                data-scope={k}
+                aria-pressed={scope === k}
+                onClick={() => {
+                  resetPage();
+                  setScope(k);
+                }}
+              >
+                {msg(filters[k])}
+                <span className={k === 'l3' && counts.l3 ? 'has-l3' : undefined}>
+                  {k === 'active' ? activeTotal : counts[k]}
+                </span>
+              </button>
+            ))}
+          </div>
+        }
+        actions={
+          <div className="repo-actions">
+            <span tabIndex={0} className="cap" aria-describedby="repo-limit-info">
+              <ShieldAlert size={15} />
+              <span>
+                {msg('组织自主等级上限')} <strong>{state.orgMaxAutonomyLevel}</strong>
+              </span>
+              <span role="tooltip" id="repo-limit-info">
+                {msg('仓库自主等级不能超过组织上限')} {state.orgMaxAutonomyLevel}
+                {locale === 'en' ? '.' : '。'}
+                {onPolicy ? msg('可提交变更提案，须由另一位安全管理员确认。') : msg('如需提升请联系组织管理员。')}
+              </span>
             </span>
-            <span role="tooltip" id="repo-limit-info">
-              {msg('仓库自主等级不能超过组织上限')} {state.orgMaxAutonomyLevel}
-              {locale === 'en' ? '.' : '。'}
-              {onPolicy ? msg('可提交变更提案，须由另一位安全管理员确认。') : msg('如需提升请联系组织管理员。')}
-            </span>
-          </span>
-          {connect(msg('添加仓库'))}
-        </div>
-      </header>
-      <div className="repo-subnav">
-        <div role="group" aria-label={msg('仓库筛选')} className="repo-tabs">
-          {(['all', 'legacy', 'issues', 'l3', 'active'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              data-scope={k}
-              aria-pressed={scope === k}
-              onClick={() => {
+          </div>
+        }
+        create={
+          <>
+            {management && canEdit && (
+              <PageCreateAction label={msg('添加仓库')} disabled={management.busy} onClick={addRepo} />
+            )}
+            {connect(msg('添加仓库'))}
+          </>
+        }
+        total={
+          <>
+            {msg('共')} {filtered.length} {msg('个仓库')}
+          </>
+        }
+      >
+        <div className="repo-search fr-list-fields" data-fasrun-form="">
+          <Select
+            className="field-select"
+            aria-label="按默认团队筛选"
+            value={team}
+            onValueChange={(v) => {
+              resetPage();
+              setTeam(v);
+            }}
+          >
+            <option value="">全部团队</option>
+            {[...new Map(repos.map((r) => [r.teamId ?? r.teamName, r.teamName]))].map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            className="field-select"
+            aria-label={msg('按自主等级筛选')}
+            value={level}
+            onValueChange={(value) => {
+              resetPage();
+              setLevel(value);
+            }}
+          >
+            <option value="">{msg('全部等级')}</option>
+            <option value="L1">{msg('L1 辅助')}</option>
+            <option value="L2">{msg('L2 协作')}</option>
+            <option value="L3">{msg('L3 全自主')}</option>
+          </Select>
+          <span className="fr-list-sort">
+            {msg('排序')}
+            <Select
+              className="field-select repo-sort"
+              aria-label={msg('仓库排序')}
+              value={sort}
+              onValueChange={(value) => {
                 resetPage();
-                setScope(k);
+                setSort(value);
               }}
             >
-              {msg(filters[k])}
-              <span className={k === 'l3' && counts.l3 ? 'has-l3' : undefined}>
-                {k === 'active' ? activeTotal : counts[k]}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="repo-header-stats">
-          <span>
-            {activeTotal ? (
-              <>
-                <strong>{activeTotal}</strong>
-                {msg(' 项进行中工作（分布在 ')}
-                {counts.active}
-                {msg(' 个仓库）')}
-              </>
-            ) : (
-              msg('当前无进行中工作')
-            )}
+              <option value="active">{msg('按进行中优先')}</option>
+              <option value="name">{msg('按名称排序')}</option>
+              <option value="recent">{msg('按最近同步')}</option>
+            </Select>
           </span>
+          <span className="fr-list-sort">
+            {msg('筛选')}
+            <Select
+              className="field-select repo-platform-filter"
+              aria-label={msg('代码平台')}
+              value={platform}
+              onValueChange={(value) => {
+                resetPage();
+                setPlatform(value);
+              }}
+            >
+              <option value="">
+                {msg('全部平台')} {repos.length}
+              </option>
+              {platforms.map((value) => (
+                <option key={value} value={value}>
+                  {platformName(value, msg)} {repos.filter((r) => (r.provider ?? 'github') === value).length}
+                </option>
+              ))}
+            </Select>
+          </span>
+          <div className="repo-query field-search">
+            <Search size={15} />
+            <input
+              className="field-input"
+              ref={search}
+              aria-keyshortcuts="/"
+              aria-label={msg('搜索仓库')}
+              placeholder={msg('搜索仓库、平台、团队、连接器、工作流或环境...')}
+              value={query}
+              onChange={(e) => {
+                resetPage();
+                setQuery(e.target.value);
+              }}
+            />
+            {!query && (
+              <kbd className="kbd-cap" aria-hidden="true">
+                /
+              </kbd>
+            )}
+            {query && (
+              <button
+                type="button"
+                aria-label={msg('清除搜索')}
+                onClick={(e) => {
+                  resetPage();
+                  setQuery('');
+                  e.currentTarget.parentElement?.querySelector('input')?.focus();
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-      <section className="repo-kpis" aria-label="仓库健康总览">
+      </ListPageHeader>
+      <section className="repo-kpis fr-list-stats" aria-label="仓库健康总览">
         <article>
           <header>
             已接入代码仓库<small>{platforms.length} 大平台</small>
@@ -356,8 +463,17 @@ function RepositoryContent({
           <header>
             仓库在途工作<small className="rp-live">实时汇总</small>
           </header>
-          <div>
-            <strong>{activeTotal}</strong> 分布在 {counts.active} 个仓库
+          <div className="repo-header-stats">
+            <strong>{activeTotal}</strong>
+            {activeTotal ? (
+              <>
+                {msg(' 项进行中工作（分布在 ')}
+                {counts.active}
+                {msg(' 个仓库）')}
+              </>
+            ) : (
+              msg('当前无进行中工作')
+            )}
           </div>
         </article>
       </section>
@@ -368,97 +484,6 @@ function RepositoryContent({
         </p>
       )}
       <section className="repo-panel" aria-label={msg('仓库列表')}>
-        <div className="repo-toolbar" data-fasrun-form="">
-          <div className="repo-platform-filter" role="group" aria-label={msg('代码平台')}>
-            {(['', ...platforms] as const).map((value) => (
-              <button
-                type="button"
-                key={value}
-                aria-pressed={platform === value}
-                onClick={() => {
-                  resetPage();
-                  setPlatform(value);
-                }}
-              >
-                {value ? platformName(value, msg) : msg('全部平台')}
-                <span>{value ? repos.filter((r) => (r.provider ?? 'github') === value).length : repos.length}</span>
-              </button>
-            ))}
-          </div>
-          <div className="repo-search">
-            <div className="repo-query field-search">
-              <Search size={15} />
-              <input
-                className="field-input"
-                ref={search}
-                aria-label={msg('搜索仓库')}
-                placeholder={msg('搜索仓库、平台、团队、连接器、工作流或环境...')}
-                value={query}
-                onChange={(e) => {
-                  resetPage();
-                  setQuery(e.target.value);
-                }}
-              />
-              {!query && <kbd aria-hidden="true">/</kbd>}
-              {query && (
-                <button
-                  type="button"
-                  aria-label={msg('清除搜索')}
-                  onClick={(e) => {
-                    resetPage();
-                    setQuery('');
-                    e.currentTarget.parentElement?.querySelector('input')?.focus();
-                  }}
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-            <Select
-              className="field-select"
-              aria-label="按默认团队筛选"
-              value={team}
-              onValueChange={(v) => {
-                resetPage();
-                setTeam(v);
-              }}
-            >
-              <option value="">全部团队</option>
-              {[...new Map(repos.map((r) => [r.teamId ?? r.teamName, r.teamName]))].map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-            <Select
-              className="field-select"
-              aria-label={msg('按自主等级筛选')}
-              value={level}
-              onValueChange={(value) => {
-                resetPage();
-                setLevel(value);
-              }}
-            >
-              <option value="">{msg('全部等级')}</option>
-              <option value="L1">{msg('L1 辅助')}</option>
-              <option value="L2">{msg('L2 协作')}</option>
-              <option value="L3">{msg('L3 全自主')}</option>
-            </Select>
-            <Select
-              className="field-select repo-sort"
-              aria-label={msg('仓库排序')}
-              value={sort}
-              onValueChange={(value) => {
-                resetPage();
-                setSort(value);
-              }}
-            >
-              <option value="active">{msg('按进行中优先')}</option>
-              <option value="name">{msg('按名称排序')}</option>
-              <option value="recent">{msg('按最近同步')}</option>
-            </Select>
-          </div>
-        </div>
         {!repos.length ? (
           <div className="empty" role="status">
             <RepositoryIllustration />

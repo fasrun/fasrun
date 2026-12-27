@@ -1,24 +1,12 @@
 import { useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 // Shared User Menu opened from topbar avatar and sidebar footer card (SF-7 T008, D-8, 1.6 Figma 个人设置).
-import { useEffect, useState } from 'react';
-import {
-  ArrowRight,
-  Check,
-  Copy,
-  Keyboard,
-  Info,
-  PanelLeft,
-  ChevronRight,
-  ShellIcon,
-  Moon,
-  ShieldCheck,
-  Sun,
-  UserCheck,
-  type ResolvedTheme,
-} from '@fasrun/ui';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Check, Copy, ChevronRight, Moon, ShieldCheck, Sun, UserCheck, type ResolvedTheme } from '@fasrun/ui';
 
 export interface UserMenuProps {
+  readonly scopeSwitcher?: ReactNode;
+  readonly productVersion?: string | undefined;
   readonly organization?: string;
   readonly expanded?: boolean;
   readonly onExpandedChange?: (open: boolean) => void;
@@ -40,6 +28,8 @@ export interface UserMenuProps {
 
 export function UserMenu({
   organization,
+  scopeSwitcher,
+  productVersion,
   expanded,
   onExpandedChange,
   quota,
@@ -97,6 +87,7 @@ export function UserMenu({
 
   const colors = { online: '#059669', busy: '#d97706', dnd: '#94a3b8' };
   const compact = organization !== undefined;
+  const sideAction = compact && placement === 'sidebar';
   function select(run?: () => void) {
     setOpen(false);
     run?.();
@@ -107,20 +98,24 @@ export function UserMenu({
         type="button"
         data-testid={`user-menu-trigger-${placement}`}
         aria-expanded={open}
-        className={compact ? 'fr-avatar' : undefined}
+        className={sideAction ? 'fr-footer-action' : compact ? 'fr-avatar' : undefined}
         aria-haspopup="menu"
         onClick={() => setOpen(!open)}
         aria-label={memberDisplayName + ' · ' + states[presence]}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          background: 'none',
-          color: 'inherit',
-          border: 0,
-          padding: 0,
-          cursor: 'pointer',
-        }}
+        style={
+          sideAction
+            ? undefined
+            : {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                background: 'none',
+                color: 'inherit',
+                border: 0,
+                padding: 0,
+                cursor: 'pointer',
+              }
+        }
       >
         <span
           style={{
@@ -128,12 +123,15 @@ export function UserMenu({
             display: 'grid',
             placeItems: 'center',
             borderRadius: '50%',
-            width: 32,
-            height: 32,
+            flexShrink: 0,
+            width: sideAction ? 24 : 32,
+            height: sideAction ? 24 : 32,
             fontSize: compact ? 12.5 : 14,
             fontWeight: 600,
-            background: 'linear-gradient(135deg,#1e3a8a,var(--avatar-end,#1b56c6))',
-            color: 'white',
+            background: sideAction
+              ? 'var(--fasrun-color-accent)'
+              : 'linear-gradient(135deg,#1e3a8a,var(--avatar-end,#1b56c6))',
+            color: sideAction ? 'var(--fasrun-color-accent-contrast)' : 'white',
           }}
         >
           {initials}
@@ -152,8 +150,9 @@ export function UserMenu({
           />
         </span>
         {placement === 'sidebar' && (
-          <span>
-            {memberDisplayName} · {roleSummary}
+          <span className="fr-footer-label">
+            {memberDisplayName}
+            {!compact && ' · ' + roleSummary}
           </span>
         )}
       </button>
@@ -171,146 +170,115 @@ export function UserMenu({
           aria-label={msg('用户菜单')}
           data-testid={`user-menu-popover-${placement}`}
         >
-          <section>
-            <div className="fr-account-info">
-              <button
-                type="button"
-                data-testid="open-profile"
-                role="menuitem"
-                aria-label={msg('个人信息中心')}
-                onClick={() => select(onOpenSettings)}
-              >
+          <div className="fr-account-scroll">
+            <section>
+              <div className="fr-account-info">
                 <span className="fr-id-avatar">
                   {initials}
                   <i style={{ background: colors[presence] }} />
                 </span>
-                <span className="fr-id-details">
-                  <span className="fr-sr">
-                    {msg('个人信息中心')} {msg('· 个人设置')}
+                <strong>{memberDisplayName}</strong>
+                <span className="fr-id-role">{roleSummary.split(' / ')[0]}</span>
+                {memberEmail && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="fr-id-mail"
+                    aria-label={msg('复制邮箱地址') + ' · ' + memberEmail}
+                    title={msg('复制邮箱地址')}
+                    onClick={() => void copyEmail()}
+                  >
+                    {memberEmail}
+                    {copyState === 'copied' ? <Check size={13} /> : <Copy size={13} />}
+                  </button>
+                )}
+                <span className="fr-copy-feedback">
+                  {copyState === 'copied'
+                    ? msg('邮箱已复制')
+                    : copyState === 'failed'
+                      ? msg('复制失败，请手动复制')
+                      : ''}
+                </span>
+              </div>
+              <div role="group" aria-label={msg('在线状态')}>
+                {(['online', 'busy', 'dnd'] as const).map((key) => (
+                  <button
+                    key={key}
+                    role="menuitemradio"
+                    aria-checked={presence === key}
+                    type="button"
+                    style={{ borderColor: presence === key ? colors[key] + '55' : 'transparent' }}
+                    data-testid={'presence-' + key}
+                    onClick={() => setPresence(key)}
+                  >
+                    <i style={{ background: colors[key] }} />
+                    {states[key]}
+                  </button>
+                ))}
+              </div>
+            </section>
+            <button
+              type="button"
+              data-testid="open-profile"
+              role="menuitem"
+              aria-label={msg('个人信息中心')}
+              onClick={() => select(onOpenSettings)}
+            >
+              {msg('个人中心')}
+            </button>
+            {scopeSwitcher}
+            {onSwitchSurface && surfaceLabel && (
+              <button
+                type="button"
+                role="menuitem"
+                className="fr-id-admin"
+                data-testid="toggle-surface-btn"
+                onClick={() => select(onSwitchSurface)}
+              >
+                {surfaceLabel}
+              </button>
+            )}
+            {onQuota && (
+              <button
+                type="button"
+                role="menuitem"
+                className="fr-id-quota"
+                data-testid="menu-quota"
+                onClick={() => select(onQuota)}
+              >
+                <span className="fr-id-usage">
+                  <span>
+                    <strong>{msg('团队与个人配额')}</strong>
+                    {quota && (
+                      <b>
+                        {msg('已用')} {quota.percent}%
+                      </b>
+                    )}
+                    <ChevronRight size={14} />
                   </span>
-                  <span className="fr-id-heading">
-                    <strong>{memberDisplayName}</strong>
-                    <small>
-                      {msg('个人中心')}
-                      <ChevronRight size={14} />
-                    </small>
-                  </span>
-                  <span className="fr-id-role">
-                    <ShieldCheck size={12} />
-                    <span>
-                      {organization && organization + ' · '}
-                      {roleSummary.split(' / ')[0]}
+                  {quota && (
+                    <span className="fr-usage-track">
+                      <span style={{ width: Math.min(100, Math.max(0, quota.percent)) + '%' }} />
                     </span>
-                  </span>
-                  <small className="fr-id-mail">{memberEmail}</small>
+                  )}
+                  <small>
+                    {quota
+                      ? quota.organization
+                        ? msg('组织 API 月度预算')
+                        : msg('团队 API 月度预算')
+                      : msg('暂无可用预算数据')}
+                    {quota?.example && <span>{msg('示例数据')}</span>}
+                  </small>
                 </span>
               </button>
-              {memberEmail && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="fr-id-copy"
-                  aria-label={msg('复制邮箱地址')}
-                  title={msg('复制邮箱地址')}
-                  onClick={() => void copyEmail()}
-                >
-                  {copyState === 'copied' ? <Check size={14} /> : <Copy size={14} />}
-                </button>
-              )}
-              <span className="fr-copy-feedback">
-                {copyState === 'copied' ? msg('邮箱已复制') : copyState === 'failed' ? msg('复制失败，请手动复制') : ''}
-              </span>
-            </div>
-            <div role="group" aria-label={msg('在线状态')}>
-              {(['online', 'busy', 'dnd'] as const).map((key) => (
-                <button
-                  key={key}
-                  role="menuitemradio"
-                  aria-checked={presence === key}
-                  type="button"
-                  style={{ borderColor: presence === key ? colors[key] + '55' : 'transparent' }}
-                  data-testid={'presence-' + key}
-                  onClick={() => setPresence(key)}
-                >
-                  <i style={{ background: colors[key] }} />
-                  {states[key]}
-                </button>
-              ))}
-            </div>
-          </section>
-          {onSwitchSurface && surfaceLabel && (
-            <button
-              type="button"
-              role="menuitem"
-              className="fr-id-admin"
-              data-testid="toggle-surface-btn"
-              onClick={() => select(onSwitchSurface)}
-            >
-              <span>
-                <PanelLeft size={17} />
-              </span>
-              <span>
-                {surfaceLabel}
-                {organization && <small>{organization}</small>}
-              </span>
-              <ArrowRight size={16} style={{ transform: 'rotate(-45deg)' }} />
-            </button>
-          )}
-          {onQuota && (
-            <button
-              type="button"
-              role="menuitem"
-              className="fr-id-quota"
-              data-testid="menu-quota"
-              onClick={() => select(onQuota)}
-            >
-              <span className="fr-id-spark">
-                <ShellIcon name="sparkle" />
-              </span>
-              <span className="fr-id-usage">
-                <span>
-                  <strong>{msg('团队与个人配额')}</strong>
-                  {quota && (
-                    <b>
-                      {msg('已用')} {quota.percent}%
-                    </b>
-                  )}
-                  <ChevronRight size={14} />
-                </span>
-                {quota && (
-                  <span className="fr-usage-track">
-                    <span style={{ width: Math.min(100, Math.max(0, quota.percent)) + '%' }} />
-                  </span>
-                )}
-                <small>
-                  {quota
-                    ? quota.organization
-                      ? msg('组织 API 月度预算')
-                      : msg('团队 API 月度预算')
-                    : msg('暂无可用预算数据')}
-                  {quota?.example && <span>{msg('示例数据')}</span>}
-                </small>
-              </span>
-            </button>
-          )}
-          {(onQuota || onSwitchSurface) && <hr />}
-          {onShortcuts && (
-            <button type="button" role="menuitem" onClick={() => select(onShortcuts)}>
-              <Keyboard size={16} />
-              {msg('快捷键一览')}
-              <kbd className="kbd-cap">?</kbd>
-            </button>
-          )}
-          <button
-            role="menuitem"
-            type="button"
-            data-testid={`user-menu-about-${placement}`}
-            onClick={() => select(onOpenAbout)}
-          >
-            <Info size={16} />
-            {msg('关于 Fasrun')}
-          </button>
-          <footer role="none">
+            )}
+
+            {onShortcuts && (
+              <button type="button" role="menuitem" onClick={() => select(onShortcuts)}>
+                {msg('快捷键一览')}
+                <kbd className="kbd-cap">?</kbd>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -318,25 +286,20 @@ export function UserMenu({
               data-confirming={confirming}
               onClick={() => (confirming ? select(onLogout) : setConfirming(true))}
             >
-              <span className="fr-signout-icon">
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
-                </svg>
-              </span>
               {confirming ? msg('再次点击确认退出') : msg('退出登录')}
               {confirming && <small>{msg('防误触保护')}</small>}
             </button>
-          </footer>
+            <button
+              type="button"
+              role="menuitem"
+              className="fr-id-about"
+              data-testid={`user-menu-about-${placement}`}
+              onClick={() => select(onOpenAbout)}
+            >
+              {msg('关于 Fasrun')}
+              {productVersion && <span>{productVersion}</span>}
+            </button>
+          </div>
         </div>
       ) : open ? (
         <div

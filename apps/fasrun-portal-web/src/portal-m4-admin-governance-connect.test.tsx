@@ -226,7 +226,9 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
     for (const nonAdminRole of ['member', 'viewer'] as const) {
       const home = renderApp(<PortalWorkbenchApp initialPath="/" rolePreset={nonAdminRole} />);
       try {
-        act(() => home.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
+        act(() =>
+          home.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click(),
+        );
         expect(home.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       } finally {
         home.unmount();

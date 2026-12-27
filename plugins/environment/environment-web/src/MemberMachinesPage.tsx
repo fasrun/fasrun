@@ -1,4 +1,4 @@
-import { WorkNavigation } from '@fasrun/ui';
+import { ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
 import { DispatchSimulator } from './DispatchSimulator.js';
 import { Capacity, Executors, Slots, cooling, useMachineTime } from './MachinePresentation.js';
 import type {
@@ -322,40 +322,39 @@ function MachinePool(props: MemberMachinesPageProps) {
         : Number(online(b)) - Number(online(a)) || (b.activeRuns ?? 0) - (a.activeRuns ?? 0),
   );
   const { rows, offset, scroll, reset, pagination } = usePagedRows(visible);
+  const startJoin = () => open('join');
   const canEdit = (n: MemberMachineItem) => n.owned !== false && !!(props.onSave || props.onUpdateMachine);
   return (
-    <div className="machines-page" data-testid="page-member-machines">
+    <div className="machines-page fr-list-page" data-testid="page-member-machines">
       <style>{machineStyles}</style>
-      <div className="page-head-block">
-        <header className="page-header">
-          <div className="page-header-left">
-            <span className="page-icon-badge">
-              <Server size={19} />
-            </span>
-            <div>
-              <h1 className="page-title">执行节点</h1>
-              <p className="page-subtitle">
-                账号下的机器节点，以及团队共享的执行节点。机器归属成员，可同时服务多个团队。
-              </p>
+
+      <ListPageHeader
+        caption={
+          <>
+            <div className="page-header-left">
+              <span className="page-icon-badge">
+                <Server size={19} />
+              </span>
+              <div>
+                <h1 className="page-title">执行节点</h1>
+                <p className="page-subtitle">
+                  账号下的机器节点，以及团队共享的执行节点。机器归属成员，可同时服务多个团队。
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="page-header-right" data-fasrun-page-actions="">
-            <button className="btn btn-secondary" onClick={() => setSimulate(true)}>
-              调度匹配预检
-            </button>
-            {alertsList.length > 0 && (
-              <button className="btn btn-secondary" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
-                <ShieldAlert size={14} />
-                版本到期提醒 {alertsList.length} 条
-              </button>
-            )}
-            <button className="btn btn-primary" onClick={() => open('join')}>
-              <Plus size={14} />
-              接入节点
-            </button>
-          </div>
-        </header>
-        <div className="page-tabs-bar">
+            <div className="page-tabs-meta">
+              共 {groups[1]!.length} 台个人、{groups[2]!.length} 台团队共享
+              <span className="meta-divider" />
+              {['在线', '执行中', '离线/预警'].map((v, i) => (
+                <span key={v} className="status-inline">
+                  <i className={'st-dot ' + ['online', 'run', 'paused'][i]} />
+                  {v} {nodes.filter([online, running, (m: MemberMachineItem) => !online(m) || warning(m)][i]!).length}
+                </span>
+              ))}
+            </div>
+          </>
+        }
+        tabs={
           <div className="page-tabs-nav">
             {names.map((name, i) => (
               <button
@@ -365,22 +364,73 @@ function MachinePool(props: MemberMachinesPageProps) {
                 onClick={() => select(i)}
               >
                 {name}
-                <span className="page-tab-count">{groups[i]!.length}</span>
+                <span>{groups[i]!.length}</span>
               </button>
             ))}
           </div>
-          <div className="page-tabs-meta">
-            共 {groups[1]!.length} 台个人、{groups[2]!.length} 台团队共享
-            <span className="meta-divider" />
-            {['在线', '执行中', '离线/预警'].map((v, i) => (
-              <span key={v} className="status-inline">
-                <i className={'st-dot ' + ['online', 'run', 'paused'][i]} />
-                {v} {nodes.filter([online, running, (m: MemberMachineItem) => !online(m) || warning(m)][i]!).length}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
+        }
+        actions={
+          <>
+            <button className="btn btn-secondary" onClick={() => setSimulate(true)}>
+              调度匹配预检
+            </button>
+            {alertsList.length > 0 && (
+              <button className="btn btn-secondary" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
+                <ShieldAlert size={14} />
+                版本到期提醒 {alertsList.length} 条
+              </button>
+            )}
+          </>
+        }
+        create={
+          <>
+            {props.onIssueToken && <PageCreateAction label="接入节点" onClick={startJoin} />}
+            <button className="btn btn-primary" onClick={startJoin}>
+              <Plus size={14} />
+              接入节点
+            </button>
+          </>
+        }
+        total={<>共 {visible.length} 台</>}
+      >
+        <span className="fr-list-sort">
+          排序
+          <Select
+            aria-label="排序方式"
+            className="select toolbar-select"
+            value={sort}
+            onValueChange={(value) => {
+              order(value);
+              reset();
+            }}
+          >
+            <option value="load">按负载活跃优先</option>
+            <option value="warn">按离线预警优先</option>
+            <option value="name">按节点名称</option>
+          </Select>
+        </span>
+        <label className="search-wrap field-search">
+          <Search size={14} />
+          <input
+            ref={search}
+            type="search"
+            className="input field-input"
+            aria-keyshortcuts="/"
+            aria-label="搜索节点"
+            placeholder="搜索节点、标签、模型或团队"
+            value={q}
+            onChange={(e) => {
+              query(e.target.value);
+              reset();
+            }}
+          />
+          {!q && (
+            <kbd aria-hidden="true" className="kbd-cap">
+              /
+            </kbd>
+          )}
+        </label>
+      </ListPageHeader>
       <Capacity nodes={nodes} limits={limits} now={now} team={team ?? props.currentTeamId} />
       {simulate && (
         <DispatchSimulator
@@ -493,12 +543,12 @@ function MachinePool(props: MemberMachinesPageProps) {
           <div className="tree-pane-foot">机器归属成员，可同时服务多个团队。团队共享节点仅支持只读查看。</div>
         </aside>
         <div className="table-pane">
-          <div className="table-toolbar">
-            <div className="filter-pill-bar">
+          <div className="table-toolbar fr-list-filter-row">
+            <div className="fr-list-filter-tabs" role="group" aria-label="执行节点状态筛选">
               {['全部', '在线', '执行中', '离线 / 预警', '暂停 / 排空'].map((v, i) => (
                 <button
                   key={v}
-                  className={'filter-pill-btn' + (filter === i ? ' active' : '')}
+                  type="button"
                   aria-pressed={i === filter}
                   onClick={() => {
                     setFilter(i);
@@ -506,40 +556,9 @@ function MachinePool(props: MemberMachinesPageProps) {
                   }}
                 >
                   {v}
-                  <span className="pill-cnt">{filters[i]!.length}</span>
+                  <span>{filters[i]!.length}</span>
                 </button>
               ))}
-            </div>
-            <div className="toolbar-right">
-              <label className="search-wrap field-search">
-                <Search size={14} />
-                <input
-                  ref={search}
-                  type="search"
-                  className="input field-input"
-                  aria-label="搜索节点"
-                  placeholder="搜索节点、标签、模型或团队"
-                  value={q}
-                  onChange={(e) => {
-                    query(e.target.value);
-                    reset();
-                  }}
-                />
-                <span className="kbd">/</span>
-              </label>
-              <Select
-                aria-label="排序方式"
-                className="select toolbar-select"
-                value={sort}
-                onValueChange={(value) => {
-                  order(value);
-                  reset();
-                }}
-              >
-                <option value="load">按负载活跃优先</option>
-                <option value="warn">按离线预警优先</option>
-                <option value="name">按节点名称</option>
-              </Select>
             </div>
           </div>
           <div className="table-scroll" ref={scroll}>

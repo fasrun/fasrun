@@ -81,6 +81,7 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
             cards={options.getHomeCards?.()}
             getRun={(id) => options.getHomeRun?.(id, ctx.hasPermission('cost.view'))}
             memberName={ctx.memberDisplayName}
+            onOpenQuickCreate={ctx.hasPermission('work.create') ? () => ctx.navigate('/works/new') : undefined}
             onDirtyChange={options.onHomeDirtyChange}
             memberId={ctx.memberId}
             state={options.getState()}

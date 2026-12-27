@@ -1,7 +1,8 @@
 import { currentUserName } from './member-display.js';
 import { useAdminRuntime } from './api/use-admin-runtime.js';
 import { AssistantBridge, AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
-import { useFasrunLocale } from '@fasrun/ui';
+import { createPortal } from 'react-dom';
+import { PageToolbar, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { preferenceKey, readTheme, storePreference } from './shell/language.js';
 import { PortalLanguage } from './shell/PortalLanguage.js';
@@ -351,6 +352,16 @@ function navigationPermissions(grants: Iterable<string>) {
   return keys;
 }
 // Reuse the registered adapter page and its permission checks for inbox links.
+const toolbarGroups = { works: '工作', library: '库', insights: '洞察' } as const;
+
+function toolbarFor(path: string) {
+  if (['/', '/todos', '/agent'].includes(path)) return 'none';
+  if (path === '/works') return 'works';
+  if (['/specs', '/knowledge', '/repos', '/machines'].includes(path)) return 'library';
+  if (['/insights/analytics', '/insights/costs', '/insights/activity'].includes(path)) return 'insights';
+  return 'standard';
+}
+
 function workspaceRoute(path: string) {
   return path === '/admin/adapters' ? '/admin/plugins' : path;
 }
@@ -565,6 +576,8 @@ function Workspace({
   }));
 
   const isMobile = mobileViewport ?? windowMobile;
+  const toolbar = toolbarFor(currentPath);
+  const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const topbarActions = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const actions = topbarActions.current;
@@ -575,7 +588,7 @@ function Workspace({
     });
     observer.observe(actions);
     return () => observer.disconnect();
-  }, []);
+  }, [toolbar]);
 
   useEffect(() => {
     if (mobileViewport !== undefined || typeof window === 'undefined') return;
@@ -611,7 +624,7 @@ function Workspace({
         else if (shortcuts) setShortcuts(false);
         else if (commandPaletteOpen) setCommandPaletteOpen(false);
         else if (panel) setPanel(null);
-        else if (popup) setPopup('');
+        else if (popup) setPopup(popup === 'workspace' ? 'user' : '');
         else if (drawerOpen) setDrawerOpen(false);
         else if (helpOpen) showUsage(false);
         else if (intro === 'guide') closeGuide();
@@ -2152,9 +2165,10 @@ function Workspace({
   useEffect(() => {
     if (agentActive && panel === 'assistant') navigate('/', () => setPanel('assistant'));
   }, [agentActive, panel, navigate]);
+  const currentGroup = groups.find((group) => group.links.some((link) => link.item.path === currentPath));
   const currentPageTitle = agentActive
     ? 'Fasrun Agent'
-    : (groups.flatMap((g) => g.links).find((link) => link.item.path === currentPath)?.label ??
+    : (currentGroup?.links.find((link) => link.item.path === currentPath)?.label ??
       (resolution.status === 'ok' ? resolution.page.title : msg('个人工作台')));
 
   const draftScope = JSON.stringify([orgId, teamId, persona.memberId]);
@@ -2293,7 +2307,20 @@ function Workspace({
     session: PortalAuthSession;
     row: Awaited<ReturnType<typeof portalApi.quota>>;
   }>();
-  const menuOpen = popup === 'user' || tenantAdmin;
+  const accountOpen = popup === 'user' || popup === 'workspace';
+  const [productVersion, setProductVersion] = useState<string>();
+  useEffect(() => {
+    if (!live || !accountOpen || productVersion) return;
+    const controller = new AbortController();
+    void portalApi
+      .about(controller.signal)
+      .then((info) => {
+        if (!controller.signal.aborted) setProductVersion(info.productVersion);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [live, accountOpen, productVersion]);
+  const menuOpen = accountOpen || tenantAdmin;
   useEffect(() => {
     if (!live || !canSeeBudget || !menuOpen) return;
     const controller = new AbortController();
@@ -2335,10 +2362,6 @@ function Workspace({
   const switchLabel = admin ? msg('返回工作台') : msg('进入管理控制台');
   const switchSurface = () => navigate(admin ? '/' : (adminNavItems[0]?.path ?? '/'));
   const canSwitch = showAdminEntry && !(admin && platformOnly);
-  const expanded = (name: string) => ({
-    expanded: popup === name,
-    onExpandedChange: (value: boolean) => setPopup(value ? name : ''),
-  });
   const workspace = {
     teamHint: (id: string | null) => {
       if (live) {
@@ -2504,6 +2527,20 @@ function Workspace({
     const anchor = event.target.closest('[data-shell-tip]');
     if (anchor && !(event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget))) setTip(null);
   }
+  function closeFooterMenu() {
+    setPopup('');
+    setDrawerOpen(false);
+  }
+  function openSearch() {
+    setDrawerOpen(false);
+    setPopup('');
+    setCommandPaletteOpen(true);
+  }
+  function openNotifications() {
+    setDrawerOpen(false);
+    shell.open('notifications');
+  }
+  const notificationsLabel = msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读');
   const sidebar = (
     <aside className="sidebar" data-testid={isMobile ? 'mobile-nav-drawer' : 'desktop-sidebar'}>
       {!isMobile && (
@@ -2524,19 +2561,52 @@ function Workspace({
           <span className="edge-tooltip">{mini ? msg('展开侧栏') : msg('收起侧栏')} ⌘\</span>
         </div>
       )}
-      <div
-        className="workspace-switcher-wrap"
-        data-popup="workspace"
-        data-shell-tip={mini && !popup ? teamName + ' · ' + orgName : undefined}
-      >
-        <ScopeSwitcher
-          {...workspace}
-          {...expanded('workspace')}
-          variant="workspace-card"
-          roleLabel={activeScopeRoleSummary.split(' / ')[0] ?? activeScopeRoleSummary}
-          collapsed={mini}
+      <div className="sidebar-shortcuts" data-testid="sidebar-shortcuts">
+        <button
+          type="button"
+          className="nav-item"
+          data-testid="sidebar-search-trigger"
+          aria-label={msg('搜索')}
+          aria-keyshortcuts="Meta+K Control+K"
+          data-shell-tip={mini ? msg('全局搜索与命令 ⌘K') : undefined}
+          onClick={openSearch}
+        >
+          <Search size={16} />
+          <span className="nav-item-label">{msg('搜索')}</span>
+          {!mini && <kbd aria-hidden="true">⌘K</kbd>}
+        </button>
+        <AgentEntry
+          active={agentActive}
+          visit={() => {
+            if (showAgent) navigate('/agent');
+            else {
+              setDrawerOpen(false);
+              shell.open('assistant');
+            }
+          }}
+          status={agentState ?? (onlineNodeCount ? '在线' : '离线')}
         />
+        {!platformOnly && (
+          <button
+            type="button"
+            className="nav-item"
+            data-testid="sidebar-notifications-btn"
+            aria-label={notificationsLabel}
+            aria-expanded={panel === 'notifications'}
+            data-shell-tip={mini ? notificationsLabel : undefined}
+            onClick={openNotifications}
+          >
+            <Bell size={16} />
+            <span className="nav-item-label">{msg('通知')}</span>
+            {unreadNotificationCount > 0 && (
+              <span className="nav-badge-gray" data-testid="sidebar-unread-badge">
+                {unreadNotificationCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
+      <hr className="sidebar-shortcuts-divider" />
       <div className="sidebar-nav" onScroll={() => setTip(null)}>
         {groups.map(({ group, testId, links }) => (
           <nav key={group} aria-label={group + msg('导航')} data-testid={testId} className="nav-group">
@@ -2592,64 +2662,149 @@ function Workspace({
         ))}
       </div>
       <div className="sidebar-footer">
-        {showAgent && (
-          <AgentEntry
-            active={agentActive}
-            visit={() => navigate('/agent')}
-            status={agentState ?? (onlineNodeCount ? '在线' : '离线')}
-          />
-        )}
-        {!platformOnly && (!live || persona.permissions.has('work.view')) && (
+        <div className="fr-anchor" data-popup="help">
           <button
             type="button"
-            className={mini ? 'quota-mini-btn' : 'quota-card'}
-            data-testid="quota-trigger"
-            aria-label={
-              mini
-                ? admin
-                  ? FASRUN_EDITION + msg(' 版订阅')
-                  : teamName + msg(' · 团队机器在线 ') + machineCount
-                : undefined
-            }
-            onClick={() => {
-              setDrawerOpen(false);
-              if (live && !admin) navigate('/machines');
-              else shell.open('quota');
-            }}
-            data-shell-tip={
-              mini
-                ? (admin ? FASRUN_EDITION + msg(' 版 · 执行节点配额 ') : teamName + msg(' · 团队机器在线 ')) +
-                  machineCount
-                : undefined
-            }
+            className="fr-footer-action"
+            aria-label={helpLabel}
+            data-shell-tip={mini && !popup ? helpLabel : undefined}
+            data-testid="help-trigger"
+            ref={helpButton}
+            aria-expanded={popup === 'help'}
+            onClick={() => shell.toggle('help')}
           >
-            {mini ? (
-              <ShellIcon name="sparkle" size={16} />
-            ) : (
-              <>
-                <span className="quota-row">
-                  <span className="quota-plan">
-                    <ShellIcon name="sparkle" size={14} />
-                    {admin ? FASRUN_EDITION + msg(' 版') : teamName}
-                  </span>
-                  <span className="quota-link">{admin ? msg('管理订阅') : msg('查看详情')}</span>
-                </span>
-                <span className="quota-row">
-                  <span className="quota-label">{admin ? msg('执行节点配额') : msg('团队机器在线')}</span>
-                  <span className="quota-val">
-                    {live && !counts ? '—' : onlineNodeCount + ' / ' + total + msg(' 节点在线')}
-                  </span>
-                </span>
-                <span className="quota-track">
-                  <span
-                    className="quota-fill"
-                    style={{ display: 'block', width: (100 * onlineNodeCount) / (total || 1) + '%' }}
-                  />
-                </span>
-              </>
-            )}
+            <span className="fr-footer-icon">
+              <CircleHelp size={16} />
+            </span>
+            <span className="fr-footer-label">{helpLabel}</span>
           </button>
-        )}
+          {popup === 'help' && (
+            <div className="shell-pop fr-help">
+              {guideEnabled && (
+                <>
+                  <button
+                    type="button"
+                    aria-label={msg('新手入门')}
+                    onClick={() => {
+                      closeFooterMenu();
+                      setIntro('guide');
+                    }}
+                  >
+                    {msg('新手入门')}
+                    <small>{guide.complete ? msg('已完成') : guide.done.length + ' / ' + guide.steps.length}</small>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeFooterMenu();
+                      setIntro('welcome');
+                    }}
+                  >
+                    {msg('查看欢迎引导')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeFooterMenu();
+                      guide.reset();
+                    }}
+                  >
+                    {msg('重置新手引导进度')}
+                  </button>
+                  <hr />
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  closeFooterMenu();
+                  if (intro === 'guide') setIntro('mini');
+                  showUsage(true);
+                }}
+              >
+                {msg('使用指南')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeFooterMenu();
+                  setShortcuts(true);
+                }}
+              >
+                {msg('快捷键一览')}
+                <kbd className="kbd-cap">?</kbd>
+              </button>
+              <button type="button" onClick={() => navigate('/about')}>
+                {msg('版本更新日志')}
+                <small>v2.4</small>
+              </button>
+              <hr />
+              <button
+                type="button"
+                onClick={() => {
+                  closeFooterMenu();
+                  notify(msg('问题反馈 · 请将页面路径、操作步骤及脱敏截图交给组织管理员。'), 'info');
+                }}
+              >
+                {msg('问题反馈')}
+              </button>
+            </div>
+          )}
+        </div>
+        <div
+          data-popup={popup === 'workspace' ? 'workspace' : 'user'}
+          data-shell-tip={mini && !popup ? persona.displayName + msg(' · 个人信息中心') : undefined}
+        >
+          <UserMenu
+            placement="sidebar"
+            expanded={accountOpen}
+            onExpandedChange={(open) => setPopup(open ? 'user' : '')}
+            productVersion={live ? productVersion : XINGHE_ABOUT_DATA.productVersion}
+            scopeSwitcher={
+              (workspace.surface === 'admin' ? workspace.scopes.adminScopes : workspace.scopes.workbenchScopes).length >
+                0 && (
+                <ScopeSwitcher
+                  {...workspace}
+                  variant="account"
+                  expanded={popup === 'workspace'}
+                  onExpandedChange={(open) => setPopup(open ? 'workspace' : 'user')}
+                />
+              )
+            }
+            organization={platformOnly ? '' : orgName}
+            memberDisplayName={persona.displayName}
+            memberEmail={persona.email}
+            roleSummary={activeScopeRoleSummary}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onOpenAbout={() => navigate('/about')}
+            onLogout={() => guard(signOut)}
+            onOpenSettings={() => {
+              closeFooterMenu();
+              document
+                .querySelector<HTMLButtonElement>(
+                  isMobile ? '[data-testid="mobile-menu-toggle"]' : '[data-testid="user-menu-trigger-sidebar"]',
+                )
+                ?.focus();
+              setSettingsTab('profile');
+              shell.open('profile');
+            }}
+            {...(canSwitch ? { surfaceLabel: switchLabel, onSwitchSurface: switchSurface } : {})}
+            onShortcuts={() => {
+              closeFooterMenu();
+              setShortcuts(true);
+            }}
+            {...(!platformOnly && (!authSession || quotaRow)
+              ? {
+                  onQuota: () => {
+                    closeFooterMenu();
+                    shell.open('quota');
+                  },
+                }
+              : {})}
+            {...(menuQuota ? { quota: menuQuota } : {})}
+          />
+        </div>
       </div>
     </aside>
   );
@@ -2699,9 +2854,11 @@ function Workspace({
           data-fasrun-focus=""
           data-testid="fasrun-portal-shell"
           data-guiding={intro === 'guide' || undefined}
+          data-guide-create={(currentPath === '/' && guide.target === '/works/new') || undefined}
           data-mobile={String(isMobile)}
           data-theme={theme}
           data-surface={activeSurface}
+          data-toolbar={toolbar}
           data-collapsed={mini}
           onMouseOver={showTip}
           onMouseOut={hideTip}
@@ -2739,281 +2896,197 @@ function Workspace({
                 </span>
               </button>
             </div>
-            <div className="topbar-inner">
-              <div className="topbar-breadcrumb" data-popup="breadcrumb">
-                <ScopeSwitcher {...workspace} {...expanded('breadcrumb')} variant="breadcrumb" />
-                <span className="breadcrumb-slash">/</span>
-                <strong className="breadcrumb-current">{currentPageTitle}</strong>
-                {admin && !showCreateWork && <span className="role-mini-badge">{msg('只读')}</span>}
-                {shell.dirty && (
-                  <span className="draft-pill">
-                    <span className="draft-dot" />
-                    {msg('未保存草稿')}
-                  </span>
-                )}
-              </div>
-              <div className="topbar-search-wrap">
-                <button
-                  type="button"
-                  className="search-trigger"
-                  data-testid="topbar-search-trigger"
-                  aria-label={isMobile ? msg('全局搜索与命令') : undefined}
-                  data-shell-tip={msg('全局搜索与命令 ⌘K')}
-                  onClick={() => setCommandPaletteOpen(true)}
-                >
-                  <Search size={16} />
-                  <span className="search-trigger-text">
-                    {admin ? msg('搜索工作、节点、策略或命令...') : msg('搜索工作、规格、执行或输入命令...')}
-                  </span>
-                  <kbd className="kbd-cap">⌘K</kbd>
-                </button>
-              </div>
-              <div ref={topbarActions} className="topbar-actions">
-                {(!live || (tenantAdmin && persona.permissions.has('work.view'))) && (
-                  <div className="fr-anchor" data-popup="health">
-                    <button
-                      type="button"
-                      data-shell-tip={healthLabel}
-                      aria-label={healthLabel + ' ' + latency}
-                      className={'health-pill ' + health}
-                      data-testid="health-trigger"
-                      aria-expanded={popup === 'health'}
-                      onClick={() => shell.toggle('health')}
-                    >
-                      <i className={'health-dot ' + health} />
-                      <span>{healthLabel}</span>
-                      <span className="health-latency">{latency}</span>
-                    </button>
-                    {popup === 'health' && (
-                      <div className="shell-pop">
-                        <strong>
-                          {admin && 'Fasrun '}
-                          {healthLabel} {!live && msg('· 本地巡检')}
-                        </strong>
-                        {tenantAdmin && (
-                          <span>
-                            {msg('就绪探测响应时间')} · {latency}
-                          </span>
-                        )}
-                        {!admin &&
-                          visibleNodes.map((n, index) => (
-                            <span key={n.id}>
-                              {n.hostname} ·{' '}
-                              {n.status === 'offline' || health === 'offline'
-                                ? msg('离线')
-                                : (n.status === 'busy' ? msg('忙碌') : msg('在线')) + ' · ' + (18 + index * 3) + ' ms'}
-                            </span>
-                          ))}
-                        <button type="button" data-testid="health-check" onClick={inspect}>
-                          {msg('一键自检')}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-                {(showCreateWork || (admin && !live)) && (
-                  <div
-                    className="fr-anchor fr-split"
-                    data-popup="quick"
-                    data-guide-target={guide.target === '/works/new' || undefined}
-                    data-shell-tip={
-                      showCreateWork
-                        ? undefined
-                        : rolePreset === 'operator'
-                          ? msg('只读运维角色无发起权限')
-                          : msg('只读角色无发起权限')
-                    }
-                  >
-                    <button
-                      type="button"
-                      disabled={!showCreateWork}
-                      className="primary-action-btn"
-                      aria-label={admin ? msg('快速发起') : msg('发起工作')}
-                      data-testid="topbar-create-work"
-                      onClick={handleCreateWork}
-                    >
-                      <Plus size={15} />
-                      <span>{admin ? msg('快速发起') : msg('发起工作')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!showCreateWork}
-                      data-testid="quick-actions"
-                      className="primary-action-btn"
-                      aria-label={msg('更多发起操作')}
-                      aria-expanded={popup === 'quick'}
-                      onClick={() => shell.toggle('quick')}
-                    >
-                      <ChevronDown size={14} />
-                    </button>
-                    {popup === 'quick' && (
-                      <div className="shell-pop fr-quick">
-                        {quick.map(
-                          ([label, hint, path, icon]) =>
-                            path && (
-                              <button
-                                type="button"
-                                key={path}
-                                disabled={registry.resolvePage(path, navPermissions).status !== 'ok'}
-                                onClick={() => navigate(path)}
-                              >
-                                {icon}
-                                <span>
-                                  <b>{label}</b>
-                                  <small>{hint}</small>
-                                </span>
-                              </button>
-                            ),
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <span className="topbar-divider" />
-                <button
-                  type="button"
-                  className="tool-icon-btn"
-                  aria-label={assistantLabel}
-                  data-shell-tip={assistantLabel}
-                  data-testid="topbar-assistant-btn"
-                  onClick={() => shell.open('assistant')}
-                >
-                  <ShellIcon name="sparkle" size={16} />
-                </button>
-                <div className="fr-anchor" data-popup="help">
+            {toolbar !== 'none' && toolbar !== 'standard' && (
+              <div
+                className="works-toolbar"
+                data-testid={toolbar + '-toolbar'}
+                ref={toolbar === 'library' ? setToolbarTarget : undefined}
+              >
+                <strong>{currentGroup?.group ?? msg(toolbarGroups[toolbar])}</strong>
+                <span className="works-toolbar-current" aria-current="page">
+                  {toolbar === 'works' ? msg('工作管理') : currentPageTitle}
+                </span>
+                {toolbar === 'works' && showCreateWork && (
                   <button
                     type="button"
-                    className="tool-icon-btn"
-                    aria-label={helpLabel}
-                    data-shell-tip={helpLabel}
-                    data-testid="help-trigger"
-                    ref={helpButton}
-                    aria-expanded={popup === 'help'}
-                    onClick={() => shell.toggle('help')}
+                    aria-label={msg('发起工作')}
+                    data-testid="topbar-create-work"
+                    data-shell-tip={msg('发起工作')}
+                    data-guide-target={guide.target === '/works/new' || undefined}
+                    onClick={handleCreateWork}
                   >
-                    <CircleHelp size={16} />
+                    <Plus size={16} aria-hidden="true" />
                   </button>
-                  {popup === 'help' && (
-                    <div className="shell-pop fr-help">
-                      {guideEnabled && (
-                        <>
-                          <button
-                            type="button"
-                            aria-label={msg('新手入门')}
-                            onClick={() => {
-                              setPopup('');
-                              setIntro('guide');
-                            }}
-                          >
-                            {msg('新手入门')}
-                            <small>
-                              {guide.complete ? msg('已完成') : guide.done.length + ' / ' + guide.steps.length}
-                            </small>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPopup('');
-                              setIntro('welcome');
-                            }}
-                          >
-                            {msg('查看欢迎引导')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPopup('');
-                              guide.reset();
-                            }}
-                          >
-                            {msg('重置新手引导进度')}
-                          </button>
-                          <hr />
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPopup('');
-                          if (intro === 'guide') setIntro('mini');
-                          showUsage(true);
-                        }}
-                      >
-                        {msg('使用指南')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPopup('');
-                          setShortcuts(true);
-                        }}
-                      >
-                        {msg('快捷键一览')}
-                        <kbd className="kbd-cap">?</kbd>
-                      </button>
-                      <button type="button" onClick={() => navigate('/about')}>
-                        {msg('版本更新日志')}
-                        <small>v2.4</small>
-                      </button>
-                      <hr />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPopup('');
-                          notify(msg('问题反馈 · 请将页面路径、操作步骤及脱敏截图交给组织管理员。'), 'info');
-                        }}
-                      >
-                        {msg('问题反馈')}
-                      </button>
-                    </div>
+                )}
+              </div>
+            )}
+            {toolbar === 'standard' && (
+              <div className="topbar-inner">
+                <div className="topbar-breadcrumb">
+                  <span className="breadcrumb-parent" data-testid="scope-switcher-label">
+                    {platformOnly ? orgName : orgName + ' / ' + teamName}
+                  </span>
+                  <span className="breadcrumb-slash">/</span>
+                  <strong className="breadcrumb-current">{currentPageTitle}</strong>
+                  {admin && !showCreateWork && <span className="role-mini-badge">{msg('只读')}</span>}
+                  {shell.dirty && (
+                    <span className="draft-pill">
+                      <span className="draft-dot" />
+                      {msg('未保存草稿')}
+                    </span>
                   )}
                 </div>
-                {!platformOnly && (
+                <div className="topbar-search-wrap">
+                  <button
+                    type="button"
+                    className="search-trigger"
+                    data-testid="topbar-search-trigger"
+                    aria-label={isMobile ? msg('全局搜索与命令') : undefined}
+                    data-shell-tip={msg('全局搜索与命令 ⌘K')}
+                    onClick={openSearch}
+                  >
+                    <Search size={16} />
+                    <span className="search-trigger-text">
+                      {admin ? msg('搜索工作、节点、策略或命令...') : msg('搜索工作、规格、执行或输入命令...')}
+                    </span>
+                    <kbd className="kbd-cap">⌘K</kbd>
+                  </button>
+                </div>
+                <div ref={topbarActions} className="topbar-actions">
+                  {(!live || (tenantAdmin && persona.permissions.has('work.view'))) && (
+                    <div className="fr-anchor" data-popup="health">
+                      <button
+                        type="button"
+                        data-shell-tip={healthLabel}
+                        aria-label={healthLabel + ' ' + latency}
+                        className={'health-pill ' + health}
+                        data-testid="health-trigger"
+                        aria-expanded={popup === 'health'}
+                        onClick={() => shell.toggle('health')}
+                      >
+                        <i className={'health-dot ' + health} />
+                        <span>{healthLabel}</span>
+                        <span className="health-latency">{latency}</span>
+                      </button>
+                      {popup === 'health' && (
+                        <div className="shell-pop">
+                          <strong>
+                            {admin && 'Fasrun '}
+                            {healthLabel} {!live && msg('· 本地巡检')}
+                          </strong>
+                          {tenantAdmin && (
+                            <span>
+                              {msg('就绪探测响应时间')} · {latency}
+                            </span>
+                          )}
+                          {!admin &&
+                            visibleNodes.map((n, index) => (
+                              <span key={n.id}>
+                                {n.hostname} ·{' '}
+                                {n.status === 'offline' || health === 'offline'
+                                  ? msg('离线')
+                                  : (n.status === 'busy' ? msg('忙碌') : msg('在线')) +
+                                    ' · ' +
+                                    (18 + index * 3) +
+                                    ' ms'}
+                              </span>
+                            ))}
+                          <button type="button" data-testid="health-check" onClick={inspect}>
+                            {msg('一键自检')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {(showCreateWork || (admin && !live)) && (
+                    <div
+                      className="fr-anchor fr-split"
+                      data-popup="quick"
+                      data-guide-target={guide.target === '/works/new' || undefined}
+                      data-shell-tip={
+                        showCreateWork
+                          ? undefined
+                          : rolePreset === 'operator'
+                            ? msg('只读运维角色无发起权限')
+                            : msg('只读角色无发起权限')
+                      }
+                    >
+                      <button
+                        type="button"
+                        disabled={!showCreateWork}
+                        className="primary-action-btn"
+                        aria-label={admin ? msg('快速发起') : msg('发起工作')}
+                        data-testid="topbar-create-work"
+                        onClick={handleCreateWork}
+                      >
+                        <Plus size={15} />
+                        <span>{admin ? msg('快速发起') : msg('发起工作')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!showCreateWork}
+                        data-testid="quick-actions"
+                        className="primary-action-btn"
+                        aria-label={msg('更多发起操作')}
+                        aria-expanded={popup === 'quick'}
+                        onClick={() => shell.toggle('quick')}
+                      >
+                        <ChevronDown size={14} />
+                      </button>
+                      {popup === 'quick' && (
+                        <div className="shell-pop fr-quick">
+                          {quick.map(
+                            ([label, hint, path, icon]) =>
+                              path && (
+                                <button
+                                  type="button"
+                                  key={path}
+                                  disabled={registry.resolvePage(path, navPermissions).status !== 'ok'}
+                                  onClick={() => navigate(path)}
+                                >
+                                  {icon}
+                                  <span>
+                                    <b>{label}</b>
+                                    <small>{hint}</small>
+                                  </span>
+                                </button>
+                              ),
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <span className="topbar-divider" />
                   <button
                     type="button"
                     className="tool-icon-btn"
-                    aria-label={msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读')}
-                    data-testid="topbar-notifications-btn"
-                    data-shell-tip={msg('通知中心')}
-                    onClick={() => shell.open('notifications')}
+                    aria-label={assistantLabel}
+                    data-shell-tip={assistantLabel}
+                    data-testid="topbar-assistant-btn"
+                    onClick={() => shell.open('assistant')}
                   >
-                    <Bell size={16} />
-                    {unreadNotificationCount > 0 && (
-                      <span className="notif-badge" data-testid="topbar-unread-badge">
-                        {unreadNotificationCount}
-                      </span>
-                    )}
+                    <ShellIcon name="sparkle" size={16} />
                   </button>
-                )}
-                <div
-                  data-popup="user"
-                  data-shell-tip={popup === 'user' ? undefined : persona.displayName + msg(' · 个人信息中心')}
-                >
-                  <UserMenu
-                    {...expanded('user')}
-                    organization={platformOnly ? '' : orgName}
-                    memberDisplayName={persona.displayName}
-                    memberEmail={persona.email}
-                    roleSummary={activeScopeRoleSummary}
-                    theme={theme}
-                    onToggleTheme={toggleTheme}
-                    onOpenAbout={() => navigate('/about')}
-                    onLogout={() => guard(signOut)}
-                    onOpenSettings={() => {
-                      document
-                        .querySelector<HTMLButtonElement>('[data-popup=user] [data-testid^=user-menu-trigger]')
-                        ?.focus();
-                      setSettingsTab('profile');
-                      shell.open('profile');
-                    }}
-                    {...(canSwitch ? { surfaceLabel: switchLabel, onSwitchSurface: switchSurface } : {})}
-                    onShortcuts={() => setShortcuts(true)}
-                    {...(!platformOnly && (!authSession || quotaRow) ? { onQuota: () => shell.open('quota') } : {})}
-                    {...(menuQuota ? { quota: menuQuota } : {})}
-                  />
+                  {!platformOnly && (
+                    <button
+                      type="button"
+                      className="tool-icon-btn"
+                      aria-label={notificationsLabel}
+                      data-testid="topbar-notifications-btn"
+                      data-shell-tip={msg('通知中心')}
+                      onClick={openNotifications}
+                    >
+                      <Bell size={16} />
+                      {unreadNotificationCount > 0 && (
+                        <span className="notif-badge" data-testid="topbar-unread-badge">
+                          {unreadNotificationCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
-            </div>
+            )}
           </header>
           <TopProgressBar active={shell.busy} />
           {(!isMobile || drawerOpen) && sidebar}
@@ -3135,7 +3208,26 @@ function Workspace({
                   </section>
                 </>
               ) : (
-                <>
+                <PageToolbar.Provider
+                  value={
+                    toolbar === 'library' && toolbarTarget && !scopePending
+                      ? ({ label, onClick, disabled }) =>
+                          createPortal(
+                            <button
+                              type="button"
+                              data-testid="toolbar-create"
+                              aria-label={label}
+                              data-shell-tip={label}
+                              onClick={onClick}
+                              disabled={disabled}
+                            >
+                              <Plus size={16} aria-hidden="true" />
+                            </button>,
+                            toolbarTarget,
+                          )
+                      : null
+                  }
+                >
                   {scopePending && <PageSkeleton path={currentPath} />}
                   <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
                     {agentActive && <AgentPage />}
@@ -3261,7 +3353,7 @@ function Workspace({
                       />
                     )}
                   </div>
-                </>
+                </PageToolbar.Provider>
               )}
             </main>
           </div>

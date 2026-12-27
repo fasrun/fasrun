@@ -50,6 +50,7 @@ it.each(['light', 'dark'] as const)(
     const prefs = new Map<string, object>();
     let active = tenant,
       revision = 0;
+    let nodeOwner = '节点维护人';
     let assistantReady = false;
     let answered = false;
     let followUp = '';
@@ -102,7 +103,7 @@ it.each(['light', 'dark'] as const)(
         if (url === '/auth/scope')
           return respond({
             orgId: org.orgId,
-            teamId: null,
+            teamId: (JSON.parse(options.body as string) as { teamId: string | null }).teamId,
             permissions: ['work.view'],
             roles: ['viewer'],
             hasAdminAccess: false,
@@ -430,7 +431,7 @@ it.each(['light', 'dark'] as const)(
                       ],
                       teamIds: ['team-a', 'team-b'],
                       owned: true,
-                      ownerName: '节点维护人',
+                      ownerName: nodeOwner,
                       version: '1.2.0',
                       status: 'online',
                       osArch: 'linux',
@@ -618,6 +619,7 @@ it.each(['light', 'dark'] as const)(
         if (path.endsWith('/catalog'))
           return respond({
             repo,
+            lifecycle: { revision: 'abc', changes: [], reports: [] },
             capabilities: [
               {
                 capability: 'orders',
@@ -801,7 +803,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('dialog[open]')?.textContent).toContain('配置个人通知偏好');
       expect(get('nav-item-environment.nav.machines')).toBeTruthy();
       expect(get('toggle-surface-btn')).toBeNull();
-      expect(get('quota-trigger')?.textContent).toContain('团队机器在线0 / 0 节点在线');
+      expect(el.querySelector('.hb-online')?.textContent).toContain('0/0 节点在线');
       await accessible();
       await click('了解功能');
       expect(el.querySelector('[aria-current="step"]')?.textContent).toContain('配置个人通知偏好');
@@ -876,7 +878,13 @@ it.each(['light', 'dark'] as const)(
       };
       await render('/admin/dispatch');
       expect(nav()).toEqual(expected);
-      for (const id of ['page-admin-dispatch', 'global-status-bar', 'health-trigger', 'quota-trigger'])
+      for (const id of [
+        'page-admin-dispatch',
+        'global-status-bar',
+        'health-trigger',
+        'help-trigger',
+        'user-menu-trigger-sidebar',
+      ])
         expect(get(id)).toBeTruthy();
       const health = get('health-trigger')!;
       expect(health.textContent).toMatch(/^集群正常\d+ ms$/);
@@ -1060,6 +1068,10 @@ it.each(['light', 'dark'] as const)(
         '/api/spec/v1/drifts?repo=' + encodeURIComponent(repo),
       ]);
       expect(get('page-current-specs')?.textContent).toContain('R-orders-001');
+      expect(get('toolbar-create')?.getAttribute('aria-label')).toBe('新增规格');
+      await press(get('toolbar-create'));
+      expect(el.querySelector('#spec-editor')).toBeTruthy();
+      await press(el.querySelector('.fr-drawer-close'));
       await press(el.querySelector('.spec-tabs button:last-child'));
       expect(el.querySelector('.spec-archive')?.textContent).toContain('只读可信历史参考 · 非强制约束');
       expect(el.querySelector('.adr-row')?.textContent).toContain('按订单号去重');
@@ -1126,6 +1138,7 @@ it.each(['light', 'dark'] as const)(
       window.history.replaceState(null, '', previousUrl);
       await render('/knowledge');
       expect(get('page-knowledge-processes')?.textContent).toContain('需组织级知识编辑权限');
+      expect(get('toolbar-create')).toBeNull();
       expect(get('page-knowledge-processes')?.textContent).toContain('项目约束');
       await press(el.querySelector('.simulate-route'));
       expect(el.querySelector('.route-simulator')).toBeTruthy();
@@ -1157,7 +1170,8 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.fr-drawer')?.textContent).toContain('EXE-1002-1');
       expect(called.filter((url) => url.includes('context=1'))).toHaveLength(calls);
       await press(el.querySelector('.fr-drawer-close'));
-      await press(get('topbar-notifications-btn'));
+      expect(get('topbar-notifications-btn')).toBeNull();
+      await press(get('sidebar-notifications-btn'));
       const drawer = get('notifications-drawer')!;
       expect(drawer.textContent).toContain('全部 (3)');
       expect(drawer.textContent).toContain('未读 (2)');
@@ -1167,7 +1181,7 @@ it.each(['light', 'dark'] as const)(
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
       expect(get('toast-stack')?.textContent).toContain('1 条通知更新失败');
       expect(drawer.querySelectorAll('article')).toHaveLength(1);
-      expect(get('topbar-notifications-btn')?.getAttribute('aria-label')).toContain('1 条未读');
+      expect(get('sidebar-notifications-btn')?.getAttribute('aria-label')).toContain('1 条未读');
       failRead = false;
       await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
       expect(drawer.textContent).toContain('暂无未读通知');
@@ -1236,7 +1250,8 @@ it.each(['light', 'dark'] as const)(
         'primary',
       );
       expect(get('work-list-search')?.closest('[data-fasrun-page-actions]')).toBeNull();
-      expect(el.querySelector('.wl-view')?.textContent).toBe('分组平铺');
+      expect(el.querySelector('.wl-view + .wl-sort')).toBeTruthy();
+      expect(el.querySelector('.wl-view [role=combobox]')?.textContent).toBe('分组');
       const originalList = el.querySelector('.wl-grid');
       const listLoads = () => called.filter((url) => url.endsWith('/works?summary=1')).length;
       const loadsBeforeDrawer = listLoads();
@@ -1515,10 +1530,10 @@ it.each(['light', 'dark'] as const)(
       expect(get('nav-badge-knowledge.nav.repos')?.textContent).toBe('1');
       expect(get('nav-badge-spec.nav.current')?.textContent).toBe('1');
       expect(get('nav-badge-entry.nav.todos')?.textContent).toBe('1');
-      expect(get('quota-trigger')?.textContent).toContain('团队机器在线1 / 1 节点在线');
-      expect(get('quota-trigger')?.querySelector('.quota-plan')?.textContent).toContain('核心研发组');
-      expect(get('quota-trigger')?.querySelector('.quota-link')?.textContent).toBe('查看详情');
-      expect(get('quota-trigger')?.querySelector<HTMLElement>('.quota-fill')?.style.width).toBe('100%');
+      expect(get('quota-trigger')).toBeNull();
+      expect(el.querySelector('.hb-online')?.textContent).toContain('1/1 节点在线');
+      expect(get('workbench-count-definition')?.textContent).toContain('核心研发组');
+      expect(get('user-menu-trigger-sidebar')?.closest('.sidebar-footer')).toBeTruthy();
       await click('含在跑列 1');
       expect(el.querySelectorAll('.hb-lane')).toHaveLength(4);
       expect(get('kpi-pending-todos-value')?.textContent).toBe('1');
@@ -1535,11 +1550,14 @@ it.each(['light', 'dark'] as const)(
       await click('关闭待办详情');
       await click('采用推荐 A');
       expect(get('kpi-pending-todos-value')?.textContent).toBe('0');
+      nodeOwner = '组织管理员';
       await render('/');
+      expect(get('workbench-card-machines')?.textContent).toContain('陈月');
+      expect(get('workbench-card-machines')?.textContent).not.toContain(nodeOwner);
       expect(get('home-todo-item-td1')).toBeNull();
       expect(get('nav-badge-entry.nav.todos')?.textContent).toBe('0');
       await act(async () => {
-        get('quota-trigger')!.click();
+        get('nav-item-environment.nav.machines')!.click();
         await Promise.resolve();
       });
       expect(get('page-member-machines')?.textContent).toContain('runner-orders');
@@ -1592,13 +1610,13 @@ it.each(['light', 'dark'] as const)(
       await accessible();
       active = { ...tenant, permissions: [...permissions, 'policy.propose'] };
       await render('/repos');
-      await press(get('user-menu-trigger-topbar'));
+      await press(get('user-menu-trigger-sidebar'));
       expect(get('menu-quota')?.textContent).toContain('47%');
       expect(get('menu-quota')?.textContent).not.toContain('示例数据');
       await press(get('menu-quota'));
       expect(get('quota-drawer')?.textContent).toContain('47%');
       await press(el.querySelector('[data-testid=quota-drawer] header button'));
-      await press(get('user-menu-trigger-topbar'));
+      await press(get('user-menu-trigger-sidebar'));
       await press(get('open-profile'));
       await press(el.querySelector('.pc-accounts .pc-entry'));
       expect(get('toast-stack')?.querySelector('[data-tone=error]')?.textContent).toContain(
@@ -1613,7 +1631,8 @@ it.each(['light', 'dark'] as const)(
       expect(get('fasrun-portal-shell')?.hasAttribute('data-fasrun-focus')).toBe(true);
       expect(el.querySelector('.repo-query.field-search input.field-input')).toBeTruthy();
       expect(get('fasrun-portal-shell')?.getAttribute('data-theme')).toBe(theme === 'dark' ? 'light' : 'dark');
-      await click('Add repository');
+      expect(get('toolbar-create')?.getAttribute('aria-label')).toBe('Add repository');
+      await press(get('toolbar-create'));
       expect(get('repo-editor-new')?.textContent).toContain('Connect repository');
       expect(el.querySelector('.repo-limit button')?.textContent).toBe('Change limit');
       await accessible();
@@ -1649,7 +1668,16 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-admin-security-policies')?.textContent).toContain('组织自主等级上限 · L3');
       const replaced = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
       try {
-        const scopes = { ...tenant.scopes, workbenchScopes: [{ ...org, allTeamsOption: true }] };
+        const scopes = {
+          ...tenant.scopes,
+          workbenchScopes: [
+            {
+              ...org,
+              allTeamsOption: true,
+              teams: [...org.teams, { ...org.teams[0], teamId: 'team-b', name: '产品组', slug: 'product' }],
+            },
+          ],
+        };
         active = { ...tenant, teamId: null, teamName: null, scopes: { ...scopes, currentTeamId: null } };
         await render('/agent');
         const select = get('agent-page')?.querySelector<HTMLElement>('.gw-setup-foot button');
@@ -1658,11 +1686,18 @@ it.each(['light', 'dark'] as const)(
         expect(replaced).toHaveBeenLastCalledWith('/agent');
         active = { ...tenant, scopes };
         await render('/');
+        await press(get('user-menu-trigger-sidebar'));
         await press(get('scope-switcher-trigger'));
+        expect(get('user-menu-popover-sidebar')?.querySelector('.fr-id-role')?.textContent).not.toContain(org.name);
+        expect(get('scope-switcher-trigger')?.textContent).toContain(org.name);
+        expect(get('scope-switcher-popover')?.textContent).not.toContain('全部团队');
+        expect(get('scope-option-org-a-all')).toBeNull();
         expect(get('scope-option-org-a-team-a')?.textContent).toContain('待办');
+        expect(get('scope-option-org-a-team-a')?.getAttribute('aria-pressed')).toBe('true');
         await render('/admin/integrations');
+        await press(get('user-menu-trigger-sidebar'));
         await press(get('scope-switcher-trigger'));
-        await press(get('scope-option-org-a-all'));
+        await press(get('scope-option-org-a-team-b'));
         expect(replaced).toHaveBeenLastCalledWith('/');
         expect(sessionStorage.getItem('fasrun.switchedScope')).toContain('"fallback":true');
       } finally {
@@ -1691,8 +1726,8 @@ it.each(['light', 'dark'] as const)(
       await click('了解功能');
       expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 4');
       await click('关闭新手入门');
-      await press(get('user-menu-trigger-topbar'));
-      expect(get('user-menu-popover-topbar')?.contains(get('toggle-surface-btn'))).toBe(true);
+      await press(get('user-menu-trigger-sidebar'));
+      expect(get('user-menu-popover-sidebar')?.contains(get('toggle-surface-btn'))).toBe(true);
       await act(async () => {
         get('toggle-surface-btn')!.click();
         await Promise.resolve();

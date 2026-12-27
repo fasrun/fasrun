@@ -94,6 +94,7 @@ it('B11 filters visible machines, paginates, loads bounded history and only edit
     nodeId: 'm' + i,
     owned: i !== 1,
     hostname: 'machine-' + i,
+    paused: i === 11,
     teamIds: ['team'],
     revision: 3,
   }));
@@ -133,6 +134,14 @@ it('B11 filters visible machines, paginates, loads bounded history and only edit
     expect(scroll.scrollTop).toBe(0);
 
     expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
+    const filters = '[aria-label="执行节点状态筛选"] button';
+    expect(container.querySelectorAll(filters)).toHaveLength(5);
+    await click(filters + ':last-child');
+    expect(container.querySelector(filters + '[aria-pressed=true]')?.textContent).toBe('暂停 / 排空1');
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(container.querySelector('tbody')?.textContent).toContain('machine-11');
+    await click(filters + ':first-child');
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
     await click('[aria-label="每页条数"]');
     await click('[role=option]:nth-child(2)');
     expect(container.querySelectorAll('tbody tr')).toHaveLength(12);
@@ -835,7 +844,7 @@ it('预检复用路由策略，冷却降级、标签淘汰与预算挂起均可�
 it.each([{ version: '0.0.1' }, { paused: true }, { activeRuns: 2 }])('预检阻断不兼容、排空与满载节点 %o', (extra) => {
   const { container, unmount, click } = poolFixture(extra);
   try {
-    click('.page-header-right button:nth-last-child(2)');
+    click('.fr-list-tools button.btn-secondary');
     expect(container.querySelector('.pool-result')?.textContent).toContain(
       'activeRuns' in extra ? 'concurrency_full' : 'no_online_node',
     );

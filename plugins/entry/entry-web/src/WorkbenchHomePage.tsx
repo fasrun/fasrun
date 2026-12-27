@@ -971,8 +971,8 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
             </button>
           </div>
           <div className="hb-row" data-testid="workbench-count-definition">
-            {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })} ·{' '}
-            {state.teamName || state.orgName}
+            {now.toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'short' })}
+            {state.teamName && ' · ' + state.teamName}
             {props.refreshedAt && (
               <span className="hb-refresh">
                 {msg('最近刷新')}{' '}
@@ -1028,20 +1028,6 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           <Button
             type="button"
             variant={editing ? 'primary' : 'secondary'}
-            style={
-              editing
-                ? undefined
-                : {
-                    height: 30,
-                    fontSize: 12,
-                    padding: '0 10px',
-                    gap: 5,
-                    borderRadius: 6,
-                    color: 'var(--fasrun-color-text-secondary)',
-                    borderColor: 'var(--hb-border)',
-                    fontWeight: 500,
-                  }
-            }
             data-testid="workbench-edit-toggle"
             aria-keyshortcuts="E"
             onClick={toggleEditing}

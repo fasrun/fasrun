@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { FileText, GitBranch, Info } from '@fasrun/ui';
 import { parse } from 'yaml';
-import { CopyText, Find, PreviewModes, Sheet, Source, NumberedSource } from './KnowledgeControls.js';
+import { CopyText, PreviewModes, Sheet, Source, NumberedSource } from './KnowledgeControls.js';
 import type { FasfileCacheView } from './types.js';
 
 const labels = new Map(
@@ -139,19 +139,20 @@ function Fasfile({ file }: { file: FasfileCacheView }) {
 }
 
 export function Constraints({
+  q,
   onOpenRepo,
   repos,
   files,
   teamName,
 }: {
+  q: string;
   repos: string[];
   onOpenRepo: ((repo: string) => void) | undefined;
   files: readonly FasfileCacheView[];
   teamName: string;
 }) {
   const [selection, select] = useState('');
-  const [q, search] = useState(''),
-    [filter, choose] = useState('全部');
+  const [filter, choose] = useState('全部');
   const map = new Map(files.map((f) => [f.repo, f]));
 
   const status = (repo: string) => (!map.has(repo) ? '未同步' : map.get(repo)?.rawYaml.trim() ? '已声明' : '未声明');
@@ -168,7 +169,6 @@ export function Constraints({
           仓库 Fasfile<span className="pill pill-neutral">只读</span>
         </div>
         <div className="repo-filter">
-          <Find placeholder="搜索仓库" value={q} change={search} />
           <div className="k-row">
             {['全部', '已声明', '未声明'].map((s) => (
               <button

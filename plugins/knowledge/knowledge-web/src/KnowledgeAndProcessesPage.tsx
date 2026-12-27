@@ -1,4 +1,4 @@
-import { WorkDetailLink, WorkNavigation } from '@fasrun/ui';
+import { ListPageHeader, Select, PageCreateAction, WorkDetailLink, WorkNavigation } from '@fasrun/ui';
 import { useState, useEffect, useRef } from 'react';
 import { Workflow, Plus, ChevronDown } from '@fasrun/ui';
 import type { KnowledgeChangeProposalRecord as Proposal } from '@fasrun/plugin-knowledge-common';
@@ -6,8 +6,8 @@ import type { KnowledgeWebActions, KnowledgeWebStateSnapshot, ProcessTemplateVie
 import { knowledgeStyles } from './knowledge-styles.js';
 import { Constraints, Guidelines, Templates } from './KnowledgePanels.js';
 import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
-import { Chain, FlowDetail, FlowEditor, Processes, total } from './Processes.js';
-import { Sheet, Source } from './KnowledgeControls.js';
+import { Chain, FlowDetail, FlowEditor, Processes, processGroups } from './Processes.js';
+import { Find, Sheet, Source } from './KnowledgeControls.js';
 export interface KnowledgeAndProcessesPageProps {
   readonly onOpenWork?: (workId: string) => void;
   readonly state: KnowledgeWebStateSnapshot;
@@ -281,6 +281,10 @@ export function KnowledgeAndProcessesPage({
 }: KnowledgeAndProcessesPageProps) {
   const [active, tab] = useState('processes'),
     [expanded, toggle] = useState(false);
+  const [queries, setQueries] = useState<Record<string, string>>({});
+  const [sort, order] = useState('usage');
+  const [processFilter, setProcessFilter] = useState('all');
+  const [creatingChapter, createChapter] = useState(false);
   const [creatingRule, createRule] = useState(false);
   const [drawer, open] = useState<{ mode: 'edit' | 'detail' | 'clone'; flow?: Flow }>();
   const [simulating, simulate] = useState(false);
@@ -302,7 +306,7 @@ export function KnowledgeAndProcessesPage({
         ) &&
         !document.querySelector('dialog[open], [aria-modal=true]')
       ) {
-        const input = root.current?.querySelector<HTMLInputElement>('[role=tabpanel]:not([hidden]) input[type=search]');
+        const input = root.current?.querySelector<HTMLInputElement>('.fr-list-options input[type=search]');
         if (input) {
           e.preventDefault();
           e.stopPropagation();
@@ -321,6 +325,13 @@ export function KnowledgeAndProcessesPage({
     pending = proposals.filter((p) => p.status === 'proposed').length;
   const write = canEditKnowledge && canEditShared ? actions : {};
   const guidelineSave = canEditKnowledge && (canEditShared || currentTeamId) ? actions.saveGuideline : undefined;
+  const groups = processGroups(flows, queries['processes'] ?? '');
+  const group = groups.find((item) => item.id === processFilter) ?? groups[0]!;
+  const create = {
+    processes: write.saveProcess && { label: '新建工作流', onClick: () => open({ mode: 'edit' }) },
+    guidelines: guidelineSave && { label: '新建规范', onClick: () => createRule(true) },
+    spec_templates: write.saveTemplate && { label: '新增定制章节', onClick: () => createChapter(true) },
+  }[active];
   const close = () => open(undefined);
   const edit = write.saveProcess ? (flow: Flow) => open({ mode: 'edit', flow }) : undefined;
   const tabs = [
@@ -328,10 +339,14 @@ export function KnowledgeAndProcessesPage({
       id: 'processes',
       name: '工作流',
       count: flows.length,
+      placeholder: '搜索工作流名称、适用条件或步骤...',
       panel: (
         <Processes
+          q={queries['processes'] ?? ''}
+          sort={sort}
           clone={edit ? (flow) => open({ mode: 'clone', flow }) : undefined}
-          flows={flows}
+          group={group}
+          hasFlows={flows.length > 0}
           edit={edit}
           detail={(flow) => open({ mode: 'detail', flow })}
         />
@@ -341,8 +356,10 @@ export function KnowledgeAndProcessesPage({
       id: 'fasfile',
       name: '项目约束',
       count: repos.length,
+      placeholder: '搜索仓库',
       panel: (
         <Constraints
+          q={queries['fasfile'] ?? ''}
           onOpenRepo={onOpenRepo}
           teamName={teamName ?? state.orgName}
           repos={repos}
@@ -354,8 +371,10 @@ export function KnowledgeAndProcessesPage({
       id: 'guidelines',
       name: '组织规范',
       count: state.guidelines.length,
+      placeholder: '搜索组织规范名称或条款…',
       panel: (
         <Guidelines
+          q={queries['guidelines'] ?? ''}
           creating={creatingRule}
           onClose={() => createRule(false)}
           teams={state.repoSettings}
@@ -371,63 +390,35 @@ export function KnowledgeAndProcessesPage({
       id: 'spec_templates',
       name: '规格模板',
       count: new Set(state.specTemplates.map((t) => t.layer)).size,
-      panel: <Templates items={state.specTemplates} save={write.saveTemplate} />,
+      panel: (
+        <Templates
+          items={state.specTemplates}
+          save={write.saveTemplate}
+          creating={creatingChapter}
+          onClose={() => createChapter(false)}
+        />
+      ),
     },
   ];
+  const current = tabs.find((t) => t.id === active)!;
   return (
-    <div
-      className={'knowledge-page' + (active === 'spec_templates' ? '' : ' k-list')}
-      data-testid="page-knowledge-processes"
-      ref={root}
-    >
+    <div className="knowledge-page fr-list-page k-list" data-testid="page-knowledge-processes" ref={root}>
       <style>{knowledgeStyles}</style>
-      <div className="page-head-block">
-        <header className="page-header">
+      <ListPageHeader
+        caption={
           <div className="page-header-left">
             <span className="page-icon-badge">
               <Workflow size={19} />
             </span>
             <div>
               <h1 className="page-title">知识与工作流</h1>
-              {!canEditShared && (
-                <p role="note" className="wf-sub">
-                  组织共享的工作流、规格模板与规范只读，需组织级知识编辑权限。
-                </p>
-              )}
               <p className="page-subtitle">
                 工作流决定工作怎么走；项目约束与组织规范给 agent 作为上下文；规格模板决定规格的章节
               </p>
             </div>
           </div>
-          <div className="page-header-right" data-fasrun-page-actions="">
-            <button className="btn btn-secondary simulate-route" onClick={() => simulate(true)}>
-              路由试运行
-            </button>
-            <button
-              className="btn btn-secondary proposal-trigger"
-              data-pending={pending > 0}
-              aria-expanded={expanded}
-              onClick={() => toggle(!expanded)}
-            >
-              <ProposalIcon />
-              变更提案 {pending} 条
-            </button>
-            {active === 'guidelines'
-              ? guidelineSave && (
-                  <button className="btn btn-primary" onClick={() => createRule(true)}>
-                    <Plus size={15} />
-                    新建规范
-                  </button>
-                )
-              : write.saveProcess && (
-                  <button className="btn btn-primary" onClick={() => open({ mode: 'edit' })}>
-                    <Plus size={15} />
-                    新建工作流
-                  </button>
-                )}
-          </div>
-        </header>
-        <div className="page-tabs-bar">
+        }
+        tabs={
           <div className="page-tabs-nav" role="tablist" aria-label="知识与工作流">
             {tabs.map(({ id, name, count }, i) => (
               <button
@@ -451,20 +442,86 @@ export function KnowledgeAndProcessesPage({
                 }}
               >
                 {name}
-                <span className="page-tab-count">{count}</span>
+                <span>{count}</span>
               </button>
             ))}
           </div>
-          <div className="page-tabs-meta">
-            <span>
-              {teamName ?? state.orgName} · {repos.length} 个仓库（
-              {state.fasfiles.filter((f) => f.rawYaml.trim()).length} 已声明 Fasfile）
+        }
+        actions={
+          <>
+            <button className="btn btn-secondary simulate-route" onClick={() => simulate(true)}>
+              路由试运行
+            </button>
+            <button
+              className="btn btn-secondary proposal-trigger"
+              data-pending={pending > 0}
+              aria-expanded={expanded}
+              onClick={() => toggle(!expanded)}
+            >
+              <ProposalIcon />
+              变更提案 {pending} 条
+            </button>
+          </>
+        }
+        create={
+          create && (
+            <>
+              <PageCreateAction {...create} />
+              <button
+                className={'btn btn-primary' + (active === 'spec_templates' ? ' chapter-add' : '')}
+                onClick={create.onClick}
+              >
+                <Plus size={15} />
+                {create.label}
+              </button>
+            </>
+          )
+        }
+        total={<>共 {active === 'processes' ? group.rows.length : current.count} 项</>}
+      >
+        {active === 'processes' && (
+          <>
+            <span className="fr-list-sort">
+              排序
+              <Select className="select toolbar-select" aria-label="排序方式" value={sort} onValueChange={order}>
+                <option value="usage">按近 30 天使用</option>
+                <option value="name">按名称</option>
+                <option value="new">按最近更新</option>
+              </Select>
             </span>
-            <span className="meta-divider" />近 30 天工作流使用{' '}
-            <b>{total(state.processTemplates, 'usage30d') ?? '—'}</b> 次
-          </div>
-        </div>
-      </div>
+            <span className="fr-list-sort">
+              筛选
+              <Select
+                className="process-filter"
+                aria-label="工作流筛选"
+                value={group.id}
+                onValueChange={setProcessFilter}
+              >
+                {groups.map(({ id, label, rows, unknown }) => (
+                  <option key={id} value={id}>
+                    {label} {unknown ? '—' : rows.length}
+                  </option>
+                ))}
+              </Select>
+            </span>
+          </>
+        )}
+        {current.placeholder ? (
+          <Find
+            placeholder={current.placeholder}
+            value={queries[active] ?? ''}
+            change={(value) => setQueries((old) => ({ ...old, [active]: value }))}
+          />
+        ) : (
+          <span className="wf-sub">新规格 PR 使用此章节结构，可新增定制章节，默认章节不可修改或删除。</span>
+        )}
+      </ListPageHeader>
+      {!canEditShared && (
+        <p role="note" className="wf-sub">
+          组织共享的工作流、规格模板与规范只读，需组织级知识编辑权限。
+        </p>
+      )}
+
       {simulating && (
         <WorkflowMatchSimulator
           flows={latest}

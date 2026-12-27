@@ -73,6 +73,8 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <WorkListPage
+            shellShortcuts
+            {...(ctx.hasPermission('work.create') ? { onCreateWork: () => ctx.navigate('/works/new') } : {})}
             key={JSON.stringify([ctx.memberId, ctx.orgId, ctx.teamId])}
             state={options.getState()}
             actions={options.actions}

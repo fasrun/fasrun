@@ -6,7 +6,7 @@ import { repoLabel, specLabel, relativeTime } from './work-stages.js';
 import { StatusGlyph, repoColor, Badge, Initiator, rowData } from './work-list-row.js';
 import { DownloadIcon, Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Search, X, ListChecks, CheckCircle2, Eye, Inbox, Menu } from '@fasrun/ui';
+import { AlertTriangle, Search, X, RefreshCw, CheckCircle2, Eye, Inbox } from '@fasrun/ui';
 import type { DetailedWorkModel, OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
 import { workListStyles } from './work-list-styles.js';
 import type { CopyNotice } from './WorkQuickPreview.js';
@@ -58,12 +58,12 @@ export interface WorkListPageProps {
 }
 
 const tabs = {
+  all: '全部',
   action_needed: '待我处理',
   executing: '执行中',
   review: '待评审',
   completed: '已完成',
   failed: '最近执行失败',
-  all: '全部',
 };
 type Tab = keyof typeof tabs;
 function WorkEmpty({
@@ -358,13 +358,6 @@ export function WorkListPage({
     { label: repo && '仓库：' + repo, remove: () => setRepo('') },
     { label: onlyFailed ? '仅看最近一次执行失败' : '', remove: () => setOnlyFailed(false) },
     { label: mode && (mode === 'team_api' ? '团队 API' : '个人订阅'), remove: () => setMode('') },
-    {
-      label:
-        (
-          { cost: '按成本排序', recent: '最近更新', priority: '按优先级', wait: '最久未更新' } as Record<string, string>
-        )[sort] ?? '',
-      remove: () => setSort('default'),
-    },
   ].filter((f) => f.label);
   const reasons = [
     source && '来源「' + source + '」',
@@ -384,7 +377,6 @@ export function WorkListPage({
     setMode('');
     setLevel('');
     setOnlyFailed(false);
-    setSort('default');
     setRepo('');
     reset();
   }
@@ -573,8 +565,10 @@ export function WorkListPage({
   });
   const menuWork = popup?.work && state.works.find((item) => item.id === popup.work?.id);
   const menuAction = menuWork && listAction(menuWork);
+  const activeCount = activeWorks ?? state.works.filter((w) => !isArchivedWork(w.status)).length;
+  const scopeHelp = `活跃工作 ${activeCount} 项 · 口径：「我的」= ${state.teamId ? '当前团队中' : '可见范围内'}分配给我或待我处理（${personal.length} 项）；「全部」= ${state.teamId ? '团队全部工作' : '全部可见工作'}（${state.works.length} 项）`;
   const scope = (
-    <div className="wl-scope">
+    <div className="wl-scope" role="group" aria-label="工作范围" title={scopeHelp}>
       {[true, false].map((v) => (
         <button
           key={String(v)}
@@ -589,93 +583,6 @@ export function WorkListPage({
           {v ? '我的' : '全部'} <small>{v ? personal.length : state.works.length}</small>
         </button>
       ))}
-    </div>
-  );
-  const controls = (
-    <div className="wl-flex wl-controls">
-      <div className="wl-tabs" role="group" aria-label={mine ? '我的工作状态' : '全部可见工作状态'}>
-        {(Object.keys(tabs) as Tab[]).map((t) => (
-          <button
-            key={t}
-            data-testid={'work-filter-' + t}
-            aria-pressed={tab === t}
-            onClick={() => {
-              setTab(t);
-              reset();
-            }}
-          >
-            {tabs[t]}
-            <span>{scoped.filter((w) => matches(w, t)).length}</span>
-          </button>
-        ))}
-      </div>
-      <div className="wl-flex">
-        <>
-          <label className="wl-search field-frame field-search">
-            <Search size={15} />
-            <input
-              type="search"
-              aria-label="搜索工作"
-              data-testid="work-list-search"
-              placeholder="搜索工作/执行编号、标题、仓库"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                reset();
-              }}
-            />
-            <kbd>{shellShortcuts ? '/' : '⌘K'}</kbd>
-          </label>
-          <button className="wl-btn" aria-expanded={!!popup && !menuWork} onClick={(e) => toggle(e.currentTarget)}>
-            <svg
-              aria-hidden="true"
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            >
-              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-            </svg>
-            筛选{filters.length > 0 && ' · 已启用'}
-          </button>
-          <span className="wl-view">
-            <button
-              aria-pressed={grouped}
-              onClick={() => {
-                setGrouped(true);
-                reset();
-              }}
-            >
-              <svg
-                aria-hidden="true"
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <rect width="18" height="6" x="3" y="3" rx="1.5" />
-                <rect width="18" height="6" x="3" y="15" rx="1.5" />
-              </svg>
-              分组
-            </button>
-            <button
-              aria-pressed={!grouped}
-              onClick={() => {
-                setGrouped(false);
-                reset();
-              }}
-            >
-              <Menu size={13} aria-hidden="true" />
-              平铺
-            </button>
-          </span>
-        </>
-      </div>
     </div>
   );
   return (
@@ -736,34 +643,40 @@ export function WorkListPage({
       )}
       {showExport && filtered.length > 0 && <ExportDialog rows={filtered} close={() => setShowExport(false)} />}
       <div className="wl-left" data-testid="work-list-left-pane">
-        <header className="wl-flex">
-          <span className="wl-icon">
-            <ListChecks size={19} />
-          </span>
-          <div>
-            <h1 className="wl-heading">我的工作</h1>
-            <div className="wl-sub">
-              活跃工作 {activeWorks ?? state.works.filter((w) => !isArchivedWork(w.status)).length} 项 · 口径：「我的」={' '}
-              {state.teamId ? '当前团队中' : '可见范围内'}分配给我或待我处理（
-              {personal.length} 项）；「全部」= {state.teamId ? '团队全部工作' : '全部可见工作'}（{state.works.length}{' '}
-              项）
+        <header className="wl-header">
+          <h1 className="wl-heading wl-sr">我的工作</h1>
+          <div className="wl-flex wl-views">
+            <div className="wl-tabs" role="group" aria-label={mine ? '我的工作状态' : '全部可见工作状态'}>
+              {(Object.keys(tabs) as Tab[]).map((t) => (
+                <button
+                  key={t}
+                  data-testid={'work-filter-' + t}
+                  aria-pressed={tab === t}
+                  onClick={() => {
+                    setTab(t);
+                    reset();
+                  }}
+                >
+                  {t === 'all' ? (mine ? '我的工作' : '全部工作') : tabs[t]}
+                  <span>{scoped.filter((w) => matches(w, t)).length}</span>
+                </button>
+              ))}
+            </div>
+            <div className="wl-flex wl-tools">
+              {scope}
+              {onRefresh && (
+                <button disabled={refreshing || acting} onClick={onRefresh}>
+                  <RefreshCw size={15} aria-hidden="true" />
+                  刷新
+                </button>
+              )}
+              <button className="wl-export-trigger" disabled={!filtered.length} onClick={() => setShowExport(true)}>
+                <DownloadIcon />
+                导出
+              </button>
             </div>
           </div>
-          <span className="wl-end wl-flex" data-fasrun-page-actions="">
-            {scope}
-            {onRefresh && (
-              <button className="wl-btn" disabled={refreshing || acting} onClick={onRefresh}>
-                刷新
-              </button>
-            )}
-            <button
-              className="wl-btn wl-export-trigger"
-              disabled={!filtered.length}
-              onClick={() => setShowExport(true)}
-            >
-              <DownloadIcon />
-              导出
-            </button>
+          <div className="wl-flex wl-controls">
             <span className="wl-create" data-fasrun-page-actions="">
               {onCreateWork ? (
                 <button className="wl-btn wl-new" data-fasrun-button-variant="primary" onClick={() => onCreateWork('')}>
@@ -774,9 +687,65 @@ export function WorkListPage({
                 headerAction
               )}
             </span>
-          </span>
+            <span className="wl-total" title={scopeHelp}>
+              共 {filtered.length} 项
+            </span>
+            <span className="wl-sub wl-sr">{scopeHelp}</span>
+            <div className="wl-flex wl-options">
+              <label className="wl-view">
+                <span>布局</span>
+                <Select
+                  aria-label="列表布局"
+                  value={grouped ? 'grouped' : 'flat'}
+                  onValueChange={(value) => {
+                    setGrouped(value === 'grouped');
+                    reset();
+                  }}
+                >
+                  <option value="grouped">分组</option>
+                  <option value="flat">平铺</option>
+                </Select>
+              </label>
+              <label className="wl-sort">
+                <span>排序</span>
+                <Select
+                  aria-label="排序方式"
+                  value={sort}
+                  onValueChange={(selectedValue) => {
+                    setSort(selectedValue);
+                    reset();
+                  }}
+                >
+                  <option value="default">默认顺序</option>
+                  <option value="priority">优先级</option>
+                  <option value="wait">最久未更新</option>
+                  <option value="recent">最近更新</option>
+                  <option value="cost" disabled={!canViewCost}>
+                    团队 API 成本降序
+                  </option>
+                </Select>
+              </label>
+              <button className="wl-btn" aria-expanded={!!popup && !menuWork} onClick={(e) => toggle(e.currentTarget)}>
+                筛选{filters.length > 0 && ` (${filters.length})`} <ChevronDown size={14} aria-hidden="true" />
+              </button>
+              <label className="wl-search field-frame field-search">
+                <Search size={15} />
+                <input
+                  type="search"
+                  aria-label="搜索工作"
+                  data-testid="work-list-search"
+                  placeholder="搜索工作/执行编号、标题、仓库"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    reset();
+                  }}
+                />
+                <kbd className="kbd-cap">{shellShortcuts ? '/' : '⌘K'}</kbd>
+              </label>
+            </div>
+          </div>
         </header>
-        {controls}
         {filters.length > 0 && (
           <div className="wl-flex wl-chips">
             {filters.map((f) => (
@@ -1280,24 +1249,6 @@ export function WorkListPage({
                   <option value="">全部类型</option>
                   <option value="team_api">团队 API</option>
                   <option value="personal_subscription">个人订阅</option>
-                </Select>
-              </label>
-              <label>
-                排序方式
-                <Select
-                  value={sort}
-                  onValueChange={(selectedValue) => {
-                    setSort(selectedValue);
-                    reset();
-                  }}
-                >
-                  <option value="default">默认顺序</option>
-                  <option value="priority">优先级</option>
-                  <option value="wait">最久未更新</option>
-                  <option value="recent">最近更新</option>
-                  <option value="cost" disabled={!canViewCost}>
-                    团队 API 成本从高到低
-                  </option>
                 </Select>
               </label>
               <label className="wl-only">

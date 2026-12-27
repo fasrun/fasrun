@@ -49,14 +49,17 @@ export function Find({
       <input
         className="input field-input"
         type="search"
+        aria-keyshortcuts="/"
         aria-label={placeholder}
         placeholder={placeholder}
         value={value}
         onChange={(e) => change(e.target.value)}
       />
-      <span className="kbd" aria-hidden>
-        /
-      </span>
+      {!value && (
+        <kbd className="kbd-cap" aria-hidden>
+          /
+        </kbd>
+      )}
     </label>
   );
 }
@@ -250,8 +253,13 @@ export function Source({ title, value }: { title: string; value: string }) {
   );
 }
 
-export function useTablePage<T>(items: readonly T[], label: string) {
+export function useTablePage<T>(items: readonly T[], label: string, query: string, sort?: string, filter?: string) {
   const { rows, offset, scroll, reset, pagination } = usePagedRows(items);
+  const { setPage } = pagination;
+  useLayoutEffect(() => {
+    setPage(0);
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [query, sort, filter, scroll, setPage]);
   return {
     rows,
     scroll,

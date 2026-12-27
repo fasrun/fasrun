@@ -2,7 +2,7 @@ import { WorkLink } from './Lifecycle.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
-import { ChevronDown, Search, Select } from '@fasrun/ui';
+import { ListPageHeader, ChevronDown, Search, Select } from '@fasrun/ui';
 import type { CatalogSource, RepositorySpecsProps, SpecWebStateSnapshot } from './types.js';
 import type { CurrentSpecsPageProps } from './CurrentSpecsPage.js';
 
@@ -156,12 +156,18 @@ function Coverage({ covered, total, compact = false }: { covered: number; total:
 }
 const checks = ['全部', '有待处理漂移', '未完成追溯核对', '主干有失败'];
 function Overview({
+  heading,
+  switcher,
+  controls,
   orgName,
   rows,
   teams,
   onOpenRepo,
   pick,
 }: {
+  heading: ReactNode;
+  switcher: ReactNode;
+  controls: ReactNode;
   rows: readonly SpecRepoSummary[];
   orgName: string;
   teams: RepositorySpecsProps['teamNames'];
@@ -203,164 +209,175 @@ function Overview({
     });
   const start = page * size;
   return (
-    <section className="repo-overview">
-      <div className="health-cards">
-        <article>
-          <header>
-            接入规格仓库<span className="pill pill-muted">{orgName}</span>
-          </header>
-          <div>
-            <strong>{rows.length}</strong> {verified.length} 个已完成追溯核对 ·{' '}
-            {Math.round((100 * verified.length) / (rows.length || 1))}%
+    <>
+      <ListPageHeader
+        caption={heading}
+        tabs={
+          <div className="page-tabs-nav">
+            {checks.map((name, index) => (
+              <button
+                key={name}
+                className={'df-pill' + (filter === index ? ' active' : '')}
+                aria-pressed={filter === index}
+                onClick={() => {
+                  setPage(0);
+                  setFilter(index);
+                }}
+              >
+                {name}
+              </button>
+            ))}
           </div>
-        </article>
-        <article>
-          <header>
-            现行需求与 BDD 场景<span className="pill pill-blue">Living Specs</span>
-          </header>
-          <div>
-            <strong>{sum('requirementCount')}</strong> 需求 · {sum('scenarioCount')} 个场景
-          </div>
-        </article>
-        <article>
-          <header>
-            整体测试用例追溯率
-            <span className="pill pill-muted">
-              {sum('coveredScenarioCount')}/{sum('scenarioCount')}
-            </span>
-          </header>
-          <Coverage compact covered={sum('coveredScenarioCount')} total={sum('scenarioCount')} />
-        </article>
-        <article>
-          <header>
-            待处理规格漂移
-            <span className="pill pill-red">
-              高危 {rows.every((r) => r.highDriftCount !== undefined) ? sum('highDriftCount') : '—'}
-            </span>
-          </header>
-          <div>
-            <strong>{sum('openDriftCount')}</strong> 条需人工确认
-          </div>
-        </article>
-      </div>
-      <div className="spec-toolbar">
-        <h2>全部仓库概览</h2>
-        <Select
-          aria-label="所属团队"
-          value={team}
-          onValueChange={(val) => {
-            setTeam(val);
-            setPage(0);
-          }}
-        >
-          <option value="">全部团队</option>
-          {teamIds.map((t) => (
-            <option key={t} value={t}>
-              {t === '-' ? '未绑定团队' : (teams.get(t) ?? t)}
-            </option>
-          ))}
-        </Select>
-        <div className="spec-search field-frame field-search">
-          <Search size={15} />
-          <input
-            aria-label="搜索仓库"
-            placeholder="搜索仓库名称或团队"
-            value={term}
-            onChange={(e) => {
-              setTerm(e.target.value);
-              setPage(0);
-            }}
-          />
+        }
+        actions={switcher}
+        total={<>共 {filtered.length} 个仓库</>}
+      >
+        {controls}
+      </ListPageHeader>
+      <section className="repo-overview">
+        <div className="health-cards fr-list-stats">
+          <article>
+            <header>
+              接入规格仓库<span className="pill pill-muted">{orgName}</span>
+            </header>
+            <div>
+              <strong>{rows.length}</strong> {verified.length} 个已完成追溯核对 ·{' '}
+              {Math.round((100 * verified.length) / (rows.length || 1))}%
+            </div>
+          </article>
+          <article>
+            <header>
+              现行需求与 BDD 场景<span className="pill pill-blue">Living Specs</span>
+            </header>
+            <div>
+              <strong>{sum('requirementCount')}</strong> 需求 · {sum('scenarioCount')} 个场景
+            </div>
+          </article>
+          <article>
+            <header>
+              整体测试用例追溯率
+              <span className="pill pill-muted">
+                {sum('coveredScenarioCount')}/{sum('scenarioCount')}
+              </span>
+            </header>
+            <Coverage compact covered={sum('coveredScenarioCount')} total={sum('scenarioCount')} />
+          </article>
+          <article>
+            <header>
+              待处理规格漂移
+              <span className="pill pill-red">
+                高危 {rows.every((r) => r.highDriftCount !== undefined) ? sum('highDriftCount') : '—'}
+              </span>
+            </header>
+            <div>
+              <strong>{sum('openDriftCount')}</strong> 条需人工确认
+            </div>
+          </article>
         </div>
-        <Select
-          aria-label="仓库排序"
-          value={sort}
-          onValueChange={(value) => {
-            setSort(value);
-            setPage(0);
-          }}
-        >
-          <option value="drifts">有漂移优先</option>
-          <option value="synced">最近同步</option>
-          <option value="name">名称</option>
-        </Select>
-      </div>
-      <div className="spec-toolbar">
-        {checks.map((name, index) => (
-          <button
-            key={name}
-            className={'df-pill' + (filter === index ? ' active' : '')}
-            aria-pressed={filter === index}
-            onClick={() => {
+        <div className="spec-toolbar">
+          <h2>全部仓库概览</h2>
+          <Select
+            aria-label="所属团队"
+            value={team}
+            onValueChange={(val) => {
+              setTeam(val);
               setPage(0);
-              setFilter(index);
             }}
           >
-            {name}
-          </button>
-        ))}
-      </div>
-      <div
-        className="repo-table"
-
-        key={JSON.stringify([page, size, sort, term])}
-        tabIndex={0}
-        role="region"
-        aria-label="仓库摘要"
-      >
-        <table>
-          <thead>
-            <tr>
-              {['仓库', '所属团队', '能力域', '需求 / 场景', '追溯覆盖率', '待处理漂移', '最近同步'].map((label) => (
-                <th key={label}>{label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.slice(start, start + size).map((r) => (
-              <tr key={r.repo} onClick={() => pick(r.repo)}>
-                <td>
-                  <button className="locate-link">{r.repo}</button>
-                </td>
-                <td>{r.teamId ? (teams.get(r.teamId) ?? r.teamId) : '未绑定团队'}</td>
-                <td>{r.capabilityCount}</td>
-                <td>
-                  {r.requirementCount} / {r.scenarioCount}
-                </td>
-                <td>
-                  {r.traceVerified ? (
-                    <Coverage covered={r.coveredScenarioCount} total={r.scenarioCount} />
-                  ) : (
-                    <span className="muted" title="进入仓库执行漂移核对，采集测试追溯">
-                      尚未核对
-                      {onOpenRepo && (
-                        <button
-                          className="locate-link"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onOpenRepo(r.repo);
-                          }}
-                        >
-                          前往仓库同步 ↗
-                        </button>
-                      )}
-                    </span>
-                  )}
-                </td>
-                <td>
-                  <span className={r.openDriftCount ? 'pill pill-warn' : 'pill pill-muted'}>
-                    {!r.traceVerified && !r.openDriftCount ? '—' : r.openDriftCount}
-                  </span>
-                </td>
-                <td>{r.lastSyncedAt ? new Date(r.lastSyncedAt).toLocaleString('zh-CN', { hour12: false }) : '—'}</td>
-              </tr>
+            <option value="">全部团队</option>
+            {teamIds.map((t) => (
+              <option key={t} value={t}>
+                {t === '-' ? '未绑定团队' : (teams.get(t) ?? t)}
+              </option>
             ))}
-          </tbody>
-        </table>
-        {!filtered.length && <div className="empty">没有匹配的仓库</div>}
-      </div>
-      <SpecPager {...pagination} total={filtered.length} unit="个仓库" />
-    </section>
+          </Select>
+          <div className="spec-search field-frame field-search">
+            <Search size={15} />
+            <input
+              aria-label="搜索仓库"
+              placeholder="搜索仓库名称或团队"
+              value={term}
+              onChange={(e) => {
+                setTerm(e.target.value);
+                setPage(0);
+              }}
+            />
+          </div>
+          <Select
+            aria-label="仓库排序"
+            value={sort}
+            onValueChange={(value) => {
+              setSort(value);
+              setPage(0);
+            }}
+          >
+            <option value="drifts">有漂移优先</option>
+            <option value="synced">最近同步</option>
+            <option value="name">名称</option>
+          </Select>
+        </div>
+        <div
+          className="repo-table"
+
+          key={JSON.stringify([page, size, sort, term])}
+          tabIndex={0}
+          role="region"
+          aria-label="仓库摘要"
+        >
+          <table>
+            <thead>
+              <tr>
+                {['仓库', '所属团队', '能力域', '需求 / 场景', '追溯覆盖率', '待处理漂移', '最近同步'].map((label) => (
+                  <th key={label}>{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.slice(start, start + size).map((r) => (
+                <tr key={r.repo} onClick={() => pick(r.repo)}>
+                  <td>
+                    <button className="locate-link">{r.repo}</button>
+                  </td>
+                  <td>{r.teamId ? (teams.get(r.teamId) ?? r.teamId) : '未绑定团队'}</td>
+                  <td>{r.capabilityCount}</td>
+                  <td>
+                    {r.requirementCount} / {r.scenarioCount}
+                  </td>
+                  <td>
+                    {r.traceVerified ? (
+                      <Coverage covered={r.coveredScenarioCount} total={r.scenarioCount} />
+                    ) : (
+                      <span className="muted" title="进入仓库执行漂移核对，采集测试追溯">
+                        尚未核对
+                        {onOpenRepo && (
+                          <button
+                            className="locate-link"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onOpenRepo(r.repo);
+                            }}
+                          >
+                            前往仓库同步 ↗
+                          </button>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={r.openDriftCount ? 'pill pill-warn' : 'pill pill-muted'}>
+                      {!r.traceVerified && !r.openDriftCount ? '—' : r.openDriftCount}
+                    </span>
+                  </td>
+                  <td>{r.lastSyncedAt ? new Date(r.lastSyncedAt).toLocaleString('zh-CN', { hour12: false }) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!filtered.length && <div className="empty">没有匹配的仓库</div>}
+        </div>
+        <SpecPager {...pagination} total={filtered.length} unit="个仓库" />
+      </section>
+    </>
   );
 }
 function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; pick: PickRepo }) {
@@ -505,36 +522,27 @@ export function RepositoryExplorer({
   const switcher = rows.length > 1 ? <Switcher rows={rows} active={repo} pick={pick} /> : null;
   const searchRef = useRef<HTMLInputElement>(null);
   const resumeTyping = useRef(false);
-  useEffect(() => {
-    function focusSearch(e: KeyboardEvent) {
-      const input = searchRef.current;
-      if (
-        !input ||
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.altKey ||
-        e.shiftKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.key !== '/' ||
-        (e.target instanceof Element &&
-          e.target.closest('input,textarea,select,[contenteditable=true],[role=textbox]')) ||
-        document.querySelector('dialog[open],[role="dialog"],[aria-modal="true"]')
-      )
-        return;
-      e.preventDefault();
-      input.focus();
-      input.select();
-    }
-    document.addEventListener('keydown', focusSearch);
-    return () => document.removeEventListener('keydown', focusSearch);
-  }, []);
   useLayoutEffect(() => {
     if (resumeTyping.current) searchRef.current?.focus();
     resumeTyping.current = false;
   }, [term]);
   const controls = (
-    <div className="spec-toolbar repo-controls">
+    <div className="fr-list-fields repo-controls">
+      {rows.length > 1 && (
+        <div className="seg-density">
+          {['当前仓库', '全部仓库'].map((label, index) => (
+            <button
+              key={label}
+              className={'seg-d-btn' + (all === !!index ? ' active' : '')}
+              aria-pressed={all === !!index}
+              disabled={!repo && !index}
+              onClick={() => setAll(!!index)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="search-wrap field-search">
         <Search size={15} />
         <input
@@ -552,39 +560,29 @@ export function RepositoryExplorer({
           }}
         />
         {!term && (
-          <kbd aria-hidden="true" className="kbd">
+          <kbd aria-hidden="true" className="kbd-cap">
             /
           </kbd>
         )}
       </div>
-      {rows.length > 1 && (
-        <div className="seg-density">
-          {['当前仓库', '全部仓库'].map((label, index) => (
-            <button
-              key={label}
-              className={'seg-d-btn' + (all === !!index ? ' active' : '')}
-              aria-pressed={all === !!index}
-              disabled={!repo && !index}
-              onClick={() => setAll(!!index)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
   const browsing = state && !(all && term.trim());
   return (
     <>
-      {!browsing && (
-        <>
-          {heading}
-          <div className="spec-toolbar">
-            {switcher}
-            {controls}
-          </div>
-        </>
+      {!browsing && (repo || (all && term.trim())) && (
+        <ListPageHeader
+          caption={heading}
+          tabs={
+            <div>
+              <strong>{all && term.trim() ? '跨仓库搜索' : '现行规格'}</strong>
+            </div>
+          }
+          actions={switcher}
+          total={<>共 {rows.length} 个仓库</>}
+        >
+          {controls}
+        </ListPageHeader>
       )}
       {error && (
         <div role="alert">
@@ -616,7 +614,16 @@ export function RepositoryExplorer({
       {all && term.trim() ? (
         <SearchResults key={term} source={source} q={term.trim()} pick={pick} />
       ) : !repo ? (
-        <Overview onOpenRepo={onOpenRepo} orgName={orgName} rows={rows} teams={teamNames} pick={pick} />
+        <Overview
+          heading={heading}
+          switcher={switcher}
+          controls={controls}
+          onOpenRepo={onOpenRepo}
+          orgName={orgName}
+          rows={rows}
+          teams={teamNames}
+          pick={pick}
+        />
       ) : state ? (
         renderDetail({
           ...(onOpenRepo ? { onOpenRepo } : {}),

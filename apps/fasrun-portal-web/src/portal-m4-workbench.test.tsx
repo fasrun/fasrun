@@ -47,7 +47,7 @@ describe('TC-UI-005 M4 Personal Workbench (B6, B7, B8-B11, B19) on Xinghe Tech d
     }
 
     // Team lead clicks + 发起工作 -> B6 CreateWorkPage -> submits new work -> appears in work list
-    const lead = renderApp(<PortalWorkbenchApp rolePreset="team_lead" />);
+    const lead = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="team_lead" />);
     try {
       act(() => {
         (lead.container.querySelector('[data-testid="topbar-create-work"]') as HTMLButtonElement).click();
@@ -146,10 +146,10 @@ describe('TC-UI-005 M4 Personal Workbench (B6, B7, B8-B11, B19) on Xinghe Tech d
 
       // B19 Personal Settings opened from UserMenu -> test 4 tabs & PAT <= 90d validation + one-time plaintext
       act(() => {
-        (container.querySelector('[data-testid="user-menu-trigger-topbar"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="user-menu-trigger-sidebar"]') as HTMLButtonElement).click();
       });
       const menuButtons = [...container.querySelectorAll('[role="menuitem"]')] as HTMLButtonElement[];
-      const settingsBtn = menuButtons.find((b) => b.textContent?.includes('个人设置'));
+      const settingsBtn = menuButtons.find((b) => b.textContent === '个人中心');
       expect(settingsBtn).toBeDefined();
       act(() => {
         settingsBtn!.click();

@@ -35,13 +35,13 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('3');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('3');
       expect(container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
       });
       expect(container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="status-bar-pending-count"]')?.textContent).toContain('3');
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
       });
@@ -59,13 +59,13 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('2');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('2');
       expect(container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
       });
       expect(container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="status-bar-pending-count"]')?.textContent).toContain('2');
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
       });
@@ -85,10 +85,15 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
   it('switches organization & team scope via ScopeSwitcher and refreshes counts and visible items', () => {
     const { container, unmount } = renderApp(<PortalWorkbenchApp rolePreset="team_lead" />);
     try {
-      expect(container.querySelector('[data-testid="scope-switcher-label"]')?.textContent).toBe('星河科技 / 全部团队');
+      const scopeLabel = () => container.querySelector('[data-testid="workbench-count-definition"]')?.textContent;
+      expect(scopeLabel()).toContain(' · 全部团队');
+      expect(scopeLabel()).not.toContain('星河科技');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('3');
 
       // Switch to 星河科技 / 业务研发组 (only 1 pending todo: SF-1051)
+      act(() => {
+        (container.querySelector('[data-testid="user-menu-trigger-sidebar"]') as HTMLButtonElement).click();
+      });
       act(() => {
         (container.querySelector('[data-testid="scope-switcher-trigger"]') as HTMLButtonElement).click();
       });
@@ -99,13 +104,15 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
           ) as HTMLButtonElement
         ).click();
       });
-      expect(container.querySelector('[data-testid="scope-switcher-label"]')?.textContent).toBe(
-        '星河科技 / 业务研发组',
-      );
+      expect(scopeLabel()).toContain(' · 业务研发组');
+      expect(scopeLabel()).not.toContain('星河科技');
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('1');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('1');
 
       // Switch to 星河云研（分部） / 全部团队 (1 pending todo: CL-201)
+      act(() => {
+        (container.querySelector('[data-testid="user-menu-trigger-sidebar"]') as HTMLButtonElement).click();
+      });
       act(() => {
         (container.querySelector('[data-testid="scope-switcher-trigger"]') as HTMLButtonElement).click();
       });
@@ -114,9 +121,8 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
           container.querySelector(`[data-testid="scope-option-${XINGHE_ORG_BRANCH_ID}-all"]`) as HTMLButtonElement
         ).click();
       });
-      expect(container.querySelector('[data-testid="scope-switcher-label"]')?.textContent).toBe(
-        '星河云研（分部） / 全部团队',
-      );
+      expect(scopeLabel()).toContain(' · 全部团队');
+      expect(scopeLabel()).not.toContain('星河云研（分部）');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('1');
       expect(container.textContent).toContain('CL-201');
     } finally {
@@ -126,11 +132,11 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
 
   it('enforces role-based visibility for create-work, admin console entry, and bottom global status bar', () => {
     // Ordinary team member: sees + 发起工作, hides admin console entry & global status bar
-    const memberRender = renderApp(<PortalWorkbenchApp rolePreset="member" />);
+    const memberRender = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="member" />);
     try {
       expect(memberRender.container.querySelector('[data-testid="topbar-create-work"]')).not.toBeNull();
       act(() =>
-        memberRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click(),
+        memberRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click(),
       );
       expect(memberRender.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       expect(memberRender.container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
@@ -139,11 +145,11 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
     }
 
     // Read-only viewer: hides + 发起工作, admin console entry, and global status bar
-    const viewerRender = renderApp(<PortalWorkbenchApp rolePreset="viewer" />);
+    const viewerRender = renderApp(<PortalWorkbenchApp initialPath="/works" rolePreset="viewer" />);
     try {
       expect(viewerRender.container.querySelector('[data-testid="topbar-create-work"]')).toBeNull();
       act(() =>
-        viewerRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click(),
+        viewerRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click(),
       );
       expect(viewerRender.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       expect(viewerRender.container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
@@ -152,7 +158,7 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
     }
   });
 
-  it('supports light/dark toggle, mobile drawer, B7 assistant placeholder, B18 ⌘K search, and topbar UserMenu B20 navigation', () => {
+  it('supports light/dark toggle, mobile drawer, B7 assistant placeholder, B18 ⌘K search, and sidebar UserMenu B20 navigation', () => {
     const { container, unmount } = renderApp(<PortalWorkbenchApp mobileViewport rolePreset="team_lead" />);
     try {
       const shell = container.querySelector('[data-testid="fasrun-portal-shell"]');
@@ -160,27 +166,28 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(shell?.getAttribute('data-mobile')).toBe('true');
 
       expect(container.querySelector('[data-testid="topbar-theme-toggle"]')).toBeNull();
-      for (const key of ['user-menu-trigger-topbar', 'open-profile'])
+      for (const key of ['mobile-menu-toggle', 'user-menu-trigger-sidebar', 'open-profile'])
         act(() => container.querySelector<HTMLButtonElement>('[data-testid="' + key + '"]')!.click());
       act(() => {
         (container.querySelector('[data-testid="profile-theme-toggle"]') as HTMLButtonElement).click();
       });
       expect(shell?.getAttribute('data-theme')).toBe('dark');
+      expect(container.querySelector('[data-testid="mobile-nav-drawer"]')).toBeNull();
 
       expect(localStorage.getItem('fasrun.personal.offline.theme')).toBe('dark');
       localStorage.removeItem('fasrun.personal.offline.theme');
       act(() => container.querySelector<HTMLButtonElement>('[data-testid="profile-drawer"] .fr-drawer-close')!.click());
-      // Open mobile drawer and navigate to B20 About via topbar UserMenu
+      // Open mobile drawer and navigate to B20 About via sidebar UserMenu
       act(() => {
         (container.querySelector('[data-testid="mobile-menu-toggle"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="mobile-nav-drawer"]')).not.toBeNull();
 
       act(() => {
-        (container.querySelector('[data-testid="user-menu-trigger-topbar"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="user-menu-trigger-sidebar"]') as HTMLButtonElement).click();
       });
       act(() => {
-        (container.querySelector('[data-testid="user-menu-about-topbar"]') as HTMLButtonElement).click();
+        (container.querySelector('[data-testid="user-menu-about-sidebar"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="page-about-fasrun"]')).not.toBeNull();
 

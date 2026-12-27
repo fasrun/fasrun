@@ -136,7 +136,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
     );
     try {
       expect(container.querySelector('.wl-heading')?.textContent).toBe('我的工作');
-      expect(container.querySelector('.wl-view')?.textContent).toBe('分组平铺');
+      expect(container.querySelector('.wl-view + .wl-sort')).toBeTruthy();
+      expect(container.querySelector('.wl-view [role=combobox]')?.textContent).toBe('平铺');
       expect(container.querySelector('[data-testid="work-failed-hint-SF-1051"]')?.textContent).toBe('最近一次执行失败');
       act(() => {
         (container.querySelector('[data-testid="work-row-SF-1050"]') as HTMLButtonElement).click();
@@ -604,6 +605,12 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
       act(() => container.querySelector<HTMLInputElement>('.wl-batch input')!.click());
       expect(container.querySelectorAll('tbody input:checked')).toHaveLength(11);
       act(() => container.querySelector<HTMLButtonElement>('.wl-view button')!.click());
+      const options = container.querySelectorAll<HTMLElement>('.wl-view [role=option]');
+      expect(Array.from(options, (option) => option.textContent)).toEqual(['分组', '平铺']);
+      expect(options[1]?.getAttribute('aria-selected')).toBe('true');
+      act(() => options[0]!.click());
+      expect(container.querySelector('.wl-view button')?.textContent).toBe('分组');
+      expect(container.querySelector('.wl-view [role=listbox]')).toBeNull();
       expect(container.querySelectorAll('.wl-title')).toHaveLength(11);
       expect(container.querySelector('tbody')?.textContent).toContain('T-9');
       const group = container.querySelector<HTMLButtonElement>('.wl-group button')!;
@@ -2775,7 +2782,11 @@ describe('work list filters and actions', () => {
     try {
       expect(container.querySelectorAll('.wl-title')).toHaveLength(1);
       expect(container.querySelector('.wl-pick')).toBeNull();
-      expect(container.querySelector('.wl-search kbd')?.textContent).toBe('/');
+      expect(container.querySelector('.wl-search kbd.kbd-cap')?.textContent).toBe('/');
+      expect(container.querySelector('.wl-views .wl-export-trigger')).toBeTruthy();
+      expect(container.querySelector('.wl-controls .wl-total')?.textContent).toBe('共 1 项');
+      expect(container.querySelector('.wl-controls .wl-sort button')?.textContent).toBe('最近更新');
+      expect(container.querySelector('.wl-controls .wl-create button')).toBeNull();
       const search = container.querySelector<HTMLInputElement>('.wl-search input')!;
       expect(search.value).toBe('ship');
       const event = new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true });

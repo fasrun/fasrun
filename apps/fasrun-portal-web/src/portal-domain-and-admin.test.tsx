@@ -36,8 +36,13 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
       expect(find('.wl-sub')?.textContent).toMatch(/活跃工作 4 项.*「我的」.*待我处理（3 项）.*「全部」.*工作（5 项）/);
       const count = () => find('[data-testid="work-filter-all"] span')?.textContent;
       expect(count()).toBe('3');
+      expect(find('.wl-views .wl-tabs button:first-child')?.textContent).toContain('我的工作');
+      expect(find('.wl-controls .wl-create button')?.textContent).toBe('新建工作');
+      expect(find('.wl-controls .wl-total')?.textContent).toBe('共 3 项');
       click('.wl-scope button:last-child');
       expect(count()).toBe('5');
+      expect(find('.wl-views .wl-tabs button:first-child')?.textContent).toContain('全部工作');
+      expect(find('.wl-controls .wl-total')?.textContent).toBe('共 5 项');
       expect(container.querySelectorAll('.wl tbody tr')).toHaveLength(5);
       click('[data-testid="work-row-SF-1049"]');
       click('.wl-steps li:first-child button');
@@ -291,7 +296,7 @@ describe('TC-UI-004 Admin Console (C1 Dispatch, C2 Traces, C3 Nodes), Role Visib
     try {
       expect(memberRender.container.querySelector('[data-testid="page-forbidden"]')).not.toBeNull();
       act(() =>
-        memberRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-topbar"]')!.click(),
+        memberRender.container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click(),
       );
       expect(memberRender.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
     } finally {

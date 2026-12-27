@@ -1,4 +1,4 @@
-import { WorkDetailLink, WorkNavigation } from '@fasrun/ui';
+import { ListPageHeader, PageCreateAction, WorkDetailLink, WorkNavigation } from '@fasrun/ui';
 import { FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
@@ -363,36 +363,56 @@ function summarize(spec: SpecRequirementItem, related: SpecWebStateSnapshot['dri
   };
 }
 
-function Heading({ children }: { children?: React.ReactNode }) {
+function SpecCaption() {
   return (
-    <header className="page-header">
-      <div className="page-header-left">
-        <div className="page-icon-badge">
-          <BookOpen size={20} />
-        </div>
-        <div>
-          <h1 className="page-title">规格</h1>
-          <p className="page-subtitle">
-            规格目录 <span className="mono">fasrun/specs/</span> · 按仓库与能力管理需求基线、测试追溯与失败项核对
-          </p>
-        </div>
+    <div className="page-header-left">
+      <div className="page-icon-badge">
+        <BookOpen size={20} />
       </div>
-      <div className="page-header-right" data-fasrun-page-actions="">
-        {children}
+      <div>
+        <h1 className="page-title">规格</h1>
+        <p className="page-subtitle">
+          规格目录 <span className="mono">fasrun/specs/</span> · 按仓库与能力管理需求基线、测试追溯与失败项核对
+        </p>
       </div>
-    </header>
+    </div>
   );
 }
 export function CurrentSpecsPage(props: CurrentSpecsPageProps | RepositorySpecsProps) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function focusSearch(e: KeyboardEvent) {
+      const input = root.current?.querySelector<HTMLInputElement>('.fr-list-options input[aria-keyshortcuts="/"]');
+      if (
+        !input ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        e.shiftKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.key !== '/' ||
+        (e.target instanceof Element &&
+          e.target.closest('input,textarea,select,[contenteditable=true],[role=textbox]')) ||
+        document.querySelector('dialog[open],[role="dialog"],[aria-modal="true"]')
+      )
+        return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    }
+    document.addEventListener('keydown', focusSearch);
+    return () => document.removeEventListener('keydown', focusSearch);
+  }, []);
   return (
     <WorkNavigation.Provider value={props.onOpenWork}>
-      <div className="living-specs" data-testid="page-current-specs">
+      <div ref={root} className="living-specs fr-list-page" data-testid="page-current-specs">
         <style>{livingSpecsStyles}</style>
         {'source' in props ? (
           <RepositoryExplorer
             key={props.orgId}
             {...props}
-            heading={<Heading />}
+            heading={<SpecCaption />}
             renderDetail={(detail) => <SpecsContent key={detail.state.repo} {...detail} />}
           />
         ) : (
@@ -637,107 +657,130 @@ function SpecsContent({
   }
   const driftDomains = new Set(pending.map((d) => d.capability));
   const counts = [items.length, active.length, archived.length];
+  const addSpec = () => {
+    setView(0);
+    setEditor({});
+  };
   const quick = (f: number) => reset('', f);
   return (
     <>
-      <Heading>
-        {switcher}
-        {!hasPending && drifts.some((d) => d.status === 'dismissed') && (
-          <button
-            className="df-pill"
-            onClick={() => {
-              setView(0);
-              setShowHistory(true);
-              setSource('dismissed');
-            }}
-          >
-            已忽略 {drifts.filter((d) => d.status === 'dismissed').length}
-          </button>
-        )}
-        {hasPending && (
-          <button
-            type="button"
-            className="header-status-pill has-warn"
-            aria-expanded={view === 0 && expanded}
-            title={view === 0 && expanded ? '收起漂移提示' : '展开漂移提示'}
-            onClick={toggleDrifts}
-          >
-            <span className="pill-ico">
-              <ShieldAlert size={15} aria-hidden="true" />
+      <ListPageHeader
+        caption={<SpecCaption />}
+        tabs={
+          <div className="page-tabs-nav spec-tabs" role="tablist" aria-label="规格视图">
+            {labels.map((l, i) => (
+              <button
+                key={l}
+                className={'page-tab-btn ' + (view === i ? 'active' : '')}
+                id={tabs + i}
+                role="tab"
+                aria-selected={view === i}
+                aria-controls={tabs + 'panel'}
+                tabIndex={view === i ? 0 : -1}
+                onKeyDown={(e) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+                  e.preventDefault();
+                  const last = labels.length - 1;
+                  const to =
+                    e.key === 'Home'
+                      ? 0
+                      : e.key === 'End'
+                        ? last
+                        : (i + (e.key === 'ArrowLeft' ? last : 1)) % labels.length;
+                  setView(to);
+                  document.getElementById(tabs + to)?.focus();
+                }}
+                onClick={() => setView(i)}
+              >
+                {l}
+                <span>{counts[i]}</span>
+              </button>
+            ))}
+          </div>
+        }
+        actions={
+          <>
+            {switcher}
+            {!hasPending && drifts.some((d) => d.status === 'dismissed') && (
+              <button
+                className="df-pill"
+                onClick={() => {
+                  setView(0);
+                  setShowHistory(true);
+                  setSource('dismissed');
+                }}
+              >
+                已忽略 {drifts.filter((d) => d.status === 'dismissed').length}
+              </button>
+            )}
+            {hasPending && (
+              <button
+                type="button"
+                className="header-status-pill has-warn"
+                aria-expanded={view === 0 && expanded}
+                title={view === 0 && expanded ? '收起漂移提示' : '展开漂移提示'}
+                onClick={toggleDrifts}
+              >
+                <span className="pill-ico">
+                  <ShieldAlert size={15} aria-hidden="true" />
+                </span>
+                <span>漂移提示 {pending.length} 条</span>
+              </button>
+            )}
+          </>
+        }
+        create={
+          submit && (
+            <>
+              <PageCreateAction label="新增规格" onClick={addSpec} />
+              <button className="btn btn-primary" onClick={addSpec}>
+                <Plus size={14} strokeWidth={2.3} aria-hidden="true" />
+                <span>新增规格</span>
+              </button>
+            </>
+          )
+        }
+        total={<>共 {view === 0 ? ordered.length : counts[view]} 项</>}
+      >
+        {view === 0 && (
+          <>
+            <span className="fr-list-sort">
+              排序
+              <Select
+                aria-label="规格排序"
+                value={sort}
+                onValueChange={(v) => {
+                  setSort(v);
+                  setPage(0);
+                }}
+              >
+                <option value="issue">按异常失败优先</option>
+                <option value="changing">按进行中优先</option>
+                <option value="id">按编号升序</option>
+              </Select>
             </span>
-            <span>漂移提示 {pending.length} 条</span>
-          </button>
+            {controls ?? (
+              <label className="search-wrap field-search">
+                <Search size={14} />
+                <input
+                  className="input field-input"
+                  type="search"
+                  aria-keyshortcuts="/"
+                  aria-label="搜索规格"
+                  value={query}
+                  placeholder="搜索编号、标题、TC-* 或单测…"
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {!query && (
+                  <kbd aria-hidden="true" className="kbd-cap">
+                    /
+                  </kbd>
+                )}
+              </label>
+            )}
+          </>
         )}
-        {submit && (
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setView(0);
-              setEditor({});
-            }}
-          >
-            <Plus size={14} strokeWidth={2.3} aria-hidden="true" />
-            <span>新增规格</span>
-          </button>
-        )}
-      </Heading>
-      <div className="page-tabs-bar">
-        <div className="page-tabs-nav spec-tabs" role="tablist" aria-label="规格视图">
-          {labels.map((l, i) => (
-            <button
-              key={l}
-              className={'page-tab-btn ' + (view === i ? 'active' : '')}
-              id={tabs + i}
-              role="tab"
-              aria-selected={view === i}
-              aria-controls={tabs + 'panel'}
-              tabIndex={view === i ? 0 : -1}
-              onKeyDown={(e) => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-                e.preventDefault();
-                const last = labels.length - 1;
-                const to =
-                  e.key === 'Home'
-                    ? 0
-                    : e.key === 'End'
-                      ? last
-                      : (i + (e.key === 'ArrowLeft' ? last : 1)) % labels.length;
-                setView(to);
-                document.getElementById(tabs + to)?.focus();
-              }}
-              onClick={() => setView(i)}
-            >
-              {l}
-              <span className="page-tab-count tabular">{counts[i]}</span>
-            </button>
-          ))}
-        </div>
-        <div className="page-tabs-meta kpi-grid">
-          <span className="tabular">
-            以能力划分 · 共 {repoCount} 个仓库、{capabilityCount} 个能力
-          </span>
-          <span className="meta-divider" aria-hidden="true" />
-          {ci && !lifecycle?.reports.length ? (
-            <span className={'status-inline ' + ciTone} title={ciTitle}>
-              <span className={'st-dot ' + ciTone} />
-              主干 {ci}
-            </span>
-          ) : (
-            <button
-              className="inline-stat-btn ok tabular"
-              title="筛选当前仓库主干全部通过的规格"
-              onClick={() => quick(3)}
-            >
-              <span className="st-dot ok" />
-              主干通过 {lifecycle?.reports.length ? items.filter((i) => i.status === 'ok').length : '—'}
-            </button>
-          )}
-          <button className="inline-stat-btn err tabular" title="筛选当前仓库失败或异常的规格" onClick={() => quick(1)}>
-            <span className="st-dot fail" />
-            失败/异常 {items.filter((i) => i.issue).length}
-          </button>
-        </div>
-      </div>
+      </ListPageHeader>
       <div role="tabpanel" id={tabs + 'panel'} aria-labelledby={tabs + view} className="spec-stack">
         {view !== 0 ? (
           view === 1 ? (
@@ -955,12 +998,12 @@ function SpecsContent({
                 </div>
               </aside>
               <section className="table-pane">
-                <div className="table-toolbar">
-                  <div className="filter-pill-bar">
+                <div className="table-toolbar fr-list-filter-row">
+                  <div className="fr-list-filter-tabs" role="group" aria-label="规格状态筛选">
                     {filters.map((label, i) => (
                       <button
                         key={label}
-                        className={'filter-pill-btn ' + (filter === i ? 'active' : '')}
+                        type="button"
                         aria-pressed={filter === i}
                         onClick={() => {
                           setFilter(i);
@@ -968,35 +1011,38 @@ function SpecsContent({
                         }}
                       >
                         {label}
-                        <span className="pill-cnt">{visible.filter((v) => v.match[i]).length}</span>
+                        <span>{visible.filter((v) => v.match[i]).length}</span>
                       </button>
                     ))}
                   </div>
-                  <div className="toolbar-right">
-                    {controls ?? (
-                      <label className="search-wrap field-search">
-                        <Search size={14} />
-                        <input
-                          className="input field-input"
-                          aria-label="搜索规格"
-                          value={query}
-                          placeholder="搜索编号、标题、TC-* 或单测…"
-                          onChange={(e) => setQuery(e.target.value)}
-                        />
-                      </label>
+                  <div className="page-tabs-meta kpi-grid">
+                    <span className="tabular">
+                      以能力划分 · 共 {repoCount} 个仓库、{capabilityCount} 个能力
+                    </span>
+                    <span className="meta-divider" aria-hidden="true" />
+                    {ci && !lifecycle?.reports.length ? (
+                      <span className={'status-inline ' + ciTone} title={ciTitle}>
+                        <span className={'st-dot ' + ciTone} />
+                        主干 {ci}
+                      </span>
+                    ) : (
+                      <button
+                        className="inline-stat-btn ok tabular"
+                        title="筛选当前仓库主干全部通过的规格"
+                        onClick={() => quick(3)}
+                      >
+                        <span className="st-dot ok" />
+                        主干通过 {lifecycle?.reports.length ? items.filter((i) => i.status === 'ok').length : '—'}
+                      </button>
                     )}
-                    <Select
-                      aria-label="规格排序"
-                      value={sort}
-                      onValueChange={(v) => {
-                        setSort(v);
-                        setPage(0);
-                      }}
+                    <button
+                      className="inline-stat-btn err tabular"
+                      title="筛选当前仓库失败或异常的规格"
+                      onClick={() => quick(1)}
                     >
-                      <option value="issue">按异常失败优先</option>
-                      <option value="changing">按进行中优先</option>
-                      <option value="id">按编号升序</option>
-                    </Select>
+                      <span className="st-dot fail" />
+                      失败/异常 {items.filter((i) => i.issue).length}
+                    </button>
                   </div>
                 </div>
                 <div
