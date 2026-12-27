@@ -115,24 +115,18 @@ export function NotificationsPage({
             value={filter}
             onValueChange={(value) => setFilter(value as NotificationFilter)}
           >
-            <option value="all">
-              {msg('全部通知')}
-              {!archived && ` (${active.length})`}
-            </option>
+            <option value="all">{msg('全部通知')}</option>
             <option value="unread">
               {msg('未读')} ({counts?.[category] ?? unread.length})
             </option>
-            <option value="saved">
-              {msg('已收藏')}
-              {!archived && ` (${saved.length})`}
-            </option>
+            <option value="saved">{msg('已收藏')}</option>
             <option value="archived">{msg('已归档')}</option>
           </Select>
           {!archived && (
             <button
               type="button"
               data-testid="mark-all-notifications-read"
-              disabled={busy || !unread.length}
+              disabled={busy || !(counts?.[category] ?? unread.length)}
               onClick={markRead}
             >
               {msg('全部标为已读')}
@@ -149,6 +143,13 @@ export function NotificationsPage({
         </div>
       </header>
       <div {...panelProps} className="notice-days" aria-busy={busy || loading}>
+        {loading && !groups.size && (
+          <div className="notice-skeleton" aria-label={msg('加载中')}>
+            {[1, 2, 3].map((i) => (
+              <div key={i} />
+            ))}
+          </div>
+        )}
         {error && (
           <p role="alert">
             {error} <button onClick={onRefresh}>{msg('重试')}</button>

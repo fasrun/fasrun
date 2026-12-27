@@ -135,7 +135,8 @@ export function useTenantNotifications(
     counts?: NotificationCounts | undefined;
     nextCursor?: string | null | undefined;
     key: string;
-  }>({ items: [], key: '' });
+    scopeKey: string;
+  }>({ items: [], key: '', scopeKey: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -149,6 +150,8 @@ export function useTenantNotifications(
   const full = path === '/notifications';
   const key = JSON.stringify([active?.orgId, active?.user.memberId, teamId, full || open ? filter : '']);
   const scopeKey = JSON.stringify([active?.orgId, active?.user.memberId, teamId]);
+  const latestKey = useRef(key);
+  latestKey.current = key;
   const latestScope = useRef(scopeKey);
   latestScope.current = scopeKey;
   const refreshFirst = useCallback(() => {
@@ -157,7 +160,10 @@ export function useTenantNotifications(
   }, [refresh]);
   useEffect(() => {
     if (!active || typeof EventSource === 'undefined') return;
-    const url = scopedStreamUrl('/api/entry/v1/events/stream', active);
+    const bound = active;
+    const url = scopedStreamUrl('/api/entry/v1/events/stream', bound);
+    let stopped = false;
+    let probe: AbortController | undefined;
     let source: EventSource | undefined,
       retry: ReturnType<typeof setTimeout> | undefined,
       debounce: ReturnType<typeof setTimeout> | undefined,
@@ -170,24 +176,38 @@ export function useTenantNotifications(
       }, 160);
     };
     function connect() {
-      if (document.hidden) return;
+      if (stopped || document.hidden) return;
       const stream = new EventSource(url);
       source = stream;
       stream.onopen = () => {
         if (delay > 1000) changed();
         delay = 1000;
       };
-      for (const type of ['notification.created', 'todo.updated', 'todo.count_changed'])
+      for (const type of ['notification.created', 'notification.updated', 'todo.updated', 'todo.count_changed'])
         stream.addEventListener(type, changed);
       stream.onerror = () => {
         stream.close();
         if (source !== stream) return;
         source = undefined;
-        retry = setTimeout(connect, delay);
-        delay = Math.min(60000, delay * 2);
+        const controller = new AbortController();
+        probe = controller;
+        void portalApi
+          .canReconnectNotifications(bound, controller.signal)
+          .catch(() => false)
+          .then((canRetry) => {
+            if (controller.signal.aborted) return;
+            if (!canRetry) {
+              stopped = true;
+              clearTimeout(debounce);
+              return;
+            }
+            retry = setTimeout(connect, delay);
+            delay = Math.min(60000, delay * 2);
+          });
       };
     }
     const stop = () => {
+      probe?.abort();
       source?.close();
       source = undefined;
       clearTimeout(retry);
@@ -196,7 +216,7 @@ export function useTenantNotifications(
     };
     function visibility() {
       stop();
-      if (!document.hidden) {
+      if (!stopped && !document.hidden) {
         connect();
         refreshFirst();
       }
@@ -238,24 +258,25 @@ export function useTenantNotifications(
         setPage((prev) => ({
           ...next,
           key,
+          scopeKey,
           items: more && prev.key === key ? [...prev.items, ...next.items] : next.items,
         }));
       })
       .catch((err: unknown) => {
         if (!ctrl.signal.aborted && !(err instanceof LoginRedirect))
-          setError(err instanceof Error ? err.message : '通知加载失败，请重试。');
+          setError(err instanceof Error ? err.message : msg('通知加载失败，请重试。'));
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [key, revision, more, teamId, applied, !!active]);
+  }, [key, scopeKey, revision, more, teamId, applied, !!active]);
   const archivedOnly = new URLSearchParams(applied).get('archivedOnly') === 'true';
   const notifications =
     key === page.key
       ? page.items.filter((n) => !!n.archivedAt === archivedOnly && (!teamId || !n.teamId || teamId === n.teamId))
       : [];
-  const counts = key === page.key ? page.counts : undefined;
+  const counts = scopeKey === page.scopeKey ? page.counts : undefined;
   const unread = counts?.all ?? notifications.filter((n) => !n.readAt && !n.archivedAt).length;
   const mutate = async (task: () => Promise<void>) => {
     if (writing.current || latestScope.current !== scopeKey) return;
@@ -286,13 +307,17 @@ export function useTenantNotifications(
         return;
       const prior = notifications.find((n) => n.id === id);
       if (!prior) return;
-      const delta = Number(!updated.readAt && !updated.archivedAt) - Number(!prior.readAt && !prior.archivedAt);
+      // A drawer close may already have started an unfiltered GET before this write committed.
+      if (latestKey.current !== key) refreshFirst();
       setPage((prev) => {
-        if (prev.key !== key) return prev;
+        if (prev.scopeKey !== scopeKey) return prev;
+        const before = prev.items.find((item) => item.id === id) ?? prior;
+        const delta = Number(!updated.readAt && !updated.archivedAt) - Number(!before.readAt && !before.archivedAt);
         const next = prev.counts ? { ...prev.counts } : undefined;
         if (next) {
-          next.all += delta;
-          next[notificationCategory(prior)] += delta;
+          next.all = Math.max(0, next.all + delta);
+          const type = notificationCategory(prior);
+          next[type] = Math.max(0, next[type] + delta);
         }
         return {
           ...prev,
@@ -305,10 +330,11 @@ export function useTenantNotifications(
     mutate(async () => {
       const result = await portalApi.readAll({ category, ...(teamId ? { teamId, includeOrgWide: true } : {}) });
       if (latestScope.current !== scopeKey) return;
+      if (latestKey.current !== key) refreshFirst();
       const ids = new Set(result.updatedIds);
       const now = new Date().toISOString();
       setPage((prev) => {
-        if (prev.key !== key) return prev;
+        if (prev.scopeKey !== scopeKey) return prev;
         const counts = prev.counts ? { ...prev.counts } : undefined;
         if (counts) {
           if (category === 'all') Object.assign(counts, { work: 0, todo: 0, account: 0, resource: 0 });
@@ -325,7 +351,10 @@ export function useTenantNotifications(
           undo: () =>
             void mutate(async () => {
               try {
-                await portalApi.undoRead([...ids]);
+                const updated = [...ids];
+                for (let i = 0; i < updated.length && latestScope.current === scopeKey; i += 200) {
+                  await portalApi.undoRead(updated.slice(i, i + 200));
+                }
               } finally {
                 refreshFirst();
               }
@@ -804,6 +833,7 @@ export function TenantPage(props: Props) {
     return (
       <MemberMachinesPage
         onOpenWork={openWork}
+        nodeTarget={new URLSearchParams(props.destinationQuery || window.location.search).get('node')}
         key={JSON.stringify([session.orgId, session.teamId])}
         orgName={session.orgName}
         memberDisplayName={data.member}

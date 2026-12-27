@@ -1055,7 +1055,7 @@ function MailPreferences() {
   if (!value) return <p>{status}</p>;
   return (
     <form
-      className="fr-profile-preferences"
+      className="fr-mail-prefs-form"
       onSubmit={(e) => {
         e.preventDefault();
         void api

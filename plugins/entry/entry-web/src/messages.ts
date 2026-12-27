@@ -1,6 +1,18 @@
 import { createMessages } from '@fasrun/ui';
 
 export const messages = createMessages({
+  加载中: ['Loading', '載入中'],
+  加载更多: ['Load more', '載入更多'],
+  重试: ['Retry', '重試'],
+  标为未读: ['Mark as unread', '標為未讀'],
+  未读已清空: ['All caught up', '未讀已清空'],
+  严重告警: ['Critical alerts', '嚴重告警'],
+  前往处理: ['View details', '前往處理'],
+  '新的工作动态和待办提醒会显示在这里。': [
+    'New work updates and reminders will appear here.',
+    '新的工作動態和待辦提醒會顯示在這裡。',
+  ],
+  通知偏好设置: ['Notification preferences', '通知偏好設定'],
   列表: ['List', '列表'],
   看板: ['Board', '看板'],
   快速跳转: ['Quick jump', '快速跳轉'],

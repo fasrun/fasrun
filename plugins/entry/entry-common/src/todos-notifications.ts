@@ -223,7 +223,12 @@ export type TeamPendingCapacityResult =
     };
 
 export type EntrySseEventType =
-  'todo.updated' | 'todo.count_changed' | 'notification.created' | 'execution.log' | 'execution.status';
+  | 'todo.updated'
+  | 'todo.count_changed'
+  | 'notification.created'
+  | 'notification.updated'
+  | 'execution.log'
+  | 'execution.status';
 
 export interface EntrySseEvent {
   readonly seq: number;

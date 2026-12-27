@@ -2,7 +2,9 @@ import Fastify from 'fastify';
 import type { NotificationScope, TodoNotificationService } from '@fasrun/plugin-entry-node';
 import { createEntryEventStreamHub } from './event-stream-hub.js';
 import { registerEntryTodoNotificationRoutes } from './entry-routes.js';
-import { describe, it, expect } from 'vitest';
+import { createTodoNotificationService } from './todo-notification-service.js';
+import { createM3EntryMcpTools } from './m3-mcp-tools.js';
+import { describe, it, expect, vi } from 'vitest';
 import {
   canUnsubscribe,
   defaultNotificationChannels,
@@ -54,6 +56,11 @@ it('pins reads, counts and read-all to the active team even with conflicting fil
     } as unknown as TodoNotificationService,
   });
   try {
+    for (const url of ['/notifications/read-all', '/notifications/unread']) {
+      for (const ids of [Array.from({ length: 201 }, (_, i) => String(i)), ['a'.repeat(65)]]) {
+        expect((await server.inject({ url, method: 'POST', payload: { ids } })).statusCode).toBe(422);
+      }
+    }
     const result = await server.inject('/notifications?teamId=B&includeOrgWide=false');
     expect(result.json()).toMatchObject({ items: [{ teamId: 'A' }, { teamId: null }], unreadCount: 2 });
     const bulk = await server.inject({ url: '/notifications/read-all', method: 'POST', payload: { teamId: 'B' } });
@@ -62,4 +69,96 @@ it('pins reads, counts and read-all to the active team even with conflicting fil
   } finally {
     await server.close();
   }
+});
+
+it('scopes the MCP items and unread total to the bound team plus personal notices', async () => {
+  const listNotifications = vi.fn((scope: NotificationScope) =>
+    Promise.resolve(
+      ['A', 'B', null]
+        .filter((team) =>
+          team === null ? scope.includeOrgWide : scope.visibleTeams?.includes(team) && scope.teamId === team,
+        )
+        .map((team) => ({ id: team ?? 'personal', readAt: null })),
+    ),
+  );
+  const tool = createM3EntryMcpTools({
+    todoNotificationService: { listNotifications } as unknown as TodoNotificationService,
+  }).find((t) => t.name === 'entry.list_notifications')!;
+  const result = await tool.execute(
+    {},
+    {
+      orgId: 'org',
+      principalId: 'member',
+      teamId: 'A',
+      visibleTeamIds: ['A', 'B'],
+      actorDisplay: 'test',
+      permissions: ['work.view'],
+      readOnlyMode: true,
+      requestId: 'req',
+    },
+  );
+  expect(result).toMatchObject({ items: [{ id: 'A' }, { id: 'personal' }], unreadCount: 2 });
+  expect(listNotifications).toHaveBeenCalledWith(
+    expect.objectContaining({
+      recipientMemberId: 'member',
+      teamId: 'A',
+      includeOrgWide: true,
+      visibleTeams: ['A', 'B'],
+    }),
+  );
+});
+
+it('publishes committed individual and batch updates only to the recipient', async () => {
+  const eventHub = createEntryEventStreamHub();
+  const publish = vi.spyOn(eventHub, 'publish');
+  const pending: (() => void)[] = [];
+  const service = createTodoNotificationService({
+    eventHub,
+    afterCommit: (cb: () => void) => pending.push(cb),
+    repository: {
+      updateNotification: () => Promise.resolve({ teamId: 'A' }),
+      readAll: () => Promise.resolve(['two']),
+      notificationCounts: () => Promise.resolve({ all: 0 }),
+    },
+  } as unknown as Parameters<typeof createTodoNotificationService>[0]);
+  const scope = { orgId: 'org', recipientMemberId: 'member', teamId: 'A' };
+  await service.updateNotification(scope, 'one', { read: true });
+  await service.readAll(scope);
+  expect(publish).not.toHaveBeenCalled();
+  pending.forEach((cb) => cb());
+  expect(publish.mock.calls).toEqual([
+    ['org', 'notification.updated', { recipientMemberId: 'member', teamId: 'A' }],
+    ['org', 'notification.updated', { recipientMemberId: 'member' }],
+  ]);
+});
+
+it('sends direct and aggregated mandatory mail during quiet hours while deferring ordinary messages', async () => {
+  const deferOutbox = vi.fn();
+  const deliver = vi.fn();
+  const welcome = { topic: 'member.welcome' };
+  const ordinary = { topic: 'work.digest' };
+  const rows = [welcome, { items: [ordinary, welcome] }, ordinary].map((payload, index) => ({
+    payload,
+    id: String(index),
+    urgent: false,
+    channel: 'email',
+    recipientMemberId: 'member',
+    version: 1,
+    notificationIds: [],
+  }));
+  const service = createTodoNotificationService({
+    clock: () => new Date('2026-12-20T23:00:00Z'),
+    mailPreference: () =>
+      Promise.resolve({ quietStart: '22:00', quietEnd: '08:00', timezone: 'UTC', urgentBypass: false }),
+    repository: {
+      listDueOutboxEntries: () => Promise.resolve(rows),
+      deferOutbox,
+      markOutboxSent: () => Promise.resolve(true),
+      updateNotificationChannelStatus: vi.fn(),
+    },
+    outboxDelivery: { deliver },
+  } as unknown as Parameters<typeof createTodoNotificationService>[0]);
+  expect((await service.dispatchPendingOutbox('org')).sentIds).toEqual(['0', '1']);
+  expect(deliver).toHaveBeenCalledTimes(2);
+  expect(deferOutbox).toHaveBeenCalledWith('org', '2', new Date('2026-12-21T08:00:00Z'), 1);
 });

@@ -1,4 +1,5 @@
 import { outgoingMail } from './outgoing-mail.js';
+import { canDeliverFeishuBatch } from './feishu-notifications.js';
 import type { McpToolExecutionContext } from '@fasrun/plugin-entry-common';
 import {
   referenceContext,
@@ -1251,6 +1252,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (entry.channel !== 'feishu') return 'skipped';
       const member = await identityDirectoryRepo.getMemberById(orgId, recipientMemberId);
       if (!member || member.deactivatedAt) return 'skipped';
+      if (
+        !(await canDeliverFeishuBatch(batch, (topic) => entryRepository.getPreference(orgId, recipientMemberId, topic)))
+      )
+        return 'skipped';
       const target = await feishuRecipient(orgId, recipientMemberId);
       if (!target || !internalToken || !connectGatewayUrl) throw new Error('Feishu unavailable');
       const response = await fetch(new URL('/internal/connect/v1/feishu/send-card', connectGatewayUrl), {
@@ -7211,7 +7216,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         certExpiresAt?: string,
         teamId?: string,
       ) => {
-        const previous = await todoNotificationService.listNotifications({ orgId, recipientMemberId: memberId });
+        const previous = await todoNotificationService.listNotifications({
+          orgId,
+          recipientMemberId: memberId,
+          includeArchived: true,
+        });
         if (
           previous.some(
             (n) =>

@@ -102,6 +102,8 @@ export function createM3EntryMcpTools(deps: {
         const items = await deps.todoNotificationService.listNotifications({
           orgId: ctx.orgId,
           recipientMemberId: ctx.principalId,
+          ...(ctx.teamId ? { teamId: ctx.teamId, includeOrgWide: true } : {}),
+          ...(ctx.visibleTeamIds ? { visibleTeams: [...ctx.visibleTeamIds] } : {}),
           unreadOnly: input['unreadOnly'] === true,
           savedOnly: input['savedOnly'] === true,
         });

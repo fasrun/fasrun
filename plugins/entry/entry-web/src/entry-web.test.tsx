@@ -522,7 +522,7 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       click('notification-tab-resource');
       expect(container.querySelector('article')?.dataset.testid).toBe('notification-item-budget');
       const filter = container.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="通知筛选"]')!;
-      expect(filter.textContent).toContain('全部通知 (1)');
+      expect(filter.textContent).toBe('全部通知');
       act(() => filter.click());
       const options = container.querySelectorAll<HTMLElement>('[role="option"]');
       expect(options).toHaveLength(4);
@@ -1576,5 +1576,69 @@ it.each(['${var}', 'foo}'])('highlights literal braces in %s', (query) => {
     expect(container.querySelector('mark')?.textContent).toBe(query);
   } finally {
     unmount();
+  }
+});
+
+it('requests only archived notifications and restores the selected one', () => {
+  const sample = { ...buildMainOrgState().notifications[0]!, id: 'archived', archivedAt: new Date().toISOString() };
+  const onFilter = vi.fn(),
+    onChange = vi.fn();
+  const { container, unmount } = renderElement(
+    <NotificationsPage
+      state={{ notifications: [sample] }}
+      actions={buildMockActions()}
+      onNavigate={vi.fn()}
+      onFilter={onFilter}
+      onChange={onChange}
+    />,
+  );
+  try {
+    expect(container.querySelector('article')).toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="通知筛选"][role=combobox]')!.click());
+    act(() => container.querySelectorAll<HTMLElement>('[role=option]')[3]!.click());
+    expect(onFilter).toHaveBeenLastCalledWith('archivedOnly=true&includeArchived=true');
+    const restore = container.querySelector<HTMLButtonElement>('[data-testid=notif-restore-archived]')!;
+    expect(restore.textContent).toBe('恢复');
+    act(() => restore.click());
+    expect(onChange).toHaveBeenCalledWith('archived', 'restore');
+  } finally {
+    unmount();
+  }
+});
+
+it('keeps counts and bulk read enabled with an empty pending page and shows a skeleton', () => {
+  const { container, unmount } = renderElement(
+    <NotificationsPage
+      state={{ notifications: [] }}
+      counts={{ all: 3, work: 3, account: 0, resource: 0, todo: 0 }}
+      loading
+      actions={buildMockActions()}
+      onReadAll={vi.fn()}
+      onNavigate={vi.fn()}
+    />,
+  );
+  try {
+    expect(container.querySelector('.notice-skeleton')).toBeTruthy();
+    expect(container.querySelector<HTMLButtonElement>('[data-testid=mark-all-notifications-read]')?.disabled).toBe(
+      false,
+    );
+  } finally {
+    unmount();
+  }
+});
+
+it('follows a new todo link without remounting the inbox', () => {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const state = buildMainOrgState();
+  const pending = state.todos.filter((t) => t.status === 'pending').slice(0, 2);
+  expect(pending).toHaveLength(2);
+  try {
+    for (const todo of pending) {
+      act(() => root.render(<TodoInboxPage state={state} actions={buildMockActions()} todoTarget={todo.id} />));
+      expect(container.querySelector('article')?.dataset.testid).toBe('todo-card-' + todo.id);
+    }
+  } finally {
+    act(() => root.unmount());
   }
 });

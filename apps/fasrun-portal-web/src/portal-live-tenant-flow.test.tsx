@@ -2120,3 +2120,128 @@ it('drops late responses from the previous team and uses the server count beyond
     vi.unstubAllGlobals();
   }
 });
+
+it('retains counts while changing tabs and applies a delayed read after closing a filtered drawer', async () => {
+  const root = createRoot(document.createElement('div'));
+  const filter = Promise.withResolvers<Response>();
+  const read = Promise.withResolvers<Response>();
+  const notice = {
+    orgId: org.orgId,
+    recipientMemberId: org.memberId,
+    teamId: tenant.teamId,
+    id: 'one',
+    topic: 'work.digest',
+    readAt: null,
+  };
+  const updated = { ...notice, readAt: new Date().toISOString() };
+  let saved = false;
+  const list = () =>
+    Response.json({
+      items: [saved ? updated : notice],
+      counts: { all: saved ? 1 : 2, work: saved ? 0 : 1, todo: 1, account: 0, resource: 0 },
+    });
+  vi.stubGlobal('fetch', (url: string) =>
+    url.endsWith('/one/read') ? read.promise : url.includes('category=work') ? filter.promise : Promise.resolve(list()),
+  );
+  let inbox!: ReturnType<typeof useTenantNotifications>;
+  function Inbox({ open }: { open: boolean }) {
+    inbox = useTenantNotifications(tenant, '/works', open, vi.fn(), vi.fn());
+    return null;
+  }
+  try {
+    await act(async () => {
+      root.render(<Inbox open />);
+      await Promise.resolve();
+    });
+    expect(inbox.unread).toBe(2);
+    await act(async () => {
+      inbox.filterList('category=work&unreadOnly=true');
+      await Promise.resolve();
+    });
+    expect(inbox.loading).toBe(true);
+    expect(inbox.counts).toMatchObject({ all: 2, work: 1 });
+    await act(async () => {
+      filter.resolve(list());
+      await filter.promise;
+    });
+    let post!: Promise<void>;
+    await act(async () => {
+      post = inbox.change('one', 'read');
+      root.render(<Inbox open={false} />);
+      await Promise.resolve();
+    });
+    expect(inbox.unread).toBe(2);
+    saved = true;
+    await act(async () => {
+      read.resolve(Response.json(updated));
+      await post;
+    });
+    expect(inbox.counts).toMatchObject({ all: 1, work: 0, todo: 1 });
+    expect(inbox.notifications[0]?.readAt).toBe(updated.readAt);
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([401, 409, 503])(
+  'refreshes on notification.updated and handles a stream probe returning %i',
+  async (status) => {
+    const login = await import('./web/api/login.js');
+    const redirect = vi.spyOn(login, 'unauthorized').mockImplementation(() => {
+      throw new login.LoginRedirect();
+    });
+    const changed = vi.fn();
+    window.addEventListener('fasrun:scope-changed', changed);
+    const streams: Stream[] = [];
+    class Stream extends EventTarget {
+      onerror?: () => void;
+      close = vi.fn();
+      constructor() {
+        super();
+        streams.push(this);
+      }
+    }
+    vi.useFakeTimers();
+    vi.stubGlobal('EventSource', Stream);
+    let count = 2;
+    const probe = vi.fn(() => Response.json({ code: 'portal.scope_changed' }, { status }));
+    vi.stubGlobal('fetch', (url: string) =>
+      Promise.resolve(url.includes('limit=1') ? probe() : Response.json({ items: [], counts: { all: count } })),
+    );
+    const el = document.createElement('div');
+    const root = createRoot(el);
+    function Inbox() {
+      const inbox = useTenantNotifications(tenant, '/', false, vi.fn(), vi.fn());
+      return <span>{inbox.unread}</span>;
+    }
+    try {
+      await act(async () => {
+        root.render(<Inbox />);
+        await Promise.resolve();
+      });
+      expect(el.textContent).toBe('2');
+      count = 1;
+      await act(async () => {
+        streams[0]!.dispatchEvent(new Event('notification.updated'));
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(el.textContent).toBe('1');
+      await act(async () => {
+        streams[0]!.onerror!();
+        await vi.advanceTimersByTimeAsync(65000);
+      });
+      expect(streams[0]?.close).toHaveBeenCalledOnce();
+      expect(probe).toHaveBeenCalledOnce();
+      expect(redirect).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+      expect(changed).toHaveBeenCalledTimes(status === 409 ? 1 : 0);
+      expect(streams).toHaveLength(status === 503 ? 2 : 1);
+    } finally {
+      act(() => root.unmount());
+      redirect.mockRestore();
+      window.removeEventListener('fasrun:scope-changed', changed);
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);

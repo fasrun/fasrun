@@ -1,6 +1,21 @@
 import { createMessages } from '@fasrun/ui';
 
 export const messages = createMessages({
+  加载中: ['Loading', '載入中'],
+  加载更多: ['Load more', '載入更多'],
+  重试: ['Retry', '重試'],
+  标为未读: ['Mark as unread', '標為未讀'],
+  归档: ['Archive', '封存'],
+  未读已清空: ['All caught up', '未讀已清空'],
+  '暂无通知，新的工作动态会显示在这里。': [
+    'New work updates will appear here.',
+    '暫無通知，新的工作動態會顯示在這裡。',
+  ],
+  当前分类暂无通知: ['No notifications in this category', '目前分類暫無通知'],
+  '已触发退出登录流程（仅撤销当前 OIDC 浏览器会话，不影响已签发 PAT 与客户端）。': [
+    'Signing out of this browser session. Personal access tokens and other clients remain active.',
+    '正在登出此瀏覽器的 OIDC 工作階段，已核發的 PAT 和用戶端不受影響。',
+  ],
   '个人订阅仅记录调用与用量，不折算金额。': [
     'Personal subscriptions track calls and usage only.',
     '個人訂閱僅記錄調用與用量，不折算金額。',

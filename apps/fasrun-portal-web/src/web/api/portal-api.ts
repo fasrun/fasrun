@@ -1179,6 +1179,21 @@ export const portalApi = {
         channel: 'workbench',
       },
     ),
+  // EventSource does not expose HTTP status. Probe with the same scope as the failed stream.
+  async canReconnectNotifications(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>, signal: AbortSignal) {
+    const response = await fetch(entry + 'notifications?limit=1', {
+      signal,
+      cache: 'no-store',
+      redirect: 'error',
+      headers: { 'x-fasrun-expected-org-id': session.orgId, 'x-fasrun-expected-team-id': session.teamId ?? '' },
+    }).catch(() => undefined);
+    if (signal.aborted) return false;
+    if (!response) return true;
+    if (response.status === 401) unauthorized();
+    if (response.status === 409 && (await response.text()).includes('portal.scope_changed') && !signal.aborted)
+      window.dispatchEvent(new Event('fasrun:scope-changed'));
+    return response.ok || response.status >= 500;
+  },
   notifications: async (session: PortalAuthSession, signal: AbortSignal, params: URLSearchParams) => {
     const response = await request<{
       items: NotificationItem[];

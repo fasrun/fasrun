@@ -179,6 +179,9 @@ export function defaultNotificationChannels(eventType: string, feishu = false): 
 export function mandatoryNotification(topic: string) {
   return ['security.account', 'member.welcome', 'todo.escalated'].includes(topic);
 }
+export function mandatoryDelivery(topic: unknown) {
+  return typeof topic === 'string' && (mandatoryNotification(topic) || topic === 'todo.release_approval');
+}
 export const notificationCategories = ['all', 'work', 'todo', 'resource', 'account'] as const;
 export type NotificationCategory = (typeof notificationCategories)[number];
 export type NotificationCounts = Record<NotificationCategory, number>;

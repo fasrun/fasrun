@@ -52,6 +52,7 @@ export function registerEntryTodoNotificationRoutes(
     teamId: z.string().min(1).optional(),
     category: z.enum(notificationCategories).optional(),
   });
+  const batchIds = z.array(z.string().min(1).max(64)).min(1).max(200);
   const querySchema = filter.extend({
     limit,
     includeOrgWide: flag,
@@ -361,10 +362,10 @@ export function registerEntryTodoNotificationRoutes(
     async (request, reply) => {
       if (!request.fasrunPrincipal) return reply.code(401).send();
       const body = filter
-        .extend({ ids: z.array(z.string().min(1)).optional(), includeOrgWide: z.boolean().optional() })
+        .extend({ ids: batchIds.optional(), includeOrgWide: z.boolean().optional() })
         .strict()
         .safeParse(request.body ?? {});
-      if (!body.success) return reply.code(400).send({ code: 'entry.invalid_filter' });
+      if (!body.success) return reply.code(422).send({ code: 'entry.invalid_filter' });
       return svc.readAll({ ...body.data, ...(await scopeFor(request)) });
     },
   );
@@ -381,11 +382,8 @@ export function registerEntryTodoNotificationRoutes(
     },
     async (request, reply) => {
       if (!request.fasrunPrincipal) return reply.code(401).send();
-      const body = z
-        .object({ ids: z.array(z.string().min(1)).min(1) })
-        .strict()
-        .safeParse(request.body);
-      if (!body.success) return reply.code(400).send({ code: 'entry.invalid_filter' });
+      const body = z.object({ ids: batchIds }).strict().safeParse(request.body);
+      if (!body.success) return reply.code(422).send({ code: 'entry.invalid_filter' });
       return svc.readAll({ ...(await scopeFor(request)), ids: body.data.ids, undo: true });
     },
   );

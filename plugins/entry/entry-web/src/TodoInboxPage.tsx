@@ -6,7 +6,8 @@ import {
   WorkActivity,
   type LoadWorkContext,
 } from './DecisionEvidence.js';
-import { TicketBadge } from '@fasrun/ui';
+import { messages } from './messages.js';
+import { TicketBadge, useFasrunLocale } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { TODO_CHANNEL_LABELS, type TodoItem, type TodoKind } from '@fasrun/plugin-entry-common';
 import {
@@ -47,6 +48,7 @@ type Conflict = Pick<TodoItem, 'resolvedByName' | 'resolvedChannel'>;
 type Receipt = { channel: string; synced: boolean };
 type Outcome = { conflict?: Conflict; syncResults?: readonly Receipt[]; resolvedTodos?: readonly TodoItem[] };
 export interface TodoInboxPageProps {
+  readonly todoTarget?: string | null;
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly state: Pick<WorkbenchStateSnapshot, 'orgName' | 'teamName' | 'todos'> & { works: readonly TodoWork[] };
   readonly actions: {
@@ -196,6 +198,7 @@ function sourceName(t: TodoItem, w?: TodoWork) {
   return t.title.includes(' · ') ? t.title.split(' · ')[0] : t.title && t.title !== w?.title ? t.title : labels[t.kind];
 }
 export function TodoInboxPage({
+  todoTarget,
   state,
   actions,
   teamPendingCapacity,
@@ -210,6 +213,7 @@ export function TodoInboxPage({
   onNavigate,
   onOpenWork,
 }: TodoInboxPageProps) {
+  const msg = messages(useFasrunLocale());
   const [historyOpen, setHistoryOpen] = useState(true);
   const [olderOpen, setOlderOpen] = useState(false);
   const [historyId, setHistoryId] = useState('');
@@ -217,7 +221,8 @@ export function TodoInboxPage({
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<keyof typeof sorts>('urgency');
 
-  const [current, setCurrent] = useState(() => new URLSearchParams(window.location.search).get('todo') ?? '');
+  const targetId = todoTarget === undefined ? new URLSearchParams(window.location.search).get('todo') : todoTarget;
+  const [current, setCurrent] = useState(targetId ?? '');
   const [detail, setDetail] = useState(!!current);
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [conflict, setConflict] = useState<TodoItem>();
@@ -457,6 +462,27 @@ export function TodoInboxPage({
     if (todo && todo.id !== current) setCurrent(todo.id);
     lastPosition.current = index;
   }, [todo, current, index, isPending]);
+  const target = todos.find((item) => item.id === targetId);
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!target) {
+      opened.current = null;
+      return;
+    }
+    if (opened.current === target.id) return;
+    opened.current = target.id;
+    setQuery('');
+    setFilter('全部');
+    setUrgentOnly(false);
+    setConflict(undefined);
+    setConfirm(undefined);
+    setContext(false);
+    setCurrent(target.id);
+    setDetail(true);
+    setHistoryOpen(true);
+    if (target.status !== 'pending') setOlderOpen(true);
+    setHistoryId(target.status === 'pending' ? '' : target.id);
+  }, [target]);
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (
@@ -716,7 +742,7 @@ export function TodoInboxPage({
           <span>待办在对应事项处理后自动完成</span>
           {onNotifications && (
             <button type="button" onClick={onNotifications}>
-              通知偏好设置 ↗
+              {msg('通知偏好设置')} ↗
             </button>
           )}
         </div>

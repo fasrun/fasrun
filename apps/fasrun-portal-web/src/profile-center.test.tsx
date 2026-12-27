@@ -189,14 +189,14 @@ it('localizes mail controls in dark mode and saves the selected IANA zone at bot
     expect(el.textContent).toContain('Email unavailable');
     expect(el.textContent).toContain('Quiet hours start');
     expect(el.querySelector<HTMLInputElement>('[aria-label="Account security email"]')?.disabled).toBe(true);
-    const zone = el.querySelectorAll<HTMLSelectElement>('.fr-profile-preferences select')[2]!;
+    const zone = el.querySelectorAll<HTMLSelectElement>('.fr-mail-prefs-form select')[2]!;
     expect(zone.value).toBe('Asia/Taipei');
     act(() => {
       zone.value = 'UTC';
       zone.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await act(async () => {
-      el.querySelector<HTMLButtonElement>('.fr-profile-preferences button')!.click();
+      el.querySelector<HTMLButtonElement>('.fr-mail-prefs-form button')!.click();
       await Promise.resolve();
     });
     expect(save.mock.calls[0]?.[0] as unknown).toMatchObject({ timezone: 'UTC', mail: { timezone: 'UTC' } });

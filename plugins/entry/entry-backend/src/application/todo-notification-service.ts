@@ -4,6 +4,7 @@ import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   defaultNotificationChannels,
   mandatoryNotification,
+  mandatoryDelivery,
   NotificationActionUrlSchema,
   normalizeNotificationEventType,
   DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS,
@@ -163,6 +164,10 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     const updated = await options.repository.updateNotification(scope, id, change, clock());
     if (!updated)
       throw new FasrunError(ErrorCodes.NOT_FOUND, '通知不存在', { problemCode: 'entry.notification_not_found' });
+    publish(scope.orgId, 'notification.updated', {
+      recipientMemberId: scope.recipientMemberId,
+      ...(updated.teamId ? { teamId: updated.teamId } : {}),
+    });
     return updated;
   }
   async function createNotification(input: CreateNotificationInput, extra?: Record<string, unknown>) {
@@ -206,13 +211,11 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       : undefined;
     for (const channel of channels) {
       if (channel === 'workbench') continue;
-      const timing =
-        channel === 'email' && !mandatoryNotification(input.topic) && input.topic !== 'todo.release_approval'
-          ? preference
-          : undefined;
-      const nextAttemptAt = deliveryTime(now, urgent, coalesceWindowMs, timing);
+      const bypass = channel === 'email' && mandatoryDelivery(input.topic);
+      const timing = channel === 'email' ? preference : undefined;
+      const nextAttemptAt = bypass ? now : deliveryTime(now, urgent, coalesceWindowMs, timing);
       const coalesceKey =
-        urgent || timing?.frequency === 'immediate'
+        urgent || bypass || timing?.frequency === 'immediate'
           ? null
           : [
               input.recipientMemberId,
@@ -632,6 +635,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     async readAll(input) {
       const updatedIds = await options.repository.readAll(input, clock());
       const { orgId, recipientMemberId, teamId, visibleTeams, includeOrgWide } = input;
+      // A batch can also update org-wide notices. Invalidate without exposing any IDs.
+      if (updatedIds.length) publish(orgId, 'notification.updated', { recipientMemberId });
       const counts = await options.repository.notificationCounts({
         orgId,
         recipientMemberId,
@@ -704,12 +709,15 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         let outcome: void | 'skipped';
         try {
           // Re-evaluate local quiet hours on retries and after downtime or preference changes.
-          if (
-            entry.channel === 'email' &&
-            !['security.account', 'member.welcome', 'todo.escalated', 'todo.release_approval'].includes(
-              typeof entry.payload['topic'] === 'string' ? entry.payload['topic'] : '',
-            )
-          ) {
+          const { topic, items } = entry.payload;
+          const bypass =
+            mandatoryDelivery(topic) ||
+            (Array.isArray(items) &&
+              items.some(
+                (item: unknown) =>
+                  !!item && typeof item === 'object' && 'topic' in item && mandatoryDelivery(item.topic),
+              ));
+          if (entry.channel === 'email' && !bypass) {
             const pref = await options.mailPreference?.(orgId, entry.recipientMemberId);
             if (pref?.quietStart) {
               const current = clock();

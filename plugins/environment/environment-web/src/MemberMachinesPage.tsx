@@ -93,6 +93,7 @@ export interface MemberMachineItem {
 }
 
 export interface MemberMachinesPageProps {
+  readonly nodeTarget?: string | null;
   readonly onOpenWork?: (workId: string, tab?: 'executions', runId?: string) => void;
   concurrencyLimits?: MachineList['concurrencyLimits'];
   pollPool?: (signal: AbortSignal) => Promise<MachineList>;
@@ -201,12 +202,7 @@ function MachinePool(props: MemberMachinesPageProps) {
     [q, query] = useState(''),
     [sort, order] = useState('load'),
     [alerts, toggle] = useState(true);
-  const [drawer, open] = useState<Selection | 'join' | undefined>(() => {
-    const target = new URLSearchParams(window.location.search).get('node');
-    if (!target) return undefined;
-    const node = props.machines.find((n) => n.nodeId === target || n.nodeCode === target);
-    return node ? { node } : undefined;
-  });
+  const [drawer, open] = useState<Selection | 'join' | undefined>();
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     function focus(e: KeyboardEvent) {
@@ -272,6 +268,14 @@ function MachinePool(props: MemberMachinesPageProps) {
     .filter((node) => machineInScope(node, props.currentTeamId))
     .map((m) => (m.owned ? { ...m, ownerName: props.memberDisplayName } : m))
     .filter((m) => m.owned !== undefined || m.ownerName === props.memberDisplayName);
+  const targetId =
+    props.nodeTarget === undefined ? new URLSearchParams(window.location.search).get('node') : props.nodeTarget;
+  const linkedNode = nodes.find((n) => n.nodeId === targetId || n.nodeCode === targetId);
+  const opened = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (linkedNode && opened.current !== linkedNode.nodeId) open({ node: linkedNode });
+    opened.current = linkedNode?.nodeId;
+  }, [linkedNode]);
   const groups = [nodes, nodes.filter((m) => m.owned !== false), nodes.filter((m) => m.owned === false)];
   const names = ['全部节点', '我的机器', '团队共享节点'];
   const alertsList = nodes.filter(warning);
@@ -720,6 +724,7 @@ function MachinePool(props: MemberMachinesPageProps) {
         drawer &&
         (!live || nodes.some((n) => n.nodeId === drawer.node.nodeId)) && (
           <MachineDrawer
+            key={drawer.node.nodeId}
             selection={{ ...drawer, node: nodes.find((n) => n.nodeId === drawer.node.nodeId) ?? drawer.node }}
             options={{ ...props, concurrencyLimits: limits }}
             editAllowed={canEdit(drawer.node)}

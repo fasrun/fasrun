@@ -257,7 +257,7 @@ export function NotificationDrawer({
   const unread = selected.filter((n) => !n.readAt);
   const visible = unreadOnly ? unread : selected;
   function openNotification(n: (typeof visible)[number]) {
-    if (!n.readAt && !busy) read([n.id]);
+    if (!n.readAt) read([n.id]);
     const destination = notificationDestination(n);
     if (n.actionUrl && destination) navigate(destination);
     else if (n.workId && (canVisit ?? state.works?.some((w) => w.id === n.workId))) visit(n.workId);
@@ -375,7 +375,7 @@ export function NotificationDrawer({
           <button
             className="fr-read-all"
             type="button"
-            disabled={busy || !unread.length}
+            disabled={busy || !(counts?.[category] ?? unread.length)}
             onClick={() => (readAll ? readAll(category) : read(unread.map((n) => n.id)))}
           >
             {msg('全部标为已读')}

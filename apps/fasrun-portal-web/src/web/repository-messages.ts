@@ -1,5 +1,8 @@
 import { createMessages } from '@fasrun/ui';
 export const repositoryMessages = createMessages({
+  '已读 ': ['Marked as read · ', '已讀 '],
+  ' 条通知': [' notifications', ' 則通知'],
+  飞书: ['Feishu', '飛書'],
   自定义时区: ['Custom IANA zone', '自訂時區'],
   时区: ['Time zone', '時區'],
   保存邮件偏好: ['Save email preferences', '儲存郵件偏好'],

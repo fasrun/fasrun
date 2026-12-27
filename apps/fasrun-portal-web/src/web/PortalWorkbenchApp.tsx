@@ -3331,7 +3331,9 @@ function Workspace({
                           key={
                             isWorkPage(currentPath)
                               ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
-                              : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
+                              : currentPath === '/todos' || currentPath === '/machines'
+                                ? JSON.stringify([orgId, teamId, persona.memberId, currentPath])
+                                : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
                           }
                           session={authSession}
                           path={currentPath}
@@ -3467,7 +3469,7 @@ function Workspace({
           )}
           {panel === 'notifications' && !platformOnly && (
             <NotificationDrawer
-              admin={admin || rolePreset === 'org_admin'}
+              admin={admin || !!authSession?.roles.includes('org_admin') || rolePreset === 'org_admin'}
               loading={live && inbox.loading}
               {...(live
                 ? {

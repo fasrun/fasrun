@@ -927,3 +927,38 @@ it.each(['', 'http://127.0.0.1:17012', 'https://control.example.org'])(
     }
   },
 );
+
+it('opens the next linked node by code or id on the same machines page', () => {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const machines = [0, 1].map((i) => ({
+    ...XINGHE_MEMBER_OWNED_MACHINES[0]!,
+    nodeId: 'm' + i,
+    nodeCode: 'NOD-00' + i,
+    hostname: 'machine-' + i,
+    owned: true,
+  }));
+  try {
+    for (const [index, nodeTarget] of ['NOD-000', 'm1'].entries()) {
+      act(() =>
+        root.render(
+          <FasrunThemeProvider theme="light">
+            <MemberMachinesPage
+              orgName="org"
+              memberDisplayName="成员"
+              availableTeams={[]}
+              teamOptions={[]}
+              machines={machines}
+              nodeTarget={nodeTarget}
+            />
+          </FasrunThemeProvider>,
+        ),
+      );
+      expect(container.querySelector('dialog')?.textContent).toContain('machine-' + index);
+    }
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

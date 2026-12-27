@@ -725,6 +725,7 @@ export function TenantWorks({
   if (path === '/todos')
     return (
       <TodoInboxPage
+        todoTarget={query.get('todo')}
         onDirtyChange={onDirtyChange}
         onNavigate={navigate}
         key={JSON.stringify([session.orgId, session.teamId, session.user.memberId])}

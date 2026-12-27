@@ -35,6 +35,7 @@ export const notificationStyles = `
 .notice-history .notice-delivery:not(:empty){margin-top:4px}
 .notice-history .notice-delivery [data-failed=true] {color:var(--fasrun-color-danger)}
 .notice-history footer {margin-top:24px;color:var(--fasrun-color-text-muted)}
+.notice-history .notice-skeleton div {height:54px;margin-block:16px;border-radius:4px;background:linear-gradient(100deg,var(--fasrun-bg-subtle),var(--fasrun-border-subtle),var(--fasrun-bg-subtle))}
 .notice-history .notice-empty {padding:90px 0;text-align:center}
 .notice-history .notice-empty p {margin-top:8px;font-size:13px;color:var(--fasrun-color-text-muted)}
 @media(max-width:640px) {

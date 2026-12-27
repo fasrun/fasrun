@@ -2506,20 +2506,23 @@
   }
 }
 
-.fr-shell :is(.fr-profile-preferences, .fr-mail-form) {
+.fr-shell .fr-mail-prefs-form {
+  padding: 0 16px 16px;
+}
+.fr-shell :is(.fr-mail-prefs-form, .fr-mail-form) {
   display: grid;
   gap: 12px;
   margin-block: 16px;
   align-items: center;
   color: var(--fasrun-color-text-primary);
 }
-.fr-shell :is(.fr-profile-preferences, .fr-mail-form) label {
+.fr-shell :is(.fr-mail-prefs-form, .fr-mail-form) label {
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
-.fr-shell :is(.fr-profile-preferences, .fr-mail-form) :is(input:not([type='checkbox']), select) {
+.fr-shell :is(.fr-mail-prefs-form, .fr-mail-form) :is(input:not([type='checkbox']), select) {
   margin-inline-start: auto;
   font: inherit;
   color: inherit;
@@ -2530,7 +2533,7 @@
   padding: 4px 10px;
   width: min(100%, 280px);
 }
-.fr-shell .fr-profile-preferences button[type='submit'] {
+.fr-shell .fr-mail-prefs-form button[type='submit'] {
   justify-self: start;
   background: var(--fasrun-color-accent);
   color: var(--fasrun-color-accent-contrast);
