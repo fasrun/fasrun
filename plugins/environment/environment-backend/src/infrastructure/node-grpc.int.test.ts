@@ -255,6 +255,7 @@ describe('FASRUN-NODE-SVC mTLS gRPC stream, sequence resume, heartbeat timeout, 
     const clientReceived: NodeStreamFrame[] = [];
 
     const server = createNodeGrpcServer({
+      allowUnenrolledCerts: true,
       host: '127.0.0.1',
       port: 0,
       tls: {
@@ -347,6 +348,38 @@ describe('FASRUN-NODE-SVC mTLS gRPC stream, sequence resume, heartbeat timeout, 
     expect((await repo.findRunById(orgId, run.id))?.lastSeqAcked).toBe(3);
   });
 
+  it('rejects an unregistered raw mTLS client certificate in another organization', async () => {
+    const { appPool } = await setupMigratedDb();
+    const certs = generateEphemeralMtlsCerts();
+    const repository = createEnvironmentRepository(createDatabaseService(appPool, 'environment'));
+    const audit = createPostgresAuditService(appPool);
+    const server = createNodeGrpcServer({
+      tls: certs,
+      repository,
+      registry: createNodeRegistryService({ repository, audit }),
+      audit,
+      heartbeatScanIntervalMs: 0,
+    });
+    servers.push(server);
+    const { port } = await server.start();
+    const declaration = makeDeclaration(newId('mem'), certs.clientFingerprint);
+    await repository.upsertNodeByCertFingerprint({
+      orgId: newId('org'),
+      declaration,
+      status: 'offline',
+      createdBy: declaration.ownerMemberId,
+    });
+    const client = createNodeGrpcClient({
+      target: '127.0.0.1:' + port,
+      orgId: newId('org'),
+      declaration,
+      tls: { ...certs, serverNameOverride: 'localhost' },
+      autoReconnect: false,
+    });
+    clients.push(client);
+    await client.start();
+    await expect(client.waitForConnected(5000)).rejects.toMatchObject({ code: grpc.status.PERMISSION_DENIED });
+  });
   it('TC-ENVIRONMENT-003 resets both sequence directions when the same node restarts on a live server', async () => {
     const { appPool } = await setupMigratedDb();
     const certs = generateEphemeralMtlsCerts();
@@ -354,6 +387,7 @@ describe('FASRUN-NODE-SVC mTLS gRPC stream, sequence resume, heartbeat timeout, 
     const audit = createPostgresAuditService(appPool);
     const received: NodeStreamFrame[] = [];
     const server = createNodeGrpcServer({
+      allowUnenrolledCerts: true,
       tls: certs,
       repository,
       registry: createNodeRegistryService({ repository, audit }),
@@ -386,7 +420,18 @@ describe('FASRUN-NODE-SVC mTLS gRPC stream, sequence resume, heartbeat timeout, 
     await waitFor(() => first.getBufferState().inboundLastProcessedSeq === 1);
     await first.stop();
 
-    const runId = newId('run');
+    const { id: runId } = await repository.createRun({
+      orgId: options.orgId,
+      workId: newId('wrk'),
+      stepRunId: newId('stp'),
+      attemptNumber: 1,
+      executorKey: 'agy',
+      callMode: 'personal_subscription',
+      nodeId,
+      branchName: 'fasrun/restart',
+      status: 'running',
+      createdBy: options.declaration.ownerMemberId,
+    });
     const dispatched: NodeStreamFrame[] = [];
     const restarted = createNodeGrpcClient({
       ...options,
@@ -426,6 +471,7 @@ describe('FASRUN-NODE-SVC mTLS gRPC stream, sequence resume, heartbeat timeout, 
     const infraRetries: InfraRetryEvent[] = [];
 
     const server = createNodeGrpcServer({
+      allowUnenrolledCerts: true,
       host: '127.0.0.1',
       port: 0,
       tls: {
@@ -528,6 +574,7 @@ describe('FASRUN-NODE-SVC mTLS gRPC stream, sequence resume, heartbeat timeout, 
     const registry = createNodeRegistryService({ repository: repo, audit });
 
     const server = createNodeGrpcServer({
+      allowUnenrolledCerts: true,
       host: '127.0.0.1',
       port: 0,
       tls: {

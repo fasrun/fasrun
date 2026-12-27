@@ -2,13 +2,14 @@
 import { createHash } from 'node:crypto';
 import type { AuthenticatedPrincipal, AuthService, RouteAuthDeclaration } from '@fasrun/backend-plugin-api';
 import {
+  PLATFORM_ORG_ID,
   canonicalJson,
   ErrorCodes,
   FasrunError,
   PROBLEM_JSON_CONTENT_TYPE,
   toProblemDetails,
 } from '@fasrun/contracts-core';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -152,6 +153,12 @@ function extractBearerToken(request: FastifyRequest): string | undefined {
   if (!header) return undefined;
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   return match?.[1]?.trim();
+}
+
+export async function requirePlatformScope(request: FastifyRequest, reply: FastifyReply) {
+  if (!request.fasrunPrincipal) return reply.code(401).send({ code: 'identity.unauthorized' });
+  if (request.fasrunPrincipal.orgId !== PLATFORM_ORG_ID)
+    return reply.code(403).send({ code: 'identity.platform_scope_required' });
 }
 
 /** Installs route-level authentication and permission checks driven by Fastify route `config.fasrunAuth`. */

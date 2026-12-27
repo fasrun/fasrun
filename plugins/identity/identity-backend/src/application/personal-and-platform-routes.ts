@@ -1,4 +1,5 @@
 // Permission-annotated HTTP routes for personal settings four pages (B19), <= 90-day PAT, logout, and platform administration (/platform/*) (SF-8 T003, D-3, R-identity-008, R-identity-009).
+import { requirePlatformScope } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
   ApprovePlatformReleaseInputSchema,
@@ -373,6 +374,7 @@ export function registerPersonalAndPlatformRoutes(
   server.get(
     `${prefix}/platform/organizations`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'org.provision',
@@ -391,6 +393,7 @@ export function registerPersonalAndPlatformRoutes(
   server.post(
     `${prefix}/platform/organizations`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'org.provision',
@@ -419,6 +422,7 @@ export function registerPersonalAndPlatformRoutes(
   server.post(
     `${prefix}/platform/organizations/:id/deactivate`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'org.provision',
@@ -449,6 +453,7 @@ export function registerPersonalAndPlatformRoutes(
   server.post(
     `${prefix}/platform/organizations/:id/archive`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'org.provision',
@@ -479,6 +484,7 @@ export function registerPersonalAndPlatformRoutes(
   server.get(
     `${prefix}/platform/settings`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'platform.upgrade',
@@ -497,6 +503,7 @@ export function registerPersonalAndPlatformRoutes(
   server.put(
     `${prefix}/platform/settings`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'platform.upgrade',
@@ -525,6 +532,7 @@ export function registerPersonalAndPlatformRoutes(
   server.post(
     `${prefix}/platform/settings/notifications/test`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'platform.upgrade',
@@ -550,6 +558,7 @@ export function registerPersonalAndPlatformRoutes(
   server.get(
     `${prefix}/platform/releases`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'platform.upgrade',
@@ -568,6 +577,7 @@ export function registerPersonalAndPlatformRoutes(
   server.post(
     `${prefix}/platform/releases`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'platform.upgrade',
@@ -596,6 +606,7 @@ export function registerPersonalAndPlatformRoutes(
   server.post(
     `${prefix}/platform/releases/:id/approve`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'platform.upgrade',
@@ -626,6 +637,7 @@ export function registerPersonalAndPlatformRoutes(
   server.get(
     `${prefix}/platform/backups`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'platform.backup_view',
@@ -644,6 +656,7 @@ export function registerPersonalAndPlatformRoutes(
   server.put(
     `${prefix}/platform/backups`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'platform.upgrade',

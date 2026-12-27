@@ -72,6 +72,11 @@ describe('fasrun-portal-web', () => {
     await host.stop();
   });
 
+  it('refuses an unauthenticated production Core proxy', () => {
+    expect(() => createPortalHost({ coreUrl: 'http://127.0.0.1:8080', env: { NODE_ENV: 'production' } })).toThrow(
+      /requires Portal authentication/,
+    );
+  });
   it('returns 503 Problem Details on /api/* when FASRUN_PORTAL_CORE_URL is not configured', async () => {
     const host = createPortalHost({ env: {}, webRoot: webRoot(true), logger: silent });
     const res = await host.server.inject({ method: 'GET', url: '/api/entry/v1/todos' });

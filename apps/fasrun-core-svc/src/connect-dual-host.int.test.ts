@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // Dual-host integration tests for external system integration, AES-256-GCM envelope crypto, and RBAC (SF-5 T007, D-7).
 // TC-CONNECT-001 — R-connect-001.S1: org_admin registers GitHub App via fasrun-connect-svc (no DB); credentials stored as AES-256-GCM envelopes in fasrun-core-svc; zero plaintext in DB/API/audit/logs.
 // TC-CONNECT-002 — R-connect-001.S2: ordinary member and platform_admin are rejected with 403 (missing integration.manage) and written to audit.
@@ -88,13 +89,7 @@ async function setupDualHost() {
   });
 
   const orgId = newId('org');
-  const platformId = 'plt_01J00000000000000000000001';
-  const platformAdmin = await directory.createMember({
-    orgId,
-    name: 'Platform Admin',
-    email: 'padmin@example.com',
-    actorId: 'sys',
-  });
+  const platformAdmin = await platformMember(identityDb);
   const orgAdmin = await directory.createMember({
     orgId,
     name: 'Org Admin',
@@ -106,16 +101,6 @@ async function setupDualHost() {
     name: 'Regular Member',
     email: 'member@example.com',
     actorId: 'sys',
-  });
-
-  await authz.assignRole({
-    orgId,
-    memberId: platformAdmin.id,
-    roleCode: 'platform_admin',
-    scopeType: 'platform',
-    scopeRefId: platformId,
-    actorId: 'sys',
-    requestId: 'req-assign-padmin',
   });
   await authz.assignRole({
     orgId,
@@ -157,7 +142,12 @@ async function setupDualHost() {
           deps: { registry: authProviderRegistryRef },
           init({ registry }) {
             registry.setProvider({
-              authenticate: (cred) => Promise.resolve({ principalId: cred, orgId, kind: 'member' }),
+              authenticate: (cred) =>
+                Promise.resolve({
+                  principalId: cred,
+                  orgId: cred === platformAdmin.id ? platformAdmin.orgId : orgId,
+                  kind: 'member',
+                }),
               authorize: (input) => authProvider.authorize!(input),
             });
           },
@@ -317,7 +307,7 @@ describe('Dual-host connect gateway & core store integration (R-connect-001, D-7
     expect(Number(countRes.rows[0]?.count ?? '0')).toBe(0);
 
     // Denial events are recorded in the organization's tamper-evident audit chain.
-    const events = (await audit.list?.(orgId)) ?? [];
+    const events = [...((await audit.list?.(orgId)) ?? []), ...((await audit.list?.(platformAdmin.orgId)) ?? [])];
     const deniedEvents = events.filter(
       (e) => e.action === 'authz.denied' && e.details.permission === 'integration.manage',
     );

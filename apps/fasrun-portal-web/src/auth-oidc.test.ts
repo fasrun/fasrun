@@ -74,6 +74,8 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         const params = new URLSearchParams(data);
         if (
           req.method !== 'POST' ||
+          req.headers['x-fasrun-expected-org-id'] !== undefined ||
+          req.headers['x-fasrun-expected-team-id'] !== undefined ||
           req.headers.cookie ||
           params.get('client_id') !== 'fasrun-web' ||
           !idToken ||
@@ -297,13 +299,35 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         provider: 'feishu',
         user: { name: '陈月' },
       });
+      for (const [header, value] of [
+        ['org-id', 'another-org'],
+        ['team-id', 'another-team'],
+        ['team-id', ''],
+      ] as const) {
+        const stale = await host.server.inject({
+          method: 'POST',
+          url: '/api/stale-write',
+          headers: { cookie, ['x-fasrun-expected-' + header]: value },
+          payload: {},
+        });
+        expect(stale.statusCode).toBe(409);
+        expect(stale.json()).toMatchObject({ problemCode: 'portal.scope_changed' });
+      }
+      expect(paths).not.toContain('/api/stale-write');
       expect(result.body).not.toContain(token);
       expect(result.body).not.toContain('never-forward');
       expect(
         (
           await host.server.inject({
             url: '/api/test',
-            headers: { cookie, authorization: 'Bearer forged', 'x-fasrun-team-id': 'fake', 'x-fasrun-org-id': 'fake' },
+            headers: {
+              cookie,
+              'x-fasrun-expected-org-id': 'org-a',
+              'x-fasrun-expected-team-id': 'team-a',
+              authorization: 'Bearer forged',
+              'x-fasrun-team-id': 'fake',
+              'x-fasrun-org-id': 'fake',
+            },
           })
         ).statusCode,
       ).toBe(200);

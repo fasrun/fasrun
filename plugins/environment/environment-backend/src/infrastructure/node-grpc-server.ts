@@ -49,6 +49,10 @@ export interface HeartbeatScanResult {
 }
 
 export interface NodeGrpcServerOptions {
+  /** Only for isolated test clients using unregistered test certificates. */
+  readonly allowUnenrolledCerts?: boolean;
+  readonly isOrganizationActive?: (orgId: string) => Promise<boolean>;
+
   readonly additionalHost?: string;
   readonly host?: string;
   readonly port?: number;
@@ -200,7 +204,7 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
 
     const certFingerprint = normalizeCertFingerprint256(authContext.sslPeerCertificate);
     const certExpiresAt = new Date(authContext.sslPeerCertificate.valid_to);
-    const enrolled = String(authContext.sslPeerCertificate.subject.CN).startsWith('frn-join-');
+    const certificateOrg = authContext.sslPeerCertificate.subject.OU;
     const orgHeaderValues = call.metadata.get(GRPC_ORG_ID_METADATA_KEY);
     const metadataOrgId = typeof orgHeaderValues[0] === 'string' ? orgHeaderValues[0] : undefined;
 
@@ -255,6 +259,16 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
           return;
         }
 
+        if (
+          metadataOrgId !== orgId ||
+          orgHeaderValues.length !== 1 ||
+          (certificateOrg !== undefined && certificateOrg !== orgId) ||
+          (options.isOrganizationActive && !(await options.isOrganizationActive(orgId)))
+        ) {
+          detachStream('invalid_org');
+          terminateCall(call, grpc.status.PERMISSION_DENIED, 'Invalid node organization');
+          return;
+        }
         const parsedDecl = ExecutionNodeDeclarationSchema.safeParse(payload['declaration']);
         if (!parsedDecl.success) {
           detachStream('invalid_declaration');
@@ -294,13 +308,14 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
         }
 
         // The issuer records the authorized tenant, owner, teams and modes before returning the certificate.
-        if (enrolled) {
+        if (!options.allowUnenrolledCerts) {
           const bound = await options.repository.findNodeByCertFingerprint(orgId, certFingerprint);
           if (
             !bound ||
             bound.ownerMemberId !== parsedDecl.data.ownerMemberId ||
             bound.certRevokedAt ||
-            metadataOrgId !== orgId
+            bound.orgId !== orgId ||
+            bound.status === 'revoked'
           ) {
             detachStream('invalid_enrollment');
             terminateCall(call, grpc.status.PERMISSION_DENIED, 'Certificate enrollment does not match this node');
@@ -317,6 +332,12 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
           requestId: `grpc-hello-${Date.now()}`,
         });
 
+        // Revocation may race the lookup; registration reads the node under a row lock.
+        if (reg.node.certRevokedAt || reg.node.status === 'revoked') {
+          detachStream('revoked');
+          terminateCall(call, grpc.status.PERMISSION_DENIED, 'Node certificate revoked');
+          return;
+        }
         if (!reg.accepted) {
           const hint = reg.versionCheck.compatible ? 'Unsupported node version' : reg.versionCheck.upgradeHint;
           detachStream('version_incompatible');
@@ -435,7 +456,7 @@ export function createNodeGrpcServer(options: NodeGrpcServerOptions): NodeGrpcSe
       }
       if (frame.runId) {
         const owner = await options.repository.findRunById(session.orgId, frame.runId);
-        if (owner && owner.nodeId !== session.nodeId) return;
+        if (!owner || owner.nodeId !== session.nodeId) return;
         await options.repository.updateRunAckSeq(session.orgId, frame.runId, frame.seq, now);
       }
 

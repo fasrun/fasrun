@@ -1,3 +1,5 @@
+import { createEnvironmentRepository } from '@fasrun/plugin-environment-backend';
+import { ExecutionNodeDeclarationSchema } from '@fasrun/plugin-environment-common';
 // Full M3 Four-Host End-to-End Pilot Acceptance Test (SF-7 T011, TC-PILOT-001, D-1..D-9).
 // Boots ALL FOUR real hosts on 127.0.0.1 ephemeral ports with Testcontainers PostgreSQL + GitHubSimulator + FeishuSimulator + ModelGatewayHttpStub:
 //   1. FASRUN-CORE-SVC (PostgreSQL RLS + mTLS gRPC server + RBAC + Entry/Todo/Search/SSE + Insight + Spec + Orchestration + Governance Audit)
@@ -648,24 +650,31 @@ describe('TC-PILOT-001 Four-Host Full-Chain M3 Single-Machine Pilot Acceptance T
     nodeBackends.push(nodeBackend);
     await nodeBackend.start();
 
+    const enrolledDeclaration = ExecutionNodeDeclarationSchema.parse({
+      name: 'lu-workstation.local',
+      ownerMemberId: reviewerLead.id,
+      teamIds: [team.id],
+      nodeVersion: '0.5.0',
+      executors: [
+        { executor: 'claude-code', version: '2.1.0', personalSubscriptionLoggedIn: true },
+        { executor: 'agy', version: '1.2.0', personalSubscriptionLoggedIn: false },
+      ],
+      enabledCallModes: ['personal_subscription', 'team_api'],
+      labels: { os: 'darwin', arch: 'arm64' },
+      cachedRepos: [repo],
+      maxConcurrency: 2,
+      certFingerprint: certs.clientFingerprint,
+    });
+    await createEnvironmentRepository(createDatabaseService(appPool, 'environment')).upsertNodeByCertFingerprint({
+      orgId: org.id,
+      declaration: enrolledDeclaration,
+      status: 'offline',
+      createdBy: enrolledDeclaration.ownerMemberId,
+    });
     const nodeClient = createNodeGrpcClient({
       target: `127.0.0.1:${String(grpcPort!)}`,
       orgId: org.id,
-      declaration: {
-        name: 'lu-workstation.local',
-        ownerMemberId: reviewerLead.id,
-        teamIds: [team.id],
-        nodeVersion: '0.5.0',
-        executors: [
-          { executor: 'claude-code', version: '2.1.0', personalSubscriptionLoggedIn: true },
-          { executor: 'agy', version: '1.2.0', personalSubscriptionLoggedIn: false },
-        ],
-        enabledCallModes: ['personal_subscription', 'team_api'],
-        labels: { os: 'darwin', arch: 'arm64' },
-        cachedRepos: [repo],
-        maxConcurrency: 2,
-        certFingerprint: certs.clientFingerprint,
-      },
+      declaration: enrolledDeclaration,
       tls: {
         caCertPem: Buffer.from(certs.caCertPem, 'utf8'),
         clientCertPem: certs.clientCertPem,

@@ -89,31 +89,13 @@ async function setupUnifiedApiServer() {
     actorId: 'system:test',
   });
 
-  // Grant adminA full org_admin + platform_admin so they can exercise every positive path; unauthMemberA has NO roles at all!
-  await authz.assignRole({
-    orgId: orgA,
-    memberId: adminA.id,
-    roleCode: 'platform_admin',
-    scopeType: 'organization',
-    scopeRefId: orgA,
-    actorId: 'system:test',
-    requestId: newId('req'),
-  });
+  // Grant adminA org_admin so they can exercise every positive path; unauthMemberA has NO roles at all!
   await authz.assignRole({
     orgId: orgA,
     memberId: adminA.id,
     roleCode: 'org_admin',
     scopeType: 'organization',
     scopeRefId: orgA,
-    actorId: 'system:test',
-    requestId: newId('req'),
-  });
-  await authz.assignRole({
-    orgId: orgB,
-    memberId: adminB.id,
-    roleCode: 'platform_admin',
-    scopeType: 'organization',
-    scopeRefId: orgB,
     actorId: 'system:test',
     requestId: newId('req'),
   });

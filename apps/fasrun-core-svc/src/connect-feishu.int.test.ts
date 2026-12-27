@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // Dual-host + real PostgreSQL RLS integration tests for Feishu connect module (SF-7 T003, D-3, R-connect-007, TC-NTF-001, TC-REL-003).
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
@@ -94,12 +95,7 @@ describe('Feishu dual-host integration, envelope crypto, authz, in-place update,
       createdBy: 'system:test',
     });
 
-    const platformAdmin = await directory.createMember({
-      orgId: org.id,
-      name: '陈平台',
-      email: 'admin@xinghe.test',
-      actorId: 'system:test',
-    });
+    const platformAdmin = await platformMember(identityDb);
     const teamLead = await directory.createMember({
       orgId: org.id,
       name: '林晓',
@@ -111,16 +107,6 @@ describe('Feishu dual-host integration, envelope crypto, authz, in-place update,
       name: '张只读',
       email: 'viewer@xinghe.test',
       actorId: 'system:test',
-    });
-
-    await authz.assignRole({
-      orgId: org.id,
-      memberId: platformAdmin.id,
-      roleCode: 'platform_admin',
-      scopeType: 'organization',
-      scopeRefId: org.id,
-      actorId: 'system:test',
-      requestId: newId('req'),
     });
     await authz.assignRole({
       orgId: org.id,
@@ -219,7 +205,7 @@ describe('Feishu dual-host integration, envelope crypto, authz, in-place update,
             registry.setProvider({
               authenticate: (cred) => {
                 if (cred === 'token-platform-admin') {
-                  return Promise.resolve({ principalId: platformAdmin.id, orgId: org.id, kind: 'member' });
+                  return Promise.resolve({ principalId: platformAdmin.id, orgId: platformAdmin.orgId, kind: 'member' });
                 }
                 return Promise.reject(new Error('invalid token'));
               },

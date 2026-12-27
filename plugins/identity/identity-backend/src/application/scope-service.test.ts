@@ -12,6 +12,7 @@ it('audits a forged team header, while accepting membership, direct grants and o
   const roles = vi.fn().mockResolvedValue([{ scopeType: 'team', scopeRefId: newId('tem'), roleCode: 'viewer' }]);
   const service = createScopeService({
     directoryRepository: {
+      getOrganization: vi.fn().mockResolvedValue({ deactivatedAt: null, archivedAt: null }),
       getMemberById: vi.fn().mockResolvedValue({ id: memberId, deactivatedAt: null }),
       listTeams: vi.fn().mockResolvedValue([team]),
       listTeamsForMember: memberTeams,
@@ -27,14 +28,27 @@ it('audits a forged team header, while accepting membership, direct grants and o
     'identity.scope_switch_denied',
     expect.objectContaining({ targetTeamId }),
   );
+  roles.mockResolvedValueOnce([{ roleCode: 'platform_admin', scopeType: 'platform', scopeRefId: 'platform' }]);
+  await expect(resolve()).rejects.toMatchObject({ details: { problemCode: 'identity.scope_forbidden' } });
   memberTeams.mockResolvedValueOnce([team]);
   await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
   for (const [scopeType, scopeRefId] of [
     ['team', targetTeamId],
     ['organization', orgId],
-    ['platform', 'platform'],
   ]) {
     roles.mockResolvedValueOnce([{ scopeType, scopeRefId, roleCode: 'viewer' }]);
     await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
   }
 });
+
+it.each([undefined, { deactivatedAt: new Date(), archivedAt: null }, { deactivatedAt: null, archivedAt: new Date() }])(
+  'rejects missing, deactivated and archived target organizations before resolving roles',
+  async (org) => {
+    const service = createScopeService({
+      directoryRepository: { getOrganization: vi.fn().mockResolvedValue(org) },
+    } as unknown as CreateScopeServiceOptions);
+    await expect(
+      service.resolveRequestScope({ principalId: newId('mem'), targetOrgId: newId('org'), requestId: newId('req') }),
+    ).rejects.toMatchObject({ details: { problemCode: 'identity.organization_inactive' } });
+  },
+);

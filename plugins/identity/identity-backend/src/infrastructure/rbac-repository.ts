@@ -120,7 +120,7 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
           const [updated] = await tx
             .update(roleAssignment)
             .set({ revokedAt: null, updatedAt: new Date(), version: existing.version + 1 })
-            .where(eq(roleAssignment.id, existing.id))
+            .where(and(eq(roleAssignment.orgId, input.orgId), eq(roleAssignment.id, existing.id)))
             .returning();
           return toRoleAssignment(updated!);
         }
@@ -151,7 +151,7 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
         const [updated] = await tx
           .update(roleAssignment)
           .set({ revokedAt: now, updatedAt: now, version: existing.version + 1 })
-          .where(eq(roleAssignment.id, assignmentId))
+          .where(and(eq(roleAssignment.orgId, orgId), eq(roleAssignment.id, assignmentId)))
           .returning();
         return updated ? toRoleAssignment(updated) : undefined;
       });

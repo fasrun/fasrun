@@ -8,6 +8,7 @@ import {
 } from '@fasrun/backend-plugin-api';
 import {
   APPROVAL_PERMISSIONS,
+  PLATFORM_ONLY_PERMISSIONS,
   buildOAuthServerMetadata,
   type OAuthAuthorizationServerMetadata,
   type RoleScopeType,
@@ -197,11 +198,15 @@ export function registerDeviceAuthRoutes(
         decision?: 'approve' | 'deny';
         orgId?: string;
       };
+      if (body.orgId !== undefined && body.orgId !== principal.orgId)
+        return reply
+          .code(403)
+          .send({ status: 403, code: 'identity.scope_forbidden', problemCode: 'identity.scope_forbidden' });
       const decision = body.decision === 'deny' ? 'deny' : 'approve';
       const confirmed = await deviceAuthService.confirm({
         userCode: body.userCode ?? '',
         decision,
-        orgId: body.orgId ?? principal.orgId,
+        orgId: principal.orgId,
         actorId: principal.memberId ?? principal.principalId,
         ...(principal.kind ? { actorKind: principal.kind } : {}),
         requestId: String(request.id),
@@ -383,7 +388,7 @@ export function createIdentityAuthProvider(options: {
         if (input.permission === 'authenticated') {
           return { allowed: true, matchedRule: 'identity.service_account_authenticated' };
         }
-        if (APPROVAL_PERMISSIONS.has(input.permission)) {
+        if (APPROVAL_PERMISSIONS.has(input.permission) || PLATFORM_ONLY_PERMISSIONS.has(input.permission)) {
           return {
             allowed: false,
             matchedRule: 'sod.service_account_cannot_approve',

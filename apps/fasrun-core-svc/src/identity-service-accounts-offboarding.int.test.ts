@@ -305,6 +305,19 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(saForbiddenRes.statusCode).toBe(403);
     // Device-auth confirm using service account bearer token is rejected & audited
     const deviceStarted = await host.deviceAuthService.start({ clientId: 'cli-test', scopes: ['work.view'] });
+    const forged = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/device-auth/confirm',
+      headers: authHeaders('tok-admin-a'),
+      payload: { userCode: deviceStarted.userCode, orgId: orgB.id, decision: 'approve' },
+    });
+    expect(forged.statusCode).toBe(403);
+    expect(forged.body).toContain('identity.scope_forbidden');
+    const foreign = await host.backend.server.inject({
+      url: '/api/identity/v1/about',
+      headers: { ...authHeaders(issued.plaintextToken), 'x-fasrun-org-id': orgB.id },
+    });
+    expect(foreign.statusCode).toBe(403);
     const deviceConfirmRes = await host.backend.server.inject({
       method: 'POST',
       url: '/api/identity/v1/device-auth/confirm',
@@ -621,6 +634,33 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       ).statusCode,
     ).toBe(401);
 
+    const device = await host.deviceAuthService.start({ clientId: 'fasrun-cli', scopes: ['work.view'] });
+    await host.deviceAuthService.confirm({
+      userCode: device.userCode,
+      actorId: newId('mem'),
+      orgId: orgA.id,
+      decision: 'approve',
+      requestId: newId('req'),
+    });
+    const exchanged = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/device-auth/token',
+      payload: { deviceCode: device.deviceCode, clientId: 'fasrun-cli' },
+    });
+    expect(exchanged.statusCode).toBe(200);
+    const missing = await host.backend.server.inject({
+      url: '/api/identity/v1/about',
+      headers: authHeaders(exchanged.json<{ access_token: string }>().access_token),
+    });
+    expect(missing.statusCode).toBe(401);
+    expect(missing.body).toContain('identity.member_not_found_or_deactivated');
+    await directoryRepo.deactivateOrganization(orgB.id);
+    const disabled = await host.backend.server.inject({
+      url: '/api/identity/v1/about',
+      headers: authHeaders('tok-admin-b'),
+    });
+    expect(disabled.statusCode).toBe(403);
+    expect(disabled.body).toContain('identity.organization_inactive');
     // Manual deactivation endpoint also executes 5-step workflow cleanly
     const manualDeactivateRes = await host.backend.server.inject({
       method: 'POST',

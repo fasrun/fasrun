@@ -85,7 +85,7 @@ export function startupPlan(input: StartupInput = {}) {
       throw new Error('Slack user outside workspace');
     const accountName = role === 'platform_admin' ? names[role] : input.accountNames?.[role]?.trim() || names[role];
     if (accountName.includes('${') || accountName.length > 64) throw new Error('Invalid account name');
-    const memberId = id('mem', slugKey + ':' + role);
+    const memberId = id('mem', role === 'platform_admin' ? 'platform:emergency' : slugKey + ':' + role);
     if (
       user &&
       (!/^[A-Za-z0-9_.-]{1,100}$/.test(user.subject) || user.name?.includes('${') || user.email?.includes('${'))
@@ -200,9 +200,20 @@ export async function runStartupBootstrap(
       await directory.createTeam({ ...team, orgId, createdBy: actorId });
       changed = true;
     }
+    const platformOrg = await directory.getOrganization(PLATFORM_ORG_ID);
+    if (!platformOrg) {
+      await directory.createOrganization({
+        id: PLATFORM_ORG_ID,
+        name: 'Fasrun Platform',
+        slug: 'fasrun-platform',
+        createdBy: actorId,
+      });
+      changed = true;
+    } else if (platformOrg.archivedAt || platformOrg.deactivatedAt) throw Error('Platform organization inactive');
     for (const account of accounts) {
       const { memberId, role, subject } = account;
-      const current = await directory.getMemberById(orgId, memberId);
+      const accountOrg = role === 'platform_admin' ? PLATFORM_ORG_ID : orgId;
+      const current = await directory.getMemberById(accountOrg, memberId);
       if (
         current &&
         (current.deactivatedAt ||
@@ -211,10 +222,10 @@ export async function runStartupBootstrap(
       )
         throw new Error('Startup member conflict: ' + role);
       if (!current) {
-        if (local) throw new Error('Startup member conflict: ' + role);
+        if (local && (role !== 'platform_admin' || platformOrg)) throw new Error('Startup member conflict: ' + role);
         await directory.createMember({
           id: memberId,
-          orgId,
+          orgId: accountOrg,
           externalSubject: memberId,
           email: account.email,
           name: account.name,
@@ -222,6 +233,31 @@ export async function runStartupBootstrap(
           createdBy: actorId,
         });
         changed = true;
+      }
+      if (role === 'platform_admin') {
+        const roles = await rbac.listActiveRoleAssignments(PLATFORM_ORG_ID, memberId);
+        if (roles.some((r) => r.roleCode === 'platform_auditor')) throw new Error('Conflicting platform roles');
+        if (!roles.some((r) => r.roleCode === role && r.scopeType === 'platform')) {
+          // The installer bootstraps the first administrator under its exclusive transaction lock.
+          if (current || (await rbac.listAllActiveRoleAssignments(PLATFORM_ORG_ID)).some((r) => r.roleCode === role))
+            throw new Error('Startup platform role conflict');
+          await rbac.insertRoleAssignment({
+            orgId: PLATFORM_ORG_ID,
+            memberId,
+            roleCode: role,
+            scopeType: 'platform',
+            scopeRefId: PLATFORM_ORG_ID,
+            createdBy: actorId,
+          });
+          await audit.record({ orgId: PLATFORM_ORG_ID, actorId, requestId }, 'identity.role_assigned', {
+            roleCode: role,
+            memberId,
+            scopeType: 'platform',
+            scopeRefId: PLATFORM_ORG_ID,
+          });
+          changed = true;
+        }
+        continue;
       }
       const existingLinks = await directory.listExternalAccountLinksForMember(orgId, memberId);
       if (
@@ -246,19 +282,14 @@ export async function runStartupBootstrap(
           changed = true;
         }
       }
-      if (
-        role !== 'platform_admin' &&
-        !(await directory.listTeamsForMember(orgId, memberId)).some((t) => t.id === team.id)
-      ) {
+      if (!(await directory.listTeamsForMember(orgId, memberId)).some((t) => t.id === team.id)) {
         if (local) throw new Error('Startup team membership conflict: ' + role);
         await directory.addMemberToTeam({ orgId, memberId, teamId: team.id, createdBy: actorId });
         changed = true;
       }
-      const scopeType = role === 'platform_admin' ? 'platform' : role === 'org_admin' ? 'organization' : 'team';
-      const scopeRefId = scopeType === 'platform' ? PLATFORM_ORG_ID : scopeType === 'organization' ? orgId : team.id;
+      const scopeType = role === 'org_admin' ? 'organization' : 'team';
+      const scopeRefId = scopeType === 'organization' ? orgId : team.id;
       const roles = await rbac.listActiveRoleAssignments(orgId, memberId);
-      if (role === 'platform_admin' && roles.some((r) => r.roleCode === 'platform_auditor'))
-        throw new Error('Conflicting platform roles');
       if (!roles.some((r) => r.roleCode === role && r.scopeType === scopeType && r.scopeRefId === scopeRefId)) {
         if (local) throw new Error('Startup role conflict: ' + role);
         await authzService.assignRole({ orgId, memberId, roleCode: role, scopeType, scopeRefId, actorId, requestId });

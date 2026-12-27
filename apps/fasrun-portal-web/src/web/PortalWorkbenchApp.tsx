@@ -14,7 +14,13 @@ import { PageSkeleton } from './shell/PageSkeleton.js';
 import { QuickComposer, WizardLeaveDialog, type Draft, readWizard, persistWizard } from './WorkComposer.js';
 import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from './TenantPage.js';
 import { GettingStarted, firstVisit, useGettingStarted } from './shell/GettingStarted.js';
-import { portalApi, createAssistantClient, livePaths, type WorkbenchSummary } from './api/portal-api.js';
+import {
+  portalApi,
+  scopeChangedMessage,
+  createAssistantClient,
+  livePaths,
+  type WorkbenchSummary,
+} from './api/portal-api.js';
 import { useShell } from './shell/use-shell.js';
 import { ProfileCenter } from './shell/ProfileCenter.js';
 import { NotificationDrawer, QuotaDrawer, StatusBar } from './shell/details.js';
@@ -880,6 +886,13 @@ function Workspace({
     setSettingsTab(tab);
     navigate('/settings');
   };
+  useEffect(() => {
+    function changed() {
+      notify(scopeChangedMessage, 'error');
+    }
+    window.addEventListener('fasrun:scope-changed', changed);
+    return () => window.removeEventListener('fasrun:scope-changed', changed);
+  }, [notify]);
   const assistantDirty = useRef(false);
   const onAssistantDirty = useCallback((value: boolean) => {
     assistantDirty.current = value;

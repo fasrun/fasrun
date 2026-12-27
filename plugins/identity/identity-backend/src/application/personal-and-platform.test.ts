@@ -1093,7 +1093,7 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     app.addHook('preHandler', (req, _reply, done) => {
       if (req.headers['x-test-unauth'] !== 'true') {
         req.fasrunPrincipal = {
-          orgId: provisioned.organization.orgId,
+          orgId: req.url.includes('/platform/') ? PLATFORM_ORG_ID : provisioned.organization.orgId,
           principalId: provisioned.firstAdmin.id,
           memberId: provisioned.firstAdmin.id,
           kind: 'member',

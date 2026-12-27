@@ -25,6 +25,7 @@ export {
   computeEtag,
   installIdempotencyHook,
   installProblemErrorHandler,
+  requirePlatformScope,
   installRouteAuthGuard,
   type RecordedRouteMetadata,
 } from './http-protection.js';

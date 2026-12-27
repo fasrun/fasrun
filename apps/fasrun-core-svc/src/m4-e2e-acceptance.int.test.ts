@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // M4 Reliability, Backup/Restore Drill & Team Pilot Full-Chain End-to-End Acceptance Tests
 // (SF-8 T013, D-10, R-platform-021, R-platform-022, TC-REL-004, TC-REL-005, TC-TEAM-003).
 // Runs strictly against local 127.0.0.1 ephemeral ports, Testcontainers PostgreSQL, local S3 SSE-S3 stub,
@@ -640,21 +641,7 @@ describe('SF-8 T013: TokenHub Team API, SSE-S3 Backup/Restore Drill & M4 Team Pi
       slug: downloaded.org.slug,
       createdBy: 'restore',
     });
-    const restoredAdmin = await restoredDirRepo.createMember({
-      orgId: restoredOrg.id,
-      name: '平台运维',
-      email: 'ops@xinghe.test',
-      createdBy: 'restore',
-    });
-    await restoredAuthz.assignRole({
-      orgId: restoredOrg.id,
-      memberId: restoredAdmin.id,
-      roleCode: 'platform_admin',
-      scopeType: 'platform',
-      scopeRefId: PLATFORM_AUDIT_ORG_ID,
-      actorId: 'restore',
-      requestId: newId('req'),
-    });
+    const restoredAdmin = await platformMember(restoredIdentityDb);
 
     // Step 3: Restore object storage & verify SHA-256 byte equality
     const restoredStorageDir = makeTempDir('fasrun-drill-dst-storage-');
@@ -726,7 +713,7 @@ describe('SF-8 T013: TokenHub Team API, SSE-S3 Backup/Restore Drill & M4 Team Pi
           return Promise.resolve({
             principalId: restoredAdmin.id,
             memberId: restoredAdmin.id,
-            orgId: restoredOrg.id,
+            orgId: restoredAdmin.orgId,
             kind: 'member',
           });
         }
@@ -911,12 +898,7 @@ describe('SF-8 T013: TokenHub Team API, SSE-S3 Backup/Restore Drill & M4 Team Pi
       createdBy: 'sys',
     });
 
-    const platformAdmin = await directoryRepo.createMember({
-      orgId: org.id,
-      name: '陆平台',
-      email: 'plt@m4.test',
-      createdBy: 'sys',
-    });
+    const platformAdmin = await platformMember(identityDb);
     const orgAdmin = await directoryRepo.createMember({
       orgId: org.id,
       name: '陈明远',
@@ -937,7 +919,6 @@ describe('SF-8 T013: TokenHub Team API, SSE-S3 Backup/Restore Drill & M4 Team Pi
     });
 
     for (const [mId, role, scopeType, scopeRefId] of [
-      [platformAdmin.id, 'platform_admin', 'platform', PLATFORM_AUDIT_ORG_ID],
       [orgAdmin.id, 'org_admin', 'organization', org.id],
       [secAdmin.id, 'security_admin', 'organization', org.id],
       [devMember.id, 'member', 'organization', org.id],
@@ -966,7 +947,12 @@ describe('SF-8 T013: TokenHub Team API, SSE-S3 Backup/Restore Drill & M4 Team Pi
       authenticate(token) {
         const memberId = tokenLookup.get(token);
         if (!memberId) return Promise.reject(new Error('invalid'));
-        return Promise.resolve({ principalId: memberId, memberId, orgId: org.id, kind: 'member' });
+        return Promise.resolve({
+          principalId: memberId,
+          memberId,
+          orgId: memberId === platformAdmin.id ? platformAdmin.orgId : org.id,
+          kind: 'member',
+        });
       },
       ...(baseAuth.authorize ? { authorize: (i) => baseAuth.authorize!(i) } : {}),
     };
@@ -1116,10 +1102,11 @@ describe('SF-8 T013: TokenHub Team API, SSE-S3 Backup/Restore Drill & M4 Team Pi
       resolveMemberByOpenId: (_oId, openId) =>
         Promise.resolve(openId === 'ou_dev_pilot' ? { memberId: devMember.id, displayName: '顾星辰' } : undefined),
       askCoreAssistant: async (input) => {
-        const r = await fetch(`${coreUrl}/api/entry/v1/assistant/feishu-qa`, {
+        const r = await fetch(`${coreUrl}/internal/entry/v1/assistant/feishu-qa`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: 'Bearer tok-dev' },
+          headers: { 'content-type': 'application/json', 'x-fasrun-internal-token': internalToken },
           body: JSON.stringify({
+            orgId: org.id,
             chatType: input.chatType,
             chatId: input.chatId,
             ...(input.messageId ? { messageId: input.messageId } : {}),

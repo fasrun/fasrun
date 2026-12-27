@@ -1,3 +1,5 @@
+import { createEnvironmentRepository } from '@fasrun/plugin-environment-backend';
+import { ExecutionNodeDeclarationSchema } from '@fasrun/plugin-environment-common';
 // Real PostgreSQL + mTLS gRPC integration tests for minimal observability set, sanitized logs, and offline telemetry disk spooling/eviction/replay (SF-7 T006, D-6, R-insight-001, TC-OBS-001, TC-OBS-002).
 import { generateEphemeralMtlsCerts } from './test-mtls.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -274,21 +276,28 @@ describe('Full-chain OpenTelemetry minimal observability set & node mTLS offline
     });
 
     let reconnectCount = 0;
+    const enrolledDeclaration = ExecutionNodeDeclarationSchema.parse({
+      name: 'linxiao-mbp',
+      ownerMemberId: owner.id,
+      teamIds: [],
+      nodeVersion: '0.1.0',
+      executors: [{ executor: 'claude-code', version: '2.1.0', personalSubscriptionLoggedIn: false }],
+      enabledCallModes: ['team_api'],
+      labels: { os: 'macos' },
+      cachedRepos: [],
+      maxConcurrency: 2,
+      certFingerprint: certs.clientFingerprint,
+    });
+    await createEnvironmentRepository(createDatabaseService(appPool, 'environment')).upsertNodeByCertFingerprint({
+      orgId: org.id,
+      declaration: enrolledDeclaration,
+      status: 'offline',
+      createdBy: enrolledDeclaration.ownerMemberId,
+    });
     const grpcClient = createNodeGrpcClient({
       target: `127.0.0.1:${grpcPort}`,
       orgId: org.id,
-      declaration: {
-        name: 'linxiao-mbp',
-        ownerMemberId: owner.id,
-        teamIds: [],
-        nodeVersion: '0.1.0',
-        executors: [{ executor: 'claude-code', version: '2.1.0', personalSubscriptionLoggedIn: false }],
-        enabledCallModes: ['team_api'],
-        labels: { os: 'macos' },
-        cachedRepos: [],
-        maxConcurrency: 2,
-        certFingerprint: certs.clientFingerprint,
-      },
+      declaration: enrolledDeclaration,
       tls: {
         caCertPem: certs.caCertPem,
         clientCertPem: certs.clientCertPem,

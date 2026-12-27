@@ -223,6 +223,12 @@ const works = '/api/orchestration/v1/works',
   entry = '/api/entry/v1/',
   integrations = '/api/connect/v1/integrations',
   me = '/api/identity/v1/me/';
+// The view is fixed for the lifetime of this browser document. Never re-read scope from the shared cookie.
+let expectedScope: Record<string, string> = {};
+export function bindPortalScope(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>) {
+  expectedScope = { 'x-fasrun-expected-org-id': session.orgId, 'x-fasrun-expected-team-id': session.teamId ?? '' };
+}
+export const scopeChangedMessage = '工作空间已在其他标签页切换，请刷新当前页';
 async function request<T>(
   url: string,
   signal?: AbortSignal,
@@ -234,11 +240,12 @@ async function request<T>(
     cache: 'no-store',
     redirect: 'error',
     ...(signal ? { signal } : {}),
+    headers: expectedScope,
     ...(method === 'DELETE' ? { method } : {}),
     ...(body
       ? {
           method,
-          headers: { 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
+          headers: { ...expectedScope, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
           body: JSON.stringify(body),
         }
       : {}),
@@ -249,6 +256,10 @@ async function request<T>(
   if ([502, 503, 504].includes(response.status)) window.dispatchEvent(new Event('fasrun:check-service'));
   const text = await response.text();
   if (!response.ok) {
+    if (response.status === 409 && text.includes('portal.scope_changed')) {
+      window.dispatchEvent(new Event('fasrun:scope-changed'));
+      throw new Error(scopeChangedMessage);
+    }
     if (response.status === 401 && !signal?.aborted) unauthorized();
     // Connector forms display only localized errors selected by status and a known API code.
     if (body && url.startsWith(integrations + '/') && !url.endsWith('/sync-issues')) {

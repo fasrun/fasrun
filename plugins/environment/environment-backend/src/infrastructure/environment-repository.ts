@@ -379,7 +379,8 @@ export function createEnvironmentRepository(
           if (existing.labels['fasrun.paused'] === 'true') labels['fasrun.paused'] = 'true';
           if (existing.ownerMemberId !== input.declaration.ownerMemberId)
             throw new FasrunError(ErrorCodes.FORBIDDEN, '节点归属与登记不符');
-          const nextStatus: NodeStatus = existing.certRevokedAt ? 'revoked' : input.status;
+          const nextStatus: NodeStatus =
+            existing.certRevokedAt || existing.status === 'revoked' ? 'revoked' : input.status;
           const [updated] = await tx
             .update(executionNode)
             .set({

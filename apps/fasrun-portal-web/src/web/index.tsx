@@ -113,6 +113,8 @@ async function mount(root: HTMLElement) {
       if (!response.ok) throw new Error();
       session = (await response.json()) as PortalAuthSession;
       if (session.authMode !== 'oidc') throw new Error();
+      const { bindPortalScope } = await import('./api/portal-api.js');
+      bindPortalScope(session);
       scheduleLogin(Number(response.headers.get('x-fasrun-session-ttl-ms')));
     }
     stage(3, labelFor('正在准备工作台', 'Preparing workspace', '正在準備工作台'));

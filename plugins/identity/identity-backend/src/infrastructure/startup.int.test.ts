@@ -40,11 +40,13 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     expect((await directory.getOrganization(org))?.slug).toBe('LingKong-AI');
     const rbac = createRbacRepository(database);
     expect((await directory.listTeams(org)).map((t) => t.slug)).toEqual(['core-engineering']);
-    expect(await directory.listMembers(org)).toHaveLength(5);
+    expect(await directory.listMembers(org)).toHaveLength(4);
+    expect(await rbac.listAllActiveRoleAssignments(PLATFORM_ORG_ID)).toMatchObject([
+      { roleCode: 'platform_admin', scopeType: 'platform' },
+    ]);
     expect((await rbac.listAllActiveRoleAssignments(org)).map((r) => r.roleCode).sort()).toEqual([
       'member',
       'org_admin',
-      'platform_admin',
       'team_lead',
       'viewer',
     ]);
@@ -67,7 +69,7 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     }
     const first = await directory.findMemberBySubject(org, adminId);
     expect((await directory.findExternalAccountLink(org, 'feishu', 'ou_test_admin'))?.memberId).toBe(adminId);
-    expect(await directory.listMembers(org)).toHaveLength(5);
+    expect(await directory.listMembers(org)).toHaveLength(4);
     expect((await runStartupBootstrap(bound, { database, audit })).changed).toBe(false);
     expect(first?.id).toEqual(result.plan.accounts.find((a) => a.role === 'org_admin')?.memberId);
     const admin = await directory.findByUsername('fasrun-admin');

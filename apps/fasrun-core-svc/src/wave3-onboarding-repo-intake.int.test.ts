@@ -1,3 +1,5 @@
+import { ExecutionNodeDeclarationSchema } from '@fasrun/plugin-environment-common';
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { createCoreConnectWritebackService } from '@fasrun/plugin-connect-backend';
 import type { ExecuteWritebackRequest } from '@fasrun/plugin-connect-common';
 import { createLocalFileStorage } from '@fasrun/backend-defaults';
@@ -580,7 +582,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         FASRUN_CORE_CONNECT_URL: 'http://127.0.0.1:' + port,
       },
       auth: {
-        authenticate: (id) => Promise.resolve({ orgId, principalId: id, memberId: id, kind: 'member' }),
+        authenticate: (id) =>
+          Promise.resolve({
+            orgId: id === platform ? PLATFORM_ORG_ID : orgId,
+            principalId: id,
+            memberId: id,
+            kind: 'member',
+          }),
         authorize: ({ principal, permission }) => {
           if (permission === 'budget.manage') {
             budgetChecks++;
@@ -1353,6 +1361,33 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         actualModel: 'gpt-5-codex-actual',
         reviewModel: 'gpt-review',
       };
+      const enrolledDeclaration = ExecutionNodeDeclarationSchema.parse({
+        name: 'test-node',
+        ownerMemberId: memberId,
+        teamIds: [teamId],
+        nodeVersion: '0.5.0',
+        labels: { node: '24' },
+        cachedRepos: [repo],
+        maxConcurrency: 1,
+        certFingerprint: certs.clientFingerprint,
+        enabledCallModes: ['team_api'],
+        executors: [
+          { executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false },
+          {
+            executor: 'agy',
+            version: '1.5.26',
+            personalSubscriptionLoggedIn: false,
+            models: [{ id: 'gemini-neon-medium', label: 'Gemini Neon (Medium)' }],
+          },
+          { executor: 'claude-code', version: '2.0.0', personalSubscriptionLoggedIn: false },
+        ],
+      });
+      await createEnvironmentRepository(createDatabaseService(pool, 'environment')).upsertNodeByCertFingerprint({
+        orgId: orgId,
+        declaration: enrolledDeclaration,
+        status: 'offline',
+        createdBy: enrolledDeclaration.ownerMemberId,
+      });
       const client = createNodeGrpcClient({
         orgId,
         target: '127.0.0.1:' + core.nodeGrpcServer!.getBoundPort(),
@@ -1362,27 +1397,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           clientKeyPem: certs.clientKeyPem,
           serverNameOverride: 'localhost',
         },
-        declaration: {
-          name: 'test-node',
-          ownerMemberId: memberId,
-          teamIds: [teamId],
-          nodeVersion: '0.5.0',
-          labels: { node: '24' },
-          cachedRepos: [repo],
-          maxConcurrency: 1,
-          certFingerprint: certs.clientFingerprint,
-          enabledCallModes: ['team_api'],
-          executors: [
-            { executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false },
-            {
-              executor: 'agy',
-              version: '1.5.26',
-              personalSubscriptionLoggedIn: false,
-              models: [{ id: 'gemini-neon-medium', label: 'Gemini Neon (Medium)' }],
-            },
-            { executor: 'claude-code', version: '2.0.0', personalSubscriptionLoggedIn: false },
-          ],
-        },
+        declaration: enrolledDeclaration,
         onFrameReceived(frame) {
           if (frame.kind === 'input_answer') {
             if (frame.payload.answer === 'review:' + commitSha) {

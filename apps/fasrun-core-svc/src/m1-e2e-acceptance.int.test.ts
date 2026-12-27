@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // Full M1 Dual-Host Control-Plane End-to-End Acceptance Test (SF-5 T018, D-15, D-16).
 // TC-ORCHESTRATION-010 (R-identity-001, R-connect-002, R-connect-003, R-orchestration-001, R-orchestration-004, R-orchestration-006, R-spec-006, R-spec-007, R-entry-003):
 // Real fasrun-connect-svc (no DB, local master key) + real fasrun-core-svc (PostgreSQL + DBOS + Stateless MCP 2026-07-28) + GitHubSimulator HTTP + SpecDrafterStub + PlannerStub:
@@ -172,12 +173,7 @@ describe('M1 Dual-Host Control-Plane End-to-End Acceptance (SF-5 T018)', () => {
     const orgId = newId('org');
     const projectId = 'proj-e2e-m1';
 
-    const platformAdmin = await directory.createMember({
-      orgId,
-      name: 'Platform Admin',
-      email: 'padmin@e2e.example',
-      actorId: 'system:e2e',
-    });
+    await platformMember(identityDb);
     const aliceTrigger = await directory.createMember({
       orgId,
       name: 'Alice',
@@ -195,16 +191,6 @@ describe('M1 Dual-Host Control-Plane End-to-End Acceptance (SF-5 T018)', () => {
       name: 'Carol Security',
       email: 'carol@e2e.example',
       actorId: 'system:e2e',
-    });
-
-    await authz.assignRole({
-      orgId,
-      memberId: platformAdmin.id,
-      roleCode: 'platform_admin',
-      scopeType: 'platform',
-      scopeRefId: 'plt_01J00000000000000000000001',
-      actorId: 'system:e2e',
-      requestId: newId('req'),
     });
     await authz.assignRole({
       orgId,

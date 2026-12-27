@@ -249,7 +249,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
 
     async listTeams(orgId) {
       return database.withOrg(orgId, async (tx) => {
-        const rows = await tx.select().from(team);
+        const rows = await tx.select().from(team).where(eq(team.orgId, orgId));
         return rows.map(toTeam);
       });
     },
@@ -274,7 +274,10 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
 
     async getMemberById(orgId, memberId) {
       return database.withOrg(orgId, async (tx) => {
-        const [row] = await tx.select().from(member).where(eq(member.id, memberId));
+        const [row] = await tx
+          .select()
+          .from(member)
+          .where(and(eq(member.orgId, orgId), eq(member.id, memberId)));
         return row ? toMember(row) : undefined;
       });
     },
@@ -301,7 +304,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
 
     async listMembers(orgId) {
       return database.withOrg(orgId, async (tx) => {
-        const rows = await tx.select().from(member);
+        const rows = await tx.select().from(member).where(eq(member.orgId, orgId));
         return rows.map(toMember);
       });
     },
@@ -345,7 +348,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
         const rows = await tx
           .select({ team })
           .from(teamMember)
-          .innerJoin(team, eq(teamMember.teamId, team.id))
+          .innerJoin(team, and(eq(teamMember.teamId, team.id), eq(teamMember.orgId, team.orgId)))
           .where(and(eq(teamMember.orgId, orgId), eq(teamMember.memberId, memberId)));
         return rows.map((r) => toTeam(r.team));
       });
@@ -356,7 +359,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
         const rows = await tx
           .select({ member })
           .from(teamMember)
-          .innerJoin(member, eq(teamMember.memberId, member.id))
+          .innerJoin(member, and(eq(teamMember.memberId, member.id), eq(teamMember.orgId, member.orgId)))
           .where(and(eq(teamMember.orgId, orgId), eq(teamMember.teamId, teamId)));
         return rows.map((r) => toMember(r.member));
       });

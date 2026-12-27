@@ -9,6 +9,7 @@ export {
   type VerifiedAgentToken,
 } from './authorization.js';
 export {
+  PLATFORM_ONLY_PERMISSIONS,
   APPROVAL_PERMISSIONS,
   BUILT_IN_PERMISSION_MATRIX,
   BUILT_IN_ROLE_CODES,

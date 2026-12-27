@@ -1,5 +1,6 @@
 // Permission-annotated HTTP routes for third-party plugin distribution, security-review SoD, approval,
 // lifecycle management, hierarchical config, and trusted publishers (SF-9 T001, D-1, R-platform-023).
+import { requirePlatformScope } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
   ApprovePluginRequestInputSchema,
@@ -283,6 +284,7 @@ export function registerPluginGovernanceRoutes(
   server.get(
     `${prefix}/platform/trusted-publishers`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'org.provision',
@@ -301,6 +303,7 @@ export function registerPluginGovernanceRoutes(
   server.post(
     `${prefix}/platform/trusted-publishers`,
     {
+      preHandler: requirePlatformScope,
       config: {
         fasrunAuth: {
           permission: 'org.provision',

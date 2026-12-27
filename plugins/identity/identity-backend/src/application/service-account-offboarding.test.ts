@@ -451,16 +451,23 @@ describe('TC-ID-001 Service Accounts: ownership, token rotation/revocation, inte
     expect(await service.getServiceAccount(orgId, sa.id)).toEqual(sa);
     expect(await service.listServiceAccounts(orgId, { scopeType: 'team', scopeRefId: teamId })).toHaveLength(1);
 
-    // Reject approval scopes on token issuance
-    await expect(
-      service.issueToken({
-        orgId,
-        serviceAccountId: sa.id,
-        payload: { scopes: ['pr.merge'], expiresInDays: 30 },
-        actorId,
-        requestId: 'req-3',
-      }),
-    ).rejects.toMatchObject({ code: ErrorCodes.VALIDATION_FAILED });
+    for (const forbidden of [
+      'pr.merge',
+      '*',
+      'org.provision',
+      'platform.upgrade',
+      'telemetry.manage',
+      'platform.backup_view',
+    ])
+      await expect(
+        service.issueToken({
+          orgId,
+          serviceAccountId: sa.id,
+          payload: { scopes: [forbidden], expiresInDays: 30 },
+          actorId,
+          requestId: 'req-3',
+        }),
+      ).rejects.toMatchObject({ code: ErrorCodes.VALIDATION_FAILED });
 
     // Issue valid scoped token
     const issued = await service.issueToken({
@@ -718,10 +725,14 @@ describe('TC-ID-001 Service Accounts: ownership, token rotation/revocation, inte
           actorId,
           requestId: `req-authz-${roleCode}`,
         }),
-      ).rejects.toMatchObject({
-        code: ErrorCodes.VALIDATION_FAILED,
-        details: { problemCode: 'identity.service_account_human_role_forbidden' },
-      });
+      ).rejects.toMatchObject(
+        roleCode.startsWith('platform_')
+          ? { code: ErrorCodes.FORBIDDEN }
+          : {
+              code: ErrorCodes.VALIDATION_FAILED,
+              details: { problemCode: 'identity.service_account_human_role_forbidden' },
+            },
+      );
     }
 
     // Non-human role passes assertAssignableRole
@@ -767,7 +778,7 @@ describe('TC-ID-001 Service Accounts: ownership, token rotation/revocation, inte
 
     expect(events.filter((e) => e.action === 'identity.service_account_interactive_login_denied')).toHaveLength(2);
     expect(events.filter((e) => e.action === 'identity.service_account_human_role_denied')).toHaveLength(
-      HUMAN_ONLY_ROLES.length * 2,
+      HUMAN_ONLY_ROLES.length + HUMAN_ONLY_ROLES.filter((r) => !r.startsWith('platform_')).length,
     );
   });
 });
@@ -1236,36 +1247,14 @@ describe('TC-ID-002 Five-Step Member Offboarding, Directory Sync & Admin HTTP Ro
     expect(createMemRes.statusCode).toBe(201);
     const createdMemberId = createMemRes.json<{ member: Member }>().member.id;
 
-    // Assign role + SoD conflict
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/identity/v1/roles/assign',
-          payload: {
-            memberId: createdMemberId,
-            roleCode: 'platform_admin',
-            scopeType: 'platform',
-            scopeRefId: 'platform',
-          },
-        })
-      ).statusCode,
-    ).toBe(201);
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: '/api/identity/v1/roles/assign',
-          payload: {
-            memberId: createdMemberId,
-            roleCode: 'platform_auditor',
-            scopeType: 'platform',
-            scopeRefId: 'platform',
-          },
-        })
-      ).statusCode,
-    ).toBe(409);
-
+    for (const roleCode of ['platform_admin', 'platform_auditor']) {
+      const denied = await app.inject({
+        method: 'POST',
+        url: '/api/identity/v1/roles/assign',
+        payload: { memberId: createdMemberId, roleCode, scopeType: 'platform', scopeRefId: 'platform' },
+      });
+      expect(denied.statusCode).toBe(403);
+    }
     // Service account routes
     const createSaRes = await app.inject({
       method: 'POST',

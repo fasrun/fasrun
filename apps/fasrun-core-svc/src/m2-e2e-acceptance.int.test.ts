@@ -1,3 +1,5 @@
+import { createEnvironmentRepository } from '@fasrun/plugin-environment-backend';
+import { ExecutionNodeDeclarationSchema } from '@fasrun/plugin-environment-common';
 // Full M2 Three-Host End-to-End Acceptance Test (SF-6 T012, D-1..D-11, R-environment-001..006, R-connect-005..006, R-spec-008, R-orchestration-008..009).
 // TC-DSP-008: Three-host end-to-end execution lifecycle:
 //   Real fasrun-core-svc (PostgreSQL + mTLS gRPC server from inline PEM env vars + version policy)
@@ -477,6 +479,12 @@ describe('M2 Three-Host Full End-to-End Acceptance (SF-6 T012)', () => {
     // 4) Identity, RBAC & Org Setup (Alice triggers, Bob reviews, Carol approves merge)
     // -------------------------------------------------------------------------
     const identityDb = createDatabaseService(appPool, 'identity');
+    await createIdentityDirectoryRepository(identityDb).createOrganization({
+      id: orgId,
+      name: 'Test',
+      slug: 'm2-test',
+      createdBy: 'sys',
+    });
     const directory = createDirectoryService({ repository: createIdentityDirectoryRepository(identityDb), audit });
     const authRepo = createAuthorizationRepository(identityDb);
     const authService = createAuthorizationService({ repository: authRepo, audit });
@@ -569,24 +577,31 @@ describe('M2 Three-Host Full End-to-End Acceptance (SF-6 T012)', () => {
     nodeBackends.push(nodeBackend);
     await nodeBackend.start();
 
+    const enrolledDeclaration = ExecutionNodeDeclarationSchema.parse({
+      name: 'node-t012-runner',
+      ownerMemberId: bob.id,
+      teamIds: [teamId],
+      nodeVersion: '0.5.0',
+      executors: [
+        { executor: 'claude-code', version: '2.1.0', personalSubscriptionLoggedIn: false },
+        { executor: 'agy', version: '1.2.0', personalSubscriptionLoggedIn: false },
+      ],
+      enabledCallModes: ['team_api'],
+      labels: { os: 'linux', runtime: 'node24' },
+      cachedRepos: [repo],
+      maxConcurrency: 2,
+      certFingerprint: mtls.clientFingerprint,
+    });
+    await createEnvironmentRepository(createDatabaseService(appPool, 'environment')).upsertNodeByCertFingerprint({
+      orgId: orgId,
+      declaration: enrolledDeclaration,
+      status: 'offline',
+      createdBy: enrolledDeclaration.ownerMemberId,
+    });
     const nodeClient = createNodeGrpcClient({
       target: `127.0.0.1:${String(grpcPort!)}`,
       orgId,
-      declaration: {
-        name: 'node-t012-runner',
-        ownerMemberId: bob.id,
-        teamIds: [teamId],
-        nodeVersion: '0.5.0',
-        executors: [
-          { executor: 'claude-code', version: '2.1.0', personalSubscriptionLoggedIn: false },
-          { executor: 'agy', version: '1.2.0', personalSubscriptionLoggedIn: false },
-        ],
-        enabledCallModes: ['team_api'],
-        labels: { os: 'linux', runtime: 'node24' },
-        cachedRepos: [repo],
-        maxConcurrency: 2,
-        certFingerprint: mtls.clientFingerprint,
-      },
+      declaration: enrolledDeclaration,
       tls: {
         caCertPem: Buffer.from(mtls.caCertPem, 'utf8'),
         clientCertPem: mtls.clientCertPem,

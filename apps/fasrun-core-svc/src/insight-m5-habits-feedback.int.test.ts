@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // Real PostgreSQL RLS + CoreHost E2E tests for SF-9 T007 M5 usage habits, 7/30d retention, 5-stage funnel, multi-dimensional attribution, lightweight work feedback, and B13-B15 personal workbench APIs (D-7, R-insight-005, TC-INS-003, TC-INS-004).
 import { fileURLToPath } from 'node:url';
 import {
@@ -7,7 +8,7 @@ import {
   runMigrations,
 } from '@fasrun/backend-defaults';
 import type { AuthService } from '@fasrun/backend-plugin-api';
-import { newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import { newId } from '@fasrun/contracts-core';
 import {
   createAuthorizationRepository,
   createAuthzService,
@@ -126,14 +127,7 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
       externalSubject: 'sub-xu-m5',
       createdBy: 'sys',
     });
-    const purePlatformAdmin = await directoryRepo.createMember({
-      orgId: orgA.id,
-      name: '平台管理员',
-      email: 'plat@xinghe.test',
-      source: 'local',
-      externalSubject: 'sub-plat-m5',
-      createdBy: 'sys',
-    });
+    const purePlatformAdmin = await platformMember(identityDb);
     const orgBAdmin = await directoryRepo.createMember({
       orgId: orgB.id,
       name: '天枢管理员',
@@ -199,15 +193,6 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
       requestId: newId('req'),
     });
     await authz.assignRole({
-      orgId: orgA.id,
-      memberId: purePlatformAdmin.id,
-      roleCode: 'platform_admin',
-      scopeType: 'platform',
-      scopeRefId: PLATFORM_ORG_ID,
-      actorId: 'sys',
-      requestId: newId('req'),
-    });
-    await authz.assignRole({
       orgId: orgB.id,
       memberId: orgBAdmin.id,
       roleCode: 'org_admin',
@@ -222,7 +207,7 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
       ['tok-team-lead', { orgId: orgA.id, memberId: productLead.id }],
       ['tok-member-lu', { orgId: orgA.id, memberId: productMember.id }],
       ['tok-member-xu', { orgId: orgA.id, memberId: securityMember.id }],
-      ['tok-platform-admin', { orgId: orgA.id, memberId: purePlatformAdmin.id }],
+      ['tok-platform-admin', { orgId: purePlatformAdmin.orgId, memberId: purePlatformAdmin.id }],
       ['tok-orgb-admin', { orgId: orgB.id, memberId: orgBAdmin.id }],
     ]);
 

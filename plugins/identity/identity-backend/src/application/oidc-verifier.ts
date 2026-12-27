@@ -116,6 +116,7 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
         principalId: memberId ?? payload.sub,
         orgId,
         kind: 'member',
+        credentialKind: 'oidc',
         ...(memberId ? { memberId } : {}),
         ...(clientName ? { clientName } : {}),
         ...(actorDisplay ? { actorDisplay } : {}),

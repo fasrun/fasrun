@@ -41,7 +41,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 const run = promisify(execFile);
 
 // Only the public key crosses the network. The issuer controls the entire certificate profile.
-async function sign(options: JoinOptions, publicKey: string) {
+async function sign(options: JoinOptions, publicKey: string, orgId: string) {
   const dir = await mkdtemp(join(tmpdir(), 'fasrun-enroll-'));
   try {
     const pub = join(dir, 'node.pub'),
@@ -60,7 +60,7 @@ async function sign(options: JoinOptions, publicKey: string) {
         '-force_pubkey',
         pub,
         '-subj',
-        '/CN=frn-join-' + serial,
+        '/CN=frn-join-' + serial + '/OU=' + orgId,
         '-set_serial',
         '0x' + serial,
         '-days',
@@ -151,7 +151,8 @@ export function createNodeEnrollment(server: FastifyInstance, options: JoinOptio
       const { orgId, memberId } = grant;
       const allowed = await options.allowedTeams(orgId, memberId);
       if (!grant.teamIds.every((id) => allowed.includes(id))) return reply.code(403).send();
-      const certificate = await sign(options, pem);
+      if (!/^org_[A-Za-z0-9_-]+$/.test(orgId)) throw new Error('Invalid enrollment organization');
+      const certificate = await sign(options, pem, orgId);
       const declaration = { ...parsed.data, certFingerprint: computePemCertFingerprint256(certificate) };
       const node = await options.repository.upsertNodeByCertFingerprint({
         orgId,

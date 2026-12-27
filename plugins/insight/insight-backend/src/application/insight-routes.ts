@@ -1,3 +1,4 @@
+import { requirePlatformScope } from '@fasrun/backend-defaults';
 // Permission-filtered HTTP routes for insight traces, gate metrics, customer usage insights (C13), and 3-level product telemetry (C14) (SF-7 T007, SF-8 T007, D-7, R-insight-002, R-insight-003, R-insight-004).
 import { parseDisplayCode, ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type {
@@ -433,9 +434,12 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const actorId = principal.memberId ?? principal.principalId;
+          const claimed = (request.body as { orgId?: unknown } | null)?.orgId;
+          if (claimed !== undefined && claimed !== principal.orgId)
+            return reply.code(403).send({ code: 'identity.scope_forbidden' });
           const rawBody =
             request.body && typeof request.body === 'object' && !Array.isArray(request.body)
-              ? { orgId: principal.orgId, ...(request.body as Record<string, unknown>) }
+              ? { ...(request.body as Record<string, unknown>), orgId: principal.orgId }
               : request.body;
           const record = await telemetryService.recordProductEvent(rawBody, actorId);
           return reply.status(201).send(record);
@@ -448,6 +452,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
     server.get(
       `${prefix}/platform/telemetry`,
       {
+        preHandler: requirePlatformScope,
         config: {
           fasrunAuth: {
             permission: 'telemetry.manage',
@@ -470,6 +475,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
     server.put(
       `${prefix}/platform/telemetry`,
       {
+        preHandler: requirePlatformScope,
         config: {
           fasrunAuth: {
             permission: 'telemetry.manage',
@@ -497,6 +503,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
     server.post(
       `${prefix}/platform/telemetry/preview`,
       {
+        preHandler: requirePlatformScope,
         config: {
           fasrunAuth: {
             permission: 'telemetry.manage',
@@ -523,6 +530,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
     server.post(
       `${prefix}/platform/telemetry/send`,
       {
+        preHandler: requirePlatformScope,
         config: {
           fasrunAuth: {
             permission: 'telemetry.manage',
@@ -551,6 +559,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
     server.get(
       `${prefix}/platform/telemetry/reports`,
       {
+        preHandler: requirePlatformScope,
         config: {
           fasrunAuth: {
             permission: 'telemetry.manage',

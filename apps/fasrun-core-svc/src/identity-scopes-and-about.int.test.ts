@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // PostgreSQL RLS + CoreHost integration tests for scope switcher, per-request withOrg isolation, and B20 About Fasrun (SF-7 T002, D-2, R-identity-006.S2, TC-PRF-002).
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -166,23 +167,8 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       requestId: newId('req'),
     });
 
-    // Also create a platform_auditor member in Org A to confirm ANY authenticated role can read B20 /about.
-    const auditorA = await directoryRepo.createMember({
-      orgId: orgA.id,
-      name: '审计员周明',
-      email: 'auditor@orga.test',
-      externalSubject: 'oidc-sub-auditor',
-      createdBy: 'system:test',
-    });
-    await authz.assignRole({
-      orgId: orgA.id,
-      memberId: auditorA.id,
-      roleCode: 'platform_auditor',
-      scopeType: 'organization',
-      scopeRefId: orgA.id,
-      actorId: 'system:test',
-      requestId: newId('req'),
-    });
+    // Also create a platform_auditor in the platform organization to confirm ANY authenticated role can read B20 /about.
+    const auditorA = await platformMember(identityDb, 'platform_auditor');
 
     const baseAuthProvider = createIdentityAuthProvider({ authzService: authz });
     const testAuth: AuthService = {
@@ -199,7 +185,7 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
           return Promise.resolve({
             principalId: auditorA.id,
             memberId: auditorA.id,
-            orgId: orgA.id,
+            orgId: auditorA.orgId,
             kind: 'member',
           });
         }
@@ -627,6 +613,7 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       certificate: string;
       declaration: ExecutionNodeDeclaration;
     }>();
+    expect(new X509Certificate(record.certificate).subject.split('\n')).toContain('OU=' + orgB.id);
     expect(record.declaration).toMatchObject({ ownerMemberId: aliceB.id, teamIds: [teamB.id] });
     const connection = {
       orgId: orgB.id,
@@ -642,7 +629,7 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     const other = createNodeGrpcClient({ ...connection, orgId: orgA.id, autoReconnect: false });
     try {
       await other.start();
-      await expect(other.waitForConnected(2000)).rejects.toThrow(/enrollment/);
+      await expect(other.waitForConnected(2000)).rejects.toThrow(/enrollment|organization/);
     } finally {
       await other.stop();
     }

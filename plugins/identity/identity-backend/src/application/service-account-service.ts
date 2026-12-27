@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  PLATFORM_ONLY_PERMISSIONS,
   APPROVAL_PERMISSIONS,
   CreateServiceAccountInputSchema,
   isHumanOnlyRole,
@@ -51,6 +52,12 @@ export function parseOrgIdFromServiceAccountToken(plaintextToken: string): strin
 
 function validateServiceAccountScopes(scopes: readonly string[]): readonly string[] {
   const unique = [...new Set(scopes.map((s) => s.trim()).filter(Boolean))];
+  if (unique.some((scope) => scope === '*' || PLATFORM_ONLY_PERMISSIONS.has(scope)))
+    throw new FasrunError(
+      ErrorCodes.VALIDATION_FAILED,
+      'Wildcard and platform scopes cannot be issued to service accounts',
+      { problemCode: 'identity.service_account_scope_forbidden' },
+    );
   const forbidden = unique.filter((scope) => APPROVAL_PERMISSIONS.has(scope));
   if (forbidden.length > 0) {
     throw new FasrunError(
@@ -329,6 +336,10 @@ export function createServiceAccountService(options: CreateServiceAccountService
       }
 
       if (verifyOptions?.requiredScope) {
+        if (verifyOptions.requiredScope === '*' || PLATFORM_ONLY_PERMISSIONS.has(verifyOptions.requiredScope))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid service account scope', {
+            problemCode: 'identity.service_account_scope_denied',
+          });
         if (APPROVAL_PERMISSIONS.has(verifyOptions.requiredScope)) {
           throw new FasrunError(
             ErrorCodes.FORBIDDEN,

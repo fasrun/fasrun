@@ -244,7 +244,14 @@ export function registerEntryAssistantRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
+        if ((request.body as { chatType?: string } | null)?.chatType === 'group')
+          return reply.code(403).send({ code: 'identity.scope_forbidden' });
         const payload = FeishuQaRequestInputSchema.parse(request.body);
+        if (
+          payload.senderMemberId !== (principal.memberId ?? principal.principalId) ||
+          payload.participantMemberIds.length
+        )
+          return reply.code(403).send({ code: 'identity.scope_forbidden' });
         const result = await svc.answerFeishuQuestion({
           orgId: principal.orgId,
           payload,

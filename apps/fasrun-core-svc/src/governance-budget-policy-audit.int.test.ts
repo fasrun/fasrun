@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // Real PostgreSQL RLS + CoreHost integration tests for governance hierarchical budgets, dual-control security policies, and audit query/verify/export (SF-8 T001, D-1, R-governance-001..003, TC-SEC-012, TC-SEC-013, TC-SEC-014).
 import { fileURLToPath } from 'node:url';
 import {
@@ -112,18 +113,8 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       email: 'sec2@gov.test',
       createdBy: 'sys',
     });
-    const platAdmin = await directoryRepo.createMember({
-      orgId: orgA.id,
-      name: '平管',
-      email: 'platadmin@gov.test',
-      createdBy: 'sys',
-    });
-    const platAuditor = await directoryRepo.createMember({
-      orgId: orgA.id,
-      name: '平审',
-      email: 'platau@gov.test',
-      createdBy: 'sys',
-    });
+    const platAdmin = await platformMember(identityDb);
+    const platAuditor = await platformMember(identityDb, 'platform_auditor');
 
     for (const [memberId, roleCode, scopeType, scopeRefId] of [
       [budgetAdmin.id, 'budget_admin', 'organization', orgA.id],
@@ -132,8 +123,6 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       [teamLead.id, 'team_lead', 'organization', orgA.id],
       [secAdmin1.id, 'security_admin', 'organization', orgA.id],
       [secAdmin2.id, 'security_admin', 'organization', orgA.id],
-      [platAdmin.id, 'platform_admin', 'platform', PLATFORM_AUDIT_ORG_ID],
-      [platAuditor.id, 'platform_auditor', 'platform', PLATFORM_AUDIT_ORG_ID],
     ] as const) {
       await authz.assignRole({
         orgId: orgA.id,
@@ -149,12 +138,12 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     // TC-SEC-014: platform_admin cannot simultaneously hold platform_auditor (SoD rejection!)
     await expect(
       authz.assignRole({
-        orgId: orgA.id,
+        orgId: platAdmin.orgId,
         memberId: platAdmin.id,
         roleCode: 'platform_auditor',
         scopeType: 'platform',
         scopeRefId: PLATFORM_AUDIT_ORG_ID,
-        actorId: 'sys',
+        actorId: platAdmin.id,
         requestId: newId('req'),
       }),
     ).rejects.toThrow(/separation|platform_admin|platform_auditor/i);
@@ -226,7 +215,12 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
         };
         const memberId = map[token];
         if (!memberId) return Promise.reject(new Error('invalid token'));
-        return Promise.resolve({ principalId: memberId, memberId, orgId: orgA.id, kind: 'member' });
+        return Promise.resolve({
+          principalId: memberId,
+          memberId,
+          orgId: memberId === platAuditor.id ? platAuditor.orgId : orgA.id,
+          kind: 'member',
+        });
       },
       ...(baseAuth.authorize ? { authorize: (i) => baseAuth.authorize!(i) } : {}),
     };

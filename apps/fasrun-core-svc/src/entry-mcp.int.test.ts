@@ -94,21 +94,12 @@ async function setupMcpStack() {
     requestId: newId('req'),
   });
 
-  // Security admin Bob in Org A (has platform_admin + org_admin for admin revoke tool).
+  // Security admin Bob in Org A (has org_admin for admin revoke tool).
   const bobAdmin = await directory.createMember({
     orgId: orgA,
     name: 'Bob',
     email: 'bob@org-a.example',
     actorId: 'system:test',
-  });
-  await authz.assignRole({
-    orgId: orgA,
-    memberId: bobAdmin.id,
-    roleCode: 'platform_admin',
-    scopeType: 'organization',
-    scopeRefId: orgA,
-    actorId: 'system:test',
-    requestId: newId('req'),
   });
   await authz.assignRole({
     orgId: orgA,

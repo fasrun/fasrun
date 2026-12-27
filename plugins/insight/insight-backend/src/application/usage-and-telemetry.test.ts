@@ -727,7 +727,7 @@ describe('insight HTTP routes for C13 usage insights & C14 product telemetry', (
         request.fasrunPrincipal = {
           principalId: 'mem_test',
           memberId: XINGHE_MEMBER_IDS.chenMingyuan,
-          orgId: XINGHE_ORG_ID,
+          orgId: request.url.includes('/platform/') ? PLATFORM_ORG_ID : XINGHE_ORG_ID,
           kind: 'member',
           scopes: ['*'],
         };

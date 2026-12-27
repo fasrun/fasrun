@@ -435,6 +435,21 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     const orgId = orgA.id,
       teamId = teamAlpha.id,
       actorId = teamLead.id;
+    for (const chatType of ['p2p', 'group']) {
+      const spoof = await server.inject({
+        method: 'POST',
+        url: '/api/entry/v1/assistant/feishu-qa',
+        headers,
+        payload: {
+          chatType,
+          chatId: 'chat',
+          senderMemberId: chatType === 'group' ? actorId : 'another-member',
+          participantMemberIds: chatType === 'group' ? ['another-member'] : [],
+          question: '状态？',
+        },
+      });
+      expect(spoof.statusCode).toBe(403);
+    }
     const send = async (message: string, workId?: string) => {
       const r = await server.inject({
         method: 'POST',

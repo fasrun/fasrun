@@ -173,15 +173,6 @@ async function setupCoreStack() {
     actorId: 'system:test',
     requestId: newId('req'),
   });
-  await authz.assignRole({
-    orgId: org.id,
-    memberId: orgAdmin.id,
-    roleCode: 'platform_admin',
-    scopeType: 'organization',
-    scopeRefId: org.id,
-    actorId: 'system:test',
-    requestId: newId('req'),
-  });
 
   const tokenMap = new Map<string, AuthenticatedPrincipal>([
     [

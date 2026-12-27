@@ -6,9 +6,14 @@ import { Writable } from 'node:stream';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { pino } from 'pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createCoreHost, type CoreHost } from './host.js';
+import { assertNonBypassRls, createCoreHost, type CoreHost } from './host.js';
 import { ulid } from './http.js';
 
+it('fails closed for privileged or unverifiable PostgreSQL roles', () => {
+  for (const role of [undefined, { rolsuper: true, rolbypassrls: false }, { rolsuper: false, rolbypassrls: true }])
+    expect(() => assertNonBypassRls(role)).toThrow(/NOBYPASSRLS/);
+  expect(() => assertNonBypassRls({ rolsuper: false, rolbypassrls: false })).not.toThrow();
+});
 function captureLogger() {
   const lines: string[] = [];
   const stream = new Writable({
@@ -42,6 +47,16 @@ describe('fasrun-core-svc with a database (R-platform-004)', () => {
     await database?.stop();
   });
 
+  it('rejects a privileged database connection before the Core listener starts', async () => {
+    const host = createCoreHost({
+      env: { FASRUN_CORE_DATABASE_URL: databaseUrl },
+      verifyNonBypassRls: true,
+      logger: captureLogger().logger,
+    });
+    hosts.push(host);
+    await expect(host.backend.start()).rejects.toThrow(/NOBYPASSRLS/);
+    expect(host.backend.server.server.listening).toBe(false);
+  });
   it('TC-PLATFORM-010 /readyz returns 200 when the database can be reached', async () => {
     const host = await start(databaseUrl);
     const response = await host.backend.server.inject({ method: 'GET', url: '/readyz' });

@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // Real PostgreSQL RLS + CoreHost integration tests for C13 customer usage insights and C14 3-level product telemetry (SF-8 T007, D-7, R-insight-003, R-insight-004, TC-INS-001, TC-INS-002).
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -131,14 +132,7 @@ describe('Customer Usage Insights & 3-Level Product Telemetry with Real PostgreS
       externalSubject: 'sub-zhou',
       createdBy: 'sys',
     });
-    const purePlatformAdmin = await directoryRepo.createMember({
-      orgId: orgA.id,
-      name: '平台管理员',
-      email: 'plat@xinghe.test',
-      source: 'local',
-      externalSubject: 'sub-plat',
-      createdBy: 'sys',
-    });
+    const purePlatformAdmin = await platformMember(identityDb);
     const orgBAdmin = await directoryRepo.createMember({
       orgId: orgB.id,
       name: '天枢管理员',
@@ -174,15 +168,6 @@ describe('Customer Usage Insights & 3-Level Product Telemetry with Real PostgreS
       requestId: 'seed_2',
     });
     await authz.assignRole({
-      orgId: orgA.id,
-      memberId: purePlatformAdmin.id,
-      roleCode: 'platform_admin',
-      scopeType: 'platform',
-      scopeRefId: PLATFORM_ORG_ID,
-      actorId: 'sys',
-      requestId: 'seed_3',
-    });
-    await authz.assignRole({
       orgId: orgB.id,
       memberId: orgBAdmin.id,
       roleCode: 'org_admin',
@@ -195,7 +180,7 @@ describe('Customer Usage Insights & 3-Level Product Telemetry with Real PostgreS
     const tokenMap: Record<string, { memberId: string; orgId: string }> = {
       'tok-org-admin': { memberId: orgAdmin.id, orgId: orgA.id },
       'tok-product-lead': { memberId: productLead.id, orgId: orgA.id },
-      'tok-platform-admin': { memberId: purePlatformAdmin.id, orgId: orgA.id },
+      'tok-platform-admin': { memberId: purePlatformAdmin.id, orgId: purePlatformAdmin.orgId },
       'tok-orgb-admin': { memberId: orgBAdmin.id, orgId: orgB.id },
     };
 
@@ -395,6 +380,12 @@ describe('Customer Usage Insights & 3-Level Product Telemetry with Real PostgreS
     expect((badEventRes.json as { code: string }).code).toBe('insight.product_event_text_forbidden');
 
     // 2. Valid whitelisted event persists; DB trigger blocks UPDATE/DELETE; RLS blocks cross-org reads.
+    const forgedEvent = await api('tok-org-admin', 'POST', '/api/insight/v1/product-events', {
+      eventName: 'work.completed',
+      actorId: orgAdmin.id,
+      orgId: purePlatformAdmin.orgId,
+    });
+    expect(forgedEvent.status).toBe(403);
     const goodEventRes = await api('tok-org-admin', 'POST', '/api/insight/v1/product-events', {
       eventName: 'work.completed',
       actorId: orgAdmin.id,

@@ -1,7 +1,8 @@
 // Deterministic 14-role RBAC evaluator, hierarchical scope inheritance, separation of duties, and AuthzService (SF-5 T005, D-4, R-identity-003, TC-SEC-002).
 import type { AuditService } from '@fasrun/backend-plugin-api';
-import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
+  PLATFORM_ONLY_PERMISSIONS,
   APPROVAL_PERMISSIONS,
   BUILT_IN_PERMISSION_MATRIX,
   isHumanOnlyRole,
@@ -69,7 +70,14 @@ export function assignmentCoversScope(
     readonly scope?: AuthzCheckRequest['scope'];
   },
 ): boolean {
-  if (assignment.revokedAt !== null) return false;
+  if (assignment.revokedAt !== null || assignment.orgId !== target.orgId) return false;
+  if (
+    (assignment.scopeType === 'platform' ||
+      assignment.roleCode === 'platform_admin' ||
+      assignment.roleCode === 'platform_auditor') &&
+    (target.orgId !== PLATFORM_ORG_ID || assignment.scopeType !== 'platform')
+  )
+    return false;
   switch (assignment.scopeType) {
     case 'platform':
       return !target.scope?.platformId || assignment.scopeRefId === target.scope.platformId;
@@ -231,6 +239,8 @@ export function evaluateAuthz(input: {
     };
   }
 
+  if (request.orgId !== PLATFORM_ORG_ID && PLATFORM_ONLY_PERMISSIONS.has(request.permission))
+    return { allowed: false, permission: request.permission, matchedRule: 'identity.platform_scope_required' };
   const dynamicDomains = resolveDynamicDomains(request.principalId, request.resource);
   const matchingRules = rules.filter((r) => r.enabled && r.permission === request.permission);
   const resolver = input.conditionResolver ?? DEFAULT_CONDITION_RESOLVER;
@@ -292,6 +302,32 @@ export function createAuthzService(options: {
   const clock = options.clock ?? (() => new Date());
   return {
     async assignRole(input) {
+      const platform =
+        input.scopeType === 'platform' || input.roleCode === 'platform_admin' || input.roleCode === 'platform_auditor';
+      if (platform || (input.scopeType === 'organization' && input.scopeRefId !== input.orgId)) {
+        const allowed =
+          platform &&
+          input.orgId === PLATFORM_ORG_ID &&
+          input.scopeType === 'platform' &&
+          (await options.repository.listActiveRoleAssignments(PLATFORM_ORG_ID, input.actorId)).some(
+            (a) => a.scopeType === 'platform' && a.roleCode === 'platform_admin' && a.revokedAt === null,
+          );
+        if (!allowed) {
+          await options.audit.record(
+            { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+            'identity.role_assignment_denied_platform_escalation',
+            {
+              memberId: input.memberId,
+              roleCode: input.roleCode,
+              scopeType: input.scopeType,
+              scopeRefId: input.scopeRefId,
+            },
+          );
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Role assignment outside authorized scope', {
+            problemCode: 'identity.scope_forbidden',
+          });
+        }
+      }
       if (input.memberId.startsWith('sac_') && isHumanOnlyRole(input.roleCode)) {
         await options.audit.record(
           { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },

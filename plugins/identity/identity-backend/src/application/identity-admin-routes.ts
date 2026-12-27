@@ -1,5 +1,6 @@
 // Permission-annotated HTTP routes for member/role management, directory sync, service accounts, and 5-step offboarding (SF-8 T002, D-2, R-identity-007).
-import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import type { AuditService, AuthenticatedPrincipal } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   AssignRoleInputSchema,
   ConfirmExternalLinkInputSchema,
@@ -24,6 +25,12 @@ import type { IdentityDirectoryRepository } from '../infrastructure/directory-re
 export interface RegisterIdentityAdminRoutesOptions {
   readonly prefix?: string;
   readonly directoryRepository: IdentityDirectoryRepository;
+  readonly audit?: AuditService;
+  readonly authorizeAssignment?: (
+    principal: AuthenticatedPrincipal,
+    permission: 'member.manage' | 'org.provision',
+  ) => Promise<boolean>;
+  readonly isPlatformAdmin?: (actorId: string) => Promise<boolean>;
   readonly authzService: AuthzService;
   readonly serviceAccountService: ServiceAccountService;
   readonly memberOffboardingService: MemberOffboardingService;
@@ -174,7 +181,8 @@ export function registerIdentityAdminRoutes(
     {
       config: {
         fasrunAuth: {
-          permission: 'member.manage',
+          // The host checks the target-specific permission after validating the assignment.
+          permission: options.authorizeAssignment ? 'authenticated' : 'member.manage',
           risk: { readOnly: false, destructive: false, idempotent: true },
           summary: 'Assign a built-in role with separation-of-duties and service-account human-role enforcement',
         },
@@ -187,6 +195,44 @@ export function registerIdentityAdminRoutes(
         const payload = AssignRoleInputSchema.parse(request.body);
         const actorId = principal.memberId ?? principal.principalId;
         const requestId = String(request.headers['x-request-id'] ?? newId('req'));
+        const platform =
+          payload.scopeType === 'platform' ||
+          payload.roleCode === 'platform_admin' ||
+          payload.roleCode === 'platform_auditor';
+        if (
+          (platform &&
+            (principal.orgId !== PLATFORM_ORG_ID ||
+              payload.scopeType !== 'platform' ||
+              !(await options.isPlatformAdmin?.(actorId)))) ||
+          (payload.scopeType === 'organization' && payload.scopeRefId !== principal.orgId)
+        ) {
+          await options.audit?.record(
+            { orgId: principal.orgId, actorId, requestId },
+            'identity.role_assignment_denied_platform_escalation',
+            {
+              memberId: payload.memberId,
+              scopeType: payload.scopeType,
+              scopeRefId: payload.scopeRefId,
+              roleCode: payload.roleCode,
+            },
+          );
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Role assignment outside authorized scope', {
+            problemCode: 'identity.scope_forbidden',
+          });
+        }
+        if (
+          options.authorizeAssignment &&
+          !(await options.authorizeAssignment(principal, platform ? 'org.provision' : 'member.manage'))
+        ) {
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Missing role assignment permission', {
+            problemCode: 'identity.forbidden',
+          });
+        }
+        if (platform && !(await options.directoryRepository.getMemberById(principal.orgId, payload.memberId))) {
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid platform member', {
+            problemCode: 'identity.scope_forbidden',
+          });
+        }
         if (payload.memberId.startsWith('sac_')) {
           await options.serviceAccountService.assertAssignableRole({
             orgId: principal.orgId,

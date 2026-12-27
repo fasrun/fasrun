@@ -1,3 +1,5 @@
+import { createIdentityDirectoryRepository } from '@fasrun/plugin-identity-backend';
+import { createDatabaseService } from '@fasrun/backend-defaults';
 // End-to-end PostgreSQL + RLS + Core + Connect Gateway + Simulator integration tests for SF-9 T005 (R-connect-009, TC-EXT-001, TC-EXT-002).
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +66,19 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
   beforeAll(async () => {
     db = await createTestDatabase(inject('fasrunPostgres'));
     await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+    const tenantPool = new pg.Pool({ connectionString: db.appUrl });
+    try {
+      const directory = createIdentityDirectoryRepository(createDatabaseService(tenantPool, 'identity'));
+      for (const id of [orgId, otherOrgId])
+        await directory.createOrganization({
+          id,
+          name: id,
+          slug: id.toLowerCase().replace('_', '-'),
+          createdBy: 'sys',
+        });
+    } finally {
+      await tenantPool.end();
+    }
     storageDir = mkdtempSync(join(tmpdir(), 'fasrun-t005-storage-'));
 
     externalCheckSim = await createExternalCheckSimulator({

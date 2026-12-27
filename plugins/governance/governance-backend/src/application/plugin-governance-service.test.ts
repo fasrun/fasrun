@@ -1,3 +1,4 @@
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 // Unit tests for PluginGovernanceService: compatibility, permission diff, security-review SoD, approval,
 // trusted publisher in_process guard, hierarchical config resolution, and lifecycle rollback (SF-9 T001, D-1, R-platform-023.S2, TC-PLG-007).
 import type { AuditService } from '@fasrun/backend-plugin-api';
@@ -432,6 +433,7 @@ describe('TC-PLG-007 PluginGovernanceService SoD, trusted publishers, config hie
       if (activeActor) {
         (request as unknown as { fasrunPrincipal?: unknown }).fasrunPrincipal = {
           ...activeActor,
+          orgId: request.url.includes('/platform/') ? PLATFORM_ORG_ID : activeActor.orgId,
           principalType: 'user',
           roles: ['org_admin'],
         };

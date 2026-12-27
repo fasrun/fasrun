@@ -1,3 +1,4 @@
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 // Unit tests for 14 built-in roles, 2.17 permission matrix, hierarchical inheritance, dynamic domains & SoD (SF-5 T005, D-4).
 // TC-SEC-002 — 14 built-in roles × 2.17 permission matrix, dynamic domains, additional checks & separation of duties.
 // TC-IDENTITY-007 — R-identity-003.S1: 14 built-in roles matrix & downward scope inheritance.
@@ -59,17 +60,22 @@ describe('14 built-in roles × 2.17 permission matrix & inheritance (R-identity-
     expect(PERMISSION_POINTS).toHaveLength(35);
 
     const rules = mergePermissionRules([]);
-    const fullScope = { platformId: PLATFORM_ID, orgId: ORG_ID, teamId: TEAM_ID, projectId: PROJECT_ID };
+    const fullScope = { platformId: PLATFORM_ID, orgId: PLATFORM_ORG_ID, teamId: TEAM_ID, projectId: PROJECT_ID };
 
     for (const role of BUILT_IN_ROLE_CODES) {
       const { scopeType, scopeRefId } = DEFAULT_SCOPE_FOR_ROLE[role];
-      const assignments = [makeAssignment(role, scopeType, scopeRefId)];
+      const assignments = [
+        {
+          ...makeAssignment(role, scopeType, scopeType === 'organization' ? PLATFORM_ORG_ID : scopeRefId),
+          orgId: PLATFORM_ORG_ID,
+        },
+      ];
 
       for (const perm of PERMISSION_POINTS) {
         const expected = BUILT_IN_PERMISSION_MATRIX.some((r) => r.permission === perm && r.grantedRoles.includes(role));
         const decision = evaluateAuthz({
           request: {
-            orgId: ORG_ID,
+            orgId: PLATFORM_ORG_ID,
             principalId: MEMBER_ID,
             permission: perm,
             scope: fullScope,
@@ -87,12 +93,13 @@ describe('14 built-in roles × 2.17 permission matrix & inheritance (R-identity-
       const tenantPermission = permission === 'integration.manage' || permission === 'member.manage';
       for (const role of ['org_admin', 'platform_admin'] as const) {
         const { scopeType, scopeRefId } = DEFAULT_SCOPE_FOR_ROLE[role];
-        const assignments = [makeAssignment(role, scopeType, scopeRefId)];
+        const orgId = role === 'platform_admin' ? PLATFORM_ORG_ID : ORG_ID;
+        const assignments = [{ ...makeAssignment(role, scopeType, scopeRefId), orgId }];
         const request = {
-          orgId: ORG_ID,
+          orgId,
           principalId: MEMBER_ID,
           permission,
-          scope: fullScope,
+          scope: { ...fullScope, orgId },
           requestId: 'role-boundary',
         };
         expect(evaluateAuthz({ request, assignments, rules }).allowed).toBe(

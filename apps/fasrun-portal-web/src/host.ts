@@ -123,12 +123,28 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       .send(await maintenance()),
   );
   const auth = oidc ? registerOidc(server, oidc, env, coreUrl, ready, maintenance, cspHeader) : undefined;
+  if (coreUrl && !auth && env.NODE_ENV === 'production')
+    throw new Error('Production Core proxy requires Portal authentication');
   registerHostRoutes(server, logger, { ready: () => access(index, constants.R_OK) });
 
   // Reverse proxy /api/* to FASRUN-CORE-SVC (including SSE streaming passthrough per SF-7 D-8)
   server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
     const trusted = await auth?.proxyHeaders(request);
     if (auth && !trusted) return reply.code(401).send();
+    const expectedOrg = request.headers['x-fasrun-expected-org-id'];
+    const expectedTeam = request.headers['x-fasrun-expected-team-id'];
+    if (
+      trusted &&
+      ((expectedOrg !== undefined && expectedOrg !== trusted['x-fasrun-org-id']) ||
+        (expectedTeam !== undefined && expectedTeam !== (trusted['x-fasrun-team-id'] ?? '')))
+    ) {
+      return reply.code(409).type('application/problem+json').send({
+        status: 409,
+        code: 'portal.scope_changed',
+        problemCode: 'portal.scope_changed',
+        detail: '工作空间已在其他标签页切换，请刷新当前页',
+      });
+    }
     if (!coreUrl) {
       return reply.code(503).type('application/problem+json').send({
         type: 'https://fasrun.dev/problems/portal.upstream_unconfigured',
@@ -147,6 +163,8 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       }
     }
 
+    delete headers['x-fasrun-expected-org-id'];
+    delete headers['x-fasrun-expected-team-id'];
     if (trusted) {
       delete headers.cookie;
       delete headers['x-fasrun-team-id'];

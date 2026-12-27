@@ -1,3 +1,4 @@
+import { platformMember } from './platform-fixture.js';
 // Real PostgreSQL RLS + CoreHost integration tests for B19 personal settings (<= 90-day PAT + logout) and platform-level organization provisioning & settings (SF-8 T003, D-3, R-identity-008, R-identity-009, TC-PRF-003, TC-PLT-001).
 import { fileURLToPath } from 'node:url';
 import {
@@ -113,13 +114,7 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       externalSubject: 'kc-ops',
       createdBy: 'sys',
     });
-    const purePlatformAdmin = await directoryRepo.createMember({
-      orgId: orgA.id,
-      name: '周平台管',
-      email: 'platadmin@fasrun.test',
-      source: 'local',
-      createdBy: 'sys',
-    });
+    const purePlatformAdmin = await platformMember(identityDb);
 
     await directoryRepo.addMemberToTeam({ orgId: orgA.id, teamId: teamA.id, memberId: devMember.id, createdBy: 'sys' });
 
@@ -150,21 +145,12 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       actorId: 'sys',
       requestId: 'seed-3',
     });
-    await authz.assignRole({
-      orgId: orgA.id,
-      memberId: purePlatformAdmin.id,
-      roleCode: 'platform_admin',
-      scopeType: 'platform',
-      scopeRefId: 'platform',
-      actorId: 'sys',
-      requestId: 'seed-4',
-    });
 
     const sessionTokens = new Map<string, { orgId: string; memberId: string }>([
       ['sess-dev-browser', { orgId: orgA.id, memberId: devMember.id }],
       ['sess-org-admin', { orgId: orgA.id, memberId: orgAdmin.id }],
       ['sess-operator', { orgId: orgA.id, memberId: operatorMember.id }],
-      ['sess-platform-admin', { orgId: orgA.id, memberId: purePlatformAdmin.id }],
+      ['sess-platform-admin', { orgId: purePlatformAdmin.orgId, memberId: purePlatformAdmin.id }],
     ]);
 
     const baseAuthProvider = createIdentityAuthProvider({ authzService: authz });
@@ -369,6 +355,50 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       ).statusCode,
     ).toBe(401);
 
+    for (const roleCode of ['platform_admin', 'platform_auditor', 'org_admin']) {
+      const denied = await host.backend.server.inject({
+        method: 'POST',
+        url: '/api/identity/v1/roles/assign',
+        headers: authHeaders('sess-org-admin'),
+        payload: {
+          memberId: orgAdmin.id,
+          roleCode,
+          scopeType: roleCode === 'org_admin' ? 'organization' : 'platform',
+          scopeRefId: PLATFORM_ORG_ID,
+        },
+      });
+      expect(denied.statusCode).toBe(403);
+    }
+    expect(
+      (await audit.list!(orgA.id)).filter(
+        (e) => e.action === 'identity.role_assignment_denied_platform_escalation' && e.actorId === orgAdmin.id,
+      ),
+    ).toHaveLength(3);
+    const reviewer = await directoryRepo.createMember({
+      orgId: PLATFORM_ORG_ID,
+      name: 'Platform reviewer',
+      email: 'reviewer@platform.test',
+      createdBy: 'sys',
+    });
+    const assignment = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/roles/assign',
+      headers: authHeaders('sess-platform-admin'),
+      payload: {
+        memberId: reviewer.id,
+        roleCode: 'platform_auditor',
+        scopeType: 'platform',
+        scopeRefId: PLATFORM_ORG_ID,
+      },
+    });
+    expect(assignment.statusCode).toBe(201);
+    const crossOrgPat = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/identity/v1/me/connections',
+      headers: { ...authHeaders(issuedPat.plaintextToken), 'x-fasrun-org-id': PLATFORM_ORG_ID },
+    });
+    expect(crossOrgPat.statusCode).toBe(403);
+    expect(crossOrgPat.body).toContain('identity.credential_org_bound');
     const patAccessRes = await host.backend.server.inject({
       method: 'GET',
       url: '/api/identity/v1/me/connections',
@@ -523,14 +553,20 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       ).toBe(403);
     }
 
-    // 3) Pure operator can READ /platform/backups (200, alertLevel: critical), but gets 403 on all other /platform/* endpoints!
+    // Tenant operators cannot read platform backups.
     const opsBackupRes = await host.backend.server.inject({
       method: 'GET',
       url: '/api/identity/v1/platform/backups',
       headers: authHeaders('sess-operator'),
     });
-    expect(opsBackupRes.statusCode).toBe(200);
-    expect(opsBackupRes.json<PlatformBackupHealthReport>().alertLevel).toBe('critical');
+    expect(opsBackupRes.statusCode).toBe(403);
+    const backup = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/identity/v1/platform/backups',
+      headers: authHeaders('sess-platform-admin'),
+    });
+    expect(backup.statusCode).toBe(200);
+    expect(backup.json<PlatformBackupHealthReport>().alertLevel).toBe('critical');
 
     expect(
       (

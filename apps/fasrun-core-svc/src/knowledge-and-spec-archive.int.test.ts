@@ -97,6 +97,7 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
     try {
       const directory = createIdentityDirectoryRepository(createDatabaseService(seedPool, 'identity'));
       const createdBy = 'system:test';
+      await directory.createOrganization({ id: otherOrgId, name: 'Other', slug: 'other', createdBy });
       orgId = (await directory.createOrganization({ name: '星河', slug: 'xinghe', createdBy })).id;
       teamId = (await directory.createTeam({ orgId, name: '开发团队', slug: 'developers', createdBy })).id;
       memberId = (

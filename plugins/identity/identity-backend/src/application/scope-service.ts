@@ -69,6 +69,13 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
     return undefined;
   }
 
+  async function scopedAssignments(orgId: string, memberId: string) {
+    return (await options.rbacRepository.listActiveRoleAssignments(orgId, memberId)).filter((a) => {
+      if (a.scopeType === 'platform' || a.roleCode === 'platform_admin' || a.roleCode === 'platform_auditor')
+        return orgId === PLATFORM_ORG_ID && a.scopeType === 'platform';
+      return a.scopeType !== 'organization' || a.scopeRefId === orgId;
+    });
+  }
   return {
     async listAccessibleScopes(input): Promise<AccessibleScopesResponse> {
       const discovered = (await options.listCandidateOrgIds?.()) ?? [];
@@ -84,7 +91,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
 
       for (const orgId of candidateSet) {
         const org = await options.directoryRepository.getOrganization(orgId);
-        if (!org || org.deactivatedAt !== null) continue;
+        if (!org || org.deactivatedAt !== null || org.archivedAt !== null) continue;
 
         const memberRecord = await resolveMemberInOrg(
           options.directoryRepository,
@@ -94,7 +101,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         );
         if (!memberRecord) continue;
 
-        const assignments = await options.rbacRepository.listActiveRoleAssignments(orgId, memberRecord.id);
+        const assignments = await scopedAssignments(orgId, memberRecord.id);
         if (assignments.length === 0) continue;
 
         const orgLevelRoles = uniqueSortedRoles(
@@ -189,6 +196,11 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         });
       }
 
+      const org = await options.directoryRepository.getOrganization(input.targetOrgId);
+      if (!org || org.deactivatedAt !== null || org.archivedAt !== null)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Organization inactive', {
+          problemCode: 'identity.organization_inactive',
+        });
       const effectiveSubject = await inferExternalSubject(input.sourceOrgId, input.principalId, input.externalSubject);
 
       const memberRecord = await resolveMemberInOrg(
@@ -210,7 +222,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         );
       }
 
-      const assignments = await options.rbacRepository.listActiveRoleAssignments(input.targetOrgId, memberRecord.id);
+      const assignments = await scopedAssignments(input.targetOrgId, memberRecord.id);
       if (assignments.length === 0) {
         await options.audit.record(
           { orgId: input.targetOrgId, actorId: memberRecord.id, requestId: input.requestId },
@@ -271,6 +283,16 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
   };
 }
 
+function checkCredentialOrg(principal: AuthenticatedPrincipal, orgId: string) {
+  if (
+    orgId !== principal.orgId &&
+    (principal.kind === 'service' || (principal.credentialKind && principal.credentialKind !== 'oidc'))
+  )
+    throw new FasrunError(ErrorCodes.FORBIDDEN, 'Credential is bound to a single organization', {
+      problemCode: 'identity.credential_org_bound',
+    });
+}
+
 function readSingleHeader(request: FastifyRequest, name: string): string | undefined {
   const raw = request.headers[name];
   if (typeof raw === 'string') {
@@ -299,6 +321,7 @@ export function installRequestScopeHook(server: FastifyInstance, scopeService: S
     if (!requestedOrgId && !requestedTeamId) return;
 
     const targetOrgId = requestedOrgId ?? principal.orgId;
+    checkCredentialOrg(principal, targetOrgId);
     const resolved = await scopeService.resolveRequestScope({
       principalId: principal.principalId,
       sourceOrgId: principal.orgId,
@@ -354,6 +377,7 @@ export function installScopeAwareAuthGuard(
 
     if (requestedOrgId || requestedTeamId) {
       const targetOrgId = requestedOrgId ?? principal.orgId;
+      checkCredentialOrg(principal, targetOrgId);
       const resolved = await deps.scopeService.resolveRequestScope({
         principalId: principal.principalId,
         sourceOrgId: principal.orgId,

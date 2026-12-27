@@ -1,3 +1,4 @@
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 // PostgreSQL integration tests for RBAC assignment SoD, immediate effect, effective-permissions HTTP, and base-data sync (SF-5 T005, D-4).
 // TC-IDENTITY-008 — R-identity-003.S2: platform_admin + platform_auditor assignment conflict blocked and audited.
 // TC-IDENTITY-009 — R-identity-003.S3: role changes take effect immediately and match GET /api/identity/v1/effective-permissions.
@@ -70,8 +71,8 @@ async function setupRbacDb() {
 
 describe('RBAC PostgreSQL integration (R-identity-003)', () => {
   it('TC-IDENTITY-008 blocks assigning platform_admin and platform_auditor to the same member and writes audit', async () => {
-    const { directory, authz, audit } = await setupRbacDb();
-    const orgId = newId('org');
+    const { directory, rbacRepo, authz, audit } = await setupRbacDb();
+    const orgId = PLATFORM_ORG_ID;
     const alice = await directory.createMember({
       orgId,
       name: 'Alice',
@@ -79,16 +80,14 @@ describe('RBAC PostgreSQL integration (R-identity-003)', () => {
       actorId: 'sys',
     });
 
-    await authz.assignRole({
+    await rbacRepo.insertRoleAssignment({
       orgId,
       memberId: alice.id,
       roleCode: 'platform_admin',
       scopeType: 'platform',
-      scopeRefId: 'plt_01J00000000000000000000001',
-      actorId: 'sys',
-      requestId: 'req-assign-1',
+      scopeRefId: orgId,
+      createdBy: 'sys',
     });
-
     await expect(
       authz.assignRole({
         orgId,
@@ -96,7 +95,7 @@ describe('RBAC PostgreSQL integration (R-identity-003)', () => {
         roleCode: 'platform_auditor',
         scopeType: 'platform',
         scopeRefId: 'plt_01J00000000000000000000001',
-        actorId: 'sys',
+        actorId: alice.id,
         requestId: 'req-assign-2',
       }),
     ).rejects.toMatchObject({ code: ErrorCodes.CONFLICT });

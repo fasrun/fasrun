@@ -76,6 +76,13 @@ export const PERMISSION_POINTS = [
 
 export type PermissionPoint = (typeof PERMISSION_POINTS)[number];
 
+export const PLATFORM_ONLY_PERMISSIONS: ReadonlySet<string> = new Set<PermissionPoint>([
+  'org.provision',
+  'platform.upgrade',
+  'platform.backup_view',
+  'telemetry.manage',
+]);
+
 /** Hardcoded list of approval/release permissions strictly forbidden for short-lived Agent identities (R-identity-005, 2.17). */
 export const APPROVAL_PERMISSIONS: ReadonlySet<string> = new Set<PermissionPoint>([
   'spec.approve_requirements',

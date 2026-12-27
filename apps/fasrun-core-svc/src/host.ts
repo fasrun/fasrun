@@ -43,7 +43,8 @@ import {
   RemoveMemberNodeSchema,
   type ExecutionNodeRecord,
 } from '@fasrun/plugin-environment-common';
-import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import { APPROVAL_PERMISSIONS, PLATFORM_ONLY_PERMISSIONS } from '@fasrun/plugin-identity-common';
+import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   coreServices,
   createServiceFactory,
@@ -356,6 +357,7 @@ export interface CoreHostOptions {
   plugins?: readonly BackendFeature[];
   connectDataRef?: DataRefService;
   connectEvents?: EventsService;
+  verifyNonBypassRls?: boolean;
   nodeGrpc?: CoreHostNodeGrpcConfig;
   auth?: AuthService;
   listCandidateOrgIds?: () => Promise<readonly string[]> | readonly string[];
@@ -514,6 +516,11 @@ function resolveNodeGrpcFromEnv(config: ReturnType<typeof createRootConfig>): Co
   };
 }
 
+export function assertNonBypassRls(role: { rolsuper: boolean; rolbypassrls: boolean } | undefined) {
+  if (role?.rolsuper !== false || role.rolbypassrls !== false)
+    throw new Error('Core requires a NOSUPERUSER NOBYPASSRLS database role');
+}
+
 export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const env = options.env ?? process.env;
   const logger = options.logger ?? pino({ base: { component: 'fasrun-core-svc' } });
@@ -527,18 +534,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   pool.on('error', (error) => logger.warn({ err: error }, 'database connection error'));
   const scopedPrincipalStore = new AsyncLocalStorage<{ principal?: AuthenticatedPrincipal }>();
   const mcpRequestMetaStore = new AsyncLocalStorage<{ readonly idempotencyKey?: string | undefined }>();
-  const principalClientIds = new WeakMap<AuthenticatedPrincipal, string>();
+
   const hostPersonalSettingsRef: { current?: PersonalSettingsService } = {};
   const hostMcpClientRegistryRef: { current?: McpClientRegistryService } = {};
   const hostServiceAccountServiceRef: { current?: ServiceAccountService } = {};
-  const SERVICE_ACCOUNT_FORBIDDEN_APPROVAL_SCOPES = new Set([
-    'spec.approve',
-    'pr.approve',
-    'pr.merge',
-    'budget.approve',
-    'policy.approve',
-    'plugin.approve',
-  ]);
   const hostDirectoryRepoRef: {
     current?: {
       getMemberById(
@@ -558,6 +557,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     if (credential.startsWith(SERVICE_ACCOUNT_TOKEN_PREFIX) && hostServiceAccountServiceRef.current) {
       const verified = await hostServiceAccountServiceRef.current.verifyToken(credential);
       return {
+        credentialKind: 'service',
         principalId: verified.serviceAccount.id,
         orgId: verified.serviceAccount.orgId,
         kind: 'service',
@@ -569,6 +569,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const verified = await hostPersonalSettingsRef.current.verifyPat(credential);
       const member = await hostDirectoryRepoRef.current?.getMemberById(verified.orgId, verified.memberId);
       return {
+        credentialKind: 'pat',
         principalId: verified.memberId,
         memberId: verified.memberId,
         orgId: verified.orgId,
@@ -580,9 +581,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const jwtClaims = verifyDeviceAuthHs256Jwt(credential, deviceTokenKey);
     if (jwtClaims) {
       const member = await hostDirectoryRepoRef.current?.getMemberById(jwtClaims.orgId, jwtClaims.sub);
-      if (member && member.deactivatedAt !== null) {
+      if (hostDirectoryRepoRef.current && (!member || member.deactivatedAt !== null)) {
         throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Member account is deactivated', {
-          problemCode: 'identity.member_deactivated',
+          problemCode: 'identity.member_not_found_or_deactivated',
         });
       }
       let clientName = jwtClaims.clientId;
@@ -598,6 +599,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         clientName = verdict.client.name;
       }
       const principal: AuthenticatedPrincipal = {
+        credentialKind: 'device',
+        clientId: jwtClaims.clientId,
         principalId: jwtClaims.sub,
         memberId: jwtClaims.sub,
         orgId: jwtClaims.orgId,
@@ -606,7 +609,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         clientName,
         scopes: jwtClaims.scopes,
       };
-      principalClientIds.set(principal, jwtClaims.clientId);
+
       return principal;
     }
     return null;
@@ -643,19 +646,29 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           authzService: identityAuthzService,
         })
       : undefined);
+  async function isOrganizationActive(orgId: string) {
+    const org = await identityDirectoryRepo.getOrganization(orgId);
+    return !!org && org.deactivatedAt === null && org.archivedAt === null;
+  }
   const wrappedHostAuth: AuthService | undefined = hostAuth
     ? {
         authenticate: async (credential, authOpts) => {
           const resolved = await authenticateDeviceOrPat(credential);
-          if (resolved) return resolved;
-          return hostAuth.authenticate(credential, authOpts);
+          const principal = resolved ?? (await hostAuth.authenticate(credential, authOpts));
+          if (!(await isOrganizationActive(principal.orgId)))
+            throw new FasrunError(ErrorCodes.FORBIDDEN, 'Organization inactive', {
+              problemCode: 'identity.organization_inactive',
+            });
+          return principal;
         },
         ...(hostAuth.authorize
           ? {
               authorize: async (input) => {
+                if (input.principal.orgId !== PLATFORM_ORG_ID && PLATFORM_ONLY_PERMISSIONS.has(input.permission))
+                  return { allowed: false, matchedRule: 'identity.platform_scope_required' };
                 if (input.principal.kind === 'service') {
                   if (input.permission === 'authenticated') return { allowed: true };
-                  if (SERVICE_ACCOUNT_FORBIDDEN_APPROVAL_SCOPES.has(input.permission)) {
+                  if (APPROVAL_PERMISSIONS.has(input.permission)) {
                     return {
                       allowed: false,
                       matchedRule: 'identity.service_account_approval_scope_forbidden',
@@ -663,7 +676,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                     };
                   }
                   const scopes = input.principal.scopes ?? [];
-                  if (scopes.includes(input.permission) || scopes.includes('*')) {
+                  if (scopes.includes(input.permission)) {
                     return { allowed: true, matchedRule: 'identity.service_account_scope' };
                   }
                   return {
@@ -1416,7 +1429,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     pluginGovernanceService,
     isPlatformAuditor: async ({ orgId, principalId }) => {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
-      return assignments.some((a) => a.roleCode === 'platform_auditor');
+      return (
+        orgId === PLATFORM_ORG_ID &&
+        assignments.some((a) => a.scopeType === 'platform' && a.roleCode === 'platform_auditor' && a.revokedAt === null)
+      );
     },
   });
 
@@ -1882,8 +1898,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
       const hasOrgWideObserve = assignments.some(
         (a) =>
-          (a.scopeType === 'organization' || a.scopeType === 'platform') &&
-          (a.roleCode === 'org_admin' || a.roleCode === 'operator' || a.roleCode === 'platform_auditor'),
+          (a.scopeType === 'organization' &&
+            a.scopeRefId === orgId &&
+            (a.roleCode === 'org_admin' || a.roleCode === 'operator')) ||
+          (orgId === PLATFORM_ORG_ID && a.scopeType === 'platform' && a.roleCode === 'platform_auditor'),
       );
       if (hasOrgWideObserve) return undefined;
 
@@ -2023,6 +2041,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ...(nodeGrpcCfg.clock ? { clock: nodeGrpcCfg.clock } : {}),
     });
     nodeGrpcServer = createNodeGrpcServer({
+      isOrganizationActive,
       ...(lanHost ? { additionalHost: lanHost } : {}),
       host: nodeGrpcCfg.host ?? DEFAULT_HOST,
       port: nodeGrpcCfg.port ?? DEFAULT_GRPC_PORT,
@@ -2337,6 +2356,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
   });
   registerIdentityAdminRoutes(assembled.server, {
+    audit,
+    authorizeAssignment: async (principal, permission) =>
+      (
+        await wrappedHostAuth?.authorize?.({
+          principal,
+          permission,
+          scopeType: 'organization',
+          scopeId: principal.orgId,
+        })
+      )?.allowed === true,
+    isPlatformAdmin: async (actorId) =>
+      (await rbacRepo.listActiveRoleAssignments(PLATFORM_ORG_ID, actorId)).some(
+        (a) => a.roleCode === 'platform_admin' && a.scopeType === 'platform' && a.revokedAt === null,
+      ),
     prefix: '/api/identity/v1',
     directoryRepository: identityDirectoryRepo,
     authzService: identityAuthzService,
@@ -6059,7 +6092,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const effectiveMcpAuth: AuthService = wrappedHostAuth ?? {
     authenticate: async (credential) => {
       const resolved = await authenticateDeviceOrPat(credential);
-      if (resolved) return resolved;
+      if (resolved) {
+        if (!(await isOrganizationActive(resolved.orgId)))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Organization inactive', {
+            problemCode: 'identity.organization_inactive',
+          });
+        return resolved;
+      }
       throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Invalid authentication token', {
         problemCode: 'identity.invalid_token',
       });
@@ -6067,7 +6106,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     authorize: async (input) => {
       if (input.permission === 'authenticated') return { allowed: true };
       if (input.principal.kind === 'service') {
-        if (SERVICE_ACCOUNT_FORBIDDEN_APPROVAL_SCOPES.has(input.permission)) {
+        if (APPROVAL_PERMISSIONS.has(input.permission) || PLATFORM_ONLY_PERMISSIONS.has(input.permission)) {
           return {
             allowed: false,
             matchedRule: 'identity.service_account_approval_scope_forbidden',
@@ -6075,7 +6114,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           };
         }
         const scopes = input.principal.scopes ?? [];
-        if (scopes.includes(input.permission) || scopes.includes('*')) {
+        if (scopes.includes(input.permission)) {
           return { allowed: true, matchedRule: 'identity.service_account_scope' };
         }
         return {
@@ -6121,7 +6160,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     workbenchBaseUrl,
     installErrorHandler: false,
     ...(productVersion ? { serverVersion: productVersion } : {}),
-    resolveClientId: (principal) => principalClientIds.get(principal),
+    resolveClientId: (principal) => principal.clientId,
     onTimelineEvent: async (evt) => {
       mcpTimelineEvents.push(evt);
       await options.onMcpTimelineEvent?.(evt);
@@ -6454,6 +6493,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     server: assembled.server,
     add: (feature) => assembled.add(feature),
     start: async () => {
+      if (options.verifyNonBypassRls ?? env.NODE_ENV === 'production') {
+        const result = await pool.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+          'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+        );
+        assertNonBypassRls(result.rows[0]);
+      }
       await assembled.start();
       const tick = Number(env['FASRUN_CORE_SCHEDULE_TICK_MS'] ?? 30000);
       if (Number.isFinite(tick) && tick > 0 && !scheduleTimer) {
