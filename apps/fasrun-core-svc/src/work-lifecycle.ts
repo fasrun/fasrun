@@ -799,6 +799,7 @@ export function createWorkLifecycle(deps: Deps) {
           template,
           chainEntry,
           workSelection: routeConfig.selection,
+          modelSource: routeConfig.modelSource,
           isHighRiskPath: paths.some(policy.highRisk),
           documentationOnly: isDocumentationGoal(goal),
         };

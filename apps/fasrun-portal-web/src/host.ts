@@ -134,6 +134,21 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     throw new Error('Production Core proxy requires Portal authentication');
   registerHostRoutes(server, logger, { ready: () => access(index, constants.R_OK) });
 
+  if (coreUrl) {
+    const discovery = '/.well-known/oauth-authorization-server';
+    server.get(discovery, async (_request, reply) => {
+      try {
+        const response = await fetch(coreUrl + discovery, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+        return reply
+          .code(response.status)
+          .type('application/json')
+          .send(await response.text());
+      } catch {
+        return reply.code(502).send({ error: 'OAuth discovery unavailable' });
+      }
+    });
+  }
+
   // Reverse proxy /api/* to FASRUN-CORE-SVC (including SSE streaming passthrough per SF-7 D-8)
   // These two endpoints carry signed capabilities only. Never forward cookies or identity headers.
   server.get('/api/entry/v1/mail/open', async (req, reply) => {

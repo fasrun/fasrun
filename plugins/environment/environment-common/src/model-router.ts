@@ -16,6 +16,7 @@ type Input = {
   documentationOnly?: boolean;
   template: Pick<ExecutionEnvTemplateRecord, 'allowedModels' | 'modelRouting'>;
   chainEntry: Partial<ExecutorChainEntry>;
+  modelSource?: string;
   workSelection?:
     | { mode: 'auto' | 'cli_default' }
     | { mode: 'explicit'; model: string; reasoningEffort?: ReasoningEffort | undefined }
@@ -65,7 +66,11 @@ export function resolveExecutionModel(input: Input): ExecutionModelFields {
         requested?.reasoningEffort ?? chainEntry.reasoningEffort,
         !!requested?.reasoningEffort,
       ),
-      modelRoutingReason: requested ? '发起工作时手动指定' : '环境模板固定配置',
+      modelRoutingReason: requested
+        ? input.modelSource === 'process.stepExecutors'
+          ? '工作流阶段配置'
+          : '发起工作时手动指定'
+        : '环境模板固定配置',
     };
   }
   if (

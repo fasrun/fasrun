@@ -74,7 +74,7 @@ export async function runtimeLabels() {
   };
 }
 // Never open a credential file or capture the output of an authentication command.
-export function loggedIn(key: ExecutorKey, command: string): Promise<boolean> {
+function probeLogin(key: ExecutorKey, command: string): Promise<boolean | undefined> {
   const commandPath = executable(command);
   if (!commandPath) return Promise.resolve(false);
   const markers = {
@@ -90,13 +90,16 @@ export function loggedIn(key: ExecutorKey, command: string): Promise<boolean> {
       {
         env: env(),
         stdio: 'ignore',
-        timeout: key === 'agy' ? 8000 : 4000,
+        timeout: key === 'agy' ? 15000 : 4000,
         killSignal: 'SIGKILL',
       },
     );
-    child.once('error', () => resolve(false));
-    child.once('close', (code) => resolve(code === 0));
+    child.once('error', () => resolve(undefined));
+    child.once('close', (code, signal) => resolve(signal || code === null || code < 0 ? undefined : code === 0));
   });
+}
+export async function loggedIn(key: ExecutorKey, command: string) {
+  return (await probeLogin(key, command)) ?? false;
 }
 const isEffort = (value: unknown): value is ReasoningEffort =>
   value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh';
@@ -170,44 +173,49 @@ export async function discoverModels(executor: ExecutorKey, commandPath: string)
 export async function executors(
   overrides: Partial<Record<ExecutorKey, boolean>> = {},
   options?: {
-    startupBudgetMs: number;
+    startupBudgetMs?: number;
+    previous?: readonly InstalledExecutor[];
+    onTransient?: () => void;
     onDiscovery?: (entries: InstalledExecutor[]) => void;
   },
 ) {
   const probes = new Map<ExecutorKey, Promise<ExecutorModel[]>>();
   // Don't let an unavailable model endpoint hold up registration or reconnection.
   const budget =
-    options &&
+    options?.startupBudgetMs !== undefined &&
     new Promise<ExecutorModel[]>((resolve) => setTimeout(() => resolve([]), options.startupBudgetMs).unref());
   const results = await Promise.all(
     (['codex', 'claude-code', 'agy'] as const).map(async (executor) => {
       const command = executor === 'claude-code' ? 'claude' : executor;
       const path = executable(command);
       if (!path) return undefined;
+      // Commands for one CLI share its daemon. Only probe different executors in parallel.
+      const previous = options?.previous?.find((e) => e.executor === executor);
+      const installed = await version(command, ['--version'], /(\d+\.\d+(?:\.\d+)?)/);
+      if (!installed) {
+        options?.onTransient?.();
+        return previous ? { ...previous, models: previous.models ?? [] } : undefined;
+      }
+      const login = overrides[executor] ?? (await probeLogin(executor, command));
+      if (login === undefined) options?.onTransient?.();
       const probe = discoverModels(executor, path);
       probes.set(executor, probe);
-      const [installed, personalSubscriptionLoggedIn, models] = await Promise.all([
-        version(command, ['--version'], /(\d+\.\d+(?:\.\d+)?)/),
-        overrides[executor] ?? loggedIn(executor, command),
-        budget ? Promise.race([budget, probe]) : probe,
-      ]);
-      return installed
-        ? {
-            executor,
-            version: installed,
-            personalSubscriptionLoggedIn,
-            models,
-          }
-        : undefined;
+      const models = await (budget ? Promise.race([budget, probe]) : probe);
+      return {
+        executor,
+        version: installed,
+        personalSubscriptionLoggedIn: login ?? previous?.personalSubscriptionLoggedIn ?? false,
+        models,
+      };
     }),
   );
   const entries = results.filter((item) => item !== undefined);
   if (options?.onDiscovery) {
-    void Promise.all(entries.map(async (entry) => ({ ...entry, models: await probes.get(entry.executor)! }))).then(
-      (full) => {
-        if (full.some((e, i) => e.models.length !== entries[i]?.models.length)) options.onDiscovery?.(full);
-      },
-    );
+    void Promise.all(
+      entries.map(async (entry) => ({ ...entry, models: (await probes.get(entry.executor)) ?? entry.models })),
+    ).then((full) => {
+      if (full.some((e, i) => e.models.length !== entries[i]?.models.length)) options.onDiscovery?.(full);
+    });
   }
   return entries;
 }

@@ -62,9 +62,13 @@ describe('Codex adapter (TC-DSP-006)', () => {
 
 it('passes model options and reports the effective stream model', () => {
   const adapter = createCodexAdapter();
-  expect(adapter.buildCommand({ ...CTX, reasoningEffort: 'high' }).args).toEqual(
-    expect.arrayContaining(['-c', 'model_reasoning_effort="high"', '-m', CTX.model]),
-  );
+  for (const reasoningEffort of ['low', 'medium', 'high', 'xhigh'] as const) {
+    const { args } = adapter.buildCommand({ ...CTX, reasoningEffort });
+    expect(args).toEqual(expect.arrayContaining(['-m', CTX.model]));
+    const index = args.indexOf('model_reasoning_effort=' + JSON.stringify(reasoningEffort));
+    expect(args[index - 1]).toBe('-c');
+    expect(args).not.toContain('--effort');
+  }
   const model = 'reported-model';
   for (const frame of [
     { type: 'session_meta', payload: { model } },

@@ -158,6 +158,11 @@ export async function serveNode(
   let online = false;
   let generation = 0;
   let nextProbe = 0;
+  let previous = declaration.executors;
+  const scheduleProbe = (entries: typeof previous, transient: boolean) => {
+    if (entries.length) previous = entries;
+    nextProbe = Date.now() + (transient || entries.some((e) => !e.models?.length) ? 30_000 : 300_000);
+  };
   let pending: Connection['declaration']['executors'] | undefined;
   let mismatch = false;
   const client = createNodeGrpcClient({
@@ -166,20 +171,24 @@ export async function serveNode(
     async refreshDeclaration() {
       const current = ++generation;
       pending = undefined;
+      let transient = false;
       const [detected, installed] = await Promise.all([
         runtimeLabels(),
         executors(config.personalSubscriptionLoggedIn, {
           startupBudgetMs: 500,
+          previous,
+          onTransient() {
+            transient = true;
+          },
           onDiscovery(entries) {
             if (generation === current) {
               pending = entries;
-              if (entries.every((e) => e.models?.length)) nextProbe = Date.now() + 300_000;
+              scheduleProbe(entries, transient);
             }
           },
         }),
       ]);
-      // Retry once soon after a slow/failed startup probe, then use the normal five-minute interval.
-      nextProbe = Date.now() + (installed.some((e) => !e.models.length) ? 30_000 : 300_000);
+      if (current === generation) scheduleProbe(installed, transient);
       if (!installed.length) throw new CliError(CliErrorCodes.CONFIG_INVALID, '未检测到执行器');
       return {
         ...declaration,
@@ -218,14 +227,22 @@ export async function serveNode(
     }
     if (!online || mismatch) return;
     if (Date.now() >= nextProbe) {
-      nextProbe = Date.now() + 300_000;
+      nextProbe = Infinity;
       const current = generation;
-      void executors(config.personalSubscriptionLoggedIn)
+      let transient = false;
+      void executors(config.personalSubscriptionLoggedIn, {
+        previous,
+        onTransient() {
+          transient = true;
+        },
+      })
         .then((entries) => {
-          if (current === generation && entries.length) pending = entries;
+          if (current !== generation) return;
+          scheduleProbe(entries, transient || !entries.length);
+          if (entries.length) pending = entries;
         })
         .catch(() => {
-          /* Retry at the next interval. */
+          if (current === generation) nextProbe = Date.now() + 30_000;
         });
     }
     if (pending?.length) {

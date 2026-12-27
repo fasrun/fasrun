@@ -1,6 +1,8 @@
 // Unit and real OS/runtime sandbox isolation tests for SandboxPolicyEnforcer (SF-6 T005, D-5, R-environment-005.S2, TC-SEC-007).
 import type * as NodeFs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
@@ -785,5 +787,43 @@ it('marks Linux isolated agy commands for --no-server and exposes only Codex pac
   } finally {
     vi.doUnmock('node:fs');
     vi.resetModules();
+  }
+});
+
+it('runs the agy stdio bridge with an in-memory authorization header and no secrets in config', async () => {
+  let authorization: string | undefined;
+  const server = createServer((req, res) => {
+    authorization = req.headers.authorization;
+    res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('No test endpoint');
+    const ctx = makeContext({ executorKey: 'agy', mcpEndpointUrl: 'http://127.0.0.1:' + address.port + '/mcp' });
+    mkdirSync(ctx.tmpDir, { recursive: true });
+    const { sandboxHomeDir, env } = wrapCommandWithSandbox({ command: 'agy', args: [], env: {} }, ctx, {
+      worktreeDir: ctx.worktreeDir,
+      tmpDir: ctx.tmpDir,
+    });
+    const path = join(sandboxHomeDir, '.gemini/config/mcp_config.json');
+    expect(lstatSync(path).mode & 0o777).toBe(0o600);
+    const config = readFileSync(path, 'utf8');
+    expect(config).not.toContain(ctx.agentToken);
+    const { command, args } = (JSON.parse(config) as { mcpServers: { fasrun: { command: string; args: string[] } } })
+      .mcpServers.fasrun;
+    const child = spawn(command, args, { env });
+    const closed = once(child, 'close');
+    let output = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.stdin.end('{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n');
+    expect((await closed)[0]).toBe(0);
+    expect(authorization).toBe('Bearer ' + ctx.agentToken);
+    expect(JSON.parse(output)).toMatchObject({ id: 1, result: { tools: [] } });
+  } finally {
+    server.close();
   }
 });

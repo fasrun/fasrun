@@ -302,6 +302,34 @@ function codexPackagesPath() {
   const path = join(safeRealpath(homedir()), '.codex/packages');
   return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() && realpathSync(path) === path ? path : undefined;
 }
+// agy 1.6.4 sends HTTP header placeholders literally. Its stdio children inherit
+// the sandbox env. Entry serves stateless JSON MCP, one HTTP response per request.
+const agyMcpBridge = String.raw`
+import { createInterface } from 'node:readline';
+const token = process.env.FASRUN_AGENT_TOKEN;
+const endpoint = process.env.FASRUN_MCP_ENDPOINT;
+if (!token || !endpoint) process.exit(1);
+const headers = {
+  authorization: 'Bearer ' + token,
+  accept: 'application/json, text/event-stream',
+  'content-type': 'application/json'
+};
+for await (const line of createInterface({input: process.stdin})) {
+  if (!line.trim()) continue;
+  const {id} = JSON.parse(line);
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST', headers, body: line, redirect: 'error', signal: AbortSignal.timeout(60000)
+    });
+    if (!response.ok) throw new Error();
+    const body = await response.text();
+    if (id !== undefined) console.log(JSON.stringify(JSON.parse(body)).replaceAll(token, '[REDACTED]'));
+  } catch {
+    if (id !== undefined) console.log(JSON.stringify({jsonrpc:'2.0', id, error:{code:-32603, message:'MCP request failed'}}));
+  }
+}
+`;
+
 function prepareCommand(
   adapterCmd: ReturnType<ExecutorAdapter['buildCommand']>,
   ctx: ExecutorInvocationContext,
@@ -325,6 +353,17 @@ function prepareCommand(
     (seatbelt || (platform === 'linux' && options.requireIsolation && !isNodeExecutable(adapterCmd.command)))
   ) {
     copyPersonalState(sandboxHomeDir, ctx.executorKey, auth);
+  }
+
+  if (ctx.executorKey === 'agy' && ctx.mcpEndpointUrl && ctx.agentToken) {
+    // agy 1.6.4 reads MCP separately from settings.json. Never serialize the bearer token.
+    const dir = join(sandboxHomeDir, '.gemini', 'config');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const fasrun = { command: process.execPath, args: ['--input-type=module', '-e', agyMcpBridge] };
+    writeFileSync(join(dir, 'mcp_config.json'), JSON.stringify({ mcpServers: { fasrun } }), {
+      flag: 'wx',
+      mode: 0o600,
+    });
   }
 
   const store = options.pnpmStoreDir && safeRealpath(options.pnpmStoreDir);
@@ -569,12 +608,15 @@ export async function executeSandboxedAdapter(input: {
   let lineBuffer = '';
   let exitCode: number;
 
+  let streamFailure = 0;
+  const redact = (text: string) => (ctx.agentToken ? text.replaceAll(ctx.agentToken, '[REDACTED]') : text);
   const consumeLine = (rawLine: string): void => {
-    const trimmed = rawLine.trim();
+    const trimmed = redact(rawLine.trim());
     if (!trimmed) return;
     const parsed = adapter.parseStreamLine(trimmed);
     for (const evt of parsed) {
       events.push(evt);
+      if (evt.type === 'result' && evt.exitCode !== 0) streamFailure = evt.exitCode;
       if (evt.type === 'usage') {
         // Some adapters emit per-message deltas followed by an invocation total.
         if (evt.cumulative) {
@@ -681,7 +723,7 @@ export async function executeSandboxedAdapter(input: {
         stderrBuffer += text;
         const lines = stderrBuffer.split('\n');
         stderrBuffer = lines.pop() ?? '';
-        for (const line of lines) if (line) input.onEvent?.({ type: 'log', stream: 'stderr', text: line });
+        for (const line of lines) if (line) input.onEvent?.({ type: 'log', stream: 'stderr', text: redact(line) });
       });
 
       child.once('error', (err) => {
@@ -690,12 +732,12 @@ export async function executeSandboxedAdapter(input: {
       });
 
       child.once('close', (code) => {
-        if (stderrBuffer) input.onEvent?.({ type: 'log', stream: 'stderr', text: stderrBuffer });
+        if (stderrBuffer) input.onEvent?.({ type: 'log', stream: 'stderr', text: redact(stderrBuffer) });
         if (lineBuffer.trim().length > 0) {
           consumeLine(lineBuffer);
           lineBuffer = '';
         }
-        done(code ?? 1);
+        done(code === 0 ? streamFailure : (code ?? 1));
       });
     });
   } finally {
@@ -708,6 +750,8 @@ export async function executeSandboxedAdapter(input: {
   }
 
   const tempFilesCleaned = !existsSync(wrapped.sandboxHomeDir) && createdTempPaths.every((p) => !existsSync(p));
+  stdout = redact(stdout);
+  stderr = redact(stderr);
   const violation = exitCode !== 0 && !cancelled ? detectSandboxViolation(stderr, stdout) : { violated: false };
 
   if (violation.violated && input.audit) {

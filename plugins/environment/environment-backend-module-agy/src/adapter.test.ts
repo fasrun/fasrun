@@ -22,7 +22,7 @@ const CTX: ExecutorInvocationContext = {
 };
 
 describe('Agy adapter (TC-DSP-006)', () => {
-  it('builds agy -p --output-format stream-json --sandbox --settings args with ephemeral settings and parses NDJSON events', () => {
+  it('builds agy -p --output-format stream-json --sandbox without inline MCP settings and parses NDJSON events', () => {
     const adapter = createAgyAdapter();
     const cmd = adapter.buildCommand(CTX);
     expect(cmd.command).toBe('agy');
@@ -36,12 +36,12 @@ describe('Agy adapter (TC-DSP-006)', () => {
     const linux = adapter.buildCommand({ ...CTX, outerSandbox: true });
     expect(linux.args).toEqual(expect.arrayContaining(['--no-server', '--log-file']));
     expect(linux.args).not.toContain('--sandbox');
-    expect(cmd.args).toContain('--settings');
+    expect(cmd.args).not.toContain('--settings');
+    expect(cmd.args).not.toContain('--dangerously-skip-permissions');
+    expect(linux.args).toEqual(expect.arrayContaining(['--mode', 'auto', '--dangerously-skip-permissions']));
     expect(cmd.args).toContain('--model');
     expect(cmd.args).toContain('gemini-2.5-pro');
-    expect(cmd.tempFiles).toHaveLength(1);
-    expect(cmd.tempFiles?.[0]?.content).toContain('Bearer jwt-agent-agy');
-    expect(Object.keys(JSON.parse(cmd.tempFiles![0]!.content) as Record<string, unknown>)).toEqual(['mcpServers']);
+    expect(JSON.stringify(cmd)).not.toContain(CTX.agentToken);
 
     expect(adapter.parseStreamLine(JSON.stringify({ type: 'init', status: 'ready' }))).toEqual([
       { type: 'status', status: 'ready' },
@@ -91,6 +91,38 @@ it.each(['spec_draft', 'code_execute', 'ci_repair', 'ai_review'] as const)(
       '--effort',
       'high',
     ]);
-    expect(JSON.parse(cmd.tempFiles![0]!.content)).toEqual({ mcpServers: {} });
+    expect(cmd.args).not.toContain('--settings');
+    for (const outer of [{ outerSeatbelt: true }, { outerSandbox: true }]) {
+      const { args } = createAgyAdapter().buildCommand({ ...CTX, ...outer, stageRole });
+      expect(args[args.indexOf('--mode') + 1]).toBe(stageRole === 'ai_review' ? 'plan' : 'auto');
+      expect(args.includes('--dangerously-skip-permissions')).toBe(stageRole !== 'ai_review');
+    }
   },
 );
+
+it('decodes agy 1.6.4 review streams and separates tool output from the final answer', () => {
+  const adapter = createAgyAdapter();
+  const parse = (event: string, frame: unknown) => adapter.parseStreamLine(JSON.stringify({ event, [event]: frame }));
+  const model = 'gemini-4-neon-medium';
+  expect(parse('init', { model })).toEqual([
+    { type: 'model', model },
+    { type: 'status', status: 'init' },
+  ]);
+  expect(parse('step_update', { state: 'ACTIVE', step_type: 'tool_call', text_delta: 'git diff' })).toEqual([
+    { type: 'log', stream: 'stdout', text: 'git diff', toolOutput: true },
+  ]);
+  const usage = { input_tokens: 3, output_tokens: 2, total_tokens: 5 };
+  const totals = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
+  expect(parse('step_update', { state: 'DONE', step_type: 'agent_response', text_delta: 'review', usage })).toEqual([
+    { type: 'log', stream: 'stdout', text: 'review' },
+    { type: 'usage', usage: totals },
+  ]);
+  const response = 'FASRUN_REVIEW_JSON: []';
+  expect(parse('result', { response, status: 'SUCCESS', usage })).toMatchObject([
+    { type: 'log', stream: 'stdout', text: response },
+    { type: 'usage', cumulative: true, usage: totals },
+    { type: 'result', exitCode: 0 },
+  ]);
+  expect(parse('result', { status: 'ERROR' })).toMatchObject([{ type: 'result', exitCode: 1 }]);
+  expect(parse('error', { message: '429' })).toMatchObject([{ type: 'quota_exhausted' }]);
+});

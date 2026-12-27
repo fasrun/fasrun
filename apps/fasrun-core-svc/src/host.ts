@@ -29,7 +29,7 @@ import {
 import { parseTrunk } from './trunk-parser.js';
 import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
 
-import { launchModelOptions } from './work-executors.js';
+import { launchModelOptions, launchModelPolicy } from './work-executors.js';
 import { matchesFasfilePathPattern, matchPreConfirmDomains, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
 import { policyFor, requiresPrApproval } from './work-delivery.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
@@ -3143,7 +3143,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ? await environmentRepository.findEnvTemplateById(orgId, environmentId)
       : (await environmentRepository.listEnvTemplates(orgId))[0];
     const orgModels = await allowedWorkModels({ orgId, teamId, projectId });
-    const modelOptions = launchModelOptions(template, orgModels);
+    const policy = launchModelPolicy(template, orgModels);
     const visibleNodes = nodes
       .filter(
         (n) =>
@@ -3178,9 +3178,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ...(e.models?.length
               ? {
                   catalogReported: true,
-                  models: e.models.filter(
-                    (m) => !modelOptions.modelRestricted || modelOptions.allowedModels.includes(m.id),
-                  ),
+                  models: e.models.filter((m) => !policy.modelRestricted || policy.allowedModels.includes(m.id)),
                 }
               : {}),
           })),
@@ -3195,11 +3193,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           capacity: n.maxConcurrency,
         };
       });
+    const catalogs: NonNullable<Parameters<typeof launchModelOptions>[2]> = {};
     for (const key of Object.keys(workExecutorNames) as (keyof typeof workExecutorNames)[]) {
       const models = eligibleModels(visibleNodes, key, null);
-      if (models) modelOptions.modelsByExecutor[key] = models;
+      if (models) catalogs[key] = models;
     }
-    return { visibleNodes, modelOptions };
+    return { visibleNodes, modelOptions: launchModelOptions(template, orgModels, catalogs) };
   }
   async function workCreateOptions(request: FastifyRequest, teamId: string, repo: string): Promise<WorkCreateOptions> {
     const principal = request.fasrunPrincipal!;

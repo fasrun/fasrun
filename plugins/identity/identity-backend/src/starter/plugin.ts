@@ -327,6 +327,7 @@ export function createIdentityAuthProvider(options: {
         return {
           principalId: verified.memberId,
           memberId: verified.memberId,
+          credentialKind: 'pat',
           orgId: verified.orgId,
           kind: 'member',
           scopes: verified.scopes,
@@ -410,18 +411,16 @@ export function createIdentityAuthProvider(options: {
       if (input.permission === 'authenticated') {
         return { allowed: true, matchedRule: 'identity.authenticated' };
       }
-      if (
-        input.principal.kind === 'member' &&
-        Array.isArray(input.principal.scopes) &&
-        input.principal.scopes.length > 0
-      ) {
-        if (!input.principal.scopes.includes(input.permission)) {
-          return {
-            allowed: false,
-            matchedRule: 'identity.pat_scope_denied',
-            reason: `Personal access token lacks required scope "${input.permission}"`,
-          };
-        }
+      const { credentialKind, scopes } = input.principal;
+      const restricted =
+        credentialKind === 'pat' ||
+        (credentialKind !== 'oidc' && scopes?.length && !scopes.includes('openid') && !scopes.includes('*'));
+      if (input.principal.kind === 'member' && restricted && !scopes?.includes(input.permission)) {
+        return {
+          allowed: false,
+          matchedRule: 'identity.pat_scope_denied',
+          reason: `Personal access token lacks required scope "${input.permission}"`,
+        };
       }
       if (!options.authzService) {
         return { allowed: false, reason: 'Authorization service is not configured' };

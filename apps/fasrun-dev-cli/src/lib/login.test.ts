@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import Login from '../commands/login.js';
 import { CliErrorCodes } from '../errors.js';
 import { runLogin, saveCredentials, type LoginDeps } from './login.js';
 
@@ -79,4 +80,27 @@ describe('runLogin', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(join(root, 'config')).mode & 0o777).toBe(0o700);
   });
+});
+
+it('keeps the device verification code on stderr when login --json is requested', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'login-json-'));
+  dirs.push(config);
+  vi.stubEnv('FASRUN_CONFIG', config);
+  vi.stubEnv('FASRUN_ENDPOINT', 'https://fasrun.example');
+  vi.stubGlobal('fetch', fakeDeps([json(200, { access_token: 'test-token', expires_in: 60 })], 0).deps.fetch);
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  const stdout = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  try {
+    await Login.run(['--json']);
+    expect(stderr).toHaveBeenCalledWith('Open https://auth/activate and enter the code U\n');
+    expect(JSON.parse(stdout.mock.calls.map((call) => String(call[0])).join(''))).toMatchObject({
+      ok: true,
+      result: { endpoint: 'https://fasrun.example' },
+    });
+  } finally {
+    stderr.mockRestore();
+    stdout.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

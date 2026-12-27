@@ -195,3 +195,25 @@ describe('fasrun-portal-web', () => {
     }
   });
 });
+
+it('proxies public OAuth discovery without forwarding credentials or query parameters', async () => {
+  const host = createPortalHost({ webRoot: webRoot(true), logger: silent, coreUrl: 'http://core/' });
+  const data = { device_authorization_endpoint: 'https://auth/device', token_endpoint: 'https://auth/token' };
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
+  try {
+    const path = '/.well-known/oauth-authorization-server';
+    const res = await host.server.inject({
+      url: path + '?ignore=1',
+      headers: { authorization: 'Bearer ignored', cookie: 'ignored' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(data);
+    expect(fetchMock).toHaveBeenCalledWith('http://core' + path, {
+      redirect: 'error',
+      signal: expect.any(AbortSignal) as unknown,
+    });
+  } finally {
+    fetchMock.mockRestore();
+    await host.stop();
+  }
+});

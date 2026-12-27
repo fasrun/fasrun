@@ -307,7 +307,7 @@ describe('NodeExecutionRunner worktree, attempt branch, hooks, timeout, zero-com
 });
 
 it.each([
-  ['missing signoff', 'feat: change', false, false, 'DCO'],
+  ['auto signoff', 'feat: change', false, true, ''],
   ['invalid subject', 'update', true, false, 'Conventional Commits'],
   ['missing changeset', 'feat: change', true, false, '.changeset'],
   ['invalid spec', 'feat: change', true, true, 'spec validate failed'],
@@ -347,5 +347,13 @@ it.each([
   expect(result.status, result.failureDetail).toBe(diagnostic ? 'failed' : 'completed');
   if (diagnostic) expect(result.failureDetail).toContain(diagnostic);
   expect(!!result.bundleBase64).toBe(!diagnostic);
+  if (!dco && result.bundleBase64) {
+    const bundle = join(repoDir, 'delivery.bundle');
+    writeFileSync(bundle, Buffer.from(result.bundleBase64, 'base64'));
+    const [head] = gitSync(repoDir, ['bundle', 'unbundle', bundle]).split(' ');
+    expect(gitSync(repoDir, ['log', '-1', '--format=%B', head!])).toContain(
+      'Signed-off-by: Test Bot <bot@example.test>',
+    );
+  }
   expect(gitSync(repoDir, ['config', 'user.name'])).toBe('Fasrun Test');
 });

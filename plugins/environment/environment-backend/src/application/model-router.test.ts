@@ -16,7 +16,9 @@ it('uses work overrides before template settings and checks both allowlists', ()
     workSelection: { mode: 'explicit', model: 'gpt-manual', reasoningEffort: 'low' },
   } as const;
   expect(resolve(fixed)).toMatchObject({ requestedModel: null, resolvedModel: 'gpt-fixed', modelTier: 'explicit' });
+  expect(resolve({ ...explicit, modelSource: 'process.stepExecutors' }).modelRoutingReason).toBe('工作流阶段配置');
   expect(resolve(explicit)).toMatchObject({
+    modelRoutingReason: '发起工作时手动指定',
     requestedModel: 'gpt-manual',
     resolvedModel: 'gpt-manual',
     reasoningEffort: 'low',

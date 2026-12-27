@@ -10,6 +10,7 @@ import {
   workExecutorModels,
   type WorkCreateOptions,
   type WorkExecutor,
+  type WorkModel,
 } from '@fasrun/plugin-orchestration-common';
 
 // Revalidate hard constraints after spec approval. Transient offline/capacity/quota conditions belong to the scheduler.
@@ -32,24 +33,35 @@ export function pinnedExecutorIssue(
     return '所选机器或执行环境不支持当前调用方式';
 }
 
-export function launchModelOptions(template: ExecutionEnvTemplateRecord | undefined, orgAllowedModels?: string[]) {
-  const first = template?.executorChain[0];
+type ModelTemplate = Pick<ExecutionEnvTemplateRecord, 'allowedModels' | 'executorChain' | 'modelRouting'>;
+export function launchModelPolicy(template: ModelTemplate | undefined, orgAllowedModels?: string[]) {
   const allowedModels = template?.allowedModels.length
     ? template.allowedModels.filter((m) => !orgAllowedModels || orgAllowedModels.includes(m))
     : (orgAllowedModels ?? []);
   const modelRestricted = !!template?.allowedModels.length || orgAllowedModels !== undefined;
+  return { allowedModels, modelRestricted };
+}
+
+export function launchModelOptions(
+  template: ModelTemplate | undefined,
+  orgAllowedModels?: string[],
+  catalogs: Partial<Record<WorkExecutor, readonly WorkModel[]>> = {},
+) {
+  const { allowedModels, modelRestricted } = launchModelPolicy(template, orgAllowedModels);
+  const first = template?.executorChain[0];
   const modelsByExecutor: NonNullable<WorkCreateOptions['modelsByExecutor']> = {};
   const modelPreviews: NonNullable<WorkCreateOptions['modelPreviews']> = {};
   for (const executorKey of Object.keys(workExecutorModels) as WorkExecutor[]) {
     const chainEntry = template?.executorChain.find((entry) => entry.executor === executorKey);
+    const allowed = (id: string) => !modelRestricted || allowedModels.includes(id);
+    const reported = catalogs[executorKey]?.filter((m) => allowed(m.id));
     const eligible = (id: string) =>
-      modelMatchesExecutor(executorKey, id) && (!modelRestricted || allowedModels.includes(id));
+      reported ? reported.some((m) => m.id === id) : modelMatchesExecutor(executorKey, id) && allowed(id);
     const tiers = template?.modelRouting?.tiers;
     const configured = Object.values(tiers ?? {}).map((t) => t?.[executorKey]?.model);
     const candidates = [chainEntry?.model, ...configured, ...workExecutorModels[executorKey], ...allowedModels];
-    modelsByExecutor[executorKey] = [...new Set(candidates.filter((id): id is string => !!id && eligible(id)))].map(
-      (id) => ({ id }),
-    );
+    modelsByExecutor[executorKey] =
+      reported ?? [...new Set(candidates.filter((id): id is string => !!id && eligible(id)))].map((id) => ({ id }));
     if (!template) continue;
     // Run the dispatch router with a representative input per tier, including custom tiers and both allowlists.
     const preview = (workType: string) => {
@@ -62,6 +74,7 @@ export function launchModelOptions(template: ExecutionEnvTemplateRecord | undefi
           attemptNumber: 1,
           template,
           chainEntry: chainEntry ?? {},
+          ...(reported ? { models: reported.map(({ id }) => ({ id })) } : {}),
           ...(orgAllowedModels ? { orgAllowedModels } : {}),
         });
         return result.resolvedModel && eligible(result.resolvedModel) ? result.resolvedModel : undefined;
@@ -74,19 +87,21 @@ export function launchModelOptions(template: ExecutionEnvTemplateRecord | undefi
       balanced = preview('feature'),
       frontier = preview('exploration');
     modelPreviews[executorKey] = {
-      ...(chainEntry?.model ? { fixed: chainEntry.model } : {}),
+      ...(chainEntry?.model && eligible(chainEntry.model) ? { fixed: chainEntry.model } : {}),
       ...(fast ? { fast } : {}),
       ...(balanced ? { balanced } : {}),
       ...(frontier ? { frontier } : {}),
       personalDefault: template.modelRouting?.mode === 'fixed' && !chainEntry?.model,
     };
   }
+  const fixedModel = first && modelPreviews[first.executor]?.fixed;
   return {
     allowedModels,
     modelRestricted,
     modelsByExecutor,
     modelPreviews,
-    ...(first ? { executorKey: first.executor, ...(first.model ? { fixedModel: first.model } : {}) } : {}),
+    ...(first ? { executorKey: first.executor } : {}),
+    ...(fixedModel ? { fixedModel } : {}),
   };
 }
 

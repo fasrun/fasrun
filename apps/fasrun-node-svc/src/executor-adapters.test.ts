@@ -76,13 +76,15 @@ if (mode === 'hang') {
   console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'codex-env-ok:' + hasEnvToken } }));
   console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 150, output_tokens: 60 } }));
 } else if (kind === 'agy') {
-  const settingsIdx = rest.indexOf('--settings');
-  const settingsRaw = settingsIdx >= 0 ? readFileSync(rest[settingsIdx + 1], 'utf8') : '';
-  const hasToken = settingsRaw.includes(process.env.FASRUN_AGENT_TOKEN ?? '');
-  console.log(JSON.stringify({ type: 'init', status: 'ready' }));
-  console.log(JSON.stringify({ type: 'message', content: 'agy-settings-ok:' + hasToken }));
-  console.log(JSON.stringify({ type: 'usage', input_tokens: 200, output_tokens: 90 }));
-  console.log(JSON.stringify({ type: 'result', status: 'success' }));
+  const raw = readFileSync(process.env.HOME + '/.gemini/config/mcp_config.json', 'utf8');
+  const server=JSON.parse(raw).mcpServers.fasrun;
+  const ok = !rest.includes('--settings') && !raw.includes(process.env.FASRUN_AGENT_TOKEN) &&
+    server.command===process.execPath && server.args.some(arg=>arg.includes('FASRUN_AGENT_TOKEN'));
+  const usage={ input_tokens:200, output_tokens:90,total_tokens:290 };
+  console.log(JSON.stringify({event:'init',init:{model:'gemini-4-neon-medium'}}));
+  console.log(JSON.stringify({event:'step_update',step_update:{step_type:'agent_response',text_delta:'agy-mcp-ok:'+ok,usage}}));
+  console.error(process.env.FASRUN_AGENT_TOKEN);
+  console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:'FASRUN_REVIEW_JSON: []',usage}}));
 }
 `,
       'utf8',
@@ -130,7 +132,7 @@ if (mode === 'hang') {
       },
       {
         adapter: createAgyAdapter({ executable: process.execPath, extraPrefixArgs: [mockScript, 'agy', 'run'] }),
-        expectedLog: 'agy-settings-ok:true',
+        expectedLog: 'agy-mcp-ok:true',
         expectedTokens: 290,
       },
     ];
@@ -141,6 +143,10 @@ if (mode === 'hang') {
         ctx: makeCtx(item.adapter.executorKey),
       });
       expect(res.exitCode).toBe(0);
+      if (item.adapter.executorKey === 'agy') {
+        expect(JSON.stringify(res)).not.toContain('jwt-short-agy');
+        expect(res.events).toContainEqual({ type: 'log', stream: 'stdout', text: 'FASRUN_REVIEW_JSON: []' });
+      }
       expect(res.cancelled).toBe(false);
       expect(res.tempFilesCleaned).toBe(true);
       expect(res.usage.totalTokens).toBe(item.expectedTokens);

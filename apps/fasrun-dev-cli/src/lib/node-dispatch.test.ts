@@ -54,7 +54,24 @@ it('detects version labels and checks only local login state with silent CLI pro
     expect((await executors()).map((e) => e.personalSubscriptionLoggedIn)).toEqual([true, false, true]);
     expect(readFileSync(join(root, 'probe-user'), 'utf8').trim()).toBe(userInfo().username);
     expect(existsSync(join(root, 'usage-called'))).toBe(false);
+    const previous = await executors();
+    const script = join(bin, 'agy');
+    const original = readFileSync(script, 'utf8');
+    writeFileSync(
+      script,
+      '#!/bin/sh\necho "$*" >> "$HOME/order"\ncase "$1" in\n--version) sleep 0.05; echo 1.6.4;;\nlogin) sleep 0.05; kill -KILL $$;;\nmodels) echo "gemini-4  Gemini";;\nesac\n',
+    );
+    const onTransient = vi.fn();
+    const retry = await executors({}, { previous, onTransient });
+    expect(readFileSync(join(root, 'order'), 'utf8')).toBe('--version\nlogin --status\nmodels\n');
+    expect(onTransient).toHaveBeenCalledOnce();
+    expect(retry.find((e) => e.executor === 'agy')?.personalSubscriptionLoggedIn).toBe(true);
+    writeFileSync(script, original);
     rmSync(join(root, 'valid-login'));
+    expect(
+      (await executors({}, { previous, onTransient })).find((e) => e.executor === 'agy')?.personalSubscriptionLoggedIn,
+    ).toBe(false);
+    expect(onTransient).toHaveBeenCalledOnce();
     expect((await executors({ 'claude-code': true })).map((e) => e.personalSubscriptionLoggedIn)).toEqual([
       true,
       true,

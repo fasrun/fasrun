@@ -13,7 +13,7 @@ export default class Login extends BaseCommand {
       fetch,
       sleep: (ms) => sleep(ms),
       now: () => Date.now(),
-      prompt: ({ uri, userCode }) => this.note(`Open ${uri} and enter the code ${userCode}`),
+      prompt: ({ uri, userCode }) => process.stderr.write(`Open ${uri} and enter the code ${userCode}\n`),
     });
     if (!this.jsonEnabled())
       this.note(`Logged in to ${result.endpoint}; credentials saved to ${result.credentialsFile}`);

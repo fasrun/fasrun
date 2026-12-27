@@ -28,39 +28,20 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
     displayName: 'Antigravity CLI (Agy)',
 
     buildCommand(ctx) {
-      // Per D-5: `--settings <ephemeralJson>` applies strictly to this run and never mutates user settings.
-      const settingsPath = join(ctx.tmpDir, `agy-settings-${ctx.runId}.json`);
-      const settingsContent = JSON.stringify(
-        {
-          mcpServers:
-            ctx.mcpEndpointUrl && ctx.agentToken
-              ? {
-                  fasrun: {
-                    httpUrl: ctx.mcpEndpointUrl,
-                    headers: {
-                      Authorization: `Bearer ${ctx.agentToken}`,
-                    },
-                  },
-                }
-              : {},
-        },
-        null,
-        2,
-      );
-
+      const outer = ctx.outerSandbox || ctx.outerSeatbelt;
+      const review = ctx.stageRole === 'ai_review';
       const args: string[] = [
         ...extraPrefixArgs,
         '-p',
         composePrompt(ctx),
         '--output-format',
         'stream-json',
-        ...(ctx.outerSandbox || ctx.outerSeatbelt
-          ? ['--no-server', '--log-file', join(ctx.tmpDir, 'agy.log')]
+        ...(outer
+          ? ['--no-server', '--log-file', ctx.agentToken ? '/dev/null' : join(ctx.tmpDir, 'agy.log')]
           : ['--sandbox']),
-        '--settings',
-        settingsPath,
         '--mode',
-        ctx.stageRole === 'ai_review' ? 'plan' : (options.mode ?? (ctx.stageRole ? 'auto' : 'accept-edits')),
+        review ? 'plan' : outer ? 'auto' : (options.mode ?? (ctx.stageRole ? 'auto' : 'accept-edits')),
+        ...(outer && !review ? ['--dangerously-skip-permissions'] : []),
         ...(ctx.reasoningEffort ? ['--effort', ctx.reasoningEffort] : []),
       ];
 
@@ -72,7 +53,6 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         command: executable,
         args,
         env: {},
-        tempFiles: [{ path: settingsPath, content: settingsContent }],
       };
     },
 
@@ -88,83 +68,97 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         return [{ type: 'log', stream: 'stdout', text: line }];
       }
 
-      const type = typeof parsed['type'] === 'string' ? parsed['type'] : '';
+      const kind = parsed['event'] ?? parsed['type'];
+      const type = typeof kind === 'string' ? kind : '';
+      const nested = parsed['event'] ? parsed[type] : undefined;
+      const frame = nested && typeof nested === 'object' ? (nested as Record<string, unknown>) : parsed;
       const events: ExecutorStreamEvent[] = [];
-      if (['init', 'result'].includes(type) && (type !== 'system' || parsed['subtype'] === 'init')) {
-        const model = parsed['model'] ?? (parsed['payload'] as Record<string, unknown> | undefined)?.['model'];
+      const emitUsage = (value: unknown, cumulative = false) => {
+        if (!value || typeof value !== 'object') return;
+        const stats = value as Record<string, unknown>;
+        const tokens = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : 0);
+        const promptTokens = tokens(stats['input_tokens'] ?? stats['prompt_tokens'] ?? stats['promptTokens']);
+        const completionTokens = tokens(
+          stats['output_tokens'] ?? stats['completion_tokens'] ?? stats['completionTokens'],
+        );
+        const totalTokens = tokens(stats['total_tokens']) || promptTokens + completionTokens;
+        if (totalTokens)
+          events.push({
+            type: 'usage',
+            usage: { promptTokens, completionTokens, totalTokens },
+            ...(cumulative ? { cumulative: true } : {}),
+          });
+      };
+      if (type === 'init' || type === 'result') {
+        const model = frame['model'] ?? (frame['payload'] as Record<string, unknown> | undefined)?.['model'];
         if (typeof model === 'string' && model !== 'unknown' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(model))
           events.push({ type: 'model', model });
       }
+      if (type === 'step_update') {
+        const text = frame['text_delta'];
+        if (typeof text === 'string' && text)
+          events.push({
+            type: 'log',
+            stream: 'stdout',
+            text,
+            ...(frame['step_type'] === 'agent_response' ? {} : { toolOutput: true }),
+          });
+        emitUsage(frame['usage']);
+        return events;
+      }
 
       if (type === 'init' || type === 'status') {
-        const status = typeof parsed['status'] === 'string' ? parsed['status'] : type;
-        const message = typeof parsed['message'] === 'string' ? parsed['message'] : undefined;
+        const status = typeof frame['status'] === 'string' ? frame['status'] : type;
+        const message = typeof frame['message'] === 'string' ? frame['message'] : undefined;
         events.push({ type: 'status', status, ...(message !== undefined ? { message } : {}) });
         return events;
       }
 
       if (type === 'message' || type === 'assistant' || type === 'tool_use' || type === 'tool_result') {
         const text =
-          typeof parsed['content'] === 'string'
-            ? parsed['content']
-            : typeof parsed['text'] === 'string'
-              ? parsed['text']
+          typeof frame['content'] === 'string'
+            ? frame['content']
+            : typeof frame['text'] === 'string'
+              ? frame['text']
               : JSON.stringify(parsed);
         events.push({
           type: 'log',
           stream: 'stdout',
           text,
-          ...(type.startsWith('tool_') || parsed['role'] === 'user' ? { toolOutput: true } : {}),
+          ...(type.startsWith('tool_') || frame['role'] === 'user' ? { toolOutput: true } : {}),
         });
         return events;
       }
 
       if (type === 'question' || type === 'input_required') {
         const prompt =
-          typeof parsed['prompt'] === 'string'
-            ? parsed['prompt']
-            : typeof parsed['question'] === 'string'
-              ? parsed['question']
+          typeof frame['prompt'] === 'string'
+            ? frame['prompt']
+            : typeof frame['question'] === 'string'
+              ? frame['question']
               : JSON.stringify(parsed);
         events.push({
           type: 'question',
-          questionId: typeof parsed['questionId'] === 'string' ? parsed['questionId'] : 'q-agy',
+          questionId: typeof frame['questionId'] === 'string' ? frame['questionId'] : 'q-agy',
           prompt,
         });
         return events;
       }
 
       if (type === 'usage') {
-        const promptTokens =
-          typeof parsed['input_tokens'] === 'number'
-            ? parsed['input_tokens']
-            : typeof parsed['promptTokens'] === 'number'
-              ? parsed['promptTokens']
-              : 0;
-        const completionTokens =
-          typeof parsed['output_tokens'] === 'number'
-            ? parsed['output_tokens']
-            : typeof parsed['completionTokens'] === 'number'
-              ? parsed['completionTokens']
-              : 0;
-        const totalTokens =
-          typeof parsed['total_tokens'] === 'number' ? parsed['total_tokens'] : promptTokens + completionTokens;
-        events.push({
-          type: 'usage',
-          usage: { promptTokens, completionTokens, totalTokens },
-        });
+        emitUsage(frame);
         return events;
       }
 
       if (type === 'quota_exhausted' || type === 'error') {
         const msg =
-          typeof parsed['message'] === 'string'
-            ? parsed['message']
-            : typeof parsed['error'] === 'string'
-              ? parsed['error']
+          typeof frame['message'] === 'string'
+            ? frame['message']
+            : typeof frame['error'] === 'string'
+              ? frame['error']
               : 'Agy execution error';
         if (type === 'quota_exhausted' || /quota|rate.?limit|429/i.test(msg)) {
-          const retryAfter = typeof parsed['retryAfterSeconds'] === 'number' ? parsed['retryAfterSeconds'] : undefined;
+          const retryAfter = typeof frame['retryAfterSeconds'] === 'number' ? frame['retryAfterSeconds'] : undefined;
           events.push({
             type: 'quota_exhausted',
             ...(retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : {}),
@@ -177,32 +171,14 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
       }
 
       if (type === 'result') {
-        const stats = (parsed['stats'] ?? parsed['usage']) as Record<string, unknown> | undefined;
-        if (stats) {
-          const promptTokens =
-            typeof stats['input_tokens'] === 'number'
-              ? stats['input_tokens']
-              : typeof stats['prompt_tokens'] === 'number'
-                ? stats['prompt_tokens']
-                : 0;
-          const completionTokens =
-            typeof stats['output_tokens'] === 'number'
-              ? stats['output_tokens']
-              : typeof stats['completion_tokens'] === 'number'
-                ? stats['completion_tokens']
-                : 0;
-          if (promptTokens > 0 || completionTokens > 0) {
-            events.push({
-              type: 'usage',
-              usage: {
-                promptTokens,
-                completionTokens,
-                totalTokens: promptTokens + completionTokens,
-              },
-            });
-          }
-        }
-        const isError = parsed['status'] === 'error' || parsed['is_error'] === true;
+        const response = frame['response'];
+        if (typeof response === 'string' && response) events.push({ type: 'log', stream: 'stdout', text: response });
+        // The final invocation total replaces any partial step usage in the runner.
+        emitUsage(frame['usage'] ?? frame['stats'], true);
+        const isError =
+          parsed['event'] === 'result'
+            ? frame['status'] !== 'SUCCESS'
+            : frame['status'] === 'error' || frame['is_error'] === true;
         events.push({ type: 'result', exitCode: isError ? 1 : 0, output: parsed });
         return events;
       }

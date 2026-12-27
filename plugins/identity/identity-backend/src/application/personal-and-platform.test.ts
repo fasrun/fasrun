@@ -685,6 +685,20 @@ describe('TC-PRF-003 Personal Settings four tabs, <= 90-day PAT, and interactive
     await expect(authProvider.authenticate(sessionToken)).rejects.toMatchObject({ code: ErrorCodes.UNAUTHORIZED });
     const patPrincipal = await authProvider.authenticate(issued.plaintextToken);
     expect(patPrincipal.memberId).toBe(member.id);
+    expect(patPrincipal.credentialKind).toBe('pat');
+    const access = { permission: 'work.create', scopeType: 'team', scopeId: team.id } as const;
+    const { credentialKind, ...memberPrincipal } = patPrincipal;
+    expect(credentialKind).toBe('pat');
+    for (const principal of [
+      { ...memberPrincipal, scopes: ['openid', 'profile'] },
+      { ...memberPrincipal, credentialKind: 'oidc' as const, scopes: ['openid', 'profile', 'email'] },
+    ])
+      expect(await authProvider.authorize!({ ...access, principal })).toMatchObject({ allowed: true });
+    for (const scopes of [['work.view'], ['openid'], []])
+      expect(await authProvider.authorize!({ ...access, principal: { ...patPrincipal, scopes } })).toMatchObject({
+        allowed: false,
+        matchedRule: 'identity.pat_scope_denied',
+      });
     expect(
       (
         await authProvider.authorize!({
