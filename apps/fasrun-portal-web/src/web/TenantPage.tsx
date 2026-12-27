@@ -250,10 +250,13 @@ export function useTenantNotifications(
       });
     return () => ctrl.abort();
   }, [key, revision, more, teamId, applied, !!active]);
+  const archivedOnly = new URLSearchParams(applied).get('archivedOnly') === 'true';
   const notifications =
-    key === page.key ? page.items.filter((n) => !n.archivedAt && (!teamId || !n.teamId || teamId === n.teamId)) : [];
+    key === page.key
+      ? page.items.filter((n) => !!n.archivedAt === archivedOnly && (!teamId || !n.teamId || teamId === n.teamId))
+      : [];
   const counts = key === page.key ? page.counts : undefined;
-  const unread = counts?.all ?? notifications.filter((n) => !n.readAt).length;
+  const unread = counts?.all ?? notifications.filter((n) => !n.readAt && !n.archivedAt).length;
   const mutate = async (task: () => Promise<void>) => {
     if (writing.current || latestScope.current !== scopeKey) return;
     writing.current = true;
@@ -268,11 +271,13 @@ export function useTenantNotifications(
       setBusy(false);
     }
   };
-  const change = (id: string, action: 'read' | 'unread' | 'save' | 'archive') =>
+  const change = (id: string, action: 'read' | 'unread' | 'save' | 'archive' | 'restore') =>
     mutate(async () => {
       const updated = await (action === 'save'
         ? portalApi.save(id, !notifications.find((n) => n.id === id)?.savedAt)
-        : portalApi[action](id));
+        : action === 'restore'
+          ? portalApi.archive(id, false)
+          : portalApi[action](id));
       if (
         updated.orgId !== active?.orgId ||
         updated.recipientMemberId !== active.user.memberId ||
@@ -281,7 +286,7 @@ export function useTenantNotifications(
         return;
       const prior = notifications.find((n) => n.id === id);
       if (!prior) return;
-      const delta = Number(!updated.readAt && !updated.archivedAt) - Number(!prior.readAt);
+      const delta = Number(!updated.readAt && !updated.archivedAt) - Number(!prior.readAt && !prior.archivedAt);
       setPage((prev) => {
         if (prev.key !== key) return prev;
         const next = prev.counts ? { ...prev.counts } : undefined;

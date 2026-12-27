@@ -249,9 +249,10 @@ export function NotificationDrawer({
   navigate: (path: string) => void;
 }) {
   const msg = messages(useFasrunLocale());
-  const [criticalOnly, setCriticalOnly] = useState(false);
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const items = state.notifications.filter((n) => !n.archivedAt && (!admin || !criticalOnly || n.severity === 'error'));
+  const [filter, setFilter] = useState<'all' | 'unread' | 'critical'>('all');
+  const unreadOnly = filter === 'unread';
+  const criticalOnly = admin && filter === 'critical';
+  const items = state.notifications.filter((n) => !n.archivedAt && (!criticalOnly || n.severity === 'error'));
   const { tabs, selected, category, panelProps } = useNotificationTabs(items, true, counts);
   const unread = selected.filter((n) => !n.readAt);
   const visible = unreadOnly ? unread : selected;
@@ -277,26 +278,20 @@ export function NotificationDrawer({
       testId="notifications-drawer"
       onClose={close}
       actions={
-        <>
-          <button
-            type="button"
-            className="fr-critical-only"
-            aria-pressed={unreadOnly}
-            onClick={() => setUnreadOnly(!unreadOnly)}
-          >
+        <div className="fr-notice-filters" role="group" aria-label={msg('通知筛选')}>
+          <button type="button" aria-pressed={unreadOnly} onClick={() => setFilter(unreadOnly ? 'all' : 'unread')}>
             {msg('仅看未读')}
           </button>
           {admin && (
             <button
               type="button"
-              className="fr-critical-only"
               aria-pressed={criticalOnly}
-              onClick={() => setCriticalOnly(!criticalOnly)}
+              onClick={() => setFilter(criticalOnly ? 'all' : 'critical')}
             >
               {msg('严重告警')}
             </button>
           )}
-        </>
+        </div>
       }
     >
       <div className="fr-list fr-notifications" aria-busy={!!loading}>

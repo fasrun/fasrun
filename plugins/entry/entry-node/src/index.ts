@@ -121,6 +121,7 @@ export interface NotificationQuery extends NotificationScope {
   unreadOnly?: boolean | undefined;
   savedOnly?: boolean | undefined;
   includeArchived?: boolean | undefined;
+  archivedOnly?: boolean | undefined;
   limit?: number | undefined;
   cursor?: string | undefined;
   category?: string | undefined;

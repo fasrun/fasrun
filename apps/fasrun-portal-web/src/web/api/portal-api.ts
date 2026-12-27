@@ -1201,8 +1201,8 @@ export const portalApi = {
     ),
   unread: (id: string) =>
     request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/unread', undefined, {}),
-  archive: (id: string) =>
-    request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/archive', undefined, {}),
+  archive: (id: string, archived = true) =>
+    request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/archive', undefined, { archived }),
   save: (id: string, saved: boolean) =>
     request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/save', undefined, { saved }),
   read: (id: string) =>

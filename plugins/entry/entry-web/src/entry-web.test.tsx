@@ -525,7 +525,9 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       expect(filter.textContent).toContain('全部通知 (1)');
       act(() => filter.click());
       const options = container.querySelectorAll<HTMLElement>('[role="option"]');
-      expect(options).toHaveLength(3);
+      expect(options).toHaveLength(4);
+      expect(options[2]?.textContent).toContain('已收藏');
+      expect(options[3]?.textContent).toBe('已归档');
       act(() => options[1]!.click());
       expect(filter.textContent).toContain('未读 (1)');
       expect(container.querySelector('[role="listbox"]')).toBeNull();

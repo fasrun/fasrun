@@ -78,6 +78,7 @@ it.each(['light', 'dark'] as const)(
       channelDeliveryStatus: { workbench: 'delivered' },
       readAt: index === 2 ? '2026-12-20T00:01:00Z' : null,
       savedAt: null as string | null,
+      archivedAt: null as string | null,
     }));
     const baseline = {
       id: 'pol_active',
@@ -501,6 +502,7 @@ it.each(['light', 'dark'] as const)(
             if (failRead && item.id === 'n2') return Promise.resolve(new Response('', { status: 503 }));
             item.readAt = now;
           } else if (path.endsWith('/save')) item.savedAt = body.saved ? now : null;
+          else if (path.endsWith('/archive')) item.archivedAt = body.archived ? now : null;
           return respond(item);
         }
         if (path.endsWith('/todos'))
@@ -1272,9 +1274,26 @@ it.each(['light', 'dark'] as const)(
       expect(get('sidebar-notifications-btn')?.getAttribute('aria-label')).toContain('0 条未读');
       await press(get('notif-save-n1'));
       await render('/notifications');
-      expect(get('notif-save-n1')?.textContent).toBe('取消保存');
+      expect(get('notif-save-n1')?.textContent).toBe('取消收藏');
+      await press(get('notif-archive-n1'));
+      expect(get('notification-item-n1')).toBeNull();
+      const chooseFilter = async (label: string) => {
+        await press(el.querySelector<HTMLElement>('[aria-label="通知筛选"][role="combobox"]'));
+        await press(
+          Array.from(el.querySelectorAll<HTMLElement>('[role=option]')).find((o) => o.textContent?.startsWith(label)),
+        );
+      };
+      await chooseFilter('已归档');
+      expect(called.some((url) => url.includes('archivedOnly=true'))).toBe(true);
+      expect(get('notification-item-n2')).toBeNull();
+      expect(get('mark-all-notifications-read')).toBeNull();
+      await press(get('notif-restore-n1'));
+      expect(get('page-notifications')?.textContent).toContain('暂无归档通知');
+      await chooseFilter('已收藏');
+      expect(get('notif-save-n1')?.textContent).toBe('取消收藏');
+      await chooseFilter('全部通知');
       await press(get('notif-save-n1'));
-      expect(get('notif-save-n1')?.textContent).toBe('保存');
+      expect(get('notif-save-n1')?.textContent).toBe('收藏');
       await accessible();
       await render('/admin/integrations');
       for (const kind of ['spec_review', 'acceptance', 'code_review', 'merge_approval']) {

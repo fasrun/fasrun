@@ -29,7 +29,7 @@ export function useNotificationTabs(items: readonly NotificationItem[], compact 
   const unread = { all: 0, work: 0, todo: 0, resource: 0, account: 0 };
   const selected = items.filter((item) => {
     const type = notificationCategory(item);
-    if (!item.readAt) {
+    if (!item.readAt && !item.archivedAt) {
       unread.all++;
       unread[type]++;
     }

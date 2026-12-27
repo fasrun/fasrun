@@ -17,6 +17,8 @@ export const messages = createMessages({
   标为已读: ['Mark as read', '標為已讀'],
   暂无通知: ['No notifications', '暫無通知'],
   重新加载通知: ['Reload notifications', '重新載入通知'],
+  通知筛选: ['Notification filters', '通知篩選'],
+  仅看未读: ['Unread only', '僅看未讀'],
   严重告警: ['Critical alerts', '嚴重警報'],
   全部标为已读: ['Mark all as read', '全部標為已讀'],
   个人工作台: ['Workspace', '個人工作台'],

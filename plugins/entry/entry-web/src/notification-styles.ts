@@ -2,9 +2,9 @@ export const notificationStyles = `
 .notice-history {
   --notice-line: var(--fasrun-border-default, #e0e4ea);
   box-sizing:border-box;
-  margin:10px auto 0;
+  margin:0 auto;
   width:min(100%,1000px);
-  min-height:calc(100dvh - var(--topbar-h,56px) - 30px);
+  min-height:calc(100dvh - var(--topbar-h,56px) - 20px);
   border:1px solid var(--notice-line);
   background:var(--fasrun-bg-surface,white);
   color:var(--fasrun-color-text-primary);
@@ -38,7 +38,6 @@ export const notificationStyles = `
 .notice-history .notice-empty {padding:90px 0;text-align:center}
 .notice-history .notice-empty p {margin-top:8px;font-size:13px;color:var(--fasrun-color-text-muted)}
 @media(max-width:640px) {
-  .notice-history {margin-top:0}
   .notice-history .notice-types[role=tablist] {width:100%;justify-content:safe space-between;gap:2px}
   .notice-history .notice-types[role=tablist] button[role=tab] {font-size:clamp(12px,3.4vw,14px);padding-inline:3px}
   .notice-history > header,.notice-history .notice-days {padding-inline:12px}

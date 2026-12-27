@@ -291,7 +291,11 @@ function scopeWhere(s: NotificationScope) {
 function filterWhere(q: NotificationQuery) {
   return and(
     scopeWhere(q),
-    !q.includeArchived ? isNull(notification.archivedAt) : undefined,
+    q.archivedOnly
+      ? isNotNull(notification.archivedAt)
+      : q.includeArchived
+        ? undefined
+        : isNull(notification.archivedAt),
     q.unreadOnly ? isNull(notification.readAt) : undefined,
     q.savedOnly ? isNotNull(notification.savedAt) : undefined,
     q.severeOnly ? eq(notification.severity, 'error') : undefined,

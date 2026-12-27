@@ -7,7 +7,7 @@ import { notificationDestination, useNotificationTabs } from './NotificationTabs
 import { notificationStyles } from './notification-styles.js';
 import type { WorkbenchActions, WorkbenchStateSnapshot } from './types.js';
 
-type NotificationFilter = 'all' | 'unread' | 'saved';
+type NotificationFilter = 'all' | 'unread' | 'saved' | 'archived';
 
 const CHANNEL_LABELS: Readonly<Record<string, string>> = {
   workbench: '工作台',
@@ -24,7 +24,7 @@ export interface NotificationsPageProps {
   onMore?: (() => void) | undefined;
   onFilter?: (filter: string) => void;
   onReadAll?: (category: NotificationCategory) => void;
-  onChange?: (id: string, action: 'unread' | 'archive') => void;
+  onChange?: (id: string, action: 'unread' | 'archive' | 'restore') => void;
   readonly onReadTeam?: (ids: string[]) => void;
   readonly currentTeamId?: string | null;
   readonly state: Pick<WorkbenchStateSnapshot, 'notifications'>;
@@ -61,11 +61,9 @@ export function NotificationsPage({
   const [filter, setFilter] = useState<NotificationFilter>('all');
 
   const [severe, setSevere] = useState(false);
+  const archived = filter === 'archived';
   const items = state.notifications.filter(
-    (n) =>
-      !n.archivedAt &&
-      (!currentTeamId || !n.teamId || n.teamId === currentTeamId) &&
-      (!severe || n.severity === 'error'),
+    (n) => (!currentTeamId || !n.teamId || n.teamId === currentTeamId) && (!severe || n.severity === 'error'),
   );
   const { tabs, selected, category, panelProps } = useNotificationTabs(items, false, counts);
   useEffect(() => {
@@ -73,6 +71,8 @@ export function NotificationsPage({
     if (category !== 'all') params.set('category', category);
     if (severe) params.set('severeOnly', 'true');
     if (filter !== 'all') params.set(filter + 'Only', 'true');
+    // Earlier Core versions support includeArchived but ignore archivedOnly.
+    if (filter === 'archived') params.set('includeArchived', 'true');
     onFilter?.(params.toString());
   }, [category, filter, severe, onFilter]);
   function open(item: NotificationItem) {
@@ -81,9 +81,10 @@ export function NotificationsPage({
     if (!item.actionUrl && item.workId && onOpenWork) onOpenWork(item.workId);
     else if (target) onNavigate(target);
   }
-  const unread = selected.filter((n) => !n.readAt);
-  const saved = selected.filter((n) => n.savedAt);
-  const visible = filter === 'unread' ? unread : filter === 'saved' ? saved : selected;
+  const active = selected.filter((n) => !n.archivedAt);
+  const unread = active.filter((n) => !n.readAt);
+  const saved = active.filter((n) => n.savedAt);
+  const visible = { all: active, unread, saved, archived: selected.filter((n) => n.archivedAt) }[filter];
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'long' });
   const groups = new Map<string, NotificationItem[]>();
   for (const item of visible.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))) {
@@ -115,23 +116,28 @@ export function NotificationsPage({
             onValueChange={(value) => setFilter(value as NotificationFilter)}
           >
             <option value="all">
-              {msg('全部通知')} ({selected.length})
+              {msg('全部通知')}
+              {!archived && ` (${active.length})`}
             </option>
             <option value="unread">
-              {msg('未读')} ({unread.length})
+              {msg('未读')} ({counts?.[category] ?? unread.length})
             </option>
             <option value="saved">
-              {msg('已保存')} ({saved.length})
+              {msg('已收藏')}
+              {!archived && ` (${saved.length})`}
             </option>
+            <option value="archived">{msg('已归档')}</option>
           </Select>
-          <button
-            type="button"
-            data-testid="mark-all-notifications-read"
-            disabled={busy || !unread.length}
-            onClick={markRead}
-          >
-            {msg('全部标为已读')}
-          </button>
+          {!archived && (
+            <button
+              type="button"
+              data-testid="mark-all-notifications-read"
+              disabled={busy || !unread.length}
+              onClick={markRead}
+            >
+              {msg('全部标为已读')}
+            </button>
+          )}
           <button type="button" onClick={() => onNavigate('/todos')}>
             {msg('前往待我处理')}
           </button>
@@ -143,7 +149,6 @@ export function NotificationsPage({
         </div>
       </header>
       <div {...panelProps} className="notice-days" aria-busy={busy || loading}>
-        {currentTeamId && <small>{msg('包含个人和组织通知')}</small>}
         {error && (
           <p role="alert">
             {error} <button onClick={onRefresh}>{msg('重试')}</button>
@@ -194,35 +199,53 @@ export function NotificationsPage({
                       {msg(item.workId && !item.actionUrl ? '查看工作' : '前往处理')}
                     </button>
                   )}
-                  {onChange && item.readAt && (
-                    <button disabled={busy} onClick={() => onChange(item.id, 'unread')}>
-                      {msg('标为未读')}
-                    </button>
+                  {archived ? (
+                    onChange && (
+                      <button
+                        disabled={busy}
+                        onClick={() => onChange(item.id, 'restore')}
+                        data-testid={`notif-restore-${item.id}`}
+                      >
+                        {msg('恢复')}
+                      </button>
+                    )
+                  ) : (
+                    <>
+                      {onChange && item.readAt && (
+                        <button disabled={busy} onClick={() => onChange(item.id, 'unread')}>
+                          {msg('标为未读')}
+                        </button>
+                      )}
+                      {onChange && (
+                        <button
+                          disabled={busy}
+                          onClick={() => onChange(item.id, 'archive')}
+                          data-testid={`notif-archive-${item.id}`}
+                        >
+                          {msg('归档')}
+                        </button>
+                      )}
+                      {!item.readAt && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          data-testid={`notif-read-${item.id}`}
+                          onClick={() => actions.markNotificationRead(item.id)}
+                        >
+                          {msg('标为已读')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={!!item.savedAt}
+                        data-testid={`notif-save-${item.id}`}
+                        onClick={() => actions.toggleNotificationSaved(item.id)}
+                      >
+                        {item.savedAt ? msg('取消收藏') : msg('收藏')}
+                      </button>
+                    </>
                   )}
-                  {onChange && (
-                    <button disabled={busy} onClick={() => onChange(item.id, 'archive')}>
-                      {msg('归档')}
-                    </button>
-                  )}
-                  {!item.readAt && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      data-testid={`notif-read-${item.id}`}
-                      onClick={() => actions.markNotificationRead(item.id)}
-                    >
-                      {msg('标为已读')}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-pressed={!!item.savedAt}
-                    data-testid={`notif-save-${item.id}`}
-                    onClick={() => actions.toggleNotificationSaved(item.id)}
-                  >
-                    {item.savedAt ? msg('取消保存') : msg('保存')}
-                  </button>
                 </div>
               </article>
             ))}
@@ -237,7 +260,17 @@ export function NotificationsPage({
         )}
         {!groups.size && !error && !loading && !onMore && (
           <div className="notice-empty">
-            <strong>{msg(filter === 'unread' ? '未读已清空' : filter === 'saved' ? '暂无收藏' : '暂无通知')}</strong>
+            <strong>
+              {msg(
+                filter === 'unread'
+                  ? '未读已清空'
+                  : filter === 'saved'
+                    ? '暂无收藏'
+                    : archived
+                      ? '暂无归档通知'
+                      : '暂无通知',
+              )}
+            </strong>
             <p>{msg(filter === 'all' ? '新的工作动态和待办提醒会显示在这里。' : '当前筛选条件下没有通知记录。')}</p>
           </div>
         )}

@@ -541,8 +541,15 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       const drawer = find('notifications-drawer')!;
       expect(drawer.dataset.size).toBe('notifications');
       expect(drawer.querySelector('nav')).toBeNull();
+      const filters = drawer.querySelector('[role=group][aria-label="通知筛选"]')!;
+      expect(filters.querySelectorAll('button')).toHaveLength(2);
+      text('仅看未读');
+      expect(filters.querySelector('[aria-pressed=true]')?.textContent).toBe('仅看未读');
       text('严重告警');
-      expect(drawer.querySelector('header [aria-pressed=true]')?.textContent).toBe('严重告警');
+      expect(filters.querySelectorAll('[aria-pressed=true]')).toHaveLength(1);
+      expect(filters.querySelector('[aria-pressed=true]')?.textContent).toBe('严重告警');
+      text('严重告警');
+      expect(filters.querySelector('[aria-pressed=true]')).toBeNull();
     } finally {
       unmount();
     }

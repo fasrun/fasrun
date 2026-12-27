@@ -56,6 +56,7 @@ export function registerEntryTodoNotificationRoutes(
     limit,
     includeOrgWide: flag,
     includeArchived: flag,
+    archivedOnly: flag,
     savedOnly: flag,
     unreadOnly: flag,
     severeOnly: flag,

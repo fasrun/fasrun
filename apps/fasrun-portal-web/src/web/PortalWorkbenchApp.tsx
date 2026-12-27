@@ -721,7 +721,7 @@ function Workspace({
 
     const todos = allTodos.filter((t) => t.orgId === orgId && (teamId === null || t.teamId === teamId));
     const notifications = allNotifications.filter((n) => {
-      if (n.orgId !== orgId || n.archivedAt) return false;
+      if (n.orgId !== orgId) return false;
       if (teamId && n.teamId) return teamId === n.teamId;
       if (teamId === null) return true;
       if (!n.workId || !allWorkIdsByOrg.has(n.workId)) return true;
@@ -1145,10 +1145,14 @@ function Workspace({
     [syncBrowserUrl, guard, dismiss, authSession, switchSession],
   );
 
-  const changePreviewNotification = useCallback((id: string, action: 'unread' | 'archive') => {
+  const changePreviewNotification = useCallback((id: string, action: 'unread' | 'archive' | 'restore') => {
     setAllNotifications((items) =>
       items.map((n) =>
-        n.id !== id ? n : action === 'unread' ? { ...n, readAt: null } : { ...n, archivedAt: new Date().toISOString() },
+        n.id !== id
+          ? n
+          : action === 'unread'
+            ? { ...n, readAt: null }
+            : { ...n, archivedAt: action === 'restore' ? null : new Date().toISOString() },
       ),
     );
   }, []);
@@ -1192,7 +1196,7 @@ function Workspace({
       },
       markAllNotificationsRead: () => {
         const now = new Date().toISOString();
-        const ids = new Set(scopedState.notifications.map((n) => n.id));
+        const ids = new Set(scopedState.notifications.filter((n) => !n.archivedAt).map((n) => n.id));
         setAllNotifications((prev) =>
           prev.map((n) => (ids.has(n.id) && n.readAt === null ? { ...n, readAt: now } : n)),
         );
@@ -2165,7 +2169,7 @@ function Workspace({
 
   const unreadNotificationCount = live
     ? inbox.unread
-    : scopedState.notifications.filter((n) => n.readAt === null).length;
+    : scopedState.notifications.filter((n) => !n.readAt && !n.archivedAt).length;
 
   const counts = tenantAdmin
     ? runtimeSource.snapshot?.summary

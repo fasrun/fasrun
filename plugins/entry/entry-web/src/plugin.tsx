@@ -61,7 +61,7 @@ export function createEntryWebPlugin(options: CreateEntryWebPluginOptions): Fron
         path: '/notifications',
         order: 3,
         requiredPermissions: ['work.view'],
-        badgeCount: () => options.getState().notifications.filter((n) => n.readAt === null).length,
+        badgeCount: () => options.getState().notifications.filter((n) => !n.readAt && !n.archivedAt).length,
       }),
       createNavItemExtension({
         id: 'entry.nav.search',

@@ -915,7 +915,11 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect((await update(note.id + '/archive')).json<{ archivedAt: unknown }>().archivedAt).toBeTruthy();
     expect((await list(filter)).items).toEqual([]);
     expect((await list(filter + '&includeArchived=true')).items[0]!.id).toBe(note.id);
+    const archive = await list(filter + '&archivedOnly=true');
+    expect(archive.items.map((item) => item.id)).toEqual([note.id]);
     await update(note.id + '/archive', { archived: false });
+    expect((await list(filter + '&archivedOnly=true')).items).toEqual([]);
+    expect((await list(filter)).unreadCount).toBe(archive.unreadCount + 1);
     const activeList = (
       await sendScoped(notices + '?teamId=' + otherTeam.id + '&includeOrgWide=false', 'tok-member', team.id)
     ).json<NoticePage>();
