@@ -419,13 +419,7 @@ section.fr-agent .agent-main .agent-welcome .composer-foot-hint {
   color: var(--agent-blue);
 }
 section.fr-agent .agent-main .agent-welcome .as-trust-bar {
-  background: var(--fasrun-bg-subtle);
   width: 100%;
-  min-height: 46px;
-  border: 1px solid var(--agent-line);
-  border-radius: 12px;
-  padding: 9px 14px;
-  font-size: 12px;
 }
 .fr-agent .agent-recent {
   margin: 26px 0 10px;

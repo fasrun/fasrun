@@ -185,41 +185,88 @@ export const assistantStyles = /* CSS */ `
   color: var(--text-primary) !important;
 }
 
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-bar {
-  line-height: 16px;
-  padding: 8px 18px;
-  background: var(--surface-subtle);
-  border-bottom: 1px solid var(--border-subtle);
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) button.as-trust-bar {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11.5px;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  min-height: 48px;
+  text-align: left;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-subtle) 55%, var(--surface-canvas));
+  transition: background-color .15s, border-color .15s;
 }
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-left {
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) button.as-trust-bar[aria-expanded='true'] {
+  padding-block: 15px;
+  color: var(--text-primary);
+  background: var(--surface-subtle);
+  border-color: var(--brand-tint-border);
+}
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) button.as-trust-bar:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-badge {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  padding: 2px 7px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-muted);
+  border: 1px solid var(--border-hairline);
+  border-radius: 5px;
+  background: var(--surface-muted);
+}
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-title {
+  display: block;
+  text-wrap: balance;
   font-weight: 500;
 }
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
 :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-detail {
-  padding: 9px 16px;
-  background: var(--brand-tint-subtle);
-  border-bottom: 1px solid var(--brand-tint-border);
-  font-size: 12px;
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 400;
   color: var(--text-secondary);
-  line-height: 1.5;
+}
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-bar > svg {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform .15s;
+}
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-bar[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) > .as-trust-bar,
+.fr-drawer[data-testid='context-assistant-drawer'] .fr-overlay-content .as-trust-bar {
+  margin: 8px 12px;
+  font-size: 12px;
+}
+@media(max-width: 640px) {
+  :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) button.as-trust-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr) auto;
+    gap: 7px;
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-text {display: contents;}
+  :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-bar > svg {grid-area: 1/3;}
+  :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-detail {grid-column: 1/-1; font-size: 12px;}
+  :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-badge {font-size: 11px; padding-inline: 5px;}
 }
 
 :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .gw-banner {
@@ -683,14 +730,6 @@ export const assistantStyles = /* CSS */ `
 :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .msg-row {
   flex-shrink: 0;
 }
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-left {
-  min-width: 0;
-  flex: 1;
-}
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-left svg {
-  flex: none;
-  color: var(--brand-primary);
-}
 :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .composer-input {
   font-family: inherit;
   min-width: 0;
@@ -728,16 +767,6 @@ export const assistantStyles = /* CSS */ `
 }
 :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .gw-setup-foot button {
   width: 100%;
-}
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-left span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-trust-detail {
-  max-height: 20vh;
-  overflow: auto;
-  flex: none;
 }
 :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) .as-context-pill {
   max-width: 110px;

@@ -170,6 +170,7 @@ function describeWork(summary: string) {
 export function AssistantTrustBar() {
   const { orgName, teamName } = useAssistant();
   const [expanded, expand] = useState(false);
+  const detailId = useId();
   return (
     <>
       <style>{assistantStyles}</style>
@@ -177,26 +178,41 @@ export function AssistantTrustBar() {
         type="button"
         className="as-trust-bar"
         aria-expanded={expanded}
+        aria-labelledby={`${detailId}-badge ${detailId}-title`}
+        aria-describedby={expanded ? detailId : undefined}
         data-testid="assistant-context-bar"
+        onPointerEnter={(event) => {
+          if (event.pointerType === 'mouse') expand(true);
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === 'mouse') expand(false);
+        }}
         onClick={() => expand(!expanded)}
+        onBlur={() => expand(false)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && expanded) {
+            event.stopPropagation();
+            expand(false);
+          }
+        }}
       >
-        <span className="as-trust-left">
-          <ShieldCheck size={14} />
-          <span title={orgName + ' / ' + teamName}>
+        <span className="as-trust-badge" id={detailId + '-badge'}>
+          <ShieldCheck size={13} aria-hidden="true" />
+          团队 API
+        </span>
+        <span className="as-trust-text">
+          <span className="as-trust-title" id={detailId + '-title'}>
             {orgName} / {teamName} · 仅用本人权限 · 不提权
           </span>
+          {expanded && (
+            <span className="as-trust-detail" id={detailId}>
+              {orgName} / {teamName}。 仅检索你有权查看的内容。对话仅本人可见，默认保留 30 天。仅走 TokenHub 团队
+              API，不使用本机个人订阅。安全策略与插件审批只能草拟提案，需第二位管理员确认。
+            </span>
+          )}
         </span>
-        <span className="as-trust-right">
-          团队 API
-          <ChevronDown size={13} />
-        </span>
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
-      {expanded && (
-        <div className="as-trust-detail">
-          {orgName} / {teamName}。 仅检索你有权查看的内容。对话仅本人可见，默认保留 30 天。仅走 TokenHub 团队
-          API，不使用本机个人订阅。安全策略与插件审批只能草拟提案，需第二位管理员确认。
-        </div>
-      )}
     </>
   );
 }

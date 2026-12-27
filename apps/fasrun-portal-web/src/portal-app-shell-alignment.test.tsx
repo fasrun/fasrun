@@ -55,6 +55,34 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     }
   });
 
+  it('expands the Agent permission card on hover and supports touch and keyboard', () => {
+    const { find, unmount } = mount({ initialPath: '/agent' });
+    try {
+      const card = find('assistant-context-bar')!;
+      const pointer = (type: string, pointerType: string) =>
+        act(() => {
+          card.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }));
+        });
+      expect(card.getAttribute('aria-expanded')).toBe('false');
+      expect(card.textContent).toContain('团队 API');
+      expect(card.textContent).toContain('仅用本人权限 · 不提权');
+      pointer('pointerover', 'mouse');
+      expect(card.getAttribute('aria-expanded')).toBe('true');
+      expect(card.textContent).toContain('对话仅本人可见，默认保留 30 天');
+      expect(card.textContent).toContain('需第二位管理员确认');
+      pointer('pointerout', 'mouse');
+      expect(card.getAttribute('aria-expanded')).toBe('false');
+      pointer('pointerover', 'touch');
+      act(() => card.click());
+      pointer('pointerout', 'touch');
+      expect(card.getAttribute('aria-expanded')).toBe('true');
+      key('Escape', false, card);
+      expect(card.getAttribute('aria-expanded')).toBe('false');
+    } finally {
+      unmount();
+    }
+  });
+
   it('opens the skill center, searches within a category and applies a skill without sending the draft', () => {
     const { find, click, unmount } = mount();
     try {
