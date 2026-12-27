@@ -65,3 +65,9 @@ pnpm --filter @fasrun/fasrun-portal-web start
 平台管理员在 `/admin/platform/settings` 选择 SMTP 或 HTTPS 邮件网关，保存并发送测试邮件。SMTP 认证必须使用 TLS 或 STARTTLS。Resend 预设自动添加 Bearer 前缀，通用网关按指定请求头发送密钥。域名认证与 DKIM 签名由上游邮件服务负责。
 
 生产环境默认启用后台扫描。可用 `FASRUN_OUTBOX_ENABLED` 开关和 `FASRUN_OUTBOX_INTERVAL_MS`（默认 15000 毫秒）调整。投递按至少一次处理，网关已接收但回执丢失时可能重复。组织管理员核对上游记录并修复失败原因后，可通过 `POST /api/entry/v1/notification-outbox/:id/retry` 重放本组织死信。
+
+### 邮件出站和主题部署
+
+HTTP 邮件网关默认仅连接公网 HTTPS 地址。企业内网网关需要在 Core 配置 `FASRUN_MAIL_ALLOW_PRIVATE_HOSTS`，用英文逗号分隔完整主机名，省略协议与端口。内部 SMTP 可使用私网地址。两种通道均会拒绝回环、链路本地、未指定和组播地址。轮换密钥时将新密钥排在首位，以 `新标识:Base64,旧标识:Base64` 的形式保留旧密钥，原单密钥的标识为 `v1`。在旧链接 30 天有效期结束、所有存量凭据已使用新密钥重新保存后才能移除旧密钥。
+
+Helm 启用 `keycloak.theme.enabled` 时，先更新主题 ConfigMap。它包含 `deploy/keycloak-theme/theme/fasrun/` 下的登录和邮件文件。以 `keycloak.theme.files` 为准，键名使用相对路径并把每个斜杠替换为两个下划线，例如 `email__html__template.ftl`。升级前须同步更新旧版只含登录文件的 ConfigMap。

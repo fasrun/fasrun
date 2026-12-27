@@ -283,6 +283,22 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       });
     }
     preference = undefined;
+    const sleepyLogin = await (await start('/'))('ok');
+    const sleepySession = sleepyLogin.cookies.find((c) => c.name === 'fasrun_session')!;
+    const sleepyCookie = sleepySession.name + '=' + sleepySession.value;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 320000);
+    try {
+      const wake = await get('/auth/session', sleepyCookie);
+      expect(wake.statusCode).toBe(200);
+      expect(Number(wake.headers['x-fasrun-session-ttl-ms'])).toBeGreaterThan(120000);
+      for (let i = 0; i < 2; i++)
+        expect(
+          (await host.server.inject({ method: 'POST', url: '/auth/refresh', headers: { cookie: sleepyCookie } }))
+            .statusCode,
+        ).toBe(200);
+    } finally {
+      clock.mockRestore();
+    }
     for (const invalidCode of ['bad', 'nonce', 'aud', 'issuer'])
       expect((await (await start('/'))(invalidCode)).statusCode).toBe(401);
     for (const path of ['//evil.example', '/a/..//example.org', '/\\outside', '/%2Foutside', '/works?q=1']) {

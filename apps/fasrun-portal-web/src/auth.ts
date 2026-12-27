@@ -293,7 +293,7 @@ export function registerOidc(
   const transactions = new Map<string, LoginTransaction>();
   function prune() {
     const now = Date.now();
-    for (const [id, s] of sessions) if (s.expires <= now) sessions.delete(id);
+    for (const [id, s] of sessions) if (s.deadline <= now || (!s.refreshToken && s.expires <= now)) sessions.delete(id);
     for (const [handle, ticket] of transactions) if (ticket.expires <= now) transactions.delete(handle);
   }
   const timer = setInterval(prune, 60000);
@@ -351,11 +351,11 @@ export function registerOidc(
         : [];
     });
   }
-  async function renew(session: Session): Promise<boolean> {
+  async function renew(session: Session, force = false): Promise<boolean> {
     if (session.refreshing) return session.refreshing;
     const refresh = session.refreshToken;
     if (!refresh || session.deadline <= Date.now()) return false;
-    if (session.refreshAfter && session.refreshAfter > Date.now()) return false;
+    if (!force && session.refreshAfter && session.refreshAfter > Date.now()) return false;
     const exchange = async () => {
       const body = new URLSearchParams({ client_id: clientId, grant_type: 'refresh_token', refresh_token: refresh });
       if (clientSecret) body.set('client_secret', clientSecret);
@@ -365,7 +365,10 @@ export function registerOidc(
         signal: AbortSignal.timeout(8000),
         redirect: 'error',
       });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        await res.body?.cancel();
+        return false;
+      }
       const tokens = (await res.json()) as Record<string, unknown>;
       const token = claim(tokens.access_token);
       const expires = Math.min(session.deadline, Date.now() + Math.min(3600, Number(tokens.expires_in ?? 300)) * 1000);
@@ -397,9 +400,18 @@ export function registerOidc(
   async function current(req: FastifyRequest) {
     const id = (await read(req, sid))?.jti;
     const session = id ? sessions.get(id) : undefined;
-    if (!session || session.expires <= Date.now()) return;
-    if (session.expires - Date.now() <= 120000 && req.url !== '/auth/refresh') await renew(session);
-    return session.expires > Date.now() && id && sessions.has(id) ? session : undefined;
+    if (!session || !id) return;
+    const now = Date.now();
+    if (session.deadline > now && session.expires - now <= 120000) {
+      const explicit = req.routeOptions.url === '/auth/refresh';
+      const refreshed = await renew(session, explicit || session.expires <= now);
+      if (explicit && !refreshed && session.expires > Date.now()) return;
+    }
+    if (session.expires <= Date.now() || session.deadline <= Date.now()) {
+      sessions.delete(id);
+      return;
+    }
+    return sessions.has(id) ? session : undefined;
   }
   const sameOrigin = (req: FastifyRequest) =>
     (!req.headers.origin || req.headers.origin === portal) && req.headers['sec-fetch-site'] !== 'cross-site';
@@ -540,7 +552,6 @@ export function registerOidc(
   server.post('/auth/refresh', async (req, reply) => {
     const session = await current(req);
     if (!session) return reply.code(401).send();
-    if (session.expires - Date.now() <= 120000 && !(await renew(session))) return reply.code(401).send();
     return reply
       .header('x-fasrun-session-ttl-ms', Math.max(1, session.expires - Date.now()))
       .send({ expiresInMs: session.expires - Date.now() });

@@ -17,6 +17,10 @@ afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, f
 it('TC-PRF-003 plans without disk or DB access and writes deterministic password-free Keycloak files only on confirmation', async () => {
   const outputDir = temp();
   const env = {
+    FASRUN_KEYCLOAK_SMTP_HOST: 'smtp.example.test',
+    FASRUN_KEYCLOAK_SMTP_FROM: 'noreply@example.test',
+    FASRUN_KEYCLOAK_SMTP_USER: 'sender',
+    FASRUN_KEYCLOAK_SMTP_PASSWORD: randomUUID(),
     FASRUN_DATABASE_URL: 'invalid',
     FASRUN_FEISHU_APP_SECRET: randomUUID(),
     FASRUN_STARTUP_ADMIN_PASSWORD: randomUUID(),
@@ -36,6 +40,11 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
   expect(before.join('')).not.toContain(env.FASRUN_FEISHU_APP_SECRET);
   expect(before.join('')).not.toContain(env.FASRUN_STARTUP_ADMIN_PASSWORD);
   const realm = JSON.parse(readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8')) as Record<string, unknown>;
+  expect(before.join('')).not.toContain(env.FASRUN_KEYCLOAK_SMTP_PASSWORD);
+  expect(realm['smtpServer']).toMatchObject({
+    host: '${env.FASRUN_KEYCLOAK_SMTP_HOST}',
+    password: '${env.FASRUN_KEYCLOAK_SMTP_PASSWORD}',
+  });
   expect(realm).toMatchObject({
     realm: 'fasrun',
     loginTheme: 'fasrun',

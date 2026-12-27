@@ -3,6 +3,7 @@ import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   defaultNotificationChannels,
+  normalizeNotificationEventType,
   DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS,
   DEFAULT_PENDING_DECISIONS_PER_MEMBER,
   TODO_CHANNEL_LABELS,
@@ -86,30 +87,12 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
   const defaultL2GraceMs = options.defaultL2GraceMs ?? DEFAULT_L2_GRACE_MS;
 
   async function deliveryChannels(orgId: string, memberId: string, topic: string, requested?: readonly string[]) {
-    const category = topic.split('.').slice(0, 2).join('.');
-    const eventType =
-      category === 'todo.release_approval'
-        ? 'governance.budget'
-        : category.includes('ci_repair')
-          ? 'todo.needs_human'
-          : category.startsWith('intake.')
-            ? 'todo.waiting_input'
-            : [
-                  'todo.spec_review',
-                  'todo.code_review',
-                  'todo.acceptance',
-                  'todo.plugin_review',
-                  'spec.pr_opened',
-                  'todo.merge_approval',
-                  'todo.policy_confirm',
-                ].includes(category)
-              ? 'todo.review'
-              : ['todo.escalated', 'todo.overdue', 'todo.reminder'].includes(category)
-                ? 'todo.due'
-                : category;
+    const eventType = normalizeNotificationEventType(topic);
     // Keep existing per-event organization policy ahead of the personal grouping.
     const specific = topic === eventType ? undefined : await options.repository.getPreference(orgId, memberId, topic);
-    const pref = specific ?? (await options.repository.getPreference(orgId, memberId, eventType));
+    const pref = specific?.mandatory
+      ? specific
+      : ((await options.repository.getPreference(orgId, memberId, eventType)) ?? specific);
     const chosen = ['security.account', 'member.welcome', 'todo.escalated'].includes(topic)
       ? ['workbench', 'feishu', 'email']
       : (pref?.channels ?? requested ?? defaultNotificationChannels(eventType));
@@ -583,7 +566,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
             : [
                 input.recipientMemberId,
                 channel,
-                ...(channel === 'email' ? [input.topic.split('.')[0]] : []),
+                ...(channel === 'email' ? [normalizeNotificationEventType(input.topic)] : []),
                 nextAttemptAt.getTime(),
               ].join(':');
         await options.repository.enqueueOutbox({
@@ -711,7 +694,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
               const current = clock();
               const sendAt = deliveryTime(current, entry.urgent, coalesceWindowMs, { ...pref, frequency: 'immediate' });
               if (sendAt > current) {
-                await options.repository.deferOutbox(orgId, entry.id, sendAt);
+                await options.repository.deferOutbox(orgId, entry.id, sendAt, entry.version);
                 continue;
               }
             }
@@ -724,10 +707,13 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           const backoffMs = Math.min(60_000, 1000 * 2 ** (nextAttempts - 1));
           const errorMessage =
             error instanceof Error &&
-            /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|configuration invalid|connection failed)$/.test(error.message)
+            /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|host forbidden|configuration invalid|connection failed)$/.test(
+              error.message,
+            )
               ? error.message
               : 'Delivery failed';
-          await options.repository.markOutboxFailed({
+          const marked = await options.repository.markOutboxFailed({
+            version: entry.version,
             orgId,
             outboxId: entry.id,
             errorMessage,
@@ -735,6 +721,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
             nextAttemptAt: new Date(clock().getTime() + backoffMs),
             now,
           });
+          if (!marked) continue;
           await options.repository.updateNotificationChannelStatus(
             orgId,
             entry.notificationIds,
@@ -746,7 +733,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           continue;
         }
         // A status-write failure must never schedule a second delivery.
-        await options.repository.markOutboxSent(orgId, entry.id, now);
+        if (!(await options.repository.markOutboxSent(orgId, entry.id, now, entry.version))) continue;
         await options.repository.updateNotificationChannelStatus(
           orgId,
           entry.notificationIds,

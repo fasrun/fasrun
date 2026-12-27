@@ -1,7 +1,7 @@
 import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { LanguageSwitch } from './PortalLanguage.js';
 import { Button, Check, X } from '@fasrun/ui';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { profileApi, platformApi } from '../api/portal-api.js';
 type Progress = NonNullable<MemberOptions['onboarding']>;
 type Mode = 'mini' | 'guide' | 'welcome' | null;
@@ -22,7 +22,7 @@ const flows: Record<string, Step[]> = {
   team_lead: [
     ['spec', '确认 Fasfile 规格基线', '/specs', '核对主干现行规格与项目约束。'],
     ['online', '绑定团队节点', '/machines', '确保团队可以调度在线节点。'],
-    ['review', '配置评审与合并规则', '/admin/security-policies', '核对团队评审权限和合并策略。'],
+    ['review', '核对评审与合并规则', '/knowledge', '查看团队工作流的评审步骤和合并门禁。'],
     ['first', '处理首条待办或发起工作', '/todos', '检查收件箱的待处理项目。'],
   ],
   member: [
@@ -33,12 +33,45 @@ const flows: Record<string, Step[]> = {
   ],
 };
 const blank: Progress = { welcomedAt: null, dismissed: false, completedStepIds: [], skippedStepIds: [] };
-export function useGettingStarted(scope: string, roles: readonly string[], create: boolean, facts: string) {
+export function useGuideFacts(guideScope: string) {
+  const [observed, setObserved] = useState({ scope: guideScope, facts: '' });
+  const facts = observed.scope === guideScope ? observed.facts : '';
+  const onHomeReady = useCallback(
+    (next: string) => {
+      setObserved((prev) => ({
+        scope: guideScope,
+        facts: [...new Set([...(prev.scope === guideScope ? prev.facts.split(',') : []), ...next.split(',')])]
+          .filter(Boolean)
+          .join(','),
+      }));
+    },
+    [guideScope],
+  );
+  useEffect(
+    () => setObserved((prev) => (prev.scope === guideScope ? prev : { scope: guideScope, facts: '' })),
+    [guideScope],
+  );
+  return { facts, onHomeReady };
+}
+export function useGettingStarted(
+  scope: string,
+  roles: readonly string[],
+  create: boolean,
+  facts: string,
+  manageBudget = false,
+) {
   const role = ['platform_admin', 'org_admin', 'team_lead'].find((r) => roles.includes(r)) ?? 'member';
   const steps = flows[role]!.map(([id, title, path, description]) =>
     id === 'mine' && !create
-      ? { id, title: '查看工作', path: '/works', description: '在工作列表中查看任务进展。' }
-      : { id, title, path, description },
+      ? { id: 'view_works', title: '查看工作', path: '/works', description: '在工作列表中查看任务进展。' }
+      : id === 'budget' && !manageBudget
+        ? {
+            id,
+            title: '核对工作流与预算护栏',
+            path: '/knowledge',
+            description: '核对工作流默认规则，联系预算管理员确认额度。',
+          }
+        : { id, title, path, description },
   );
   const [mode, setMode] = useState<Mode>(null);
   const [index, select] = useState(0);
@@ -46,9 +79,16 @@ export function useGettingStarted(scope: string, roles: readonly string[], creat
   const [error, fail] = useState(false);
   const [signals, signal] = useState<string[]>([]);
   const lastSaved = useRef('');
+  const [loadedScope, loaded] = useState('');
+  const [retry, retrySave] = useState(0);
+  const activeScope = useRef(scope);
+
   const writes = useRef(Promise.resolve());
   const prefix = role + '.';
   useEffect(() => {
+    activeScope.current = scope;
+    loaded('');
+    fail(false);
     set(undefined);
     select(0);
     setMode(null);
@@ -76,6 +116,7 @@ export function useGettingStarted(scope: string, roles: readonly string[], creat
         if (pref.mail) preferred();
         const saved = pref.onboarding ?? blank;
         lastSaved.current = JSON.stringify(saved);
+        loaded(scope);
         set(saved);
         if (!saved.welcomedAt && !saved.dismissed) setMode('welcome');
       })
@@ -88,8 +129,8 @@ export function useGettingStarted(scope: string, roles: readonly string[], creat
       window.removeEventListener('fasrun:mail-preference', preferred);
     };
   }, [scope, role]);
-  const ready = progress !== undefined;
-  const value = progress ?? blank;
+  const ready = loadedScope === scope && progress !== undefined;
+  const value = ready ? progress : blank;
   const real = new Set([...facts.split(','), ...signals]);
   const completed = [
     ...new Set([...value.completedStepIds, ...steps.filter((s) => real.has(s.id)).map((s) => prefix + s.id)]),
@@ -100,15 +141,19 @@ export function useGettingStarted(scope: string, roles: readonly string[], creat
   const updated = { ...value, completedStepIds: completed };
   const serialized = JSON.stringify(updated);
   useEffect(() => {
-    if (!ready || !scope || !updated.welcomedAt || serialized === lastSaved.current) return;
-    lastSaved.current = serialized;
+    if (!ready || !scope || !updated.welcomedAt) return;
     writes.current = writes.current
       .then(async () => {
+        if (scope !== activeScope.current || lastSaved.current === serialized) return;
         await profileApi.savePreferences({ onboarding: JSON.parse(serialized) as Progress });
+        if (scope !== activeScope.current) return;
+        lastSaved.current = serialized;
         fail(false);
       })
-      .catch(() => fail(true));
-  }, [scope, ready, serialized, updated.welcomedAt]);
+      .catch(() => {
+        if (scope === activeScope.current) fail(true);
+      });
+  }, [scope, ready, serialized, updated.welcomedAt, retry]);
   function open(i = index) {
     select(i);
     setMode('guide');
@@ -127,7 +172,7 @@ export function useGettingStarted(scope: string, roles: readonly string[], creat
     open(0);
   }
   useEffect(() => {
-    if (ready && mode !== null)
+    if (ready && mode === 'guide')
       set((prev) =>
         prev ? { ...prev, dismissed: false, welcomedAt: prev.welcomedAt ?? new Date().toISOString() } : prev,
       );
@@ -145,6 +190,7 @@ export function useGettingStarted(scope: string, roles: readonly string[], creat
     reset,
     ready,
     error,
+    retry: () => retrySave((n) => n + 1),
     visible: ready && !value.dismissed,
     target: mode === 'guide' ? steps[index]?.path : undefined,
     dismiss() {
@@ -277,7 +323,11 @@ export function GettingStarted({
             </li>
           ))}
         </ol>
-        {g.error && <p role="alert">向导进度未能同步，请刷新重试。</p>}
+        {g.error && (
+          <p role="alert">
+            向导进度未能同步。<Button onClick={g.retry}>重试</Button>
+          </p>
+        )}
       </div>
       <footer>
         <div className="intro-actions">
@@ -288,7 +338,15 @@ export function GettingStarted({
     </aside>
   );
 }
-export function UsageGuide({ close, act }: { close: () => void; act: (path: string) => void }) {
+export function UsageGuide({
+  close,
+  act,
+  hasWorkbench,
+}: {
+  hasWorkbench: boolean;
+  close: () => void;
+  act: (path: string) => void;
+}) {
   return (
     <aside
       className="fr-intro fr-intro-guide"
@@ -303,11 +361,22 @@ export function UsageGuide({ close, act }: { close: () => void; act: (path: stri
       </header>
       <div className="intro-scroll">
         <Button onClick={() => act('search')}>⌘K 全局搜索</Button>
-        <Button onClick={() => act('assistant')}>⌘J 打开助手</Button>
-        <h3>CLI 节点入网</h3>
-        <p>打开执行节点，选择接入节点，切到手动终端接入。在目标机器上运行页面生成的一次性命令，15 分钟内完成注册。</p>
-        <Button onClick={() => act('/machines')}>执行节点</Button>
-        <Button onClick={() => act('/docs')}>查看文档 ↗</Button>
+        {hasWorkbench ? (
+          <>
+            <Button onClick={() => act('assistant')}>⌘J 打开助手</Button>
+            <h3>CLI 节点入网</h3>
+            <p>
+              打开执行节点，选择接入节点，切到手动终端接入。在目标机器上运行页面生成的一次性命令，15 分钟内完成注册。
+            </p>
+            <Button onClick={() => act('/machines')}>执行节点</Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={() => act('/admin/platform/orgs')}>组织管理</Button>
+            <Button onClick={() => act('/admin/platform/settings')}>平台设置</Button>
+          </>
+        )}
+        <Button onClick={() => act('/about')}>关于 Fasrun</Button>
       </div>
     </aside>
   );

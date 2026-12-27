@@ -385,6 +385,7 @@ function OutgoingSettings({
   initial: PlatformSettingsDocument['notificationChannels'];
 }) {
   const [cfg, set] = useState(initial);
+  const [enabled, enable] = useState(initial.emailEnabled);
   const [http, toggle] = useState(initial.emailProvider === 'http_api');
   const [recipient, address] = useState('');
   const [status, report] = useState('');
@@ -393,20 +394,24 @@ function OutgoingSettings({
   const key = http ? 'emailHttpSecret' : 'emailSmtpPassword';
   const configured = http ? cfg.emailHttpSecretConfigured : cfg.emailSmtpPasswordConfigured;
   const field = (id: keyof typeof cfg, label: string, type = 'text') => (
-    <label>
+    <label key={id}>
       {label}
       <input
+        key={id}
         name={id}
         type={type}
         defaultValue={String(cfg[id] ?? '')}
-        required={[
-          'emailFromAddress',
-          'emailFromName',
-          'emailSmtpHost',
-          'emailSmtpPort',
-          'emailHttpEndpointUrl',
-          'emailHttpAuthHeader',
-        ].includes(id)}
+        required={
+          enabled &&
+          [
+            'emailFromAddress',
+            'emailFromName',
+            'emailSmtpHost',
+            'emailSmtpPort',
+            'emailHttpEndpointUrl',
+            'emailHttpAuthHeader',
+          ].includes(id)
+        }
       />
     </label>
   );
@@ -419,10 +424,10 @@ function OutgoingSettings({
       emailProvider: http ? 'http_api' : 'smtp',
     };
     for (const [name, v] of data)
-      if (name !== 'enabled' && name !== 'clear' && name !== key)
+      if (enabled && name !== 'enabled' && name !== 'clear' && name !== key)
         values[name] = name === 'emailSmtpPort' ? Number(v) : v || null;
     if (data.has('clear')) values[key] = null;
-    else if (data.get(key)) values[key] = data.get(key);
+    else if (enabled && data.get(key)) values[key] = data.get(key);
     try {
       const updated = await api.save({ notificationChannels: values });
       set(updated.notificationChannels);
@@ -456,6 +461,7 @@ function OutgoingSettings({
   return (
     <Card title="4. 平台通知通道" subtitle="保存后可发送测试邮件。更换端点会清除旧凭据。">
       <form
+        noValidate={!enabled}
         onChange={() => edit(true)}
         onSubmit={(e) => {
           e.preventDefault();
@@ -464,7 +470,8 @@ function OutgoingSettings({
       >
         <fieldset disabled={busy || !api} style={{ display: 'grid', gap: 12, border: 0, padding: 0 }}>
           <label>
-            <input name="enabled" type="checkbox" defaultChecked={cfg.emailEnabled} /> 启用邮件
+            <input name="enabled" type="checkbox" checked={enabled} onChange={(e) => enable(e.target.checked)} />{' '}
+            启用邮件
           </label>
           <label>
             发信方式{' '}

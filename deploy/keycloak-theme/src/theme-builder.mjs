@@ -382,7 +382,7 @@ export function buildKeycloakTheme(options = {}) {
       'mfa',
       `${heading(msg('SetupOtp'), msg('Scan'))}
 <img class="totp-qr" alt="QR" src="data:image/png;base64,\${totp.totpSecretQrCode}"/>
-<code class="device-code-value">\${totp.totpSecretEncoded}</code><button hidden id="copy" class="btn btn-secondary" data-manual="${msg('Manual')}" data-done="${msg('Copied')}">${msg('Copy')}</button>
+<code class="device-code-value">\${totp.totpSecretEncoded}</code><button hidden type="button" id="copy" class="btn btn-secondary" data-manual="${msg('Manual')}" data-done="${msg('Copied')}">${msg('Copy')}</button>
 <form id="kc-totp-settings-form" method="post" action="\${url.loginAction}">
 <input type="hidden" name="totpSecret" value="\${totp.totpSecret}"/>
 <label class="field-label" for="userLabel">${msg('Device')}</label><input class="field-input" id="userLabel" name="userLabel" required/>
@@ -395,7 +395,7 @@ ${submit('saveTOTP', msg('Verify'))}</form>`,
     ),
     'info.ftl': layout(
       'login',
-      `<#if !skipLink??><#if pageRedirectUri?has_content><a class="btn btn-primary" href="\${pageRedirectUri}">${msg('Continue')}</a><#elseif actionUri?has_content><a class="btn btn-primary" href="\${actionUri}">${msg('Continue')}</a><#elseif (client.baseUrl)?has_content><a href="\${client.baseUrl}">${msg('Back')}</a></#if></#if>`,
+      `<#if messageHeader?has_content><h1 class="view-title">\${messageHeader}</h1></#if><#if !(skipLink?? && skipLink)><#if pageRedirectUri?has_content><a class="btn btn-primary" href="\${pageRedirectUri}">${msg('Continue')}</a><#elseif actionUri?has_content><a class="btn btn-primary" href="\${actionUri}">${msg('Continue')}</a><#elseif (client.baseUrl)?has_content><a href="\${client.baseUrl}">${msg('Back')}</a></#if></#if>`,
     ),
     'logout-confirm.ftl': layout(
       'login',

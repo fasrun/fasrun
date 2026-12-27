@@ -41,7 +41,7 @@ export function scheduleLogin(ttl: number, renewed = false) {
       void fetch('/auth/refresh', {
         method: 'POST',
         cache: 'no-store',
-        signal: AbortSignal.timeout(Math.max(1, Math.min(10000, deadline - Date.now() - 60000))),
+        signal: AbortSignal.timeout(Math.min(10000, Math.max(5000, deadline - Date.now()))),
       })
         .then((response) => {
           const remaining = Number(response.headers.get('x-fasrun-session-ttl-ms'));

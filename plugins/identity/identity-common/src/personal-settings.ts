@@ -76,7 +76,9 @@ const preferenceOptions = z.object({
     .optional(),
   mail: z
     .object({
-      frequency: z.enum(['immediate', 'batch', 'daily']),
+      frequency: z
+        .enum(['immediate', 'batch', 'daily', 'coalesce_5m'])
+        .transform((v) => (v === 'coalesce_5m' ? ('batch' as const) : v)),
       quietStart: clockTime,
       quietEnd: clockTime,
       timezone: z

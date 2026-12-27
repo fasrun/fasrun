@@ -96,6 +96,10 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
 
     const themeBuilderUrl = pathToFileURL(join(REPO_ROOT, 'deploy/keycloak-theme/src/theme-builder.mjs')).href;
     const themeBuilder = (await import(themeBuilderUrl)) as {
+      buildKeycloakTheme: (opts: { write: false }) => {
+        files: Record<string, string | Buffer>;
+        emailFiles: Record<string, string>;
+      };
       renderThemePreviewHtml: (opts: {
         page: 'login' | 'update_password' | 'device_confirm' | 'mfa' | 'error';
         locale?: 'zh-CN' | 'en';
@@ -106,6 +110,17 @@ describe('Keycloakify A0 theme and OAuth 2.0 device authorization (R-identity-00
       }) => string;
     };
 
+    const built = themeBuilder.buildKeycloakTheme({ write: false });
+    for (const [dir, files] of [
+      [THEME_LOGIN_DIR, built.files],
+      [join(THEME_LOGIN_DIR, '../email'), built.emailFiles],
+    ] as const) {
+      for (const [name, content] of Object.entries(files))
+        expect(readFileSync(join(dir, name)).equals(Buffer.from(content)), name).toBe(true);
+    }
+    expect(built.files['info.ftl']).toContain('!(skipLink?? && skipLink)');
+    expect(built.files['info.ftl']).toContain('messageHeader');
+    expect(built.emailFiles['html/template.ftl']).toContain('fasrunBrand');
     const loginLightHtml = themeBuilder.renderThemePreviewHtml({ page: 'login', themeMode: 'light' });
     expect(loginLightHtml).toContain('Fasrun 帆驭');
     expect(loginLightHtml).not.toMatch(/<img\b|<svg\b/i);

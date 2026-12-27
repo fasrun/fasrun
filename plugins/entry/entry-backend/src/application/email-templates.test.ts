@@ -2,8 +2,9 @@ import { createServer } from 'node:http';
 import { createServer as smtp } from 'node:net';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { describe, it, expect } from 'vitest';
-import { sendMail } from '../infrastructure/email-transport.js';
+import { describe, it, expect, vi } from 'vitest';
+import { normalizeNotificationEventType } from '@fasrun/plugin-entry-common';
+import { resolveMailHost, sendMail } from '../infrastructure/email-transport.js';
 import { renderEmail, mandatoryMail } from './email-templates.js';
 import { deliveryTime } from './todo-notification-service.js';
 const links = {
@@ -60,6 +61,54 @@ describe('mail', () => {
   });
   const message = renderEmail({ ...links, scenario: 'platform_smtp_test', locale: 'zh-CN' });
   const base = { emailFromAddress: 'test@example.com', emailSmtpHost: '127.0.0.1' };
+  it('applies the same canonical mail topics to intake, reviews and reminders', () => {
+    for (const [event, category] of Object.entries({
+      'todo.overdue': 'todo.due',
+      'todo.escalated': 'todo.due',
+      'spec.pr_opened': 'todo.review',
+      'todo.spec_review': 'todo.review',
+      'ci_repair.wrk_1': 'todo.needs_human',
+      'intake.wrk_2': 'todo.waiting_input',
+      'todo.release_approval': 'governance.budget',
+    }))
+      expect(normalizeNotificationEventType(event)).toBe(category);
+  });
+  it('filters literal and mapped addresses before SMTP or HTTPS connections', async () => {
+    const resolve = (host: string, web = true) => resolveMailHost(host, web, AbortSignal.timeout(5000));
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      for (const ip of [
+        '0.1.2.3',
+        '169.254.169.254',
+        '127.0.0.1',
+        '::1',
+        '::',
+        '::ffff:127.0.0.1',
+        'fe80::1',
+        '224.0.0.1',
+        'ff02::1',
+      ]) {
+        for (const http of [true, false]) await expect(resolve(ip, http)).rejects.toThrow(/^Mail host forbidden$/);
+      }
+      for (const ip of ['10.1.1.1', '172.31.1.2', '192.168.1.2', 'fc00::1'])
+        await expect(resolve(ip)).rejects.toThrow('Mail host forbidden');
+      await expect(resolve('10.1.1.1', false)).resolves.toEqual({ host: '10.1.1.1' });
+      vi.stubEnv('FASRUN_MAIL_ALLOW_PRIVATE_HOSTS', '10.1.1.1,169.254.169.254');
+      await expect(resolve('10.1.1.1')).resolves.toEqual({ host: '10.1.1.1' });
+      await expect(resolve('169.254.169.254')).rejects.toThrow('Mail host forbidden');
+      await expect(
+        sendMail(
+          { ...base, emailProvider: 'http_api', emailHttpEndpointUrl: 'https://[::1]/mail' },
+          undefined,
+          'to@example.com',
+          message,
+        ),
+      ).rejects.toThrow('Mail host forbidden');
+      await expect(sendMail(base, undefined, 'to@example.com', message)).rejects.toThrow('Mail host forbidden');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('delivers both MIME alternatives and refuses missing STARTTLS', async () => {
     let input = '';
     const server = smtp((socket) => {
@@ -68,7 +117,11 @@ describe('mail', () => {
       createInterface({ input: socket })
         .on('error', () => undefined)
         .on('line', (line) => {
-          if (line === 'QUIT') return;
+          if (line === 'QUIT') {
+            input += line;
+            socket.end('221 bye\r\n');
+            return;
+          }
           input += line + '\n';
           if (data && line !== '.') return;
           data = line === 'DATA';
@@ -80,6 +133,10 @@ describe('mail', () => {
     try {
       const config = { ...base, emailSmtpPort: (server.address() as { port: number }).port };
       await sendMail({ ...config, emailSmtpSecurity: 'none' }, undefined, 'member@example.com', message);
+      expect(input).toContain('EHLO example.com');
+      expect(input).toMatch(/Message-ID: <[^>]+@example\.com>/);
+      expect(input).not.toContain('.local');
+      expect(input).toContain('QUIT');
       expect(input).toContain('text/plain');
       expect(input).toContain('text/html');
       await expect(sendMail(config, 'sensitive', 'member@example.com', message)).rejects.toThrow(

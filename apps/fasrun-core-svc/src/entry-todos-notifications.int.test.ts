@@ -13,6 +13,7 @@ import { buildFeishuDecisionCard, createFeishuConnectAdapter } from '@fasrun/plu
 import type { FeishuInteractiveCard } from '@fasrun/plugin-connect-common';
 import {
   ALL_RESOURCE_HTTP_CONTRACTS,
+  createEntryTodoNotificationRepository,
   createM3EntryMcpTools,
   generateOpenApi31Document,
 } from '@fasrun/plugin-entry-backend';
@@ -403,6 +404,15 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     const baseAuth = createIdentityAuthProvider({ authzService: authz });
     const testAuth: AuthService = {
       authenticate(token) {
+        if (token === 'readonly-admin')
+          return Promise.resolve({
+            principalId: orgAdmin.id,
+            memberId: orgAdmin.id,
+            orgId: org.id,
+            kind: 'member',
+            credentialKind: 'pat',
+            scopes: ['work.view'],
+          });
         if (token === 'tok-scoped')
           return Promise.resolve({
             principalId: scopedLead.id,
@@ -690,6 +700,10 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
         url: '/api/entry/v1/notification-outbox/' + coalescedEntry!.id + '/retry',
         headers: { authorization: 'Bearer ' + token },
       });
+    expect(
+      (await host.backend.server.inject({ method: 'GET', url: '/api/entry/v1/mail/open?token=none' })).statusCode,
+    ).toBe(503);
+    expect((await replay('readonly-admin')).statusCode).toBe(403);
     expect((await replay('tok-member')).statusCode).toBe(403);
     expect((await replay('tok-admin')).statusCode).toBe(200);
     expect((await replay('tok-admin')).statusCode).toBe(409);
@@ -699,6 +713,20 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       host.todoNotificationService.dispatchPendingOutbox(org.id),
     ]);
     expect(consumers.flatMap((r) => r.sentIds).filter((id) => id === coalescedEntry!.id)).toHaveLength(1);
+    const repo = createEntryTodoNotificationRepository(createDatabaseService(appPool, 'entry'));
+    const sentId = coalescedEntry!.id;
+    expect(
+      await repo.markOutboxFailed({
+        orgId: org.id,
+        outboxId: sentId,
+        terminal: true,
+        now: new Date(nowMs),
+        nextAttemptAt: new Date(nowMs),
+        errorMessage: 'late failure',
+      }),
+    ).toBeUndefined();
+    expect(await repo.markOutboxSent(org.id, sentId, new Date(nowMs))).toBeUndefined();
+    expect((await repo.listOutboxEntries(org.id)).find((row) => row.id === sentId)?.status).toBe('sent');
     // 8. Mandatory notification preference cannot be disabled.
     await host.todoNotificationService.upsertPreference({
       orgId: org.id,

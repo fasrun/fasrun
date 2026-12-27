@@ -245,11 +245,17 @@ export interface EntryTodoNotificationRepository {
     readonly createdBy: string;
   }): Promise<NotificationOutboxEntry>;
   listOutboxEntries(orgId: string): Promise<readonly NotificationOutboxEntry[]>;
-  deferOutbox(orgId: string, id: string, until: Date): Promise<void>;
+  deferOutbox(orgId: string, id: string, until: Date, version?: number): Promise<void>;
   retryFailed(orgId: string, id: string, now: Date): Promise<NotificationOutboxEntry | undefined>;
   listDueOutboxEntries(orgId: string, now: Date): Promise<readonly NotificationOutboxEntry[]>;
-  markOutboxSent(orgId: string, outboxId: string, now: Date): Promise<NotificationOutboxEntry | undefined>;
+  markOutboxSent(
+    orgId: string,
+    outboxId: string,
+    now: Date,
+    version?: number,
+  ): Promise<NotificationOutboxEntry | undefined>;
   markOutboxFailed(input: {
+    readonly version?: number;
     readonly orgId: string;
     readonly outboxId: string;
     readonly errorMessage: string;
@@ -719,7 +725,7 @@ export function createEntryTodoNotificationRepository(
       });
     },
 
-    async deferOutbox(orgId, id, until) {
+    async deferOutbox(orgId, id, until, version) {
       await database.withOrg(orgId, async (tx) => {
         await tx
           .update(notificationOutbox)
@@ -729,6 +735,7 @@ export function createEntryTodoNotificationRepository(
               eq(notificationOutbox.orgId, orgId),
               eq(notificationOutbox.id, id),
               eq(notificationOutbox.status, 'pending'),
+              version === undefined ? undefined : eq(notificationOutbox.version, version),
             ),
           );
       });
@@ -784,7 +791,7 @@ export function createEntryTodoNotificationRepository(
         if (rows.length)
           await tx
             .update(notificationOutbox)
-            .set({ nextAttemptAt: new Date(now.getTime() + 180000) })
+            .set({ nextAttemptAt: new Date(now.getTime() + 180000), version: sql`${notificationOutbox.version}+1` })
             .where(
               and(
                 eq(notificationOutbox.orgId, orgId),
@@ -795,11 +802,11 @@ export function createEntryTodoNotificationRepository(
               ),
             );
 
-        return rows.map(toOutbox);
+        return rows.map((row) => toOutbox({ ...row, version: row.version + 1 }));
       });
     },
 
-    async markOutboxSent(orgId, outboxId, now) {
+    async markOutboxSent(orgId, outboxId, now, version) {
       return database.withOrg(orgId, async (tx) => {
         const [updated] = await tx
           .update(notificationOutbox)
@@ -810,7 +817,14 @@ export function createEntryTodoNotificationRepository(
             updatedAt: now,
             version: sql`${notificationOutbox.version} + 1`,
           })
-          .where(and(eq(notificationOutbox.orgId, orgId), eq(notificationOutbox.id, outboxId)))
+          .where(
+            and(
+              eq(notificationOutbox.orgId, orgId),
+              eq(notificationOutbox.id, outboxId),
+              eq(notificationOutbox.status, 'pending'),
+              version === undefined ? undefined : eq(notificationOutbox.version, version),
+            ),
+          )
           .returning();
         return updated ? toOutbox(updated) : undefined;
       });
@@ -828,7 +842,14 @@ export function createEntryTodoNotificationRepository(
             updatedAt: input.now,
             version: sql`${notificationOutbox.version} + 1`,
           })
-          .where(and(eq(notificationOutbox.orgId, input.orgId), eq(notificationOutbox.id, input.outboxId)))
+          .where(
+            and(
+              eq(notificationOutbox.orgId, input.orgId),
+              eq(notificationOutbox.id, input.outboxId),
+              eq(notificationOutbox.status, 'pending'),
+              input.version === undefined ? undefined : eq(notificationOutbox.version, input.version),
+            ),
+          )
           .returning();
         return updated ? toOutbox(updated) : undefined;
       });

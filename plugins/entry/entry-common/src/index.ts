@@ -141,6 +141,27 @@ export {
   type WorkTriggerSource,
 } from './todos-notifications.js';
 
+export function normalizeNotificationEventType(topic: string): string {
+  const category = topic.split('.').slice(0, 2).join('.');
+  if (category === 'todo.release_approval') return 'governance.budget';
+  if (category.includes('ci_repair')) return 'todo.needs_human';
+  if (category.startsWith('intake.')) return 'todo.waiting_input';
+  if (
+    [
+      'todo.spec_review',
+      'todo.code_review',
+      'todo.acceptance',
+      'todo.plugin_review',
+      'spec.pr_opened',
+      'todo.merge_approval',
+      'todo.policy_confirm',
+    ].includes(category)
+  )
+    return 'todo.review';
+  if (['todo.escalated', 'todo.overdue', 'todo.reminder'].includes(category)) return 'todo.due';
+  return category;
+}
+
 /** Default delivery channels when a member has not chosen an override. */
 export function defaultNotificationChannels(eventType: string): string[] {
   return ['todo.needs_human', 'todo.due', 'environment.node', 'governance.budget', 'work.digest'].includes(eventType)

@@ -683,7 +683,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     async function request<T = unknown>(path: string, payload?: object, actor = memberId, status = 200) {
       const response = await api.inject({
         method:
-          path.endsWith('/mappings') || path.endsWith('/settings') || (payload && path.endsWith('/repo-settings'))
+          path.endsWith('/me/preferences') ||
+          path.endsWith('/mappings') ||
+          path.endsWith('/settings') ||
+          (payload && path.endsWith('/repo-settings'))
             ? 'PUT'
             : payload
               ? 'POST'
@@ -2180,6 +2183,16 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           },
         },
       });
+      await request('identity/v1/me/preferences', {
+        mail: {
+          frequency: 'daily',
+          timezone: 'Asia/Taipei',
+          quietStart: null,
+          quietEnd: null,
+          urgentBypass: true,
+          locale: 'zh-TW',
+        },
+      });
       const clarification = await request<{ work: { id: string } }>(
         works,
         { ...submission, launch: clarify },
@@ -2195,6 +2208,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       ).toContain('待补项');
       await resolveGate(clarification.work.id, 'acceptance', 'approve');
       expect(await request(works + '/' + clarification.work.id)).toMatchObject({ status: 'completed' });
+      const digest = (await core.todoNotificationService.listOutboxEntries(orgId)).find(
+        (row) =>
+          row.channel === 'email' &&
+          row.recipientMemberId === memberId &&
+          row.coalesceKey?.includes('work.digest') &&
+          JSON.stringify(row.payload).includes(clarification.work.id),
+      );
+      expect(digest?.nextAttemptAt).toContain('T01:00:00.000Z');
       expect((await context(clarification.work.id)).runs).toHaveLength(0);
       const triage = await request<{ work: { id: string } }>(
         works,

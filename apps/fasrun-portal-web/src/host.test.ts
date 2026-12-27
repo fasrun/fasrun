@@ -72,6 +72,33 @@ describe('fasrun-portal-web', () => {
     await host.stop();
   });
 
+  it('decodes one-click unsubscribe forms and handles gateway outages', async () => {
+    const host = createPortalHost({
+      env: {},
+      webRoot: webRoot(true),
+      logger: silent,
+      coreUrl: 'http://127.0.0.1:8080',
+    });
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockRejectedValueOnce(new Error('unavailable'));
+    const send = (payload: string) =>
+      host.server.inject({
+        method: 'POST',
+        url: '/api/entry/v1/mail/unsubscribe?token=signature',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        payload,
+      });
+    try {
+      expect((await send('List-Unsubscribe=none')).statusCode).toBe(400);
+      expect((await send('List-Unsubscribe=One%2DClick\r\n')).statusCode).toBe(200);
+      expect((await send('List-Unsubscribe=One-Click')).statusCode).toBe(502);
+    } finally {
+      fetch.mockRestore();
+      await host.stop();
+    }
+  });
   it('preserves the verified gate or node in mail links and rejects external destinations', async () => {
     const host = createPortalHost({
       env: {},

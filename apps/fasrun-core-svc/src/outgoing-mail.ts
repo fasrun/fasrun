@@ -1,23 +1,20 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { encryptSecretEnvelope, decryptSecretEnvelope, parseMasterKeyring } from '@fasrun/plugin-connect-backend';
 import { sendMail, renderEmail, mandatoryMail, type MailScenario } from '@fasrun/plugin-entry-backend';
-import type { NotificationOutboxEntry } from '@fasrun/plugin-entry-common';
+import { normalizeNotificationEventType, type NotificationOutboxEntry } from '@fasrun/plugin-entry-common';
 import type { MemberOptions, PlatformNotificationChannelsSettings } from '@fasrun/plugin-identity-common';
 import { FasrunError, ErrorCodes } from '@fasrun/contracts-core';
 
 function describe(payload: Record<string, unknown>): [MailScenario, string] {
-  const topic = typeof payload['topic'] === 'string' ? payload['topic'] : '';
+  const topic = normalizeNotificationEventType(typeof payload['topic'] === 'string' ? payload['topic'] : '');
   if (payload['escalationLevel']) return ['todo_escalation_l1_l2', 'todo.due'];
-  if (topic === 'todo.release_approval' || topic === 'governance.budget')
-    return ['budget_hard_limit_release', 'governance.budget'];
+  if (topic === 'governance.budget') return ['budget_hard_limit_release', topic];
   if (topic === 'member.welcome') return ['member_welcome_invite', topic];
   if (topic === 'environment.node') return ['node_health_cert_alert', topic];
   if (topic === 'security.account') return ['security_pat_account_alert', topic];
-  if (topic.startsWith('ci_repair.') || topic === 'todo.waiting_input' || topic === 'todo.needs_human')
-    return ['work_clarification_urgent', topic.startsWith('ci_repair.') ? 'todo.needs_human' : topic];
-  if (topic === 'todo.reminder') return ['todo_approval_urgent', 'todo.due'];
-  if (topic.startsWith('todo.')) return ['todo_approval_urgent', topic === 'todo.due' ? topic : 'todo.review'];
-  return ['daily_workbench_digest', 'work.digest'];
+  if (topic === 'todo.waiting_input' || topic === 'todo.needs_human') return ['work_clarification_urgent', topic];
+  if (topic.startsWith('todo.')) return ['todo_approval_urgent', topic];
+  return ['daily_workbench_digest', topic || 'work.digest'];
 }
 
 export function outgoingMail(options: {
@@ -36,9 +33,8 @@ export function outgoingMail(options: {
     if (!options.key) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Mail encryption is not configured');
     return parseMasterKeyring(options.key);
   };
-  function mac(value: string) {
-    const ring = keyring();
-    return createHmac('sha256', ring.keys.get(ring.activeKeyId)!)
+  function mac(value: string, key: Buffer) {
+    return createHmac('sha256', key)
       .update('fasrun-mail-v1:' + value)
       .digest('base64url');
   }
@@ -49,7 +45,11 @@ export function outgoingMail(options: {
     )
       throw new Error('Mail configuration invalid');
     const body = Buffer.from(JSON.stringify({ ...claims, expires: Date.now() + 30 * 86400000 })).toString('base64url');
-    return new URL('/api/entry/v1/mail/' + path + '?token=' + body + '.' + mac(body), options.portal).href;
+    const ring = keyring();
+    return new URL(
+      '/api/entry/v1/mail/' + path + '?token=' + body + '.' + mac(body, ring.keys.get(ring.activeKeyId)!),
+      options.portal,
+    ).href;
   }
   function verify(token: string, action: string) {
     const [body, sig, extra] = token.split('.');
@@ -59,7 +59,7 @@ export function outgoingMail(options: {
       extra !== undefined ||
       sig.length !== 43 ||
       !/^[a-zA-Z0-9_-]+$/.test(sig) ||
-      !timingSafeEqual(Buffer.from(mac(body)), Buffer.from(sig))
+      ![...keyring().keys.values()].some((key) => timingSafeEqual(Buffer.from(mac(body, key)), Buffer.from(sig)))
     )
       return;
     const data = JSON.parse(Buffer.from(body, 'base64url').toString()) as {
@@ -94,7 +94,9 @@ export function outgoingMail(options: {
         ? await options.preference(entry.orgId, entry.recipientMemberId, first['topic'])
         : undefined;
     const policy = entry
-      ? (specific ?? (await options.preference(entry.orgId, entry.recipientMemberId, topic)))
+      ? specific?.mandatory
+        ? specific
+        : ((await options.preference(entry.orgId, entry.recipientMemberId, topic)) ?? specific)
       : undefined;
     if (policy && !policy.channels.includes('email') && !mandatoryMail(scenario)) return 'skipped' as const;
     const todoId =
@@ -132,7 +134,7 @@ export function outgoingMail(options: {
         action: 'unsubscribe',
         org: entry?.orgId ?? '',
         member: entry?.recipientMemberId ?? '',
-        topic: specific && typeof first['topic'] === 'string' ? first['topic'] : topic,
+        topic,
       }),
     });
     const envelope = (doc?.['mailSecrets'] as Record<string, ReturnType<typeof encryptSecretEnvelope>> | undefined)?.[
@@ -141,6 +143,14 @@ export function outgoingMail(options: {
     await sendMail(config, envelope ? decryptSecretEnvelope(keyring(), envelope) : undefined, to, message);
   }
   return {
+    get configured() {
+      try {
+        keyring();
+        return true;
+      } catch {
+        return false;
+      }
+    },
     verify,
     deliver,
     sealMailSecret: (value: string) => encryptSecretEnvelope(keyring(), 'access_token', value),

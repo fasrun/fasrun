@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Unit, DOM & accessibility tests for @fasrun/plugin-identity-web (SF-7 T008, D-2, D-8, TC-UI-002).
+import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -327,4 +328,47 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       unmount();
     }
   }, 30_000);
+});
+
+it('isolates provider inputs and permits disabling incomplete outgoing mail', async () => {
+  const settings = {
+    ...XINGHE_PLATFORM_SETTINGS,
+    notificationChannels: {
+      ...XINGHE_PLATFORM_SETTINGS.notificationChannels,
+      emailEnabled: true,
+      emailSmtpHost: 'smtp.example.test',
+      emailProvider: 'smtp' as const,
+      emailHttpEndpointUrl: 'https://gateway.example.test/mail',
+    },
+  };
+  const save = vi.fn().mockResolvedValue(settings);
+  const { container, unmount } = renderElement(
+    <PlatformSettingsPage api={{ load: () => Promise.resolve(settings), save, test: () => Promise.resolve() }} />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const input = (name: string) => container.querySelector<HTMLInputElement>('input[name="' + name + '"]')!;
+    const form = input('enabled').form!;
+    const mode = form.querySelector('select')!;
+    input('emailSmtpHost').value = 'local-edits.example.test';
+    input('emailSmtpPassword').value = 'not-saved';
+    act(() => {
+      mode.value = 'http_api';
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(input('emailHttpEndpointUrl').value).toBe('https://gateway.example.test/mail');
+    expect(input('emailHttpSecret').value).toBe('');
+    input('emailHttpEndpointUrl').value = '';
+    act(() => input('enabled').click());
+    expect(input('emailHttpEndpointUrl').required).toBe(false);
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(save).toHaveBeenCalledWith({ notificationChannels: { emailProvider: 'http_api', emailEnabled: false } });
+  } finally {
+    unmount();
+  }
 });

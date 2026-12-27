@@ -240,26 +240,6 @@ export function createPersonalSettingsRepository(database: OrgScopedDatabaseServ
 
     async upsertMemberPreference(input) {
       return database.withOrg(input.orgId, async (tx) => {
-        const [existing] = await tx
-          .select()
-          .from(memberPreference)
-          .where(and(eq(memberPreference.orgId, input.orgId), eq(memberPreference.memberId, input.memberId)));
-        if (existing) {
-          const [updated] = await tx
-            .update(memberPreference)
-            .set({
-              timezone: input.timezone,
-              theme: input.theme,
-              defaultOrgId: input.defaultOrgId,
-              options: sql`${memberPreference.options} || ${JSON.stringify(input.options ?? {})}::jsonb`,
-              defaultTeamId: input.defaultTeamId,
-              updatedAt: new Date(),
-              version: existing.version + 1,
-            })
-            .where(eq(memberPreference.id, existing.id))
-            .returning();
-          return toMemberPreference(updated!);
-        }
         const [inserted] = await tx
           .insert(memberPreference)
           .values({
@@ -272,6 +252,18 @@ export function createPersonalSettingsRepository(database: OrgScopedDatabaseServ
             defaultTeamId: input.defaultTeamId,
             options: input.options ?? {},
             createdBy: input.createdBy,
+          })
+          .onConflictDoUpdate({
+            target: [memberPreference.orgId, memberPreference.memberId],
+            set: {
+              timezone: input.timezone,
+              theme: input.theme,
+              defaultOrgId: input.defaultOrgId,
+              defaultTeamId: input.defaultTeamId,
+              options: sql`${memberPreference.options} || ${JSON.stringify(input.options ?? {})}::jsonb`,
+              updatedAt: new Date(),
+              version: sql`${memberPreference.version} + 1`,
+            },
           })
           .returning();
         return toMemberPreference(inserted!);

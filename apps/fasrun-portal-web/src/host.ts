@@ -138,31 +138,49 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   // These two endpoints carry signed capabilities only. Never forward cookies or identity headers.
   server.get('/api/entry/v1/mail/open', async (req, reply) => {
     if (!coreUrl) return reply.code(503).send();
-    const response = await fetch(
-      coreUrl +
-        '/api/entry/v1/mail/open?token=' +
-        encodeURIComponent(String((req.query as { token?: string }).token ?? '')),
-      { redirect: 'error' },
-    );
-    if (!response.ok) return reply.code(response.status).send();
-    const { path } = (await response.json()) as { path: string };
-    const destination =
-      /^\/(?:admin\/platform\/settings|todos(?:\?todo=tod_[a-zA-Z0-9_-]+)?|machines(?:\?node=NOD-\d+)?|\?profile=(?:pat|notifications))?$/;
-    if (!destination.test(path)) return reply.code(400).send();
-    return reply.header('referrer-policy', 'no-referrer').redirect(path);
+    try {
+      const response = await fetch(
+        coreUrl +
+          '/api/entry/v1/mail/open?token=' +
+          encodeURIComponent(String((req.query as { token?: string }).token ?? '')),
+        { redirect: 'error', signal: AbortSignal.timeout(8000) },
+      );
+      if (!response.ok) {
+        await response.body?.cancel();
+        return reply.code(response.status).send();
+      }
+      const { path } = (await response.json()) as { path: string };
+      const destination =
+        /^\/(?:admin\/platform\/settings|todos(?:\?todo=tod_[a-zA-Z0-9_-]+)?|machines(?:\?node=NOD-\d+)?|\?profile=(?:pat|notifications))?$/;
+      if (!destination.test(path)) return reply.code(400).send();
+      return reply.header('referrer-policy', 'no-referrer').redirect(path);
+    } catch {
+      return reply.code(502).send();
+    }
   });
   server.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_, body, done) =>
     done(null, String(body)),
   );
   server.post('/api/entry/v1/mail/unsubscribe', async (req, reply) => {
-    if (!coreUrl || req.body !== 'List-Unsubscribe=One-Click') return reply.code(400).send();
-    const response = await fetch(coreUrl + '/api/entry/v1/mail/unsubscribe', {
-      method: 'POST',
-      redirect: 'error',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: String((req.query as { token?: string }).token ?? '') }),
-    });
-    return reply.code(response.status).send();
+    if (!coreUrl) return reply.code(503).send();
+    if (
+      typeof req.body !== 'string' ||
+      new URLSearchParams(req.body.trim()).get('List-Unsubscribe')?.trim() !== 'One-Click'
+    )
+      return reply.code(400).send();
+    try {
+      const response = await fetch(coreUrl + '/api/entry/v1/mail/unsubscribe', {
+        method: 'POST',
+        signal: AbortSignal.timeout(8000),
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: String((req.query as { token?: string }).token ?? '') }),
+      });
+      await response.body?.cancel();
+      return reply.code(response.status).send();
+    } catch {
+      return reply.code(502).send();
+    }
   });
   server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
     const trusted = await auth?.proxyHeaders(request);

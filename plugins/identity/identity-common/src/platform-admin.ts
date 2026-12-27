@@ -199,7 +199,17 @@ export const UpdatePlatformSettingsInputSchema = z.object({
         .refine((value) => {
           try {
             const u = new URL(value);
-            return !u.password && !u.username && !u.search && !u.hash && u.protocol === 'https:';
+            return (
+              !u.password &&
+              !u.username &&
+              !u.search &&
+              !u.hash &&
+              (u.protocol === 'https:' ||
+                (typeof process !== 'undefined' &&
+                  process.env['NODE_ENV'] === 'test' &&
+                  u.protocol === 'http:' &&
+                  u.hostname === '127.0.0.1'))
+            );
           } catch {
             return false;
           }

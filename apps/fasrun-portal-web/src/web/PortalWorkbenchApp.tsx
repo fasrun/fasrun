@@ -11,9 +11,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
 import { sessionWarning, LoginRedirect, redirectToLogin } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
-import { QuickComposer, WizardLeaveDialog, type Draft, readWizard, persistWizard } from './WorkComposer.js';
+import { QuickComposer, quickKey, WizardLeaveDialog, type Draft, readWizard, persistWizard } from './WorkComposer.js';
 import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from './TenantPage.js';
-import { GettingStarted, GuideBar, UsageGuide, useGettingStarted } from './shell/GettingStarted.js';
+import { GettingStarted, GuideBar, UsageGuide, useGettingStarted, useGuideFacts } from './shell/GettingStarted.js';
 import {
   platformApi,
   portalApi,
@@ -383,13 +383,17 @@ function Workspace({
   const [summary, setSummary] = useState<WorkbenchSummary>();
   const guideEnabled =
     live && (authSession.permissions.includes('work.view') || authSession.roles.includes('platform_admin'));
-  const [facts, onHomeReady] = useState('');
+  const guideScope = guideEnabled
+    ? JSON.stringify([authSession.orgId, authSession.teamId, authSession.user.memberId])
+    : '';
+  const { facts, onHomeReady } = useGuideFacts(guideScope);
   const [helpOpen, showUsage] = useState(false);
   const guide = useGettingStarted(
-    guideEnabled ? JSON.stringify([authSession.orgId, authSession.user.memberId]) : '',
+    guideScope,
     authSession?.roles ?? [],
     !!authSession?.permissions.includes('work.create'),
     facts,
+    !!authSession?.permissions.includes('budget.manage'),
   );
   const { mode: intro, setMode: setIntro } = guide;
   const helpButton = useRef<HTMLButtonElement>(null);
@@ -2077,7 +2081,7 @@ function Workspace({
   useEffect(() => {
     if (!live) return;
     function hold() {
-      if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current);
+      if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current, quickKey);
       setExpiring(true);
     }
     window.addEventListener('fasrun:session-expiring', hold);
@@ -2107,6 +2111,29 @@ function Workspace({
     wizard?: Draft;
   }>();
   const local = composer?.scope === draftScope ? composer : undefined;
+  useEffect(() => {
+    if (!local?.open) quickSnapshot.current = undefined;
+  }, [local?.open]);
+  const recovered = useRef('');
+  useEffect(() => {
+    if (!live || !showCreateWork || currentPath !== '/' || recovered.current === draftScope) return;
+    const saved = readWizard(draftScope, quickKey);
+    if (!saved) return;
+    recovered.current = draftScope;
+    shell.toast({
+      id: 'quick-recovery',
+      tone: 'info',
+      message: '有未提交的快捷工作草稿',
+      action: {
+        label: '恢复草稿',
+        run: () => setComposer((prev) => (prev?.open ? prev : { scope: draftScope, open: true, draft: saved.draft })),
+      },
+    });
+  }, [live, showCreateWork, currentPath, draftScope, shell]);
+  function clearQuick() {
+    quickSnapshot.current = undefined;
+    persistWizard(draftScope, undefined, quickKey);
+  }
   const startWizard = useCallback(
     (title: string, copy?: Draft) => {
       navigate('/works/new', () =>
@@ -2824,6 +2851,7 @@ function Workspace({
                         type="button"
                         onClick={() => {
                           setPopup('');
+                          if (intro === 'guide') setIntro('mini');
                           showUsage(true);
                         }}
                       >
@@ -2972,7 +3000,9 @@ function Workspace({
                   markDirty(true);
               }}
             >
-              {guideEnabled && currentPath === '/' && <GuideBar guide={guide} />}
+              {guideEnabled && (currentPath === '/' || (platformOnly && currentPath === '/admin/platform/orgs')) && (
+                <GuideBar guide={guide} />
+              )}
               {pure && resolution.status === 'ok' ? (
                 <>
                   {admin && (
@@ -3230,14 +3260,16 @@ function Workspace({
           )}
           {live && expiring && (
             <SessionWarning
+              close={() => setExpiring(false)}
               login={() => {
-                if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current);
+                if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current, quickKey);
                 redirectToLogin();
               }}
             />
           )}
           {helpOpen && (
             <UsageGuide
+              hasWorkbench={!platformOnly && (!live || !!authSession?.permissions.includes('work.view'))}
               close={() => showUsage(false)}
               act={(path) => {
                 showUsage(false);
@@ -3247,7 +3279,7 @@ function Workspace({
               }}
             />
           )}
-          {guideEnabled && intro && (
+          {guideEnabled && !helpOpen && intro && (
             <GettingStarted
               guide={guide}
               orgName={orgName}
@@ -3326,16 +3358,18 @@ function Workspace({
                 quickSnapshot.current = draft;
               }}
               connectRepo={() => navigate('/repos', () => setComposer(undefined))}
-              close={(draft) =>
+              close={(draft) => {
+                clearQuick();
                 setComposer({
                   scope: draftScope,
                   open: false,
                   ...(draft ? { draft } : {}),
                   ...(local.wizard ? { wizard: local.wizard } : {}),
-                })
-              }
+                });
+              }}
               expand={(wizard) => navigate('/works/new', () => setComposer({ scope: draftScope, open: false, wizard }))}
               created={(id, stay) => {
+                clearQuick();
                 setComposer({
                   scope: draftScope,
                   open: stay,
@@ -3353,6 +3387,7 @@ function Workspace({
                       navigate('/works/detail?work=' + encodeURIComponent(id), () => {
                         // A previous success can still be visible while the next draft is being written.
                         const next = quickSnapshot.current;
+                        clearQuick();
                         setComposer((prev) =>
                           prev?.open && prev.scope === draftScope
                             ? { ...prev, open: false, ...(next?.goal || next?.title ? { draft: next } : {}) }
@@ -3399,22 +3434,42 @@ function Workspace({
   );
 }
 
-function SessionWarning({ login }: { login: () => void }) {
+function SessionWarning({ login, close }: { login: () => void; close: () => void }) {
+  const locale = useFasrunLocale();
+  const [title, body, relogin, defer] =
+    locale === 'en'
+      ? [
+          'Your session is expiring',
+          'Your work draft was saved. You will return here after signing in.',
+          'Sign in again and keep draft',
+          'Stay here to copy unsaved text',
+        ]
+      : locale === 'zh-TW'
+        ? [
+            '登入工作階段即將到期',
+            '已自動暫存目前工作草稿。重新登入後將返回此頁。',
+            '立即重新登入（保留返回路徑與草稿）',
+            '暫不跳轉（複製未儲存內容）',
+          ]
+        : [
+            '登录会话即将过期',
+            '已自动暂存当前工作草稿。重新登录后将返回此页。',
+            '立即重新登录（保留返回路径与草稿）',
+            '暂不跳转（复制未保存内容）',
+          ];
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
   return (
-    <dialog
-      className="onboarding-modal"
-      ref={ref}
-      aria-labelledby="session-warning"
-      onCancel={(e) => e.preventDefault()}
-    >
-      <h2 id="session-warning">登录会话即将过期</h2>
-      <p>已自动暂存当前工作草稿。重新登录后将返回此页。</p>
+    <dialog className="onboarding-modal" ref={ref} aria-labelledby="session-warning" onCancel={close}>
+      <h2 id="session-warning">{title}</h2>
+      <p>{body}</p>
       <button className="btn btn-primary" onClick={login}>
-        立即重新登录（保留返回路径与草稿）
+        {relogin}
+      </button>
+      <button className="btn" onClick={close}>
+        {defer}
       </button>
     </dialog>
   );

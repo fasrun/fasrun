@@ -116,6 +116,45 @@ keycloak:
     enabled: false
     name: fasrun
     configMapName: fasrun-keycloak-theme
+    # ConfigMap keys encode each path separator as "__".
+    files:
+      - email/html/email-verification.ftl
+      - email/html/executeActions.ftl
+      - email/html/password-reset.ftl
+      - email/html/template.ftl
+      - email/messages/messages_en.properties
+      - email/messages/messages_zh_CN.properties
+      - email/messages/messages_zh_TW.properties
+      - email/text/email-verification.ftl
+      - email/text/executeActions.ftl
+      - email/text/password-reset.ftl
+      - email/text/template.ftl
+      - email/theme.properties
+      - login/error.ftl
+      - login/info.ftl
+      - login/login-config-totp.ftl
+      - login/login-oauth-grant.ftl
+      - login/login-oauth2-device-verify-user-code.ftl
+      - login/login-otp.ftl
+      - login/login-page-expired.ftl
+      - login/login-reset-password.ftl
+      - login/login-update-password.ftl
+      - login/login.ftl
+      - login/logout-confirm.ftl
+      - login/messages/messages_en.properties
+      - login/messages/messages_zh_CN.properties
+      - login/messages/messages_zh_TW.properties
+      - login/resources/css/fasrun-login.css
+      - login/resources/css/fasrun-tokens.css
+      - login/resources/img/eye-off.svg
+      - login/resources/img/eye.svg
+      - login/resources/img/fasrun.svg
+      - login/resources/img/feishu.png
+      - login/resources/img/server.svg
+      - login/resources/img/shield.svg
+      - login/resources/js/auth.js
+      - login/template.ftl
+      - login/theme.properties
 
 # M3: Built-in optional observability backend (Apache-2.0, ClusterIP-only, disabled by default per R-insight-002).
 observability:

@@ -350,12 +350,14 @@ function useTenantData({
         if (controller.signal.aborted) return;
         setResult({ session, path, data: next, refreshedAt: Date.now() });
         onSummary(next.summary);
-        if (path === '/' && next.permissions.has('work.view'))
+        if (next.permissions.has('work.view'))
           onHomeReady?.(
             [
               next.repos.length && 'repo',
-              next.summary?.onlineNodes && 'online',
-              next.summary?.currentSpecs && 'spec',
+              (next.summary?.onlineNodes ||
+                next.machines?.items.some((n) => n.status === 'online' || n.status === 'busy')) &&
+                'online',
+              (next.summary?.currentSpecs || next.specs.length) && 'spec',
               next.workList.some((w) => w.triggerMemberId === session.user.memberId) && 'mine',
               next.workList.length && 'first',
               next.machines?.items.some((n) => n.owned) && 'local',

@@ -62,7 +62,7 @@ spec:
             {{- end }}
             {{- if .Values.keycloak.theme.enabled }}
             - name: keycloak-theme
-              mountPath: /opt/keycloak/themes/{{ .Values.keycloak.theme.name }}/login
+              mountPath: /opt/keycloak/themes/{{ .Values.keycloak.theme.name }}
               readOnly: true
             {{- end }}
           {{- end }}
@@ -85,6 +85,11 @@ spec:
         - name: keycloak-theme
           configMap:
             name: {{ .Values.keycloak.theme.configMapName }}
+            items:
+              {{- range .Values.keycloak.theme.files }}
+              - key: {{ replace "/" "__" . | quote }}
+                path: {{ . | quote }}
+              {{- end }}
         {{- end }}
       {{- end }}
 ---

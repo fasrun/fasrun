@@ -1125,6 +1125,8 @@ form > .btn-primary {
   background: #24292f;
   color: white;
 }
+.btn.slack:hover:not(:disabled) { background: #4a1751; }
+.btn.github:hover:not(:disabled) { background: #14171b; }
 .btn.slack::before,
 .btn.github::before,
 .btn.oidc::before {

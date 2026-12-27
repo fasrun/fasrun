@@ -1,3 +1,4 @@
+import { outgoingMail } from './outgoing-mail.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
@@ -172,9 +173,10 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       authorize: (input) => baseAuthProvider.authorize!(input),
     };
 
+    const oldKey = randomBytes(32).toString('base64');
     const host = createCoreHost({
       env: {
-        FASRUN_MAIL_MASTER_KEY: randomBytes(32).toString('base64'),
+        FASRUN_MAIL_MASTER_KEY: oldKey,
         FASRUN_PORTAL_BASE_URL: 'https://portal.example.test',
         FASRUN_CORE_DATABASE_URL: db.appUrl,
         FASRUN_CORE_PORT: '0',
@@ -535,7 +537,11 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
         .on('error', () => undefined)
         .on('line', (line) => {
           if (line.startsWith('List-Unsubscribe: <')) unsubscribe.push(line.slice('List-Unsubscribe: <'.length, -1));
-          if (line === 'QUIT' || (data && line !== '.')) return;
+          if (line === 'QUIT') {
+            socket.end('221 bye\r\n');
+            return;
+          }
+          if (data && line !== '.') return;
           if (data) sent = true;
           data = line === 'DATA';
           socket.write(data ? '354 data\r\n' : '250 ok\r\n');
@@ -587,6 +593,16 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       expect(result.failedIds).toEqual([]);
       expect(unsubscribe.length).toBeGreaterThan(0);
       const grant = new URL(unsubscribe.at(-1)!).searchParams.get('token')!;
+      const rotated = outgoingMail({
+        key: 'new:' + randomBytes(32).toString('base64') + ',v1:' + oldKey,
+        portal: undefined,
+        workKey: () => Promise.resolve(undefined),
+        member: () => Promise.resolve(undefined),
+        preference: () => Promise.resolve(undefined),
+        document: () => Promise.resolve(undefined),
+      });
+      expect(rotated.verify(grant, 'unsubscribe')).toMatchObject({ member: devMember.id, topic: 'environment.node' });
+      expect(rotated.verify(grant, 'open')).toBeUndefined();
       const click = (token: string) =>
         host.backend.server.inject({ method: 'POST', url: '/api/entry/v1/mail/unsubscribe', payload: { token } });
       expect((await click(grant + 'x')).statusCode).toBe(403);

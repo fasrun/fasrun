@@ -85,6 +85,7 @@ type Deps = {
   planLimits: (work: WorkRecord) => Promise<{ permissions: readonly string[]; remaining: number | undefined }>;
   allowedModels: (work: WorkRecord) => Promise<string[] | undefined>;
   modelAllowed: (work: WorkRecord, provider: string, model: string) => Promise<boolean>;
+  mailPreference: NonNullable<Parameters<typeof createTodoNotificationService>[0]['mailPreference']>;
   db: OrgScopedDatabaseService;
   audit: AuditService;
   storage: FileStorageService;
@@ -378,7 +379,11 @@ export function createWorkLifecycle(deps: Deps) {
         db('entry'),
         async (org, id) => (await orch.findWorkById(org, id))?.workSeq,
       );
-      const todos = createTodoNotificationService({ repository: entry, audit: deps.audit });
+      const todos = createTodoNotificationService({
+        repository: entry,
+        audit: deps.audit,
+        mailPreference: deps.mailPreference,
+      });
       const work = await orch.findWorkById(orgId, workId);
       if (!work || ('action' in event && event.teamId && work.teamId !== event.teamId)) {
         if ('action' in event) missing();

@@ -20,3 +20,22 @@ it('attempts silent renewal before showing the one-minute draft preservation war
     vi.unstubAllGlobals();
   }
 });
+
+it('allows a real refresh attempt during the last minute', async () => {
+  vi.useFakeTimers();
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response(null, { headers: { 'x-fasrun-session-ttl-ms': '300000' } })),
+  );
+  try {
+    scheduleLogin(52000);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(timeout).toHaveBeenCalledWith(10000);
+  } finally {
+    timeout.mockRestore();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

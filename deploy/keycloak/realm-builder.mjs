@@ -7,7 +7,7 @@ function mapper(name, protocolMapper, config) {
     config: { 'id.token.claim': 'true', 'access.token.claim': 'true', ...config },
   };
 }
-export function buildRealm({ plan, portalUrl }) {
+export function buildRealm({ plan, portalUrl, env = process.env }) {
   const { organization, accounts, team } = plan;
   const protocolMappers = ['org_id', 'org_name', 'org_slug', 'member_id', 'team_id', 'team_name', 'roles'].map((name) =>
     mapper(name, 'oidc-usermodel-attribute-mapper', {
@@ -42,7 +42,7 @@ export function buildRealm({ plan, portalUrl }) {
     displayName: organization.name,
     loginTheme: 'fasrun',
     emailTheme: 'fasrun',
-    ...(process.env.FASRUN_KEYCLOAK_SMTP_HOST
+    ...(env.FASRUN_KEYCLOAK_SMTP_HOST?.trim() && env.FASRUN_KEYCLOAK_SMTP_FROM?.trim()
       ? {
           smtpServer: {
             host: '${env.FASRUN_KEYCLOAK_SMTP_HOST}',
@@ -50,7 +50,7 @@ export function buildRealm({ plan, portalUrl }) {
             from: '${env.FASRUN_KEYCLOAK_SMTP_FROM}',
             starttls: '${env.FASRUN_KEYCLOAK_SMTP_STARTTLS:true}',
             ssl: '${env.FASRUN_KEYCLOAK_SMTP_TLS:false}',
-            ...(process.env.FASRUN_KEYCLOAK_SMTP_USER
+            ...(env.FASRUN_KEYCLOAK_SMTP_USER
               ? {
                   auth: 'true',
                   user: '${env.FASRUN_KEYCLOAK_SMTP_USER}',

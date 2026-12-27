@@ -532,7 +532,9 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
       } catch (e) {
         failure =
           e instanceof Error &&
-          /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|configuration invalid|connection failed)$/.test(e.message)
+          /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|host forbidden|configuration invalid|connection failed)$/.test(
+            e.message,
+          )
             ? e.message
             : 'Mail connection failed';
       }

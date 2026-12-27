@@ -43,7 +43,7 @@ export function registerEntryTodoNotificationRoutes(
     {
       config: {
         fasrunAuth: {
-          permission: 'authenticated',
+          permission: 'member.manage',
           risk: { readOnly: false, destructive: false, idempotent: false },
           summary: 'Retry a failed notification in this organization',
         },

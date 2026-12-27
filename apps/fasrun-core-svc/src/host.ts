@@ -1183,6 +1183,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
   const entryEventStreamHub = createEntryEventStreamHub();
+  const mailPreference = async (org: string, id: string) =>
+    (await personalSettingsRepo.getMemberPreference(org, id))?.mail;
   const todoNotificationService = createTodoNotificationService({
     repository: entryRepository,
     audit,
@@ -1194,7 +1196,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     onTodoResolved: (event) => lifecycle.resolved(event),
     ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
     outboxDelivery: options.entryOutboxDelivery ?? mail,
-    mailPreference: async (org, id) => (await personalSettingsRepo.getMemberPreference(org, id))?.mail,
+    mailPreference,
     ...(options.entryClock ? { clock: options.entryClock } : {}),
   });
   assembled.server.get(
@@ -1209,6 +1211,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     },
     async (req, reply) => {
+      if (!mail.configured) return reply.code(503).send({ status: 503, problemCode: 'entry.mail_unconfigured' });
       const grant = mail.verify(String((req.query as { token?: string }).token ?? ''), 'open');
       if (!grant) return reply.code(403).send();
       return { path: grant.path };
@@ -1226,8 +1229,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     },
     async (req, reply) => {
+      if (!mail.configured) return reply.code(503).send({ status: 503, problemCode: 'entry.mail_unconfigured' });
       const grant = mail.verify(String((req.body as { token?: string })?.token ?? ''), 'unsubscribe');
-      if (!grant || !grant.member || !grant.org) return reply.code(403).send();
+      if (!grant || !grant.member || !grant.org || !(await isOrganizationActive(grant.org)))
+        return reply.code(403).send();
       const pref = (await todoNotificationService.listPreferences(grant.org, grant.member)).find(
         (p) => p.eventType === grant.topic,
       );
@@ -2736,6 +2741,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     goal?: string,
   ) {
     const entry = createTodoNotificationService({
+      mailPreference,
       repository: createEntryTodoNotificationRepository(
         db,
         async (org, id) => work.workSeq ?? (await createOrchestrationRepository(db).findWorkById(org, id))?.workSeq,
@@ -6618,6 +6624,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
+    mailPreference,
     queueWriteback,
     async launchContext(work, launch) {
       const { orgId, teamId, repo, triggerMemberId: memberId } = work;
@@ -6800,47 +6807,68 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   async function scanAccountWarnings(orgId: string) {
     const now = Date.now();
     if (now - (scanned.get(orgId) ?? 0) < 3600000) return;
-    const warn = async (memberId: string, topic: string, title: string, nodeCode?: string, certExpiresAt?: string) => {
-      const previous = await todoNotificationService.listNotifications({ orgId, recipientMemberId: memberId });
-      if (previous.some((n) => n.topic === topic && Date.parse(n.createdAt) > now - 86400000)) return;
-      await todoNotificationService.createNotification({
-        orgId,
-        actorId: 'system',
-        recipientMemberId: memberId,
-        topic,
-        title,
-        ...(nodeCode ? { nodeCode } : {}),
-        ...(certExpiresAt ? { certExpiresAt } : {}),
-        summary: '请登录工作台核查',
-        urgent: topic === 'security.account',
-        severity: 'warning',
-      });
-    };
-    const soon = (date: string, days = 14) => Date.parse(date) > now && Date.parse(date) - now <= days * 86400000;
-    for (const node of await environmentRepository.listNodes(orgId)) {
-      if (
-        node.ownerMemberId &&
-        !node.certRevokedAt &&
-        (node.status === 'offline' || soon(node.labels['fasrun.certExpiresAt'] ?? ''))
-      )
-        await warn(
-          node.ownerMemberId,
-          'environment.node',
-          '节点离线或证书即将过期',
-          node.nodeCode,
-          node.labels['fasrun.certExpiresAt'],
-        );
-    }
-    for (const user of await identityDirectoryRepo.listMembers(orgId)) {
-      if (
-        !user.deactivatedAt &&
-        (await personalSettingsRepo.listPersonalAccessTokens(orgId, user.id)).some(
-          (t) => !t.revokedAt && soon(t.expiresAt, 7),
+    const lock = await pool.connect();
+    try {
+      await lock.query('BEGIN');
+      const { rows } = await lock.query<{ acquired: boolean }>(
+        'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS acquired',
+        ['account-warnings:' + orgId],
+      );
+      if (!rows[0]?.acquired) return;
+      const warn = async (
+        memberId: string,
+        topic: string,
+        title: string,
+        nodeCode?: string,
+        certExpiresAt?: string,
+      ) => {
+        const previous = await todoNotificationService.listNotifications({ orgId, recipientMemberId: memberId });
+        if (previous.some((n) => n.topic === topic && Date.parse(n.createdAt) > now - 86400000)) return;
+        await todoNotificationService.createNotification({
+          orgId,
+          actorId: 'system',
+          recipientMemberId: memberId,
+          topic,
+          title,
+          ...(nodeCode ? { nodeCode } : {}),
+          ...(certExpiresAt ? { certExpiresAt } : {}),
+          summary: '请登录工作台核查',
+          urgent: topic === 'security.account',
+          severity: 'warning',
+        });
+      };
+      const soon = (date: string, days = 14) => Date.parse(date) > now && Date.parse(date) - now <= days * 86400000;
+      for (const node of await environmentRepository.listNodes(orgId)) {
+        if (
+          node.ownerMemberId &&
+          !node.certRevokedAt &&
+          (node.status === 'offline' || soon(node.labels['fasrun.certExpiresAt'] ?? ''))
         )
-      )
-        await warn(user.id, 'security.account', '访问令牌即将到期');
+          await warn(
+            node.ownerMemberId,
+            'environment.node',
+            '节点离线或证书即将过期',
+            node.nodeCode,
+            node.labels['fasrun.certExpiresAt'],
+          );
+      }
+      for (const user of await identityDirectoryRepo.listMembers(orgId)) {
+        if (
+          !user.deactivatedAt &&
+          (await personalSettingsRepo.listPersonalAccessTokens(orgId, user.id)).some(
+            (t) => !t.revokedAt && soon(t.expiresAt, 7),
+          )
+        )
+          await warn(user.id, 'security.account', '访问令牌即将到期');
+      }
+      scanned.set(orgId, now);
+    } finally {
+      try {
+        await lock.query('ROLLBACK');
+      } finally {
+        lock.release();
+      }
     }
-    scanned.set(orgId, now);
   }
   async function mailTick() {
     const tenants = await platformAdminService.listOrganizations();

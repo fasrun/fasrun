@@ -7,10 +7,11 @@ import { portalApi, type TenantData } from './api/portal-api.js';
 
 export type Draft = NonNullable<CreateWorkPageProps['seed']>;
 const wizardKey = 'fasrun.work.wizard.v1';
-export function persistWizard(scope: string, draft?: Draft) {
+export const quickKey = 'fasrun.work.quick.v1';
+export function persistWizard(scope: string, draft?: Draft, key = wizardKey) {
   try {
     if (!draft) {
-      sessionStorage.removeItem(wizardKey);
+      sessionStorage.removeItem(key);
       return;
     }
     const state = draft.editorState;
@@ -20,14 +21,14 @@ export function persistWizard(scope: string, draft?: Draft) {
       ...state,
       reference: ref && { id: ref.id, kind: ref.kind, repo: ref.repo, label: '', title: '' },
     };
-    sessionStorage.setItem(wizardKey, JSON.stringify({ scope, draft: { ...draft, editorState } }));
+    sessionStorage.setItem(key, JSON.stringify({ scope, draft: { ...draft, editorState } }));
   } catch {
     /* In-memory drafts remain usable if storage is unavailable. */
   }
 }
-export function readWizard(scope: string): { scope: string; draft: Draft } | undefined {
+export function readWizard(scope: string, key = wizardKey): { scope: string; draft: Draft } | undefined {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(wizardKey) ?? 'null') as { scope: string; draft: Draft } | null;
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { scope: string; draft: Draft } | null;
     if (
       saved?.scope === scope &&
       typeof saved.draft?.title === 'string' &&

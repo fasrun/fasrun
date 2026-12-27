@@ -135,7 +135,7 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   ].join('\n');
   await mkdir(outputDir, { recursive: true, mode: 0o700 });
   async function savePlan(resolvedPlan: typeof plan) {
-    const realm = buildRealm({ plan: resolvedPlan, portalUrl });
+    const realm = buildRealm({ plan: resolvedPlan, portalUrl, env });
     await save(
       outputDir,
       'startup.json',
