@@ -23,8 +23,12 @@ export const notificationStyles = `
 .notice-history .notice-days section {padding-top:38px}
 .notice-history .notice-days section:first-child {padding-top:16px}
 .notice-history h2 {font-size:18px;font-weight:600;margin:0;line-height:26px}
-.notice-history article {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px}
-.notice-history article > :first-child {flex:1 1 320px;min-width:0}
+.notice-history article {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:start}
+.notice-history article > .notice-heading {grid-column:1/-1}
+.notice-history article > .notice-actions {grid-column:2;grid-row:2/4;justify-self:end;justify-content:flex-end;margin-right:-4px}
+@media (hover:hover) and (pointer:fine) {
+  .notice-history article:not(:hover):not(:has(:focus-visible)) > .notice-actions {opacity:0;pointer-events:none}
+}
 .notice-history .notice-delivery {font-size:12px;color:var(--fasrun-color-text-muted);line-height:18px;display:flex;flex-wrap:wrap;gap:0 14px}
 .notice-history .notice-delivery:not(:empty){margin-top:4px}
 .notice-history .notice-delivery [data-failed=true] {color:var(--fasrun-color-danger)}
@@ -33,6 +37,8 @@ export const notificationStyles = `
 .notice-history .notice-empty {padding:90px 0;text-align:center}
 .notice-history .notice-empty p {margin-top:8px;font-size:13px;color:var(--fasrun-color-text-muted)}
 @media(max-width:640px) {
+  .notice-history article {grid-template-columns:minmax(0,1fr)}
+  .notice-history article > .notice-actions {grid-column:1;grid-row:auto;margin-top:4px}
   .notice-history .notice-types[role=tablist] {width:100%;justify-content:safe space-between;gap:2px}
   .notice-history .notice-types[role=tablist] button[role=tab] {font-size:clamp(12px,3.4vw,14px);padding-inline:3px}
   .notice-history > header,.notice-history .notice-days {padding-inline:12px}

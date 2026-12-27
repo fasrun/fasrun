@@ -167,20 +167,18 @@ export function NotificationsPage({
                 }}
                 data-testid={`notification-item-${item.id}`}
               >
-                <div>
-                  <NotificationContent item={item} />
-                  <div className="notice-delivery">
-                    {Object.entries(item.channelDeliveryStatus).map(([channel, delivery]) => (
-                      <span
-                        key={channel}
-                        data-testid={`notif-channel-${item.id}-${channel}`}
-                        data-failed={delivery === 'failed'}
-                      >
-                        {msg(CHANNEL_LABELS[channel] ?? channel)} ·{' '}
-                        {msg({ delivered: '已送达', failed: '未送达', pending: '投递中', skipped: '已跳过' }[delivery])}
-                      </span>
-                    ))}
-                  </div>
+                <NotificationContent item={item} />
+                <div className="notice-delivery">
+                  {Object.entries(item.channelDeliveryStatus).map(([channel, delivery]) => (
+                    <span
+                      key={channel}
+                      data-testid={`notif-channel-${item.id}-${channel}`}
+                      data-failed={delivery === 'failed'}
+                    >
+                      {msg(CHANNEL_LABELS[channel] ?? channel)} ·{' '}
+                      {msg({ delivered: '已送达', failed: '未送达', pending: '投递中', skipped: '已跳过' }[delivery])}
+                    </span>
+                  ))}
                 </div>
                 <div className="notice-actions">
                   {notificationDestination(item) && (

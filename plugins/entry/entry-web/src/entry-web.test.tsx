@@ -1660,7 +1660,8 @@ it('formats an old node warning without guessing its cause or changing its desti
     const row = container.querySelector('article')!;
     expect(row.dataset.unread).toBe('true');
     expect(row.querySelector('.notice-heading .notice-source')?.textContent).toContain('节点健康提醒');
-    expect(row.querySelector('.notice-heading time')?.getAttribute('datetime')).toBe(legacy.createdAt);
+    expect(row.querySelector(':scope > .notice-heading time')?.getAttribute('datetime')).toBe(legacy.createdAt);
+    expect(row.querySelector(':scope > .notice-actions button')).toBeTruthy();
     expect(row.querySelectorAll('.notice-unread')).toHaveLength(1);
     expect(row.querySelector('.notice-summary')?.textContent).toContain('NOD-002');
     expect(row.textContent).toContain('NOD-002 · 节点离线或证书临近到期');
