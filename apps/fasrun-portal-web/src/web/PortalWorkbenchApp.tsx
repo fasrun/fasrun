@@ -2864,6 +2864,7 @@ function Workspace({
   return (
     <FasrunThemeProvider theme={theme}>
       <AssistantBridge
+        preview={live ? undefined : scopedState}
         key={draftScope}
         session={live ? authSession : undefined}
         query={destinationQuery}

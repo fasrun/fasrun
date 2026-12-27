@@ -12,7 +12,11 @@ import {
   type ConfirmAssistantActionResult,
   type SendAssistantMessageResult,
 } from '@fasrun/plugin-entry-common';
-export type AssistantAttachment = { label: string; ref: Omit<AssistantContextRef, 'page' | 'teamId'> };
+export type AssistantAttachment = {
+  label: string;
+  statusLabel?: string;
+  ref: Omit<AssistantContextRef, 'page' | 'teamId'>;
+};
 export type AssistantHost = {
   path: string;
   returnUrl?: string;
@@ -20,6 +24,7 @@ export type AssistantHost = {
   attachment?: AssistantAttachment | undefined;
 };
 export type AssistantCatalog = {
+  recent?: readonly AssistantAttachment[];
   items: readonly AssistantAttachment[];
   searchSpecs?: (query: string, signal: AbortSignal) => Promise<AssistantAttachment[]>;
   budget?: { usagePct: number; monthlyLimit: number } | undefined;

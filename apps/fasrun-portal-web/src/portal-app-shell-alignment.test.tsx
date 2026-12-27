@@ -110,6 +110,13 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('fasrun-portal-shell')?.dataset.toolbar).toBe('none');
       expect(find('topbar-search-trigger')).toBeNull();
       expect(find('agent-companion')).toBeTruthy();
+      const welcome = find('agent-page')!.querySelector('.agent-welcome')!;
+      expect(welcome.querySelectorAll('.agent-cards button')).toHaveLength(3);
+      expect(welcome.querySelectorAll('.agent-lists section')).toHaveLength(2);
+      act(() => welcome.querySelector<HTMLButtonElement>('.agent-shortcuts button')!.click());
+      expect((find('assistant-prompt-input') as HTMLTextAreaElement).value).toContain('Fasrun');
+      act(() => welcome.querySelector<HTMLButtonElement>('.agent-cards button')!.click());
+      expect(welcome.querySelector('.agent-cards small')?.textContent).toBe('已挂载');
       expect(find('agent-entry')?.getAttribute('aria-current')).toBe('page');
     } finally {
       unmount();

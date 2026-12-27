@@ -1,5 +1,16 @@
 import { useEffect, useRef, useLayoutEffect, useState, useId, type ReactNode } from 'react';
-import { AlertTriangle, Button, ChevronDown, Check, Plug, Sparkles, Send, ShieldCheck, ArrowRight } from '@fasrun/ui';
+import {
+  AlertTriangle,
+  Plus,
+  Button,
+  ChevronDown,
+  Check,
+  Plug,
+  Sparkles,
+  Send,
+  ShieldCheck,
+  ArrowRight,
+} from '@fasrun/ui';
 import { assistantStyles } from './assistant-styles.js';
 import type {
   AssistantOverrides,
@@ -721,7 +732,13 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
     </div>
   );
 }
-export function AssistantMessageStream({ welcome }: { welcome?: ReactNode }) {
+export function AssistantMessageStream({
+  welcome,
+  gatewayInWelcome = false,
+}: {
+  welcome?: ReactNode;
+  gatewayInWelcome?: boolean;
+}) {
   const { messages, busy, error, failed, send, selected, memberDisplayName, host, actor, gateway, canRead } =
     useAssistant();
   const stream = useRef<HTMLDivElement>(null);
@@ -757,7 +774,7 @@ export function AssistantMessageStream({ welcome }: { welcome?: ReactNode }) {
               }}
             />
           )))}
-      {gateway !== 'ready' && <GatewayHelp />}
+      {gateway !== 'ready' && (!gatewayInWelcome || messages.length > 0) && <GatewayHelp />}
       {messages.map((m) => (
         <Message key={m.id} message={m} />
       ))}
@@ -808,7 +825,7 @@ const promptsByPath: Record<string, string> = {
   '/admin/adapters': '梳理插件审批要求',
   '/knowledge': '查找适用的工作流',
 };
-export function AssistantComposer() {
+export function AssistantComposer({ landing = false }: { landing?: boolean } = {}) {
   const {
     props,
     client,
@@ -905,7 +922,7 @@ export function AssistantComposer() {
         }
       }}
     >
-      {ready && !draft && (
+      {!landing && ready && !draft && (
         <div className="quick-prompts">
           {prompts.map((text) => (
             <button
@@ -972,7 +989,13 @@ export function AssistantComposer() {
           className="composer-input"
           data-testid="assistant-prompt-input"
           aria-label="向 Fasrun 助手提问或下达操作请求"
-          placeholder={ready ? '输入问题，使用 # 挂载情境…' : '请先连接团队模型'}
+          placeholder={
+            ready
+              ? landing
+                ? '向 Fasrun AI 提问，支持挂载工作项、现行规格和执行日志…'
+                : '输入问题，使用 # 挂载情境…'
+              : '请先连接团队模型'
+          }
           disabled={!ready || !!busy}
           value={draft}
           onChange={(e) => {
@@ -1021,8 +1044,10 @@ export function AssistantComposer() {
               setPopup(popup === 'match' ? undefined : 'match');
               input.current?.focus();
             }}
+            aria-label="挂载情境"
+            title="挂载情境"
           >
-            # 挂载情境
+            {landing ? <Plus size={15} aria-hidden="true" /> : '# 挂载情境'}
           </button>
           <button
             className="prompt-chip"
@@ -1030,7 +1055,7 @@ export function AssistantComposer() {
             disabled={!ready || !!busy}
             onClick={() => setPopup(popup === 'external' ? undefined : 'external')}
           >
-            📎 外部片段
+            {landing ? '外部片段' : '📎 外部片段'}
           </button>
           <ModelPicker
             models={models}
@@ -1043,16 +1068,28 @@ export function AssistantComposer() {
                 props.onModelChange?.(model.modelId + '（' + model.provider + '）');
             }}
           />
+          {landing && (
+            <small className="agent-enter" title="Shift + Enter 换行">
+              Enter 发送
+            </small>
+          )}
           <Button
             type="submit"
             iconOnly
             variant="primary"
             data-testid="assistant-send-btn"
-            style={{ width: 32, height: 32, minHeight: 32, minWidth: 32, padding: 0 }}
+            style={{
+              width: 32,
+              height: 32,
+              minHeight: 32,
+              minWidth: 32,
+              padding: 0,
+              ...(landing ? { borderRadius: '50%' } : {}),
+            }}
             disabled={!canSend || !!busy || !draft.trim() || !!popup}
             aria-label="发送助手消息"
           >
-            <Send size={16} />
+            {landing ? <ArrowRight size={16} style={{ transform: 'rotate(-90deg)' }} /> : <Send size={16} />}
           </Button>
         </div>
       </form>

@@ -1,8 +1,29 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react';
-import { PanelLeft, Plus, Sparkles, Button, useFasrunLocale, createMessages } from '@fasrun/ui';
+import {
+  Search,
+  GitBranch,
+  Workflow,
+  PenLine,
+  ListChecks,
+  BookOpen,
+  Info,
+  ChevronDown,
+  MessageSquare,
+  WORK_STATUS_META,
+  PanelLeft,
+  Plus,
+  Sparkles,
+  Button,
+  useFasrunLocale,
+  createMessages,
+} from '@fasrun/ui';
 import {
   AssistantProvider,
   AssistantCore,
+  AssistantMessageStream,
+  AssistantComposer,
+  GatewayHelp,
+  type WorkbenchStateSnapshot,
   AssistantTrustBar,
   AttachmentBar,
   useAssistant,
@@ -11,6 +32,7 @@ import {
   type ContextAssistantDrawerProps,
   type AssistantAttachment,
 } from '@fasrun/plugin-entry-web';
+import { statusOf } from '../TenantHome.js';
 import type { PortalAuthSession } from '../../auth.js';
 import { portalApi, specSource, type TenantData, type WorkbenchSummary } from '../api/portal-api.js';
 
@@ -92,17 +114,53 @@ export function AgentEntry({ active, status, visit }: { active: boolean; status:
 }
 
 type BridgeProps = ContextAssistantDrawerProps & {
+  preview?: Pick<WorkbenchStateSnapshot, 'works' | 'searchCorpus' | 'teamId'> | undefined;
   children: ReactNode;
   session: PortalAuthSession | undefined;
   query: string;
   revision: number;
   onSummary: (summary: WorkbenchSummary | undefined) => void;
 };
-export function AssistantBridge({ children, session, query, onSummary, revision, ...props }: BridgeProps) {
+export function AssistantBridge({ children, session, preview, query, onSummary, revision, ...props }: BridgeProps) {
+  const { open, pageMode, currentPath = '/', currentPageTitle, workId, effectivePermissions: permissions } = props;
   const [data, setData] = useState<TenantData>();
+  const [recent, setRecent] = useState<AssistantAttachment[]>([]);
+  useEffect(() => {
+    if (!session || !pageMode || !permissions?.has('work.view')) return;
+    const controller = new AbortController();
+    void portalApi
+      .recent(controller.signal)
+      .then(({ targets }) => {
+        if (controller.signal.aborted) return;
+        const next: AssistantAttachment[] = [];
+        for (const target of targets) {
+          if (
+            target.contentExcluded ||
+            (target.orgId && target.orgId !== session.orgId) ||
+            (session.teamId && target.teamId && target.teamId !== session.teamId)
+          )
+            continue;
+          if (target.entityType === 'spec' && target.repo)
+            next.push({
+              label: target.code + ' · ' + target.title,
+              ref: { entityType: 'spec', repo: target.repo, entityId: target.code },
+            });
+          if (target.entityType === 'work')
+            next.push({
+              label: target.code + ' · ' + target.title,
+              statusLabel: WORK_STATUS_META[statusOf(target.status)].label,
+              ref: { entityType: 'work', workId: target.entityId, entityId: target.entityId },
+            });
+        }
+        setRecent(next);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRecent([]);
+      });
+    return () => controller.abort();
+  }, [session, pageMode, permissions?.has('work.view')]);
   const [budget, setBudget] = useState<AssistantCatalog['budget']>();
   const [failed, setFailed] = useState(false);
-  const { open, pageMode, currentPath = '/', currentPageTitle, workId, effectivePermissions: permissions } = props;
   const costs = permissions?.has('cost.view') && permissions.has('insight.usage_view');
   useEffect(() => {
     if (!open || !session) return;
@@ -132,11 +190,24 @@ export function AssistantBridge({ children, session, query, onSummary, revision,
     return () => ctrl.abort();
   }, [session, open, pageMode, revision, onSummary, costs]);
   const catalog = useMemo<AssistantCatalog>(() => {
-    const items: AssistantAttachment[] = [];
+    const items: AssistantAttachment[] = (preview?.works ?? []).map((w) => ({
+      label: w.key + ' · ' + w.title,
+      statusLabel: WORK_STATUS_META[w.status].label,
+      ref: { entityType: 'work', workId: w.id, entityId: w.id },
+    }));
+    for (const item of preview?.searchCorpus ?? []) {
+      if (
+        item.entityType === 'spec' &&
+        !item.contentExcluded &&
+        (!preview?.teamId || !item.teamId || preview.teamId === item.teamId)
+      )
+        items.push({ label: item.code + ' · ' + item.title, ref: { entityType: 'spec', entityId: item.code } });
+    }
     if (data) {
       for (const w of data.workList.slice().sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')))
         items.push({
           label: (w.workKey ?? w.id) + ' · ' + w.title,
+          statusLabel: WORK_STATUS_META[statusOf(w.status)].label,
           ref: { entityType: 'work', workId: w.id, entityId: w.id, repo: w.repo ?? undefined },
         });
       for (const r of data.repos)
@@ -146,6 +217,7 @@ export function AssistantBridge({ children, session, query, onSummary, revision,
     }
     return {
       items,
+      recent,
       budget: costs ? budget : undefined,
       async searchSpecs(q, signal) {
         if (!q || !data?.permissions.has('work.view')) return [];
@@ -158,7 +230,7 @@ export function AssistantBridge({ children, session, query, onSummary, revision,
           }));
       },
     };
-  }, [data, costs, budget]);
+  }, [data, costs, budget, preview, recent]);
   const last = useRef<AssistantHost>({ title: '助手工作区', path: '/agent' });
   const params = new URLSearchParams(query || (typeof window === 'undefined' ? '' : window.location.search));
   const repo = ['/specs', '/repos'].includes(currentPath) ? params.get('repo') : undefined;
@@ -226,8 +298,9 @@ function timeInfo(value: string) {
             : Math.floor(mins / 1440) + ' 天前',
   };
 }
-function History({ collapsed, show }: { collapsed: boolean; show: () => void }) {
-  const { history, historyError, retry, thread, pending, reset, busy, select } = useAssistant();
+function History({ collapsed, show, hide }: { collapsed: boolean; show: () => void; hide: () => void }) {
+  const { history, historyError, retry, thread, pending, reset, busy, select, memberDisplayName, teamName, setDraft } =
+    useAssistant();
   const [query, filter] = useState('');
   const [only, toggle] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -264,28 +337,58 @@ function History({ collapsed, show }: { collapsed: boolean; show: () => void }) 
     .filter(({ c, waiting }) => (!only || waiting) && c.title.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <aside hidden={collapsed} className="agent-history" data-testid="agent-history">
-      <Button variant="primary" disabled={!!busy} onClick={reset}>
-        <Plus size={14} />
-        新建对话
-      </Button>
+      <header>
+        <b>F</b>
+        <strong>Fasrun AI 助手</strong>
+        <button type="button" aria-label="收起历史对话" onClick={hide}>
+          <PanelLeft size={15} />
+        </button>
+      </header>
+      <button
+        className="agent-new"
+        disabled={!!busy}
+        onClick={() => {
+          reset();
+          if (window.innerWidth < 1200) hide();
+        }}
+      >
+        <PenLine size={14} /> 新建对话
+      </button>
+      <details className="agent-skills">
+        <summary>
+          <Workflow size={14} /> 技能中心 <span>{skills.length}</span>
+        </summary>
+        {skills.map(([name, prompt]) => (
+          <button
+            key={name}
+            disabled={!!busy}
+            onClick={(e) => {
+              e.currentTarget.closest('details')!.open = false;
+              setDraft(prompt);
+              if (window.innerWidth < 1200) hide();
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </details>
       <label>
+        <Search size={14} />
         <input
           type="search"
           aria-label="搜索历史对话"
-          placeholder="搜索历史对话"
+          placeholder="搜索历史对话…"
           ref={search}
           value={query}
           onChange={(e) => filter(e.target.value)}
         />
         <kbd>/</kbd>
       </label>
-      <div>
-        {['全部', '待确认'].map((label, i) => (
-          <button type="button" key={label} aria-pressed={only === !!i} onClick={() => toggle(!!i)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {(only || history.some((c) => c.hasPendingAction)) && (
+        <button className="agent-pending" aria-pressed={only} onClick={() => toggle(!only)}>
+          {only ? '显示全部对话' : '仅看待确认'}
+        </button>
+      )}
       <div className="agent-threads">
         {historyError ? <Button onClick={retry}>重新加载会话</Button> : !rows.length && <small>暂无对话</small>}
         {['今天', '昨天', '近 7 天', '更早'].map((group) => {
@@ -300,7 +403,10 @@ function History({ collapsed, show }: { collapsed: boolean; show: () => void }) 
                     key={c.id}
                     aria-current={thread?.id === c.id}
                     disabled={!!busy}
-                    onClick={() => void select(c)}
+                    onClick={() => {
+                      void select(c);
+                      if (window.innerWidth < 1200) hide();
+                    }}
                   >
                     <strong>
                       {waiting && <span aria-label="待确认">● </span>}
@@ -317,38 +423,118 @@ function History({ collapsed, show }: { collapsed: boolean; show: () => void }) 
           );
         })}
       </div>
-      <small>对话仅本人可见 · 默认保留 30 天</small>
+      <footer>
+        <b>{memberDisplayName.slice(0, 1)}</b>
+        <div>
+          <strong>{memberDisplayName}</strong>
+          <small>{teamName} · 仅本人可见</small>
+        </div>
+        <kbd>⌘K</kbd>
+      </footer>
     </aside>
   );
 }
+const skills = [
+  ['快速上手 Fasrun', '介绍如何使用 Fasrun 从需求开始推进一次工作。', Sparkles],
+  ['拆解工作项计划', '请把当前工作拆解为可执行的任务，并列出验收标准。', ListChecks],
+  ['新建工作项', '帮我起草一个新工作项，需求是：', Plus],
+  ['生成执行排期', '请根据工作依赖和阻塞情况生成执行排期。', Workflow],
+  ['总结当前进展', '汇总当前工作进度', GitBranch],
+  ['查找相关规格', '查找当前工作相关的现行规格。', BookOpen],
+  ['分析阻塞原因', '列出待办与阻塞原因', ListChecks],
+  ['草拟安全策略', '草拟变更安全策略', PenLine],
+] as const;
 function Welcome() {
-  const { catalog, setDraft, mount, busy, memberDisplayName } = useAssistant();
+  const { catalog, setDraft, mount, busy, memberDisplayName, gateway, context } = useAssistant();
+  const [spec, toggle] = useState(false);
+  const [more, expand] = useState(false);
   const items = catalog?.items ?? [];
+  const works = items.filter((i) => i.ref.workId);
+  const flows = items.filter((i) => i.ref.entityId?.startsWith('workflow:'));
+  const recent = catalog?.recent ?? [];
+  const specs = [...recent, ...items].filter((i) => i.ref.entityType === 'spec');
+  const visits = recent.filter((i) => i.ref.workId);
+  const cards = spec ? specs : visits.length ? visits : works;
+  const hour = new Date().getHours();
+  const msg = labels(useFasrunLocale());
+  const greeting = hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好';
+  function attach(item: AssistantAttachment) {
+    mount(item);
+    document.querySelector<HTMLTextAreaElement>('.fr-agent .composer-input')?.focus();
+  }
   return (
     <div className="agent-welcome">
-      <Sparkles size={26} />
-      <h2>你好，{memberDisplayName}</h2>
-      <p>挂载工作、仓库或规格开始。修改操作会先请你确认。</p>
-      <div>
-        {['汇总当前工作进度', '列出待办与阻塞原因', '发起新工作', '草拟变更安全策略'].map((q) => (
-          <button type="button" key={q} disabled={!!busy} onClick={() => setDraft(q)}>
-            {q}
+      <h2>
+        <Sparkles size={17} />
+        {msg(greeting)}，{memberDisplayName}
+      </h2>
+      <p>{msg('结合现行规格、工作和执行记录，协助你推进研发任务。')}</p>
+      {gateway !== 'ready' && <GatewayHelp />}
+      <AssistantComposer landing />
+      <div className="agent-shortcuts">
+        {skills.slice(0, more ? skills.length : 4).map(([label, prompt, Icon]) => (
+          <button
+            type="button"
+            key={label}
+            disabled={!!busy}
+            onClick={() => {
+              setDraft(prompt);
+              document.querySelector<HTMLTextAreaElement>('.fr-agent .composer-input')?.focus();
+            }}
+          >
+            <Icon size={13} />
+            {label}
           </button>
         ))}
+        <button aria-expanded={more} onClick={() => expand(!more)}>
+          {more ? '收起工具' : '更多工具'}
+          <ChevronDown size={13} />
+        </button>
       </div>
-      {[items.filter((i) => i.ref.workId), items.filter((i) => i.ref.entityId?.startsWith('workflow:'))].map(
-        (list, i) =>
-          list.length > 0 && (
-            <section key={i}>
-              <h3>{i ? '工作流' : '最近更新的工作'}</h3>
-              {list.slice(0, 3).map((item) => (
-                <button type="button" key={item.ref.entityId} disabled={!!busy} onClick={() => mount(item)}>
-                  # {item.label}
+      <AssistantTrustBar />
+      <div className="agent-recent">
+        <h3>{spec || visits.length ? '最近查看' : '最近更新'}</h3>
+        <div>
+          {['工作项', '现行规格'].map((label, i) => (
+            <button key={label} aria-pressed={spec === !!i} onClick={() => toggle(!!i)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="agent-cards">
+        {!cards.length && <small>{spec ? '暂无近期查看的规格' : '暂无工作'}</small>}
+        {cards.slice(0, 3).map((item) => {
+          const [code, ...title] = item.label.split(' · ');
+          return (
+            <button key={item.ref.entityId} disabled={!!busy} onClick={() => attach(item)} title={item.label}>
+              <span>
+                <b>{code}</b>
+                {item.statusLabel && <em>{item.statusLabel}</em>}
+              </span>
+              <strong>{title.join(' · ')}</strong>
+              <small>{context?.ref.entityId === item.ref.entityId ? '已挂载' : '点击挂载上下文'}</small>
+            </button>
+          );
+        })}
+      </div>
+      <div className="agent-lists">
+        {[works, [...specs, ...flows]].map((list, i) => (
+          <section key={i}>
+            <h3>{i ? '现行规格与工作流' : '最近更新的工作'}</h3>
+            <div>
+              {!list.length && <small>{i ? '暂无规格与工作流' : '暂无工作'}</small>}
+              {list.slice(0, 5).map((item) => (
+                <button key={item.ref.entityId} title={item.label} disabled={!!busy} onClick={() => attach(item)}>
+                  {i === 1 && <BookOpen size={13} />}
+                  <span>{item.label}</span>
+                  {item.statusLabel && <em>{item.statusLabel}</em>}
                 </button>
               ))}
-            </section>
-          ),
-      )}
+            </div>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
@@ -406,13 +592,13 @@ function SessionInfo() {
   );
 }
 export function AgentPage() {
-  const { visit, host, thread } = useAssistant();
-  const [left, collapse] = useState(() => typeof window !== 'undefined' && window.innerWidth < 800);
-  const [right, hide] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1200);
+  const { client, visit, host, thread, gateway, messages } = useAssistant();
+  const [left, collapse] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1200);
+  const [right, hide] = useState(true);
   useEffect(() => {
     function resize() {
       if (window.innerWidth < 1200) hide(true);
-      if (window.innerWidth < 800) collapse(true);
+      if (window.innerWidth < 1200) collapse(true);
     }
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
@@ -420,22 +606,61 @@ export function AgentPage() {
   const dest = host.path === '/agent' ? '/' : (host.returnUrl ?? host.path);
   return (
     <section data-testid="agent-page" className="fr-agent">
-      <History collapsed={left} show={() => collapse(false)} />
+      <History collapsed={left} show={() => collapse(false)} hide={() => collapse(true)} />
       <div className="agent-main">
         <div className="agent-top">
-          <button type="button" aria-expanded={!left} aria-label="切换历史对话" onClick={() => collapse(!left)}>
-            <PanelLeft size={16} />
+          {left && (
+            <button
+              type="button"
+              aria-expanded={!left}
+              aria-label="切换历史对话"
+              onClick={() => {
+                collapse(false);
+                hide(true);
+              }}
+            >
+              <PanelLeft size={16} />
+            </button>
+          )}
+          <strong>{thread?.title ?? '新对话'}</strong>
+          <span className="agent-gateway" data-ready={gateway === 'ready'}>
+            {
+              {
+                ready: client ? 'LLM 网关在线' : '预览模式',
+                checking: '正在连接',
+                unavailable: '网关不可用',
+                unconfigured: '未配置网关',
+                'select-team': '请选择团队',
+              }[gateway]
+            }
+          </span>
+          <button
+            type="button"
+            aria-label="伴随抽屉模式"
+            title="伴随抽屉模式"
+            data-testid="agent-companion"
+            onClick={() => visit(dest)}
+          >
+            <MessageSquare size={15} />
           </button>
-          <strong>{thread?.title ?? 'Fasrun 助手'}</strong>
-          <Button size="sm" data-testid="agent-companion" onClick={() => visit(dest)}>
-            伴随抽屉模式
-          </Button>
-          <button type="button" aria-expanded={!right} onClick={() => hide(!right)}>
-            会话信息
+          <button
+            type="button"
+            aria-expanded={!right}
+            aria-label="会话信息"
+            title="会话信息"
+            onClick={() => hide(!right)}
+          >
+            <Info size={15} />
           </button>
         </div>
-        <AssistantTrustBar />
-        <AssistantCore welcome={<Welcome />} />
+        {messages.length ? (
+          <>
+            <AssistantTrustBar />
+            <AssistantCore />
+          </>
+        ) : (
+          <AssistantMessageStream gatewayInWelcome welcome={<Welcome />} />
+        )}
       </div>
       {!right && <SessionInfo />}
     </section>
