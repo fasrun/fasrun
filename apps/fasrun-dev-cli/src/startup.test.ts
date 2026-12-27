@@ -5,6 +5,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { it, expect, afterEach, vi } from 'vitest';
 import { runStartup, startupConflict } from './lib/startup.js';
 import { syncFeishuDirectory } from './lib/feishu-directory.js';
+import { adapters } from './lib/startup-web-preparation.js';
 import { startWizard } from './lib/startup-web.js';
 
 const dirs: string[] = [];
@@ -17,6 +18,7 @@ afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, f
 it('TC-PRF-003 plans without disk or DB access and writes deterministic password-free Keycloak files only on confirmation', async () => {
   const outputDir = temp();
   const env = {
+    FASRUN_STARTUP_MASTER_KEY: randomBytes(32).toString('base64'),
     FASRUN_KEYCLOAK_SMTP_HOST: 'smtp.example.test',
     FASRUN_KEYCLOAK_SMTP_FROM: 'noreply@example.test',
     FASRUN_KEYCLOAK_SMTP_USER: 'sender',
@@ -36,6 +38,11 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
   await apply();
   const contents = () => readdirSync(outputDir).map((file) => readFileSync(join(outputDir, file), 'utf8'));
   const before = contents();
+  const { readCredential } = await adapters.credentials();
+  const syncSecret = await readCredential(outputDir, 'keycloak:admin-sync', env);
+  expect(Buffer.from(syncSecret, 'base64url')).toHaveLength(32);
+  expect(before.join('')).not.toContain(syncSecret);
+  expect(statSync(join(outputDir, 'keycloak-admin-sync.enc')).mode & 0o777).toBe(0o600);
   expect(statSync(join(outputDir, '.env.example')).mode & 0o777).toBe(0o600);
   expect(before.join('')).not.toContain(env.FASRUN_FEISHU_APP_SECRET);
   expect(before.join('')).not.toContain(env.FASRUN_STARTUP_ADMIN_PASSWORD);
@@ -53,6 +60,12 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
     host: '${env.FASRUN_KEYCLOAK_SMTP_HOST}',
     password: '${env.FASRUN_KEYCLOAK_SMTP_PASSWORD}',
   });
+  expect(realm['users']).toContainEqual(
+    expect.objectContaining({
+      serviceAccountClientId: 'fasrun-admin-sync',
+      clientRoles: { 'realm-management': ['manage-users', 'view-users', 'query-users'] },
+    }),
+  );
   expect(realm).toMatchObject({
     realm: 'fasrun',
     loginTheme: 'fasrun',
@@ -60,6 +73,11 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
     displayName: '灵控智能',
     defaultLocale: 'zh-CN',
     clients: [
+      {
+        clientId: 'fasrun-admin-sync',
+        secret: '${env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET}',
+        serviceAccountsEnabled: true,
+      },
       {
         clientId: 'fasrun-web',
         attributes: { 'pkce.code.challenge.method': 'S256' },
@@ -524,7 +542,7 @@ it('generates a confidential directory client without persisting its secret and 
   expect(realm.users).toContainEqual(
     expect.objectContaining({
       serviceAccountClientId: 'fasrun-admin-sync',
-      clientRoles: { 'realm-management': ['manage-users', 'view-users'] },
+      clientRoles: { 'realm-management': ['manage-users', 'view-users', 'query-users'] },
     }),
   );
   const java = readFileSync(new URL('../../../deploy/keycloak/FeishuFactory.java', import.meta.url), 'utf8');

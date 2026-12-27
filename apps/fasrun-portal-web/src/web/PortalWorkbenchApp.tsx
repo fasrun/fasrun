@@ -76,6 +76,7 @@ import {
 } from '@fasrun/plugin-governance-web';
 import type { PlatformBackupHealthReport } from '@fasrun/plugin-identity-common';
 import {
+  AboutFasrunPage,
   createIdentityWebPlugin,
   formatRoleListZh,
   ScopeSwitcher,
@@ -353,6 +354,33 @@ function navigationPermissions(grants: Iterable<string>) {
 function workspaceRoute(path: string) {
   return path === '/admin/adapters' ? '/admin/plugins' : path;
 }
+function LiveAbout({ home }: { home: () => void }) {
+  const [about, setAbout] = useState<Awaited<ReturnType<typeof portalApi.about>>>();
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void portalApi.about(controller.signal).then(
+      (data) => {
+        if (!controller.signal.aborted) setAbout(data);
+      },
+      () => {
+        if (!controller.signal.aborted) fail(true);
+      },
+    );
+    return () => controller.abort();
+  }, []);
+  if (failed)
+    return (
+      <section role="alert">
+        无法读取版本与许可信息。
+        <button type="button" onClick={home}>
+          返回首页
+        </button>
+      </section>
+    );
+  return about ? <AboutFasrunPage about={about} /> : <PageSkeleton path="/about" />;
+}
+
 function Workspace({
   initialPath = '/',
   initialDirty = false,
@@ -1772,14 +1800,16 @@ function Workspace({
           : {
               onAuditNotice: (msg) => notify(msg),
               onConvertObservationToWork: (obs, createdKey) => {
+                const target = activeTeamScope ?? activeOrgScope?.teams[0];
+                if (!target) return;
                 const workId = `wrk_pro_${Date.now()}`;
                 setAllPortalWorks((prev) => [
                   {
                     id: workId,
                     key: createdKey,
                     orgId,
-                    teamId: 'tem_01J0XINGHE0000000000000002',
-                    teamName: '业务研发组',
+                    teamId: target.teamId,
+                    teamName: target.name,
                     title: obs.title,
                     repository: obs.repository,
                     triggerMemberName: persona.displayName,
@@ -1954,12 +1984,19 @@ function Workspace({
       ...(authSession
         ? {
             getAuditProps: () => ({
+              orgId: authSession.orgId,
               events: adminRef.current.data?.admin.events ?? [],
               orgName: authSession.orgName,
               canViewPlatformChain: false,
             }),
-            getBudgetsProps: () => ({ canManageBudgets: false, policies: adminRef.current.data?.admin.budgets ?? [] }),
+            getBudgetsProps: () => ({
+              readOnlyReason: '预算保存功能尚未接入，当前仅可查看预算策略与用量。',
+              canManageBudgets: false,
+              policies: adminRef.current.data?.admin.budgets ?? [],
+            }),
             getSecurityPoliciesProps: () => ({
+              orgId: authSession.orgId,
+              orgName: authSession.orgName,
               policies: adminRef.current.data?.securityPolicies ?? [],
               proposals: adminRef.current.data?.securityProposals ?? [],
               canConfirm: false,
@@ -2031,7 +2068,10 @@ function Workspace({
       ? registry.getVisiblePlatformNavItems(navPermissions)
       : registry.getVisibleNavItems('admin', navPermissions)
   ).filter(
-    (item) => !authSession || item.group !== 'platform' || (platformOnly && item.path === '/admin/platform/orgs'),
+    (item) =>
+      !authSession ||
+      item.group !== 'platform' ||
+      (platformOnly && (item.path === '/admin/platform/orgs' || (live && item.path === '/admin/platform/settings'))),
   );
   const visibleNavItems = admin
     ? adminNavItems
@@ -3120,7 +3160,9 @@ function Workspace({
                         initialQuery={searchQuery}
                         onNavigate={navigate}
                       />
-                    ) : live && livePaths.includes(currentPath) ? (
+                    ) : live && currentPath === '/about' ? (
+                      <LiveAbout key={orgId} home={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')} />
+                    ) : live && !platformOnly && livePaths.includes(currentPath) ? (
                       <TenantPage
                         assistantRevision={assistantRevision}
                         {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
@@ -3182,8 +3224,8 @@ function Workspace({
                     ) : live && !admin && currentPath !== '/settings' ? (
                       <section>
                         <h1>{msg('当前页面暂不可用')}</h1>
-                        <button type="button" onClick={() => navigate('/')}>
-                          {msg('返回工作台')}
+                        <button type="button" onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}>
+                          {platformOnly ? '返回平台管理台' : msg('返回工作台')}
                         </button>
                       </section>
                     ) : resolution.status === 'ok' ? (

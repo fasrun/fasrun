@@ -877,3 +877,44 @@ it('暂停和排空状态独立显示，允许恢复无团队的签发人节点'
     unmount();
   }
 });
+
+it.each(['', 'http://127.0.0.1:17012', 'https://control.example.org'])(
+  'guides empty teams and accepts manual control plane %s',
+  async (address) => {
+    const issue = vi.fn(() =>
+      Promise.resolve({ token: 'fixture', expiresAt: new Date(Date.now() + 600000).toISOString() }),
+    );
+    const { container, unmount } = renderElement(
+      <MemberMachinesPage
+        orgName="org"
+        memberDisplayName="owner"
+        availableTeams={[]}
+        machines={[]}
+        currentTeamId={address ? 'a' : null}
+        teamOptions={address ? [{ teamId: 'a', name: '研发' }] : []}
+        onIssueToken={issue}
+      />,
+    );
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('.page-header-right .btn-primary')!.click());
+      expect(container.querySelector('.token-top button')).toBeNull();
+      if (!address) {
+        expect(container.textContent).toContain('当前组织尚未创建团队');
+        expect(container.querySelector('a[href="/admin/members?tab=teams&action=create"]')).toBeTruthy();
+        return;
+      }
+      const input = container.querySelector<HTMLInputElement>('.join-address input')!;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', address, input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('.token-top button')!.click();
+        await Promise.resolve();
+      });
+      expect(issue).toHaveBeenCalledWith('a');
+    } finally {
+      unmount();
+    }
+  },
+);

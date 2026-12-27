@@ -4,9 +4,11 @@ import { useState, type FormEvent } from 'react';
 import type { SecurityPolicyCategory } from '@fasrun/plugin-governance-common';
 import { AlertTriangle, Button, Card, CheckCircle2, Plus, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
 import type { SecurityPolicyProposalView, SecurityPolicyView } from './types.js';
-import { XINGHE_ORG_MAIN_ID, XINGHE_SECURITY_POLICIES, XINGHE_SECURITY_PROPOSALS } from './xinghe-governance-data.js';
+import { XINGHE_SECURITY_POLICIES, XINGHE_SECURITY_PROPOSALS } from './xinghe-governance-data.js';
 
 export interface AdminSecurityPoliciesPageProps {
+  readonly orgId?: string;
+  readonly orgName?: string;
   readonly autonomy?: React.ReactNode;
   readonly policies?: readonly SecurityPolicyView[];
   readonly proposals?: readonly SecurityPolicyProposalView[];
@@ -27,6 +29,8 @@ const CATEGORY_LABELS: Readonly<Record<SecurityPolicyCategory, string>> = {
 type CategoryFilter = 'all' | SecurityPolicyCategory;
 
 export function AdminSecurityPoliciesPage({
+  orgId,
+  orgName,
   autonomy,
   policies: initialPolicies,
   proposals: initialProposals,
@@ -58,6 +62,7 @@ export function AdminSecurityPoliciesPage({
 
   const handlePropose = (event: FormEvent) => {
     event.preventDefault();
+    if (!onProposePolicy || !canPropose || !orgId) return;
     const trimmedName = draftName.trim();
     const trimmedRule = draftRuleSummary.trim();
     if (!trimmedName || !trimmedRule) {
@@ -66,10 +71,10 @@ export function AdminSecurityPoliciesPage({
     }
     const created: SecurityPolicyProposalView = {
       id: `sprop_${Date.now().toString(36)}`,
-      orgId: XINGHE_ORG_MAIN_ID,
+      orgId,
       category: draftCategory,
       scopeType: 'organization',
-      scopeLabel: '星河科技（组织级）',
+      scopeLabel: (orgName ?? orgId) + '（组织级）',
       name: trimmedName,
       ruleSummary: trimmedRule,
       status: 'proposed',
@@ -91,6 +96,7 @@ export function AdminSecurityPoliciesPage({
   };
 
   const handleDecision = (proposal: SecurityPolicyProposalView, decision: 'confirmed' | 'rejected') => {
+    if (!canConfirm || !onDecideProposal) return;
     if (decision === 'confirmed' && proposal.proposedBy === currentActorName) {
       setFeedback({
         kind: 'error',
@@ -141,6 +147,12 @@ export function AdminSecurityPoliciesPage({
 
   return (
     <div data-testid="page-admin-security-policies" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
+      {(!onProposePolicy || !orgId || !onDecideProposal) && (
+        <p role="status">
+          安全策略{[(!onProposePolicy || !orgId) && '提案', !onDecideProposal && '审批'].filter(Boolean).join('与')}
+          服务尚未接入，对应操作只读。
+        </p>
+      )}
       <header
         style={{
           display: 'flex',
@@ -286,6 +298,7 @@ export function AdminSecurityPoliciesPage({
                       <>
                         <Button
                           variant="primary"
+                          disabled={!onDecideProposal}
                           data-testid={`c8-confirm-btn-${proposal.id}`}
                           onClick={() => handleDecision(proposal, 'confirmed')}
                         >
@@ -293,6 +306,7 @@ export function AdminSecurityPoliciesPage({
                         </Button>
                         <Button
                           variant="danger"
+                          disabled={!onDecideProposal}
                           data-testid={`c8-reject-btn-${proposal.id}`}
                           onClick={() => handleDecision(proposal, 'rejected')}
                         >
@@ -371,7 +385,12 @@ export function AdminSecurityPoliciesPage({
               />
             </label>
             <div>
-              <Button type="submit" variant="primary" data-testid="c8-propose-submit">
+              <Button
+                disabled={!onProposePolicy || !orgId}
+                type="submit"
+                variant="primary"
+                data-testid="c8-propose-submit"
+              >
                 <Plus size={14} aria-hidden="true" />
                 <span>提交策略变更提议</span>
               </Button>

@@ -207,11 +207,19 @@ export function createInvitationService(o: MembershipOptions) {
       const token = secret(m.orgId),
         id = newId('inv');
       const inviteeName = entry?.name ?? first?.name ?? input.inviteeName ?? null;
+      let setupFailed = false;
       if (first && kc) {
         const account = await ensure(store, m, first.id, first.email, first.name, teamIds, roleCode);
         if (account.id) {
           await store.directory.updateMemberExternalSubject(m.orgId, first.id, account.id);
-          if (account.created) await kc.sendSetupPasswordEmail(account.id);
+          if (account.created) {
+            try {
+              await kc.sendSetupPasswordEmail(account.id);
+            } catch {
+              setupFailed = true;
+              await audit(m, 'invitation_setup_email_failed', { memberId: first.id, id });
+            }
+          }
         }
       }
       const row = await store.insert({
@@ -234,7 +242,8 @@ export function createInvitationService(o: MembershipOptions) {
         acceptedMemberId: first?.id ?? null,
       });
       await audit(m, 'invitation_created', { id, teamIds, roleCode, source });
-      items.push(await deliver(row, token));
+      const receipt = await deliver(row, token);
+      items.push(setupFailed ? { ...receipt, setupSent: false, acceptUrl: path(token) } : receipt);
     }
     return { items };
   }

@@ -6,7 +6,7 @@ import { encryptSecretEnvelope, parseMasterKeyring } from '@fasrun/plugin-connec
 import { FEISHU_INTERNAL_TOKEN_HEADER } from '@fasrun/plugin-connect-backend-module-feishu';
 import Fastify from 'fastify';
 import { pino } from 'pino';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createConnectHost, type ConnectHost } from './host.js';
 
 const silent = pino({ level: 'silent' });
@@ -47,6 +47,15 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
     await Promise.all([local.stop(), open.stop()]);
   });
 
+  it('warns when missing secrets disable connector routes', () => {
+    const logger = pino({ level: 'silent' });
+    const warn = vi.spyOn(logger, 'warn');
+    hosts.push(createConnectHost({ env: { FASRUN_CONNECT_CORE_URL: 'http://127.0.0.1:7010' }, logger }));
+    expect(warn).toHaveBeenCalledWith(
+      { missing: ['FASRUN_CONNECT_INTERNAL_TOKEN', 'FASRUN_CONNECT_MASTER_KEY'] },
+      expect.any(String),
+    );
+  });
   it('requires FASRUN_CONNECT_CORE_URL', () => {
     expect(() => createConnectHost({ env: {}, logger: silent })).toThrow(/FASRUN_CONNECT_CORE_URL/);
   });

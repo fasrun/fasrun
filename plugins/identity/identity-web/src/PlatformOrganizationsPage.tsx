@@ -112,7 +112,7 @@ export function PlatformOrganizationsPage({
         setLocalOrgs((rows) => [result.organization, ...rows]);
         const path = result.invitations?.items[0]?.acceptUrl;
         if (path) setInvite(new URL(path, location.origin).href);
-        setNotice(path ? '已开通组织，邮件未送达，请复制首位管理员邀请链接。' : '已开通组织并邀请首位管理员。');
+        setNotice(path ? '已开通组织，请复制备用邀请链接并安全转交首位管理员。' : '已开通组织并邀请首位管理员。');
         setName('');
         setSlug('');
         setAdminName('');

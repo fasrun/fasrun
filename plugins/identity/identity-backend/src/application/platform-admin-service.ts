@@ -261,6 +261,19 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
         createdBy: input.actorId,
       });
 
+      const team = await options.directoryRepository.createTeam({
+        orgId: org.id,
+        name: '默认团队',
+        slug: 'default',
+        createdBy: input.actorId,
+      });
+      await options.directoryRepository.addMemberToTeam({
+        orgId: org.id,
+        teamId: team.id,
+        memberId: firstAdmin.id,
+        createdBy: input.actorId,
+      });
+
       await options.authzService.assignRole({
         orgId: org.id,
         memberId: firstAdmin.id,
@@ -305,6 +318,7 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
           orgId: org.id,
           slug: org.slug,
           name: org.name,
+          defaultTeamId: team.id,
           firstAdminMemberId: firstAdmin.id,
           firstAdminEmail: firstAdmin.email,
           initialMonthlyBudgetUsd: parsed.initialMonthlyBudgetUsd,

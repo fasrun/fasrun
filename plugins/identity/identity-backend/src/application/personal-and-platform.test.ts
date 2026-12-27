@@ -789,6 +789,7 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     const { directoryRepository, rbacRepository, personalRepo, platformRepo } = createInMemoryStores();
     const now = new Date('2026-06-15T12:00:00.000Z');
     const authzService = createAuthzService({ repository: rbacRepository, audit });
+    const welcome = vi.fn().mockResolvedValue(undefined);
     const budgetHook = vi.fn().mockResolvedValue(undefined);
 
     const platformService = createPlatformAdminService({
@@ -796,6 +797,7 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
       directoryRepository,
       authzService,
       audit,
+      onWelcome: welcome,
       onOrganizationProvisioned: budgetHook,
       listIncompatibleNodes: () =>
         Promise.resolve([{ orgId: 'org_1', nodeId: 'nod_old', name: 'old-runner', version: '0.1.0' }]),
@@ -816,6 +818,10 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
       requestId: 'req-prov-1',
     });
     expect(provisioned.organization.slug).toBe('YunFan');
+    expect(welcome).toHaveBeenCalledWith(provisioned.organization.orgId, provisioned.firstAdmin.id);
+    expect(
+      await directoryRepository.listTeamsForMember(provisioned.organization.orgId, provisioned.firstAdmin.id),
+    ).toMatchObject([{ slug: 'default', name: '默认团队', createdBy: 'mem_platform_admin' }]);
     expect(provisioned.firstAdmin.email).toBe('admin@yunfan.test');
     expect(budgetHook).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: provisioned.organization.orgId, monthlyLimitUsd: 1200 }),

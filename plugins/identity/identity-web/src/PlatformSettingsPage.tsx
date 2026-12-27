@@ -145,7 +145,13 @@ function SettingsForm({ api, initialSettings = XINGHE_PLATFORM_SETTINGS, onSaveS
             <div>
               <dt style={dtStyle}>目录定时同步</dt>
               <dd style={ddStyle}>
-                <code>{settings.identityProvider.directorySyncCron}</code>（飞书同步已连接）
+                <code>{settings.identityProvider.directorySyncCron}</code>（飞书同步
+                {
+                  { configured: '已配置', connected: '已连接', degraded: '异常', disabled: '未启用' }[
+                    settings.identityProvider.feishuStatus
+                  ]
+                }
+                ）
               </dd>
             </div>
           </dl>
@@ -162,7 +168,14 @@ function SettingsForm({ api, initialSettings = XINGHE_PLATFORM_SETTINGS, onSaveS
             <div>
               <dt style={dtStyle}>TLS 状态</dt>
               <dd style={ddStyle}>
-                证书有效 · 到期：{settings.domainTls.certExpiresAt?.slice(0, 10) ?? '—'}（自动续期已开启）
+                {settings.domainTls.certExpiresAt
+                  ? { valid: '证书有效', expiring_soon: '即将到期', expired: '证书已过期' }[
+                      settings.domainTls.certStatus
+                    ] +
+                    ' · 到期：' +
+                    settings.domainTls.certExpiresAt.slice(0, 10)
+                  : '尚无证书到期信息'}
+                （自动续期{settings.domainTls.tlsAutoRenew ? '已开启' : '未开启'}）
               </dd>
             </div>
           </dl>

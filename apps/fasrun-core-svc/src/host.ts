@@ -32,7 +32,7 @@ import { matchesFasfilePathPattern, matchPreConfirmDomains, parseAndValidateFasf
 import { policyFor } from './work-delivery.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
-// FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz runs `select 1`; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
+// FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz checks core migrations; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -762,7 +762,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   for (const plugin of options.plugins ?? defaultPlugins) assembled.add(plugin);
   registerHostRoutes(assembled.server, logger, {
     ready: async () => {
-      await withTimeout(pool.query('select 1'), 2000, 'database check');
+      const result = await withTimeout(
+        pool.query<{ migrated: boolean }>(
+          "select to_regclass('identity.invitation') is not null and to_regclass('identity.member_preference') is not null as migrated",
+        ),
+        2000,
+        'database check',
+      );
+      if (!result.rows[0]?.migrated) throw new Error('核心数据库迁移未就绪，请先运行 fasrun migrate');
     },
   });
   registerOAuthWellKnownRoute(assembled.server, config);
@@ -1122,12 +1129,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   const knowledgeDb = createDatabaseService(pool, 'knowledge');
   const initializeDefaults = (orgId: string, limit?: number) =>
-    bootstrapOrganizationDefaults(
-      knowledgeDb,
-      orgId,
-      { createEnvironmentRepository, createGovernanceRepository },
-      limit,
-    );
+    orgId === PLATFORM_ORG_ID
+      ? Promise.resolve()
+      : bootstrapOrganizationDefaults(
+          knowledgeDb,
+          orgId,
+          { createEnvironmentRepository, createGovernanceRepository },
+          limit,
+        );
   async function candidateOrgs() {
     const tenants = options.listCandidateOrgIds
       ? await options.listCandidateOrgIds()
@@ -1179,7 +1188,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   assembled.server.addHook('preHandler', async (request) => {
     if (request.routeOptions.url !== '/api/identity/v1/me/scopes') return;
     const orgId = request.fasrunPrincipal?.orgId;
-    if (orgId && (await identityDirectoryRepo.getOrganization(orgId))) await initializeDefaults(orgId);
+    if (orgId && orgId !== PLATFORM_ORG_ID && (await identityDirectoryRepo.getOrganization(orgId)))
+      await initializeDefaults(orgId);
   });
   registerDeviceAuthRoutes(assembled.server, deviceAuthService, { prefix: '/api/identity/v1' });
   registerScopesRoute(assembled.server, scopeService, { prefix: '/api/identity/v1' });
@@ -2417,6 +2427,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   };
   const invitations = createInvitationService(membership);
   const platformAdminService = createPlatformAdminService({
+    onWelcome,
     async inviteAdmin(first, actorId, requestId) {
       return invitations.create(
         { orgId: first.orgId, actorId, requestId, teams: [], admin: true },

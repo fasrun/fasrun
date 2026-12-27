@@ -3,7 +3,7 @@ import { createEnvironmentRepository } from '@fasrun/plugin-environment-backend'
 import { createGovernanceRepository } from '@fasrun/plugin-governance-backend';
 import { constants } from 'node:fs';
 import { lstat, open, readFile, mkdir, writeFile, rename, rm } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { createDatabaseService, createPostgresAuditService } from '@fasrun/backend-defaults';
 import { runStartupBootstrap, startupPlan, type StartupInput } from '@fasrun/plugin-identity-backend';
@@ -12,7 +12,6 @@ import pg from 'pg';
 export const loadRealmBuilder = () => import('../../../../deploy/keycloak/realm-builder.mjs');
 
 export interface StartupOptions extends StartupInput {
-  portalUrl?: string;
   feishuAppId?: string;
   slackClientId?: string;
   feishuSecretEnv?: string;
@@ -112,6 +111,11 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   const summary = describeStartup(options);
   const { plan, portalUrl, outputDir, callback, feishuSecretEnv } = summary;
   if (!options.confirm || options.planOnly) return { ...summary, mode: 'plan' as const };
+  const adminSync = {
+    clientId: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_ID || 'fasrun-admin-sync',
+    credential: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET ? 'environment' : 'keycloak-admin-sync.enc',
+    variable: 'FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET',
+  };
   const { buildRealm } = await loadRealmBuilder();
   const slack = options.provider === 'slack';
   const template = [
@@ -119,12 +123,8 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
       ? ['FASRUN_SLACK_TEAM_ID=' + plan.identityProvider.slack.teamId]
       : []),
     'FASRUN_DIRECTORY_ORG_ID=' + plan.organization.id,
-    ...(env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET
-      ? [
-          'FASRUN_KEYCLOAK_ADMIN_CLIENT_ID=${FASRUN_KEYCLOAK_ADMIN_CLIENT_ID:-fasrun-admin-sync}',
-          'FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET=${FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET}',
-        ]
-      : []),
+    'FASRUN_KEYCLOAK_ADMIN_CLIENT_ID=${FASRUN_KEYCLOAK_ADMIN_CLIENT_ID:-fasrun-admin-sync}',
+    'FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET=${FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET}',
     'FASRUN_PORTAL_BASE_URL=' + portalUrl,
     'FASRUN_OIDC_ISSUER=' + plan.identityProvider.issuer,
     'FASRUN_OIDC_CLIENT_ID=fasrun-web',
@@ -145,12 +145,32 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   ].join('\n');
   await mkdir(outputDir, { recursive: true, mode: 0o700 });
   async function savePlan(resolvedPlan: typeof plan) {
-    const realm = buildRealm({ plan: resolvedPlan, portalUrl, env });
+    let syncSecret = env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET;
+    if (!syncSecret) {
+      // eslint-disable-next-line fasrun/dependency-direction -- Local Keycloak and the CLI share the encrypted credential format.
+      const { readCredential, saveCredential } = await import('../../../../deploy/keycloak/credentials.mjs');
+      const stored = await lstat(join(outputDir, 'keycloak-admin-sync.enc')).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return undefined;
+      });
+      if (stored && !stored.isFile()) throw new Error('Invalid admin sync credential file');
+      if (stored) syncSecret = await readCredential(outputDir, 'keycloak:admin-sync', env);
+      else {
+        syncSecret = randomBytes(32).toString('base64url');
+        await saveCredential(outputDir, 'keycloak:admin-sync', syncSecret, env);
+      }
+    }
+    const realm = buildRealm({
+      plan: resolvedPlan,
+      portalUrl,
+      env: { ...env, FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET: syncSecret },
+    });
     await save(
       outputDir,
       'startup.json',
       JSON.stringify(
         {
+          adminSyncCredential: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET ? 'environment' : 'local',
           orgName: resolvedPlan.organization.name,
           orgSlug: resolvedPlan.organization.slug,
           keycloakUrl: resolvedPlan.identityProvider.issuer,
@@ -186,7 +206,7 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   }
   if (!env.FASRUN_DATABASE_URL) {
     await publish(plan);
-    return { ...summary, mode: 'files' as const };
+    return { ...summary, adminSync, mode: 'files' as const };
   }
   const saved = await savedStartup(outputDir);
   const conflict = startupConflict(saved, options);
@@ -205,7 +225,7 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
     });
     // Never publish a rejected plan over the last successful installation.
     await publish(bootstrap.plan);
-    return { ...summary, ...bootstrap, mode: 'applied' as const };
+    return { ...summary, adminSync, ...bootstrap, mode: 'applied' as const };
   } finally {
     await pool.end();
   }

@@ -74,7 +74,7 @@ function adminScope(session: PortalAuthSession, get: Get) {
     );
   }
 
-  return { orgId, teamId, label, team, governance, orch, list };
+  return { orgId, teamId, label, team, teams, governance, orch, list };
 }
 
 export async function searchTraces(
@@ -160,7 +160,7 @@ export async function adminData(
   get: Get,
   write: Write,
 ): Promise<AdminData> {
-  const { orgId, teamId, label, team, governance, orch, list } = adminScope(session, get);
+  const { orgId, teamId, label, team, teams: orgTeams, governance, orch, list } = adminScope(session, get);
   switch (path) {
     case '/admin/members': {
       const admin = permissions.has('member.manage');
@@ -236,6 +236,7 @@ export async function adminData(
       const canCreate = permissions.has('service_account.manage');
       const identity = '/api/identity/v1/service-accounts';
       const automation: Automation = {
+        teamIds: orgTeams.filter((t) => !teamId || t.teamId === teamId).map((t) => t.teamId),
         scope: JSON.stringify([orgId, session.user.memberId, teamId]),
         orgId,
         teamId,

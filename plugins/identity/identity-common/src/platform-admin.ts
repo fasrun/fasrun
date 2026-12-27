@@ -78,7 +78,7 @@ export interface PlatformIdentityProviderSettings {
   readonly keycloakIssuer: string;
   readonly keycloakStatus: 'connected' | 'degraded' | 'disabled';
   readonly feishuEnabled: boolean;
-  readonly feishuStatus: 'connected' | 'degraded' | 'disabled';
+  readonly feishuStatus: 'configured' | 'connected' | 'degraded' | 'disabled';
   readonly sessionTtlMinutes: number;
   readonly enforceMfa: boolean;
   readonly directorySyncCron: string;
@@ -146,7 +146,7 @@ export const UpdatePlatformSettingsInputSchema = z.object({
       keycloakIssuer: z.string().trim().url().optional(),
       keycloakStatus: z.enum(['connected', 'degraded', 'disabled']).optional(),
       feishuEnabled: z.boolean().optional(),
-      feishuStatus: z.enum(['connected', 'degraded', 'disabled']).optional(),
+      feishuStatus: z.enum(['configured', 'connected', 'degraded', 'disabled']).optional(),
       sessionTtlMinutes: z.number().int().min(5).max(43200).optional(),
       enforceMfa: z.boolean().optional(),
       directorySyncCron: z.string().trim().min(5).max(100).optional(),

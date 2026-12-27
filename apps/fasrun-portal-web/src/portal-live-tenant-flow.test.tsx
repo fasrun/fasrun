@@ -1585,7 +1585,7 @@ it.each(['light', 'dark'] as const)(
       expect(get('context-assistant-drawer')).toBeNull();
       await press(get('agent-entry'));
       expect(get('agent-page')?.textContent).toContain('团队尚未接入模型网关');
-      expect(get('agent-page')?.textContent).toContain('前往连接器配置网关');
+      expect(get('agent-page')?.textContent).toContain('由管理员在控制面或连接服务配置团队模型网关');
       expect(get('agent-page')?.textContent).toContain('修复订单校验');
       expect(el.querySelector('.fr-drawer')).toBeNull();
       expect(get('agent-entry')?.getAttribute('aria-label')).toContain('离线');

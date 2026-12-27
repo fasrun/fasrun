@@ -32,6 +32,7 @@ type Catalog = {
   flows: { id: string; name: string }[];
 };
 export interface AutomationApi {
+  teamIds?: readonly string[];
   scope: string;
   orgId: string;
   teamId: string | null;
@@ -121,7 +122,7 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
       </section>
     );
   const data = catalog;
-  const teams = [
+  const teams = api.teamIds ?? [
     ...new Set(
       [...data.repos, ...data.schedules, ...data.rules, ...data.observations].map((r) => r.teamId).filter(Boolean),
     ),
@@ -351,6 +352,7 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
                 setError('');
               }}
             >
+              {!teams.length && <option value="">暂无可用团队</option>}
               {teams.map((id) => (
                 <option key={id} value={id}>
                   {api.label(id)}

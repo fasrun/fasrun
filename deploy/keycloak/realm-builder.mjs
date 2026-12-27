@@ -199,7 +199,7 @@ export function buildRealm({ plan, portalUrl, env = process.env }) {
               username: 'service-account-' + (env.FASRUN_KEYCLOAK_ADMIN_CLIENT_ID || 'fasrun-admin-sync'),
               enabled: true,
               serviceAccountClientId: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_ID || 'fasrun-admin-sync',
-              clientRoles: { 'realm-management': ['manage-users', 'view-users'] },
+              clientRoles: { 'realm-management': ['manage-users', 'view-users', 'query-users'] },
             },
           ]
         : []),

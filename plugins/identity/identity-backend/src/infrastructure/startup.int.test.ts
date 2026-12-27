@@ -29,11 +29,21 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     const audit = createPostgresAuditService(pool);
     const password = randomBytes(24).toString('hex');
     const masterKey32 = randomBytes(32);
-    const input = { orgSlug: 'LingKong-AI', accountNames: { org_admin: '陈月' } };
+    const input = {
+      portalUrl: 'https://portal.example.org:8443',
+      orgSlug: 'LingKong-AI',
+      accountNames: { org_admin: '陈月' },
+    };
     const result = await runStartupBootstrap(input, { database, audit, password, masterKey32 });
     const repeat = await runStartupBootstrap({ ...input, orgSlug: 'lingkong-ai' }, { database, audit });
     expect(repeat.plan).toEqual(result.plan);
     expect(repeat.changed).toBe(false);
+    expect(
+      (await createPlatformAdminRepository(database).getPlatformSetting('platform_settings'))?.payload,
+    ).toMatchObject({
+      domainTls: { primaryDomain: 'portal.example.org:8443' },
+      identityProvider: { feishuEnabled: true, feishuStatus: 'configured' },
+    });
     expect(repeat.totpUri).toBeUndefined();
     const org = result.plan.organization.id;
     const directory = createIdentityDirectoryRepository(database);

@@ -301,6 +301,25 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       createdBy: aliceB.id,
     });
 
+    const platformScopes = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/identity/v1/me/scopes',
+      headers: { authorization: 'Bearer token-auditor-orga' },
+    });
+    expect(platformScopes.statusCode).toBe(200);
+    const platformClient = await appPool.connect();
+    try {
+      await platformClient.query('BEGIN');
+      await platformClient.query("SELECT set_config('fasrun.org_id',$1,true)", [auditorA.orgId]);
+      const defaults = await platformClient.query('SELECT id FROM knowledge.process_template WHERE org_id=$1', [
+        auditorA.orgId,
+      ]);
+      expect(defaults.rows).toHaveLength(0);
+    } finally {
+      await platformClient.query('ROLLBACK');
+      platformClient.release();
+    }
+
     // 1. Fetch accessible scopes for Alice: workbench has Org A + Org B, admin has ONLY Org B, Org C never appears.
     const scopesRes = await host.backend.server.inject({
       method: 'GET',

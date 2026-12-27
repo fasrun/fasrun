@@ -488,7 +488,14 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       }
       finish(res);
       res.setHeader('Set-Cookie', 'fasrun_setup=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
-      res.end(complete(draft, result.mode === 'applied', password));
+      res.end(
+        complete(
+          draft,
+          result.mode === 'applied',
+          password,
+          'adminSync' in result ? result.adminSync.credential : undefined,
+        ),
+      );
     } catch {
       busy = false;
       res.statusCode = 500;

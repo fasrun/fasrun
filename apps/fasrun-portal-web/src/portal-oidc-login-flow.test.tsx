@@ -115,3 +115,72 @@ it('uses the preview member list for an OIDC session without Core', () => {
     act(() => root.unmount());
   }
 });
+
+it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admin/platform/releases'])(
+  'limits the live platform console to real data on %s',
+  async (path) => {
+    const { XINGHE_PLATFORM_SETTINGS } = await import('@fasrun/plugin-identity-web');
+    const { XINGHE_ABOUT_DATA } = await import('@fasrun/plugin-entry-web');
+    const platform = { ...org, orgRoles: ['platform_admin'] as const, teams: [], allTeamsOption: true };
+    const live: PortalAuthSession = {
+      ...session,
+      apiBacked: true,
+      teamId: null,
+      teamName: null,
+      roles: ['platform_admin'],
+      permissions: ['org.provision', 'platform.backup_view', 'platform.upgrade'],
+      scopes: { currentOrgId: org.orgId, currentTeamId: null, adminScopes: [platform], workbenchScopes: [platform] },
+    };
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (String(url) === '/api/identity/v1/about')
+          return Promise.resolve(Response.json({ ...XINGHE_ABOUT_DATA, productVersion: '9.7.5-real' }));
+        if (String(url) === '/api/identity/v1/platform/settings')
+          return Promise.resolve(
+            Response.json({
+              settings: {
+                ...XINGHE_PLATFORM_SETTINGS,
+                domainTls: {
+                  ...XINGHE_PLATFORM_SETTINGS.domainTls,
+                  primaryDomain: 'live.example.org',
+                  certExpiresAt: null,
+                  tlsAutoRenew: false,
+                },
+              },
+            }),
+          );
+        return Promise.resolve(
+          Response.json({
+            preferences: {
+              onboarding: { dismissed: true, completedStepIds: [], skippedStepIds: [], welcomedAt: '2026-01-01' },
+            },
+          }),
+        );
+      }),
+    );
+    try {
+      await act(() => {
+        root.render(<PortalWorkbenchApp authSession={live} initialPath={path} />);
+        return Promise.resolve();
+      });
+      if (path === '/about' || path === '/admin/platform/settings') {
+        expect(el.textContent).not.toContain('无权限访问');
+        expect(el.textContent).toContain(path === '/about' ? '9.7.5-real' : 'live.example.org');
+        if (path === '/admin/platform/settings') expect(el.textContent).toContain('尚无证书到期信息（自动续期未开启）');
+      } else {
+        expect(el.textContent).toContain('无权限访问');
+        expect(
+          el.querySelector('[data-testid="page-platform-backups"],[data-testid="page-platform-releases"]'),
+        ).toBeNull();
+      }
+    } finally {
+      act(() => root.unmount());
+      el.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);

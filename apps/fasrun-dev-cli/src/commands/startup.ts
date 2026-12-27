@@ -64,6 +64,10 @@ export default class Startup extends BaseCommand {
           result.plan.accounts.map((a) => a.role).join(', '),
       );
       this.log('输出目录 ' + result.outputDir + '\n飞书开放平台 → 安全设置 → 重定向 URL ' + result.callback);
+      if ('adminSync' in result)
+        this.log(
+          `请将 ${result.adminSync.clientId} 的密钥（${result.adminSync.credential}）通过 ${result.adminSync.variable} 配置给 core-svc。`,
+        );
       if ('totpUri' in result && result.totpUri)
         this.log('请立即绑定应急管理员 TOTP，仅显示一次，勿转发或保存到日志。\n' + result.totpUri);
     }

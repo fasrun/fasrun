@@ -24,6 +24,7 @@ async function masterKey(env, create) {
 }
 
 function credentialFile(appId) {
+  if (appId === 'keycloak:admin-sync') return 'keycloak-admin-sync.enc';
   if (appId === 'keycloak:fasrun-admin') return 'keycloak-admin.enc';
   return appId.startsWith('slack:') ? 'slack.enc' : 'feishu.enc';
 }

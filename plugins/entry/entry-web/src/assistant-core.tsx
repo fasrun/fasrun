@@ -28,7 +28,6 @@ function ModelPicker({
   onSelect: (model: TeamModel) => void;
   canManage: boolean;
 }) {
-  const { visit } = useAssistant();
   const [visible, toggle] = useState(false);
   const [help, setHelp] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
@@ -104,18 +103,6 @@ function ModelPicker({
               {canManage ? '管理通道' : '接入说明'}
             </button>
           </div>
-          {canManage && (
-            <button
-              type="button"
-              className="prompt-chip"
-              onClick={() => {
-                close();
-                visit('/admin/integrations');
-              }}
-            >
-              配置网关 ↗
-            </button>
-          )}
           {help && (
             <p className="channel-help">
               {canManage
@@ -203,10 +190,11 @@ export function AssistantTrustBar() {
   );
 }
 export function GatewayHelp() {
-  const { gateway: status, teamName: team, retry, props, canManage, visit } = useAssistant();
+  const { gateway: status, teamName: team, retry, props, canManage } = useAssistant();
   if (status === 'checking') return <span role="status">正在检查团队模型…</span>;
   if (status === 'ready') return null;
   const select = status === 'select-team';
+  const empty = select && props.teams?.length === 0;
   return (
     <section className="gw-setup-card" aria-label="模型接入说明">
       <div className="gw-setup-head">
@@ -215,17 +203,27 @@ export function GatewayHelp() {
         </span>
         <div>
           <h2 className="gw-setup-title">
-            {select ? '选择一个团队' : status === 'unavailable' ? '暂时无法使用团队模型' : '团队尚未接入模型网关'}
+            {empty
+              ? '当前组织尚未创建团队'
+              : select
+                ? '选择一个团队'
+                : status === 'unavailable'
+                  ? '暂时无法使用团队模型'
+                  : '团队尚未接入模型网关'}
           </h2>
           <p className="gw-setup-sub">
-            {select ? '不同团队可以使用不同的模型和预算。' : '请联系管理员核对「' + team + '」的网关与默认模型。'}
+            {empty
+              ? '请由组织管理员新建团队后再选择团队。'
+              : select
+                ? '不同团队可以使用不同的模型和预算。'
+                : '请联系管理员核对「' + team + '」的网关与默认模型。'}
           </p>
         </div>
       </div>
       {status === 'unconfigured' && (
         <div className="gw-steps">
           {[
-            '为当前组织和团队配置模型网关。',
+            '由管理员在控制面或连接服务配置团队模型网关。',
             '检查网关连接，确认可以读取模型目录。',
             '指定目录中可用的默认模型，再重新检查。',
           ].map((step, index) => (
@@ -244,14 +242,18 @@ export function GatewayHelp() {
               {t.name}
             </Button>
           ))}
-        {canManage && !select && <Button onClick={() => visit('/admin/integrations')}>前往连接器配置网关 ↗</Button>}
-        <Button
-          className="gw-banner-btn"
-          variant="primary"
-          onClick={select ? (props.pageMode ? () => props.onNavigate?.('/') : props.onClose) : retry}
-        >
-          {select ? '返回工作台选择团队' : '检查接入状态'}
-        </Button>
+        {canManage && !select && <span>请核对连接服务的 FASRUN_CONNECT_MODEL_GATEWAY_URL 配置。</span>}
+        {empty ? (
+          <a href="/admin/members?tab=teams&action=create">新建团队</a>
+        ) : (
+          <Button
+            className="gw-banner-btn"
+            variant="primary"
+            onClick={select ? (props.pageMode ? () => props.onNavigate?.('/') : props.onClose) : retry}
+          >
+            {select ? '返回工作台选择团队' : '检查接入状态'}
+          </Button>
+        )}
       </div>
     </section>
   );

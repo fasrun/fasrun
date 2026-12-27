@@ -122,12 +122,7 @@ export function JoinContent({
   const [grant, setGrant] = useState<{ token: string; expiresAt: string }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const enabled =
-    !!options.onIssueToken &&
-    !!options.controlPlane &&
-    teams.length > 0 &&
-    !!address &&
-    (address.startsWith('https://') || local);
+  const enabled = !!options.onIssueToken && teams.length > 0 && !!address;
   const { pollMachines } = options;
   const [manual, setManual] = useState(false);
   const [revealed, setRevealed] = useState(false);
@@ -430,16 +425,28 @@ export function JoinContent({
             </Select>
           </div>
         </section>
+        {!teams.length && (
+          <p className="callout-info">
+            当前组织尚未创建团队，请由组织管理员<a href="/admin/members?tab=teams&action=create">新建团队</a>
+            后再接入节点。
+          </p>
+        )}
+        {address?.startsWith('http://') && !local && (
+          <p className="callout-info">HTTP 连接未加密，请仅在可信的本地环境使用，生产环境请使用 HTTPS。</p>
+        )}
         {!options.controlPlane && (
           <label className="join-address">
             后端连接地址
             <input
               className="input"
               type="url"
+              disabled={pending}
               placeholder="请输入控制平面地址"
               value={manualAddress}
               onChange={(e) => {
                 resetCopy();
+                setGrant(undefined);
+                setRevealed(false);
                 setManualAddress(e.target.value);
               }}
             />

@@ -366,7 +366,7 @@ export function UsageGuide({
             <Button onClick={() => act('assistant')}>⌘J 打开助手</Button>
             <h3>CLI 节点入网</h3>
             <p>
-              打开执行节点，选择接入节点，切到手动终端接入。在目标机器上运行页面生成的一次性命令，15 分钟内完成注册。
+              打开执行节点，选择接入节点，切到手动终端接入。在目标机器上运行页面生成的一次性命令，10 分钟内完成注册。
             </p>
             <Button onClick={() => act('/machines')}>执行节点</Button>
           </>

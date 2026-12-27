@@ -1,4 +1,9 @@
-import type { MemberOptions, MemberPreference, PlatformSettingsDocument } from '@fasrun/plugin-identity-common';
+import type {
+  AboutFasrunResponse,
+  MemberOptions,
+  MemberPreference,
+  PlatformSettingsDocument,
+} from '@fasrun/plugin-identity-common';
 import type { TicketReference } from '@fasrun/ui';
 import type { TraceDetailResponse } from '@fasrun/plugin-insight-web';
 import type {
@@ -53,6 +58,7 @@ import type { PortalAuthSession } from '../../auth.js';
 import type { MemberPermissionsResponse, MemberProfileResponse } from '@fasrun/plugin-identity-common';
 
 export const livePaths = [
+  '/about',
   '/',
   '/works',
   '/works/detail',
@@ -636,6 +642,7 @@ export const platformApi = {
   },
 };
 export const portalApi = {
+  about: (signal: AbortSignal) => request<AboutFasrunResponse>(identityAdmin + 'about', signal),
   async moreWorks(
     session: PortalAuthSession,
     member: string,

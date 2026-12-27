@@ -527,7 +527,13 @@ export function RepositoryEditor({
                 <section className="repo-form-card fr-form-card">
                   <h3>{msg('默认配置')}</h3>
                   <div className="repo-defaults">
-                    {management && (
+                    {management && !management.teams.length && (
+                      <p>
+                        当前组织尚未创建团队，请由组织管理员
+                        <a href="/admin/members?tab=teams&action=create">新建团队</a>后再绑定仓库。
+                      </p>
+                    )}
+                    {management && management.teams.length > 0 && (
                       <label className="field-group">
                         <span className="field-label">{msg('默认团队')}</span>
                         <Select

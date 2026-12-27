@@ -21,6 +21,7 @@ const names = {
 };
 type Role = keyof typeof names;
 export interface StartupInput {
+  portalUrl?: string;
   deferLogin?: boolean;
   provider?: 'feishu' | 'slack';
   slackTeamId?: string;
@@ -158,6 +159,7 @@ export async function runStartupBootstrap(
       directoryRepository: {
         ...directory,
         createOrganization: (data) => directory.createOrganization({ ...data, id: orgId }),
+        createTeam: (data) => directory.createTeam({ ...data, ...team }),
         createMember: (data) =>
           directory.createMember({ ...data, id: first.memberId, source: 'local', externalSubject: first.memberId }),
       },
@@ -296,13 +298,30 @@ export async function runStartupBootstrap(
     // platform_setting is the existing key/value store for identity.platform_config.
     const settingKey = 'platform_config';
     const config = await repository.getPlatformSetting(settingKey);
-    if (!isDeepStrictEqual(config?.payload, identityProvider)) {
-      await repository.upsertPlatformSetting({ settingKey, payload: identityProvider, actorId });
+    const primaryDomain = new URL(input.portalUrl ?? 'http://127.0.0.1:7013').host;
+    const previous = await platform.getSettings();
+    const providerChanged = !isDeepStrictEqual(config?.payload, identityProvider);
+    if (providerChanged) await repository.upsertPlatformSetting({ settingKey, payload: identityProvider, actorId });
+    if (
+      providerChanged ||
+      previous.domainTls.primaryDomain !== primaryDomain ||
+      previous.identityProvider.feishuEnabled !== identityProvider.feishu.enabled ||
+      (previous.identityProvider.feishuStatus === 'disabled') === identityProvider.feishu.enabled
+    ) {
       await platform.updateSettings({
         actorId,
         requestId,
         payload: {
-          identityProvider: { keycloakIssuer: identityProvider.issuer, feishuEnabled: identityProvider.feishu.enabled },
+          identityProvider: {
+            keycloakIssuer: identityProvider.issuer,
+            feishuEnabled: identityProvider.feishu.enabled,
+            feishuStatus: !identityProvider.feishu.enabled
+              ? 'disabled'
+              : providerChanged || previous.identityProvider.feishuStatus === 'disabled'
+                ? 'configured'
+                : previous.identityProvider.feishuStatus,
+          },
+          domainTls: { primaryDomain },
         },
       });
       changed = true;

@@ -15,6 +15,30 @@
 
 ---
 
+### 非 CloudNativePG 环境的数据库初始化
+
+本地 PostgreSQL、Docker 或托管数据库在确认安装计划后，由具备创建数据库、角色和授予 `BYPASSRLS` 权限的管理员执行。请使用专用实例或确认同名角色为 Fasrun 专用。脚本可重复执行，会校准角色权限，保留现有密码和数据库所有权。
+
+```sh
+psql -X -U postgres -d postgres -v db_name=fasrun -f deploy/database/init-roles.sql
+```
+
+脚本创建数据库并预装 `pg_trgm`。可在 psql 内用 `\password fasrun_owner` 和 `\password fasrun_app` 分别设置密码。若托管数据库限制角色管理，请由服务商管理员预配置等效角色与扩展。应用账号必须保持 `NOSUPERUSER NOBYPASSRLS`，不得使用迁移账号运行服务。
+
+1. 将 `fasrun_owner` 的连接串注入 `FASRUN_MIGRATE_DATABASE_URL`，在仓库根目录执行 `fasrun migrate`。若缺少身份表，Core 的 `/readyz` 返回 503，完成迁移后重试。
+2. 将 `fasrun_app` 的连接串分别注入初始化 CLI 的 `FASRUN_DATABASE_URL` 与 Core 的 `FASRUN_CORE_DATABASE_URL`。确认初始化参数后执行 `fasrun startup --confirm`。
+3. 本地启动 Keycloak 和 Core 时，两者使用相同的 `FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET`，客户端 ID 默认为 `fasrun-admin-sync`。未提供该变量时，初始化会生成密钥并加密保存到输出目录的 `keycloak-admin-sync.enc`。本地 Keycloak 启动脚本自动读取。请保管好 `FASRUN_STARTUP_MASTER_KEY` 或本机的 `~/.fasrun/secrets/startup.key`。
+
+使用自动生成的密钥时，可在仓库根目录、同一用户下执行以下命令，再从该终端启动 Core。若使用自定义输出目录，请先设置 `FASRUN_STARTUP_DIR`。请关闭 shell 命令跟踪，避免密钥进入日志。
+
+```sh
+FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET="$(node --input-type=module -e '
+  import { readCredential } from "./deploy/keycloak/credentials.mjs"
+  const dir = process.env.FASRUN_STARTUP_DIR || "deploy/keycloak/generated"
+  process.stdout.write(await readCredential(dir, "keycloak:admin-sync", process.env))
+')" && export FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET
+```
+
 ## 2. 单问信息收集流程（一次只问一个问题）
 
 编码 Agent 执行本向导时，**每次只向用户提出一个问题**，获得回答后再进入下一问；若用户已在 CLI 参数中提供，则直接复用并跳过该问：

@@ -7,9 +7,10 @@ import {
 } from '@fasrun/plugin-governance-common';
 import { Button, Card, CheckCircle2, FileText, Search, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
-import { XINGHE_AUDIT_EVENTS, XINGHE_ORG_MAIN_ID } from './xinghe-governance-data.js';
+import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
 export interface AdminAuditPageProps {
+  readonly orgId?: string;
   readonly orgName?: string;
   readonly events?: readonly GovernanceAuditEventView[];
   readonly canViewPlatformChain?: boolean;
@@ -17,7 +18,10 @@ export interface AdminAuditPageProps {
   readonly onExportAudit?: (format: AuditExportFormat, chain: 'organization' | 'platform', count: number) => void;
 }
 
-function verifyChainIntegrity(chainEvents: readonly GovernanceAuditEventView[]): AuditChainVerificationSummary {
+function verifyChainIntegrity(
+  orgId: string,
+  chainEvents: readonly GovernanceAuditEventView[],
+): AuditChainVerificationSummary {
   const ordered = [...chainEvents].sort((a, b) => a.seq - b.seq);
   for (let i = 1; i < ordered.length; i += 1) {
     const prev = ordered[i - 1]!;
@@ -33,13 +37,14 @@ function verifyChainIntegrity(chainEvents: readonly GovernanceAuditEventView[]):
     }
   }
   return {
-    chainOrgId: ordered[0]?.orgId ?? XINGHE_ORG_MAIN_ID,
+    chainOrgId: ordered[0]?.orgId ?? orgId,
     ok: true,
     checkedCount: ordered.length,
   };
 }
 
 export function AdminAuditPage({
+  orgId = '',
   orgName = '星河科技',
   events: initialEvents,
   canViewPlatformChain = true,
@@ -76,7 +81,7 @@ export function AdminAuditPage({
   }, [chainEvents, query]);
 
   const handleVerifyHashChain = () => {
-    setVerification(verifyChainIntegrity(chainEvents));
+    setVerification(verifyChainIntegrity(orgId, chainEvents));
   };
 
   const handleExport = (format: AuditExportFormat) => {

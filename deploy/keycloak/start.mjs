@@ -18,6 +18,11 @@ const secret = config.deferLogin
   ? ''
   : process.env[secretKey] || (await readCredential(dir, slack ? 'slack:' + id : 'feishu:' + id, process.env));
 const env = { ...process.env, FASRUN_STARTUP_DIR: dir, [idKey]: id, [secretKey]: secret };
+if (!env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET && config.adminSyncCredential === 'local') {
+  env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET = await readCredential(dir, 'keycloak:admin-sync', process.env);
+}
+if (config.adminSyncCredential && !env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET)
+  throw new Error('请为 Keycloak 设置 FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET');
 // The Web wizard provisions a separate temporary password for the Keycloak account.
 try {
   env.FASRUN_STARTUP_ADMIN_PASSWORD = await readCredential(dir, 'keycloak:fasrun-admin', process.env);

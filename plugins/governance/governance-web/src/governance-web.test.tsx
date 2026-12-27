@@ -4,7 +4,7 @@ import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AdminAuditPage,
   AdminBudgetsPage,
@@ -136,11 +136,31 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
     }
   }, 30_000);
 
+  it('disables unconnected policy writes and explains missing budget policies', () => {
+    const { container, unmount } = renderElement(
+      <>
+        <AdminSecurityPoliciesPage orgId="org_live" currentActorName="许知微" />
+        <AdminBudgetsPage policies={[]} canManageBudgets={false} />
+      </>,
+    );
+    try {
+      expect(container.textContent).toContain('服务尚未接入');
+      expect(container.textContent).toContain('当前范围尚无预算策略');
+      for (const test of ['c8-propose-submit', 'c8-confirm-btn-sprop_01', 'c8-reject-btn-sprop_01']) {
+        const btn = container.querySelector<HTMLButtonElement>('[data-testid="' + test + '"]')!;
+        expect(btn.disabled).toBe(true);
+        act(() => btn.click());
+      }
+      expect(container.textContent).not.toContain('已提交安全策略提议');
+    } finally {
+      unmount();
+    }
+  });
   it('C8 enforces dual-control SoD (blocks self-confirmation, allows independent security_admin confirmation) and passes axe-core', async () => {
     const { container, unmount } = renderElement(
       <FasrunThemeProvider theme="light">
         <main>
-          <AdminSecurityPoliciesPage currentActorName="许知微" canPropose canConfirm />
+          <AdminSecurityPoliciesPage currentActorName="许知微" canPropose canConfirm onDecideProposal={vi.fn()} />
         </main>
       </FasrunThemeProvider>,
     );

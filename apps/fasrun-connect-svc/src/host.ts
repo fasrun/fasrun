@@ -106,6 +106,12 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
     });
   }
   let externalCheckService: ExternalCheckService | undefined;
+  if (!internalToken || !keyring) {
+    const missing = [!internalToken && 'FASRUN_CONNECT_INTERNAL_TOKEN', !keyring && 'FASRUN_CONNECT_MASTER_KEY'].filter(
+      Boolean,
+    );
+    logger.warn({ missing }, '连接器路由未启用，缺少 ' + missing.join(', '));
+  }
   if (internalToken && keyring) {
     const coreUrl = config.getRequired('CORE_URL').replace(/\/$/, '');
     const coreStore = createHttpConnectStoreClient({

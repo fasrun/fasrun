@@ -355,7 +355,7 @@ function emergencyCard(login: string, password?: string) {
   </section>`;
 }
 
-export function complete(options: StartupOptions, applied: boolean, password?: string) {
+export function complete(options: StartupOptions, applied: boolean, password?: string, syncCredential?: string) {
   const { plan, portalUrl } = describeStartup(options);
   const login = portalUrl + '/auth/login';
   const metric = (key: string, value: string) =>
@@ -366,6 +366,7 @@ export function complete(options: StartupOptions, applied: boolean, password?: s
     `
  <div class="view-header"><p class="view-subtitle"><strong>${esc(plan.organization.name)}</strong> ${applied ? t('的工作空间与系统账号已完成初始化，本机安装向导服务已安全关闭。', 'workspace and system accounts have been initialized. The local setup wizard has shut down securely.') : t('本次仅生成配置文件，尚未创建账号。', 'Only files were generated. Accounts have not been created.')}</p></div>
  <div class="ready-metrics">${metric(t('系统账号', 'Accounts'), applied ? t(plan.accounts.length + ' 个（含应急）', plan.accounts.length + ' incl. emergency') : t('待初始化', 'Pending'))}${metric(t('第三方登录', 'Sign-in'), options.deferLogin ? t('待关联', 'Skipped') : options.provider === 'slack' ? 'Slack' : t('飞书', 'Feishu'))}${metric(t('向导状态', 'Setup'), `<span class="wizard-closed">${t('已锁定关闭', 'Locked and closed')}</span>`)}</div>
+ ${syncCredential ? '<p>' + t('请将 Keycloak 同步密钥配置给 core-svc', 'Configure the Keycloak sync secret for core-svc') + ' <code>FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET</code> (' + esc(syncCredential) + ')</p>' : ''}
  ${applied ? emergencyCard(login, password) : ''}
  <div class="step-actions"><button class="btn btn-secondary copy" data-summary="true" type="button">${i.copy}${t('复制配置摘要', 'Copy summary')}</button><a class="btn btn-primary" href="${esc(login)}">${t('前往登录工作台', 'Sign in')}${i.arrowRight}</a></div>`,
     0,

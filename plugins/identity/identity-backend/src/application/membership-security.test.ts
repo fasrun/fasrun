@@ -119,29 +119,42 @@ function fixture(scopes?: string[]) {
   };
 }
 describe('Tenant membership boundaries', () => {
-  it('binds a first administrator before sending the Keycloak setup email', async () => {
-    const { manager, directory, keycloak, service, app } = fixture();
-    const first = {
-      id: manager.actorId,
-      orgId: manager.orgId,
-      email: 'admin@example.org',
-      name: 'Ada',
-      source: 'invite' as const,
-      externalSubject: null,
-      deactivatedAt: null,
-      createdBy: manager.actorId,
-      createdAt: '',
-      updatedAt: '',
-      version: 1,
-    };
-    directory.findMemberByEmail.mockResolvedValue(first);
-    keycloak.ensureUser.mockResolvedValue({ id: 'first-sub', created: true });
-    await service.create(manager, { emails: [first.email], roleCode: 'org_admin' }, first);
-    expect(directory.updateMemberExternalSubject).toHaveBeenCalledWith(manager.orgId, first.id, 'first-sub');
-    expect(directory.updateMemberExternalSubject).toHaveBeenCalledBefore(keycloak.sendSetupPasswordEmail);
-    expect(keycloak.sendSetupPasswordEmail).toHaveBeenCalledWith('first-sub');
-    await app.close();
-  });
+  it.each([false, true])(
+    'binds a first administrator and keeps the invitation on SMTP failure (%s)',
+    async (mailFailure) => {
+      const { manager, directory, keycloak, service, app } = fixture();
+      const first = {
+        id: manager.actorId,
+        orgId: manager.orgId,
+        email: 'admin@example.org',
+        name: 'Ada',
+        source: 'invite' as const,
+        externalSubject: null,
+        deactivatedAt: null,
+        createdBy: manager.actorId,
+        createdAt: '',
+        updatedAt: '',
+        version: 1,
+      };
+      directory.findMemberByEmail.mockResolvedValue(first);
+      keycloak.ensureUser.mockResolvedValue({ id: 'first-sub', created: true });
+      if (mailFailure) keycloak.sendSetupPasswordEmail.mockRejectedValue(new Error('SMTP disabled'));
+      const result = await service.create(manager, { emails: [first.email], roleCode: 'org_admin' }, first);
+      if (mailFailure) {
+        const item = result.items[0]!;
+        if (!('acceptUrl' in item) || !item.acceptUrl) throw Error('Expected fallback invitation');
+        expect(item.acceptUrl).toMatch(/^\/invite\/accept\?token=/);
+        expect(await service.preview(item.acceptUrl.split('token=')[1]!)).toMatchObject({
+          status: 'pending',
+          roleCode: 'org_admin',
+        });
+      }
+      expect(directory.updateMemberExternalSubject).toHaveBeenCalledWith(manager.orgId, first.id, 'first-sub');
+      expect(directory.updateMemberExternalSubject).toHaveBeenCalledBefore(keycloak.sendSetupPasswordEmail);
+      expect(keycloak.sendSetupPasswordEmail).toHaveBeenCalledWith('first-sub');
+      await app.close();
+    },
+  );
   it('keeps an accepted login ready when only the setup email fails', async () => {
     const { manager, keycloak, service, token, directory, app } = fixture();
     keycloak.ensureUser.mockResolvedValue({ id: 'new-sub', created: true });

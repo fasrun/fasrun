@@ -2,6 +2,7 @@
 // TC-PLATFORM-010 — R-platform-004.S1: ready when the database can be reached.
 // TC-PLATFORM-011 — R-platform-004.S2: /readyz fails and /healthz stays up when the database cannot be reached.
 // TC-PLATFORM-012 — R-platform-004.S3: request logs are structured JSON with level, time, message and request id.
+import pg from 'pg';
 import { Writable } from 'node:stream';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { pino } from 'pino';
@@ -57,8 +58,20 @@ describe('fasrun-core-svc with a database (R-platform-004)', () => {
     await expect(host.backend.start()).rejects.toThrow(/NOBYPASSRLS/);
     expect(host.backend.server.server.listening).toBe(false);
   });
-  it('TC-PLATFORM-010 /readyz returns 200 when the database can be reached', async () => {
+  it('TC-PLATFORM-010 /readyz requires identity migrations and recovers once the tables exist', async () => {
     const host = await start(databaseUrl);
+    const missing = await host.backend.server.inject({ method: 'GET', url: '/readyz' });
+    expect(missing.statusCode).toBe(503);
+    expect(missing.body).toContain('请先运行 fasrun migrate');
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      await client.query(
+        'CREATE SCHEMA identity; CREATE TABLE identity.invitation(id text); CREATE TABLE identity.member_preference(id text)',
+      );
+    } finally {
+      await client.end();
+    }
     const response = await host.backend.server.inject({ method: 'GET', url: '/readyz' });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: 'ready' });

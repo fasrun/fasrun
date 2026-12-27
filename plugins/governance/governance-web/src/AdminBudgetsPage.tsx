@@ -19,6 +19,7 @@ import { XINGHE_BUDGET_POLICIES } from './xinghe-governance-data.js';
 
 export interface AdminBudgetsPageProps {
   readonly policies?: readonly BudgetPolicyView[];
+  readonly readOnlyReason?: string;
   readonly canManageBudgets?: boolean;
   readonly onUpdatePolicy?: (
     policyId: string,
@@ -44,6 +45,7 @@ function formatUsd(amount: number): string {
 
 export function AdminBudgetsPage({
   policies: initialPolicies,
+  readOnlyReason,
   canManageBudgets = true,
   onUpdatePolicy,
 }: AdminBudgetsPageProps) {
@@ -158,7 +160,7 @@ export function AdminBudgetsPage({
             }}
           >
             <ShieldCheck size={14} aria-hidden="true" />
-            <span>当前角色仅具成本查看权限（修改限额需预算管理员）</span>
+            <span>{readOnlyReason ?? '当前角色仅具成本查看权限（修改限额需预算管理员）'}</span>
           </span>
         ) : null}
       </header>
@@ -255,6 +257,7 @@ export function AdminBudgetsPage({
         subtitle="下级（团队 / 项目）月度上限严禁超过上级限额；个人订阅调用仅展示次数与 Token 量"
       >
         <div style={{ display: 'grid', gap: '12px' }}>
+          {!policies.length && <p>当前范围尚无预算策略，请联系预算管理员配置。</p>}
           {policies.map((policy) => {
             const pct = Math.min(100, Math.round((policy.teamApiSpendUsd / policy.monthlyLimitUsd) * 100));
             const warnReached = pct >= policy.warnThresholdPct;

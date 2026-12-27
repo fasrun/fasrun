@@ -57,7 +57,7 @@ export const XINGHE_PROACTIVE_RULES: readonly ProactiveRuleView[] = [
   {
     id: 'prr_01J0XINGHE0000000000000001',
     name: '高优缺陷工单自动分诊',
-    sourcePattern: 'jira:XINGHE/* · repo:xinghe/billing-service',
+    sourcePattern: 'jira:PROJECT/* · repo:org/service',
     conditionExpr: 'type == "bug" && priority in ["P0", "P1"] && !hasAssignee',
     targetProcessTemplate: 'fast-bugfix-flow',
     priority: 10,
@@ -138,7 +138,7 @@ function ProactiveOverview({
   const [banner, setBanner] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
 
   const [newRuleName, setNewRuleName] = useState('');
-  const [newRuleSource, setNewRuleSource] = useState(readOnly ? '' : 'jira:XINGHE/*');
+  const [newRuleSource, setNewRuleSource] = useState(readOnly ? '' : 'jira:PROJECT/*');
   const [newRuleCondition, setNewRuleCondition] = useState('type == "bug" && label == "triaged"');
 
   const notify = (kind: 'info' | 'error', text: string) => {
@@ -222,7 +222,7 @@ function ProactiveOverview({
       {
         id: `prr_${Date.now()}`,
         name: trimmed,
-        sourcePattern: newRuleSource.trim() || 'jira:XINGHE/*',
+        sourcePattern: newRuleSource.trim() || 'jira:PROJECT/*',
         conditionExpr: newRuleCondition.trim() || 'type == "bug"',
         targetProcessTemplate: 'standard-feature',
         priority: 30,
@@ -553,6 +553,7 @@ function ProactiveOverview({
               <input
                 id="c10-new-rule-source"
                 type="text"
+                placeholder="jira:PROJECT/*"
                 value={newRuleSource}
                 onChange={(e) => setNewRuleSource(e.target.value)}
                 style={{
