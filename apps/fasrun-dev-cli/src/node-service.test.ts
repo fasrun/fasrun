@@ -4,7 +4,14 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CliError, CliErrorCodes } from './errors.js';
 import { serveNode } from './lib/node-connection.js';
-import { describeService, launchAgent, linuxService, nodeService, systemdUnit } from './lib/node-service.js';
+import {
+  describeService,
+  launchAgent,
+  linuxService,
+  nodeService,
+  serviceRuntime,
+  systemdUnit,
+} from './lib/node-service.js';
 
 vi.mock('./lib/node-connection.js', () => ({ serveNode: vi.fn() }));
 afterEach(() => {
@@ -71,4 +78,47 @@ describe('node service', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('retains a working Node 24 service across CLI rewrites from Node 22, then discovers PATH and nvm', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fas-runtime-'));
+  const version = process.versions.node;
+  const stub = (folder: string, major: number) => {
+    mkdirSync(folder, { recursive: true });
+    const node = join(folder, 'node');
+    writeFileSync(node, '#!/bin/sh\necho v' + major + '.0.0\n', { mode: 0o700 });
+    return node;
+  };
+  try {
+    Object.defineProperty(process.versions, 'node', { value: '22.0.0' });
+    vi.stubEnv('HOME', dir);
+    vi.stubEnv('NVM_DIR', join(dir, '.nvm'));
+    const existing = stub(join(dir, 'Node & Lab %x $'), 24);
+    const old = stub(join(dir, 'v22'), 22);
+    const newer = stub(join(dir, 'v25'), 25);
+    vi.stubEnv('PATH', dirname(old) + ':' + dirname(newer));
+    const { plist, label } = launchAgent(dir, '/old', existing);
+    const { content, unit } = systemdUnit(dir, '/old', existing);
+    const linux = join(dir, 'systemd/user');
+    mkdirSync(linux, { recursive: true });
+    writeFileSync(join(linux, unit), content);
+    const mac = join(dir, 'Library/LaunchAgents');
+    mkdirSync(mac, { recursive: true });
+    writeFileSync(join(mac, label + '.plist'), plist);
+    expect(serviceRuntime(dir, 'darwin')).toBe(existing);
+    expect(serviceRuntime(dir, 'linux', dir)).toBe(existing);
+    writeFileSync(join(dir, 'node-config.json'), '{}');
+    writeFileSync(join(dir, 'node-service.json'), JSON.stringify({ state: 'online', pid: 42 }));
+    await linuxService('restart', dir, '/new', () => '42', dir);
+    expect(readFileSync(join(linux, unit), 'utf8')).toBe(systemdUnit(dir, '/new', existing).content);
+    rmSync(existing);
+    expect(serviceRuntime(dir, 'darwin')).toBe(newer);
+    vi.stubEnv('PATH', dirname(old));
+    expect(() => serviceRuntime(dir, 'linux', dir)).toThrow('Node.js 24');
+    const nvm = stub(join(dir, '.nvm/versions/node/v24.14.0/bin'), 24);
+    expect(serviceRuntime(dir, 'linux', dir)).toBe(nvm);
+  } finally {
+    Object.defineProperty(process.versions, 'node', { value: version });
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -1,4 +1,5 @@
 // Antigravity CLI (Agy) executor adapter module for FASRUN-NODE-SVC (SF-6 T005, D-5, R-environment-005, TC-DSP-006).
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { coreServices, createBackendModule } from '@fasrun/backend-plugin-api';
 import {
@@ -13,6 +14,29 @@ export interface AgyAdapterOptions {
   readonly extraPrefixArgs?: readonly string[];
   readonly mode?: string;
 }
+
+const reviewSchema = JSON.stringify({
+  type: 'object',
+  required: ['findings'],
+  properties: {
+    findings: {
+      type: 'array',
+      maxItems: 100,
+      items: {
+        type: 'object',
+        properties: {
+          file: { type: 'string' },
+          line: { type: 'integer', minimum: 1 },
+          ruleId: { type: 'string' },
+          severity: { type: 'string', enum: ['blocking', 'critical', 'warning', 'info'] },
+          message: { type: 'string', minLength: 1 },
+          suggestion: { type: 'string' },
+        },
+        required: ['file', 'line', 'ruleId', 'severity', 'message', 'suggestion'],
+      },
+    },
+  },
+});
 
 function composePrompt(ctx: ExecutorInvocationContext): string {
   if (!ctx.fasfileConstraintsSummary.trim()) return ctx.prompt;
@@ -30,18 +54,50 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
     buildCommand(ctx) {
       const outer = ctx.outerSandbox || ctx.outerSeatbelt;
       const review = ctx.stageRole === 'ai_review';
+      const settingsPath = join(ctx.tmpDir, `agy-settings-${ctx.runId}.json`);
+      const deny = [
+        'command(sudo)',
+        'command(security)',
+        'command(rm -rf /)',
+        ...['.ssh', '.aws', '.config/gh', '.fasrun'].map((dir) => {
+          const path = join(homedir(), dir);
+          // Job roots may live under ~/.fasrun. The OS masks every other host path there.
+          const nested = [ctx.worktreeDir, ctx.tmpDir].some((root) => root.startsWith(path + '/'));
+          return `read_file(${nested ? '~/' + dir : path})`;
+        }),
+      ];
+      const settings = {
+        disableSlashCommands: true,
+        artifactReviewPolicy: 'always-proceed',
+        allowNonWorkspaceAccess: false,
+        enableTerminalSandbox: !outer,
+        ...(ctx.callMode === 'team_api' ? { modelProvider: 'gemini' } : {}),
+        ...(review ? { toolPermission: 'request-review' } : {}),
+        permissions: review
+          ? {
+              allow: ['read_file(*)', ...(ctx.mcpEndpointUrl && ctx.agentToken ? ['mcp(fasrun/*)'] : [])],
+              deny: [...deny, 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)'],
+            }
+          : { deny },
+      };
       const args: string[] = [
         ...extraPrefixArgs,
         '-p',
         composePrompt(ctx),
         '--output-format',
         'stream-json',
-        ...(outer
-          ? ['--no-server', '--log-file', ctx.agentToken ? '/dev/null' : join(ctx.tmpDir, 'agy.log')]
-          : ['--sandbox']),
-        '--mode',
-        review ? 'plan' : outer ? 'auto' : (options.mode ?? (ctx.stageRole ? 'auto' : 'accept-edits')),
-        ...(outer && !review ? ['--dangerously-skip-permissions'] : []),
+        '--no-server',
+        '--log-file',
+        ctx.agentToken || ctx.callMode === 'team_api' ? '/dev/null' : join(ctx.tmpDir, 'agy.log'),
+        ...(!outer ? ['--sandbox'] : []),
+        '--disable-slash-commands',
+        '--settings',
+        settingsPath,
+        ...(review
+          ? ['--json-schema', reviewSchema]
+          : outer
+            ? ['--dangerously-skip-permissions']
+            : ['--mode', options.mode ?? 'accept-edits']),
         ...(ctx.reasoningEffort ? ['--effort', ctx.reasoningEffort] : []),
       ];
 
@@ -53,6 +109,7 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         command: executable,
         args,
         env: {},
+        tempFiles: [{ path: settingsPath, content: JSON.stringify(settings) }],
       };
     },
 
@@ -95,6 +152,18 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
           events.push({ type: 'model', model });
       }
       if (type === 'step_update') {
+        if (frame['step_type'] === 'tool') {
+          const name = frame['tool_name'];
+          const info = frame['tool_info'];
+          const detail = typeof info === 'string' ? info : info != null ? JSON.stringify(info) : '';
+          if (name || detail)
+            events.push({
+              type: 'log',
+              stream: 'stdout',
+              text: [typeof name === 'string' ? name : 'tool', detail].filter(Boolean).join(': ').slice(0, 2048),
+              toolOutput: true,
+            });
+        }
         const text = frame['text_delta'];
         if (typeof text === 'string' && text)
           events.push({
@@ -172,13 +241,24 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
 
       if (type === 'result') {
         const response = frame['response'];
-        if (typeof response === 'string' && response) events.push({ type: 'log', stream: 'stdout', text: response });
+        const structured = frame['structured_output'];
+        const json = structured != null ? JSON.stringify(structured) : undefined;
+        if (typeof response === 'string' && response && response !== json)
+          events.push({ type: 'log', stream: 'stdout', text: response });
+        if (json) events.push({ type: 'log', stream: 'stdout', text: json });
         // The final invocation total replaces any partial step usage in the runner.
         emitUsage(frame['usage'] ?? frame['stats'], true);
         const isError =
           parsed['event'] === 'result'
             ? frame['status'] !== 'SUCCESS'
             : frame['status'] === 'error' || frame['is_error'] === true;
+        const error = frame['error'];
+        if (isError && error)
+          events.push({
+            type: 'log',
+            stream: 'stderr',
+            text: typeof error === 'string' ? error : JSON.stringify(error),
+          });
         events.push({ type: 'result', exitCode: isError ? 1 : 0, output: parsed });
         return events;
       }

@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -38,7 +39,7 @@ export const ALLOWED_ENV_KEYS = new Set<string>([
   'OPENAI_API_KEY',
   'OPENAI_BASE_URL',
   'GEMINI_API_KEY',
-  'GEMINI_API_BASE',
+  'GOOGLE_GEMINI_BASE_URL',
 ]);
 
 export interface SandboxPolicyOptions {
@@ -115,12 +116,14 @@ export function buildSandboxedEnv(
       if (ctx.modelGatewayUrl) env['OPENAI_BASE_URL'] = ctx.modelGatewayUrl;
     } else if (ctx.executorKey === 'agy') {
       env['GEMINI_API_KEY'] = ctx.modelScopedApiKey;
-      if (ctx.modelGatewayUrl) env['GEMINI_API_BASE'] = ctx.modelGatewayUrl;
+      if (ctx.modelGatewayUrl) env['GOOGLE_GEMINI_BASE_URL'] = ctx.modelGatewayUrl;
     }
   }
 
   if (options.extraAllowedEnv) {
     for (const [key, value] of Object.entries(options.extraAllowedEnv)) {
+      // The gateway and key must come from the same scoped dispatch, never an adapter override.
+      if (key === 'GOOGLE_GEMINI_BASE_URL' || key === 'GEMINI_API_KEY') continue;
       if (ALLOWED_ENV_KEYS.has(key)) {
         env[key] = value;
       }
@@ -170,6 +173,7 @@ export function buildSeatbeltProfile(options: {
   readonly cliReleaseDir?: string | undefined;
   readonly deniedReadPaths: readonly string[];
   readonly codexPackages?: boolean;
+  readonly readOnlyWorktree?: boolean;
 }): string {
   const roots = [safeRealpath(options.worktreeDir), safeRealpath(options.tmpDir)];
   const [worktreeReal, tmpReal] = roots.map(escapeSeatbeltString);
@@ -207,7 +211,9 @@ export function buildSeatbeltProfile(options: {
     '(version 1)',
     '(allow default)',
     '(deny file-write*)',
-    `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null"))`,
+    options.readOnlyWorktree
+      ? `(allow file-write* (subpath "${tmpReal}") (literal "/dev/null"))`
+      : `(allow file-write* (subpath "${worktreeReal}") (subpath "${tmpReal}") (literal "/dev/null"))`,
     ...denied.map((path) => `(deny file-read* (subpath "${escapeSeatbeltString(path)}"))`),
     ...Array.from(ancestors, (path) => `(allow file-read-metadata (literal "${escapeSeatbeltString(path)}"))`),
     ...readOnly.map((dir) => '(allow file-read* (subpath "' + escapeSeatbeltString(dir) + '"))'),
@@ -264,7 +270,7 @@ export function wrapCommandWithSandbox(
 
 // Copy only executor-owned files into the fresh home. Never follow a linked
 // directory or a linked credential, or share a writable inode.
-function copyPersonalState(home: string, executor: ExecutorKey, auth: string) {
+function copyPersonalState(home: string, executor: ExecutorKey, auth: string, seatbelt: boolean) {
   const root = realpathSync(homedir());
   function local(relative: string) {
     const path = join(root, relative);
@@ -290,12 +296,22 @@ function copyPersonalState(home: string, executor: ExecutorKey, auth: string) {
   if (executor !== 'agy') return;
   for (const item of [
     'google_accounts.json',
-    'antigravity-unified-session',
     'antigravity-cli/installation_id',
     'antigravity-cli/jetski_state.pbtxt',
     'antigravity-cli/settings.json',
   ])
     copy(join('.gemini', item));
+  if (seatbelt) {
+    copy('.gemini/antigravity-unified-session');
+    copy('Library/Application Support/antigravity/credential-user-scope');
+    // Only the real host directory can be linked. Seatbelt denies writes to its resolved path.
+    if (local('Library/Keychains')?.isDirectory()) {
+      mkdirSync(join(home, 'Library'), { recursive: true, mode: 0o700 });
+      symlinkSync(join(root, 'Library/Keychains'), join(home, 'Library/Keychains'));
+      return true;
+    }
+  }
+  return false;
 }
 
 function codexPackagesPath() {
@@ -347,12 +363,20 @@ function prepareCommand(
   const auth = authFiles[ctx.executorKey];
   const copy = join(sandboxHomeDir, auth);
   mkdirSync(dirname(copy), { recursive: true, mode: 0o700 });
+  const review = ctx.stageRole === 'ai_review';
+  if (review) {
+    const tree = safeRealpath(options.worktreeDir);
+    const tmp = safeRealpath(options.tmpDir);
+    if (tree === tmp || tree.startsWith(tmp + sep) || tmp.startsWith(tree + sep))
+      throw Error('Review requires separate temporary and worktree directories');
+  }
+  let keychain = false;
   // OAuth refreshes may rewrite the file. Never link it back to the host.
   if (
     ctx.callMode === 'personal_subscription' &&
     (seatbelt || (platform === 'linux' && options.requireIsolation && !isNodeExecutable(adapterCmd.command)))
   ) {
-    copyPersonalState(sandboxHomeDir, ctx.executorKey, auth);
+    keychain = !!copyPersonalState(sandboxHomeDir, ctx.executorKey, auth, seatbelt);
   }
 
   if (ctx.executorKey === 'agy' && ctx.mcpEndpointUrl && ctx.agentToken) {
@@ -385,6 +409,12 @@ function prepareCommand(
 
   const deniedReadPaths = resolveDeniedReadPaths([
     ...(options.deniedReadPaths ?? []),
+    ...(platform === 'darwin'
+      ? [
+          join(homedir(), 'Library/Application Support/antigravity'),
+          ...(keychain ? [] : [join(homedir(), 'Library/Keychains')]),
+        ]
+      : []),
     ...Object.values(authFiles).map((path) => join(homedir(), dirname(path))),
   ]);
 
@@ -404,6 +434,7 @@ function prepareCommand(
       tmpDir: options.tmpDir,
       deniedReadPaths,
       codexPackages: ctx.executorKey === 'codex',
+      readOnlyWorktree: review,
       pnpmStoreDir: store,
       cliReleaseDir: options.cliReleaseDir,
     });
@@ -414,7 +445,10 @@ function prepareCommand(
         symlinkSync(join(realpathSync(options.cliReleaseDir), 'bin/run.js'), join(bin, name));
       env['PATH'] = bin + ':' + env['PATH'];
     }
-    writeFileSync(profilePath, profileContent, 'utf8');
+    // A previous stage could have left a symlink in the shared run tmp directory.
+    const staged = join(sandboxHomeDir, 'seatbelt.sb');
+    writeFileSync(staged, profileContent, { flag: 'wx', mode: 0o600 });
+    renameSync(staged, profilePath);
     return {
       command: seatbeltBin,
       args: ['-f', profilePath, adapterCmd.command, ...adapterCmd.args],
@@ -427,12 +461,11 @@ function prepareCommand(
 
   if (isNodeExecutable(adapterCmd.command)) {
     const writeAllowList = new Set<string>([
-      resolve(options.worktreeDir),
-      safeRealpath(options.worktreeDir),
+      ...(!review ? [resolve(options.worktreeDir), safeRealpath(options.worktreeDir)] : []),
       resolve(options.tmpDir),
       safeRealpath(options.tmpDir),
     ]);
-    const readAllowList = new Set<string>([...writeAllowList]);
+    const readAllowList = new Set([...writeAllowList, resolve(options.worktreeDir), safeRealpath(options.worktreeDir)]);
     const nextArgs = [...adapterCmd.args];
     const scriptArg = nextArgs[0];
     if (scriptArg && existsSync(scriptArg)) {
@@ -491,7 +524,7 @@ function prepareCommand(
         ...masks,
         ...(packages ? ['--ro-bind', packages, packages] : []),
         ...(store ? ['--ro-bind', store, store] : []),
-        '--bind',
+        review ? '--ro-bind' : '--bind',
         tree,
         tree,
         '--bind',
@@ -609,7 +642,11 @@ export async function executeSandboxedAdapter(input: {
   let exitCode: number;
 
   let streamFailure = 0;
-  const redact = (text: string) => (ctx.agentToken ? text.replaceAll(ctx.agentToken, '[REDACTED]') : text);
+  const redact = (text: string) => {
+    if (ctx.agentToken) text = text.replaceAll(ctx.agentToken, '[REDACTED]');
+    if (ctx.modelScopedApiKey) text = text.replaceAll(ctx.modelScopedApiKey, '[REDACTED]');
+    return text;
+  };
   const consumeLine = (rawLine: string): void => {
     const trimmed = redact(rawLine.trim());
     if (!trimmed) return;
@@ -642,7 +679,7 @@ export async function executeSandboxedAdapter(input: {
     if (built.tempFiles) {
       for (const file of built.tempFiles) {
         mkdirSync(dirname(file.path), { recursive: true });
-        writeFileSync(file.path, file.content, 'utf8');
+        writeFileSync(file.path, file.content, { flag: 'wx', mode: 0o600 });
         createdTempPaths.push(file.path);
       }
     }

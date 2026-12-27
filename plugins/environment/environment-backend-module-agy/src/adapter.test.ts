@@ -3,6 +3,12 @@ import type { ExecutorInvocationContext } from '@fasrun/plugin-environment-node'
 import { describe, expect, it } from 'vitest';
 import { createAgyAdapter } from './index.js';
 
+const readSettings = (text: string) =>
+  JSON.parse(text) as {
+    permissions: { deny: string[]; allow?: string[] };
+    toolPermission?: string;
+  };
+
 const CTX: ExecutorInvocationContext = {
   runId: 'run_01J00000000000000000000003',
   workId: 'wrk_01J00000000000000000000003',
@@ -36,9 +42,9 @@ describe('Agy adapter (TC-DSP-006)', () => {
     const linux = adapter.buildCommand({ ...CTX, outerSandbox: true });
     expect(linux.args).toEqual(expect.arrayContaining(['--no-server', '--log-file']));
     expect(linux.args).not.toContain('--sandbox');
-    expect(cmd.args).not.toContain('--settings');
+    expect(cmd.args).toContain('--settings');
     expect(cmd.args).not.toContain('--dangerously-skip-permissions');
-    expect(linux.args).toEqual(expect.arrayContaining(['--mode', 'auto', '--dangerously-skip-permissions']));
+    expect(linux.args).toContain('--dangerously-skip-permissions');
     expect(cmd.args).toContain('--model');
     expect(cmd.args).toContain('gemini-2.5-pro');
     expect(JSON.stringify(cmd)).not.toContain(CTX.agentToken);
@@ -84,18 +90,46 @@ it('passes model options and reports the effective stream model', () => {
 it.each(['spec_draft', 'code_execute', 'ci_repair', 'ai_review'] as const)(
   'isolates agy mode for %s and forwards effort',
   (stageRole) => {
-    const cmd = createAgyAdapter().buildCommand({ ...CTX, stageRole, reasoningEffort: 'high', agentToken: '' });
-    expect(cmd.args.slice(cmd.args.indexOf('--mode'), cmd.args.indexOf('--mode') + 4)).toEqual([
-      '--mode',
-      stageRole === 'ai_review' ? 'plan' : 'auto',
-      '--effort',
-      'high',
-    ]);
-    expect(cmd.args).not.toContain('--settings');
-    for (const outer of [{ outerSeatbelt: true }, { outerSandbox: true }]) {
-      const { args } = createAgyAdapter().buildCommand({ ...CTX, ...outer, stageRole });
-      expect(args[args.indexOf('--mode') + 1]).toBe(stageRole === 'ai_review' ? 'plan' : 'auto');
-      expect(args.includes('--dangerously-skip-permissions')).toBe(stageRole !== 'ai_review');
+    for (const outer of [{}, { outerSeatbelt: true }, { outerSandbox: true }]) {
+      const { args, tempFiles } = createAgyAdapter().buildCommand({
+        ...CTX,
+        ...outer,
+        stageRole,
+        reasoningEffort: 'high',
+      });
+      const isolated = 'outerSeatbelt' in outer || 'outerSandbox' in outer;
+      expect(args).toContain('--disable-slash-commands');
+      expect(args[args.indexOf('--effort') + 1]).toBe('high');
+      expect(args.includes('--dangerously-skip-permissions')).toBe(isolated && stageRole !== 'ai_review');
+      if (isolated || stageRole === 'ai_review') expect(args).not.toContain('--mode');
+      const path = args[args.indexOf('--settings') + 1];
+      expect(path).toBe(CTX.tmpDir + '/agy-settings-' + CTX.runId + '.json');
+      expect(tempFiles?.[0]?.path).toBe(path);
+      const settings = readSettings(tempFiles![0]!.content);
+      expect(settings).toMatchObject({
+        disableSlashCommands: true,
+        artifactReviewPolicy: 'always-proceed',
+        allowNonWorkspaceAccess: false,
+        enableTerminalSandbox: !isolated,
+        modelProvider: 'gemini',
+      });
+      expect(settings).not.toHaveProperty('mcpServers');
+      expect(settings.permissions.deny).toEqual(
+        expect.arrayContaining(['command(sudo)', 'command(security)', 'command(rm -rf /)']),
+      );
+      expect(args.includes('--json-schema')).toBe(stageRole === 'ai_review');
+      if (stageRole === 'ai_review') {
+        expect(JSON.parse(args[args.indexOf('--json-schema') + 1]!)).toMatchObject({
+          type: 'object',
+          required: ['findings'],
+          properties: { findings: { type: 'array' } },
+        });
+        expect(settings.toolPermission).toBe('request-review');
+        expect(settings.permissions.allow).toEqual(['read_file(*)', 'mcp(fasrun/*)']);
+        expect(settings.permissions.deny).toEqual(
+          expect.arrayContaining(['write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)']),
+        );
+      }
     }
   },
 );
@@ -125,4 +159,45 @@ it('decodes agy 1.6.4 review streams and separates tool output from the final an
   ]);
   expect(parse('result', { status: 'ERROR' })).toMatchObject([{ type: 'result', exitCode: 1 }]);
   expect(parse('error', { message: '429' })).toMatchObject([{ type: 'quota_exhausted' }]);
+});
+
+it('isolates personal settings and restricts host reads without an MCP token', () => {
+  const cmd = createAgyAdapter().buildCommand({
+    ...CTX,
+    stageRole: 'ai_review',
+    callMode: 'personal_subscription',
+    agentToken: '',
+    outerSeatbelt: true,
+  });
+  const settings = readSettings(cmd.tempFiles![0]!.content);
+  expect(settings).not.toHaveProperty('modelProvider');
+  expect(settings.permissions.allow).toEqual(['read_file(*)']);
+  for (const path of ['.ssh', '.aws', '.config/gh', '.fasrun'])
+    expect(settings.permissions.deny).toContainEqual(expect.stringContaining('/' + path + ')'));
+});
+
+it('formats tool details separately and emits clean structured review JSON', () => {
+  const adapter = createAgyAdapter();
+  const parse = (line: string) => adapter.parseStreamLine(line);
+  const tool = { step_type: 'tool', tool_name: 'read_file', tool_info: { path: 'review.diff' } };
+  expect(parse(JSON.stringify({ event: 'step_update', step_update: tool }))).toEqual([
+    { type: 'log', stream: 'stdout', toolOutput: true, text: 'read_file: {"path":"review.diff"}' },
+  ]);
+  const structured_output = { findings: [{ message: 'check', severity: 'blocking' }] };
+  expect(
+    parse(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'done', structured_output } })),
+  ).toMatchObject([
+    { type: 'log', text: 'done' },
+    { type: 'log', text: JSON.stringify(structured_output) },
+    { type: 'result', exitCode: 0 },
+  ]);
+});
+
+it.each(['ERROR', 'CANCELED', 'INTERRUPTED', 'INVALID', 'WAITING', 'RUNNING'])('fails closed for %s', (status) => {
+  expect(
+    createAgyAdapter().parseStreamLine(JSON.stringify({ event: 'result', result: { status, error: 'incomplete' } })),
+  ).toMatchObject([
+    { type: 'log', stream: 'stderr', text: 'incomplete' },
+    { type: 'result', exitCode: 1 },
+  ]);
 });

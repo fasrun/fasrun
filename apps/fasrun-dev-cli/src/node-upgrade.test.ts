@@ -66,7 +66,29 @@ it('TC-ENVIRONMENT-002 checks without writes, verifies the archive before switch
     expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(config));
     expect(service).not.toHaveBeenCalled();
     tamper = false;
-    await expect(upgradeNode(opts)).resolves.toMatchObject({ updated: true });
+    // A CLI launched by Node 22 must use a compatible runtime even for the release smoke check.
+    const current = process.versions.node;
+    const runtime = join(root, 'runtime');
+    mkdirSync(runtime);
+    writeFileSync(
+      join(runtime, 'node'),
+      [
+        '#!/bin/sh',
+        'if [ "$1" = --version ]; then echo v24.14.0; exit; fi',
+        'echo "$2 $3 $4" > "$0.probe"',
+        'exec "' + process.execPath + '" "$@"',
+      ].join('\n'),
+      { mode: 0o700 },
+    );
+    try {
+      Object.defineProperty(process.versions, 'node', { value: '22.0.0' });
+      vi.stubEnv('PATH', runtime + ':' + process.env.PATH);
+      await expect(upgradeNode(opts)).resolves.toMatchObject({ updated: true });
+      expect(readFileSync(join(runtime, 'node.probe'), 'utf8').trim()).toBe('node join --help');
+    } finally {
+      vi.unstubAllEnvs();
+      Object.defineProperty(process.versions, 'node', { value: current });
+    }
     expect(service).toHaveBeenCalledWith('restart', dir);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
       nodeVersion: '0.2.0',

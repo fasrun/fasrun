@@ -290,6 +290,34 @@ it.runIf(process.platform === 'darwin')(
       expect(JSON.stringify(frames)).not.toContain('fixture-scoped');
       expect(git(['rev-parse', 'fasrun/wrk_shell/attempt-1'])).toBe(frames.at(-1)?.payload.commitSha);
       expect(git(['log', '-1', '--format=%s', 'main'])).toBe('initial');
+      const delivery = frames.at(-1)!.payload;
+      writeFileSync(
+        join(home, '.local/bin/agy'),
+        [
+          '#!/bin/sh',
+          'set -eu',
+          'case "$*" in *--dangerously-skip-permissions*|*--mode*) exit 10;; esac',
+          'case "$*" in *--json-schema*) ;; *) exit 11;; esac',
+          'grep -q result.txt "$(dirname "$TMPDIR")/review.diff"',
+          'echo \'{"event":"result","result":{"status":"SUCCESS","response":"FASRUN_REVIEW_JSON: []","structured_output":{"findings":[{"severity":"blocking","message":"reviewed"}]}}}\'',
+        ].join('\n'),
+        { mode: 0o700 },
+      );
+      await client.receive({
+        ...dispatch,
+        runId: 'run_review',
+        payload: {
+          ...dispatch.payload,
+          attemptNumber: 3,
+          executorKey: 'agy',
+          stageRole: 'ai_review',
+          reviewBundle: { base: delivery.baseCommitSha, head: delivery.commitSha, data: delivery.bundleBase64 },
+        },
+      });
+      expect(frames.at(-1)?.payload).toMatchObject({
+        status: 'completed',
+        reviewFindings: [{ severity: 'blocking', message: 'reviewed' }],
+      });
       mkdirSync(join(home, '.codex'));
       writeFileSync(join(home, '.codex', 'auth.json'), 'fixture');
       await client.receive({
@@ -531,6 +559,9 @@ it('extracts the first complete review array across markdown and streamed fragme
   ).toEqual(report);
   expect(extractReviewReport('FASRUN_REVIEW_JSON: [broken] text FASRUN_REVIEW_JSON:\n[]')).toEqual([]);
   expect(extractReviewReport('FASRUN_REVIEW_JSON: [')).toBeUndefined();
+  expect(extractReviewReport(JSON.stringify({ findings: report }))).toEqual(report);
+  expect(extractReviewReport('{"findings":[]}')).toEqual([]);
+  expect(extractReviewReport('{"findings":null}')).toBeUndefined();
   expect(
     extractReviewReport(
       '示例 FASRUN_REVIEW_JSON: []\n最终 FASRUN_REVIEW_JSON: [{"severity":"blocking"}]\nFASRUN_REVIEW_JSON: [bad]',

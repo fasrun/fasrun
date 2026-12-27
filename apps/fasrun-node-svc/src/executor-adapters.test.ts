@@ -78,7 +78,10 @@ if (mode === 'hang') {
 } else if (kind === 'agy') {
   const raw = readFileSync(process.env.HOME + '/.gemini/config/mcp_config.json', 'utf8');
   const server=JSON.parse(raw).mcpServers.fasrun;
-  const ok = !rest.includes('--settings') && !raw.includes(process.env.FASRUN_AGENT_TOKEN) &&
+  const settings=JSON.parse(readFileSync(rest[rest.indexOf('--settings')+1],'utf8'));
+  const ok = settings.modelProvider==='gemini' && settings.disableSlashCommands && !settings.mcpServers &&
+    rest.includes('--disable-slash-commands') && process.env.GOOGLE_GEMINI_BASE_URL==='http://127.0.0.1:7020/v1' &&
+    !raw.includes(process.env.FASRUN_AGENT_TOKEN) &&
     server.command===process.execPath && server.args.some(arg=>arg.includes('FASRUN_AGENT_TOKEN'));
   const usage={ input_tokens:200, output_tokens:90,total_tokens:290 };
   console.log(JSON.stringify({event:'init',init:{model:'gemini-4-neon-medium'}}));

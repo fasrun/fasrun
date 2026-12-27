@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -14,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   belowRecommended,
   CLI_MANIFEST_PATH,
@@ -22,7 +23,7 @@ import {
   parseSemver,
   type CliManifest,
 } from '@fasrun/plugin-environment-common';
-import { nodeService, defaultNodeDir, type Report } from './node-service.js';
+import { nodeService, serviceRuntime, defaultNodeDir, type Report } from './node-service.js';
 import { nodeEndpoint, nodeFetch, savedTrust } from './node-lan.js';
 import { installedVersion } from './node-version.js';
 
@@ -56,10 +57,11 @@ function link(path: string, target: string, temp: string) {
   symlinkSync(target, temp);
   renameSync(temp, path);
 }
-function restart(entry: string, dir: string) {
-  const result = execFileSync(process.execPath, [entry, 'node', 'service', 'restart', '--output-dir', dir, '--json'], {
+function restart(entry: string, dir: string, runtime: string) {
+  const result = execFileSync(runtime, [entry, 'node', 'service', 'restart', '--output-dir', dir, '--json'], {
     encoding: 'utf8',
     timeout: 60000,
+    env: { ...process.env, PATH: dirname(runtime) + ':' + (process.env.PATH ?? '') },
   });
   return (JSON.parse(result) as { result: Report }).result;
 }
@@ -137,7 +139,8 @@ export async function upgradeNode(options: UpgradeOptions) {
     const entry = join(dest, 'bin/run.js');
     if ((JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8')) as { version: string }).version !== target)
       throw Error('安装包版本不匹配。');
-    execFileSync(process.execPath, [entry, 'node', 'join', '--help'], { timeout: 30000 });
+    const runtime = serviceRuntime(saved ? realpathSync(dir) : dir);
+    execFileSync(runtime, [entry, 'node', 'join', '--help'], { timeout: 30000 });
     mkdirSync(bin, { recursive: true });
     for (const name of ['fasrun', 'fas']) {
       const path = join(bin, name);
@@ -163,7 +166,7 @@ export async function upgradeNode(options: UpgradeOptions) {
     }
     if (running) {
       switched = true;
-      const status = options.service ? await service('restart', dir) : restart(entry, dir);
+      const status = options.service ? await service('restart', dir) : restart(entry, dir, runtime);
       if (status.state !== 'online' || status.nodeId !== saved?.connection?.nodeId || status.version !== target)
         throw Error('升级后的节点未按期上线，正在回退。');
     }

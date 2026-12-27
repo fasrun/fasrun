@@ -1,9 +1,18 @@
 import { installedVersion } from './node-version.js';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { redactNodeText } from '@fasrun/plugin-environment-backend';
@@ -43,14 +52,76 @@ export function describeService(report: Report) {
 function xml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
-export function launchAgent(dir: string, entry: string) {
-  const label = 'dev.fasrun.node.' + createHash('sha256').update(dir).digest('hex').slice(0, 16);
-  const args = [process.execPath, entry, 'node', 'service', 'run', '--output-dir', dir];
+const serviceHash = (dir: string) => createHash('sha256').update(dir).digest('hex').slice(0, 16);
+const launchLabel = (dir: string) => 'dev.fasrun.node.' + serviceHash(dir);
+const linuxUnit = (dir: string) => 'fasrun-node-' + serviceHash(dir) + '.service';
+const linuxConfig = () => process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
+
+function installedRuntime(path: string): string | undefined {
+  if (!existsSync(path)) return;
+  const text = readFileSync(path, 'utf8');
+  if (path.endsWith('.plist')) {
+    const first = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]+)<\/string>/.exec(text)?.[1];
+    return first?.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+  }
+  const first = /^ExecStart=("(?:[^"\\]|\\.)*"|\S+)/m.exec(text)?.[1];
+  if (!first) return;
+  try {
+    const decoded: unknown = first.startsWith('"') ? JSON.parse(first) : first;
+    if (typeof decoded === 'string') return decoded.replaceAll('%%', '%').replaceAll('$$', '$');
+  } catch {
+    // Malformed service definition. Fall back to discovery without evaluating shell syntax.
+  }
+}
+
+export function serviceRuntime(dir: string, platform = process.platform, configHome = linuxConfig()) {
+  if (Number.parseInt(process.versions.node, 10) >= 24) return process.execPath;
+  const path =
+    platform === 'darwin'
+      ? join(homedir(), 'Library/LaunchAgents', launchLabel(dir) + '.plist')
+      : join(configHome, 'systemd/user', linuxUnit(dir));
+  const previous = installedRuntime(path);
+  const supported = (candidate: string) => {
+    if (!isAbsolute(candidate) || basename(candidate) !== 'node' || !existsSync(candidate)) return false;
+    const probe = spawnSync(candidate, ['--version'], {
+      encoding: 'utf8',
+      timeout: 3000,
+      env: { PATH: servicePath(), HOME: homedir() },
+    });
+    return probe.status === 0 && Number(/^v(\d+)\./.exec(probe.stdout)?.[1]) >= 24;
+  };
+  if (previous && supported(previous)) return previous;
+  for (const folder of new Set((process.env.PATH ?? '').split(delimiter))) {
+    const candidate = join(folder, 'node');
+    if (supported(candidate)) return candidate;
+  }
+  const nvm = join(process.env.NVM_DIR || join(homedir(), '.nvm'), 'versions/node');
+  if (existsSync(nvm)) {
+    for (const version of readdirSync(nvm).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
+      if (!/^v\d+\.\d+\.\d+$/.test(version)) continue;
+      const candidate = join(nvm, version, 'bin/node');
+      if (supported(candidate)) return candidate;
+    }
+  }
+  throw new CliError(
+    CliErrorCodes.CONFIG_INVALID,
+    '节点服务需要 Node.js 24 或更高版本，请通过 PATH 或 nvm 安装后重试。',
+  );
+}
+
+function runtimePath(node: string) {
+  const path = servicePath();
+  return node === process.execPath ? path : [...new Set([dirname(node), ...path.split(delimiter)])].join(delimiter);
+}
+
+export function launchAgent(dir: string, entry: string, node = process.execPath) {
+  const label = launchLabel(dir);
+  const args = [node, entry, 'node', 'service', 'run', '--output-dir', dir];
   const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
 <key>ProgramArguments</key><array>${args.map((arg) => '<string>' + xml(arg) + '</string>').join('')}</array>
-<key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(servicePath())}</string></dict>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(runtimePath(node))}</string></dict>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ThrottleInterval</key><integer>15</integer>
@@ -101,10 +172,10 @@ function ctl(args: string[], required = true) {
     );
   return undefined;
 }
-export function systemdUnit(dir: string, entry: string) {
-  const unit = 'fasrun-node-' + createHash('sha256').update(dir).digest('hex').slice(0, 16) + '.service';
+export function systemdUnit(dir: string, entry: string, node = process.execPath) {
+  const unit = linuxUnit(dir);
   const quote = (arg: string) => JSON.stringify(arg.replaceAll('%', '%%').replaceAll('$', '$$$$'));
-  const command = [process.execPath, entry, 'node', 'service', 'run', '--output-dir', dir].map(quote).join(' ');
+  const command = [node, entry, 'node', 'service', 'run', '--output-dir', dir].map(quote).join(' ');
   return {
     unit,
     content: `[Unit]
@@ -112,7 +183,7 @@ Description=Fasrun execution node
 
 [Service]
 Type=simple
-Environment=${JSON.stringify('PATH=' + servicePath().replaceAll('%', '%%'))}
+Environment=${JSON.stringify('PATH=' + runtimePath(node).replaceAll('%', '%%'))}
 ExecStart=${command}
 Restart=on-failure
 RestartSec=15
@@ -157,9 +228,9 @@ export async function linuxService(
   dir: string,
   entry: string,
   ctl = systemctl,
-  configHome = process.env.XDG_CONFIG_HOME || join(homedir(), '.config'),
+  configHome = linuxConfig(),
 ): Promise<Report> {
-  const { unit, content } = systemdUnit(dir, entry);
+  const unit = linuxUnit(dir);
   const folder = join(configHome, 'systemd/user');
   const path = join(folder, unit);
   const inspect = (): Report => {
@@ -177,6 +248,7 @@ export async function linuxService(
     return { state: 'absent' };
   }
   if (!existsSync(join(dir, 'node-config.json'))) throw new CliError(CliErrorCodes.CONFIG_INVALID, '请先接入节点。');
+  const { content } = systemdUnit(dir, entry, serviceRuntime(dir, 'linux', configHome));
   const changed = !existsSync(path) || readFileSync(path, 'utf8') !== content;
   if (changed) {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -198,7 +270,7 @@ export async function nodeService(action: ServiceAction, outputDir = defaultNode
   }
   const entry = fileURLToPath(new URL('../bin/run.js', import.meta.url));
   if (process.platform === 'linux') return linuxService(action, dir, entry);
-  const { label, plist } = launchAgent(dir, entry);
+  const label = launchLabel(dir);
   const agents = join(homedir(), 'Library', 'LaunchAgents');
   const path = join(agents, label + '.plist');
   const domain = 'gui/' + process.getuid!();
@@ -233,6 +305,7 @@ export async function nodeService(action: ServiceAction, outputDir = defaultNode
   }
   if (!existsSync(join(dir, 'node-config.json')))
     throw new CliError(CliErrorCodes.CONFIG_INVALID, '请先运行 fasrun node join 完成登记。');
+  const { plist } = launchAgent(dir, entry, serviceRuntime(dir));
   const changed = !existsSync(path) || readFileSync(path, 'utf8') !== plist;
   mkdirSync(agents, { recursive: true, mode: 0o700 });
   if (changed) save(path, plist);

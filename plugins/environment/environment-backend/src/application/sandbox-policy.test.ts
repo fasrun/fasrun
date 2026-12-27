@@ -160,7 +160,8 @@ describe('SandboxPolicyEnforcer: minimal env whitelist, MCP config, and OS sandb
       sandboxHomeDir: '/tmp/home',
     });
     expect(agyEnv['GEMINI_API_KEY']).toBe('sk-scoped-short-lived');
-    expect(agyEnv['GEMINI_API_BASE']).toBe('http://127.0.0.1:7020/v1');
+    expect(agyEnv['GEMINI_API_BASE']).toBeUndefined();
+    expect(agyEnv['GOOGLE_GEMINI_BASE_URL']).toBe('http://127.0.0.1:7020/v1');
 
     const personalEnv = buildSandboxedEnv(makeContext({ callMode: 'personal_subscription' }), {
       sandboxHomeDir: '/tmp/home',
@@ -511,7 +512,7 @@ if (mode === 'write') {
       const env = buildSandboxedEnv(withoutUrl, { sandboxHomeDir: join(tmpDir, 'h') });
       expect(env['ANTHROPIC_BASE_URL']).toBeUndefined();
       expect(env['OPENAI_BASE_URL']).toBeUndefined();
-      expect(env['GEMINI_API_BASE']).toBeUndefined();
+      expect(env['GOOGLE_GEMINI_BASE_URL']).toBeUndefined();
     }
 
     const homes = () =>
@@ -780,6 +781,16 @@ it('marks Linux isolated agy commands for --no-server and exposes only Codex pac
         { ...ctx, platform: 'linux', requireIsolation: true },
       );
       expect(cmd.mode).toBe('linux_bubblewrap');
+      const tree = realpathSync(ctx.worktreeDir);
+      expect(cmd.args.join(' ')).toContain('--bind ' + tree + ' ' + tree);
+      const review = wrap(
+        { command: 'agy', args: [], env: {} },
+        { ...ctx, executorKey, stageRole: 'ai_review' },
+        { ...ctx, platform: 'linux', requireIsolation: true },
+      );
+      expect(review.args.join(' ')).toContain('--ro-bind ' + tree + ' ' + tree);
+      expect(review.args.join(' ')).not.toContain('--bind ' + tree + ' ' + tree);
+      expect(existsSync(join(review.sandboxHomeDir, 'Library/Keychains'))).toBe(false);
       expect(cmd.args.join(' ')).toContain('--tmpfs ' + join(host, '.codex'));
       if (executorKey === 'codex') expect(cmd.args.join(' ')).toContain('--ro-bind ' + packages + ' ' + packages);
       else expect(cmd.args).not.toContain(packages);
@@ -826,4 +837,63 @@ it('runs the agy stdio bridge with an in-memory authorization header and no secr
   } finally {
     server.close();
   }
+});
+
+it('limits macOS Keychain access to personal agy and keeps the host and review tree read-only', () => {
+  const ctx = makeContext({ executorKey: 'agy', callMode: 'personal_subscription', stageRole: 'ai_review' });
+  const host = realpathSync(dirname(ctx.tmpDir));
+  vi.stubEnv('HOME', host);
+  const keys = join(host, 'Library/Keychains');
+  const scope = 'Library/Application Support/antigravity/credential-user-scope';
+  const session = '.gemini/antigravity-unified-session';
+  mkdirSync(keys, { recursive: true });
+  mkdirSync(ctx.worktreeDir);
+  writeFileSync(join(keys, 'sample'), 'fixture');
+  for (const file of [scope, session]) {
+    mkdirSync(dirname(join(host, file)), { recursive: true });
+    writeFileSync(join(host, file), 'original');
+  }
+  const wrap = (overrides: Partial<ExecutorInvocationContext> = {}) =>
+    wrapCommandWithSandbox(
+      { command: '/bin/sh', args: [], env: {} },
+      { ...ctx, ...overrides },
+      { ...ctx, platform: 'darwin', seatbeltBinary: '/usr/bin/true' },
+    );
+  const personal = wrap();
+  const home = personal.sandboxHomeDir;
+  const link = join(home, 'Library/Keychains');
+  expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  expect(realpathSync(link)).toBe(keys);
+  for (const file of [scope, session]) {
+    expect(lstatSync(join(home, file)).mode & 0o777).toBe(0o600);
+    writeFileSync(join(home, file), 'updated');
+    expect(readFileSync(join(host, file), 'utf8')).toBe('original');
+  }
+  const profile = readFileSync(personal.profilePath!, 'utf8');
+  expect(profile).toContain('(deny file-write*)');
+  expect(profile).toContain('(allow file-write* (subpath "' + realpathSync(ctx.tmpDir) + '") (literal "/dev/null"))');
+  for (const dir of ['.gemini', '.ssh', '.aws', '.config/gh', '.fasrun', 'Library/Application Support/antigravity'])
+    expect(profile).toContain('(deny file-read* (subpath "' + join(host, dir) + '"))');
+  if (process.platform === 'darwin') {
+    const run = (cmd: string, file: string) =>
+      execFileSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', cmd, 'sh', file], { stdio: 'pipe' });
+    expect(run('cat "$1"', join(link, 'sample')).toString()).toBe('fixture');
+    expect(() => run('echo x > "$1"', join(link, 'sample'))).toThrow();
+    expect(() => run('echo x > "$1"', join(ctx.worktreeDir, 'test'))).toThrow();
+    run('echo x > "$1"', join(ctx.tmpDir, 'test'));
+  }
+  rmSync(home, { recursive: true, force: true });
+  expect(readFileSync(join(keys, 'sample'), 'utf8')).toBe('fixture');
+  for (const cmd of [wrap({ callMode: 'team_api' }), wrap({ executorKey: 'codex' })]) {
+    for (const path of [scope, session, 'Library/Keychains'])
+      expect(existsSync(join(cmd.sandboxHomeDir, path))).toBe(false);
+    expect(readFileSync(cmd.profilePath!, 'utf8')).toContain('(deny file-read* (subpath "' + keys + '"))');
+  }
+  rmSync(keys, { recursive: true });
+  symlinkSync(join(host, '.gemini'), keys);
+  rmSync(join(host, scope));
+  symlinkSync(join(host, session), join(host, scope));
+  const guarded = wrap().sandboxHomeDir;
+  expect(existsSync(join(guarded, 'Library/Keychains'))).toBe(false);
+  expect(existsSync(join(guarded, scope))).toBe(false);
 });
